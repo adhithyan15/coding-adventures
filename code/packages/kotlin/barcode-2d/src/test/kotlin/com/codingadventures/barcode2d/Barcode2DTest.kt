@@ -2,16 +2,15 @@ package com.codingadventures.barcode2d
 
 import com.codingadventures.paintinstructions.PaintInstruction
 import com.codingadventures.paintinstructions.PathCommand
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import kotlin.math.sqrt
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotEquals
-import kotlin.test.assertNotSame
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import kotlin.math.abs
+import kotlin.system.exitProcess
 
 /**
  * Tests for the barcode-2d package.
@@ -33,28 +32,29 @@ import kotlin.test.assertTrue
  *
  * and the hex-geometry formulas for MaxiCode.
  */
-class Barcode2DTest {
+
+// This suite runs on test-bootstrap's L0 runner (suite.add cases, expect matchers).
+
+fun buildSuite(): Suite {
+    val suite = Suite()
 
     // =========================================================================
     // VERSION
     // =========================================================================
-
-    @Test
-    fun `VERSION is 0_1_0`() {
-        assertEquals("0.1.0", VERSION)
+    suite.add("barcode-2d/VERSION-is-0_1_0") {
+        expect(VERSION).toBe("0.1.0")
+        Verdict.Pass
     }
 
     // =========================================================================
     // ModuleShape enum
     // =========================================================================
-
-    @Test
-    fun `ModuleShape SQUARE and HEX are distinct`() {
-        assertNotEquals(ModuleShape.SQUARE, ModuleShape.HEX)
+    suite.add("barcode-2d/ModuleShape-SQUARE-and-HEX-are-distinct") {
+        expect(ModuleShape.HEX).not().toBe(ModuleShape.SQUARE)
+        Verdict.Pass
     }
 
-    @Test
-    fun `ModuleShape when expression is exhaustive`() {
+    suite.add("barcode-2d/ModuleShape-when-expression-is-exhaustive") {
         val shapes = listOf(ModuleShape.SQUARE, ModuleShape.HEX)
         val names = shapes.map { shape ->
             when (shape) {
@@ -62,218 +62,214 @@ class Barcode2DTest {
                 ModuleShape.HEX    -> "hex"
             }
         }
-        assertEquals(listOf("square", "hex"), names)
+        expect(names).toBe(listOf("square", "hex"))
+        Verdict.Pass
     }
 
     // =========================================================================
     // ModuleGrid construction
     // =========================================================================
-
-    @Test
-    fun `makeModuleGrid creates grid with correct dimensions`() {
+    suite.add("barcode-2d/makeModuleGrid-creates-grid-with-correct-dimensions") {
         val grid = makeModuleGrid(rows = 5, cols = 7)
-        assertEquals(5, grid.rows)
-        assertEquals(7, grid.cols)
+        expect(grid.rows).toBe(5)
+        expect(grid.cols).toBe(7)
+        Verdict.Pass
     }
 
-    @Test
-    fun `makeModuleGrid all modules are false by default`() {
+    suite.add("barcode-2d/makeModuleGrid-all-modules-are-false-by-default") {
         val grid = makeModuleGrid(rows = 3, cols = 4)
         for (row in 0 until grid.rows) {
             for (col in 0 until grid.cols) {
-                assertFalse(grid.modules[row][col], "Module ($row,$col) should be false")
+                expect(grid.modules[row][col]).toBeFalse()
             }
         }
+        Verdict.Pass
     }
 
-    @Test
-    fun `makeModuleGrid default moduleShape is SQUARE`() {
+    suite.add("barcode-2d/makeModuleGrid-default-moduleShape-is-SQUARE") {
         val grid = makeModuleGrid(rows = 2, cols = 2)
-        assertEquals(ModuleShape.SQUARE, grid.moduleShape)
+        expect(grid.moduleShape).toBe(ModuleShape.SQUARE)
+        Verdict.Pass
     }
 
-    @Test
-    fun `makeModuleGrid HEX shape is stored correctly`() {
+    suite.add("barcode-2d/makeModuleGrid-HEX-shape-is-stored-correctly") {
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
-        assertEquals(ModuleShape.HEX, grid.moduleShape)
+        expect(grid.moduleShape).toBe(ModuleShape.HEX)
+        Verdict.Pass
     }
 
-    @Test
-    fun `makeModuleGrid 1x1 grid`() {
+    suite.add("barcode-2d/makeModuleGrid-1x1-grid") {
         val grid = makeModuleGrid(rows = 1, cols = 1)
-        assertEquals(1, grid.rows)
-        assertEquals(1, grid.cols)
-        assertFalse(grid.modules[0][0])
+        expect(grid.rows).toBe(1)
+        expect(grid.cols).toBe(1)
+        expect(grid.modules[0][0]).toBeFalse()
+        Verdict.Pass
     }
 
-    @Test
-    fun `makeModuleGrid 21x21 QR v1 grid has correct module count`() {
+    suite.add("barcode-2d/makeModuleGrid-21x21-QR-v1-grid-has-correct-module-count") {
         val grid = makeModuleGrid(rows = 21, cols = 21)
-        assertEquals(21, grid.modules.size)
-        assertEquals(21, grid.modules[0].size)
+        expect(grid.modules.size).toBe(21)
+        expect(grid.modules[0].size).toBe(21)
+        Verdict.Pass
     }
 
     // =========================================================================
     // ModuleGrid equality
     // =========================================================================
-
-    @Test
-    fun `ModuleGrid equality uses structural equality`() {
+    suite.add("barcode-2d/ModuleGrid-equality-uses-structural-equality") {
         val g1 = makeModuleGrid(rows = 2, cols = 2)
         val g2 = makeModuleGrid(rows = 2, cols = 2)
-        assertEquals(g1, g2)
+        expect(g2).toBe(g1)
+        Verdict.Pass
     }
 
-    @Test
-    fun `ModuleGrid inequality on different dimensions`() {
+    suite.add("barcode-2d/ModuleGrid-inequality-on-different-dimensions") {
         val g1 = makeModuleGrid(rows = 2, cols = 2)
         val g2 = makeModuleGrid(rows = 3, cols = 2)
-        assertNotEquals(g1, g2)
+        expect(g2).not().toBe(g1)
+        Verdict.Pass
     }
 
     // =========================================================================
     // setModule — immutability and correctness
     // =========================================================================
-
-    @Test
-    fun `setModule sets a dark module correctly`() {
+    suite.add("barcode-2d/setModule-sets-a-dark-module-correctly") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
         val g2 = setModule(grid, row = 1, col = 1, dark = true)
-        assertTrue(g2.modules[1][1])
+        expect(g2.modules[1][1]).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule leaves the original grid unchanged`() {
+    suite.add("barcode-2d/setModule-leaves-the-original-grid-unchanged") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
         setModule(grid, row = 1, col = 1, dark = true)
-        assertFalse(grid.modules[1][1], "Original must not be mutated")
+        expect(grid.modules[1][1]).toBeFalse()
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule returns a new object`() {
+    suite.add("barcode-2d/setModule-returns-a-new-object") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
         val g2 = setModule(grid, row = 0, col = 0, dark = true)
-        assertNotSame(grid, g2)
+        expect(g2).not().toBeSameAs(grid)
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule does not affect other modules`() {
+    suite.add("barcode-2d/setModule-does-not-affect-other-modules") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
         val g2 = setModule(grid, row = 1, col = 1, dark = true)
         // All modules except (1,1) should still be false.
         for (row in 0 until 3) {
             for (col in 0 until 3) {
                 if (row == 1 && col == 1) continue
-                assertFalse(g2.modules[row][col], "Module ($row,$col) should still be false")
+                expect(g2.modules[row][col]).toBeFalse()
             }
         }
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule shares unchanged rows with original`() {
+    suite.add("barcode-2d/setModule-shares-unchanged-rows-with-original") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
         val g2 = setModule(grid, row = 0, col = 0, dark = true)
         // Rows 1 and 2 are not modified; Gradle should share the same list object.
-        assertSame(grid.modules[1], g2.modules[1])
-        assertSame(grid.modules[2], g2.modules[2])
+        expect(g2.modules[1]).toBeSameAs(grid.modules[1])
+        expect(g2.modules[2]).toBeSameAs(grid.modules[2])
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule sets module to false on a dark module`() {
+    suite.add("barcode-2d/setModule-sets-module-to-false-on-a-dark-module") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
         val g1 = setModule(grid, row = 0, col = 0, dark = true)
         val g2 = setModule(g1, row = 0, col = 0, dark = false)
-        assertFalse(g2.modules[0][0])
+        expect(g2.modules[0][0]).toBeFalse()
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule top-left corner`() {
+    suite.add("barcode-2d/setModule-top-left-corner") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val g2 = setModule(grid, row = 0, col = 0, dark = true)
-        assertTrue(g2.modules[0][0])
+        expect(g2.modules[0][0]).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule bottom-right corner`() {
+    suite.add("barcode-2d/setModule-bottom-right-corner") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val g2 = setModule(grid, row = 4, col = 4, dark = true)
-        assertTrue(g2.modules[4][4])
+        expect(g2.modules[4][4]).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule throws on negative row`() {
+    suite.add("barcode-2d/setModule-throws-on-negative-row") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
-        assertThrows<IndexOutOfBoundsException> {
+        expectThrown {
             setModule(grid, row = -1, col = 0, dark = true)
-        }
+        }.toThrow<IndexOutOfBoundsException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule throws on row out of bounds`() {
+    suite.add("barcode-2d/setModule-throws-on-row-out-of-bounds") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
-        assertThrows<IndexOutOfBoundsException> {
+        expectThrown {
             setModule(grid, row = 3, col = 0, dark = true)
-        }
+        }.toThrow<IndexOutOfBoundsException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule throws on negative col`() {
+    suite.add("barcode-2d/setModule-throws-on-negative-col") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
-        assertThrows<IndexOutOfBoundsException> {
+        expectThrown {
             setModule(grid, row = 0, col = -1, dark = true)
-        }
+        }.toThrow<IndexOutOfBoundsException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `setModule throws on col out of bounds`() {
+    suite.add("barcode-2d/setModule-throws-on-col-out-of-bounds") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
-        assertThrows<IndexOutOfBoundsException> {
+        expectThrown {
             setModule(grid, row = 0, col = 3, dark = true)
-        }
+        }.toThrow<IndexOutOfBoundsException>()
+        Verdict.Pass
     }
 
     // =========================================================================
     // Barcode2DLayoutConfig — defaults
     // =========================================================================
-
-    @Test
-    fun `Barcode2DLayoutConfig default moduleSizePx is 10`() {
+    suite.add("barcode-2d/Barcode2DLayoutConfig-default-moduleSizePx-is-10") {
         val cfg = Barcode2DLayoutConfig()
-        assertEquals(10, cfg.moduleSizePx)
+        expect(cfg.moduleSizePx).toBe(10)
+        Verdict.Pass
     }
 
-    @Test
-    fun `Barcode2DLayoutConfig default quietZoneModules is 4`() {
+    suite.add("barcode-2d/Barcode2DLayoutConfig-default-quietZoneModules-is-4") {
         val cfg = Barcode2DLayoutConfig()
-        assertEquals(4, cfg.quietZoneModules)
+        expect(cfg.quietZoneModules).toBe(4)
+        Verdict.Pass
     }
 
-    @Test
-    fun `Barcode2DLayoutConfig default foreground is black`() {
+    suite.add("barcode-2d/Barcode2DLayoutConfig-default-foreground-is-black") {
         val cfg = Barcode2DLayoutConfig()
-        assertEquals("#000000", cfg.foreground)
+        expect(cfg.foreground).toBe("#000000")
+        Verdict.Pass
     }
 
-    @Test
-    fun `Barcode2DLayoutConfig default background is white`() {
+    suite.add("barcode-2d/Barcode2DLayoutConfig-default-background-is-white") {
         val cfg = Barcode2DLayoutConfig()
-        assertEquals("#ffffff", cfg.background)
+        expect(cfg.background).toBe("#ffffff")
+        Verdict.Pass
     }
 
-    @Test
-    fun `Barcode2DLayoutConfig default showAnnotations is false`() {
+    suite.add("barcode-2d/Barcode2DLayoutConfig-default-showAnnotations-is-false") {
         val cfg = Barcode2DLayoutConfig()
-        assertFalse(cfg.showAnnotations)
+        expect(cfg.showAnnotations).toBeFalse()
+        Verdict.Pass
     }
 
-    @Test
-    fun `Barcode2DLayoutConfig default moduleShape is SQUARE`() {
+    suite.add("barcode-2d/Barcode2DLayoutConfig-default-moduleShape-is-SQUARE") {
         val cfg = Barcode2DLayoutConfig()
-        assertEquals(ModuleShape.SQUARE, cfg.moduleShape)
+        expect(cfg.moduleShape).toBe(ModuleShape.SQUARE)
+        Verdict.Pass
     }
 
-    @Test
-    fun `Barcode2DLayoutConfig custom values are stored`() {
+    suite.add("barcode-2d/Barcode2DLayoutConfig-custom-values-are-stored") {
         val cfg = Barcode2DLayoutConfig(
             moduleSizePx = 5,
             quietZoneModules = 2,
@@ -282,249 +278,246 @@ class Barcode2DTest {
             showAnnotations = true,
             moduleShape = ModuleShape.HEX,
         )
-        assertEquals(5, cfg.moduleSizePx)
-        assertEquals(2, cfg.quietZoneModules)
-        assertEquals("#ff0000", cfg.foreground)
-        assertEquals("#eeeeee", cfg.background)
-        assertTrue(cfg.showAnnotations)
-        assertEquals(ModuleShape.HEX, cfg.moduleShape)
+        expect(cfg.moduleSizePx).toBe(5)
+        expect(cfg.quietZoneModules).toBe(2)
+        expect(cfg.foreground).toBe("#ff0000")
+        expect(cfg.background).toBe("#eeeeee")
+        expect(cfg.showAnnotations).toBeTrue()
+        expect(cfg.moduleShape).toBe(ModuleShape.HEX)
+        Verdict.Pass
     }
 
     // =========================================================================
     // layout — validation errors
     // =========================================================================
-
-    @Test
-    fun `layout throws InvalidBarcode2DConfigException when moduleSizePx is 0`() {
+    suite.add("barcode-2d/layout-throws-InvalidBarcode2DConfigException-when-moduleSizePx-is-0") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val cfg = Barcode2DLayoutConfig(moduleSizePx = 0)
-        assertThrows<InvalidBarcode2DConfigException> {
+        expectThrown {
             layout(grid, cfg)
-        }
+        }.toThrow<InvalidBarcode2DConfigException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layout throws when moduleSizePx is negative`() {
+    suite.add("barcode-2d/layout-throws-when-moduleSizePx-is-negative") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val cfg = Barcode2DLayoutConfig(moduleSizePx = -3)
-        assertThrows<InvalidBarcode2DConfigException> {
+        expectThrown {
             layout(grid, cfg)
-        }
+        }.toThrow<InvalidBarcode2DConfigException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layout throws when quietZoneModules is negative`() {
+    suite.add("barcode-2d/layout-throws-when-quietZoneModules-is-negative") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val cfg = Barcode2DLayoutConfig(quietZoneModules = -1)
-        assertThrows<InvalidBarcode2DConfigException> {
+        expectThrown {
             layout(grid, cfg)
-        }
+        }.toThrow<InvalidBarcode2DConfigException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layout throws when moduleShape mismatches grid shape`() {
+    suite.add("barcode-2d/layout-throws-when-moduleShape-mismatches-grid-shape") {
         // Grid is SQUARE but config says HEX
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.SQUARE)
         val cfg = Barcode2DLayoutConfig(moduleShape = ModuleShape.HEX)
-        assertThrows<InvalidBarcode2DConfigException> {
+        expectThrown {
             layout(grid, cfg)
-        }
+        }.toThrow<InvalidBarcode2DConfigException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layout throws when config is HEX but grid is SQUARE`() {
+    suite.add("barcode-2d/layout-throws-when-config-is-HEX-but-grid-is-SQUARE") {
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
         val cfg = Barcode2DLayoutConfig(moduleShape = ModuleShape.SQUARE)
-        assertThrows<InvalidBarcode2DConfigException> {
+        expectThrown {
             layout(grid, cfg)
-        }
+        }.toThrow<InvalidBarcode2DConfigException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `InvalidBarcode2DConfigException is a Barcode2DException`() {
+    suite.add("barcode-2d/InvalidBarcode2DConfigException-is-a-Barcode2DException") {
         val e = InvalidBarcode2DConfigException("test")
-        assertTrue(e is Barcode2DException)
+        expect(e is Barcode2DException).toBeTrue()
+        Verdict.Pass
     }
 
     // =========================================================================
     // layoutSquare — canvas dimensions
     // =========================================================================
-
-    @Test
-    fun `layoutSquare default config all-light grid produces correct canvas size`() {
+    suite.add("barcode-2d/layoutSquare-default-config-all-light-grid-produces-correct-canvas-size") {
         // 21×21 QR v1, default config: moduleSizePx=10, quietZoneModules=4
         // totalWidth  = (21 + 2*4) * 10 = 290
         // totalHeight = (21 + 2*4) * 10 = 290
         val grid = makeModuleGrid(rows = 21, cols = 21)
         val scene = layout(grid)
-        assertEquals(290, scene.width)
-        assertEquals(290, scene.height)
+        expect(scene.width).toBe(290)
+        expect(scene.height).toBe(290)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare 1x1 grid default config canvas size`() {
+    suite.add("barcode-2d/layoutSquare-1x1-grid-default-config-canvas-size") {
         // totalWidth  = (1 + 2*4) * 10 = 90
         // totalHeight = (1 + 2*4) * 10 = 90
         val grid = makeModuleGrid(rows = 1, cols = 1)
         val scene = layout(grid)
-        assertEquals(90, scene.width)
-        assertEquals(90, scene.height)
+        expect(scene.width).toBe(90)
+        expect(scene.height).toBe(90)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare custom moduleSizePx and quietZone`() {
+    suite.add("barcode-2d/layoutSquare-custom-moduleSizePx-and-quietZone") {
         // 5×5 grid, moduleSizePx=5, quietZoneModules=2
         // totalWidth  = (5 + 2*2) * 5 = 45
         // totalHeight = (5 + 2*2) * 5 = 45
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val cfg = Barcode2DLayoutConfig(moduleSizePx = 5, quietZoneModules = 2)
         val scene = layout(grid, cfg)
-        assertEquals(45, scene.width)
-        assertEquals(45, scene.height)
+        expect(scene.width).toBe(45)
+        expect(scene.height).toBe(45)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare zero quietZone`() {
+    suite.add("barcode-2d/layoutSquare-zero-quietZone") {
         // 4×4 grid, moduleSizePx=10, quietZoneModules=0
         // totalWidth  = (4 + 0) * 10 = 40
         val grid = makeModuleGrid(rows = 4, cols = 4)
         val cfg = Barcode2DLayoutConfig(quietZoneModules = 0)
         val scene = layout(grid, cfg)
-        assertEquals(40, scene.width)
-        assertEquals(40, scene.height)
+        expect(scene.width).toBe(40)
+        expect(scene.height).toBe(40)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare non-square grid dimensions`() {
+    suite.add("barcode-2d/layoutSquare-non-square-grid-dimensions") {
         // 10 rows × 20 cols, moduleSizePx=10, quietZoneModules=4
         // totalWidth  = (20 + 8) * 10 = 280
         // totalHeight = (10 + 8) * 10 = 180
         val grid = makeModuleGrid(rows = 10, cols = 20)
         val scene = layout(grid)
-        assertEquals(280, scene.width)
-        assertEquals(180, scene.height)
+        expect(scene.width).toBe(280)
+        expect(scene.height).toBe(180)
+        Verdict.Pass
     }
 
     // =========================================================================
     // layoutSquare — instruction count and background
     // =========================================================================
-
-    @Test
-    fun `layoutSquare all-light grid produces only background instruction`() {
+    suite.add("barcode-2d/layoutSquare-all-light-grid-produces-only-background-instruction") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val scene = layout(grid)
         // Only the background rect; no dark modules.
-        assertEquals(1, scene.instructions.size)
+        expect(scene.instructions.size).toBe(1)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare background instruction is a PaintRect`() {
+    suite.add("barcode-2d/layoutSquare-background-instruction-is-a-PaintRect") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val scene = layout(grid)
-        assertIs<PaintInstruction.PaintRect>(scene.instructions[0])
+        expect(scene.instructions[0]).toBeInstanceOf<PaintInstruction.PaintRect>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare background rect covers full canvas`() {
+    suite.add("barcode-2d/layoutSquare-background-rect-covers-full-canvas") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val scene = layout(grid)
         val bg = scene.instructions[0] as PaintInstruction.PaintRect
-        assertEquals(0, bg.x)
-        assertEquals(0, bg.y)
-        assertEquals(scene.width, bg.width)
-        assertEquals(scene.height, bg.height)
+        expect(bg.x).toBe(0)
+        expect(bg.y).toBe(0)
+        expect(bg.width).toBe(scene.width)
+        expect(bg.height).toBe(scene.height)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare background rect uses config background colour`() {
+    suite.add("barcode-2d/layoutSquare-background-rect-uses-config-background-colour") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
         val cfg = Barcode2DLayoutConfig(background = "#eeeeee")
         val scene = layout(grid, cfg)
         val bg = scene.instructions[0] as PaintInstruction.PaintRect
-        assertEquals("#eeeeee", bg.fill)
+        expect(bg.fill).toBe("#eeeeee")
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare scene background colour matches config`() {
+    suite.add("barcode-2d/layoutSquare-scene-background-colour-matches-config") {
         val grid = makeModuleGrid(rows = 3, cols = 3)
         val cfg = Barcode2DLayoutConfig(background = "#ffffff")
         val scene = layout(grid, cfg)
-        assertEquals("#ffffff", scene.background)
+        expect(scene.background).toBe("#ffffff")
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare single dark module produces two instructions`() {
+    suite.add("barcode-2d/layoutSquare-single-dark-module-produces-two-instructions") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val g2 = setModule(grid, row = 0, col = 0, dark = true)
         val scene = layout(g2)
         // 1 background + 1 dark module
-        assertEquals(2, scene.instructions.size)
+        expect(scene.instructions.size).toBe(2)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare dark module instruction is a PaintRect`() {
+    suite.add("barcode-2d/layoutSquare-dark-module-instruction-is-a-PaintRect") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val g2 = setModule(grid, row = 0, col = 0, dark = true)
         val scene = layout(g2)
-        assertIs<PaintInstruction.PaintRect>(scene.instructions[1])
+        expect(scene.instructions[1]).toBeInstanceOf<PaintInstruction.PaintRect>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare dark module x position accounts for quiet zone`() {
+    suite.add("barcode-2d/layoutSquare-dark-module-x-position-accounts-for-quiet-zone") {
         // row=0, col=2, moduleSizePx=10, quietZoneModules=4
         // x = 4*10 + 2*10 = 60
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val g2 = setModule(grid, row = 0, col = 2, dark = true)
         val scene = layout(g2)
         val rect = scene.instructions[1] as PaintInstruction.PaintRect
-        assertEquals(60, rect.x)
+        expect(rect.x).toBe(60)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare dark module y position accounts for quiet zone`() {
+    suite.add("barcode-2d/layoutSquare-dark-module-y-position-accounts-for-quiet-zone") {
         // row=3, col=0, moduleSizePx=10, quietZoneModules=4
         // y = 4*10 + 3*10 = 70
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val g2 = setModule(grid, row = 3, col = 0, dark = true)
         val scene = layout(g2)
         val rect = scene.instructions[1] as PaintInstruction.PaintRect
-        assertEquals(70, rect.y)
+        expect(rect.y).toBe(70)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare dark module has correct width and height`() {
+    suite.add("barcode-2d/layoutSquare-dark-module-has-correct-width-and-height") {
         // moduleSizePx=10
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val g2 = setModule(grid, row = 0, col = 0, dark = true)
         val scene = layout(g2)
         val rect = scene.instructions[1] as PaintInstruction.PaintRect
-        assertEquals(10, rect.width)
-        assertEquals(10, rect.height)
+        expect(rect.width).toBe(10)
+        expect(rect.height).toBe(10)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare dark module uses config foreground colour`() {
+    suite.add("barcode-2d/layoutSquare-dark-module-uses-config-foreground-colour") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val g2 = setModule(grid, row = 0, col = 0, dark = true)
         val cfg = Barcode2DLayoutConfig(foreground = "#000000")
         val scene = layout(g2, cfg)
         val rect = scene.instructions[1] as PaintInstruction.PaintRect
-        assertEquals("#000000", rect.fill)
+        expect(rect.fill).toBe("#000000")
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare multiple dark modules produce correct instruction count`() {
+    suite.add("barcode-2d/layoutSquare-multiple-dark-modules-produce-correct-instruction-count") {
         var grid = makeModuleGrid(rows = 5, cols = 5)
         grid = setModule(grid, row = 0, col = 0, dark = true)
         grid = setModule(grid, row = 1, col = 1, dark = true)
         grid = setModule(grid, row = 2, col = 2, dark = true)
         val scene = layout(grid)
         // 1 background + 3 dark modules
-        assertEquals(4, scene.instructions.size)
+        expect(scene.instructions.size).toBe(4)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare instructions are in row-major scan order`() {
+    suite.add("barcode-2d/layoutSquare-instructions-are-in-row-major-scan-order") {
         // Dark modules at (0,1) and (1,0): row-major means (0,1) comes first
         var grid = makeModuleGrid(rows = 5, cols = 5)
         grid = setModule(grid, row = 0, col = 1, dark = true)
@@ -534,26 +527,26 @@ class Barcode2DTest {
         val r2 = scene.instructions[2] as PaintInstruction.PaintRect
         // (0,1) → x=50, y=40; (1,0) → x=40, y=50
         // quietZonePx=40, so (0,1): x=40+1*10=50, y=40+0*10=40
-        assertEquals(50, r1.x)
-        assertEquals(40, r1.y)
+        expect(r1.x).toBe(50)
+        expect(r1.y).toBe(40)
         // (1,0): x=40+0*10=40, y=40+1*10=50
-        assertEquals(40, r2.x)
-        assertEquals(50, r2.y)
+        expect(r2.x).toBe(40)
+        expect(r2.y).toBe(50)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare first module at row=0 col=0 has coordinates at quietZonePx`() {
+    suite.add("barcode-2d/layoutSquare-first-module-at-row-0-col-0-has-coordinates-at-quietZonePx") {
         // x = y = quietZoneModules * moduleSizePx = 4 * 10 = 40
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val g2 = setModule(grid, row = 0, col = 0, dark = true)
         val scene = layout(g2)
         val rect = scene.instructions[1] as PaintInstruction.PaintRect
-        assertEquals(40, rect.x)
-        assertEquals(40, rect.y)
+        expect(rect.x).toBe(40)
+        expect(rect.y).toBe(40)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutSquare custom moduleSizePx affects dark module position`() {
+    suite.add("barcode-2d/layoutSquare-custom-moduleSizePx-affects-dark-module-position") {
         // row=1, col=2, moduleSizePx=5, quietZoneModules=4
         // x = 4*5 + 2*5 = 30
         // y = 4*5 + 1*5 = 25
@@ -562,25 +555,24 @@ class Barcode2DTest {
         val cfg = Barcode2DLayoutConfig(moduleSizePx = 5)
         val scene = layout(g2, cfg)
         val rect = scene.instructions[1] as PaintInstruction.PaintRect
-        assertEquals(30, rect.x)
-        assertEquals(25, rect.y)
+        expect(rect.x).toBe(30)
+        expect(rect.y).toBe(25)
+        Verdict.Pass
     }
 
     // =========================================================================
     // layoutHex — canvas dimensions
     // =========================================================================
-
-    @Test
-    fun `layoutHex 33x30 grid with default config produces non-zero canvas`() {
+    suite.add("barcode-2d/layoutHex-33x30-grid-with-default-config-produces-non-zero-canvas") {
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
         val cfg = Barcode2DLayoutConfig(moduleShape = ModuleShape.HEX)
         val scene = layout(grid, cfg)
-        assertTrue(scene.width > 0)
-        assertTrue(scene.height > 0)
+        expect(scene.width > 0).toBeTrue()
+        expect(scene.height > 0).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutHex canvas width accounts for odd-row offset`() {
+    suite.add("barcode-2d/layoutHex-canvas-width-accounts-for-odd-row-offset") {
         // hexWidth = 10
         // totalWidth = ((30 + 2*4) * 10 + 10/2.0).toInt() = (380 + 5).toInt() = 385
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
@@ -588,11 +580,11 @@ class Barcode2DTest {
         val scene = layout(grid, cfg)
         val hexWidth = 10.0
         val expected = ((30 + 2 * 4) * hexWidth + hexWidth / 2.0).toInt()
-        assertEquals(expected, scene.width)
+        expect(scene.width).toBe(expected)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutHex canvas height uses hexHeight row step`() {
+    suite.add("barcode-2d/layoutHex-canvas-height-uses-hexHeight-row-step") {
         // hexHeight = moduleSizePx * (sqrt(3)/2) ≈ 8.66
         // totalHeight = ((33 + 2*4) * hexHeight).toInt()
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
@@ -600,77 +592,76 @@ class Barcode2DTest {
         val scene = layout(grid, cfg)
         val hexHeight = 10.0 * (sqrt(3.0) / 2.0)
         val expected = ((33 + 2 * 4) * hexHeight).toInt()
-        assertEquals(expected, scene.height)
+        expect(scene.height).toBe(expected)
+        Verdict.Pass
     }
 
     // =========================================================================
     // layoutHex — instruction types and hex geometry
     // =========================================================================
-
-    @Test
-    fun `layoutHex all-light grid produces only background instruction`() {
+    suite.add("barcode-2d/layoutHex-all-light-grid-produces-only-background-instruction") {
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
         val cfg = Barcode2DLayoutConfig(moduleShape = ModuleShape.HEX)
         val scene = layout(grid, cfg)
-        assertEquals(1, scene.instructions.size)
-        assertIs<PaintInstruction.PaintRect>(scene.instructions[0])
+        expect(scene.instructions.size).toBe(1)
+        expect(scene.instructions[0]).toBeInstanceOf<PaintInstruction.PaintRect>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutHex single dark module produces PaintPath instruction`() {
+    suite.add("barcode-2d/layoutHex-single-dark-module-produces-PaintPath-instruction") {
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
         var g2 = setModule(grid, row = 0, col = 0, dark = true)
         val cfg = Barcode2DLayoutConfig(moduleShape = ModuleShape.HEX)
         val scene = layout(g2, cfg)
-        assertEquals(2, scene.instructions.size)
-        assertIs<PaintInstruction.PaintPath>(scene.instructions[1])
+        expect(scene.instructions.size).toBe(2)
+        expect(scene.instructions[1]).toBeInstanceOf<PaintInstruction.PaintPath>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutHex PaintPath has 7 commands for a hexagon`() {
+    suite.add("barcode-2d/layoutHex-PaintPath-has-7-commands-for-a-hexagon") {
         // A flat-top hexagon: MoveTo + 5 LineTo + ClosePath = 7 commands
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
         var g2 = setModule(grid, row = 0, col = 0, dark = true)
         val cfg = Barcode2DLayoutConfig(moduleShape = ModuleShape.HEX)
         val scene = layout(g2, cfg)
         val path = scene.instructions[1] as PaintInstruction.PaintPath
-        assertEquals(7, path.commands.size)
+        expect(path.commands.size).toBe(7)
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutHex PaintPath starts with MoveTo`() {
+    suite.add("barcode-2d/layoutHex-PaintPath-starts-with-MoveTo") {
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
         var g2 = setModule(grid, row = 0, col = 0, dark = true)
         val cfg = Barcode2DLayoutConfig(moduleShape = ModuleShape.HEX)
         val scene = layout(g2, cfg)
         val path = scene.instructions[1] as PaintInstruction.PaintPath
-        assertIs<PathCommand.MoveTo>(path.commands[0])
+        expect(path.commands[0]).toBeInstanceOf<PathCommand.MoveTo>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutHex PaintPath ends with ClosePath`() {
+    suite.add("barcode-2d/layoutHex-PaintPath-ends-with-ClosePath") {
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
         var g2 = setModule(grid, row = 0, col = 0, dark = true)
         val cfg = Barcode2DLayoutConfig(moduleShape = ModuleShape.HEX)
         val scene = layout(g2, cfg)
         val path = scene.instructions[1] as PaintInstruction.PaintPath
-        assertIs<PathCommand.ClosePath>(path.commands[6])
+        expect(path.commands[6]).toBeInstanceOf<PathCommand.ClosePath>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutHex PaintPath commands 1-5 are LineTo`() {
+    suite.add("barcode-2d/layoutHex-PaintPath-commands-1-5-are-LineTo") {
         val grid = makeModuleGrid(rows = 33, cols = 30, moduleShape = ModuleShape.HEX)
         var g2 = setModule(grid, row = 0, col = 0, dark = true)
         val cfg = Barcode2DLayoutConfig(moduleShape = ModuleShape.HEX)
         val scene = layout(g2, cfg)
         val path = scene.instructions[1] as PaintInstruction.PaintPath
         for (i in 1..5) {
-            assertIs<PathCommand.LineTo>(path.commands[i], "Command $i should be LineTo")
+            expect(path.commands[i]).toBeInstanceOf<PathCommand.LineTo>()
         }
+        Verdict.Pass
     }
 
-    @Test
-    fun `layoutHex odd row is offset by half hexWidth`() {
+    suite.add("barcode-2d/layoutHex-odd-row-is-offset-by-half-hexWidth") {
         // For row=1 (odd), cx should include an extra hexWidth/2
         // row=1, col=0, moduleSizePx=10, quietZoneModules=4
         // hexWidth=10, hexHeight=10*sqrt(3)/2
@@ -694,57 +685,56 @@ class Barcode2DTest {
         // Row 1 center x ≈ 45 + R*cos(0) = 45 + circumR
         // So move2.x should be 5 more than move1.x
         val diff = move2.x - move1.x
-        assertEquals(5.0, diff, 1e-9)
+        expect(abs((diff) - (5.0)) <= 1e-9).toBeTrue()
+        Verdict.Pass
     }
 
     // =========================================================================
     // buildFlatTopHexPath — geometry helper
     // =========================================================================
-
-    @Test
-    fun `buildFlatTopHexPath returns 7 commands`() {
+    suite.add("barcode-2d/buildFlatTopHexPath-returns-7-commands") {
         val cmds = buildFlatTopHexPath(cx = 50.0, cy = 50.0, circumR = 10.0)
-        assertEquals(7, cmds.size)
+        expect(cmds.size).toBe(7)
+        Verdict.Pass
     }
 
-    @Test
-    fun `buildFlatTopHexPath first command is MoveTo`() {
+    suite.add("barcode-2d/buildFlatTopHexPath-first-command-is-MoveTo") {
         val cmds = buildFlatTopHexPath(cx = 50.0, cy = 50.0, circumR = 10.0)
-        assertIs<PathCommand.MoveTo>(cmds[0])
+        expect(cmds[0]).toBeInstanceOf<PathCommand.MoveTo>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `buildFlatTopHexPath last command is ClosePath`() {
+    suite.add("barcode-2d/buildFlatTopHexPath-last-command-is-ClosePath") {
         val cmds = buildFlatTopHexPath(cx = 50.0, cy = 50.0, circumR = 10.0)
-        assertIs<PathCommand.ClosePath>(cmds[6])
+        expect(cmds[6]).toBeInstanceOf<PathCommand.ClosePath>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `buildFlatTopHexPath vertex 0 is at angle 0 from center`() {
+    suite.add("barcode-2d/buildFlatTopHexPath-vertex-0-is-at-angle-0-from-center") {
         val cx = 100.0
         val cy = 100.0
         val r = 20.0
         val cmds = buildFlatTopHexPath(cx, cy, r)
         val v0 = cmds[0] as PathCommand.MoveTo
         // angle=0: x=cx+r*cos(0)=cx+r, y=cy+r*sin(0)=cy
-        assertEquals(cx + r, v0.x, 1e-9)
-        assertEquals(cy, v0.y, 1e-9)
+        expect(abs((v0.x) - (cx + r)) <= 1e-9).toBeTrue()
+        expect(abs((v0.y) - (cy)) <= 1e-9).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun `buildFlatTopHexPath vertex 1 is at angle 60 degrees`() {
+    suite.add("barcode-2d/buildFlatTopHexPath-vertex-1-is-at-angle-60-degrees") {
         val cx = 0.0
         val cy = 0.0
         val r = 10.0
         val cmds = buildFlatTopHexPath(cx, cy, r)
         val v1 = cmds[1] as PathCommand.LineTo
         val angle = Math.PI / 3.0  // 60 degrees
-        assertEquals(r * Math.cos(angle), v1.x, 1e-9)
-        assertEquals(r * Math.sin(angle), v1.y, 1e-9)
+        expect(abs((v1.x) - (r * Math.cos(angle))) <= 1e-9).toBeTrue()
+        expect(abs((v1.y) - (r * Math.sin(angle))) <= 1e-9).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun `buildFlatTopHexPath all vertices are at circumRadius from center`() {
+    suite.add("barcode-2d/buildFlatTopHexPath-all-vertices-are-at-circumRadius-from-center") {
         val cx = 50.0
         val cy = 50.0
         val r = 15.0
@@ -756,23 +746,22 @@ class Barcode2DTest {
                 else                  -> continue
             }
             val dist = Math.sqrt((vx - cx) * (vx - cx) + (vy - cy) * (vy - cy))
-            assertEquals(r, dist, 1e-9, "Vertex $i should be at distance $r from center")
+            expect(abs((dist) - (r)) <= 1e-9).toBeTrue()
         }
+        Verdict.Pass
     }
 
     // =========================================================================
     // ModuleRole enum
     // =========================================================================
-
-    @Test
-    fun `ModuleRole all values are distinct`() {
+    suite.add("barcode-2d/ModuleRole-all-values-are-distinct") {
         val roles = ModuleRole.values()
-        assertEquals(8, roles.size)
-        assertEquals(8, roles.toSet().size)
+        expect(roles.size).toBe(8)
+        expect(roles.toSet().size).toBe(8)
+        Verdict.Pass
     }
 
-    @Test
-    fun `ModuleRole when expression is exhaustive`() {
+    suite.add("barcode-2d/ModuleRole-when-expression-is-exhaustive") {
         val role = ModuleRole.DATA
         val name = when (role) {
             ModuleRole.FINDER    -> "finder"
@@ -784,73 +773,71 @@ class Barcode2DTest {
             ModuleRole.ECC       -> "ecc"
             ModuleRole.PADDING   -> "padding"
         }
-        assertEquals("data", name)
+        expect(name).toBe("data")
+        Verdict.Pass
     }
 
     // =========================================================================
     // ModuleAnnotation
     // =========================================================================
-
-    @Test
-    fun `ModuleAnnotation stores role and dark flag`() {
+    suite.add("barcode-2d/ModuleAnnotation-stores-role-and-dark-flag") {
         val ann = ModuleAnnotation(role = ModuleRole.DATA, dark = true)
-        assertEquals(ModuleRole.DATA, ann.role)
-        assertTrue(ann.dark)
+        expect(ann.role).toBe(ModuleRole.DATA)
+        expect(ann.dark).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun `ModuleAnnotation optional fields default to null`() {
+    suite.add("barcode-2d/ModuleAnnotation-optional-fields-default-to-null") {
         val ann = ModuleAnnotation(role = ModuleRole.ECC, dark = false)
-        assertEquals(null, ann.codewordIndex)
-        assertEquals(null, ann.bitIndex)
+        expect(ann.codewordIndex).toBe(null)
+        expect(ann.bitIndex).toBe(null)
+        Verdict.Pass
     }
 
-    @Test
-    fun `ModuleAnnotation stores codeword and bit indices`() {
+    suite.add("barcode-2d/ModuleAnnotation-stores-codeword-and-bit-indices") {
         val ann = ModuleAnnotation(
             role = ModuleRole.DATA,
             dark = true,
             codewordIndex = 3,
             bitIndex = 7,
         )
-        assertEquals(3, ann.codewordIndex)
-        assertEquals(7, ann.bitIndex)
+        expect(ann.codewordIndex).toBe(3)
+        expect(ann.bitIndex).toBe(7)
+        Verdict.Pass
     }
 
-    @Test
-    fun `ModuleAnnotation metadata is empty by default`() {
+    suite.add("barcode-2d/ModuleAnnotation-metadata-is-empty-by-default") {
         val ann = ModuleAnnotation(role = ModuleRole.FINDER, dark = true)
-        assertEquals(emptyMap<String, String>(), ann.metadata)
+        expect(ann.metadata).toBe(emptyMap<String, String>())
+        Verdict.Pass
     }
 
-    @Test
-    fun `ModuleAnnotation stores metadata`() {
+    suite.add("barcode-2d/ModuleAnnotation-stores-metadata") {
         val ann = ModuleAnnotation(
             role = ModuleRole.FORMAT,
             dark = false,
             metadata = mapOf("qr:mask" to "3"),
         )
-        assertEquals("3", ann.metadata["qr:mask"])
+        expect(ann.metadata["qr:mask"]).toBe("3")
+        Verdict.Pass
     }
 
     // =========================================================================
     // AnnotatedModuleGrid
     // =========================================================================
-
-    @Test
-    fun `AnnotatedModuleGrid stores grid and annotations`() {
+    suite.add("barcode-2d/AnnotatedModuleGrid-stores-grid-and-annotations") {
         val grid = makeModuleGrid(rows = 2, cols = 2)
         val anns: List<List<ModuleAnnotation?>> = listOf(
             listOf(null, null),
             listOf(null, null),
         )
         val ag = AnnotatedModuleGrid(grid = grid, annotations = anns)
-        assertEquals(grid, ag.grid)
-        assertEquals(anns, ag.annotations)
+        expect(ag.grid).toBe(grid)
+        expect(ag.annotations).toBe(anns)
+        Verdict.Pass
     }
 
-    @Test
-    fun `AnnotatedModuleGrid annotation at 0_0 is accessible`() {
+    suite.add("barcode-2d/AnnotatedModuleGrid-annotation-at-0_0-is-accessible") {
         val grid = makeModuleGrid(rows = 2, cols = 2)
         val ann = ModuleAnnotation(role = ModuleRole.FINDER, dark = true)
         val anns: List<List<ModuleAnnotation?>> = listOf(
@@ -858,53 +845,71 @@ class Barcode2DTest {
             listOf(null, null),
         )
         val ag = AnnotatedModuleGrid(grid = grid, annotations = anns)
-        assertEquals(ann, ag.annotations[0][0])
+        expect(ag.annotations[0][0]).toBe(ann)
+        Verdict.Pass
     }
 
     // =========================================================================
     // Exception hierarchy
     // =========================================================================
-
-    @Test
-    fun `Barcode2DException extends Exception`() {
+    suite.add("barcode-2d/Barcode2DException-extends-Exception") {
         val e = Barcode2DException("msg")
-        assertTrue(e is Exception)
-        assertEquals("msg", e.message)
+        expect(e is Exception).toBeTrue()
+        expect(e.message).toBe("msg")
+        Verdict.Pass
     }
 
-    @Test
-    fun `InvalidBarcode2DConfigException message is preserved`() {
+    suite.add("barcode-2d/InvalidBarcode2DConfigException-message-is-preserved") {
         val e = InvalidBarcode2DConfigException("moduleSizePx must be > 0")
-        assertEquals("moduleSizePx must be > 0", e.message)
+        expect(e.message).toBe("moduleSizePx must be > 0")
+        Verdict.Pass
     }
 
-    @Test
-    fun `layout error message mentions moduleSizePx when moduleSizePx is 0`() {
+    suite.add("barcode-2d/layout-error-message-mentions-moduleSizePx-when-moduleSizePx-is-0") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val cfg = Barcode2DLayoutConfig(moduleSizePx = 0)
-        val e = assertThrows<InvalidBarcode2DConfigException> {
+        val e = try {
             layout(grid, cfg)
-        }
-        assertTrue(e.message!!.contains("moduleSizePx"))
+        
+        throw BootstrapAssertionError("expected InvalidBarcode2DConfigException to be thrown")
+    } catch (caught: InvalidBarcode2DConfigException) {
+        caught
+    }
+        expect(e.message!!.contains("moduleSizePx")).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layout error message mentions quietZoneModules when negative`() {
+    suite.add("barcode-2d/layout-error-message-mentions-quietZoneModules-when-negative") {
         val grid = makeModuleGrid(rows = 5, cols = 5)
         val cfg = Barcode2DLayoutConfig(quietZoneModules = -1)
-        val e = assertThrows<InvalidBarcode2DConfigException> {
+        val e = try {
             layout(grid, cfg)
-        }
-        assertTrue(e.message!!.contains("quietZoneModules"))
+        
+        throw BootstrapAssertionError("expected InvalidBarcode2DConfigException to be thrown")
+    } catch (caught: InvalidBarcode2DConfigException) {
+        caught
+    }
+        expect(e.message!!.contains("quietZoneModules")).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun `layout error message mentions moduleShape on mismatch`() {
+    suite.add("barcode-2d/layout-error-message-mentions-moduleShape-on-mismatch") {
         val grid = makeModuleGrid(rows = 5, cols = 5, moduleShape = ModuleShape.SQUARE)
         val cfg = Barcode2DLayoutConfig(moduleShape = ModuleShape.HEX)
-        val e = assertThrows<InvalidBarcode2DConfigException> {
+        val e = try {
             layout(grid, cfg)
-        }
-        assertTrue(e.message!!.contains("moduleShape"))
+        
+        throw BootstrapAssertionError("expected InvalidBarcode2DConfigException to be thrown")
+    } catch (caught: InvalidBarcode2DConfigException) {
+        caught
     }
+        expect(e.message!!.contains("moduleShape")).toBeTrue()
+        Verdict.Pass
+    }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

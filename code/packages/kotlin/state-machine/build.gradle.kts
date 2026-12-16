@@ -22,19 +22,55 @@ tasks.withType<JavaCompile> {
 
 dependencies {
     implementation("com.codingadventures:directed-graph")
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
 }
 
-tasks.test { useJUnitPlatform(); finalizedBy(tasks.jacocoTestReport) }
-jacoco { toolVersion = "0.8.12" }
-tasks.jacocoTestReport {
-    dependsOn(tasks.test)
-    reports { xml.required.set(true); html.required.set(true) }
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.statemachine.StateMachineTestKt")
+    outputs.upToDateWhen { false }
 }
+
+jacoco { toolVersion = "0.8.12" }
+
+jacoco.applyTo(runTests.get())
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
+    finalizedBy(tasks.jacocoTestReport)
+}
+
+tasks.jacocoTestReport {
+    dependsOn(runTests)
+    executionData.setFrom(
+        runTests.get().extensions.getByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java).destinationFile,
+    )
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+}
+
 tasks.jacocoTestCoverageVerification {
     dependsOn(tasks.jacocoTestReport)
-    violationRules { rule { limit { counter = "LINE"; value = "COVEREDRATIO"; minimum = "0.95".toBigDecimal() } } }
+    executionData.setFrom(
+        runTests.get().extensions.getByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java).destinationFile,
+    )
+    violationRules {
+        rule {
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = "0.95".toBigDecimal()
+            }
+        }
+    }
 }
-tasks.named("check") { dependsOn(tasks.jacocoTestCoverageVerification) }
+
+tasks.named("check") {
+    dependsOn(tasks.jacocoTestCoverageVerification)
+}

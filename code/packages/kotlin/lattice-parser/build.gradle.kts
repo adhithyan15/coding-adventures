@@ -29,11 +29,17 @@ dependencies {
     api("com.codingadventures:lexer")
     api("com.codingadventures:parser")
     api("com.codingadventures:lattice-lexer")
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
+}
+
+val runTests by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    outputs.upToDateWhen { false }
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.latticeparser.LatticeParserTestKt")
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

@@ -1,0 +1,6347 @@
+{
+ "decided_by": "LLM curator (Claude); every entry below is an LLM judgment",
+ "cases": {
+  "PMC13367093": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "angiography+troponin",
+   "final_dx": "Anterior STEMI due to 90% proximal LAD stenosis (temporally associated with cefaclor)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     29,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      42,
+      43
+     ],
+     [
+      49,
+      49
+     ]
+    ],
+    "final_dx": [
+     [
+      43,
+      43
+     ]
+    ],
+    "disposition": [
+     [
+      42,
+      43
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Sentence 42 (working diagnosis) deliberately excluded from presentation."
+  },
+  "PMC13343773": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "angiography normal + takotsubo criteria",
+   "final_dx": "Takotsubo cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     23,
+     29
+    ],
+    [
+     31,
+     32
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      35,
+      36
+     ],
+     [
+      42,
+      42
+     ]
+    ],
+    "final_dx": [
+     [
+      36,
+      37
+     ],
+     [
+      40,
+      40
+     ],
+     [
+      47,
+      47
+     ]
+    ],
+    "disposition": [
+     [
+      34,
+      34
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Sentence 33 (later resolution of STE) and 34 (treated as ACS) excluded."
+  },
+  "PMC13330564": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "angiography no obstruction + echo",
+   "final_dx": "Takotsubo cardiomyopathy after electroconvulsive therapy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     27,
+     39
+    ],
+    [
+     41,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      43,
+      43
+     ],
+     [
+      44,
+      44
+     ]
+    ],
+    "final_dx": [
+     [
+      44,
+      44
+     ]
+    ],
+    "disposition": [
+     [
+      43,
+      43
+     ],
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Sentence 40 (troponin 'maximum') excluded as it reports a peak, not an initial value; 42 (serial EKG) excluded."
+  },
+  "PMC13418012": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "serial troponin normal + CT/invasive angiography non-obstructive + CMR",
+   "final_dx": "Apical hypertrophic cardiomyopathy (Yamaguchi syndrome)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     39,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      43,
+      43
+     ],
+     [
+      48,
+      48
+     ]
+    ],
+    "final_dx": [
+     [
+      53,
+      53
+     ],
+     [
+      55,
+      55
+     ]
+    ],
+    "disposition": [
+     [
+      44,
+      44
+     ],
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "42 excluded: it names ACS/Wellens/NSTEMI as interpretation of the ECG."
+  },
+  "PMC13420605": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "CT aortography dissection; left main patent",
+   "final_dx": "Acute Stanford type A aortic dissection mimicking left-main ACS",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     16,
+     17
+    ],
+    [
+     21,
+     21
+    ],
+    {
+     "sent": 22,
+     "end_before": ", a pattern concerning"
+    },
+    [
+     24,
+     25
+    ],
+    [
+     27,
+     29
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      38,
+      39
+     ]
+    ],
+    "final_dx": [
+     [
+      38,
+      38
+     ]
+    ],
+    "disposition": [
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Sentences 18-19 (take-home messages), 20 (intubation), 23 (intimal flap) excluded. Sentence 22 trimmed before the clause naming LMCA occlusion (audit-found leak)."
+  },
+  "PMC13379859": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal coronaries at catheterization; ACS explicitly ruled out",
+   "final_dx": "Primary cardiac (left atrial) leiomyosarcoma causing the chest pain",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     18,
+     21
+    ],
+    {
+     "sent": 22,
+     "end_before": " Remaining laboratory"
+    },
+    [
+     23,
+     24
+    ],
+    [
+     27,
+     27
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      48,
+      49
+     ],
+     [
+      62,
+      62
+     ]
+    ],
+    "final_dx": [
+     [
+      71,
+      71
+     ],
+     [
+      73,
+      73
+     ]
+    ],
+    "disposition": [
+     [
+      25,
+      25
+     ],
+     [
+      60,
+      61
+     ]
+    ]
+   },
+   "setting": "initial assessment (on arrival)",
+   "note": "25 (cardiology consulted for unstable angina and new-onset HF) excluded as a working diagnosis. Sentence 22 trimmed before 'serial high sensitivity troponins' (later normal results)."
+  },
+  "PMC13355441": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "alternative diagnosis confirmed by CT pulmonary angiography (ACS not explicitly excluded in text)",
+   "final_dx": "Saddle pulmonary embolism with right-ventricular strain",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     23,
+     26
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      29,
+      29
+     ]
+    ],
+    "final_dx": [
+     [
+      29,
+      30
+     ]
+    ],
+    "disposition": [
+     [
+      41,
+      41
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "ACS-no rests on a confirmed alternative cause only."
+  },
+  "PMC13420616": {
+   "include": false,
+   "reason": "inpatient post-transplant dyspnea (3-week course), not an acute chest-pain/ED first-assessment presentation; final diagnosis pulmonary hypertension"
+  },
+  "PMC13426198": {
+   "include": false,
+   "reason": "no chest pain (anaphylaxis with dyspnea); final label MINOCA/Kounis-type injury is ambiguous w.r.t. the ACS definition (STEMI/NSTEMI/UA with coronary basis)"
+  },
+  "PMC13332954": {
+   "include": false,
+   "reason": "presenting complaint abdominal pain/fever, not chest pain or an ACS-equivalent; diagnosis SLE myocarditis developed after admission"
+  },
+  "PMC13389707": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "coronary angiography without obstructive disease",
+   "final_dx": "Ruptured pheochromocytoma with catecholamine-related myocardial injury",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     28
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      36,
+      36
+     ]
+    ],
+    "final_dx": [
+     [
+      54,
+      54
+     ]
+    ],
+    "disposition": [
+     [
+      32,
+      32
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "29 (positive troponin + suspected ACS) excluded: contains a working diagnosis."
+  },
+  "PMC13375435": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "coronary angiography 95% LAD stenosis treated with PCI; clinical diagnosis unstable angina",
+   "final_dx": "Unstable angina due to severe mid-LAD stenosis (troponin-negative)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     37
+    ],
+    [
+     39,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      43,
+      43
+     ],
+     [
+      49,
+      49
+     ]
+    ],
+    "final_dx": [
+     [
+      43,
+      43
+     ],
+     [
+      49,
+      49
+     ]
+    ],
+    "disposition": [
+     [
+      45,
+      45
+     ],
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "38 (serial troponins at 3 and 6 h) excluded as later results; 42-43 (treated as UA) excluded."
+  },
+  "PMC13379917": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "troponin 22000 ng/L, CMR infarct pattern, CT/OCT intramural hematoma of LAD",
+   "final_dx": "Acute myocardial infarction due to coronary (LAD) intramural hematoma after chest impact",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     20
+    ],
+    [
+     24,
+     27
+    ],
+    [
+     31,
+     32
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      22,
+      22
+     ],
+     [
+      40,
+      40
+     ]
+    ],
+    "final_dx": [
+     [
+      42,
+      43
+     ],
+     [
+      51,
+      51
+     ]
+    ],
+    "disposition": [
+     [
+      28,
+      28
+     ],
+     [
+      45,
+      45
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "22-23 (case-report framing as ACS cause) and 29 (angiography result) excluded."
+  },
+  "PMC13428255": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "coronary angiography without coronary disease; apical ballooning resolved at follow-up",
+   "final_dx": "Takotsubo-pattern apical ballooning in mid-ventricular obstructive hypertrophic cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     30,
+     40
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      53,
+      53
+     ]
+    ],
+    "final_dx": [
+     [
+      42,
+      42
+     ],
+     [
+      55,
+      55
+     ]
+    ],
+    "disposition": [
+     [
+      53,
+      54
+     ]
+    ]
+   },
+   "setting": "initial assessment",
+   "note": "41 (maximum troponin) and 42+ (echo) excluded as later results."
+  },
+  "PMC13431896": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "angiography without significant stenosis; endomyocardial biopsy",
+   "final_dx": "Fulminant eosinophilic myocarditis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     27,
+     29
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      32,
+      32
+     ]
+    ],
+    "final_dx": [
+     [
+      40,
+      40
+     ]
+    ],
+    "disposition": [
+     [
+      31,
+      31
+     ]
+    ]
+   },
+   "setting": "initial assessment (local clinic)",
+   "note": "Thin presentation (3 sentences); dyspnea/fever with ST elevation; chest-pain equivalent only."
+  },
+  "PMC13388398": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography complete LMCA occlusion, troponin rise",
+   "final_dx": "Acute STEMI-equivalent from complete left main coronary occlusion (South African flag sign ECG)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     23
+    ],
+    {
+     "sent": 24,
+     "end_before": ", consistent with the early"
+    },
+    [
+     26,
+     29
+    ],
+    [
+     31,
+     31
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      35,
+      35
+     ],
+     [
+      47,
+      47
+     ]
+    ],
+    "final_dx": [
+     [
+      35,
+      35
+     ]
+    ],
+    "disposition": [
+     [
+      33,
+      33
+     ],
+     [
+      35,
+      35
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "25 (later confirmation) and 32 (initial working diagnosis STEMI) excluded. Sentence 30 excluded: it names acute LMCA occlusion (audit-found leak). Sentence 24 trimmed before 'consistent with the early pre-peak phase' (hindsight interpretation)."
+  },
+  "PMC13332496": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "angiography without culprit stenosis + CMR definitive",
+   "final_dx": "Loeffler (eosinophilic) endocarditis in hypereosinophilic syndrome, mimicking NSTEMI",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     26,
+     34
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      37,
+      39
+     ],
+     [
+      41,
+      41
+     ]
+    ],
+    "final_dx": [
+     [
+      41,
+      43
+     ]
+    ],
+    "disposition": [
+     [
+      37,
+      37
+     ],
+     [
+      48,
+      48
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "28 mentions a PRIOR NSTEMI (history). 35 echo and 36 (suspected NSTEMI) excluded."
+  },
+  "PMC13442658": {
+   "include": false,
+   "reason": "final diagnosis only 'suspected' Type 1 Kounis syndrome after normal angiography; ACS yes/no not definitively settled; presentation text itself names the working diagnosis"
+  },
+  "PMC13420607": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "CCTA without obstructive CAD; genetic confirmation",
+   "final_dx": "PRKAG2-related cardiomyopathy with severe LVH and pre-excitation",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     20
+    ],
+    [
+     24,
+     27
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      28,
+      28
+     ]
+    ],
+    "final_dx": [
+     [
+      47,
+      47
+     ]
+    ],
+    "disposition": [
+     [
+      28,
+      29
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "22-23 (take-home messages) excluded. Disposition: report does not state admission explicitly; imaging work-up implies further workup."
+  },
+  "PMC13323645": {
+   "include": false,
+   "reason": "presenting complaint epigastric/abdominal pain with DKA; final diagnoses (DKA, pancreatitis, cholecystitis) are non-cardiac and the report is not an ACS differential"
+  },
+  "PMC13373379": {
+   "include": false,
+   "reason": "presenting complaint syncope/sudden cardiac death in a 19-year-old, not chest pain"
+  },
+  "PMC13379924": {
+   "include": false,
+   "reason": "athlete with premature ventricular contractions, not an acute chest pain presentation"
+  },
+  "PMC13441228": {
+   "include": false,
+   "reason": "painless aortic dissection; no chest pain or equivalent presenting symptom"
+  },
+  "PMC13426085": {
+   "include": false,
+   "reason": "ACS yes/no not confirmed: first admission presumptive CAD diagnosis, patient declined coronary CT; later diagnosis is mitral chordal rupture without coronary imaging stated"
+  },
+  "PMC13428609": {
+   "include": false,
+   "reason": "ACS exclusion basis not documented in the reviewed narrative (no angiography/CMR cited; troponin peak only 0.04 ng/mL); curator could not point to a confirmatory sentence"
+  },
+  "PMC13420050": {
+   "include": false,
+   "reason": "angiography cancelled; NSTEMI vs myocarditis in leptospirosis left as 'suspected' - ACS not settled"
+  },
+  "PMC13347964": {
+   "include": false,
+   "reason": "post-operative desaturation after spine surgery; not an acute chest pain presentation"
+  },
+  "PMC13449602": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal coronary angiography; CMR without LGE/edema",
+   "final_dx": "Pheochromocytoma with catecholamine-mediated myocardial injury",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     26,
+     40
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      43,
+      43
+     ],
+     [
+      46,
+      46
+     ]
+    ],
+    "final_dx": [
+     [
+      55,
+      55
+     ],
+     [
+      57,
+      57
+     ]
+    ],
+    "disposition": [
+     [
+      42,
+      42
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "41 (serial troponin + echo) and 42 (suspicion of ACS) excluded."
+  },
+  "PMC13453318": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "ECG inferior STE, elevated troponin, angiography severe RCA stenosis, PCI",
+   "final_dx": "Inferior STEMI (RCA culprit) presenting as acute diarrhea",
+   "disposition": "admit_workup",
+   "atypical_presentation": true,
+   "pres": [
+    [
+     21,
+     28
+    ],
+    [
+     30,
+     30
+    ],
+    {
+     "sent": 31,
+     "end_before": ", findings consistent"
+    }
+   ],
+   "gt": {
+    "acs": [
+     [
+      34,
+      34
+     ],
+     [
+      41,
+      41
+     ]
+    ],
+    "final_dx": [
+     [
+      31,
+      31
+     ],
+     [
+      34,
+      34
+     ]
+    ],
+    "disposition": [
+     [
+      32,
+      32
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Patient DENIED chest pain (diarrhea only): atypical ACS presentation, flagged. Sentence 31 trimmed before its interpretive clause naming STEMI."
+  },
+  "PMC13450911": {
+   "include": false,
+   "reason": "10-year history of recurrent chest tightness seen in a cardiology clinic (chronic, not acute ED); final diagnosis hookworm-related eosinophilia explains symptoms only by association"
+  },
+  "PMC13475842": {
+   "include": false,
+   "reason": "myocardial infarction with normal coronaries from paradoxical embolism: acute MI but not a coronary-atherothrombotic ACS; classification (STEMI/NSTEMI/UA) ambiguous"
+  },
+  "PMC13462042": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography: acute thrombotic RCA occlusion; troponin I 7.3 ug/L",
+   "final_dx": "Acute myocardial infarction (acute thrombotic RCA occlusion) with cardiogenic shock and refractory VF",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     25,
+     27
+    ],
+    {
+     "sent": 28,
+     "end_before": " (), supporting the diagnosis"
+    },
+    [
+     29,
+     29
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      34,
+      34
+     ]
+    ],
+    "final_dx": [
+     [
+      34,
+      34
+     ]
+    ],
+    "disposition": [
+     [
+      33,
+      33
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "30 (AMI with CS diagnosed) excluded. Presentation includes prior-MI history and troponin result, which are first-assessment data. Sentence 28 trimmed before 'supporting the diagnosis of AMI' (audit-found leak)."
+  },
+  "PMC13463805": {
+   "include": false,
+   "reason": "multivessel stenosis with anomalous LCx; the report never labels the presentation STEMI/NSTEMI/UA, so ACS yes/no is not settled"
+  },
+  "PMC13476975": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "alternative diagnosis confirmed by CT and thoracoscopic finding of esophageal tear (ACS not discussed)",
+   "final_dx": "Spontaneous esophageal rupture (Boerhaave syndrome) with right pneumothorax",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     35,
+     43
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      56,
+      56
+     ]
+    ],
+    "final_dx": [
+     [
+      51,
+      51
+     ],
+     [
+      56,
+      56
+     ]
+    ],
+    "disposition": [
+     [
+      53,
+      53
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Epigastric pain presentation; 44 (chest radiograph pneumothorax) and later imaging excluded."
+  },
+  "PMC13355750": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "non-obstructive coronaries on CCTA; wall-motion resolution at 1 month",
+   "final_dx": "Midventricular takotsubo cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     16,
+     19
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      25,
+      25
+     ],
+     [
+      31,
+      31
+     ]
+    ],
+    "final_dx": [
+     [
+      20,
+      20
+     ],
+     [
+      26,
+      27
+     ],
+     [
+      31,
+      31
+     ]
+    ],
+    "disposition": [
+     [
+      30,
+      30
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "19 initial point-of-care echo is first-assessment data. Final diagnosis wording leans on the report title as well."
+  },
+  "PMC13506299": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "emergent angiography without stenosis or spasm; histology-confirmed pheochromocytoma",
+   "final_dx": "Pheochromocytoma crisis with stress-induced cardiomyopathy mimicking anterior/inferior STEMI",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     31,
+     34
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      35,
+      35
+     ],
+     [
+      52,
+      52
+     ]
+    ],
+    "final_dx": [
+     [
+      52,
+      52
+     ],
+     [
+      54,
+      54
+     ]
+    ],
+    "disposition": [
+     [
+      36,
+      36
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Presentation ends before angiography (35)."
+  },
+  "PMC13529536": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography: total LMCA occlusion, TIMI 0; troponin I peak",
+   "final_dx": "Acute total left main coronary artery occlusion with de Winter ECG pattern (STEMI-equivalent)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     23
+    ],
+    {
+     "sent": 24,
+     "end_before": ", suggestive of the de Winter"
+    },
+    [
+     25,
+     26
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      27,
+      27
+     ],
+     [
+      30,
+      30
+     ]
+    ],
+    "final_dx": [
+     [
+      27,
+      27
+     ]
+    ],
+    "disposition": [
+     [
+      27,
+      27
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Sentence 24 trimmed before the clause naming the de Winter pattern."
+  },
+  "PMC13536974": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "invasive angiography: no significant coronary disease; echo apical HCM",
+   "final_dx": "Apical hypertrophic cardiomyopathy mimicking Wellens syndrome",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     26,
+     32
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      37,
+      37
+     ]
+    ],
+    "final_dx": [
+     [
+      46,
+      46
+     ]
+    ],
+    "disposition": [
+     [
+      36,
+      36
+     ]
+    ]
+   },
+   "setting": "initial assessment (cardiology evaluation then referral)",
+   "note": "33 (initially interpreted as Wellens) excluded."
+  },
+  "PMC13506155": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "cardiac catheterization non-obstructive; ventriculography stress-induced pattern",
+   "final_dx": "Influenza A-associated Takotsubo (stress-induced) cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     28
+    ],
+    [
+     30,
+     30
+    ],
+    [
+     35,
+     37
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      45,
+      45
+     ]
+    ],
+    "final_dx": [
+     [
+      46,
+      46
+     ]
+    ],
+    "disposition": [
+     [
+      41,
+      41
+     ],
+     [
+      45,
+      45
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "First ED visit (13-18, discharged with influenza) excluded as outcome-bearing; 31-33 differential excluded; 38+ later tests."
+  },
+  "PMC13518030": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "ECG without ischemic changes; serial high-sensitivity troponins 20/16/20 ng/L; alternative diagnosis confirmed by pericardiocentesis culture",
+   "final_dx": "Purulent pericarditis (Klebsiella variicola) with early tamponade physiology, with concomitant hyperglycemic crisis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     28,
+     34
+    ],
+    [
+     45,
+     45
+    ],
+    [
+     47,
+     50
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      48,
+      48
+     ],
+     [
+      62,
+      62
+     ]
+    ],
+    "final_dx": [
+     [
+      62,
+      64
+     ]
+    ],
+    "disposition": [
+     [
+      59,
+      59
+     ],
+     [
+      63,
+      63
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "35-44 (CPC-EM capsule summary) excluded: it names the diagnosis."
+  },
+  "PMC13523124": {
+   "include": false,
+   "reason": "recurrent chest pain 3 weeks after a STEMI/PCI with prior Dressler treatment; the question becomes LV thrombus, not a first-assessment ACS vs non-ACS differential"
+  },
+  "PMC13526158": {
+   "include": false,
+   "reason": "final diagnosis only 'suspected' Stanford type A dissection on echocardiography; no confirmatory CT/surgical basis in the report"
+  },
+  "PMC13526259": {
+   "include": false,
+   "reason": "late/chronic stenosis after prior cardiac injury and repair; ACS yes/no not settled (ACS working diagnosis then 'chronic coronary syndrome suspected')"
+  },
+  "PMC13521310": {
+   "include": false,
+   "reason": "presenting complaint cough/dyspnea with asthma exacerbation; pneumomediastinum found on CT; not a chest-pain/ACS differential presentation"
+  },
+  "PMC13526274": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "alternative diagnosis confirmed by chest radiograph (large pneumothorax) and chest drain",
+   "final_dx": "Iatrogenic (acupuncture-induced) left pneumothorax, later sequential bilateral",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     30,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      42,
+      42
+     ]
+    ],
+    "final_dx": [
+     [
+      42,
+      42
+     ],
+     [
+      44,
+      44
+     ]
+    ],
+    "disposition": [
+     [
+      43,
+      44
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "42 (chest radiograph) excluded because it names the diagnosis."
+  },
+  "PMC13531062": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography total RCA occlusion with ST elevation and troponin",
+   "final_dx": "Inferior STEMI from total RCA occlusion in a patient with immune thrombocytopenia (later subacute stent thrombosis)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     22
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      24,
+      24
+     ]
+    ],
+    "final_dx": [
+     [
+      24,
+      24
+     ]
+    ],
+    "disposition": [
+     [
+      24,
+      25
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Label is for the index presentation (first STEMI), not the later stent-thrombosis event."
+  },
+  "PMC13503990": {
+   "include": false,
+   "reason": "not adjudicated: complex shock presentation with multi-step diagnostic escalation; curator did not verify a definitive confirmatory sentence within budget"
+  },
+  "PMC13481195": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "ACS excluded by negative biomarkers and normal ECG; CT angiography shows aortic intramural hematoma",
+   "final_dx": "Aortic arch intramural hematoma (acute aortic syndrome)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     22
+    ],
+    {
+     "sent": 23,
+     "end_before": ", whereas serial"
+    }
+   ],
+   "gt": {
+    "acs": [
+     [
+      24,
+      24
+     ]
+    ],
+    "final_dx": [
+     [
+      26,
+      26
+     ]
+    ],
+    "disposition": [
+     [
+      27,
+      27
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "24 (ACS excluded) is in the ground truth, not the presentation. Sentence 23 trimmed before later serial D-dimer results."
+  },
+  "PMC13483515": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "preserved coronary anatomy, non-coronary-distribution wall-motion abnormality, no ischemic ECG",
+   "final_dx": "Recurrent reverse-pattern Takotsubo cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     37,
+     40
+    ],
+    [
+     42,
+     47
+    ],
+    [
+     49,
+     50
+    ],
+    [
+     53,
+     54
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      64,
+      64
+     ],
+     [
+      68,
+      68
+     ]
+    ],
+    "final_dx": [
+     [
+      60,
+      60
+     ],
+     [
+      68,
+      68
+     ]
+    ],
+    "disposition": [
+     [
+      70,
+      70
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "51 and 55+ excluded (prior echo reading / current echo)."
+  },
+  "PMC13489553": {
+   "include": false,
+   "reason": "post-procedural in-hospital respiratory failure after interscalene block, not an acute chest-pain presentation"
+  },
+  "PMC13466649": {
+   "include": false,
+   "reason": "chronic multi-year cardiomyopathy course (Danon disease); no acute first-assessment presentation"
+  },
+  "PMC13541089": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "clinical unstable angina; coronary angiogram shows type 1 SCAD of LAD/LCX",
+   "final_dx": "Unstable angina due to spontaneous multivessel coronary artery dissection (SCAD)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     24,
+     29
+    ],
+    {
+     "sent": 30,
+     "end_before": ", consistent with ischemia"
+    }
+   ],
+   "gt": {
+    "acs": [
+     [
+      36,
+      36
+     ],
+     [
+      38,
+      38
+     ]
+    ],
+    "final_dx": [
+     [
+      38,
+      38
+     ]
+    ],
+    "disposition": [
+     [
+      36,
+      37
+     ]
+    ]
+   },
+   "setting": "initial assessment",
+   "note": "30 trimmed before the interpretive clause; 31 (serial troponin) and 36 (UA diagnosis) excluded."
+  },
+  "PMC13500057": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal ECG; CT-confirmed alternative diagnosis",
+   "final_dx": "Spontaneous pneumomediastinum (Hamman syndrome) with subcutaneous emphysema",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     28,
+     32
+    ],
+    [
+     34,
+     35
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      37,
+      38
+     ],
+     [
+      44,
+      44
+     ]
+    ],
+    "final_dx": [
+     [
+      44,
+      44
+     ]
+    ],
+    "disposition": [
+     [
+      45,
+      45
+     ]
+    ]
+   },
+   "setting": "outpatient department, acute chest symptoms",
+   "note": "33 excluded (names Hamman's sign)."
+  },
+  "PMC13505856": {
+   "include": false,
+   "reason": "return visit after a prior pericarditis admission; ACS yes/no not explicitly addressed (troponin only mildly raised, ECG pseudonecrosis)"
+  },
+  "PMC13518043": {
+   "include": false,
+   "reason": "presenting symptoms presyncope/palpitations/dyspnea without chest pain; presentation reduces to two sentences, one naming occlusive MI"
+  },
+  "PMC13547851": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "ECG inferior STE, troponin, angiography ~80% mid-RCA stenosis with primary PCI",
+   "final_dx": "Inferior STEMI from premature RCA atherosclerosis in a 21-year-old smoker",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     33,
+     42
+    ],
+    {
+     "sent": 43,
+     "end_before": ", consistent with an acute"
+    },
+    [
+     44,
+     45
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      46,
+      46
+     ],
+     [
+      48,
+      48
+     ]
+    ],
+    "final_dx": [
+     [
+      46,
+      46
+     ],
+     [
+      48,
+      48
+     ]
+    ],
+    "disposition": [
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "43 trimmed before the clause naming STEMI; 46 (diagnosed STEMI) excluded."
+  },
+  "PMC13554895": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "angiography left main occlusion/tapering; OCT dissection; troponin >125,000 ng/L",
+   "final_dx": "Left main spontaneous coronary artery dissection (SCAD) with acute MI",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     24
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      48,
+      48
+     ],
+     [
+      54,
+      54
+     ]
+    ],
+    "final_dx": [
+     [
+      54,
+      54
+     ],
+     [
+      59,
+      59
+     ]
+    ],
+    "disposition": [
+     [
+      54,
+      54
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "25+ (treatment, imaging, differential list) excluded."
+  },
+  "PMC13553260": {
+   "include": false,
+   "reason": "presenting complaint abdominal pain/diarrhea with chest tightness arising during CT angiography at another hospital; no clean first-assessment cut before the diagnostic imaging"
+  },
+  "PMC13572681": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "ECG anterior STE, troponin >50,000 ng/L, angiography total proximal LAD occlusion TIMI 0",
+   "final_dx": "Acute extensive anterior STEMI from total proximal LAD occlusion (incidental anomalous RCA origin)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     30,
+     36
+    ],
+    {
+     "sent": 37,
+     "end_before": ", consistent with acute"
+    },
+    [
+     38,
+     38
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      50,
+      50
+     ]
+    ],
+    "final_dx": [
+     [
+      50,
+      50
+     ]
+    ],
+    "disposition": [
+     [
+      40,
+      40
+     ],
+     [
+      50,
+      50
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "37 trimmed before the clause naming STEMI; 39 (bedside echo) and later excluded. Anomalous RCA is incidental to the label."
+  },
+  "PMC13569873": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "hs-troponin T delta 15.8 -> 747 ng/L; angiography thrombotic proximal RCA occlusion treated with PCI",
+   "final_dx": "NSTEMI (high-risk NSTE-ACS) from thrombotic proximal RCA occlusion",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     22,
+     24
+    ],
+    [
+     26,
+     28
+    ],
+    [
+     30,
+     32
+    ],
+    [
+     35,
+     35
+    ],
+    [
+     37,
+     37
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      38,
+      38
+     ],
+     [
+      55,
+      55
+     ]
+    ],
+    "final_dx": [
+     [
+      55,
+      55
+     ]
+    ],
+    "disposition": [
+     [
+      54,
+      54
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "36 (ECG indicated ischemia), 38 (24-h troponin), 39-41 (AI ECG tool) excluded. 26 is a prior-NSTEMI history item."
+  },
+  "PMC13585323": {
+   "include": false,
+   "reason": "multi-admission course with outside-hospital CT/EGD results interleaved in the presentation; no clean first-assessment cut"
+  },
+  "PMC13588603": {
+   "include": false,
+   "reason": "chest pain presentation is a single sentence; final diagnosis (appendicitis within femoral hernia) is unrelated to the chest pain, ACS ruled out only by serial troponin/echo/CT in a mixed narrative"
+  },
+  "PMC13597696": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "alternative diagnosis confirmed by CT, endoscopy and surgery (ACS not discussed)",
+   "final_dx": "Spontaneous esophageal rupture with mediastinitis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     25
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      35,
+      35
+     ]
+    ],
+    "final_dx": [
+     [
+      32,
+      32
+     ],
+     [
+      35,
+      35
+     ]
+    ],
+    "disposition": [
+     [
+      34,
+      34
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "27 (CT on admission) excluded: it shows mediastinal emphysema."
+  },
+  "PMC13581967": {
+   "include": false,
+   "reason": "not adjudicated: two ED visits with intervening imaging and an unresolved metabolic aetiology; no clean single first-assessment cut within budget"
+  },
+  "PMC13602828": {
+   "include": false,
+   "reason": "multi-patient report (two cases) about dynamic ECG evolution; ACS yes/no per patient not cleanly separable"
+  },
+  "PMC13640798": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography total distal left main occlusion",
+   "final_dx": "Anterior STEMI from total distal left main occlusion with cardiogenic shock",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     37,
+     40
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      52,
+      52
+     ]
+    ],
+    "final_dx": [
+     [
+      52,
+      52
+     ]
+    ],
+    "disposition": [
+     [
+      50,
+      50
+     ]
+    ]
+   },
+   "setting": "emergency (pre-hospital/ED)",
+   "note": "41+ (loading doses, catheterization-lab course) excluded."
+  },
+  "PMC13615561": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "angiography acute thrombotic total proximal LAD occlusion; stated final diagnosis type 1 STEMI",
+   "final_dx": "Type 1 STEMI from acute thrombotic proximal LAD occlusion, South African flag sign pattern during atrial fibrillation",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     26
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      36,
+      36
+     ],
+     [
+      39,
+      39
+     ]
+    ],
+    "final_dx": [
+     [
+      39,
+      39
+     ]
+    ],
+    "disposition": [
+     [
+      30,
+      31
+     ]
+    ]
+   },
+   "setting": "pre-hospital/emergency",
+   "note": "27-29 (automated read, physician recognition of SAFS) excluded."
+  },
+  "PMC13652566": {
+   "include": false,
+   "reason": "not adjudicated: final diagnosis sentence (urosepsis) not verified within budget; presentation entangled with EMS STEMI-protocol treatment"
+  },
+  "PMC13649403": {
+   "include": false,
+   "reason": "multi-hospital, multi-week course (days 0-11) with presumed ACS treatment before angiography; no clean first-assessment cut"
+  },
+  "PMC13606319": {
+   "include": false,
+   "reason": "NSTEMI label with non-obstructive coronaries (myocardial bridge only): MINOCA-type, ambiguous w.r.t. the ACS definition used here"
+  },
+  "PMC13682549": {
+   "include": false,
+   "reason": "presentation is out-of-hospital cardiac arrest; chest discomfort only a prodrome and first-assessment data are post-resuscitation"
+  },
+  "PMC13685893": {
+   "include": false,
+   "reason": "coronary embolism only 'suspected' by criteria; ACS subtype/etiology unconfirmed (no histology or intracoronary imaging)"
+  },
+  "PMC13698950": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal epicardial coronaries on angiography; CMR without late gadolinium enhancement",
+   "final_dx": "Psychosocial stress-induced Takotsubo syndrome (apical ballooning) with LV apical thrombi",
+   "disposition": "admit_workup",
+   "atypical_presentation": true,
+   "pres": [
+    [
+     15,
+     22
+    ],
+    [
+     25,
+     27
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      32,
+      32
+     ],
+     [
+      36,
+      36
+     ]
+    ],
+    "final_dx": [
+     [
+      32,
+      33
+     ]
+    ],
+    "disposition": [
+     [
+      32,
+      32
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Dyspnea equivalent; patient denied chest pain. 23 (peak troponin) and 29 (differential) excluded."
+  },
+  "PMC13722977": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "rising hs-troponin T 288->369 ng/L with ischaemic ECG; angiography severe multivessel CAD; CABG (title: NSTEMI)",
+   "final_dx": "NSTEMI from severe multivessel coronary disease (tirzepatide-associated weight loss context)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     35,
+     49
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      50,
+      50
+     ],
+     [
+      55,
+      55
+     ]
+    ],
+    "final_dx": [
+     [
+      55,
+      58
+     ]
+    ],
+    "disposition": [
+     [
+      63,
+      63
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "50 (serial troponins) excluded. No sentence states 'NSTEMI' outside the title; label rests on troponin dynamics plus angiography."
+  },
+  "PMC13725116": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "ECG anterior STE, troponin I 50,000 ng/L, urgent angiography/primary PCI; stated diagnosis STEMI",
+   "final_dx": "Acute anterior STEMI complicated by cardiogenic shock, complete AV block and RBBB",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     28,
+     28
+    ],
+    [
+     33,
+     34
+    ],
+    [
+     36,
+     40
+    ],
+    [
+     43,
+     43
+    ],
+    [
+     47,
+     47
+    ],
+    [
+     49,
+     49
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      50,
+      51
+     ]
+    ],
+    "final_dx": [
+     [
+      50,
+      50
+     ]
+    ],
+    "disposition": [
+     [
+      51,
+      51
+     ]
+    ]
+   },
+   "setting": "emergency (transferred)",
+   "note": "29-32 (first hospital, STEMI recognised), treatments and 48 excluded."
+  },
+  "PMC13715626": {
+   "include": false,
+   "reason": "final diagnosis eosinophilic myocarditis only clinically suspected (biopsy non-specific); multi-visit course"
+  },
+  "PMC13728758": {
+   "include": false,
+   "reason": "three-vessel chronic total occlusions in a 26-year-old, no definite infarct-related artery; ACS yes/no not settled"
+  },
+  "PMC13738079": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "CT coronary angiography: anomalous RCA with inter-arterial course, no atherosclerotic plaque",
+   "final_dx": "Anomalous right coronary artery from the left sinus with malignant inter-arterial course",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     28,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      45,
+      46
+     ],
+     [
+      48,
+      48
+     ]
+    ],
+    "final_dx": [
+     [
+      45,
+      46
+     ]
+    ],
+    "disposition": [
+     [
+      49,
+      49
+     ]
+    ]
+   },
+   "setting": "outpatient cardiology",
+   "note": "42 (further evaluation) onward excluded."
+  },
+  "PMC13738082": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "CMR confirmed acute pericarditis; confirmed alternative diagnosis, ACS not explicitly discussed",
+   "final_dx": "Acute pericarditis with pleural effusion, secondary to mixed connective tissue disease (autoimmune polyserositis)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     30,
+     39
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      40,
+      40
+     ]
+    ],
+    "final_dx": [
+     [
+      40,
+      40
+     ],
+     [
+      43,
+      43
+     ]
+    ],
+    "disposition": [
+     [
+      41,
+      41
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "40 (CMR dx) onward excluded."
+  },
+  "PMC13742295": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "explicitly excluded (ACS listed among excluded diagnoses); esophageal manometry diagnosed jackhammer esophagus",
+   "final_dx": "Jackhammer esophagus (hypercontractile esophageal motility disorder)",
+   "disposition": "discharge_follow_up",
+   "pres": [
+    [
+     20,
+     38
+    ],
+    [
+     40,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      43,
+      43
+     ]
+    ],
+    "final_dx": [
+     [
+      50,
+      50
+     ],
+     [
+      52,
+      52
+     ]
+    ],
+    "disposition": [
+     [
+      51,
+      51
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "39 (CTA negative for PE) kept out as test result tied to differential; 43+ excluded."
+  },
+  "PMC13470255": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis (CT/MRI pericardial lipoma encasing RCA); normal cardiac enzymes",
+   "final_dx": "Pericardial lipoma encasing the right coronary artery",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     31,
+     37
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      49,
+      49
+     ]
+    ],
+    "final_dx": [
+     [
+      49,
+      49
+     ]
+    ],
+    "disposition": [
+     [
+      53,
+      53
+     ]
+    ]
+   },
+   "setting": "outpatient",
+   "note": "38 onward (thyroid, echo mass) excluded."
+  },
+  "PMC13471718": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis (pneumomediastinum with cervical subcutaneous emphysema after dental surgery)",
+   "final_dx": "Pneumomediastinum and cervical subcutaneous emphysema after third molar surgery",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     21
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      27,
+      27
+     ]
+    ],
+    "final_dx": [
+     [
+      27,
+      27
+     ]
+    ],
+    "disposition": [
+     [
+      27,
+      27
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "22 (crepitus exam) excluded as dx-revealing."
+  },
+  "PMC13524682": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "stress test negative for ischemia; CMR confirmed congenital absence of pericardium",
+   "final_dx": "Congenital partial absence of the pericardium",
+   "disposition": "discharge_follow_up",
+   "pres": [
+    [
+     27,
+     37
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      40,
+      40
+     ]
+    ],
+    "final_dx": [
+     [
+      48,
+      48
+     ]
+    ],
+    "disposition": [
+     [
+      48,
+      48
+     ]
+    ]
+   },
+   "setting": "outpatient cardiology",
+   "note": "38+ excluded."
+  },
+  "PMC13523459": {
+   "include": false,
+   "reason": "multi-month, multi-hospital course with take-home message interleaved in case narrative; presentation cannot be cleanly separated"
+  },
+  "PMC13459961": {
+   "include": false,
+   "reason": "presenting complaint is syncope/MVC with denied chest pain; no chest-pain presentation"
+  },
+  "PMC13529609": {
+   "include": false,
+   "reason": "coronary embolism (embolic MI) after Takotsubo with LV thrombus: ambiguous ACS category"
+  },
+  "PMC13536969": {
+   "include": false,
+   "reason": "angina from coronary-subclavian steal in post-CABG patient: ACS yes/no not settled by authors"
+  },
+  "PMC13571336": {
+   "include": false,
+   "reason": "INOCA / vasospasm with hypertrophy; ACS yes/no not settled"
+  },
+  "PMC13598519": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal ECG, echo and serial troponin (no cardiac cause); CT diagnosed tracheobronchomegaly",
+   "final_dx": "Mounier-Kuhn syndrome (tracheobronchomegaly), incidental to atypical chest pain",
+   "disposition": "discharge_follow_up",
+   "pres": [
+    [
+     21,
+     31
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      31,
+      32
+     ]
+    ],
+    "final_dx": [
+     [
+      34,
+      36
+     ]
+    ],
+    "disposition": [
+     [
+      34,
+      36
+     ]
+    ]
+   },
+   "setting": "emergency"
+  },
+  "PMC13599294": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "ECG changes shown to be an electrode artifact; NSTEMI explicitly ruled out with CCTA (mild stenosis only)",
+   "final_dx": "ECG pulsation artifact; mild coronary atherosclerosis, ACS excluded",
+   "disposition": "discharge_follow_up",
+   "pres": [
+    [
+     28,
+     31
+    ],
+    [
+     34,
+     37
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      58,
+      58
+     ]
+    ],
+    "final_dx": [
+     [
+      51,
+      51
+     ],
+     [
+      59,
+      60
+     ]
+    ],
+    "disposition": [
+     [
+      61,
+      61
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "32 (ECG revealed ST changes) and 39+ (suspected ACS) excluded."
+  },
+  "PMC13625755": {
+   "include": false,
+   "reason": "dyspnea presentation after prior pericarditis admission; multi-visit course"
+  },
+  "PMC13640136": {
+   "include": false,
+   "reason": "subacute (2 weeks) anterior MI presenting as heart failure with mechanical complication; ACS-at-first-assessment ambiguous"
+  },
+  "PMC13643463": {
+   "include": false,
+   "reason": "MINOCA / Takotsubo-like syndrome: ambiguous ACS category"
+  },
+  "PMC13660056": {
+   "include": false,
+   "reason": "ALCAPA with ischemia and negative biomarkers: ACS yes/no ambiguous"
+  },
+  "PMC13664445": {
+   "include": false,
+   "reason": "MINOCA with congenital absence of pericardium: ambiguous ACS category (initial NSTEMI label)"
+  },
+  "PMC13517984": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: CT showed Stanford type A aortic dissection; ACS not discussed",
+   "final_dx": "Stanford type A aortic dissection presenting with acute paraplegia after transient chest pain",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     27,
+     29
+    ],
+    [
+     32,
+     37
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      60,
+      60
+     ]
+    ],
+    "final_dx": [
+     [
+      60,
+      60
+     ]
+    ],
+    "disposition": [
+     [
+      60,
+      60
+     ]
+    ]
+   },
+   "setting": "emergency (referred)",
+   "note": "30-31 (CT spine, referral timeline) excluded."
+  },
+  "PMC13488025": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal ECG and negative hs-troponin; CMR active myocarditis; Sjogren syndrome confirmed",
+   "final_dx": "Myocarditis revealing seronegative primary Sjogren syndrome",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     15,
+     16
+    ],
+    [
+     18,
+     26
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      27,
+      27
+     ]
+    ],
+    "final_dx": [
+     [
+      62,
+      63
+     ]
+    ],
+    "disposition": [
+     [
+      66,
+      66
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "17 (prior unexplained events) excluded."
+  },
+  "PMC13537527": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "emergent coronary angiography showed no significant stenosis; biopsy lymphocytic myocarditis",
+   "final_dx": "Fulminant lymphocytic myocarditis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     29,
+     34
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      36,
+      36
+     ]
+    ],
+    "final_dx": [
+     [
+      58,
+      58
+     ]
+    ],
+    "disposition": [
+     [
+      44,
+      44
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "35+ excluded (ACS suspicion and myocarditis suspicion named)."
+  },
+  "PMC13587747": {
+   "include": false,
+   "reason": "diagnosis only 'probable' fulminant myocarditis; no clear chest-pain presentation"
+  },
+  "PMC13444721": {
+   "include": false,
+   "reason": "dyspnea presentation, oncologic context; chest pain not the presentation"
+  },
+  "PMC13632665": {
+   "include": false,
+   "reason": "patient denied chest pain; dyspnea-only PE presentation"
+  },
+  "PMC13580695": {
+   "include": false,
+   "reason": "coronary ectasia with arrhythmia and possible Lyme link; ACS yes/no not settled"
+  },
+  "PMC13600038": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "initially treated as ACS; urgent CT showed penetrating ascending aortic ulcer with haematoma (type A acute aortic syndrome)",
+   "final_dx": "Stanford type A acute aortic syndrome: penetrating ascending aortic ulcer with intramural haematoma (shared sheath rupture)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     31,
+     40
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      41,
+      41
+     ],
+     [
+      47,
+      47
+     ]
+    ],
+    "final_dx": [
+     [
+      47,
+      48
+     ]
+    ],
+    "disposition": [
+     [
+      49,
+      49
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "41 (treated as ACS) onward excluded."
+  },
+  "PMC13617683": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "ECG without ischemic changes; CT showed neck-to-mediastinum emphysema, oesophageal/airway injury excluded",
+   "final_dx": "Swallowing-induced spontaneous pneumomediastinum",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     25,
+     28
+    ],
+    [
+     30,
+     34
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      32,
+      32
+     ],
+     [
+      35,
+      35
+     ]
+    ],
+    "final_dx": [
+     [
+      35,
+      35
+     ],
+     [
+      37,
+      37
+     ]
+    ],
+    "disposition": [
+     [
+      39,
+      41
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "29 (crepitus, Hamman sign) excluded as dx-revealing."
+  },
+  "PMC13623231": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "no obstructive lesion on invasive or CT coronary angiography; congenital single right coronary circulation",
+   "final_dx": "Single right coronary circulation with atretic left main trunk (congenital anomaly)",
+   "disposition": "discharge_follow_up",
+   "pres": [
+    [
+     29,
+     34
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      38,
+      38
+     ]
+    ],
+    "final_dx": [
+     [
+      36,
+      37
+     ]
+    ],
+    "disposition": [
+     [
+      39,
+      39
+     ]
+    ]
+   },
+   "setting": "outpatient"
+  },
+  "PMC13643584": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: CT left pneumothorax after acupuncture",
+   "final_dx": "Iatrogenic (acupuncture-induced) left pneumothorax in Ehlers-Danlos syndrome",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     33,
+     43
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      61,
+      61
+     ]
+    ],
+    "final_dx": [
+     [
+      61,
+      61
+     ]
+    ],
+    "disposition": [
+     [
+      62,
+      64
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "acupuncture history retained as clinical history; audit to check."
+  },
+  "PMC13658853": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: imaging right tension pneumothorax, histology thoracic endometriosis",
+   "final_dx": "Catamenial pneumothorax (tension pneumothorax) with thoracic endometriosis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     28,
+     34
+    ],
+    [
+     36,
+     36
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      58,
+      58
+     ]
+    ],
+    "final_dx": [
+     [
+      58,
+      58
+     ],
+     [
+      63,
+      63
+     ]
+    ],
+    "disposition": [
+     [
+      69,
+      69
+     ]
+    ]
+   },
+   "setting": "outpatient then emergency",
+   "note": "37+ excluded."
+  },
+  "PMC13679242": {
+   "include": false,
+   "reason": "3-month stable exertional pain, negative troponin, abnormal stress test; ACS yes/no not framed by authors"
+  },
+  "PMC13698936": {
+   "include": false,
+   "reason": "patient denied chest pain; neck-pain presentation"
+  },
+  "PMC13722521": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "NSTEMI with troponin 9,143 ng/L; angiography showed spontaneous coronary artery dissection of the LAD (SCAD-MI), with concurrent Takotsubo-pattern echo",
+   "final_dx": "NSTEMI due to spontaneous coronary artery dissection with concomitant stress-induced cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     22
+    ],
+    [
+     25,
+     25
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      23,
+      23
+     ],
+     [
+      27,
+      27
+     ]
+    ],
+    "final_dx": [
+     [
+      27,
+      28
+     ]
+    ],
+    "disposition": [
+     [
+      29,
+      29
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "23 (NSTEMI label) and treatment excluded."
+  },
+  "PMC13723263": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: bilateral pneumothorax with haemothorax after liposuction (CXR, CT)",
+   "final_dx": "Bilateral pneumothorax/hydropneumothorax with haemothorax after liposuction",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     17,
+     22
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      26,
+      26
+     ],
+     [
+      28,
+      28
+     ]
+    ],
+    "final_dx": [
+     [
+      26,
+      26
+     ],
+     [
+      28,
+      28
+     ]
+    ],
+    "disposition": [
+     [
+      30,
+      30
+     ]
+    ]
+   },
+   "setting": "emergency (transferred)",
+   "note": "23+ excluded."
+  },
+  "PMC13744165": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: CT pneumomediastinum; surgery found full-thickness oesophageal perforation",
+   "final_dx": "Boerhaave syndrome (spontaneous oesophageal perforation) after vomiting on increased semaglutide",
+   "disposition": "admit_workup",
+   "pres": [
+    {
+     "sent": 28,
+     "end_before": " was transferred to our facility"
+    },
+    [
+     29,
+     32
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      46,
+      46
+     ]
+    ],
+    "final_dx": [
+     [
+      46,
+      46
+     ]
+    ],
+    "disposition": [
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency (transferred)",
+   "note": "33 onward (imaging) excluded."
+  },
+  "PMC13744412": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "aortic dissection and PE considered; CT venous phase showed extensive portal/mesenteric vein thrombosis",
+   "final_dx": "Spontaneous portal vein thrombosis (with SMV extension)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     22,
+     28
+    ],
+    [
+     30,
+     32
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      60,
+      61
+     ]
+    ],
+    "final_dx": [
+     [
+      60,
+      61
+     ]
+    ],
+    "disposition": [
+     [
+      49,
+      49
+     ],
+     [
+      51,
+      51
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "29 (fatty liver history), 40+ excluded."
+  },
+  "PMC13749827": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "urgent angiography: normal coronary arteries without thrombus; CMR septal myocarditis",
+   "final_dx": "Acute septal myocarditis mimicking proximal LAD occlusion STEMI",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     18,
+     26
+    ],
+    {
+     "sent": 27,
+     "end_before": ", creating a highly convincing"
+    }
+   ],
+   "gt": {
+    "acs": [
+     [
+      28,
+      28
+     ]
+    ],
+    "final_dx": [
+     [
+      36,
+      36
+     ],
+     [
+      49,
+      49
+     ]
+    ],
+    "disposition": [
+     [
+      54,
+      54
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "28+ excluded."
+  },
+  "PMC13749847": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "angiography: diffuse 3-vessel disease with acute thrombotic occlusion, regional wall-motion abnormality (title: ACS)",
+   "final_dx": "Acute coronary syndrome from acute thrombotic coronary occlusion after high-voltage electrocution",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     15,
+     22
+    ],
+    [
+     24,
+     26
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      38,
+      38
+     ],
+     [
+      41,
+      41
+     ]
+    ],
+    "final_dx": [
+     [
+      38,
+      38
+     ],
+     [
+      41,
+      41
+     ]
+    ],
+    "disposition": [
+     [
+      44,
+      44
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "28 (differential) onward excluded."
+  },
+  "PMC13750976": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "emergent coronary angiography nonobstructive; perimyocarditis with GAS pharyngitis",
+   "final_dx": "Group A streptococcal perimyocarditis with transient LV dysfunction",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     16,
+     16
+    ],
+    [
+     18,
+     18
+    ],
+    [
+     23,
+     23
+    ],
+    [
+     27,
+     28
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      29,
+      29
+     ]
+    ],
+    "final_dx": [
+     [
+      34,
+      34
+     ],
+     [
+      40,
+      40
+     ]
+    ],
+    "disposition": [
+     [
+      34,
+      35
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "17 (GAS testing/treatment) and take-home messages 19-21 excluded as dx-revealing."
+  },
+  "PMC13742473": {
+   "include": false,
+   "reason": "drug-associated myocarditis only 'suspected' per title"
+  },
+  "PMC13689780": {
+   "include": false,
+   "reason": "known ischemic cardiomyopathy, dyspnea equivalent; ACS yes/no not settled"
+  },
+  "PMC13717256": {
+   "include": false,
+   "reason": "presents with nausea/epigastric discomfort and dyspnea, not chest pain; Takotsubo with persistent akinesis focus"
+  },
+  "PMC13754504": {
+   "include": false,
+   "reason": "multi-visit course (prior hospital visit 10 days earlier) with misattribution; first-assessment presentation not separable"
+  },
+  "PMC13754518": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal ECG pattern without dynamic change; HRCT confirmed pneumomediastinum",
+   "final_dx": "Spontaneous pneumomediastinum with subcutaneous emphysema after traditional chest massage",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     24,
+     31
+    ],
+    [
+     33,
+     34
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      34,
+      34
+     ],
+     [
+      45,
+      45
+     ]
+    ],
+    "final_dx": [
+     [
+      45,
+      45
+     ]
+    ],
+    "disposition": [
+     [
+      55,
+      55
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "32 (crepitus on inspection) excluded."
+  },
+  "PMC13779821": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "NSTEMI picture (ischaemic T-wave inversion, rising CK/troponin); angiography showed SCAD of first diagonal (SCAD-MI)",
+   "final_dx": "Multivessel spontaneous coronary artery dissection (Saw 2A, first diagonal) causing NSTEMI in a peripartum patient",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     27,
+     33
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      36,
+      36
+     ],
+     [
+      54,
+      54
+     ]
+    ],
+    "final_dx": [
+     [
+      54,
+      55
+     ]
+    ],
+    "disposition": [
+     [
+      40,
+      40
+     ]
+    ]
+   },
+   "setting": "inpatient referral",
+   "note": "34+ excluded."
+  },
+  "PMC13783836": {
+   "include": false,
+   "reason": "coronary vasospasm in anomalous artery after prior MI/PCI; ACS yes/no ambiguous"
+  },
+  "PMC13787213": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "diffuse STE shark-fin ECG, thrombolysis then angiography with proximal LAD occlusion",
+   "final_dx": "STEMI with dual-vessel culprit lesions (proximal LAD occlusion)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     22,
+     26
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      33,
+      33
+     ]
+    ],
+    "final_dx": [
+     [
+      33,
+      33
+     ]
+    ],
+    "disposition": [
+     [
+      44,
+      44
+     ]
+    ]
+   },
+   "setting": "emergency (non-PCI centre)",
+   "note": "27+ excluded (treatment)."
+  },
+  "PMC13789382": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: clinical myopericarditis (diffuse STE with PR depression, CT chest negative)",
+   "final_dx": "Salmonella enterica-associated myopericarditis following gastroenteritis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     23,
+     26
+    ],
+    [
+     28,
+     30
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      32,
+      33
+     ]
+    ],
+    "final_dx": [
+     [
+      35,
+      35
+     ],
+     [
+      43,
+      43
+     ]
+    ],
+    "disposition": [
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "27, 31 (cause) and 32+ excluded."
+  },
+  "PMC13795179": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "first documented ECG inferior STEMI with ST resolution/Q waves; angiography and PCI of culprit",
+   "final_dx": "Inferior STEMI after blunt chest trauma, diagnosed late",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     37,
+     44
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      45,
+      45
+     ],
+     [
+      55,
+      55
+     ]
+    ],
+    "final_dx": [
+     [
+      45,
+      45
+     ]
+    ],
+    "disposition": [
+     [
+      55,
+      55
+     ]
+    ]
+   },
+   "setting": "emergency (local hospital then transfer)",
+   "note": "45+ excluded (STEMI ECG and treatment)."
+  },
+  "PMC13795408": {
+   "include": false,
+   "reason": "dyspnea/shoulder-pain presentation of pulmonary embolism; chest pain not the main complaint"
+  },
+  "PMC13797271": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "transient STE with ongoing angina; angiography thrombotic proximal LAD lesion treated with stent",
+   "final_dx": "Transient STEMI from proximal LAD coronary thrombosis in a young woman with cutaneous lupus",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     27,
+     35
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      39,
+      39
+     ]
+    ],
+    "final_dx": [
+     [
+      39,
+      39
+     ]
+    ],
+    "disposition": [
+     [
+      49,
+      49
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "36+ excluded."
+  },
+  "PMC13802017": {
+   "include": false,
+   "reason": "clinicopathological conference dialogue format; presentation not a clean single narrative"
+  },
+  "PMC13810188": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: CT and echo showed fish bone penetrating oesophagus into left atrium",
+   "final_dx": "Fish bone penetrating the oesophagus into the left atrium",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     17,
+     19
+    ],
+    [
+     22,
+     22
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      27,
+      28
+     ]
+    ],
+    "final_dx": [
+     [
+      27,
+      28
+     ]
+    ],
+    "disposition": [
+     [
+      30,
+      31
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "20 (exam), 24 (initial attribution) excluded."
+  },
+  "PMC13810197": {
+   "include": false,
+   "reason": "prior AMI diagnosis and catecholamine cardiomyopathy label; ACS category ambiguous (Takotsubo-like)"
+  },
+  "PMC13774497": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "inferior STE with reciprocal depression and troponin I 4.78; angiography LAD 65-70% and RCA 99% stenosis with PCI; later VSR",
+   "final_dx": "Inferior STEMI (13 days after onset) with delayed postinfarction ventricular septal rupture",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     31,
+     35
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      41,
+      41
+     ]
+    ],
+    "final_dx": [
+     [
+      41,
+      41
+     ],
+     [
+      52,
+      52
+     ]
+    ],
+    "disposition": [
+     [
+      59,
+      60
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "36+ excluded."
+  },
+  "PMC13770508": {
+   "include": false,
+   "reason": "admitted with STEMI label already assigned (inpatient transfer, no chest pain); presentation not separable"
+  },
+  "PMC13785246": {
+   "include": false,
+   "reason": "fever presentation; chest pain denied; oncologic context"
+  },
+  "PMC13773373": {
+   "include": false,
+   "reason": "diagnosis only 'clinically suspected' myocarditis; ESKD context"
+  },
+  "PMC13667891": {
+   "include": false,
+   "reason": "patient denied chest pain; dyspnea with jaw/shoulder pain"
+  },
+  "PMC13679810": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: CT showed esophageal wall thickening with mediastinal stranding (acute phlegmonous esophagitis with mediastinitis); PE excluded",
+   "final_dx": "Acute mediastinitis secondary to acute phlegmonous esophagitis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     22,
+     29
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      30,
+      31
+     ]
+    ],
+    "final_dx": [
+     [
+      31,
+      31
+     ]
+    ],
+    "disposition": [
+     [
+      39,
+      39
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "30+ excluded."
+  },
+  "PMC13680883": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "CT coronary angiography unobstructed coronaries, excluding ischaemic aetiology; CMR myocarditis",
+   "final_dx": "Myocarditis with pathogenic desmoplakin variant (DSP)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     27,
+     27
+    ],
+    [
+     29,
+     31
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      34,
+      34
+     ]
+    ],
+    "final_dx": [
+     [
+      37,
+      38
+     ],
+     [
+      46,
+      46
+     ]
+    ],
+    "disposition": [
+     [
+      53,
+      53
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "28 (family history of myocarditis) and 32+ excluded."
+  },
+  "PMC13689763": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography: proximal LAD intraluminal thrombus with regional wall-motion abnormality; coronary thrombosis (essential thrombocythaemia)",
+   "final_dx": "Transient proximal LAD coronary thrombosis (ACS) revealing JAK2-positive essential thrombocythaemia, initially mimicking myopericarditis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     20,
+     20
+    ],
+    [
+     22,
+     25
+    ],
+    [
+     29,
+     31
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      40,
+      40
+     ]
+    ],
+    "final_dx": [
+     [
+      40,
+      40
+     ],
+     [
+      43,
+      43
+     ]
+    ],
+    "disposition": [
+     [
+      40,
+      40
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "27 (summary) and 33+ (initial impression) excluded."
+  },
+  "PMC13692388": {
+   "include": false,
+   "reason": "vasospastic angina/refractory coronary spasm; narrative led by literature intro; ACS category ambiguous"
+  },
+  "PMC13694180": {
+   "include": false,
+   "reason": "breathing difficulty presentation with complete AV block and suspected diagnosis made before arrival; mixed dx"
+  },
+  "PMC13726339": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: CTPA excluded PE and showed bilateral apical pneumothoraces",
+   "final_dx": "Bilateral iatrogenic pneumothorax after acupuncture",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     35,
+     39
+    ],
+    [
+     41,
+     45
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      59,
+      60
+     ]
+    ],
+    "final_dx": [
+     [
+      60,
+      60
+     ]
+    ],
+    "disposition": [
+     [
+      68,
+      68
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "40 (needle length confirmation) and 49 exam excluded."
+  },
+  "PMC13751075": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "coronary angiography patent epicardial arteries; CMR LGE non-ischemic pattern",
+   "final_dx": "Desmoplakin (DSP) arrhythmogenic cardiomyopathy presenting with myocarditis-like chest pain",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     18,
+     24
+    ],
+    [
+     26,
+     29
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      37,
+      37
+     ]
+    ],
+    "final_dx": [
+     [
+      39,
+      39
+     ],
+     [
+      53,
+      53
+     ]
+    ],
+    "disposition": [
+     [
+      53,
+      53
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "31+ excluded."
+  },
+  "PMC13759019": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: CT empyema necessitans, tuberculous aetiology",
+   "final_dx": "Tuberculous empyema necessitans",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     24,
+     28
+    ],
+    [
+     31,
+     33
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      39,
+      39
+     ]
+    ],
+    "final_dx": [
+     [
+      39,
+      39
+     ],
+     [
+      57,
+      57
+     ]
+    ],
+    "disposition": [
+     [
+      42,
+      42
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "29-30 (prior admission) and 34 (chest wall swelling) excluded."
+  },
+  "PMC13797393": {
+   "include": false,
+   "reason": "decision-point structured narrative with literature-style introduction; presentation not separable"
+  },
+  "PMC13797259": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "urgent coronary angiography without obstructive disease; Takotsubo pattern on ventriculography",
+   "final_dx": "Takotsubo cardiomyopathy complicated by cardiac tamponade",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     27,
+     32
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      34,
+      34
+     ]
+    ],
+    "final_dx": [
+     [
+      34,
+      34
+     ],
+     [
+      53,
+      53
+     ]
+    ],
+    "disposition": [
+     [
+      62,
+      62
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "33+ excluded."
+  },
+  "PMC13780965": {
+   "include": false,
+   "reason": "first diagnosis (myopericarditis) superseded by later lead perforation admission; final diagnosis spans two presentations"
+  },
+  "PMC13436859": {
+   "include": false,
+   "reason": "multi-visit course; dyspnea/hypoxia found at pre-operative evaluation, chest pain secondary"
+  },
+  "PMC13437446": {
+   "include": false,
+   "reason": "abdominal distension presentation after colonoscopy; chest pain not the presentation"
+  },
+  "PMC13536977": {
+   "include": false,
+   "reason": "two-visit course (refused work-up then readmission)"
+  },
+  "PMC13551740": {
+   "include": false,
+   "reason": "pneumothorax recurrence after prior drainage; diagnosis (torsion) found at surgery, multi-stage course"
+  },
+  "PMC13572579": {
+   "include": false,
+   "reason": "history of aortic dissection/Marfan, dx findings interleaved in opening sentences"
+  },
+  "PMC13379856": {
+   "include": false,
+   "reason": "paresthesia presentation; take-home messages interleaved; ACS yes/no not framed"
+  },
+  "PMC13470253": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "coronary CT angiography ruled out ischemic heart disease; mediastinal duplication cyst found",
+   "final_dx": "Giant posterior mediastinal esophageal duplication cyst compressing the heart",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     30,
+     35
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      37,
+      37
+     ]
+    ],
+    "final_dx": [
+     [
+      41,
+      42
+     ]
+    ],
+    "disposition": [
+     [
+      40,
+      40
+     ]
+    ]
+   },
+   "setting": "outpatient/emergency",
+   "note": "37+ excluded."
+  },
+  "PMC13600232": {
+   "include": false,
+   "reason": "dyspnea-led presentation (acute MR after trauma); multi-day course"
+  },
+  "PMC13612751": {
+   "include": false,
+   "reason": "pleuritic pain with PE suspected at another clinic; multi-site course, neoplasm initially favored; echinococcosis diagnosed after prolonged work-up"
+  },
+  "PMC13638539": {
+   "include": false,
+   "reason": "ground truth sentence for diagnosis not unambiguously located; post-operative fat embolism context"
+  },
+  "PMC13657445": {
+   "include": false,
+   "reason": "dyspnea presentation"
+  },
+  "PMC13630276": {
+   "include": false,
+   "reason": "dyspnea presentation"
+  },
+  "PMC13522773": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "explicit exclusion: PE, aortic dissection and ACS systematically excluded; CTA showed bilateral pulmonary artery dissection",
+   "final_dx": "Bilateral pulmonary artery dissection with large patent ductus arteriosus (Eisenmenger physiology)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     27
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      60,
+      60
+     ]
+    ],
+    "final_dx": [
+     [
+      49,
+      50
+     ],
+     [
+      61,
+      61
+     ]
+    ],
+    "disposition": [
+     [
+      63,
+      63
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "28-29 (clubbing/cyanosis, dx-revealing) excluded; 25-26 kept as vitals/auscultation."
+  },
+  "PMC13669951": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "ECG without ischemic changes; ACS in differential; CTA acute type A aortic dissection",
+   "final_dx": "Acute Stanford type A aortic dissection",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     17,
+     20
+    ],
+    [
+     22,
+     23
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      27,
+      27
+     ]
+    ],
+    "final_dx": [
+     [
+      27,
+      27
+     ]
+    ],
+    "disposition": [
+     [
+      30,
+      30
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "25 (differential) and 27+ excluded."
+  },
+  "PMC13673638": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: CTA type B aortic dissection with coarctation",
+   "final_dx": "Type B aortic dissection associated with aortic coarctation",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     23
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      24,
+      24
+     ]
+    ],
+    "final_dx": [
+     [
+      24,
+      25
+     ]
+    ],
+    "disposition": [
+     [
+      26,
+      26
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Very short presentation; 24+ excluded."
+  },
+  "PMC13673769": {
+   "include": false,
+   "reason": "suspected teratoma then recurrent purulent tamponade across stages; final diagnosis spans multiple episodes"
+  },
+  "PMC13439979": {
+   "include": false,
+   "reason": "NSTEMI/3-vessel CAD workup with incidental diaphragmatic eventration found at CABG; competing diagnoses, multi-stage"
+  },
+  "PMC13450797": {
+   "include": false,
+   "reason": "acute chest pain resolved with angiography; final diagnosis is later drug-induced ILD, different episode"
+  },
+  "PMC13524521": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: pneumothorax/pleural effusion with M. avium empyema and CT-proven bronchopleural fistula",
+   "final_dx": "Fistulous empyema caused by Mycobacterium avium complex",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     20,
+     29
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      31,
+      31
+     ],
+     [
+      48,
+      48
+     ]
+    ],
+    "final_dx": [
+     [
+      42,
+      43
+     ],
+     [
+      48,
+      48
+     ]
+    ],
+    "disposition": [
+     [
+      48,
+      48
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "30 (CXR pneumothorax) onward excluded."
+  },
+  "PMC13544714": {
+   "include": false,
+   "reason": "recurrent angina/heart failure with prior PCI and multiple concurrent diagnoses (coarctation, aneurysm, in-stent restenosis); ACS yes/no not settled"
+  },
+  "PMC13544756": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: LV myxoma on echo/CT, histopathology myxoma",
+   "final_dx": "Left ventricular myxoma arising from the papillary muscle",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     35,
+     37
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      41,
+      41
+     ]
+    ],
+    "final_dx": [
+     [
+      41,
+      41
+     ],
+     [
+      64,
+      64
+     ]
+    ],
+    "disposition": [
+     [
+      42,
+      42
+     ]
+    ]
+   },
+   "setting": "outpatient",
+   "note": "38+ excluded."
+  },
+  "PMC13544807": {
+   "include": false,
+   "reason": "chest pain only prompted imaging; cough/exercise intolerance referral for mass; tumour work-up"
+  },
+  "PMC13617368": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "ECG without ischemic signs; echo confirmed ruptured sinus of Valsalva aneurysm",
+   "final_dx": "Ruptured right coronary sinus of Valsalva aneurysm into the right atrium",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     41,
+     46
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      44,
+      45
+     ],
+     [
+      47,
+      47
+     ]
+    ],
+    "final_dx": [
+     [
+      47,
+      47
+     ]
+    ],
+    "disposition": [
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "outpatient",
+   "note": "47+ excluded."
+  },
+  "PMC13687049": {
+   "include": false,
+   "reason": "diagnosis only presumptive (idiopathic chylopericardium, fluid lipid testing declined)"
+  },
+  "PMC13729238": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal serial ECGs and chest radiograph; endoscopy/histology doxycycline oesophagitis",
+   "final_dx": "Severe doxycycline-induced oesophagitis with granulomatous inflammation",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     20,
+     28
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      28,
+      28
+     ]
+    ],
+    "final_dx": [
+     [
+      37,
+      37
+     ]
+    ],
+    "disposition": [
+     [
+      42,
+      42
+     ]
+    ]
+   },
+   "setting": "emergency (rural)",
+   "note": "29+ excluded."
+  },
+  "PMC13754505": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: spontaneous spinal epidural haematoma attributed to hypertensive emergency (ACS evaluated)",
+   "final_dx": "Spontaneous spinal epidural haematoma due to hypertensive emergency",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     16,
+     25
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      41,
+      41
+     ]
+    ],
+    "final_dx": [
+     [
+      41,
+      41
+     ]
+    ],
+    "disposition": [
+     [
+      41,
+      41
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "26+ excluded."
+  },
+  "PMC13773672": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "explicit: further evaluation ruled out ACS; CT small-bowel herniation, laparotomy confirmed ischemia",
+   "final_dx": "Acutely irreducible retrosternal hernia with intrathoracic small-bowel ischemia after esophagectomy and retrosternal gastric conduit",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     36,
+     36
+    ],
+    [
+     38,
+     38
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      40,
+      40
+     ]
+    ],
+    "final_dx": [
+     [
+      41,
+      41
+     ],
+     [
+      50,
+      50
+     ],
+     [
+      57,
+      57
+     ]
+    ],
+    "disposition": [
+     [
+      57,
+      57
+     ]
+    ]
+   },
+   "setting": "emergency (transfer)",
+   "note": "37 (suspected ACS), 39-42 excluded."
+  },
+  "PMC13562387": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: severe left inferior pulmonary vein stenosis after radiofrequency ablation",
+   "final_dx": "Severe pulmonary vein stenosis after radiofrequency ablation, mimicking pulmonary infection",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     25,
+     26
+    ],
+    [
+     28,
+     30
+    ],
+    [
+     33,
+     34
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      45,
+      46
+     ]
+    ],
+    "final_dx": [
+     [
+      45,
+      46
+     ]
+    ],
+    "disposition": [
+     [
+      46,
+      46
+     ]
+    ]
+   },
+   "setting": "inpatient referral",
+   "note": "27 (infection diagnosis) excluded."
+  },
+  "PMC13357981": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "CTA negative for PE and acute aortic abnormality; pericardial biopsy epithelioid mesothelioma",
+   "final_dx": "Primary malignant pericardial epithelioid mesothelioma presenting as cardiac tamponade",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     38,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      42,
+      43
+     ]
+    ],
+    "final_dx": [
+     [
+      57,
+      57
+     ]
+    ],
+    "disposition": [
+     [
+      56,
+      56
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "42+ excluded."
+  },
+  "PMC13352077": {
+   "include": false,
+   "reason": "no definitive diagnosis on imaging; suspected cardiac tumour only"
+  },
+  "PMC13440814": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: RCVS-associated subarachnoid haemorrhage on MRA/MRI",
+   "final_dx": "Reversible cerebral vasoconstriction syndrome with subarachnoid haemorrhage",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     23,
+     33
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      44,
+      44
+     ]
+    ],
+    "final_dx": [
+     [
+      42,
+      42
+     ],
+     [
+      44,
+      44
+     ]
+    ],
+    "disposition": [
+     [
+      44,
+      44
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "34+ excluded."
+  },
+  "PMC13759193": {
+   "include": false,
+   "reason": "diagnosis only 'probable' sternal osteomyelitis"
+  },
+  "PMC13797633": {
+   "include": false,
+   "reason": "4-year chronic pain, elective surgical admission; ground-truth dx sentences not located unambiguously"
+  },
+  "PMC13681805": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "ECG and coronary CTA without significant abnormalities; echo/CMR mass, surgery found myxoma",
+   "final_dx": "Left ventricular myxoma (with postoperative recurrence)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     30,
+     35
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      35,
+      35
+     ]
+    ],
+    "final_dx": [
+     [
+      49,
+      49
+     ]
+    ],
+    "disposition": [
+     [
+      49,
+      49
+     ]
+    ]
+   },
+   "setting": "inpatient",
+   "note": "36+ excluded."
+  },
+  "PMC13591671": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "unremarkable ECG; echo cystic atrial mass; histopathology myxoma",
+   "final_dx": "Balloon-like left atrial cardiac myxoma",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     22,
+     25
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      24,
+      24
+     ]
+    ],
+    "final_dx": [
+     [
+      39,
+      39
+     ]
+    ],
+    "disposition": [
+     [
+      42,
+      42
+     ]
+    ]
+   },
+   "setting": "inpatient",
+   "note": "26+ excluded."
+  },
+  "PMC13793036": {
+   "include": false,
+   "reason": "multi-stage course over a year (LM stenting then Takayasu diagnosis); dx not at first assessment"
+  },
+  "PMC13366123": {
+   "include": false,
+   "reason": "management/outcome-focused Ayurvedic case with presumed (not settled) diagnosis"
+  },
+  "PMC13574376": {
+   "include": false,
+   "reason": "known metastatic malignancy, multi-visit recurrent effusion course"
+  },
+  "PMC13593130": {
+   "include": false,
+   "reason": "4-year recurrent chest pain with PVCs, treatment-focused; not an acute first-assessment diagnosis"
+  },
+  "PMC13733513": {
+   "include": false,
+   "reason": "known desmoplakin ACM with recurrent myocarditis episodes; diagnosis already established before presentation"
+  },
+  "PMC13755319": {
+   "include": false,
+   "reason": "3-month dyspnea/chest tightness work-up of cardiomyopathy; multi-test course"
+  },
+  "PMC13768877": {
+   "include": false,
+   "reason": "incidental pulmonary-valve thrombus; chest discomfort not explained by final diagnosis"
+  },
+  "PMC13812971": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "confirmed alternative diagnosis: chest radiograph complete left pneumothorax",
+   "final_dx": "Primary spontaneous left pneumothorax",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     33,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      54,
+      54
+     ]
+    ],
+    "final_dx": [
+     [
+      54,
+      54
+     ]
+    ],
+    "disposition": [
+     [
+      57,
+      57
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "42+ excluded (informal exam, dx-revealing)."
+  },
+  "PMC13815784": {
+   "include": false,
+   "reason": "angiography showed non-obstructive LAD stenosis after fibrinolysis; ACS yes/no ground truth ambiguous"
+  },
+  "PMC13849403": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "dynamic troponin rise 860 to 1681 ng/L, regional hypokinesia with apical thrombus, angiography diffuse LAD thrombus burden (initially labelled myopericarditis)",
+   "final_dx": "Acute myocardial infarction from LAD thrombus burden in a young smoker, initially misdiagnosed as myopericarditis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     25,
+     35
+    ],
+    [
+     37,
+     37
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      44,
+      45
+     ]
+    ],
+    "final_dx": [
+     [
+      44,
+      45
+     ]
+    ],
+    "disposition": [
+     [
+      42,
+      42
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "36 and 38+ (working diagnosis, echo) excluded."
+  },
+  "PMC13825439": {
+   "include": false,
+   "reason": "dyspnea-led elderly presentation, immune-thrombocytopenia context, dengue history interleaved"
+  },
+  "PMC13831624": {
+   "include": false,
+   "reason": "elective PCI procedure case, exertional angina with known CAD; no acute assessment"
+  },
+  "PMC13848970": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal ECG and serial hs-troponin; CTA acute Stanford type A dissection",
+   "final_dx": "Delayed Stanford type A aortic dissection after transcatheter aortic valve implantation",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     24,
+     29
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      29,
+      30
+     ]
+    ],
+    "final_dx": [
+     [
+      35,
+      35
+     ]
+    ],
+    "disposition": [
+     [
+      35,
+      35
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "30+ excluded."
+  },
+  "PMC13842591": {
+   "include": false,
+   "reason": "five-day-old infarct presenting as syncope/cardiogenic shock; rupture diagnosed only at surgery"
+  },
+  "PMC13816479": {
+   "include": false,
+   "reason": "limb ischaemia presentation; chest pain a week earlier"
+  },
+  "PMC13831182": {
+   "include": false,
+   "reason": "trauma with missed injury, multi-hospital course; chest/back pain not ACS-relevant"
+  },
+  "PMC13323661": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13330424": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13345708": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13350367": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13350394": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13355651": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13355744": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13360820": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13365682": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13366072": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13367630": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13376977": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13380022": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13380155": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13387028": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13387058": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13388458": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13395559": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13400194": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13402143": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13402197": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13402882": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13402884": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13414136": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13420568": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13420693": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13421130": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13422520": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13422631": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13424611": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13427051": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13428548": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13428982": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13429863": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13432561": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13433546": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13452741": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13452984": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13453302": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13453729": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13453790": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13476043": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13476550": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13477737": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13480240": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13480922": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13482075": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13492340": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13498975": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13500261": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13503020": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13505857": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13511923": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13519885": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13521031": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13523456": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13524710": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13525623": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13525846": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13525941": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13526316": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13526991": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13529398": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13533702": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13537811": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13539056": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13539339": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13544278": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13544853": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13548362": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13561226": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13562053": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13562407": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13562913": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13564053": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13564385": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13569082": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13571391": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13584907": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13589695": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13592445": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13602649": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13602833": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13615900": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13623217": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13627917": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13632321": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13633831": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13639334": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13642045": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13651146": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13654142": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13654238": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13657600": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13657846": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13658108": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13660178": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13660180": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13660278": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13660961": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13669926": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13670675": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13676014": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13676446": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13679017": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13686130": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13689765": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13689767": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13695059": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13695089": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13695489": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13695501": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13695896": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13698982": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13699039": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13699040": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13700521": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13704291": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13711670": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13722125": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13727266": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13732513": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13737704": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13743096": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13745190": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13745563": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13746551": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13746756": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13747519": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13747563": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13748112": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13749837": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13750300": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13754337": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13754472": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13769155": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13773744": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13774995": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13776609": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13776853": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13780390": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13782950": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13784671": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13785463": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13787547": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13787589": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13794235": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13810211": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13810371": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13815594": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13825347": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13825359": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13825620": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13831985": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13835768": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13838020": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13838137": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13840326": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13840719": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13848047": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13849444": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13379904": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13389906": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13456734": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13456900": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13466758": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13489151": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13505860": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13517982": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13518044": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13524523": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13527185": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13546124": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13549083": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13549579": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13556276": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13563265": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13563542": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13566064": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13570503": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13599609": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13614264": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13615869": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13628507": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13628921": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13634620": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13634621": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13641974": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13652012": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13653437": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13657267": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13659673": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13669894": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13669945": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13670814": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13676068": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13681166": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13690328": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13698921": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13698934": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13700113": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13700726": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13706491": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13711886": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13712045": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13727214": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13729750": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13743533": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13757608": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13761070": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13762097": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13769071": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13772390": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13784919": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13789863": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13791887": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13793028": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13794661": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13797478": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13809600": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13810185": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13814019": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13814081": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13817260": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13818263": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13853804": {
+   "include": false,
+   "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+   "triage_class": "nocp"
+  },
+  "PMC13384832": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13429995": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13431025": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13442741": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13446757": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13448000": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13451950": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13453322": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13472480": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13473838": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13475774": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13475827": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13477785": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13485795": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13501093": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13502877": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13505320": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13517987": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13518187": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13519047": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13523391": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13525186": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13525785": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13527461": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13529147": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13530497": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13531082": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13532373": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13537169": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13540604": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13544606": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13546738": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13551564": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13554403": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13554543": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13557427": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13558226": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13561241": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13570705": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13574419": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13575784": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13585285": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13588605": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13593125": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13597349": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13598677": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13602015": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13602646": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13616535": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13618380": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13618809": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13621178": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13621400": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13625608": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13633882": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13635400": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13635543": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13643477": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13643588": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13649067": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13652021": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13655015": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13655577": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13656691": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13657451": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13659130": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13660941": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13664512": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13669883": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13674857": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13675733": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13676073": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13676434": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13677122": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13679633": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13680243": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13680820": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13684347": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13685361": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13686602": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13689766": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13689770": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13689849": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13689863": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13690657": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13695431": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13699091": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13699096": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13709783": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13711624": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13717536": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13717947": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13722044": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13722062": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13723315": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13724145": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13725402": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13728261": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13736933": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13737514": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13741936": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13743986": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13748968": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13750666": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13752510": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13759278": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13760093": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13762164": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13770531": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13776549": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13778108": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13780987": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13781504": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13781914": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13791612": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13794419": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13795340": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13797911": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13798037": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13808705": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13810231": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13810423": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13813645": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13813730": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13814512": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13814868": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13815460": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13818080": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13819595": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13825344": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13836054": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13838049": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13838360": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13843977": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13844138": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13844166": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13847235": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13847462": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13851162": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13852847": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13852852": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13854351": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13864273": {
+   "include": false,
+   "reason": "NSTE-ACS from distal LAD occlusion attributed to endocarditis (embolic/infective mechanism): ambiguous ACS category"
+  },
+  "PMC13864066": {
+   "include": false,
+   "reason": "dyspnea presentation; chest pain denied"
+  },
+  "PMC13864303": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13864332": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13868986": {
+   "include": false,
+   "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+   "triage_class": "bl"
+  },
+  "PMC13864285": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13864296": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13864306": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13864320": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13864334": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13868985": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13869012": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  },
+  "PMC13869046": {
+   "include": false,
+   "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+   "triage_class": "cp"
+  }
+ }
+}

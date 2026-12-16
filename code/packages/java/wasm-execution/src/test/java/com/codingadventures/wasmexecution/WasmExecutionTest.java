@@ -1,7 +1,9 @@
 package com.codingadventures.wasmexecution;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+
+import static com.codingadventures.wasmexecution.Assertions.*;
 
 import com.codingadventures.wasmtypes.WasmTypes;
 import com.codingadventures.wasmtypes.WasmTypes.GlobalType;
@@ -12,21 +14,18 @@ import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
-import org.junit.jupiter.api.Test;
 
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
 class WasmExecutionTest {
-    @Test
     void exposesVersion() {
         assertEquals("0.1.0", WasmExecution.VERSION);
     }
 
-    @Test
     void returnsConstant() {
         List<WasmExecution.WasmValue> result = run(List.of(), List.of(ValueType.I32), List.of(), bytes(i32Const(42)));
         assertEquals(42, result.get(0).value());
     }
 
-    @Test
     void addsTwoArguments() {
         List<WasmExecution.WasmValue> result = run(
                 List.of(ValueType.I32, ValueType.I32),
@@ -38,7 +37,6 @@ class WasmExecutionTest {
         assertEquals(7, result.get(0).value());
     }
 
-    @Test
     void usesDeclaredLocalAndLocalTee() {
         List<WasmExecution.WasmValue> result = run(
                 List.of(ValueType.I32),
@@ -51,7 +49,6 @@ class WasmExecutionTest {
         assertEquals(99, result.get(0).value());
     }
 
-    @Test
     void branchesThroughBlockLoopAndIf() {
         List<WasmExecution.WasmValue> result = run(
                 List.of(),
@@ -81,7 +78,6 @@ class WasmExecutionTest {
         assertEquals(0, result.get(0).value());
     }
 
-    @Test
     void takesElseBranch() {
         List<WasmExecution.WasmValue> result = run(
                 List.of(),
@@ -92,7 +88,6 @@ class WasmExecutionTest {
         assertEquals(20, result.get(0).value());
     }
 
-    @Test
     void returnExitsFunctionEarly() {
         List<WasmExecution.WasmValue> result = run(
                 List.of(),
@@ -103,7 +98,6 @@ class WasmExecutionTest {
         assertEquals(42, result.get(0).value());
     }
 
-    @Test
     void callsHostAndIndirectFunctions() {
         WasmTypes.FuncType funcType = WasmTypes.makeFuncType(List.of(ValueType.I32), List.of(ValueType.I32));
         WasmExecution.HostFunction hostFunction = new WasmExecution.HostFunction() {
@@ -147,7 +141,6 @@ class WasmExecutionTest {
         assertEquals(42, indirect.get(0).value());
     }
 
-    @Test
     void updatesMutableGlobal() {
         ArrayList<WasmExecution.WasmValue> globals = new ArrayList<>(List.of(WasmExecution.i32(0)));
         ArrayList<GlobalType> globalTypes = new ArrayList<>(List.of(new GlobalType(ValueType.I32, true)));
@@ -165,7 +158,6 @@ class WasmExecutionTest {
         assertEquals(99, globals.get(0).value());
     }
 
-    @Test
     void roundTripsLoadsStoresAndMemoryGrowth() {
         WasmExecution.LinearMemory memory = new WasmExecution.LinearMemory(1, 4);
         List<WasmExecution.WasmValue> result = runWithMemory(
@@ -226,7 +218,6 @@ class WasmExecutionTest {
         assertEquals(0x1020_3040_5060_7080L, memory.loadI64(16));
     }
 
-    @Test
     void trapsWithoutMemoryAndOnUnknownFunction() {
         WasmExecution.WasmExecutionEngine noMemory = engine(List.of(), List.of(ValueType.I32), List.of(), bytes(i32Const(0), memOp(0x28, 2, 0)));
         assertThrows(WasmExecution.TrapError.class, () -> noMemory.callFunction(0, List.of()));
@@ -243,7 +234,6 @@ class WasmExecutionTest {
         assertThrows(WasmExecution.TrapError.class, () -> empty.callFunction(99, List.of()));
     }
 
-    @Test
     void trapsOnUnreachableAndIntegerDivideByZero() {
         WasmExecution.WasmExecutionEngine unreachable = engine(List.of(), List.of(), List.of(), new byte[]{0x00, 0x0B});
         assertThrows(WasmExecution.TrapError.class, () -> unreachable.callFunction(0, List.of()));
@@ -257,7 +247,6 @@ class WasmExecutionTest {
         assertThrows(WasmExecution.TrapError.class, () -> divideByZero.callFunction(0, List.of()));
     }
 
-    @Test
     void comparesAndRotatesI32Values() {
         List<WasmExecution.WasmValue> result = run(
                 List.of(),
@@ -286,7 +275,6 @@ class WasmExecutionTest {
         assertEquals(5, result.get(2).value());
     }
 
-    @Test
     void coversRemainingI32ArithmeticAndBitwiseOpcodes() {
         List<WasmExecution.WasmValue> result = run(
                 List.of(),
@@ -331,7 +319,6 @@ class WasmExecutionTest {
                 result.stream().map(WasmExecution.WasmValue::value).toList());
     }
 
-    @Test
     void coversRemainingMemoryOpcodesAndMemorySize() {
         WasmExecution.LinearMemory memory = new WasmExecution.LinearMemory(1, 4);
         List<WasmExecution.WasmValue> result = runWithMemory(
@@ -368,7 +355,6 @@ class WasmExecutionTest {
                 result.stream().map(WasmExecution.WasmValue::value).toList());
     }
 
-    @Test
     void trapsOnEngineEdgeCases() {
         WasmExecution.WasmExecutionEngine immutableGlobal = new WasmExecution.WasmExecutionEngine(
                 null,
@@ -394,7 +380,6 @@ class WasmExecutionTest {
         assertThrows(WasmExecution.TrapError.class, () -> operandUnderflow.callFunction(0, List.of()));
     }
 
-    @Test
     void trapsOnIndirectCallErrors() {
         WasmTypes.FuncType unary = WasmTypes.makeFuncType(List.of(ValueType.I32), List.of(ValueType.I32));
         WasmTypes.FuncType nullary = WasmTypes.makeFuncType(List.of(), List.of(ValueType.I32));
@@ -438,7 +423,6 @@ class WasmExecutionTest {
         assertThrows(WasmExecution.TrapError.class, () -> uninitialized.callFunction(1, List.of()));
     }
 
-    @Test
     void coversHostInterfaceDefaultsAndImportedGlobalRecord() {
         WasmExecution.HostInterface hostInterface = new WasmExecution.HostInterface() {
         };
@@ -577,5 +561,37 @@ class WasmExecutionTest {
             output.writeBytes(part);
         }
         return output.toByteArray();
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 registration (one case per former @Test method)
+    // =========================================================================
+
+    static void register(Suite suite) {
+        addCase(suite, "exposesVersion", () -> new WasmExecutionTest().exposesVersion());
+        addCase(suite, "returnsConstant", () -> new WasmExecutionTest().returnsConstant());
+        addCase(suite, "addsTwoArguments", () -> new WasmExecutionTest().addsTwoArguments());
+        addCase(suite, "usesDeclaredLocalAndLocalTee", () -> new WasmExecutionTest().usesDeclaredLocalAndLocalTee());
+        addCase(suite, "branchesThroughBlockLoopAndIf", () -> new WasmExecutionTest().branchesThroughBlockLoopAndIf());
+        addCase(suite, "takesElseBranch", () -> new WasmExecutionTest().takesElseBranch());
+        addCase(suite, "returnExitsFunctionEarly", () -> new WasmExecutionTest().returnExitsFunctionEarly());
+        addCase(suite, "callsHostAndIndirectFunctions", () -> new WasmExecutionTest().callsHostAndIndirectFunctions());
+        addCase(suite, "updatesMutableGlobal", () -> new WasmExecutionTest().updatesMutableGlobal());
+        addCase(suite, "roundTripsLoadsStoresAndMemoryGrowth", () -> new WasmExecutionTest().roundTripsLoadsStoresAndMemoryGrowth());
+        addCase(suite, "trapsWithoutMemoryAndOnUnknownFunction", () -> new WasmExecutionTest().trapsWithoutMemoryAndOnUnknownFunction());
+        addCase(suite, "trapsOnUnreachableAndIntegerDivideByZero", () -> new WasmExecutionTest().trapsOnUnreachableAndIntegerDivideByZero());
+        addCase(suite, "comparesAndRotatesI32Values", () -> new WasmExecutionTest().comparesAndRotatesI32Values());
+        addCase(suite, "coversRemainingI32ArithmeticAndBitwiseOpcodes", () -> new WasmExecutionTest().coversRemainingI32ArithmeticAndBitwiseOpcodes());
+        addCase(suite, "coversRemainingMemoryOpcodesAndMemorySize", () -> new WasmExecutionTest().coversRemainingMemoryOpcodesAndMemorySize());
+        addCase(suite, "trapsOnEngineEdgeCases", () -> new WasmExecutionTest().trapsOnEngineEdgeCases());
+        addCase(suite, "trapsOnIndirectCallErrors", () -> new WasmExecutionTest().trapsOnIndirectCallErrors());
+        addCase(suite, "coversHostInterfaceDefaultsAndImportedGlobalRecord", () -> new WasmExecutionTest().coversHostInterfaceDefaultsAndImportedGlobalRecord());
+    }
+
+    /** Entry point: runs this class's cases on test-bootstrap's L0 runner. */
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

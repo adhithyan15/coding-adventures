@@ -1,5 +1,8 @@
 package com.codingadventures.minisqlite;
 
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+
 // MiniSqliteConnectionTest.java — end-to-end integration tests for the Level 1
 // mini-sqlite connection.
 //
@@ -23,14 +26,13 @@ import com.codingadventures.minisqlite.MiniSqliteConnection.Cursor;
 import com.codingadventures.minisqlite.MiniSqliteConnection.MiniSqliteException;
 import com.codingadventures.minisqlite.MiniSqliteConnection.Options;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.DisplayName;
 
 import java.util.Arrays;
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.minisqlite.Assertions.*;
 
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
 class MiniSqliteConnectionTest {
 
     // ── Helpers ───────────────────────────────────────────────────────────────
@@ -46,7 +48,7 @@ class MiniSqliteConnectionTest {
 
     // ── DB-API constants ──────────────────────────────────────────────────────
 
-    @Test @DisplayName("API: DB-API-2.0 constants are set correctly")
+    // API: DB-API-2.0 constants are set correctly
     void api_constants() {
         assertEquals("2.0",   MiniSqliteConnection.API_LEVEL);
         assertEquals(1,       MiniSqliteConnection.THREADSAFETY);
@@ -57,7 +59,7 @@ class MiniSqliteConnectionTest {
     // C01 — CREATE TABLE, INSERT rows, SELECT all rows
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C01: CREATE TABLE, INSERT rows, SELECT all rows")
+    // C01: CREATE TABLE, INSERT rows, SELECT all rows
     void c01_createInsertSelectAll() {
         var conn = mem();
         conn.execute("CREATE TABLE users (id INTEGER, name TEXT, age INTEGER)");
@@ -85,7 +87,7 @@ class MiniSqliteConnectionTest {
     // C02 — qmark (?) parameter binding in INSERT and SELECT
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C02: qmark parameter binding in INSERT and SELECT")
+    // C02: qmark parameter binding in INSERT and SELECT
     void c02_qmarkBinding() {
         var conn = mem();
         conn.execute("CREATE TABLE products (id INTEGER, name TEXT, price REAL)");
@@ -107,7 +109,7 @@ class MiniSqliteConnectionTest {
     // C03 — Column projection and AS aliases
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C03: column projection and AS aliases")
+    // C03: column projection and AS aliases
     void c03_projectionAliases() {
         var conn = mem();
         conn.execute("CREATE TABLE employees (id INTEGER, first_name TEXT, last_name TEXT, salary INTEGER)");
@@ -130,7 +132,7 @@ class MiniSqliteConnectionTest {
     // C04 — WHERE clause filtering
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C04: WHERE clause filtering")
+    // C04: WHERE clause filtering
     void c04_whereFiltering() {
         var conn = mem();
         conn.execute("CREATE TABLE scores (player TEXT, game TEXT, score INTEGER)");
@@ -165,7 +167,7 @@ class MiniSqliteConnectionTest {
     // C05 — ORDER BY, LIMIT, OFFSET
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C05: ORDER BY, LIMIT, and OFFSET")
+    // C05: ORDER BY, LIMIT, and OFFSET
     void c05_orderByLimitOffset() {
         var conn = mem();
         conn.execute("CREATE TABLE items (id INTEGER, label TEXT, rank INTEGER)");
@@ -204,7 +206,7 @@ class MiniSqliteConnectionTest {
     // C06 — Aggregate functions: COUNT, SUM, AVG, MIN, MAX
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C06: aggregate functions COUNT, SUM, AVG, MIN, MAX")
+    // C06: aggregate functions COUNT, SUM, AVG, MIN, MAX
     void c06_aggregates() {
         var conn = mem();
         conn.execute("CREATE TABLE sales (region TEXT, amount INTEGER)");
@@ -236,7 +238,7 @@ class MiniSqliteConnectionTest {
     // C07 — UPDATE and DELETE with WHERE
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C07: UPDATE and DELETE with WHERE")
+    // C07: UPDATE and DELETE with WHERE
     void c07_updateDelete() {
         var conn = mem();
         conn.execute("CREATE TABLE users (id INTEGER, name TEXT)");
@@ -259,7 +261,7 @@ class MiniSqliteConnectionTest {
     // C08 — Transaction commit
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C08: transaction commit persists changes")
+    // C08: transaction commit persists changes
     void c08_transactionCommit() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -276,7 +278,7 @@ class MiniSqliteConnectionTest {
     // C09 — Transaction rollback
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C09: transaction rollback restores pre-transaction state")
+    // C09: transaction rollback restores pre-transaction state
     void c09_transactionRollback() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -296,7 +298,7 @@ class MiniSqliteConnectionTest {
     // C10 — Wrong parameter count → ProgrammingError
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C10: wrong parameter count raises ProgrammingError")
+    // C10: wrong parameter count raises ProgrammingError
     void c10_wrongParamCount() {
         var conn = mem();
         conn.execute("CREATE TABLE t (a INTEGER, b INTEGER)");
@@ -309,7 +311,7 @@ class MiniSqliteConnectionTest {
     // C11 — Unknown table → OperationalError
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C11: unknown table raises OperationalError")
+    // C11: unknown table raises OperationalError
     void c11_unknownTable() {
         var conn = mem();
         var ex = assertThrows(MiniSqliteException.class, () ->
@@ -321,7 +323,7 @@ class MiniSqliteConnectionTest {
     // C12 — File-backed path → NotSupportedError
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C12: file-backed path raises NotSupportedError")
+    // C12: file-backed path raises NotSupportedError
     void c12_filePath() {
         var ex = assertThrows(MiniSqliteException.class, () ->
             MiniSqliteConnection.connect("app.db"));
@@ -332,7 +334,7 @@ class MiniSqliteConnectionTest {
     // C13 — DROP TABLE [IF EXISTS]
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C13: DROP TABLE and DROP TABLE IF EXISTS")
+    // C13: DROP TABLE and DROP TABLE IF EXISTS
     void c13_dropTable() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -355,7 +357,7 @@ class MiniSqliteConnectionTest {
     // C14 — executemany
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C14: executemany bulk inserts rows")
+    // C14: executemany bulk inserts rows
     void c14_executemany() {
         var conn = mem();
         conn.execute("CREATE TABLE t (n INTEGER)");
@@ -372,7 +374,7 @@ class MiniSqliteConnectionTest {
     // C15 — fetchone and fetchmany
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C15: fetchone and fetchmany iterate incrementally")
+    // C15: fetchone and fetchmany iterate incrementally
     void c15_fetchoneAndFetchmany() {
         var conn = mem();
         conn.execute("CREATE TABLE t (n INTEGER)");
@@ -390,7 +392,7 @@ class MiniSqliteConnectionTest {
     // C16 — NULL handling
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C16: NULL handling in SELECT and WHERE")
+    // C16: NULL handling in SELECT and WHERE
     void c16_nullHandling() {
         var conn = mem();
         conn.execute("CREATE TABLE t (id INTEGER, val TEXT)");
@@ -415,7 +417,7 @@ class MiniSqliteConnectionTest {
     // C17 — NULL aggregate semantics (NULL inputs ignored)
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C17: aggregate functions ignore NULL inputs")
+    // C17: aggregate functions ignore NULL inputs
     void c17_nullAggregateSemantics() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -437,7 +439,7 @@ class MiniSqliteConnectionTest {
     // C18 — String functions
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C18: string functions UPPER, LOWER, LENGTH, TRIM")
+    // C18: string functions UPPER, LOWER, LENGTH, TRIM
     void c18_stringFunctions() {
         var conn = mem();
         conn.execute("CREATE TABLE t (s TEXT)");
@@ -454,7 +456,7 @@ class MiniSqliteConnectionTest {
     // C19 — Math functions (ABS)
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C19: ABS scalar function")
+    // C19: ABS scalar function
     void c19_mathFunctions() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -474,7 +476,7 @@ class MiniSqliteConnectionTest {
     // C20 — LIMIT edge cases
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C20: LIMIT 0, LIMIT beyond size, and OFFSET beyond size")
+    // C20: LIMIT 0, LIMIT beyond size, and OFFSET beyond size
     void c20_limitEdgeCases() {
         var conn = mem();
         conn.execute("CREATE TABLE t (n INTEGER)");
@@ -493,7 +495,7 @@ class MiniSqliteConnectionTest {
     // C21 — DISTINCT and DISTINCT in aggregates
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C21: SELECT DISTINCT and COUNT(DISTINCT …)")
+    // C21: SELECT DISTINCT and COUNT(DISTINCT …)
     void c21_distinctAggregate() {
         var conn = mem();
         conn.execute("CREATE TABLE t (cat TEXT, val INTEGER)");
@@ -514,7 +516,7 @@ class MiniSqliteConnectionTest {
     // C22 — String concatenation and NULL propagation in expressions
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C22: string concatenation and NULL propagation in concat")
+    // C22: string concatenation and NULL propagation in concat
     void c22_stringConcatNull() {
         var conn = mem();
         conn.execute("CREATE TABLE t (a TEXT, b TEXT)");
@@ -533,7 +535,7 @@ class MiniSqliteConnectionTest {
     // C23 — NULL in ORDER BY (NULLs sort last by default)
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C23: NULLs in ORDER BY — default sort position")
+    // C23: NULLs in ORDER BY — default sort position
     void c23_nullInOrderBy() {
         var conn = mem();
         conn.execute("CREATE TABLE t (n INTEGER)");
@@ -557,7 +559,7 @@ class MiniSqliteConnectionTest {
     // C24 — HAVING clause
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("C24: HAVING clause filters aggregate groups")
+    // C24: HAVING clause filters aggregate groups
     void c24_havingAggregate() {
         var conn = mem();
         conn.execute("CREATE TABLE orders (customer TEXT, amount INTEGER)");
@@ -581,7 +583,7 @@ class MiniSqliteConnectionTest {
     // Additional pipeline-specific tests
     // ═══════════════════════════════════════════════════════════════════════════
 
-    @Test @DisplayName("API: cursor description reflects column names after SELECT")
+    // API: cursor description reflects column names after SELECT
     void api_cursorDescription() {
         var conn = mem();
         conn.execute("CREATE TABLE t (a INTEGER, b TEXT)");
@@ -592,7 +594,7 @@ class MiniSqliteConnectionTest {
         assertEquals("b", cur.description().get(1).name());
     }
 
-    @Test @DisplayName("API: rowcount reflects affected rows for DML")
+    // API: rowcount reflects affected rows for DML
     void api_rowcount() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -601,7 +603,7 @@ class MiniSqliteConnectionTest {
         assertEquals(2, conn.execute("DELETE FROM t WHERE v < 3").rowcount());
     }
 
-    @Test @DisplayName("API: cursor close prevents further fetches")
+    // API: cursor close prevents further fetches
     void api_cursorClose() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -612,14 +614,14 @@ class MiniSqliteConnectionTest {
         assertNull(cur.fetchone());
     }
 
-    @Test @DisplayName("API: closed connection raises ProgrammingError")
+    // API: closed connection raises ProgrammingError
     void api_closedConnection() {
         var conn = mem();
         conn.close();
         assertThrows(MiniSqliteException.class, () -> conn.execute("SELECT 1"));
     }
 
-    @Test @DisplayName("API: arraysize controls fetchmany default batch size")
+    // API: arraysize controls fetchmany default batch size
     void api_arraysize() {
         var conn = mem();
         conn.execute("CREATE TABLE t (n INTEGER)");
@@ -632,7 +634,7 @@ class MiniSqliteConnectionTest {
         assertEquals(0, cur.fetchmany().size()); // exhausted
     }
 
-    @Test @DisplayName("ERR: too many parameters raises ProgrammingError")
+    // ERR: too many parameters raises ProgrammingError
     void err_tooManyParams() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -641,21 +643,21 @@ class MiniSqliteConnectionTest {
         assertEquals("ProgrammingError", ex.kind());
     }
 
-    @Test @DisplayName("ERR: CREATE TABLE IF NOT EXISTS is idempotent")
+    // ERR: CREATE TABLE IF NOT EXISTS is idempotent
     void err_createTableIfNotExists() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
         assertDoesNotThrow(() -> conn.execute("CREATE TABLE IF NOT EXISTS t (v INTEGER)"));
     }
 
-    @Test @DisplayName("ERR: duplicate CREATE TABLE raises OperationalError")
+    // ERR: duplicate CREATE TABLE raises OperationalError
     void err_duplicateCreateTable() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
         assertThrows(MiniSqliteException.class, () -> conn.execute("CREATE TABLE t (v INTEGER)"));
     }
 
-    @Test @DisplayName("TXN: autocommit mode skips snapshot overhead")
+    // TXN: autocommit mode skips snapshot overhead
     void txn_autocommit() {
         var conn = memAuto();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -665,7 +667,7 @@ class MiniSqliteConnectionTest {
         assertEquals(1, conn.execute("SELECT v FROM t").fetchall().size());
     }
 
-    @Test @DisplayName("PIPE: SELECT * expands all columns")
+    // PIPE: SELECT * expands all columns
     void pipe_selectStar() {
         var conn = mem();
         conn.execute("CREATE TABLE t (a INTEGER, b TEXT, c REAL)");
@@ -677,7 +679,7 @@ class MiniSqliteConnectionTest {
         assertEquals("hello", row.get(1));
     }
 
-    @Test @DisplayName("PIPE: BETWEEN predicate")
+    // PIPE: BETWEEN predicate
     void pipe_between() {
         var conn = mem();
         conn.execute("CREATE TABLE t (n INTEGER)");
@@ -689,7 +691,7 @@ class MiniSqliteConnectionTest {
         assertEquals(10L, rows.get(1).get(0));
     }
 
-    @Test @DisplayName("PIPE: IN list predicate")
+    // PIPE: IN list predicate
     void pipe_inList() {
         var conn = mem();
         conn.execute("CREATE TABLE t (n INTEGER)");
@@ -701,7 +703,7 @@ class MiniSqliteConnectionTest {
         assertEquals(4L, rows.get(1).get(0));
     }
 
-    @Test @DisplayName("PIPE: LIKE predicate")
+    // PIPE: LIKE predicate
     void pipe_like() {
         var conn = mem();
         conn.execute("CREATE TABLE t (name TEXT)");
@@ -712,7 +714,7 @@ class MiniSqliteConnectionTest {
         assertEquals("Alice", rows.get(0).get(0));
     }
 
-    @Test @DisplayName("PIPE: multi-column ORDER BY")
+    // PIPE: multi-column ORDER BY
     void pipe_multiColumnOrderBy() {
         var conn = mem();
         conn.execute("CREATE TABLE t (a INTEGER, b TEXT)");
@@ -725,7 +727,7 @@ class MiniSqliteConnectionTest {
         assertEquals("m", rows.get(2).get(1));
     }
 
-    @Test @DisplayName("PIPE: AVG aggregate returns correct floating-point result")
+    // PIPE: AVG aggregate returns correct floating-point result
     void pipe_avgAggregate() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -735,7 +737,7 @@ class MiniSqliteConnectionTest {
         assertEquals(20.0, ((Number) row.get(0)).doubleValue(), 0.001);
     }
 
-    @Test @DisplayName("PIPE: COALESCE scalar function")
+    // PIPE: COALESCE scalar function
     void pipe_coalesce() {
         var conn = mem();
         conn.execute("CREATE TABLE t (a TEXT, b TEXT)");
@@ -750,7 +752,7 @@ class MiniSqliteConnectionTest {
     // Additional coverage tests for uncovered paths
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test @DisplayName("PIPE: SELECT * from an INNER JOIN expands both tables")
+    // PIPE: SELECT * from an INNER JOIN expands both tables
     void pipe_selectStarJoin() {
         var conn = mem();
         conn.execute("CREATE TABLE a (id INTEGER, name TEXT)");
@@ -766,7 +768,7 @@ class MiniSqliteConnectionTest {
         assertEquals(4, row.size());
     }
 
-    @Test @DisplayName("COV: HAVING with AND predicate filters correctly")
+    // COV: HAVING with AND predicate filters correctly
     void cov_havingAnd() {
         var conn = mem();
         conn.execute("CREATE TABLE sales (region TEXT, amount INTEGER)");
@@ -788,7 +790,7 @@ class MiniSqliteConnectionTest {
         assertEquals(450L,   rows.get(1).get(1));
     }
 
-    @Test @DisplayName("COV: HAVING with OR predicate")
+    // COV: HAVING with OR predicate
     void cov_havingOr() {
         var conn = mem();
         conn.execute("CREATE TABLE grp (cat TEXT, n INTEGER)");
@@ -806,7 +808,7 @@ class MiniSqliteConnectionTest {
         assertEquals("c", rows.get(1).get(0));
     }
 
-    @Test @DisplayName("COV: connection close rolls back uncommitted work")
+    // COV: connection close rolls back uncommitted work
     void cov_closeRollsBack() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -817,7 +819,7 @@ class MiniSqliteConnectionTest {
         assertThrows(MiniSqliteException.class, () -> conn.execute("SELECT * FROM t"));
     }
 
-    @Test @DisplayName("COV: cursor execute on closed cursor throws")
+    // COV: cursor execute on closed cursor throws
     void cov_closedCursorThrows() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -826,7 +828,7 @@ class MiniSqliteConnectionTest {
         assertThrows(MiniSqliteException.class, () -> cur.execute("SELECT 1"));
     }
 
-    @Test @DisplayName("COV: fetchmany on closed cursor returns empty list")
+    // COV: fetchmany on closed cursor returns empty list
     void cov_fetchmanyClosedCursor() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -838,7 +840,7 @@ class MiniSqliteConnectionTest {
         assertNull(cur.fetchone());
     }
 
-    @Test @DisplayName("COV: INSERT with explicit column list")
+    // COV: INSERT with explicit column list
     void cov_insertExplicitCols() {
         var conn = mem();
         conn.execute("CREATE TABLE t (a INTEGER, b TEXT, c INTEGER)");
@@ -848,7 +850,7 @@ class MiniSqliteConnectionTest {
         assertEquals(99L, row.get(1));
     }
 
-    @Test @DisplayName("COV: autocommit mode commits automatically")
+    // COV: autocommit mode commits automatically
     void cov_autocommitMode() {
         var conn = memAuto();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -860,7 +862,7 @@ class MiniSqliteConnectionTest {
         assertEquals(1, rows.size());
     }
 
-    @Test @DisplayName("COV: BEGIN / COMMIT / ROLLBACK keywords are handled")
+    // COV: BEGIN / COMMIT / ROLLBACK keywords are handled
     void cov_transactionKeywords() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -876,7 +878,7 @@ class MiniSqliteConnectionTest {
         assertEquals(1, conn.execute("SELECT v FROM t").fetchall().size());
     }
 
-    @Test @DisplayName("COV: too many bind parameters throws ProgrammingError")
+    // COV: too many bind parameters throws ProgrammingError
     void cov_tooManyParams() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v INTEGER)");
@@ -884,7 +886,7 @@ class MiniSqliteConnectionTest {
             () -> conn.execute("INSERT INTO t VALUES (?)", List.of(1, 2)));
     }
 
-    @Test @DisplayName("COV: too few bind parameters throws ProgrammingError")
+    // COV: too few bind parameters throws ProgrammingError
     void cov_tooFewParams() {
         var conn = mem();
         conn.execute("CREATE TABLE t (a INTEGER, b INTEGER)");
@@ -892,7 +894,7 @@ class MiniSqliteConnectionTest {
             () -> conn.execute("INSERT INTO t VALUES (?, ?)", List.of(1)));
     }
 
-    @Test @DisplayName("COV: ORDER BY expression using alias column")
+    // COV: ORDER BY expression using alias column
     void cov_orderByAliasColumn() {
         var conn = mem();
         conn.execute("CREATE TABLE t (n INTEGER)");
@@ -905,7 +907,7 @@ class MiniSqliteConnectionTest {
         assertEquals(1L, rows.get(2).get(0));
     }
 
-    @Test @DisplayName("COV: boolean parameter binding")
+    // COV: boolean parameter binding
     void cov_booleanParam() {
         var conn = mem();
         conn.execute("CREATE TABLE flags (active INTEGER)");
@@ -915,12 +917,81 @@ class MiniSqliteConnectionTest {
         assertEquals(2, rows.size());
     }
 
-    @Test @DisplayName("COV: null parameter binding")
+    // COV: null parameter binding
     void cov_nullParam() {
         var conn = mem();
         conn.execute("CREATE TABLE t (v TEXT)");
         conn.execute("INSERT INTO t VALUES (?)", Arrays.asList((Object) null));
         var row = conn.execute("SELECT v FROM t").fetchone();
         assertNull(row.get(0));
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 registration (one case per former @Test method)
+    // =========================================================================
+
+    static void register(Suite suite) {
+        addCase(suite, "api_constants", () -> new MiniSqliteConnectionTest().api_constants());
+        addCase(suite, "c01_createInsertSelectAll", () -> new MiniSqliteConnectionTest().c01_createInsertSelectAll());
+        addCase(suite, "c02_qmarkBinding", () -> new MiniSqliteConnectionTest().c02_qmarkBinding());
+        addCase(suite, "c03_projectionAliases", () -> new MiniSqliteConnectionTest().c03_projectionAliases());
+        addCase(suite, "c04_whereFiltering", () -> new MiniSqliteConnectionTest().c04_whereFiltering());
+        addCase(suite, "c05_orderByLimitOffset", () -> new MiniSqliteConnectionTest().c05_orderByLimitOffset());
+        addCase(suite, "c06_aggregates", () -> new MiniSqliteConnectionTest().c06_aggregates());
+        addCase(suite, "c07_updateDelete", () -> new MiniSqliteConnectionTest().c07_updateDelete());
+        addCase(suite, "c08_transactionCommit", () -> new MiniSqliteConnectionTest().c08_transactionCommit());
+        addCase(suite, "c09_transactionRollback", () -> new MiniSqliteConnectionTest().c09_transactionRollback());
+        addCase(suite, "c10_wrongParamCount", () -> new MiniSqliteConnectionTest().c10_wrongParamCount());
+        addCase(suite, "c11_unknownTable", () -> new MiniSqliteConnectionTest().c11_unknownTable());
+        addCase(suite, "c12_filePath", () -> new MiniSqliteConnectionTest().c12_filePath());
+        addCase(suite, "c13_dropTable", () -> new MiniSqliteConnectionTest().c13_dropTable());
+        addCase(suite, "c14_executemany", () -> new MiniSqliteConnectionTest().c14_executemany());
+        addCase(suite, "c15_fetchoneAndFetchmany", () -> new MiniSqliteConnectionTest().c15_fetchoneAndFetchmany());
+        addCase(suite, "c16_nullHandling", () -> new MiniSqliteConnectionTest().c16_nullHandling());
+        addCase(suite, "c17_nullAggregateSemantics", () -> new MiniSqliteConnectionTest().c17_nullAggregateSemantics());
+        addCase(suite, "c18_stringFunctions", () -> new MiniSqliteConnectionTest().c18_stringFunctions());
+        addCase(suite, "c19_mathFunctions", () -> new MiniSqliteConnectionTest().c19_mathFunctions());
+        addCase(suite, "c20_limitEdgeCases", () -> new MiniSqliteConnectionTest().c20_limitEdgeCases());
+        addCase(suite, "c21_distinctAggregate", () -> new MiniSqliteConnectionTest().c21_distinctAggregate());
+        addCase(suite, "c22_stringConcatNull", () -> new MiniSqliteConnectionTest().c22_stringConcatNull());
+        addCase(suite, "c23_nullInOrderBy", () -> new MiniSqliteConnectionTest().c23_nullInOrderBy());
+        addCase(suite, "c24_havingAggregate", () -> new MiniSqliteConnectionTest().c24_havingAggregate());
+        addCase(suite, "api_cursorDescription", () -> new MiniSqliteConnectionTest().api_cursorDescription());
+        addCase(suite, "api_rowcount", () -> new MiniSqliteConnectionTest().api_rowcount());
+        addCase(suite, "api_cursorClose", () -> new MiniSqliteConnectionTest().api_cursorClose());
+        addCase(suite, "api_closedConnection", () -> new MiniSqliteConnectionTest().api_closedConnection());
+        addCase(suite, "api_arraysize", () -> new MiniSqliteConnectionTest().api_arraysize());
+        addCase(suite, "err_tooManyParams", () -> new MiniSqliteConnectionTest().err_tooManyParams());
+        addCase(suite, "err_createTableIfNotExists", () -> new MiniSqliteConnectionTest().err_createTableIfNotExists());
+        addCase(suite, "err_duplicateCreateTable", () -> new MiniSqliteConnectionTest().err_duplicateCreateTable());
+        addCase(suite, "txn_autocommit", () -> new MiniSqliteConnectionTest().txn_autocommit());
+        addCase(suite, "pipe_selectStar", () -> new MiniSqliteConnectionTest().pipe_selectStar());
+        addCase(suite, "pipe_between", () -> new MiniSqliteConnectionTest().pipe_between());
+        addCase(suite, "pipe_inList", () -> new MiniSqliteConnectionTest().pipe_inList());
+        addCase(suite, "pipe_like", () -> new MiniSqliteConnectionTest().pipe_like());
+        addCase(suite, "pipe_multiColumnOrderBy", () -> new MiniSqliteConnectionTest().pipe_multiColumnOrderBy());
+        addCase(suite, "pipe_avgAggregate", () -> new MiniSqliteConnectionTest().pipe_avgAggregate());
+        addCase(suite, "pipe_coalesce", () -> new MiniSqliteConnectionTest().pipe_coalesce());
+        addCase(suite, "pipe_selectStarJoin", () -> new MiniSqliteConnectionTest().pipe_selectStarJoin());
+        addCase(suite, "cov_havingAnd", () -> new MiniSqliteConnectionTest().cov_havingAnd());
+        addCase(suite, "cov_havingOr", () -> new MiniSqliteConnectionTest().cov_havingOr());
+        addCase(suite, "cov_closeRollsBack", () -> new MiniSqliteConnectionTest().cov_closeRollsBack());
+        addCase(suite, "cov_closedCursorThrows", () -> new MiniSqliteConnectionTest().cov_closedCursorThrows());
+        addCase(suite, "cov_fetchmanyClosedCursor", () -> new MiniSqliteConnectionTest().cov_fetchmanyClosedCursor());
+        addCase(suite, "cov_insertExplicitCols", () -> new MiniSqliteConnectionTest().cov_insertExplicitCols());
+        addCase(suite, "cov_autocommitMode", () -> new MiniSqliteConnectionTest().cov_autocommitMode());
+        addCase(suite, "cov_transactionKeywords", () -> new MiniSqliteConnectionTest().cov_transactionKeywords());
+        addCase(suite, "cov_tooManyParams", () -> new MiniSqliteConnectionTest().cov_tooManyParams());
+        addCase(suite, "cov_tooFewParams", () -> new MiniSqliteConnectionTest().cov_tooFewParams());
+        addCase(suite, "cov_orderByAliasColumn", () -> new MiniSqliteConnectionTest().cov_orderByAliasColumn());
+        addCase(suite, "cov_booleanParam", () -> new MiniSqliteConnectionTest().cov_booleanParam());
+        addCase(suite, "cov_nullParam", () -> new MiniSqliteConnectionTest().cov_nullParam());
+    }
+
+    /** Entry point: runs this class's cases on test-bootstrap's L0 runner. */
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

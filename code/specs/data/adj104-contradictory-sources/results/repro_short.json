@@ -1,0 +1,16 @@
+{
+ "arm": "X",
+ "seed": 0,
+ "steps": 300,
+ "deterministic_flags": [
+  "06d02f5deaab597a2587ee02a80702fbb45d3968010eb1404931551b93420b13",
+  "06d02f5deaab597a2587ee02a80702fbb45d3968010eb1404931551b93420b13"
+ ],
+ "bit_identical_det": true,
+ "default_flags": [
+  "761cab9d42bdb72b9f95d19a9c6d818813a8e457a12fe4fdea8b5ce9058fdde3",
+  "761cab9d42bdb72b9f95d19a9c6d818813a8e457a12fe4fdea8b5ce9058fdde3"
+ ],
+ "bit_identical_default": true,
+ "det_equals_default": false
+}

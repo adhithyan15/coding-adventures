@@ -1,0 +1,2894 @@
+[
+ {
+  "pmcid": "PMC13323645",
+  "stage": "curation",
+  "reason": "presenting complaint epigastric/abdominal pain with DKA; final diagnoses (DKA, pancreatitis, cholecystitis) are non-cardiac and the report is not an ACS differential",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13323661",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13330424",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13332954",
+  "stage": "curation",
+  "reason": "presenting complaint abdominal pain/fever, not chest pain or an ACS-equivalent; diagnosis SLE myocarditis developed after admission",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13345708",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13347964",
+  "stage": "curation",
+  "reason": "post-operative desaturation after spine surgery; not an acute chest pain presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13350367",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13350394",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13352077",
+  "stage": "curation",
+  "reason": "no definitive diagnosis on imaging; suspected cardiac tumour only",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13355651",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13355744",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13360820",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13365682",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13366072",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13366123",
+  "stage": "curation",
+  "reason": "management/outcome-focused Ayurvedic case with presumed (not settled) diagnosis",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13367630",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13373379",
+  "stage": "curation",
+  "reason": "presenting complaint syncope/sudden cardiac death in a 19-year-old, not chest pain",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13376977",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13379856",
+  "stage": "curation",
+  "reason": "paresthesia presentation; take-home messages interleaved; ACS yes/no not framed",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13379904",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13379924",
+  "stage": "curation",
+  "reason": "athlete with premature ventricular contractions, not an acute chest pain presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13380022",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13380155",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13384832",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13387028",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13387058",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13388458",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13389906",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13395559",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13400194",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13402143",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13402197",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13402882",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13402884",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13414136",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13420050",
+  "stage": "curation",
+  "reason": "angiography cancelled; NSTEMI vs myocarditis in leptospirosis left as 'suspected' - ACS not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13420568",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13420616",
+  "stage": "curation",
+  "reason": "inpatient post-transplant dyspnea (3-week course), not an acute chest-pain/ED first-assessment presentation; final diagnosis pulmonary hypertension",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13420693",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13421130",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13422520",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13422631",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13424611",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13426085",
+  "stage": "curation",
+  "reason": "ACS yes/no not confirmed: first admission presumptive CAD diagnosis, patient declined coronary CT; later diagnosis is mitral chordal rupture without coronary imaging stated",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13426198",
+  "stage": "curation",
+  "reason": "no chest pain (anaphylaxis with dyspnea); final label MINOCA/Kounis-type injury is ambiguous w.r.t. the ACS definition (STEMI/NSTEMI/UA with coronary basis)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13427051",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13428548",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13428609",
+  "stage": "curation",
+  "reason": "ACS exclusion basis not documented in the reviewed narrative (no angiography/CMR cited; troponin peak only 0.04 ng/mL); curator could not point to a confirmatory sentence",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13428982",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13429863",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13429995",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13431025",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13432561",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13433546",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13436859",
+  "stage": "curation",
+  "reason": "multi-visit course; dyspnea/hypoxia found at pre-operative evaluation, chest pain secondary",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13437446",
+  "stage": "curation",
+  "reason": "abdominal distension presentation after colonoscopy; chest pain not the presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13439979",
+  "stage": "curation",
+  "reason": "NSTEMI/3-vessel CAD workup with incidental diaphragmatic eventration found at CABG; competing diagnoses, multi-stage",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13441228",
+  "stage": "curation",
+  "reason": "painless aortic dissection; no chest pain or equivalent presenting symptom",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13442658",
+  "stage": "curation",
+  "reason": "final diagnosis only 'suspected' Type 1 Kounis syndrome after normal angiography; ACS yes/no not definitively settled; presentation text itself names the working diagnosis",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13442741",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13444721",
+  "stage": "curation",
+  "reason": "dyspnea presentation, oncologic context; chest pain not the presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13446757",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13448000",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13450797",
+  "stage": "curation",
+  "reason": "acute chest pain resolved with angiography; final diagnosis is later drug-induced ILD, different episode",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13450911",
+  "stage": "curation",
+  "reason": "10-year history of recurrent chest tightness seen in a cardiology clinic (chronic, not acute ED); final diagnosis hookworm-related eosinophilia explains symptoms only by association",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13451950",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13452741",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13452984",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13453302",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13453322",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13453729",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13453790",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13456734",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13456900",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13459961",
+  "stage": "curation",
+  "reason": "presenting complaint is syncope/MVC with denied chest pain; no chest-pain presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13463805",
+  "stage": "curation",
+  "reason": "multivessel stenosis with anomalous LCx; the report never labels the presentation STEMI/NSTEMI/UA, so ACS yes/no is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13466649",
+  "stage": "curation",
+  "reason": "chronic multi-year cardiomyopathy course (Danon disease); no acute first-assessment presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13466758",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13472480",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13473838",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13475774",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13475827",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13475842",
+  "stage": "curation",
+  "reason": "myocardial infarction with normal coronaries from paradoxical embolism: acute MI but not a coronary-atherothrombotic ACS; classification (STEMI/NSTEMI/UA) ambiguous",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13476043",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13476550",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13477737",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13477785",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13480240",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13480922",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13482075",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13485795",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13489151",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13489553",
+  "stage": "curation",
+  "reason": "post-procedural in-hospital respiratory failure after interscalene block, not an acute chest-pain presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13492340",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13498975",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13500261",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13501093",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13502877",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13503020",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13503990",
+  "stage": "curation",
+  "reason": "not adjudicated: complex shock presentation with multi-step diagnostic escalation; curator did not verify a definitive confirmatory sentence within budget",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13505320",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13505856",
+  "stage": "curation",
+  "reason": "return visit after a prior pericarditis admission; ACS yes/no not explicitly addressed (troponin only mildly raised, ECG pseudonecrosis)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13505857",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13505860",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13511923",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13517982",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13517987",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13518043",
+  "stage": "curation",
+  "reason": "presenting symptoms presyncope/palpitations/dyspnea without chest pain; presentation reduces to two sentences, one naming occlusive MI",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13518044",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13518187",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13519047",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13519885",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13521031",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13521310",
+  "stage": "curation",
+  "reason": "presenting complaint cough/dyspnea with asthma exacerbation; pneumomediastinum found on CT; not a chest-pain/ACS differential presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13523124",
+  "stage": "curation",
+  "reason": "recurrent chest pain 3 weeks after a STEMI/PCI with prior Dressler treatment; the question becomes LV thrombus, not a first-assessment ACS vs non-ACS differential",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13523391",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13523456",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13523459",
+  "stage": "curation",
+  "reason": "multi-month, multi-hospital course with take-home message interleaved in case narrative; presentation cannot be cleanly separated",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13524523",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13524710",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13525186",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13525623",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13525785",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13525846",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13525941",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13526158",
+  "stage": "curation",
+  "reason": "final diagnosis only 'suspected' Stanford type A dissection on echocardiography; no confirmatory CT/surgical basis in the report",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13526259",
+  "stage": "curation",
+  "reason": "late/chronic stenosis after prior cardiac injury and repair; ACS yes/no not settled (ACS working diagnosis then 'chronic coronary syndrome suspected')",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13526316",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13526991",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13527185",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13527461",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13529147",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13529398",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13529609",
+  "stage": "curation",
+  "reason": "coronary embolism (embolic MI) after Takotsubo with LV thrombus: ambiguous ACS category",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13530497",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13531082",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13532373",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13533702",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13536969",
+  "stage": "curation",
+  "reason": "angina from coronary-subclavian steal in post-CABG patient: ACS yes/no not settled by authors",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13536977",
+  "stage": "curation",
+  "reason": "two-visit course (refused work-up then readmission)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13537169",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13537811",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13539056",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13539339",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13540604",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13544278",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13544606",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13544714",
+  "stage": "curation",
+  "reason": "recurrent angina/heart failure with prior PCI and multiple concurrent diagnoses (coarctation, aneurysm, in-stent restenosis); ACS yes/no not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13544807",
+  "stage": "curation",
+  "reason": "chest pain only prompted imaging; cough/exercise intolerance referral for mass; tumour work-up",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13544853",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13546124",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13546738",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13548362",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13549083",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13549579",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13551564",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13551740",
+  "stage": "curation",
+  "reason": "pneumothorax recurrence after prior drainage; diagnosis (torsion) found at surgery, multi-stage course",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13553260",
+  "stage": "curation",
+  "reason": "presenting complaint abdominal pain/diarrhea with chest tightness arising during CT angiography at another hospital; no clean first-assessment cut before the diagnostic imaging",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13554403",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13554543",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13556276",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13557427",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13558226",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13561226",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13561241",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13562053",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13562407",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13562913",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13563265",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13563542",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13564053",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13564385",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13566064",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13569082",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13570503",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13570705",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13571336",
+  "stage": "curation",
+  "reason": "INOCA / vasospasm with hypertrophy; ACS yes/no not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13571391",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13572579",
+  "stage": "curation",
+  "reason": "history of aortic dissection/Marfan, dx findings interleaved in opening sentences",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13574376",
+  "stage": "curation",
+  "reason": "known metastatic malignancy, multi-visit recurrent effusion course",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13574419",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13575784",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13580695",
+  "stage": "curation",
+  "reason": "coronary ectasia with arrhythmia and possible Lyme link; ACS yes/no not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13581967",
+  "stage": "curation",
+  "reason": "not adjudicated: two ED visits with intervening imaging and an unresolved metabolic aetiology; no clean single first-assessment cut within budget",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13584907",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13585285",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13585323",
+  "stage": "curation",
+  "reason": "multi-admission course with outside-hospital CT/EGD results interleaved in the presentation; no clean first-assessment cut",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13587747",
+  "stage": "curation",
+  "reason": "diagnosis only 'probable' fulminant myocarditis; no clear chest-pain presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13588603",
+  "stage": "curation",
+  "reason": "chest pain presentation is a single sentence; final diagnosis (appendicitis within femoral hernia) is unrelated to the chest pain, ACS ruled out only by serial troponin/echo/CT in a mixed narrative",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13588605",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13589695",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13592445",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13593125",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13593130",
+  "stage": "curation",
+  "reason": "4-year recurrent chest pain with PVCs, treatment-focused; not an acute first-assessment diagnosis",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13597349",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13598677",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13599609",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13600232",
+  "stage": "curation",
+  "reason": "dyspnea-led presentation (acute MR after trauma); multi-day course",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13602015",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13602646",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13602649",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13602828",
+  "stage": "curation",
+  "reason": "multi-patient report (two cases) about dynamic ECG evolution; ACS yes/no per patient not cleanly separable",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13602833",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13606319",
+  "stage": "curation",
+  "reason": "NSTEMI label with non-obstructive coronaries (myocardial bridge only): MINOCA-type, ambiguous w.r.t. the ACS definition used here",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13612751",
+  "stage": "curation",
+  "reason": "pleuritic pain with PE suspected at another clinic; multi-site course, neoplasm initially favored; echinococcosis diagnosed after prolonged work-up",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13614264",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13615869",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13615900",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13616535",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13618380",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13618809",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13621178",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13621400",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13623217",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13625608",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13625755",
+  "stage": "curation",
+  "reason": "dyspnea presentation after prior pericarditis admission; multi-visit course",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13627917",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13628507",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13628921",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13630276",
+  "stage": "curation",
+  "reason": "dyspnea presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13632321",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13632665",
+  "stage": "curation",
+  "reason": "patient denied chest pain; dyspnea-only PE presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13633831",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13633882",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13634620",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13634621",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13635400",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13635543",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13638539",
+  "stage": "curation",
+  "reason": "ground truth sentence for diagnosis not unambiguously located; post-operative fat embolism context",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13639334",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13640136",
+  "stage": "curation",
+  "reason": "subacute (2 weeks) anterior MI presenting as heart failure with mechanical complication; ACS-at-first-assessment ambiguous",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13641974",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13642045",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13643463",
+  "stage": "curation",
+  "reason": "MINOCA / Takotsubo-like syndrome: ambiguous ACS category",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13643477",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13643588",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13649067",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13649403",
+  "stage": "curation",
+  "reason": "multi-hospital, multi-week course (days 0-11) with presumed ACS treatment before angiography; no clean first-assessment cut",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13651146",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13652012",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13652021",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13652566",
+  "stage": "curation",
+  "reason": "not adjudicated: final diagnosis sentence (urosepsis) not verified within budget; presentation entangled with EMS STEMI-protocol treatment",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13653437",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13654142",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13654238",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13655015",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13655577",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13656691",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13657267",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13657445",
+  "stage": "curation",
+  "reason": "dyspnea presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13657451",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13657600",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13657846",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13658108",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13659130",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13659673",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13660056",
+  "stage": "curation",
+  "reason": "ALCAPA with ischemia and negative biomarkers: ACS yes/no ambiguous",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13660178",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13660180",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13660278",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13660941",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13660961",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13664445",
+  "stage": "curation",
+  "reason": "MINOCA with congenital absence of pericardium: ambiguous ACS category (initial NSTEMI label)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13664512",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13667891",
+  "stage": "curation",
+  "reason": "patient denied chest pain; dyspnea with jaw/shoulder pain",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13669883",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13669894",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13669926",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13669945",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13670675",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13670814",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13673769",
+  "stage": "curation",
+  "reason": "suspected teratoma then recurrent purulent tamponade across stages; final diagnosis spans multiple episodes",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13674857",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13675733",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13676014",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13676068",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13676073",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13676434",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13676446",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13677122",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13679017",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13679242",
+  "stage": "curation",
+  "reason": "3-month stable exertional pain, negative troponin, abnormal stress test; ACS yes/no not framed by authors",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13679633",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13680243",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13680820",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13681166",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13682549",
+  "stage": "curation",
+  "reason": "presentation is out-of-hospital cardiac arrest; chest discomfort only a prodrome and first-assessment data are post-resuscitation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13684347",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13685361",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13685893",
+  "stage": "curation",
+  "reason": "coronary embolism only 'suspected' by criteria; ACS subtype/etiology unconfirmed (no histology or intracoronary imaging)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13686130",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13686602",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13687049",
+  "stage": "curation",
+  "reason": "diagnosis only presumptive (idiopathic chylopericardium, fluid lipid testing declined)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13689765",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13689766",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13689767",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13689770",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13689780",
+  "stage": "curation",
+  "reason": "known ischemic cardiomyopathy, dyspnea equivalent; ACS yes/no not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13689849",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13689863",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13690328",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13690657",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13692388",
+  "stage": "curation",
+  "reason": "vasospastic angina/refractory coronary spasm; narrative led by literature intro; ACS category ambiguous",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13694180",
+  "stage": "curation",
+  "reason": "breathing difficulty presentation with complete AV block and suspected diagnosis made before arrival; mixed dx",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13695059",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13695089",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13695431",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13695489",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13695501",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13695896",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13698921",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13698934",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13698936",
+  "stage": "curation",
+  "reason": "patient denied chest pain; neck-pain presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13698982",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13699039",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13699040",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13699091",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13699096",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13700113",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13700521",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13700726",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13704291",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13706491",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13709783",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13711624",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13711670",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13711886",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13712045",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13715626",
+  "stage": "curation",
+  "reason": "final diagnosis eosinophilic myocarditis only clinically suspected (biopsy non-specific); multi-visit course",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13717256",
+  "stage": "curation",
+  "reason": "presents with nausea/epigastric discomfort and dyspnea, not chest pain; Takotsubo with persistent akinesis focus",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13717536",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13717947",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13722044",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13722062",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13722125",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13723315",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13724145",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13725402",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13727214",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13727266",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13728261",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13728758",
+  "stage": "curation",
+  "reason": "three-vessel chronic total occlusions in a 26-year-old, no definite infarct-related artery; ACS yes/no not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13729750",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13732513",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13733513",
+  "stage": "curation",
+  "reason": "known desmoplakin ACM with recurrent myocarditis episodes; diagnosis already established before presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13736933",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13737514",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13737704",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13741936",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13742473",
+  "stage": "curation",
+  "reason": "drug-associated myocarditis only 'suspected' per title",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13743096",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13743533",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13743986",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13745190",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13745563",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13746551",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13746756",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13747519",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13747563",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13748112",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13748968",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13749837",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13750300",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13750666",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13752510",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13754337",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13754472",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13754504",
+  "stage": "curation",
+  "reason": "multi-visit course (prior hospital visit 10 days earlier) with misattribution; first-assessment presentation not separable",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13755319",
+  "stage": "curation",
+  "reason": "3-month dyspnea/chest tightness work-up of cardiomyopathy; multi-test course",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13757608",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13759193",
+  "stage": "curation",
+  "reason": "diagnosis only 'probable' sternal osteomyelitis",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13759278",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13760093",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13761070",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13762097",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13762164",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13768877",
+  "stage": "curation",
+  "reason": "incidental pulmonary-valve thrombus; chest discomfort not explained by final diagnosis",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13769071",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13769155",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13770508",
+  "stage": "curation",
+  "reason": "admitted with STEMI label already assigned (inpatient transfer, no chest pain); presentation not separable",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13770531",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13772390",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13773373",
+  "stage": "curation",
+  "reason": "diagnosis only 'clinically suspected' myocarditis; ESKD context",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13773744",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13774995",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13776549",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13776609",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13776853",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13778108",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13780390",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13780965",
+  "stage": "curation",
+  "reason": "first diagnosis (myopericarditis) superseded by later lead perforation admission; final diagnosis spans two presentations",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13780987",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13781504",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13781914",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13782950",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13783836",
+  "stage": "curation",
+  "reason": "coronary vasospasm in anomalous artery after prior MI/PCI; ACS yes/no ambiguous",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13784671",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13784919",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13785246",
+  "stage": "curation",
+  "reason": "fever presentation; chest pain denied; oncologic context",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13785463",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13787547",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13787589",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13789863",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13791612",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13791887",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13793028",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13793036",
+  "stage": "curation",
+  "reason": "multi-stage course over a year (LM stenting then Takayasu diagnosis); dx not at first assessment",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13794235",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13794419",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13794661",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13795340",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13795408",
+  "stage": "curation",
+  "reason": "dyspnea/shoulder-pain presentation of pulmonary embolism; chest pain not the main complaint",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13797393",
+  "stage": "curation",
+  "reason": "decision-point structured narrative with literature-style introduction; presentation not separable",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13797478",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13797633",
+  "stage": "curation",
+  "reason": "4-year chronic pain, elective surgical admission; ground-truth dx sentences not located unambiguously",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13797911",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13798037",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13802017",
+  "stage": "curation",
+  "reason": "clinicopathological conference dialogue format; presentation not a clean single narrative",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13808705",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13809600",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13810185",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13810197",
+  "stage": "curation",
+  "reason": "prior AMI diagnosis and catecholamine cardiomyopathy label; ACS category ambiguous (Takotsubo-like)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13810211",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13810231",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13810371",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13810423",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13813645",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13813730",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13814019",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13814081",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13814512",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13814868",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13815460",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13815594",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13815784",
+  "stage": "curation",
+  "reason": "angiography showed non-obstructive LAD stenosis after fibrinolysis; ACS yes/no ground truth ambiguous",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13816479",
+  "stage": "curation",
+  "reason": "limb ischaemia presentation; chest pain a week earlier",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13817260",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13818080",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13818263",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13819595",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13825344",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13825347",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13825359",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13825439",
+  "stage": "curation",
+  "reason": "dyspnea-led elderly presentation, immune-thrombocytopenia context, dengue history interleaved",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13825620",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13831182",
+  "stage": "curation",
+  "reason": "trauma with missed injury, multi-hospital course; chest/back pain not ACS-relevant",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13831624",
+  "stage": "curation",
+  "reason": "elective PCI procedure case, exertional angina with known CAD; no acute assessment",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13831985",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13835768",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13836054",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13838020",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13838049",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13838137",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13838360",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13840326",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13840719",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13842591",
+  "stage": "curation",
+  "reason": "five-day-old infarct presenting as syncope/cardiogenic shock; rupture diagnosed only at surgery",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13843977",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13844138",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13844166",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13847235",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13847462",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13848047",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13849444",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13851162",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13852847",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13852852",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13853804",
+  "stage": "curation",
+  "reason": "no chest-pain term in the first 8 case sentences, so chest pain is not the presenting complaint (mechanical rule); title read, full text not read",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13854351",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13864066",
+  "stage": "curation",
+  "reason": "dyspnea presentation; chest pain denied",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13864273",
+  "stage": "curation",
+  "reason": "NSTE-ACS from distal LAD occlusion attributed to endocarditis (embolic/infective mechanism): ambiguous ACS category",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13864285",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13864296",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13864303",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13864306",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13864320",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13864332",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13864334",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13868985",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13868986",
+  "stage": "curation",
+  "reason": "title off-scope (oncology, transplant, nephrology, valve surgery, infection or similar); title read, full text not read in this pass",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13869012",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13869046",
+  "stage": "curation",
+  "reason": "title and opening case sentences read; not selected: presentation is chronic, elective, dyspnea- or incident-led, a known established diagnosis, a multi-stage course, or the diagnosis is not settled",
+  "decided_by": "LLM curator (Claude)"
+ }
+]

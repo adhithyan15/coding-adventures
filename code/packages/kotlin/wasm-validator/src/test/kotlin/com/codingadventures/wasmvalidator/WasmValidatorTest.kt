@@ -1,3 +1,8 @@
+// Test suite for wasm-validator.
+//
+// This suite runs on test-bootstrap's L0 runner (TAP v14), not on JUnit or
+// kotlin.test: `gradle test` delegates to the `runTests` JavaExec task,
+// which calls main() below.
 package com.codingadventures.wasmvalidator
 
 import com.codingadventures.wasmtypes.WasmModule
@@ -8,40 +13,48 @@ import com.codingadventures.wasmtypes.Import
 import com.codingadventures.wasmtypes.Limits
 import com.codingadventures.wasmtypes.MemoryType
 import com.codingadventures.wasmtypes.ValueType
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertSame
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class WasmValidatorTest {
-    @Test
-    fun exposesVersion() {
-        assertEquals("0.1.0", VERSION)
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("wasm-validator/exposesVersion") {
+        expect(VERSION).toBe("0.1.0")
+        Verdict.Pass
     }
 
-    @Test
-    fun returnsValidatedModuleWrapper() {
+    suite.add("wasm-validator/returnsValidatedModuleWrapper") {
         val module = WasmModule()
         val validated = validate(module)
 
-        assertSame(module, validated.module)
-        assertEquals(0, validated.funcTypes.size)
+        expect(validated.module).toBeSameAs(module)
+        expect(validated.funcTypes.size).toBe(0)
+        Verdict.Pass
     }
 
-    @Test
-    fun rejectsMultipleMemories() {
+    suite.add("wasm-validator/rejectsMultipleMemories") {
         val module =
             WasmModule().apply {
                 memories += MemoryType(Limits(1, null))
                 memories += MemoryType(Limits(1, null))
             }
 
-        val error = assertFailsWith<ValidationError> { validateStructure(module) }
-        assertEquals(ValidationErrorKind.MULTIPLE_MEMORIES, error.kind)
+        var error: ValidationError? = null
+        try {
+            validateStructure(module)
+            throw AssertionError("expected ValidationError to be thrown")
+        } catch (e: ValidationError) {
+            error = e
+        }
+        expect(error!!.kind).toBe(ValidationErrorKind.MULTIPLE_MEMORIES)
+        Verdict.Pass
     }
 
-    @Test
-    fun allowsImportedGlobalInConstExpr() {
+    suite.add("wasm-validator/allowsImportedGlobalInConstExpr") {
         val module =
             WasmModule().apply {
                 imports += Import("env", "seed", ExternalKind.GLOBAL, GlobalType(ValueType.I32, false))
@@ -49,6 +62,13 @@ class WasmValidatorTest {
             }
 
         val indexSpaces = validateStructure(module)
-        assertEquals(2, indexSpaces.globalTypes.size)
+        expect(indexSpaces.globalTypes.size).toBe(2)
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }
