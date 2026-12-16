@@ -64,15 +64,10 @@ MAX_SEARCH_RESPONSE = 32 * 2**20
 
 # A PMCID goes into a URL path and a cache filename, so it must be exactly
 # "PMC" + digits: no "/", no "..", nothing an API response or a hand-edited
-# JSON file could use to point the request or the write somewhere else.
-PMCID_RE = re.compile(r"PMC[0-9]{1,10}")
-
-
-def checked_pmcid(pmcid: object) -> str:
-    """Return *pmcid* unchanged if it is a well-formed PMCID, else raise."""
-    if not isinstance(pmcid, str) or not PMCID_RE.fullmatch(pmcid):
-        raise ValueError(f"malformed PMCID: {pmcid!r}")
-    return pmcid
+# JSON file could use to point the request or the write somewhere else.  The
+# check lives in canon.py so that curate.py and leakage_audit.py share it.
+PMCID_RE = canon.PMCID_RE
+checked_pmcid = canon.checked_pmcid
 
 # --------------------------------------------------------------------------
 # Search strategy.  Two causality-assessment clauses; each is ANDed with: open
@@ -100,6 +95,26 @@ def common(start: str, end: str) -> str:
 
 CASE_REPORT_RE = re.compile(r"case report|case series|we report|we describe|we present|a case of", re.I)
 
+
+
+def _allowed_host(url: str) -> bool:
+    """True only for https URLs on ebi.ac.uk or one of its subdomains."""
+    u = urllib.parse.urlsplit(url)
+    host = (u.hostname or "").lower()
+    return u.scheme == "https" and (host == "ebi.ac.uk" or host.endswith(".ebi.ac.uk"))
+
+
+class _EbiOnlyRedirects(urllib.request.HTTPRedirectHandler):
+    """Follow redirects only to https hosts under ebi.ac.uk (no open redirect to elsewhere)."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not _allowed_host(urllib.parse.urljoin(req.full_url, newurl)):
+            raise urllib.error.HTTPError(req.full_url, code, f"redirect to disallowed URL {newurl!r}", headers, fp)
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_EbiOnlyRedirects)
+
 _last_request = 0.0
 _lock = threading.Lock()  # serialises the *start* of requests, not their duration
 
@@ -116,7 +131,7 @@ def http_get(url: str, retries: int = 12) -> bytes:
             _last_request = time.monotonic()
         try:
             req = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
-            with urllib.request.urlopen(req, timeout=60) as resp:
+            with _OPENER.open(req, timeout=60) as resp:
                 body = resp.read(MAX_RESPONSE + 1)  # bounded: never buffer more
                 if len(body) > MAX_RESPONSE:
                     raise ValueError(f"response over {MAX_RESPONSE} bytes: {url}")
@@ -255,38 +270,58 @@ def cmd_fetch(args: argparse.Namespace) -> None:
     print(f"{sum(1 for v in hashes.values() if v)} XML files cached")
 
 
+def _check_case(case: dict, args: argparse.Namespace) -> tuple[bool, bool, bool]:
+    """All checks for one manifest entry; raises on any malformed field (caller prints BAD)."""
+    pm = checked_pmcid(case["pmcid"])
+    # --xml-dir re-checks against a local cache instead of the network (offline mode)
+    xml = (Path(args.xml_dir) / f"{pm}.xml").read_bytes() if args.xml_dir else fetch_xml(pm)
+    ok_xml = sha256(xml) == case["xml_sha256"]
+    raw = canon.canonicalize(xml).encode("utf-8")  # raises UnparseableDocument on hostile input
+    ok_txt = sha256(raw) == case["canonical_text_sha256"]
+    ok_rng = ok_txt
+    if ok_txt:
+        # Validate EVERY range strictly before joining anything: a vacuous entry (empty list,
+        # bool/float offsets, split UTF-8) must never verify just because sha256("") matches.
+        pres = case["presentation"]
+        canon.checked_ranges(pres["ranges"], raw, "presentation")
+        cites = case["ground_truth"]["citations"]
+        if not isinstance(cites, dict) or "naranjo" not in cites:
+            raise ValueError("ground_truth.citations must contain a 'naranjo' citation")
+        for name, g in cites.items():
+            canon.checked_ranges(g["ranges"], raw, f"citation {name}")
+        ok_rng &= sha256(canon.join_ranges(raw, pres["ranges"]).encode("utf-8")) == pres["text_sha256"]
+        # every ground-truth citation must also still yield its recorded text hash
+        for g in cites.values():
+            ok_rng &= sha256(canon.join_ranges(raw, g["ranges"]).encode("utf-8")) == g["text_sha256"]
+    return ok_xml, ok_txt, ok_rng
+
+
 def cmd_verify(args: argparse.Namespace) -> None:
-    """Re-fetch every manifest case and check hashes + byte ranges."""
+    """Re-fetch every manifest case and check hashes + byte ranges (strictly)."""
     manifest = json.loads(Path(args.manifest).read_text())
-    bad = 0
-    cases = [c for c in manifest["cases"] if not args.only or c["pmcid"] in args.only]
+    bad = ok = 0
+    # the manifest is only meaningful relative to the canonicalizer that produced it
+    want = manifest.get("canonicalizer", {}).get("sha256")
+    have = sha256((HERE / "canon.py").read_bytes())
+    if want != have:
+        bad += 1
+        print(f"BAD manifest canonicalizer sha256 {want!r} != canon.py {have!r}")
+    cases = [c for c in manifest["cases"] if not args.only or (isinstance(c, dict) and c.get("pmcid") in args.only)]
     for case in cases:
-        pm = case["pmcid"]
-        # --xml-dir re-checks against a local cache instead of the network (offline mode)
-        xml = (Path(args.xml_dir) / f"{pm}.xml").read_bytes() if args.xml_dir else fetch_xml(pm)
-        canon.reject_entities(xml)
-        ok_xml = sha256(xml) == case["xml_sha256"]
-        text = canon.canonicalize(xml)
-        raw = text.encode("utf-8")
-        ok_txt = sha256(raw) == case["canonical_text_sha256"]
-        ok_rng = ok_txt
-        if ok_txt:
-            fields = [case["presentation"]["ranges"]]
-            fields += [g["ranges"] for g in case["ground_truth"]["citations"].values()]
-            for rngs in fields:
-                for a, b in rngs:
-                    ok_rng &= 0 <= a < b <= len(raw)
-            joined = canon.join_ranges(raw, case["presentation"]["ranges"])
-            ok_rng &= sha256(joined.encode("utf-8")) == case["presentation"]["text_sha256"]
-            # every ground-truth citation must also still yield its recorded text hash
-            for g in case["ground_truth"]["citations"].values():
-                cj = canon.join_ranges(raw, g["ranges"])
-                ok_rng &= sha256(cj.encode("utf-8")) == g["text_sha256"]
-        status = "OK " if (ok_xml and ok_txt and ok_rng) else "BAD"
+        label = case.get("pmcid") if isinstance(case, dict) else repr(case)
+        try:
+            ok_xml, ok_txt, ok_rng = _check_case(case, args)
+            status = "OK " if (ok_xml and ok_txt and ok_rng) else "BAD"
+            detail = f"xml={ok_xml} canon={ok_txt} ranges={ok_rng}"
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, RecursionError,
+                UnicodeError, urllib.error.URLError) as e:  # malformed entry: report, keep going
+            status, detail = "BAD", f"{type(e).__name__}: {str(e)[:120]}"
         if status == "BAD":
             bad += 1
-        print(f"{status} {pm} xml={ok_xml} canon={ok_txt} ranges={ok_rng}")
-    print(f"{len(cases) - bad}/{len(cases)} verified")
+        else:
+            ok += 1
+        print(f"{status} {label} {detail}")
+    print(f"{ok}/{len(cases)} verified" + ("" if want == have else " (canonicalizer hash mismatch)"))
     sys.exit(1 if bad else 0)
 
 

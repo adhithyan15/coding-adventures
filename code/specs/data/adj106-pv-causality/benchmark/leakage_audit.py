@@ -127,7 +127,12 @@ def audit_case(case: dict, raw_xml: bytes) -> dict:
     tb = text.encode("utf-8")
     out["integrity"]["xml_sha256"] = sha256(raw_xml) == case["xml_sha256"]
     out["integrity"]["canonical_sha256"] = sha256(tb) == case["canonical_text_sha256"]
-    ranges = case["presentation"]["ranges"]
+    # strict: non-empty, 2-item int ranges inside the text on UTF-8 boundaries (raises otherwise)
+    ranges = canon.checked_ranges(case["presentation"]["ranges"], tb, "presentation")
+    for name, c in case["ground_truth"]["citations"].items():
+        canon.checked_ranges(c["ranges"], tb, f"citation {name}")
+    if "naranjo" not in case["ground_truth"]["citations"]:
+        raise ValueError("ground_truth.citations lacks the 'naranjo' citation")
     ptxt = " ".join(tb[a:b].decode("utf-8") for a, b in ranges)
     out["integrity"]["presentation_sha256"] = (
         sha256(ptxt.encode("utf-8")) == case["presentation"]["text_sha256"])
@@ -194,9 +199,19 @@ def run(args: argparse.Namespace) -> int:
     res_path = Path(args.resolutions)
     resolutions = {r["id"]: r for r in json.loads(res_path.read_text())} if res_path.exists() else {}
     report, unresolved, n_flags = [], 0, 0
+    if manifest.get("canonicalizer", {}).get("sha256") != sha256((HERE / "canon.py").read_bytes()):
+        unresolved += 1  # offsets in the manifest only mean something for the canonicalizer that made them
+        print("manifest canonicalizer sha256 does not match canon.py")
     for case in manifest["cases"]:
-        raw = (Path(args.xml) / f"{case['pmcid']}.xml").read_bytes()
-        r = audit_case(case, raw)
+        try:
+            pm = canon.checked_pmcid(case["pmcid"])
+            raw = (Path(args.xml) / f"{pm}.xml").read_bytes()
+            r = audit_case(case, raw)
+        except (ValueError, KeyError, TypeError, AttributeError, OSError, RecursionError, UnicodeError) as e:
+            # a malformed or hostile entry is one failed document, never a crash of the run
+            r = {"pmcid": str(case.get("pmcid")) if isinstance(case, dict) else repr(case),
+                 "integrity": {"audited_without_error": False}, "flags": [], "abstract_info": {},
+                 "error": f"{type(e).__name__}: {str(e)[:160]}"}
         for f in r["flags"]:
             n_flags += 1
             res = resolutions.get(f["id"])

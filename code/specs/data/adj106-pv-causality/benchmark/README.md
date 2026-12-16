@@ -45,6 +45,7 @@ include/exclude and reasons are in `decisions.json`; exclusions are listed in
 | `curate.py` | `screen`, `view`, `brief`, `build` |
 | `leakage_audit.py` | independent audit of presentation and ground-truth citations |
 | `stage_counts.py` | recomputes `STAGE_COUNTS.json` |
+| `negative_controls.py` | feeds `verify` and the audit corrupted manifests and hostile XML; every one must be rejected cleanly |
 
 ## Pipeline
 

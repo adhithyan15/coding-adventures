@@ -13,11 +13,11 @@
  "split_rule": "dev if int(sha256(PMCID)[:8],16) % 100 < 30 else test",
  "canonicalizer": {
   "file": "canon.py",
-  "sha256": "2df41f8adee1c4bddb9444aebba1f4bf81e6d252c47c7144d7e4276a90d4be4d"
+  "sha256": "235a3db8b718d70a420a81a0bdf281e43521552a56d595c2af7fea496ae8fad6"
  },
  "segmenter": {
   "file": "curate.py",
-  "sha256_of_curate_py_at_build": "f68985cba29508faee0cf2a62208df573c529eaf394f93d85552330c8dc77e72"
+  "sha256_of_curate_py_at_build": "9c90521a35168af7f958be59a06123ff00315955727bdfb560bac8b85f370a59"
  },
  "cases": [
   {

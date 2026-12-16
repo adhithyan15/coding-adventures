@@ -91,7 +91,10 @@ def segment(text: str) -> list[dict]:
         pieces: list[tuple[int, int]] = []
         start = 0
         for m in _BOUND.finditer(line):
-            if _ABBREV.search(line[start:m.start()]):
+            # only the last few characters can matter to _ABBREV ("approx." is the longest
+            # abbreviation); looking at the whole span made long paragraphs quadratic.
+            lo = max(start, m.start() - 12)
+            if _ABBREV.search(line[lo:m.start()]):
                 continue
             pieces.append((start, m.start()))
             start = m.end()
@@ -198,7 +201,7 @@ def cmd_screen(args: argparse.Namespace) -> None:
 
 def cmd_view(args: argparse.Namespace) -> None:
     """Print the narrative with sentence indices (abstract skipped), flagging causality sentences."""
-    raw = (Path(args.xml) / f"{args.pmcid}.xml").read_bytes()
+    raw = (Path(args.xml) / f"{canon.checked_pmcid(args.pmcid)}.xml").read_bytes()
     sents = segment(canon.canonicalize(raw))
     lim = args.width
     for s in sents:
@@ -276,7 +279,7 @@ def cmd_brief(args: argparse.Namespace) -> None:
     sentences the automatic proposal would CUT (shortened), so the curator audits what is
     removed rather than re-reading everything that stays.
     """
-    raw = (Path(args.xml) / f"{args.pmcid}.xml").read_bytes()
+    raw = (Path(args.xml) / f"{canon.checked_pmcid(args.pmcid)}.xml").read_bytes()
     sents = segment(canon.canonicalize(raw))
     ap = auto_presentation(sents)
     show = set()
@@ -393,12 +396,17 @@ def cmd_build(args: argparse.Namespace) -> None:
         old.unlink()
     for pm in sorted(dec):
         d = dec[pm]
+        canon.checked_pmcid(pm)
         if not d["include"]:
             exclusions.append({"pmcid": pm, "stage": "curation", "reason": d["reason"],
                                "decided_by": "LLM curator (Claude)"})
             continue
+        canon.checked_pmcid(pm)  # pm becomes a path (XML read, cases_open write)
         raw = (xml_dir / f"{pm}.xml").read_bytes()
-        text = canon.canonicalize(raw)
+        try:
+            text = canon.canonicalize(raw)
+        except canon.UnparseableDocument as e:
+            raise SystemExit(f"build: {pm} is unparseable ({e}); fix decisions.json or the XML cache")
         tb = text.encode("utf-8")
         sents = segment(text)
         meta = cands[pm]
