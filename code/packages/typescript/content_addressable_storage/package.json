@@ -15,7 +15,8 @@
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
   "dependencies": {
-    "@coding-adventures/sha1": "file:../sha1"
+    "@coding-adventures/sha1": "file:../sha1",
+    "@coding-adventures/sha256": "file:../sha256"
   },
   "devDependencies": {
     "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
