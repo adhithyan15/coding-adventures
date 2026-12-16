@@ -1,0 +1,1 @@
+static d: bcd = 9; fn main() -> bcd { d = d +? 1; return d; }

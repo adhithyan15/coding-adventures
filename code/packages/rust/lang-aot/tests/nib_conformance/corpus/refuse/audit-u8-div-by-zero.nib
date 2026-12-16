@@ -1,0 +1,1 @@
+fn q(a: u8, b: u8) -> u8 { return a / b; } fn main() -> u8 { return q(5, 0); }

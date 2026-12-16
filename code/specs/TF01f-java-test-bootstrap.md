@@ -19,7 +19,7 @@
 
 This specification completes TF01 Level 0 conformance in `code/packages/java/test-bootstrap` with these constraints:
 
-1. **Zero Third-Party Runtime Dependencies:** Only the JDK 21 standard library (`java.math.BigInteger`, `java.nio`, `java.util`, `java.io`). JUnit 5 (`5.11.4`) and JaCoCo (`0.8.14`) are test-time / coverage-verification-time only.
+1. **Zero Third-Party Runtime Dependencies:** Only the JDK 21 standard library (`java.math.BigInteger`, `java.nio`, `java.util`, `java.io`). The package's own unit tests run on its own L0 runner (`SelfTest`, with a built-in failure canary and case-count check); JaCoCo (`0.8.14`) is coverage-verification-time only.
 2. **100% Backward Compatibility:** All existing public types and methods in `prng`, `pbt`, `fuzz`, `corpusjson`, and `tfv` (`Tfv.validate`, `Tfv.isValid`, `Tfv.InvalidTfvException`) remain intact so `code/packages/kotlin/test-bootstrap` (which imports `java/test-bootstrap` as a Gradle composite build) continues to compile and pass unchanged.
 3. **Pure Library Core:** The L0 verdict core, TFV parser/encoder, PRNG, `Suite`/`L0Runner`, `Expect`, and `SelfCorpus` evaluator perform no filesystem, network, process, environment, or clock I/O. Only the standalone CLI entry point `SelfCorpusRunner` locates and reads `code/specs/fixtures/test-bootstrap-v1/cases.tfv` from the repository checkout. `required_capabilities.json` retains `"capabilities": []`.
 4. **Fast Standalone Sabotage Execution:** `SelfCorpusRunner` runs directly via `java -cp gradle-build/classes/java/main com.codingadventures.testbootstrap.l0.SelfCorpusRunner` so `code/scripts/warrant_negctl.py` executes cleanly without Gradle daemon startup overhead or shell `.bat`/`.cmd` shims.
@@ -34,7 +34,7 @@ Package root: `code/packages/java/test-bootstrap` (Gradle build directory: `grad
 code/packages/java/test-bootstrap/
   ├── BUILD                      # Gradle test/check, SelfCorpusRunner, warrant_negctl.py, conformance check
   ├── BUILD_windows              # Windows parity recipe (# needs-toolchain: python)
-  ├── build.gradle.kts           # Java 21, zero runtime deps, JUnit 5 test-only, JaCoCo >= 95% LINE
+  ├── build.gradle.kts           # Java 21, zero runtime deps, self-hosted L0 tests, JaCoCo >= 95% LINE
   ├── settings.gradle.kts
   ├── required_capabilities.json # capabilities: []
   ├── README.md

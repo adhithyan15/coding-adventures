@@ -1,95 +1,122 @@
 package com.codingadventures.lexer
 
+// This suite runs on test-bootstrap's L0 runner (TAP output), not kotlin.test/JUnit.
+
 import com.codingadventures.grammartools.parseTokenGrammar
-import kotlin.test.*
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
-class LexerTest {
+fun buildSuite(): Suite {
+    val suite = Suite()
 
-    @Test fun tokenConstruction() {
+    suite.add("lexer/tokenConstruction") {
         val t = Token(TokenType.NUMBER, "42", 1, 1)
-        assertEquals(TokenType.NUMBER, t.type)
-        assertEquals("42", t.value)
+        expect(t.type).toBe(TokenType.NUMBER)
+        expect(t.value).toBe("42")
+        Verdict.Pass
     }
 
-    @Test fun effectiveTypeName() {
-        assertEquals("NUMBER", Token(TokenType.NUMBER, "42", 1, 1).effectiveTypeName())
-        assertEquals("INT", Token(TokenType.GRAMMAR, "42", 1, 1, "INT").effectiveTypeName())
+    suite.add("lexer/effectiveTypeName") {
+        expect(Token(TokenType.NUMBER, "42", 1, 1).effectiveTypeName()).toBe("NUMBER")
+        expect(Token(TokenType.GRAMMAR, "42", 1, 1, "INT").effectiveTypeName()).toBe("INT")
+        Verdict.Pass
     }
 
-    @Test fun flags() {
+    suite.add("lexer/flags") {
         val t = Token(TokenType.GRAMMAR, "x", 1, 1, "NAME", FLAG_PRECEDED_BY_NEWLINE)
-        assertTrue(t.hasFlag(FLAG_PRECEDED_BY_NEWLINE))
-        assertFalse(t.hasFlag(FLAG_CONTEXT_KEYWORD))
+        expect(t.hasFlag(FLAG_PRECEDED_BY_NEWLINE)).toBeTrue()
+        expect(t.hasFlag(FLAG_CONTEXT_KEYWORD)).toBeFalse()
+        Verdict.Pass
     }
 
-    @Test fun simpleTokenization() {
+    suite.add("lexer/simpleTokenization") {
         val g = parseTokenGrammar("NUMBER = /[0-9]+/\nPLUS = \"+\"\nskip:\n  WS = /[ \\t]+/\n")
         val tokens = GrammarLexer(g).tokenize("42 + 7")
-        assertEquals(4, tokens.size)
-        assertEquals("NUMBER", tokens[0].typeName)
-        assertEquals("42", tokens[0].value)
-        assertEquals("PLUS", tokens[1].typeName)
-        assertEquals("NUMBER", tokens[2].typeName)
-        assertEquals("EOF", tokens[3].typeName)
+        expect(tokens.size).toBe(4)
+        expect(tokens[0].typeName).toBe("NUMBER")
+        expect(tokens[0].value).toBe("42")
+        expect(tokens[1].typeName).toBe("PLUS")
+        expect(tokens[2].typeName).toBe("NUMBER")
+        expect(tokens[3].typeName).toBe("EOF")
+        Verdict.Pass
     }
 
-    @Test fun lineColumnTracking() {
+    suite.add("lexer/lineColumnTracking") {
         val g = parseTokenGrammar("NAME = /[a-z]+/\nNL = /\\n/\nskip:\n  WS = /[ \\t]+/\n")
         val tokens = GrammarLexer(g).tokenize("abc\ndef")
-        assertEquals(1, tokens[0].line)
-        assertEquals(1, tokens[0].column)
-        assertEquals(2, tokens[2].line)
-        assertEquals(1, tokens[2].column)
+        expect(tokens[0].line).toBe(1)
+        expect(tokens[0].column).toBe(1)
+        expect(tokens[2].line).toBe(2)
+        expect(tokens[2].column).toBe(1)
+        Verdict.Pass
     }
 
-    @Test fun keywordPromotion() {
+    suite.add("lexer/keywordPromotion") {
         val g = parseTokenGrammar("NAME = /[a-z]+/\nskip:\n  WS = /[ \\t]+/\nkeywords:\n  if\n  else\n")
         val tokens = GrammarLexer(g).tokenize("if x else y")
-        assertEquals("KEYWORD", tokens[0].typeName)
-        assertEquals("NAME", tokens[1].typeName)
-        assertEquals("KEYWORD", tokens[2].typeName)
+        expect(tokens[0].typeName).toBe("KEYWORD")
+        expect(tokens[1].typeName).toBe("NAME")
+        expect(tokens[2].typeName).toBe("KEYWORD")
+        Verdict.Pass
     }
 
-    @Test fun aliasedToken() {
+    suite.add("lexer/aliasedToken") {
         val g = parseTokenGrammar("STRING_DQ = /\"[^\"]*\"/ -> STRING\n")
         val tokens = GrammarLexer(g).tokenize("\"hello\"")
-        assertEquals("STRING", tokens[0].typeName)
+        expect(tokens[0].typeName).toBe("STRING")
+        Verdict.Pass
     }
 
-    @Test fun unexpectedCharacter() {
+    suite.add("lexer/unexpectedCharacter") {
         val g = parseTokenGrammar("NUMBER = /[0-9]+/\n")
-        assertFailsWith<LexerError> { GrammarLexer(g).tokenize("abc") }
+        expectThrown { GrammarLexer(g).tokenize("abc") }.toThrow(LexerError::class.java)
+        Verdict.Pass
     }
 
-    @Test fun reservedKeyword() {
+    suite.add("lexer/reservedKeyword") {
         val g = parseTokenGrammar("NAME = /[a-z]+/\nreserved:\n  class\n")
-        assertFailsWith<LexerError> { GrammarLexer(g).tokenize("class") }
+        expectThrown { GrammarLexer(g).tokenize("class") }.toThrow(LexerError::class.java)
+        Verdict.Pass
     }
 
-    @Test fun emptyInput() {
+    suite.add("lexer/emptyInput") {
         val g = parseTokenGrammar("NUMBER = /[0-9]+/\n")
         val tokens = GrammarLexer(g).tokenize("")
-        assertEquals(1, tokens.size)
-        assertEquals("EOF", tokens[0].typeName)
+        expect(tokens.size).toBe(1)
+        expect(tokens[0].typeName).toBe("EOF")
+        Verdict.Pass
     }
 
-    @Test fun contextKeywordFlag() {
+    suite.add("lexer/contextKeywordFlag") {
         val g = parseTokenGrammar("NAME = /[a-z]+/\nskip:\n  WS = /[ \\t]+/\ncontext_keywords:\n  async\n")
         val tokens = GrammarLexer(g).tokenize("async foo")
-        assertTrue(tokens[0].hasFlag(FLAG_CONTEXT_KEYWORD))
-        assertFalse(tokens[1].hasFlag(FLAG_CONTEXT_KEYWORD))
+        expect(tokens[0].hasFlag(FLAG_CONTEXT_KEYWORD)).toBeTrue()
+        expect(tokens[1].hasFlag(FLAG_CONTEXT_KEYWORD)).toBeFalse()
+        Verdict.Pass
     }
 
-    @Test fun errorRecovery() {
+    suite.add("lexer/errorRecovery") {
         val g = parseTokenGrammar("STRING = /\"[^\"]*\"/\nskip:\n  WS = /[ \\t]+/\nerrors:\n  BAD_STRING = /\"[^\"\\n]*/\n")
         val tokens = GrammarLexer(g).tokenize("\"unclosed")
-        assertEquals("BAD_STRING", tokens[0].typeName)
+        expect(tokens[0].typeName).toBe("BAD_STRING")
+        Verdict.Pass
     }
 
-    @Test fun precededByNewlineFlag() {
+    suite.add("lexer/precededByNewlineFlag") {
         val g = parseTokenGrammar("NAME = /[a-z]+/\nskip:\n  WS = /[ \\t\\n]+/\n")
         val tokens = GrammarLexer(g).tokenize("a\nb")
-        assertFalse(tokens[0].hasFlag(FLAG_PRECEDED_BY_NEWLINE))
-        assertTrue(tokens[1].hasFlag(FLAG_PRECEDED_BY_NEWLINE))
+        expect(tokens[0].hasFlag(FLAG_PRECEDED_BY_NEWLINE)).toBeFalse()
+        expect(tokens[1].hasFlag(FLAG_PRECEDED_BY_NEWLINE)).toBeTrue()
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

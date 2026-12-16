@@ -1,0 +1,1 @@
+static accumulator: u4 = 0; fn add_clamped(delta: u4) { accumulator = accumulator +? delta; } fn main() { add_clamped(9); add_clamped(9); }

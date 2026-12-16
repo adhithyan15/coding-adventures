@@ -1,24 +1,23 @@
 package com.codingadventures.testbootstrap.prng;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNotEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import java.math.BigInteger;
-import org.junit.jupiter.api.Test;
 
 /**
  * Vectors below were produced by the independent reference
  * code/scripts/pbt_conformance.py (via the Go lane's pinned copies), never by
  * this package.
  */
-class SplitMix64Test {
+public class SplitMix64Test {
   private static long u(String decimal) {
     return Long.parseUnsignedLong(decimal);
   }
 
-  @Test
   void pinnedVector() {
     SplitMix64 r = new SplitMix64(0);
     assertEquals(0xe220a8397b1dcdafL, r.nextU64());
@@ -26,7 +25,6 @@ class SplitMix64Test {
     assertEquals(0x06c45d188009454fL, r.nextU64());
   }
 
-  @Test
   void stateRoundTrip() {
     SplitMix64 r = new SplitMix64(7);
     r.nextU64();
@@ -36,7 +34,6 @@ class SplitMix64Test {
     assertEquals(a, r.nextU64());
   }
 
-  @Test
   void boundedSmallVector() {
     SplitMix64 r = new SplitMix64(5);
     for (long want : new long[] {3, 5, 2, 2, 3}) {
@@ -46,7 +43,6 @@ class SplitMix64Test {
 
   // A span of 2^63+1 rejects raw values below (2^64 - n) mod n = 2^63 - 1,
   // about half of all draws. A threshold that is always 0 would change these.
-  @Test
   void boundedWideThresholdIsApplied() {
     long n = (1L << 63) + 1; // unsigned 2^63 + 1
     SplitMix64 r = new SplitMix64(5);
@@ -59,7 +55,6 @@ class SplitMix64Test {
     }
   }
 
-  @Test
   void boundedOneConsumesOneWord() {
     SplitMix64 r = new SplitMix64(5);
     for (int i = 0; i < 3; i++) {
@@ -68,12 +63,10 @@ class SplitMix64Test {
     assertEquals(u("15755400384260043844"), r.state());
   }
 
-  @Test
   void boundedZeroIsRejected() {
     assertThrows(IllegalArgumentException.class, () -> new SplitMix64(1).bounded(0));
   }
 
-  @Test
   void boundedStaysInRangeAcrossSeeds() {
     long[] spans = {1, 2, 3, 7, 255, 256, 1000, (1L << 32) + 1, (1L << 63) + 1, -1L};
     for (long seed = 0; seed < 2000; seed++) {
@@ -84,7 +77,6 @@ class SplitMix64Test {
     }
   }
 
-  @Test
   void boundedIsRoughlyUniform() {
     SplitMix64 r = new SplitMix64(99);
     int[] counts = new int[3];
@@ -116,7 +108,6 @@ class SplitMix64Test {
     return seed;
   }
 
-  @Test
   void rejectionBranchFiresExactlyBelowTheThreshold() {
     // n = 3: threshold (2^64 - 3) mod 3 = 1, so only the raw word 0 is rejected.
     long seed = seedWhoseNextOutputIs(0);
@@ -133,7 +124,6 @@ class SplitMix64Test {
     assertEquals(seedWhoseNextOutputIs(1) + 0x9e3779b97f4a7c15L, accepted.state());
   }
 
-  @Test
   void wideThresholdBoundaryIsExact() {
     long n = (1L << 63) + 1;
     long threshold = (1L << 63) - 1; // (2^64 - n) mod n
@@ -151,7 +141,6 @@ class SplitMix64Test {
     assertEquals(Long.remainderUnsigned(high, n), top.bounded(n));
   }
 
-  @Test
   void boundedBigSmallSpansMatchBounded() {
     SplitMix64 a = new SplitMix64(11);
     SplitMix64 b = new SplitMix64(11);
@@ -160,14 +149,12 @@ class SplitMix64Test {
     }
   }
 
-  @Test
   void boundedBigFullWordSpanIsRawWord() {
     SplitMix64 a = new SplitMix64(3);
     SplitMix64 b = new SplitMix64(3);
     assertEquals(SplitMix64.unsigned(b.nextU64()), a.boundedBig(BigInteger.ONE.shiftLeft(64)));
   }
 
-  @Test
   void boundedBigWideVectors() {
     SplitMix64 r = new SplitMix64(9);
     BigInteger span = BigInteger.ONE.shiftLeft(130).add(BigInteger.valueOf(7));
@@ -192,7 +179,6 @@ class SplitMix64Test {
   }
 
   // VER05 section 7.2: raw % span over-weights the low third of a 3*2^126 span.
-  @Test
   void boundedBigThirdsAreUnbiased() {
     BigInteger span = BigInteger.valueOf(3).shiftLeft(126);
     BigInteger third = BigInteger.ONE.shiftLeft(126);
@@ -209,14 +195,12 @@ class SplitMix64Test {
     }
   }
 
-  @Test
   void boundedBigRejectsBadSpan() {
     for (BigInteger span : new BigInteger[] {null, BigInteger.ZERO, BigInteger.valueOf(-5)}) {
       assertThrows(IllegalArgumentException.class, () -> new SplitMix64(1).boundedBig(span));
     }
   }
 
-  @Test
   void fnvVectors() {
     assertEquals(0xcbf29ce484222325L, SplitMix64.fnv1a64(""));
     assertEquals(0xaf63dc4c8601ec8cL, SplitMix64.fnv1a64("a"));
@@ -227,7 +211,6 @@ class SplitMix64Test {
     assertNotEquals(SplitMix64.fnv1a64(new byte[] {(byte) 0xff}), SplitMix64.fnv1a64(new byte[] {(byte) 0x7f}));
   }
 
-  @Test
   void subSeedVectors() {
     assertEquals(0x338262d8f096398fL, SplitMix64.subSeed(0, "x"));
     assertEquals(0xcca3a0330363d462L, SplitMix64.subSeed(42, "prop/ct_compare_eq_reflexive"));
@@ -236,13 +219,11 @@ class SplitMix64Test {
     assertNotEquals(SplitMix64.fnv1a64("x"), SplitMix64.subSeed(0, "x"));
   }
 
-  @Test
   void unsignedConversion() {
     assertEquals(BigInteger.ONE.shiftLeft(64).subtract(BigInteger.ONE), SplitMix64.unsigned(-1L));
     assertEquals(BigInteger.valueOf(5), SplitMix64.unsigned(5));
   }
 
-  @Test
   void shuffleOrderSortsByUtf8BytesAndIsDeterministic() {
     assertEquals(java.util.List.of(), SplitMix64.shuffleOrder(0L, java.util.List.of()));
     assertEquals(java.util.List.of("only"), SplitMix64.shuffleOrder(0L, java.util.List.of("only")));
@@ -264,5 +245,32 @@ class SplitMix64Test {
     assertTrue(supplementary.compareTo(bmpPrivate) < 0);
     // And with seed=0, bounded(2) == 1 (no swap, item 1 swaps with item 1), so UTF-8 order is preserved:
     assertEquals(utf8Sorted, SplitMix64.shuffleOrder(0L, java.util.List.of(supplementary, bmpPrivate)));
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code SplitMix64Test.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("SplitMix64Test.pinnedVector", () -> new SplitMix64Test().pinnedVector());
+    cases.add("SplitMix64Test.stateRoundTrip", () -> new SplitMix64Test().stateRoundTrip());
+    cases.add("SplitMix64Test.boundedSmallVector", () -> new SplitMix64Test().boundedSmallVector());
+    cases.add("SplitMix64Test.boundedWideThresholdIsApplied", () -> new SplitMix64Test().boundedWideThresholdIsApplied());
+    cases.add("SplitMix64Test.boundedOneConsumesOneWord", () -> new SplitMix64Test().boundedOneConsumesOneWord());
+    cases.add("SplitMix64Test.boundedZeroIsRejected", () -> new SplitMix64Test().boundedZeroIsRejected());
+    cases.add("SplitMix64Test.boundedStaysInRangeAcrossSeeds", () -> new SplitMix64Test().boundedStaysInRangeAcrossSeeds());
+    cases.add("SplitMix64Test.boundedIsRoughlyUniform", () -> new SplitMix64Test().boundedIsRoughlyUniform());
+    cases.add("SplitMix64Test.rejectionBranchFiresExactlyBelowTheThreshold", () -> new SplitMix64Test().rejectionBranchFiresExactlyBelowTheThreshold());
+    cases.add("SplitMix64Test.wideThresholdBoundaryIsExact", () -> new SplitMix64Test().wideThresholdBoundaryIsExact());
+    cases.add("SplitMix64Test.boundedBigSmallSpansMatchBounded", () -> new SplitMix64Test().boundedBigSmallSpansMatchBounded());
+    cases.add("SplitMix64Test.boundedBigFullWordSpanIsRawWord", () -> new SplitMix64Test().boundedBigFullWordSpanIsRawWord());
+    cases.add("SplitMix64Test.boundedBigWideVectors", () -> new SplitMix64Test().boundedBigWideVectors());
+    cases.add("SplitMix64Test.boundedBigThirdsAreUnbiased", () -> new SplitMix64Test().boundedBigThirdsAreUnbiased());
+    cases.add("SplitMix64Test.boundedBigRejectsBadSpan", () -> new SplitMix64Test().boundedBigRejectsBadSpan());
+    cases.add("SplitMix64Test.fnvVectors", () -> new SplitMix64Test().fnvVectors());
+    cases.add("SplitMix64Test.subSeedVectors", () -> new SplitMix64Test().subSeedVectors());
+    cases.add("SplitMix64Test.unsignedConversion", () -> new SplitMix64Test().unsignedConversion());
+    cases.add("SplitMix64Test.shuffleOrderSortsByUtf8BytesAndIsDeterministic", () -> new SplitMix64Test().shuffleOrderSortsByUtf8BytesAndIsDeterministic());
   }
 }

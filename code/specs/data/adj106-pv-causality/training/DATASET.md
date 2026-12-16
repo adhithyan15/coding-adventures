@@ -26,9 +26,10 @@ data" wording is withdrawn).
 Record shape: `{id, tier, split, text, text_sha256, facts[], meta, provenance}`; a fact is
 `{id, predicate, polarity, value, quote, byte_start, byte_end[, attrs][, args]}` with UTF-8
 **byte** offsets, half-open, into `text`. Vocabulary: README section 4 (also `common.py`).
-`python3 verify_dataset.py data/*.jsonl.gz --xml-dir raw/epmc` re-checks everything with no
-model and no network; `test_verifier.py` holds the negative controls (each corrupts one
-thing in a good record and asserts the verifier objects).
+`python3 verify_dataset.py data/*.jsonl.gz --xml-dir raw/epmc --phee-dir raw/phee` re-checks everything
+with no model and no network, and **traces every byte of every template record to a mined unit, a declared
+slot value or listed glue** (section "Byte attribution" below); `test_verifier.py` holds the negative controls
+(each corrupts one thing in a good record and asserts the verifier objects).
 
 ## Tiers
 
@@ -59,7 +60,10 @@ mod 100 (5% test, 5% validation, 90% train). The phrase bank is mined from **tra
   redistribution with attribution (**attribution = the `provenance` block; the article text in
   `text` is a derivative**: table rows and body text, NFC-normalised and whitespace-collapsed).
   The source XML is *not* committed (`raw/` is git-ignored); `provenance.xml_sha256` plus the
-  PMCID let anyone re-fetch it, and `verify_dataset.py --xml-dir` recomputes the facts from it.
+  PMCID let anyone re-fetch it, and `verify_dataset.py --xml-dir` recomputes the facts and the whole record
+  from it, taking the search metadata (date, pubType, title, doi, journal) from the fetch's own
+  `raw/epmc/index.json`, never from the record. The attribution fields and the date are also pinned per PMCID
+  in `data/real_naranjo_stats.json` (`provenance_metadata`), so they are checked without the XML too.
 
 ## What the real tier is, and is not
 
@@ -115,9 +119,10 @@ small enough that a reader can audit them (`item_sentences.jsonl.gz`, one row pe
 
 **Generation.** `render.py` models a record as units (mined sentences) of pieces (bank text, slot fills,
 link triggers, glue). Fact spans are *derived from the pieces*, so any later edit recomputes them. The only
-hand-written text left is **glue**: a single space, a newline, and a full stop (`templates.GLUE`), plus two
-mechanical edits that never introduce a word (a/an agreement for the filled word; an initial capital).
-Gold is recomputed from the final facts by `rulebook/naranjo.py`.
+hand-written text left is **glue** (`templates.GLUE`): a single space or a newline *between* units
+(`templates.GLUE_SEPARATORS`); the full stop listed there is the unit's own mined final full stop, split into its
+own piece so that noise can drop it. Two mechanical edits never introduce a word: a/an agreement before a filled
+word, and an initial capital. Gold is recomputed from the final facts by `rulebook/naranjo.py`.
 
 **Noise** (`noise.py`, profile `standard`, off with `--noise none`): typos (never the first letter, one per
 edited word), abbreviations (only ones the real text itself defines, `abbreviations.jsonl.gz`), dropped full stops,
@@ -130,9 +135,127 @@ values after the fact and records `provenance.label_noise` plus the clean gold i
 
 Independent checks (`test_synth.py`, `test_phrasebank.py`): every labelled quote traces to a bank entry of
 exactly its (predicate, value); both classifiers re-read every item quote; the Naranjo score recomputed from the
-sampled answers by separate arithmetic equals the rulebook's; every record verifies; **a scan of every
-training-tier file asserts that each byte of text is attributed to a mined unit or to listed glue**; exclusions,
-licences and the renderer registry are checked; determinism.
+sampled answers by separate arithmetic equals the rulebook's; every record verifies, including the byte
+attribution below; exclusions, licences and the renderer registry are checked; determinism.
+
+### Byte attribution (`verify_dataset.py`, fail-closed)
+
+THE RULE needs evidence, so the verifier (not only the tests) replays every template record from the committed
+phrase bank (`--bank-dir`, default `data/phrasebank`). Provenance the generator writes for this, per unit in
+`provenance.units[]`: `kind`, `bank_id`, `byte_start`/`byte_end`, `fills[]` (`slot`, `value_id`, `text`, in
+pattern order), `edits[]` (`op`, `at`, `before`, `after`: every text edit noise made, in order, `at` a character
+offset into the unit text at that moment), `facts[]` (the ids of the facts the unit carries, item label first,
+then one per slot or link token in pattern order) and `flags`; `provenance.glue[]` lists `[byte_start, byte_end,
+text]` for every separator. A record fails unless all of the following hold:
+
+1. **Dispatch is fail-closed.** A tier outside {`phee`, `template`, `real_naranjo`, `llm_synth`} fails. Each tier
+   gets its own check whatever the id says: `template` the attribution scan; `llm_synth` `ls_checks` (also run on
+   anything with an `ls-` id or the ingest generator); `real_naranjo` a shape check (valid PMCID,
+   canonical-text sha256, no template marker) plus the source re-derivation; `phee` a shape check (MIT,
+   `phee-<split>-<row>`, no template or real marker) plus, with `--phee-dir`, a re-run of
+   `ingest_phee.convert_record` on the pinned (sha256-checked) raw row. Template markers (`tpl-` id, unit
+   provenance, glue, generator `synth.py`) on any other tier fail, and so do real markers on a non-real tier.
+   A real record not checked against its source XML (no `--xml-dir`) **fails** unless `--allow-unchecked-real`;
+   a `phee` record not re-derived from its raw row (no `--phee-dir`) **fails** unless `--allow-unchecked-phee`;
+   an `llm_synth` record **fails** unless `--allow-llm-synth` is passed, and that flag is refused (exit 2)
+   without `--llm-specs` (its prose rests on a self-declared local renderer; the summary prints a WARN and the
+   count). Every record must sit in its own tier's file (`template.jsonl.gz`, `real_naranjo.jsonl.gz`,
+   `llm_synth.jsonl.gz`, `phee_<split>.jsonl.gz`, with or without `.gz`). Even without `--xml-dir` a real
+   record's id must be `real-<pmcid>`, the pmcid must be in `data/real_naranjo_stats.json`, and `sha256(text)`
+   must equal both the manifest's canonical sha256 for that pmcid and `provenance.canonical_text_sha256`; its
+   doi, title, journal, pubType and firstPublicationDate must equal the stats' per-PMCID pin
+   (`provenance_metadata`) and the date must be a `YYYY-MM-DD` before the cut-off; the set of real ids must equal
+   the manifest's whenever the manifest pins the real tier or any real record is seen, whatever the file is called.
+   The stats file itself must be the bytes `data/manifest.json` pins (`aux_sha256`, which also pins `phee_stats.json`).
+   **The data directory is closed:** every file under `data/` (hidden files included; symlinks and special files fail)
+   must be `manifest.json` or a file it pins (`files_sha256`, `aux_sha256`, `phrasebank_sha256`), every pinned file
+   must exist, and every `files_sha256` entry must be among the files checked (`--allow-subset` makes a partial run
+   a WARN). Re-derived PHEE and real records are compared with their recomputation as `common.dumps` bytes, never
+   Python `==`, so `1`, `1.0` and `true` are different values. With `--xml-dir`, the search metadata `extract_doc` copies
+   and tests comes from the fetch's `index.json`, never from the record.
+2. **Layout.** Units are in text order and tile `text`: the first starts at byte 0, the last ends at the end,
+   and between two neighbours there is exactly one glue entry, a space or a newline, whose bytes are that
+   string. No byte is unattributed or attributed twice.
+3. **Bank unit.** `bank_id` is found in the bank table of the unit's own `kind` (an item id claimed as a
+   `trap` is not found). Headers take no fills, edits or facts.
+4. **Fills are declared values, of the slot's type.** The fills match the pattern's slot tokens one to one, in
+   order. `DRUG`/`AE`: a mined drug-event pair (`pairs.jsonl.gz`), text equal to its drug / event, and the same
+   pair as `meta.pair_id` for every such fill in the record; `CDRUG`: a mined pair whose drug differs from the
+   suspect; `SEX`: a `SEX` value row whose text is one of man / woman / boy / girl (noun slot) or male / female
+   (adjective slot), as the mined word it replaces; `AGE`: an `AGE` value row of the replaced span's shape with
+   its first number replaced by an integer 2-89; `DOSE`, `FREQ`, `ROUTE`, `DUR`, `ONSET`: a value row of that slot
+   and of the replaced span's shape, verbatim; `DIS`/`IND`: a value row of that slot, verbatim. Non-structural
+   sentences may only have `DRUG`, `AE` and `CDRUG` slots. Free text in a fill fails.
+5. **Edits are only what `noise.py` can make** (`noise.edit_problem`): a typo is one swap / drop / double /
+   keyboard-neighbour slip, off the first letter, of one whole word of 5-64 ASCII letters (neighbours in the
+   unit are not letters); an abbreviation replaces a full form (case-insensitive, whole word) by an
+   abbreviation the bank defines for it; punctuation drops the unit's final full stop or turns one ", " into
+   " ". An edit lies inside one mined-text piece (the final full stop inside its own piece), never touches a
+   fill or link trigger, and never overlaps a stretch an earlier edit wrote (no chained typos turning
+   "without" into "with"). Per record at most `noise.RECORD_EDIT_LIMITS`: 3 typos, 2 abbreviations, 2 dropped
+   full stops, 1 dropped comma (the generator's own maxima).
+6. **Text.** The unit's bytes equal the bank sentence re-rendered by `render.layout` (fills placed, final
+   full stop split off, a/an agreement, initial capital) with the logged edits replayed. The only other text
+   field read by consumers, `meta.noise.edited_items` (the clean item quote of an edited item sentence), must
+   equal the replayed quote before the edits, exactly.
+7. **Labels are exactly the bank's.** The unit's facts are derived from the bank entry, not read from the
+   record: an `item` unit carries its row's (predicate, value) over the whole sentence minus the final full
+   stop; every slot token labels its fill with `templates.SLOT_FACT` (predicate, value, attrs); every link
+   token labels the trigger with args = the unit's first drug and first event. Headers, traps and
+   distractors carry no item label (traps and distractors only label their entity slots). Every expected
+   fact must be in the record with that predicate, polarity (`present`), value, attrs, args and byte span,
+   and every record fact must belong to exactly one unit: a dropped, added or relabelled fact fails.
+   Label noise (`--label-noise`) fails unless `--allow-label-noise` is passed, and then only the flips
+   listed in `provenance.label_noise.flipped` (from the bank value) are accepted.
+
+8. **Closed schema; nothing else is trusted.** The record, `meta`, `meta.noise`, each noise op, `provenance`,
+   each unit, each fill and each fact have exact key sets (`verify_dataset.RECORD_KEYS` and siblings); an
+   extra key, wherever it sits, fails. `provenance` values are the generator's constants, the id is
+   `tpl-<seed>-<index:05d>` and `split` is recomputed from that seed and index. `meta.pair_id` must be a bank
+   pair. `meta.case` holds the record's one age and one sex: every `AGE` fill's number equals that age, every
+   `SEX` fill is the generator's word for that sex and age (boy / girl exactly when age < 16, man / woman
+   otherwise, male / female as adjectives), and a sentence the miner found gendered (`entry.gender`) must match
+   that sex. Unit `flags` are recomputed (layout flags, the edit ops, `duplicate_of`); `meta.noise.ops` must
+   equal the replay (typos, abbreviations, punctuation and their words from the logged edits; distractor,
+   duplicate and reorder ops from the units, at most 2 / 1 / 1). `meta.gold` is recomputed by
+   `rulebook/naranjo.assess_naranjo` and `assess_who_umc` from the record's facts and must be equal (under
+   `--allow-label-noise`, `meta.gold_clean` is recomputed with the listed flips reversed);
+   `meta.sampled_items` and `meta.contradiction` are recomputed from the item units; `likely` and `sparse`
+   must be booleans.
+9. **The bank is the committed one.** Each phrase-bank file's sha256 (`stats.json` included) must equal
+   `data/manifest.json` (`phrasebank_sha256`), hashed from the very bytes `Bank.load` parsed
+   (`Bank.file_sha256`, so there is no window between check and use); a changed bank file fails every template
+   record.
+10. **Regeneration, an independent second check.** Every template record must be byte-identical
+    (`common.dumps`) to `synth.build_one` run again on that bank with the run pinned in `data/manifest.json`
+    (`template_run`: seed 106, n 3000, noise `standard`, hard rate 0.25, label noise 0, as `reproduce.sh` runs
+    it) and the record's index (an `int` in `[0, n)`). The attribution scan above shows where every byte came
+    from; regeneration binds what it cannot see: fact ids, the seed and other integers (op positions), the
+    likely / sparse coin flips, `meta.case` of a record with no age or sex word, and `8.0` / `True` standing in
+    for `8` / `1`. Both run on every record; neither replaces the other.
+11. **The container carries nothing else.** Each data file must be the bytes `data/manifest.json`
+    (`files_sha256`) pins under its name (`--allow-unpinned-files` makes a mismatch a WARN, for test files).
+    A `.gz` file must be a single gzip member as `gzip.GzipFile` writes it: no FEXTRA, FCOMMENT, FHCRC or
+    reserved flags, an FNAME only if it is the file's own name, no second member and no trailing byte. Each
+    line must be strict JSON (a duplicate key or NaN / Infinity fails) and exactly `common.dumps(record)`
+    plus a newline, so nothing rides in whitespace, key order, escapes or number spelling. A line that cannot
+    be parsed (an integer too long for `int`, say) fails that line and the run goes on. Record ids are
+    unique across every file of the run.
+
+**Generator change that came with this check.** The old generator could pick an already-typo'd word again
+(`drugs` -> `drjgs` -> `drrjgs`): 45 of the 3000 seed-106 records had such chained typos, which the verifier
+now refuses (rule 5). `noise.py` now skips a typo or abbreviation whose word is not whole in the unit or overlaps
+an earlier edit, so those 45 records were regenerated with different noise; the text of the other 2955 is
+byte-identical, and no label, fact count or gold changed. Other provenance changes: a concomitant-drug fill
+records the mined pair it came from (was the placeholder `cdrug`), and a sex-word fill must be a mined `SEX`
+value (the placeholder `sex-word` is gone; it never occurred).
+
+**Bank change that came with the security review.** The abbreviation miner paired a short form with the words
+before it, so some full forms started with a stopword (`and albumin` -> `ALB`), and noise could turn "and
+albumin" into "ALB". `phrasebank/mine.py` now drops a full form whose first word is a stopword
+(`ABBR_STOPWORDS`): 28 of 524 abbreviation rows went (496 remain; everything else in the bank is
+byte-identical). Because the abbreviation list feeds the generator's shuffle, 527 of 3000 template texts
+changed; no gold and no label changed. Template records now also carry `meta.case` (age, sex).
 
 ## PHEE tier
 
@@ -307,7 +430,7 @@ Changed hashes: `real_naranjo.jsonl.gz` `c50b77af623aa824bdb9e715fa04e9b74b312ea
 
 Naranjo: abstain:contradiction 65, abstain:key_fact_not_reported 964, abstain:no_subject 9, definite 42, possible 773, probable 1147.  
 WHO-UMC: certain 512, conditional 471, possible 1046, probable 404, unassessable 567.  
-Noise operations applied (counts): abbrev 475, distract 1594, duplicate 598, punct 2078, reorder 732, typo 2072.  
+Noise operations applied (counts): abbrev 472, distract 1594, duplicate 598, punct 2118, reorder 732, typo 2027.  
 `doubtful` and `unlikely` are absent: they need a negative item value, and those banks are below MIN_BANK.
 
 ### Phrase bank: item sentences per predicate=value (after dedup)
@@ -342,7 +465,7 @@ Noise operations applied (counts): abbrev 475, distract 1594, duplicate 598, pun
 ```json
 {
  "bank_sizes": {
-  "abbreviations": 524,
+  "abbreviations": 496,
   "distractors": 909,
   "headers": 39,
   "item_sentences": 145,
@@ -352,6 +475,7 @@ Noise operations applied (counts): abbrev 475, distract 1594, duplicate 598, pun
   "values": 2110
  },
  "log": {
+  "abbreviations:dropped_full_form_starts_with_stopword": 28,
   "dedup:distractors": 36,
   "dedup:items": 6,
   "dedup:structural": 93,
@@ -468,11 +592,12 @@ Noise operations applied (counts): abbrev 475, distract 1594, duplicate 598, pun
 
 | file | sha256 |
 |---|---|
-| abbreviations.jsonl.gz | 9972f12b7f404c1e9a44a2517c6e6f88d0550578c8d38537d6e95902d06df5ea |
+| abbreviations.jsonl.gz | 469c4e34e2001bdb4d610f8ebecde259a66612a2e60ed2e27fd111f3e5ff7164 |
 | distractors.jsonl.gz | c6a43cf0b5e3cd8092e21b39d4cc1951d4c5229cffa9b709b0ead6dc610e4f61 |
 | headers.jsonl.gz | 99a6bf28e314617322e6d49c9a6f02f30dad57dbac5b238767ffa26730402651 |
 | item_sentences.jsonl.gz | b9d898b01df9ed325d47e9a12d8945a60f6dcf40e7b5822c1fb3098ffefa5a68 |
 | pairs.jsonl.gz | 2d492a8701e16f11685b9c2ed0d61d91ebb1b098dd0552df6a0e6fb763fcc522 |
+| stats.json | 29d1293b54a93f6a3db20b43d978abba816b44b0bd34a929bb65322c15a30913 |
 | structural.jsonl.gz | ecbc628b11f7e449f755bc5404c7209ba498f0d6dd433aaf6a294011c4f8c042 |
 | traps.jsonl.gz | 01cd271dddf420cbdf6ab6c23803f84100e2b63b2c7781bfbb799b093c507a19 |
 | values.jsonl.gz | 09ddaec05966f6bf03f69b3f0d68b1013cc64b70173daae4903dfd53c6ca5999 |
@@ -586,4 +711,4 @@ Noise operations applied (counts): abbrev 475, distract 1594, duplicate 598, pun
 `canon.py` sha256 (identical to ADJ105's copy at `origin/claude/adj-105-chest-pain-benchmark`):
 `2388adca8fca60e7d13116984c55532ecff277e21ddf7835b1952edb1fc3055f`.
 
-Reproduce: `reproduce.sh`. Re-verify: `python3 verify_dataset.py data/*.jsonl.gz --xml-dir raw/epmc && python3 -m pytest -q`.
+Reproduce: `reproduce.sh`. Re-verify: `python3 verify_dataset.py data/*.jsonl.gz --xml-dir raw/epmc --phee-dir raw/phee && python3 -m pytest -q`.

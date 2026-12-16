@@ -1,36 +1,69 @@
 package com.codingadventures.itf;
 
+import static com.codingadventures.itf.Check.*;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import com.codingadventures.barcodelayout1d.BarcodeLayout1DV1;
 import com.codingadventures.paintinstructions.PaintScene;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
 
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests, 5-Class Security Showcase, bijective oracle, and 10,000-iteration PRNG mutation fuzz loop.
  */
-class ItfTest {
+public final class ItfTest {
 
-    @Test
-    void testVersionExists() {
+    private ItfTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "testVersionExists", ItfTest::testVersionExists);
+        test(suite, "testClass1PrecedenceEnforcement", SecurityShowcase::testClass1PrecedenceEnforcement);
+        test(suite, "testClass2NonAsciiDigitRejection", SecurityShowcase::testClass2NonAsciiDigitRejection);
+        test(suite, "testClass3CapacityLimits", SecurityShowcase::testClass3CapacityLimits);
+        test(suite, "testClass4StructuralInvariants", SecurityShowcase::testClass4StructuralInvariants);
+        test(suite, "testClass5PayloadBlindSecurity", SecurityShowcase::testClass5PayloadBlindSecurity);
+        test(suite, "testBijectiveDecodeOracle", ItfTest::testBijectiveDecodeOracle);
+        test(suite, "test10000IterationFuzzLoop", ItfTest::test10000IterationFuzzLoop);
+        test(suite, "testCustomSceneOptions", ItfTest::testCustomSceneOptions);
+        test(suite, "testItfMessages", ItfTest::testItfMessages);
+        ItfConformanceTest.registerCanonicalItfCases(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    static void testVersionExists() {
         assertEquals("0.1.0", Itf.getVersion());
         assertEquals("0.1.0", ItfConstants.VERSION);
     }
+    static final class SecurityShowcase {
 
-    @Nested
-    @DisplayName("5-Class Barcode/ITF Security Showcase")
-    class SecurityShowcase {
-
-        @Test
-        @DisplayName("Class 1: Strict Precedence Enforcement")
-        void testClass1PrecedenceEnforcement() {
+    static void testClass1PrecedenceEnforcement() {
             // Precedence 1: Null input throws IllegalArgumentException with payload-blind message
             IllegalArgumentException nullEx = assertThrows(IllegalArgumentException.class, () -> Itf.normalizeItf(null));
             assertEquals(ItfMessages.MESSAGE_NULL_INPUT, nullEx.getMessage());
@@ -111,9 +144,7 @@ class ItfTest {
             assertEquals(ItfErrorCode.INVALID_CHARACTER, charEx.getErrorCode());
         }
 
-        @Test
-        @DisplayName("Class 2: Strict ASCII Digits Only (Reject Non-ASCII Digits)")
-        void testClass2NonAsciiDigitRejection() {
+    static void testClass2NonAsciiDigitRejection() {
             // Fullwidth digits (e.g. U+FF11 '１', U+FF12 '２') must be rejected as invalid-character
             InvalidItfInputException fullwidthEx = assertThrows(
                     InvalidItfInputException.class,
@@ -134,9 +165,7 @@ class ItfTest {
             assertThrows(InvalidItfInputException.class, () -> Itf.normalizeItf("12-4"));
         }
 
-        @Test
-        @DisplayName("Class 3: High Capacity & Boundary Limit Verification")
-        void testClass3CapacityLimits() {
+    static void testClass3CapacityLimits() {
             // Exactly 4096 ASCII digits must be accepted
             String limitInput = "0".repeat(4096);
             assertEquals(limitInput, Itf.normalizeItf(limitInput));
@@ -158,9 +187,7 @@ class ItfTest {
             assertEquals(ItfMessages.ERROR_INPUT_TOO_LONG, ex4098.getErrorId());
         }
 
-        @Test
-        @DisplayName("Class 4: Structural & Layout Invariants")
-        void testClass4StructuralInvariants() {
+    static void testClass4StructuralInvariants() {
             String data = "1234";
             List<EncodedPair> pairs = Itf.encodeItf(data);
             assertEquals(2, pairs.size());
@@ -189,9 +216,7 @@ class ItfTest {
             assertEquals(120, scene.height);
         }
 
-        @Test
-        @DisplayName("Class 5: Payload-Blind Security & Zero Leak")
-        void testClass5PayloadBlindSecurity() {
+    static void testClass5PayloadBlindSecurity() {
             String secretSensitiveData = "9876543210";
             InvalidItfInputException ex = assertThrows(
                     InvalidItfInputException.class,
@@ -207,9 +232,7 @@ class ItfTest {
         }
     }
 
-    @Test
-    @DisplayName("Bijective Decode Oracle for all 100 Digit Pairs")
-    void testBijectiveDecodeOracle() {
+    static void testBijectiveDecodeOracle() {
         // Table of digit patterns
         List<String> patterns = ItfConstants.DIGIT_PATTERNS;
 
@@ -260,9 +283,7 @@ class ItfTest {
         }
     }
 
-    @Test
-    @DisplayName("10,000-Iteration PRNG Mutation Fuzz Loop")
-    void test10000IterationFuzzLoop() {
+    static void test10000IterationFuzzLoop() {
         Random rng = new Random(0x17F_D00DL);
 
         for (int i = 0; i < 10_000; i++) {
@@ -339,9 +360,7 @@ class ItfTest {
         }
     }
 
-    @Test
-    @DisplayName("Custom SceneOptions and Metadata Handling")
-    void testCustomSceneOptions() {
+    static void testCustomSceneOptions() {
         Map<String, String> callerMeta = new HashMap<>();
         callerMeta.put("customKey", "customVal");
 
@@ -365,9 +384,7 @@ class ItfTest {
         assertEquals(160, scene.height);
     }
 
-    @Test
-    @DisplayName("ItfMessages messageFor coverage")
-    void testItfMessages() {
+    static void testItfMessages() {
         assertEquals(ItfMessages.MESSAGE_INPUT_TOO_LONG, ItfMessages.messageFor(ItfErrorCode.INPUT_TOO_LONG));
         assertEquals(ItfMessages.MESSAGE_INVALID_LENGTH, ItfMessages.messageFor(ItfErrorCode.INVALID_LENGTH));
         assertEquals(ItfMessages.MESSAGE_INVALID_CHARACTER, ItfMessages.messageFor(ItfErrorCode.INVALID_CHARACTER));

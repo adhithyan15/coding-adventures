@@ -1,0 +1,1 @@
+static accumulator: bcd = 0; fn add_clamped(delta: bcd) { accumulator = accumulator +? delta; } fn main() -> bcd { add_clamped(7); add_clamped(5); return accumulator; }

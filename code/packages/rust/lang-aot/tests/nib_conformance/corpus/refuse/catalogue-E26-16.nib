@@ -1,0 +1,1 @@
+fn main() -> u8 { let a: bool = true; if a { } else if a { } return 0; }

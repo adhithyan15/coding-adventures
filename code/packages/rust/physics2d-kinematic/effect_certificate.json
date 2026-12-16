@@ -1,0 +1,157 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/physics2d-kinematic",
+  "source_digest": "efb2f4ac6a51259393ae321b96f4141c27d5efb8c4e6200762cddbddb4dc7f15",
+  "manifest_digest": "17c10a480f73faed7193727842262045e543467b7d1aa0578ce1c6292d182003",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_grid_dims",
+      "signature": "pub const fn validate_grid_dims(width: u16, height: u16) -> Result<bool, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "validate_tile_size",
+      "signature": "pub const fn validate_tile_size(tile_size_subpx: i32) -> Result<bool, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "validate_body_dims",
+      "signature": "pub const fn validate_body_dims(w: i32, h: i32) -> Result<bool, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "validate_max_substeps",
+      "signature": "pub const fn validate_max_substeps(max_substeps: u8) -> Result<bool, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "validate_jump_cut",
+      "signature": "pub const fn validate_jump_cut(num: i32, den: i32) -> Result<bool, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "validate_move_dir",
+      "signature": "pub const fn validate_move_dir(move_x: i8, move_y: i8) -> Result<bool, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "compute_substep_count",
+      "signature": "pub const fn compute_substep_count( vx: i32, vy: i32, tile_size_subpx: i32, max_substeps: u8, ) -> Result<u8, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(width: u16, height: u16, tile_size_subpx: i32) -> Result<Self, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub fn validate(&self) -> Result<(), PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "width",
+      "signature": "pub const fn width(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "height",
+      "signature": "pub const fn height(&self) -> u16",
+      "effects": []
+    },
+    {
+      "name": "tile_size_subpx",
+      "signature": "pub const fn tile_size_subpx(&self) -> i32",
+      "effects": []
+    },
+    {
+      "name": "world_width_subpx",
+      "signature": "pub const fn world_width_subpx(&self) -> i32",
+      "effects": []
+    },
+    {
+      "name": "world_height_subpx",
+      "signature": "pub const fn world_height_subpx(&self) -> i32",
+      "effects": []
+    },
+    {
+      "name": "tiles",
+      "signature": "pub fn tiles(&self) -> &[TileSolidity]",
+      "effects": []
+    },
+    {
+      "name": "get_tile",
+      "signature": "pub fn get_tile(&self, tx: u16, ty: u16) -> Result<TileSolidity, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "set_tile",
+      "signature": "pub fn set_tile( &mut self, tx: u16, ty: u16, solidity: TileSolidity, ) -> Result<(), PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "fill",
+      "signature": "pub fn fill(&mut self, solidity: TileSolidity)",
+      "effects": []
+    },
+    {
+      "name": "fill_rect",
+      "signature": "pub fn fill_rect( &mut self, tx: u16, ty: u16, w: u16, h: u16, solidity: TileSolidity, ) -> Result<(), PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "body_overlaps_solid",
+      "signature": "pub fn body_overlaps_solid(&self, body: &KinematicBody2D) -> Result<bool, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "body_overlaps_hazard",
+      "signature": "pub fn body_overlaps_hazard(&self, body: &KinematicBody2D) -> Result<bool, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "step_body",
+      "signature": "pub fn step_body( &self, body: &mut KinematicBody2D, config: &KinematicConfig, input: KinematicInput, ) -> Result<StepContacts, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "step_topdown_body",
+      "signature": "pub fn step_topdown_body( &self, body: &mut KinematicBody2D, config: &KinematicConfig, input: KinematicInput, ) -> Result<StepContacts, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub const fn new(x: i32, y: i32, w: i32, h: i32) -> Result<Self, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub const fn validate(&self) -> Result<(), PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "step_body",
+      "signature": "pub fn step_body( grid: &TileColliderGrid, body: &mut KinematicBody2D, config: &KinematicConfig, input: KinematicInput, ) -> Result<StepContacts, PhysicsError>",
+      "effects": []
+    },
+    {
+      "name": "step_topdown_body",
+      "signature": "pub fn step_topdown_body( grid: &TileColliderGrid, body: &mut KinematicBody2D, config: &KinematicConfig, input: KinematicInput, ) -> Result<StepContacts, PhysicsError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

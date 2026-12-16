@@ -1,0 +1,1 @@
+static hits: u8 = 0; fn bump() -> bool { hits = hits + 1; return true; } fn main() -> u8 { if true || bump() { return hits; } return 9; }

@@ -1,0 +1,1 @@
+fn o(x: bool, y: bool) -> bool { return x || y; } fn main() -> u8 { if o(false, true) { return 1; } return 0; }
