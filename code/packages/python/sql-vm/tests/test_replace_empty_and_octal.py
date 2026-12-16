@@ -17,7 +17,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import parametrize
 
 from sql_vm.scalar_functions import call
 
@@ -52,7 +52,7 @@ class TestReplaceEmptyNeedle:
 
 
 class TestPrintfHashOctal:
-    @pytest.mark.parametrize(
+    @parametrize(
         ("fmt", "value", "expected"),
         [
             ("%#o", 0, "0"),       # zero gets no prefix
@@ -72,7 +72,7 @@ class TestPrintfHashOctal:
     def test_hash_octal(self, fmt: str, value: int, expected: str) -> None:
         assert call("printf", [fmt, value]) == expected
 
-    @pytest.mark.parametrize(
+    @parametrize(
         ("fmt", "value", "expected"),
         [
             # Without ``#`` flag — unchanged behaviour.
