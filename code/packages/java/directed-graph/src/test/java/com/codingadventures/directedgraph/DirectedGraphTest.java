@@ -1,50 +1,80 @@
 package com.codingadventures.directedgraph;
 
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.util.List;
 import java.util.Set;
 
-import static org.junit.jupiter.api.Assertions.*;
+public final class DirectedGraphTest {
 
-class DirectedGraphTest {
-    @Test
-    void topologicalSortOrdersDag() {
+    private DirectedGraphTest() {}
+
+    @FunctionalInterface
+    private interface Body {
+        void run() throws Exception;
+    }
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "topologicalSortOrdersDag", DirectedGraphTest::topologicalSortOrdersDag);
+        add(suite, "detectsCycles", DirectedGraphTest::detectsCycles);
+        add(suite, "computesTransitiveClosure", DirectedGraphTest::computesTransitiveClosure);
+        add(suite, "labeledGraphFiltersByLabel", DirectedGraphTest::labeledGraphFiltersByLabel);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, Body body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            } catch (Exception e) {
+                return Verdict.fail(FailureIds.PANIC, e.toString());
+            }
+        });
+    }
+
+    static void topologicalSortOrdersDag() throws Exception {
         Graph graph = new Graph();
         graph.addEdge("compile", "link");
         graph.addEdge("link", "package");
 
-        assertEquals(List.of("compile", "link", "package"), graph.topologicalSort());
+        expect(graph.topologicalSort()).toBe(List.of("compile", "link", "package"));
     }
 
-    @Test
-    void detectsCycles() {
+    static void detectsCycles() throws Exception {
         Graph graph = new Graph();
         graph.addEdge("A", "B");
         graph.addEdge("B", "C");
         graph.addEdge("C", "A");
 
-        assertThrows(CycleError.class, graph::topologicalSort);
+        expectThrown(graph::topologicalSort).toThrow(CycleError.class);
     }
 
-    @Test
-    void computesTransitiveClosure() {
+    static void computesTransitiveClosure() throws Exception {
         Graph graph = new Graph();
         graph.addEdge("A", "B");
         graph.addEdge("B", "C");
         graph.addEdge("A", "D");
 
-        assertEquals(Set.of("B", "C", "D"), graph.transitiveClosure("A"));
+        expect(graph.transitiveClosure("A")).toBe(Set.of("B", "C", "D"));
     }
 
-    @Test
-    void labeledGraphFiltersByLabel() {
+    static void labeledGraphFiltersByLabel() throws Exception {
         LabeledDirectedGraph graph = new LabeledDirectedGraph();
         graph.addEdge("locked", "unlocked", "coin");
         graph.addEdge("locked", "locked", "push");
 
-        assertTrue(graph.hasEdge("locked", "unlocked", "coin"));
-        assertEquals(List.of("unlocked"), graph.successors("locked", "coin"));
-        assertEquals(Set.of("push"), graph.labels("locked", "locked"));
+        expect(graph.hasEdge("locked", "unlocked", "coin")).toBeTrue();
+        expect(graph.successors("locked", "coin")).toBe(List.of("unlocked"));
+        expect(graph.labels("locked", "locked")).toBe(Set.of("push"));
     }
 }
