@@ -1128,8 +1128,6 @@ pub(crate) struct RDigests {
     init: String,
     cases: Vec<String>,
     spec_inv: Option<String>,
-    /// The system's own `I.init` (the `init` row only).
-    sys_init: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1752,7 +1750,6 @@ impl Rb {
             init: cone_digest(sym.aig(), init_e),
             cases: case_e.iter().map(|&e| cone_digest(sym.aig(), e)).collect(),
             spec_inv: spec_inv_e.map(|e| cone_digest(sym.aig(), e)),
-            sys_init: sys_init_e.map(|e| cone_digest(sym.aig(), e)),
         };
 
         // The frame, the constraints, the witnesses and Bad.
@@ -2480,8 +2477,20 @@ fn attempt(
     // (d) the unsabotaged obligation (the original system, the real property) holds there, so
     // the disagreement is caused by the sabotage and not by the harness; for a flipped
     // conjunct, that means no conjunct at all is violated.
+    //
+    // In the `init` row the constraint (`I.init`) is the system's own, and the sabotage may
+    // be exactly an edit of it: the model of the sabotaged obligation need not be an initial
+    // state of the original. What must not happen is the original being violated where its
+    // own constraint holds. In the other forms the constraints are the claim's (`Env`, `Rst`,
+    // `Boundary`, `Inv`), the same on both, so they must hold and nothing may be violated.
     let real = conc_eval(ctx.rf, ctx.plan, ctx.form, ctx.sys, &pt)?;
-    if !real.holds(ctx.form) || real.real.iter().any(|&b| b) {
+    let violated = real.real.iter().any(|&b| b);
+    let original_fails = if ctx.form == Form::Init {
+        real.holds(ctx.form) && violated
+    } else {
+        !real.holds(ctx.form) || violated
+    };
+    if original_fails {
         return Err(hw(
             Code::Hw06,
             "the unmutated obligation also fails at the control's model: the mutation did not cause it",
@@ -2502,6 +2511,15 @@ fn pick_control<'s>(
         .take(ctx.limits.max_candidates)
     {
         let mutant = (c.make)()?;
+        // A sabotaged copy has the interface of the original: the same input and state
+        // variables (the claim's code was built over those).
+        let (want, got) = (ctx.sys.transition(), mutant.transition());
+        if (want.i().len() != got.i().len()) | (want.s().len() != got.s().len()) {
+            return Err(Failure::Internal(format!(
+                "candidate {index} ({}) changed the interface",
+                c.id
+            )));
+        }
         if attempt(ctx, mutant.as_ref(), RMode::Real)?.is_some() {
             return Ok((index, c, survivors));
         }

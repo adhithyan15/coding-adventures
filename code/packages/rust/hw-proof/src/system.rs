@@ -509,7 +509,7 @@ impl NetlistSystem<'_> {
                 let seen: Vec<u32> = net
                     .outputs
                     .iter()
-                    .filter(|p| scope.observed.iter().any(|o| *o == p.name))
+                    .filter(|p| scope.observed.contains(&p.name))
                     .flat_map(|p| p.bits.iter().copied())
                     .collect();
                 // The flops whose next state `Bad` reads: every flop but the don't-care ones

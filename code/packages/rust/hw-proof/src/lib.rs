@@ -112,7 +112,9 @@ pub use domain::{BvDomain, Concrete, DomainFault, Lanes, Symbolic, MAX_WIDTH};
 pub use error::{Code, Counterexample, Failure};
 pub use limits::Limits;
 pub use mutate::Mutation;
-pub use prove::{calibrate, obligation_cnf, prove, Calibration, Report, RowEvidence, Uncommitted};
+pub use prove::{
+    calibrate, obligation_cnf, prove, prove_system, Calibration, Report, RowEvidence, Uncommitted,
+};
 pub use receipt::{
     check, closure, compare, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind,
     Rung,

@@ -502,6 +502,16 @@ pub(crate) fn hex64(what: &str, s: &str) -> Result<(), Failure> {
     }
 }
 
+/// `hnlf-sha256:` or `warrant:`, then 64 lower-case hex digits: what a row's `netlist` and
+/// `module-sha` fields may say a row is about (an HNLF netlist, or the document of a Warrant
+/// machine, VER04y 7.1). A brick row keeps the stricter [`sha_id`].
+pub(crate) fn system_id(what: &str, s: &str) -> Result<(), Failure> {
+    match s.strip_prefix("warrant:") {
+        Some(h) => hex64(what, h),
+        None => sha_id(what, s),
+    }
+}
+
 /// `hnlf-sha256:` and 64 lower-case hex digits (an HNLF identity).
 pub(crate) fn sha_id(what: &str, s: &str) -> Result<(), Failure> {
     match s.strip_prefix("hnlf-sha256:") {
@@ -839,7 +849,7 @@ impl Row {
                 .id
                 .strip_suffix("/refine")
                 .map(|stem| format!("{stem}/init"));
-            if sibling.as_ref().map(|s| std::slice::from_ref(s)) != Some(self.cites.as_slice()) {
+            if sibling.as_ref().map(std::slice::from_ref) != Some(self.cites.as_slice()) {
                 return bad(
                     "the refine row of a system with no reset pin cites exactly its init row",
                 );
@@ -1049,8 +1059,8 @@ impl Row {
         domain_grammar(&self.domain)?;
         // Every other free-form field has a fixed grammar; a row that does not fit it is a row
         // somebody built by hand, and is refused rather than printed.
-        sha_id("a netlist digest", &self.netlist)?;
-        sha_id("a module digest", &self.module_sha)?;
+        system_id("a netlist digest", &self.netlist)?;
+        system_id("a module digest", &self.module_sha)?;
         hex64("a spec digest", &self.spec)?;
         for (what, v) in [("a cnf digest", &self.cnf), ("an abs digest", &self.abs)] {
             if let Some(v) = v {
