@@ -5,3 +5,5 @@ rootProject.name = "reed-solomon"
 // Gradle composite builds do not transitively expose sub-includes.
 includeBuild("../gf256")
 includeBuild("../polynomial")
+
+includeBuild("../test-bootstrap") { name = "test-bootstrap-kt" }

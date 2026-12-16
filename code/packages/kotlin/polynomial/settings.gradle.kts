@@ -4,3 +4,5 @@ rootProject.name = "polynomial"
 // without publishing to a Maven repository.  This is the same pattern used by
 // kotlin/directed-graph → kotlin/graph.
 includeBuild("../gf256")
+
+includeBuild("../test-bootstrap") { name = "test-bootstrap-kt" }
