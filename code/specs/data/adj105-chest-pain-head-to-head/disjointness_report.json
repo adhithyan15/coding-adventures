@@ -1,0 +1,18 @@
+{
+ "train_records": 543,
+ "dropped_for_similarity_or_overlap": [
+  {
+   "pmcid": "PMC12591343",
+   "reasons": [
+    "title similar to PMC13476016 (jaccard 1.00)"
+   ]
+  }
+ ],
+ "benchmark_candidates_checked": 3051,
+ "benchmark_included_checked": 38,
+ "pmcid_intersection": [],
+ "doi_intersection": [],
+ "pmid_intersection": [],
+ "max_date_train": "2026-01-08",
+ "min_date_bench": "2026-07-01"
+}

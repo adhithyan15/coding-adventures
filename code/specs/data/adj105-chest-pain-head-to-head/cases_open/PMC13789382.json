@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13789382",
+ "license": "cc by",
+ "source_doi": "10.7759/cureus.118412",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A previously healthy man in his early 20s presented to the emergency department with a four-day history of profuse, watery, non-bloody diarrhea accompanied by abdominal pain, fevers, myalgias, and markedly decreased urine output. This was followed by an acute onset of pleuritic chest pain and dyspnea. He denied prior cardiac disease, recent travel, or known sick contacts. On presentation, vital signs were stable. Pericardial rub was not appreciated. Initial laboratory testing demonstrated markedly elevated high-sensitivity cardiac troponin and inflammatory markers (Table ). A respiratory viral panel was negative.",
+ "ground_truth_excerpts": {
+  "acs": "An electrocardiogram demonstrated diffuse concave ST-segment elevations in leads II and V3-V6, as well as associated PR-segment depressions most prominent in the inferior and lateral precordial leads, consistent with acute pericarditis (Figure ). Chest radiography and computed tomography angiography of the chest revealed no acute abnormalities (Figures -).",
+  "final_dx": "Based on the combination of pleuritic chest pain with positional features, characteristic electrocardiogram changes, and marked myocardial biomarker elevation in the setting of confirmed Salmonella bacteremia, a clinical diagnosis of suspected Salmonella-associated myopericarditis was made. Although cardiac magnetic resonance imaging could not be completed and endomyocardial biopsy was not performed, the overall clinical presentation supported suspected Salmonella-associated myopericarditis.",
+  "disposition": "Following clinical improvement and finalization of culture results and susceptibilities, antimicrobial therapy was transitioned to oral ciprofloxacin."
+ }
+}

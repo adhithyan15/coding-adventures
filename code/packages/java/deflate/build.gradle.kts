@@ -1,3 +1,7 @@
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
 layout.buildDirectory = file("gradle-build")
 
 plugins { java; `java-library`; jacoco }
@@ -15,19 +19,66 @@ tasks.withType<JavaCompile> {
 }
 
 dependencies {
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
     api("com.codingadventures:lzss")
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-tasks.test { useJUnitPlatform(); finalizedBy(tasks.jacocoTestReport) }
-jacoco { toolVersion = "0.8.12" }
-tasks.jacocoTestReport {
-    dependsOn(tasks.test)
-    reports { xml.required.set(true); html.required.set(true) }
+jacoco {
+    toolVersion = "0.8.12"
 }
-tasks.jacocoTestCoverageVerification {
-    dependsOn(tasks.jacocoTestReport)
-    violationRules { rule { limit { counter = "LINE"; value = "COVEREDRATIO"; minimum = "0.95".toBigDecimal() } } }
+
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.deflate.DeflateTest")
+    outputs.upToDateWhen { false }
 }
-tasks.named("check") { dependsOn(tasks.jacocoTestCoverageVerification) }
+
+jacoco.applyTo(runTests.get())
+runTests.configure {
+    extensions.configure<JacocoTaskExtension> {
+        destinationFile = layout.buildDirectory.file("jacoco/runTests.exec").get().asFile
+    }
+}
+
+val jacocoRunTestsReport = tasks.register<JacocoReport>("jacocoRunTestsReport") {
+    group = "verification"
+    dependsOn(runTests)
+    executionData(runTests)
+    sourceSets(sourceSets["main"])
+    classDirectories.setFrom(sourceSets["main"].output)
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
+}
+
+val jacocoRunTestsCoverageVerification = tasks.register<JacocoCoverageVerification>(
+    "jacocoRunTestsCoverageVerification"
+) {
+    group = "verification"
+    dependsOn(jacocoRunTestsReport)
+    executionData(runTests)
+    sourceDirectories.setFrom(sourceSets["main"].allSource.srcDirs)
+    classDirectories.setFrom(sourceSets["main"].output)
+    violationRules {
+        rule {
+            limit {
+                counter = "LINE"
+                value = "COVEREDRATIO"
+                minimum = "0.95".toBigDecimal()
+            }
+        }
+    }
+}
+
+tasks.named("check") {
+    dependsOn(jacocoRunTestsCoverageVerification)
+}
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
+}

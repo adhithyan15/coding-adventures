@@ -1,7 +1,9 @@
 package com.codingadventures.wasmruntime;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+
+import static com.codingadventures.wasmruntime.Assertions.*;
 
 import com.codingadventures.wasmexecution.WasmExecution;
 import java.io.ByteArrayOutputStream;
@@ -9,10 +11,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
 
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
 class WasiStubParityTest {
-    @Test
     void supportsArgsEnvClockRandomYieldAndFallbacks() {
         Map<String, String> env = new LinkedHashMap<>();
         env.put("HOME", "/tmp");
@@ -114,7 +115,6 @@ class WasiStubParityTest {
         assertEquals(List.of(WasmExecution.i32(52)), wasi.resolveFunction("wasi_snapshot_preview1", "path_open").call(List.of()));
     }
 
-    @Test
     void returnsExpectedErrorsWithoutMemoryOrForBadFd() {
         WasmRuntime.WasiStub wasi = new WasmRuntime.WasiStub();
         assertEquals(List.of(WasmExecution.i32(52)), wasi.resolveFunction("wasi_snapshot_preview1", "args_sizes_get").call(List.of(
@@ -148,5 +148,21 @@ class WasiStubParityTest {
             bytes[index] = (byte) memory.loadI32_8u(address + index);
         }
         return bytes;
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 registration (one case per former @Test method)
+    // =========================================================================
+
+    static void register(Suite suite) {
+        addCase(suite, "supportsArgsEnvClockRandomYieldAndFallbacks", () -> new WasiStubParityTest().supportsArgsEnvClockRandomYieldAndFallbacks());
+        addCase(suite, "returnsExpectedErrorsWithoutMemoryOrForBadFd", () -> new WasiStubParityTest().returnsExpectedErrorsWithoutMemoryOrForBadFd());
+    }
+
+    /** Entry point: runs this class's cases on test-bootstrap's L0 runner. */
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

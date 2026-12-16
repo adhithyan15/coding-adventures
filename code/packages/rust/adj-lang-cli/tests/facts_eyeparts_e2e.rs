@@ -5,6 +5,8 @@
 //! (function → part, recalling the lens for focuses_light), and abstains on a
 //! non-listed part (the eardrum, which belongs to the ear) — 0 model calls.
 
+#[path = "common/envelope.rs"]
+mod envelope;
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -290,7 +292,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
     let adj = std::fs::read_to_string(facts_stdlib().join("anatomy/eye-parts.adj"))
         .expect("read shipped eye-parts.adj");
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"All the different parts of your eyes work together to help you see.\"\n    locator \"https://www.nei.nih.gov/eye-health-information/healthy-vision/how-eyes-work\"\n    trust authoritative"
         ),
         "the envelope carries the page's opening sentence, verbatim"

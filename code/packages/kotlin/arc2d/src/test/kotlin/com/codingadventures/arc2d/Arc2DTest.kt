@@ -2,35 +2,41 @@ package com.codingadventures.arc2d
 
 import com.codingadventures.point2d.Point
 import com.codingadventures.point2d.Rect
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import java.io.File
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import java.nio.file.Path
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.tan
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertNull
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Assertions.assertTrue
-import org.junit.jupiter.api.Test
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = Arc2DTest()
+    suite.test("neutralArcCases", t::neutralArcCases)
+    suite.test("svgConversionAndEvaluation", t::svgConversionAndEvaluation)
+    suite.test("flagsRotationAndBoundaries", t::flagsRotationAndBoundaries)
+    suite.test("invalidCenterInputFails", t::invalidCenterInputFails)
+    suite.test("degenerateLineRejectsNonfiniteResults", t::degenerateLineRejectsNonfiniteResults)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 class Arc2DTest {
-    private fun point(node: JsonNode) = Point(node[0].asDouble(), node[1].asDouble())
+    private fun point(node: Node) = Point(node[0].asDouble(), node[1].asDouble())
     private fun close(actual: Double, expected: Double) = assertEquals(expected, actual, 1e-12)
     private fun close(actual: Point, expected: Point) {
         close(actual.x, expected.x)
         close(actual.y, expected.y)
     }
-    private fun close(actual: Rect, expected: JsonNode) {
+    private fun close(actual: Rect, expected: Node) {
         close(actual.x, expected[0].asDouble())
         close(actual.y, expected[1].asDouble())
         close(actual.width, expected[2].asDouble())
         close(actual.height, expected[3].asDouble())
     }
 
-    @Test fun neutralArcCases() {
-        val cases = ObjectMapper().readTree(File("../../../specs/fixtures/geometry2d-v1/cases.json"))["cases"]
+    fun neutralArcCases() {
+        val cases = Node.read(Path.of("../../../specs/fixtures/geometry2d-v1/cases.json"))["cases"]
         var consumed = 0
         for (fixture in cases) {
             when (fixture["operation"].asText()) {
@@ -72,7 +78,7 @@ class Arc2DTest {
         assertEquals(11, consumed, "consume every current Arc2D fixture")
     }
 
-    @Test fun svgConversionAndEvaluation() {
+    fun svgConversionAndEvaluation() {
         val quarter = SvgArc(Point(1.0, 0.0), Point(0.0, 1.0), 1.0, 1.0, 0.0, false, true)
         val center = quarter.toCenterArc()!!
         close(center.center, Point.origin())
@@ -95,7 +101,7 @@ class Arc2DTest {
         close(scaled.evaluate(1.0), scaled.to)
     }
 
-    @Test fun flagsRotationAndBoundaries() {
+    fun flagsRotationAndBoundaries() {
         val from = Point(1.0, 0.0)
         val to = Point(0.0, 1.0)
         for (large in listOf(false, true)) for (sweep in listOf(false, true)) {
@@ -118,7 +124,7 @@ class Arc2DTest {
         close(positive.toCenterArc()!!.center, negative.toCenterArc()!!.center)
     }
 
-    @Test fun invalidCenterInputFails() {
+    fun invalidCenterInputFails() {
         for (value in listOf(Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY)) {
             val arcs = listOf(
                 CenterArc(Point(value, 0.0), 1.0, 1.0, 0.0, 1.0, 0.0),
@@ -137,7 +143,7 @@ class Arc2DTest {
         assertThrows(IllegalArgumentException::class.java) { overflow.toCubicBeziers() }
     }
 
-    @Test fun degenerateLineRejectsNonfiniteResults() {
+    fun degenerateLineRejectsNonfiniteResults() {
         val line = SvgArc(Point(-1e308, 0.0), Point(1e308, 0.0), 0.0, 1.0, 0.0, false, true)
         assertThrows(IllegalArgumentException::class.java) { line.boundingBox() }
         assertThrows(IllegalArgumentException::class.java) { line.evaluate(0.5) }

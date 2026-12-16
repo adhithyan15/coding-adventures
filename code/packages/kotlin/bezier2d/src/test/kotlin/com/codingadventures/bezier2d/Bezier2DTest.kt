@@ -2,20 +2,28 @@ package com.codingadventures.bezier2d
 
 import com.codingadventures.point2d.Point
 import com.codingadventures.point2d.Rect
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import java.io.File
-import org.junit.jupiter.api.Assertions.*
-import org.junit.jupiter.api.Test
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import java.nio.file.Path
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = Bezier2DTest()
+    suite.test("consumesAllPolynomialCases", t::consumesAllPolynomialCases)
+    suite.test("consumesAllSafeFlatteningCases", t::consumesAllSafeFlatteningCases)
+    suite.test("rejectsNonfiniteInputsAndTolerance", t::rejectsNonfiniteInputsAndTolerance)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 /** Dynamic G2D02 polynomial and bounded-flattening conformance. */
 class Bezier2DTest {
     private val epsilon = 1e-12
 
-    private fun point(node: JsonNode) = Point(node[0].asDouble(), node[1].asDouble())
-    private fun quadratic(nodes: JsonNode) = QuadraticBezier(point(nodes[0]), point(nodes[1]), point(nodes[2]))
-    private fun cubic(nodes: JsonNode) = CubicBezier(point(nodes[0]), point(nodes[1]), point(nodes[2]), point(nodes[3]))
-    private fun rect(node: JsonNode) = Rect(node[0].asDouble(), node[1].asDouble(), node[2].asDouble(), node[3].asDouble())
+    private fun point(node: Node) = Point(node[0].asDouble(), node[1].asDouble())
+    private fun quadratic(nodes: Node) = QuadraticBezier(point(nodes[0]), point(nodes[1]), point(nodes[2]))
+    private fun cubic(nodes: Node) = CubicBezier(point(nodes[0]), point(nodes[1]), point(nodes[2]), point(nodes[3]))
+    private fun rect(node: Node) = Rect(node[0].asDouble(), node[1].asDouble(), node[2].asDouble(), node[3].asDouble())
 
     private fun near(expected: Point, actual: Point) {
         assertEquals(expected.x, actual.x, epsilon)
@@ -39,8 +47,8 @@ class Bezier2DTest {
     private fun polylineDistance(p: Point, line: List<Point>): Double =
         (1 until line.size).minOf { segmentDistance(p, line[it - 1], line[it]) }
 
-    @Test fun consumesAllPolynomialCases() {
-        val corpus = ObjectMapper().readTree(File("../../../specs/fixtures/geometry2d-v1/cases.json"))
+    fun consumesAllPolynomialCases() {
+        val corpus = Node.read(Path.of("../../../specs/fixtures/geometry2d-v1/cases.json"))
         assertEquals(1, corpus.path("version").asInt())
         assertEquals(epsilon, corpus.path("absolute_tolerance").asDouble())
         val seen = mutableSetOf<String>()
@@ -75,14 +83,14 @@ class Bezier2DTest {
                     near(expectedRight.p2, right.p2); near(expectedRight.p3, right.p3)
                     near(rect(fixture.path("expected_bounds")), c.boundingBox())
                 }
-                else -> fail<String>("unknown Bezier operation: $operation")
+                else -> fail("unknown Bezier operation: $operation")
             }
         }
         assertEquals(setOf("bezier-quadratic-quarter", "bezier-cubic-quarter", "bezier-cubic-x-overshoot"), seen)
     }
 
-    @Test fun consumesAllSafeFlatteningCases() {
-        val corpus = ObjectMapper().readTree(File("../../../specs/fixtures/bezier2d-flattening-v1/cases.json"))
+    fun consumesAllSafeFlatteningCases() {
+        val corpus = Node.read(Path.of("../../../specs/fixtures/bezier2d-flattening-v1/cases.json"))
         assertEquals(1, corpus.path("version").asInt())
         assertEquals(epsilon, corpus.path("absolute_tolerance").asDouble())
         assertEquals(32, corpus.path("max_depth").asInt())
@@ -113,7 +121,7 @@ class Bezier2DTest {
             when (disposition) {
                 "chord" -> assertEquals(2, line.size, id)
                 "subdivide" -> assertTrue(line.size > 2, id)
-                else -> fail<String>("unknown flattening disposition: $disposition")
+                else -> fail("unknown flattening disposition: $disposition")
             }
             // Probe the entire parameter domain, not only the named adversarial witness.
             for (sample in 0..1024) {
@@ -133,7 +141,7 @@ class Bezier2DTest {
             "zero-tolerance", "negative-tolerance", "quadratic-budget-exhaustion"), seen)
     }
 
-    @Test fun rejectsNonfiniteInputsAndTolerance() {
+    fun rejectsNonfiniteInputsAndTolerance() {
         val q = QuadraticBezier(Point(Double.NaN, 0.0), Point(1.0, 1.0), Point(2.0, 0.0))
         assertThrows(IllegalArgumentException::class.java) { q.toPolyline(0.1) }
         assertThrows(IllegalArgumentException::class.java) { q.toPolyline(Double.NaN) }

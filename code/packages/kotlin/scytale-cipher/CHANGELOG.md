@@ -1,6 +1,13 @@
 # Changelog — scytale-cipher (Kotlin)
 
-## Unreleased - 2026-08-26
+## [Unreleased]
+
+### Changed
+
+- Migrate the unit tests and the generated `classical-ciphers-v1` fixture tests off JUnit / `kotlin.test` onto the
+  repo's own `test-bootstrap-kt` runner (TAP output, `runTests` Gradle task).
+
+### Added
 
 - Add a generated native consumer for all 18 language-neutral Scytale fixture cases.
 - Align grid cells and key bounds with CR02 Unicode scalar values.

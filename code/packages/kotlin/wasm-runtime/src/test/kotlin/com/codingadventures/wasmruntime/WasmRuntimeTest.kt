@@ -1,5 +1,8 @@
 package com.codingadventures.wasmruntime
 
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 import com.codingadventures.wasmexecution.HostInterface
 import com.codingadventures.wasmexecution.LinearMemory
 import com.codingadventures.wasmexecution.Table
@@ -19,29 +22,20 @@ import com.codingadventures.wasmtypes.MemoryType
 import com.codingadventures.wasmtypes.ValueType
 import com.codingadventures.wasmtypes.WasmModule
 import com.codingadventures.wasmtypes.makeFuncType
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertSame
 
 class WasmRuntimeTest {
-    @Test
     fun loadsMinimalModule() {
         val runtime = WasmRuntime()
         val module = runtime.load(buildMinimalWasm())
         assertEquals(1, module.types.size)
     }
 
-    @Test
     fun validatesParsedModule() {
         val runtime = WasmRuntime()
         val module = runtime.load(buildMinimalWasm())
         assertSame(module, runtime.validate(module).module)
     }
 
-    @Test
     fun instantiatesMemoryAndDataSegments() {
         val runtime = WasmRuntime()
         val module =
@@ -57,7 +51,6 @@ class WasmRuntimeTest {
         assertEquals('i'.code, instance.memory!!.loadI32_8u(257))
     }
 
-    @Test
     fun resolvesFunctionImportsAndCallsExports() {
         val host =
             object : HostInterface {
@@ -86,13 +79,11 @@ class WasmRuntimeTest {
         assertEquals(listOf(42), runtime.call(instance, "double", listOf(21)))
     }
 
-    @Test
     fun loadAndRunExecutesExportedFunction() {
         val runtime = WasmRuntime()
         assertEquals(listOf(42), runtime.loadAndRun(buildAnswerWasm(), "answer", emptyList()))
     }
 
-    @Test
     fun startFunctionRunsDuringInstantiation() {
         val runtime = WasmRuntime()
         val module =
@@ -108,7 +99,6 @@ class WasmRuntimeTest {
         assertEquals(99, instance.globals[0].value)
     }
 
-    @Test
     fun throwsForMissingOrNonFunctionExport() {
         val runtime = WasmRuntime()
         val emptyInstance = runtime.instantiate(WasmModule())
@@ -123,7 +113,6 @@ class WasmRuntimeTest {
         assertFailsWith<TrapError> { runtime.call(instance, "memory", emptyList()) }
     }
 
-    @Test
     fun preservesHostReferenceOnInstance() {
         val wasi = WasiStub()
         val runtime = WasmRuntime(wasi)
@@ -132,7 +121,6 @@ class WasmRuntimeTest {
         assertNull(WasmRuntime().instantiate(WasmModule()).host)
     }
 
-    @Test
     fun wasiFdWriteCapturesStdoutAndByteCount() {
         var stdout = ""
         val wasi =
@@ -164,7 +152,6 @@ class WasmRuntimeTest {
         assertEquals(5, memory.loadI32(nwrittenPtr))
     }
 
-    @Test
     fun wasiFdReadCopiesStdinIntoMemory() {
         val wasi =
             WasiStub(
@@ -193,7 +180,6 @@ class WasmRuntimeTest {
         assertEquals('c'.code, memory.loadI32_8u(bufPtr + 2))
     }
 
-    @Test
     fun procExitErrorCarriesExitCode() {
         val error =
             assertFailsWith<ProcExitError> {
@@ -236,5 +222,53 @@ class WasmRuntimeTest {
         val output = ArrayList<Byte>(parts.sumOf { it.size })
         parts.forEach { output.addAll(it.toList()) }
         return output.toByteArray()
+    }
+}
+
+/** Registers every case of [WasmRuntimeTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerWasmRuntimeTest(suite: Suite) {
+    suite.add("wasm-runtime/loadsMinimalModule") {
+        WasmRuntimeTest().loadsMinimalModule()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/validatesParsedModule") {
+        WasmRuntimeTest().validatesParsedModule()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/instantiatesMemoryAndDataSegments") {
+        WasmRuntimeTest().instantiatesMemoryAndDataSegments()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/resolvesFunctionImportsAndCallsExports") {
+        WasmRuntimeTest().resolvesFunctionImportsAndCallsExports()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/loadAndRunExecutesExportedFunction") {
+        WasmRuntimeTest().loadAndRunExecutesExportedFunction()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/startFunctionRunsDuringInstantiation") {
+        WasmRuntimeTest().startFunctionRunsDuringInstantiation()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/throwsForMissingOrNonFunctionExport") {
+        WasmRuntimeTest().throwsForMissingOrNonFunctionExport()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/preservesHostReferenceOnInstance") {
+        WasmRuntimeTest().preservesHostReferenceOnInstance()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/wasiFdWriteCapturesStdoutAndByteCount") {
+        WasmRuntimeTest().wasiFdWriteCapturesStdoutAndByteCount()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/wasiFdReadCopiesStdinIntoMemory") {
+        WasmRuntimeTest().wasiFdReadCopiesStdinIntoMemory()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/procExitErrorCarriesExitCode") {
+        WasmRuntimeTest().procExitErrorCarriesExitCode()
+        Verdict.Pass
     }
 }

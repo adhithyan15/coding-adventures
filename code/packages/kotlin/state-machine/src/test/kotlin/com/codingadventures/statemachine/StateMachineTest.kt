@@ -1,14 +1,70 @@
+// Test suite for state-machine.
+//
+// This suite runs on test-bootstrap's L0 runner (TAP v14), not on JUnit or
+// kotlin.test: `gradle test` delegates to the `runTests` JavaExec task,
+// which calls main() below.
 package com.codingadventures.statemachine
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
-class StateMachineTest {
-    @Test
-    fun `dfa processes traces acts and preserves state during acceptance queries`() {
+private fun containsAbNfa() = Nfa(
+    states = setOf("q0", "q1", "q2"),
+    alphabet = setOf("a", "b"),
+    transitions = mapOf(
+        TransitionKey("q0", Nfa.EPSILON) to setOf("q1"),
+        TransitionKey("q1", "a") to setOf("q1", "q2"),
+        TransitionKey("q1", "b") to setOf("q1"),
+        TransitionKey("q2", "b") to setOf("q2"),
+    ),
+    initial = "q0",
+    accepting = setOf("q2"),
+)
+
+private fun subsetCollisionNfa(maxDfaStates: Int, maxTraceEntries: Int) = Nfa(
+    states = setOf("s", "a,b", "a", "b"),
+    alphabet = setOf("x", "y"),
+    transitions = mapOf(
+        TransitionKey("s", "x") to setOf("a,b"),
+        TransitionKey("s", "y") to setOf("a", "b"),
+    ),
+    initial = "s",
+    accepting = setOf("a,b"),
+    maxDfaStates = maxDfaStates,
+    maxTraceEntries = maxTraceEntries,
+)
+
+private fun balancedParenthesesPda() = PushdownAutomaton(
+    states = setOf("scan", "accept"),
+    inputAlphabet = setOf("(", ")"),
+    stackAlphabet = setOf("$", "("),
+    transitions = listOf(
+        PdaTransition("scan", "(", "$", "scan", listOf("$", "(")),
+        PdaTransition("scan", "(", "(", "scan", listOf("(", "(")),
+        PdaTransition("scan", ")", "(", "scan", emptyList()),
+        PdaTransition("scan", null, "$", "accept", emptyList()),
+    ),
+    initial = "scan",
+    initialStackSymbol = "$",
+    accepting = setOf("accept"),
+)
+
+private fun loopingDfa(state: String, event: String) = Dfa(
+    states = setOf(state),
+    alphabet = setOf(event),
+    transitions = mapOf(TransitionKey(state, event) to state),
+    initial = state,
+    accepting = setOf(state),
+)
+
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("state-machine/dfa-processes-traces-acts-and-preserves-state-during-acceptance-queries") {
         val effects = mutableListOf<String>()
         val machine = Dfa(
             states = setOf("locked", "unlocked"),
@@ -28,21 +84,21 @@ class StateMachineTest {
             ),
         )
 
-        assertEquals("unlocked", machine.process("coin"))
-        assertEquals(listOf("lockedcoinunlocked"), effects)
-        assertEquals(listOf(TransitionRecord("locked", "coin", "unlocked", "unlock")), machine.trace)
-        assertFalse(machine.accepts(listOf("push")))
-        assertEquals("unlocked", machine.currentState)
-        assertEquals(2, machine.processSequence(listOf("push", "coin")).size)
-        assertTrue(machine.isAccepting)
+        expect(machine.process("coin")).toBe("unlocked")
+        expect(effects).toBe(listOf("lockedcoinunlocked"))
+        expect(machine.trace).toBe(listOf(TransitionRecord("locked", "coin", "unlocked", "unlock")))
+        expect(machine.accepts(listOf("push"))).toBeFalse()
+        expect(machine.currentState).toBe("unlocked")
+        expect(machine.processSequence(listOf("push", "coin")).size).toBe(2)
+        expect(machine.isAccepting).toBeTrue()
         machine.reset()
-        assertEquals("locked", machine.currentState)
-        assertTrue(machine.trace.isEmpty())
-        assertFailsWith<IllegalArgumentException> { machine.process("bogus") }
+        expect(machine.currentState).toBe("locked")
+        expect(machine.trace.isEmpty()).toBeTrue()
+        expectThrown { machine.process("bogus") }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `dfa validates completeness reachability and visualizations`() {
+    suite.add("state-machine/dfa-validates-completeness-reachability-and-visualizations") {
         val incomplete = Dfa(
             states = setOf("start", "accept", "orphan"),
             alphabet = setOf("a", "b"),
@@ -50,45 +106,45 @@ class StateMachineTest {
             initial = "start",
             accepting = setOf("accept"),
         )
-        assertEquals(setOf("start", "accept"), incomplete.reachableStates())
-        assertFalse(incomplete.isComplete)
-        assertTrue(incomplete.validate().any { "orphan" in it })
-        assertTrue(incomplete.validate().any { "missing" in it })
-        assertEquals(listOf("State", "a", "b"), incomplete.toTable().first())
-        assertTrue("start" in incomplete.toAscii())
-        assertTrue("doublecircle" in incomplete.toDot())
+        expect(incomplete.reachableStates()).toBe(setOf("start", "accept"))
+        expect(incomplete.isComplete).toBeFalse()
+        expect(incomplete.validate().any { "orphan" in it }).toBeTrue()
+        expect(incomplete.validate().any { "missing" in it }).toBeTrue()
+        expect(incomplete.toTable().first()).toBe(listOf("State", "a", "b"))
+        expect("start" in incomplete.toAscii()).toBeTrue()
+        expect("doublecircle" in incomplete.toDot()).toBeTrue()
 
-        assertFailsWith<IllegalArgumentException> { Dfa(emptySet(), setOf("a"), emptyMap(), "x", emptySet()) }
-        assertFailsWith<IllegalArgumentException> { Dfa(setOf("x"), setOf("a"), emptyMap(), "y", emptySet()) }
-        assertFailsWith<IllegalArgumentException> { Dfa(setOf("x"), setOf("a"), emptyMap(), "x", setOf("y")) }
-        assertFailsWith<IllegalArgumentException> {
+        expectThrown { Dfa(emptySet(), setOf("a"), emptyMap(), "x", emptySet()) }.toThrow<IllegalArgumentException>()
+        expectThrown { Dfa(setOf("x"), setOf("a"), emptyMap(), "y", emptySet()) }.toThrow<IllegalArgumentException>()
+        expectThrown { Dfa(setOf("x"), setOf("a"), emptyMap(), "x", setOf("y")) }.toThrow<IllegalArgumentException>()
+        expectThrown {
             Dfa(setOf("x"), setOf("a"), mapOf(TransitionKey("x", "b") to "x"), "x", emptySet())
-        }
+        }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `nfa closes epsilon edges and converts to an equivalent dfa`() {
+    suite.add("state-machine/nfa-closes-epsilon-edges-and-converts-to-an-equivalent-dfa") {
         val nfa = containsAbNfa()
-        assertEquals(setOf("q0", "q1"), nfa.currentStates)
-        assertEquals(setOf("q0", "q1"), nfa.epsilonClosure(setOf("q0")))
-        assertEquals(setOf("q1", "q2"), nfa.process("a"))
+        expect(nfa.currentStates).toBe(setOf("q0", "q1"))
+        expect(nfa.epsilonClosure(setOf("q0"))).toBe(setOf("q0", "q1"))
+        expect(nfa.process("a")).toBe(setOf("q1", "q2"))
         val expectedTrace = NfaTraceEntry(setOf("q0", "q1"), "a", setOf("q1", "q2"))
-        assertEquals(expectedTrace, nfa.trace.first())
-        assertEquals(expectedTrace.hashCode(), nfa.trace.first().hashCode())
-        assertTrue("NfaTraceEntry" in expectedTrace.toString())
-        assertEquals(1, nfa.processSequence(listOf("b")).size)
-        assertTrue(nfa.isAccepting)
-        assertTrue(nfa.accepts(listOf("a", "b")))
-        assertFalse(nfa.accepts(listOf("b", "b")))
-        assertTrue("ε" in nfa.toDot())
+        expect(nfa.trace.first()).toBe(expectedTrace)
+        expect(nfa.trace.first().hashCode()).toBe(expectedTrace.hashCode())
+        expect("NfaTraceEntry" in expectedTrace.toString()).toBeTrue()
+        expect(nfa.processSequence(listOf("b")).size).toBe(1)
+        expect(nfa.isAccepting).toBeTrue()
+        expect(nfa.accepts(listOf("a", "b"))).toBeTrue()
+        expect(nfa.accepts(listOf("b", "b"))).toBeFalse()
+        expect("ε" in nfa.toDot()).toBeTrue()
         val dfa = nfa.toDfa()
         val samples = listOf(emptyList(), listOf("a"), listOf("a", "a"), listOf("a", "b"), listOf("b", "a", "b"))
-        for (sample in samples) assertEquals(nfa.accepts(sample), dfa.accepts(sample))
-        assertFailsWith<IllegalArgumentException> { nfa.process("z") }
+        for (sample in samples) expect(dfa.accepts(sample)).toBe(nfa.accepts(sample))
+        expectThrown { nfa.process("z") }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `minimization removes unreachable and equivalent states`() {
+    suite.add("state-machine/minimization-removes-unreachable-and-equivalent-states") {
         val dfa = Dfa(
             states = setOf("a", "b", "c", "dead"),
             alphabet = setOf("0", "1"),
@@ -106,37 +162,37 @@ class StateMachineTest {
             accepting = setOf("b", "c"),
         )
         val minimized = DfaMinimizer.minimize(dfa)
-        assertEquals(2, minimized.states.size)
+        expect(minimized.states.size).toBe(2)
         val samples = listOf(emptyList(), listOf("0"), listOf("1"), listOf("1", "1"))
-        for (sample in samples) assertEquals(dfa.accepts(sample), minimized.accepts(sample))
+        for (sample in samples) expect(minimized.accepts(sample)).toBe(dfa.accepts(sample))
+        Verdict.Pass
     }
 
-    @Test
-    fun `pda recognizes balanced parentheses and records its stack`() {
+    suite.add("state-machine/pda-recognizes-balanced-parentheses-and-records-its-stack") {
         val pda = balancedParenthesesPda()
-        assertTrue(pda.accepts(listOf("(", ")")))
-        assertTrue(pda.accepts(listOf("(", "(", ")", ")")))
-        assertFalse(pda.accepts(listOf("(", "(", ")")))
-        assertFalse(pda.accepts(listOf(")")))
+        expect(pda.accepts(listOf("(", ")"))).toBeTrue()
+        expect(pda.accepts(listOf("(", "(", ")", ")"))).toBeTrue()
+        expect(pda.accepts(listOf("(", "(", ")"))).toBeFalse()
+        expect(pda.accepts(listOf(")"))).toBeFalse()
         pda.reset()
-        assertEquals("scan", pda.process("("))
-        assertEquals(listOf("$", "("), pda.stack)
+        expect(pda.process("(")).toBe("scan")
+        expect(pda.stack).toBe(listOf("$", "("))
         val completed = pda.processSequence(listOf(")"))
-        assertEquals(2, completed.size)
-        assertTrue(completed.first().stackPush.isEmpty())
-        assertTrue(completed.last().stackAfter.isEmpty())
+        expect(completed.size).toBe(2)
+        expect(completed.first().stackPush.isEmpty()).toBeTrue()
+        expect(completed.last().stackAfter.isEmpty()).toBeTrue()
         val expectedTrace = PdaTraceEntry("scan", null, "$", "accept", emptyList(), emptyList())
-        assertEquals(expectedTrace, completed.last())
-        assertEquals(expectedTrace.hashCode(), completed.last().hashCode())
-        assertTrue("PdaTraceEntry" in expectedTrace.toString())
-        assertEquals("accept", pda.currentState)
-        assertTrue(pda.stack.isEmpty())
-        assertTrue(pda.trace.isNotEmpty())
-        assertFailsWith<IllegalStateException> { pda.process("(") }
+        expect(completed.last()).toBe(expectedTrace)
+        expect(completed.last().hashCode()).toBe(expectedTrace.hashCode())
+        expect("PdaTraceEntry" in expectedTrace.toString()).toBeTrue()
+        expect(pda.currentState).toBe("accept")
+        expect(pda.stack.isEmpty()).toBeTrue()
+        expect(pda.trace.isNotEmpty()).toBeTrue()
+        expectThrown { pda.process("(") }.toThrow<IllegalStateException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `modal machine switches resets and rejects unknown triggers`() {
+    suite.add("state-machine/modal-machine-switches-resets-and-rejects-unknown-triggers") {
         val data = loopingDfa("data", "char")
         val tag = loopingDfa("tag", "name")
         val modal = ModalStateMachine(
@@ -147,20 +203,20 @@ class StateMachineTest {
             ),
             initialMode = "DATA",
         )
-        assertEquals("data", modal.process("char"))
-        assertEquals("TAG", modal.switchMode("open"))
-        assertEquals("tag", modal.process("name"))
-        assertEquals(tag, modal.activeMachine)
-        assertEquals(1, modal.modeTrace.size)
+        expect(modal.process("char")).toBe("data")
+        expect(modal.switchMode("open")).toBe("TAG")
+        expect(modal.process("name")).toBe("tag")
+        expect(modal.activeMachine).toBe(tag)
+        expect(modal.modeTrace.size).toBe(1)
         modal.reset()
-        assertEquals("DATA", modal.currentMode)
-        assertTrue(modal.modeTrace.isEmpty())
-        assertFailsWith<IllegalArgumentException> { modal.switchMode("missing") }
-        assertFailsWith<IllegalArgumentException> { ModalStateMachine(mapOf("DATA" to data), emptyMap(), "MISSING") }
+        expect(modal.currentMode).toBe("DATA")
+        expect(modal.modeTrace.isEmpty()).toBeTrue()
+        expectThrown { modal.switchMode("missing") }.toThrow<IllegalArgumentException>()
+        expectThrown { ModalStateMachine(mapOf("DATA" to data), emptyMap(), "MISSING") }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `bounds expansion history and definitions`() {
+    suite.add("state-machine/bounds-expansion-history-and-definitions") {
         val bounded = Dfa(
             states = setOf("s"),
             alphabet = setOf("a"),
@@ -170,21 +226,21 @@ class StateMachineTest {
             maxTraceEntries = 1,
         )
         bounded.process("a")
-        assertFailsWith<IllegalStateException> { bounded.process("a") }
-        assertFailsWith<UnsupportedOperationException> { (bounded.states as MutableSet).add("mutated") }
-        assertFailsWith<UnsupportedOperationException> {
+        expectThrown { bounded.process("a") }.toThrow<IllegalStateException>()
+        expectThrown { (bounded.states as MutableSet).add("mutated") }.toThrow<UnsupportedOperationException>()
+        expectThrown {
             (bounded.transitions as MutableMap)[TransitionKey("s", "b")] = "s"
-        }
+        }.toThrow<UnsupportedOperationException>()
 
         val collisionNfa = subsetCollisionNfa(16, 16)
-        assertEquals(4, collisionNfa.toDfa().states.size)
-        assertFailsWith<IllegalStateException> { subsetCollisionNfa(2, 16).toDfa() }
+        expect(collisionNfa.toDfa().states.size).toBe(4)
+        expectThrown { subsetCollisionNfa(2, 16).toDfa() }.toThrow<IllegalStateException>()
         val traceNfa = subsetCollisionNfa(16, 1)
         traceNfa.process("x")
-        assertFailsWith<IllegalStateException> { traceNfa.process("x") }
-        assertFailsWith<UnsupportedOperationException> {
+        expectThrown { traceNfa.process("x") }.toThrow<IllegalStateException>()
+        expectThrown {
             (containsAbNfa().currentStates as MutableSet).add("mutated")
-        }
+        }.toThrow<UnsupportedOperationException>()
         val traceCellNfa = Nfa(
             states = setOf("a", "b"),
             alphabet = setOf("x"),
@@ -199,13 +255,13 @@ class StateMachineTest {
             maxTraceStateCells = 5,
         )
         traceCellNfa.process("x")
-        assertFailsWith<IllegalStateException> { traceCellNfa.process("x") }
+        expectThrown { traceCellNfa.process("x") }.toThrow<IllegalStateException>()
 
         val consume = PdaTransition("s", "x", "$", "s", listOf("$"))
         val sameConsume = PdaTransition("s", "x", "$", "s", listOf("$"))
-        assertEquals(consume, sameConsume)
-        assertEquals(consume.hashCode(), sameConsume.hashCode())
-        assertTrue("PdaTransition" in consume.toString())
+        expect(sameConsume).toBe(consume)
+        expect(sameConsume.hashCode()).toBe(consume.hashCode())
+        expect("PdaTransition" in consume.toString()).toBeTrue()
         val grow = PdaTransition("s", null, "$", "s", listOf("$", "$"))
         val growing = PushdownAutomaton(
             states = setOf("s"),
@@ -218,7 +274,7 @@ class StateMachineTest {
             maxStackDepth = 4,
             maxTraceEntries = 16,
         )
-        assertFailsWith<IllegalStateException> { growing.processSequence(listOf("x")) }
+        expectThrown { growing.processSequence(listOf("x")) }.toThrow<IllegalStateException>()
 
         val first = loopingDfa("first", "stay")
         val second = Dfa(
@@ -243,55 +299,13 @@ class StateMachineTest {
         modal.process("advance")
         modal.switchMode("back")
         modal.switchMode("next")
-        assertEquals("fresh", modal.activeMachine.currentState)
+        expect(modal.activeMachine.currentState).toBe("fresh")
+        Verdict.Pass
     }
 
-    private fun containsAbNfa() = Nfa(
-        states = setOf("q0", "q1", "q2"),
-        alphabet = setOf("a", "b"),
-        transitions = mapOf(
-            TransitionKey("q0", Nfa.EPSILON) to setOf("q1"),
-            TransitionKey("q1", "a") to setOf("q1", "q2"),
-            TransitionKey("q1", "b") to setOf("q1"),
-            TransitionKey("q2", "b") to setOf("q2"),
-        ),
-        initial = "q0",
-        accepting = setOf("q2"),
-    )
+    return suite
+}
 
-    private fun subsetCollisionNfa(maxDfaStates: Int, maxTraceEntries: Int) = Nfa(
-        states = setOf("s", "a,b", "a", "b"),
-        alphabet = setOf("x", "y"),
-        transitions = mapOf(
-            TransitionKey("s", "x") to setOf("a,b"),
-            TransitionKey("s", "y") to setOf("a", "b"),
-        ),
-        initial = "s",
-        accepting = setOf("a,b"),
-        maxDfaStates = maxDfaStates,
-        maxTraceEntries = maxTraceEntries,
-    )
-
-    private fun balancedParenthesesPda() = PushdownAutomaton(
-        states = setOf("scan", "accept"),
-        inputAlphabet = setOf("(", ")"),
-        stackAlphabet = setOf("$", "("),
-        transitions = listOf(
-            PdaTransition("scan", "(", "$", "scan", listOf("$", "(")),
-            PdaTransition("scan", "(", "(", "scan", listOf("(", "(")),
-            PdaTransition("scan", ")", "(", "scan", emptyList()),
-            PdaTransition("scan", null, "$", "accept", emptyList()),
-        ),
-        initial = "scan",
-        initialStackSymbol = "$",
-        accepting = setOf("accept"),
-    )
-
-    private fun loopingDfa(state: String, event: String) = Dfa(
-        states = setOf(state),
-        alphabet = setOf(event),
-        transitions = mapOf(TransitionKey(state, event) to state),
-        initial = state,
-        accepting = setOf(state),
-    )
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }
