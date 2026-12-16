@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 / kotlin.test to test-bootstrap (L0 runner, `runTests` JavaExec with JaCoCo attached); wired BUILD/BUILD_windows/settings.
+
 ## 0.2.0
 
 - Graduate to Level 1: full SQL compilation pipeline (parse → plan → optimize → codegen → VM).

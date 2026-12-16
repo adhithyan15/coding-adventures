@@ -5,6 +5,8 @@
 //! the source's NCI SEER Training Modules citation, and abstains on a word that
 //! is not one of these respiratory parts (the stomach) — 0 model calls.
 
+#[path = "common/envelope.rs"]
+mod envelope;
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -276,7 +278,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
     let adj = std::fs::read_to_string(facts_stdlib().join("anatomy/respiratory-parts.adj"))
         .expect("read shipped respiratory-parts.adj");
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"Respiration is the sequence of events that results in the exchange of oxygen and carbon dioxide between the atmosphere and the body cells.\"\n    locator \"https://training.seer.cancer.gov/anatomy/respiratory/\"\n    trust authoritative"
         ),
         "the envelope carries the module's definition of respiration, verbatim"

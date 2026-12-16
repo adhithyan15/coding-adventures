@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13779821",
+ "license": "cc by",
+ "source_doi": "10.1093/ehjcr/ytag832",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 38-year-old gravida 3, para 2 woman at 38 weeks’ gestation was referred to hospital because of headache, nausea, and intermittent chest and epigastric pain. She had no previous cardiovascular disease, hypertension, diabetes, or known connective-tissue disorder, and her previous pregnancies had been uncomplicated. Her family history was notable for a grandfather with a ruptured intracerebral aneurysm. On admission, blood pressure was 140/100 mmHg and physical examination was otherwise unremarkable. Initial electrocardiography (ECG) showed no acute abnormalities, and laboratory findings were within normal limits. Intravenous urapidil was administered, with normalization of blood pressure, and the patient remained clinically stable without significant symptoms. During the following night (Day 1), she developed chest pain, and repeat ECG demonstrated new ischaemic T-wave inversions in leads V2–V6.",
+ "ground_truth_excerpts": {
+  "acs": "The on-call internist was urgently consulted, followed by prompt involvement of the interventional cardiologist, and a diagnosis of non-ST-segment elevation myocardial infarction was established. Urgent invasive coronary angiography demonstrated SCAD involving the first diagonal branch (D1).",
+  "final_dx": "Urgent invasive coronary angiography demonstrated SCAD involving the first diagonal branch (D1). The lesion consisted of long, smooth, diffuse narrowing with restoration of normal distal vessel calibre, consistent with Saw Type 2A SCAD, and caused ∼99% luminal narrowing with preserved distal Thrombolysis in Myocardial Infarction (TIMI) grade 3 flow ().",
+  "disposition": "An invasive strategy was therefore planned, with the catheterization laboratory prepared to facilitate immediate Caesarean delivery in the event of maternal or foetal deterioration."
+ }
+}

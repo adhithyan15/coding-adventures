@@ -1,7 +1,13 @@
 package com.codingadventures.reedsolomon;
 
-import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect.ThrowingRunnable;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+import static com.codingadventures.reedsolomon.Assertions.*;
+
 
 import java.util.Arrays;
 import java.util.Random;
@@ -22,7 +28,8 @@ import java.util.Random;
  * <p>All test vectors are cross-validated against the TypeScript reference implementation
  * (code/packages/typescript/reed-solomon).
  */
-class ReedSolomonTest {
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
+public class ReedSolomonTest {
 
     // =========================================================================
     // buildGenerator
@@ -34,7 +41,6 @@ class ReedSolomonTest {
      * From spec MA02 worked example: g(x) = (x+2)(x+4).
      * Coefficients: constant = GF256.mul(2,4) = 8, linear = 2 XOR 4 = 6, leading = 1.
      */
-    @Test
     void buildGenerator_nCheck2() {
         int[] g = ReedSolomon.buildGenerator(2);
         assertArrayEquals(new int[]{8, 6, 1}, g);
@@ -43,7 +49,6 @@ class ReedSolomonTest {
     /**
      * Generator polynomial must be monic (leading coefficient = 1).
      */
-    @Test
     void buildGenerator_isMonic() {
         for (int nCheck = 2; nCheck <= 16; nCheck += 2) {
             int[] g = ReedSolomon.buildGenerator(nCheck);
@@ -59,7 +64,6 @@ class ReedSolomonTest {
      *
      * This is the fundamental property of the RS generator polynomial.
      */
-    @Test
     void buildGenerator_correctRoots() {
         int[] g = ReedSolomon.buildGenerator(4);
         int alpha = 2;
@@ -75,7 +79,6 @@ class ReedSolomonTest {
     /**
      * buildGenerator throws on odd nCheck.
      */
-    @Test
     void buildGenerator_oddThrows() {
         assertThrows(RsInvalidInputException.class, () -> ReedSolomon.buildGenerator(3));
         assertThrows(RsInvalidInputException.class, () -> ReedSolomon.buildGenerator(1));
@@ -84,7 +87,6 @@ class ReedSolomonTest {
     /**
      * buildGenerator throws on zero nCheck.
      */
-    @Test
     void buildGenerator_zeroThrows() {
         assertThrows(RsInvalidInputException.class, () -> ReedSolomon.buildGenerator(0));
     }
@@ -96,7 +98,6 @@ class ReedSolomonTest {
     /**
      * Encoding is systematic: the first k bytes of the codeword equal the message.
      */
-    @Test
     void encode_systematic() {
         byte[] message = new byte[]{4, 3, 2, 1};
         int nCheck = 2;
@@ -114,7 +115,6 @@ class ReedSolomonTest {
     /**
      * Encoding a single-byte message produces the right number of check bytes.
      */
-    @Test
     void encode_singleByte() {
         byte[] message = new byte[]{42};
         int nCheck = 4;
@@ -126,7 +126,6 @@ class ReedSolomonTest {
     /**
      * Encoding with nCheck=0 throws.
      */
-    @Test
     void encode_nCheckZeroThrows() {
         assertThrows(RsInvalidInputException.class,
             () -> ReedSolomon.encode(new byte[]{1, 2, 3}, 0));
@@ -135,7 +134,6 @@ class ReedSolomonTest {
     /**
      * Encoding with odd nCheck throws.
      */
-    @Test
     void encode_nCheckOddThrows() {
         assertThrows(RsInvalidInputException.class,
             () -> ReedSolomon.encode(new byte[]{1, 2, 3}, 3));
@@ -144,7 +142,6 @@ class ReedSolomonTest {
     /**
      * Encoding with total length > 255 throws.
      */
-    @Test
     void encode_tooLongThrows() {
         byte[] msg = new byte[252];
         assertThrows(RsInvalidInputException.class,
@@ -158,7 +155,6 @@ class ReedSolomonTest {
     /**
      * All syndromes of a valid codeword must be zero.
      */
-    @Test
     void syndromes_zeroForValidCodeword() {
         byte[] message = new byte[]{1, 2, 3, 4, 5};
         int nCheck = 8;
@@ -172,7 +168,6 @@ class ReedSolomonTest {
     /**
      * Syndromes of a corrupted codeword must have at least one non-zero entry.
      */
-    @Test
     void syndromes_nonZeroForCorrupted() {
         byte[] message = new byte[]{10, 20, 30};
         int nCheck = 4;
@@ -191,7 +186,6 @@ class ReedSolomonTest {
     /**
      * decode(encode(message)) == message for various sizes and nCheck values.
      */
-    @Test
     void decode_roundTrip_noErrors() {
         int[][] cases = {{4, 2}, {4, 4}, {4, 8}, {10, 4}, {20, 8}, {50, 16}};
         for (int[] c : cases) {
@@ -212,7 +206,6 @@ class ReedSolomonTest {
     /**
      * A single error at position 0 is corrected.
      */
-    @Test
     void decode_singleErrorAtStart() {
         byte[] message  = new byte[]{1, 2, 3, 4, 5};
         int    nCheck   = 4;
@@ -228,7 +221,6 @@ class ReedSolomonTest {
     /**
      * A single error in the check bytes is corrected.
      */
-    @Test
     void decode_singleErrorInCheckBytes() {
         byte[] message  = new byte[]{10, 20, 30};
         int    nCheck   = 4;
@@ -244,7 +236,6 @@ class ReedSolomonTest {
     /**
      * t errors are corrected (capacity test): with nCheck=8, t=4 errors.
      */
-    @Test
     void decode_atCapacity() {
         byte[] message  = new byte[]{1, 2, 3, 4, 5};
         int    nCheck   = 8;   // t = 4
@@ -264,7 +255,6 @@ class ReedSolomonTest {
     /**
      * Two errors with nCheck=4 (t=2) are corrected.
      */
-    @Test
     void decode_twoErrors() {
         byte[] message  = new byte[]{100, 101, 102, 103, 104};
         int    nCheck   = 4;   // t = 2
@@ -281,7 +271,6 @@ class ReedSolomonTest {
     /**
      * Round-trip with random messages and errors (fuzz test with fixed seed).
      */
-    @Test
     void decode_randomRoundTrip() {
         Random rng = new Random(42);
         int nCheck = 8;
@@ -319,7 +308,6 @@ class ReedSolomonTest {
     /**
      * t+1 errors must throw TooManyErrorsException (not silently return wrong data).
      */
-    @Test
     void decode_tooManyErrors() {
         byte[] message  = new byte[]{1, 2, 3, 4, 5};
         int    nCheck   = 4;   // t = 2
@@ -343,7 +331,6 @@ class ReedSolomonTest {
     /**
      * decode with nCheck=0 or odd throws RsInvalidInputException.
      */
-    @Test
     void decode_invalidNCheck() {
         byte[] codeword = new byte[10];
         assertThrows(RsInvalidInputException.class,
@@ -355,7 +342,6 @@ class ReedSolomonTest {
     /**
      * decode with received shorter than nCheck throws.
      */
-    @Test
     void decode_receivedTooShort() {
         assertThrows(RsInvalidInputException.class,
             () -> ReedSolomon.decode(new byte[3], 4));
@@ -376,7 +362,6 @@ class ReedSolomonTest {
      *
      * Here we verify the core invariants with nCheck=8 against a known input.
      */
-    @Test
     void encode_qrLike_roundTrip() {
         // Simulated QR-like data bytes (19 bytes, similar to Version 1-L).
         byte[] message = {
@@ -408,7 +393,6 @@ class ReedSolomonTest {
     /**
      * Error correction with the QR-like vector: corrupt up to 4 bytes and recover.
      */
-    @Test
     void decode_qrLike_errorCorrection() {
         byte[] message = {
             32, 91, 11, 120, (byte)209, 114, (byte)220, 77, 67, 64,
@@ -435,7 +419,6 @@ class ReedSolomonTest {
     /**
      * errorLocator on zero syndromes returns [1] (no errors → trivial LFSR).
      */
-    @Test
     void errorLocator_noErrors() {
         int[] zeroSynds = new int[4];
         int[] lambda = ReedSolomon.errorLocator(zeroSynds);
@@ -460,5 +443,51 @@ class ReedSolomonTest {
     /** GF(256) power: α^n. */
     private static int pow(int a, int n) {
         return com.codingadventures.gf256.GF256.pow(a, n);
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 entry point
+    // =========================================================================
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "buildGenerator_nCheck2", () -> new ReedSolomonTest().buildGenerator_nCheck2());
+        add(suite, "buildGenerator_isMonic", () -> new ReedSolomonTest().buildGenerator_isMonic());
+        add(suite, "buildGenerator_correctRoots", () -> new ReedSolomonTest().buildGenerator_correctRoots());
+        add(suite, "buildGenerator_oddThrows", () -> new ReedSolomonTest().buildGenerator_oddThrows());
+        add(suite, "buildGenerator_zeroThrows", () -> new ReedSolomonTest().buildGenerator_zeroThrows());
+        add(suite, "encode_systematic", () -> new ReedSolomonTest().encode_systematic());
+        add(suite, "encode_singleByte", () -> new ReedSolomonTest().encode_singleByte());
+        add(suite, "encode_nCheckZeroThrows", () -> new ReedSolomonTest().encode_nCheckZeroThrows());
+        add(suite, "encode_nCheckOddThrows", () -> new ReedSolomonTest().encode_nCheckOddThrows());
+        add(suite, "encode_tooLongThrows", () -> new ReedSolomonTest().encode_tooLongThrows());
+        add(suite, "syndromes_zeroForValidCodeword", () -> new ReedSolomonTest().syndromes_zeroForValidCodeword());
+        add(suite, "syndromes_nonZeroForCorrupted", () -> new ReedSolomonTest().syndromes_nonZeroForCorrupted());
+        add(suite, "decode_roundTrip_noErrors", () -> new ReedSolomonTest().decode_roundTrip_noErrors());
+        add(suite, "decode_singleErrorAtStart", () -> new ReedSolomonTest().decode_singleErrorAtStart());
+        add(suite, "decode_singleErrorInCheckBytes", () -> new ReedSolomonTest().decode_singleErrorInCheckBytes());
+        add(suite, "decode_atCapacity", () -> new ReedSolomonTest().decode_atCapacity());
+        add(suite, "decode_twoErrors", () -> new ReedSolomonTest().decode_twoErrors());
+        add(suite, "decode_randomRoundTrip", () -> new ReedSolomonTest().decode_randomRoundTrip());
+        add(suite, "decode_tooManyErrors", () -> new ReedSolomonTest().decode_tooManyErrors());
+        add(suite, "decode_invalidNCheck", () -> new ReedSolomonTest().decode_invalidNCheck());
+        add(suite, "decode_receivedTooShort", () -> new ReedSolomonTest().decode_receivedTooShort());
+        add(suite, "encode_qrLike_roundTrip", () -> new ReedSolomonTest().encode_qrLike_roundTrip());
+        add(suite, "decode_qrLike_errorCorrection", () -> new ReedSolomonTest().decode_qrLike_errorCorrection());
+        add(suite, "errorLocator_noErrors", () -> new ReedSolomonTest().errorLocator_noErrors());
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, String.valueOf(e.getMessage()));
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.PANIC, t.toString());
+            }
+        });
     }
 }

@@ -1,48 +1,63 @@
+// Test suite for directed-graph.
+//
+// This suite runs on test-bootstrap's L0 runner (TAP v14), not on JUnit or
+// kotlin.test: `gradle test` delegates to the `runTests` JavaExec task,
+// which calls main() below.
 package com.codingadventures.directedgraph
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
-class DirectedGraphTest {
-    @Test
-    fun topologicalSortOrdersDag() {
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("directed-graph/topologicalSortOrdersDag") {
         val graph = Graph()
         graph.addEdge("compile", "link")
         graph.addEdge("link", "package")
 
-        assertEquals(listOf("compile", "link", "package"), graph.topologicalSort())
+        expect(graph.topologicalSort()).toBe(listOf("compile", "link", "package"))
+        Verdict.Pass
     }
 
-    @Test
-    fun detectsCycles() {
+    suite.add("directed-graph/detectsCycles") {
         val graph = Graph()
         graph.addEdge("A", "B")
         graph.addEdge("B", "C")
         graph.addEdge("C", "A")
 
-        assertFailsWith<CycleError> { graph.topologicalSort() }
+        expectThrown { graph.topologicalSort() }.toThrow<CycleError>()
+        Verdict.Pass
     }
 
-    @Test
-    fun computesTransitiveClosure() {
+    suite.add("directed-graph/computesTransitiveClosure") {
         val graph = Graph()
         graph.addEdge("A", "B")
         graph.addEdge("B", "C")
         graph.addEdge("A", "D")
 
-        assertEquals(setOf("B", "C", "D"), graph.transitiveClosure("A"))
+        expect(graph.transitiveClosure("A")).toBe(setOf("B", "C", "D"))
+        Verdict.Pass
     }
 
-    @Test
-    fun labeledGraphFiltersByLabel() {
+    suite.add("directed-graph/labeledGraphFiltersByLabel") {
         val graph = LabeledDirectedGraph()
         graph.addEdge("locked", "unlocked", "coin")
         graph.addEdge("locked", "locked", "push")
 
-        assertTrue(graph.hasEdge("locked", "unlocked", "coin"))
-        assertEquals(listOf("unlocked"), graph.successors("locked", "coin"))
-        assertEquals(setOf("push"), graph.labels("locked", "locked"))
+        expect(graph.hasEdge("locked", "unlocked", "coin")).toBeTrue()
+        expect(graph.successors("locked", "coin")).toBe(listOf("unlocked"))
+        expect(graph.labels("locked", "locked")).toBe(setOf("push"))
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

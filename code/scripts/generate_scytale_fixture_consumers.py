@@ -743,45 +743,56 @@ def render_kotlin(cases: list[dict[str, Any]], digest: str) -> str:
     lines = [
         _header("//", digest),
         "package com.codingadventures.scytalecipher\n",
-        "import org.junit.jupiter.api.Test",
-        "import org.junit.jupiter.api.assertThrows",
-        "import kotlin.test.assertEquals\n",
-        "class GeneratedClassicalCipherFixtureTest {",
-        '    private fun scalars(vararg values: Int): String = values.joinToString("") { String(java.lang.Character.toChars(it)) }\n',
-        "    @Test",
-        "    fun matchesAllNormativeScytaleCases() {",
+        "import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError",
+        "import com.codingadventures.testbootstrapkt.l0.Suite",
+        "import com.codingadventures.testbootstrapkt.l0.Verdict",
+        "import com.codingadventures.testbootstrapkt.l0.expect\n",
+        'private fun scalars(vararg values: Int): String = values.joinToString("") { String(java.lang.Character.toChars(it)) }\n',
+        "private fun expectIllegalArgument(action: () -> Unit): IllegalArgumentException {",
+        "    try {",
+        "        action()",
+        "    } catch (error: IllegalArgumentException) {",
+        "        return error",
+        "    } catch (other: Throwable) {",
+        '        throw BootstrapAssertionError("expected IllegalArgumentException, got " + other.javaClass.name)',
+        "    }",
+        '    throw BootstrapAssertionError("expected IllegalArgumentException, but nothing was thrown")',
+        "}\n",
+        "fun registerGeneratedClassicalCipherFixtureCases(suite: Suite) {",
+        '    suite.add("generated-matches-all-normative-scytale-cases") {',
     ]
     for case in _text_cases(cases):
         fn = "encrypt" if case["operation"].endswith("encrypt") else "decrypt"
         lines += [
             f"        // {case['id']}",
-            f"        assertEquals({_quote_kotlin(case['expected']['text'])}, ScytaleCipher.{fn}({_quote_kotlin(case['input']['text'])}, {case['input']['key']}))",
+            f"        expect(ScytaleCipher.{fn}({_quote_kotlin(case['input']['text'])}, {case['input']['key']})).toBe({_quote_kotlin(case['expected']['text'])})",
         ]
     for index, case in enumerate(_invalid_cases(cases)):
         fn = "encrypt" if case["operation"].endswith("encrypt") else "decrypt"
         lines += [
             f"        // {case['id']}",
-            f"        val invalidError{index} = assertThrows<IllegalArgumentException> {{ ScytaleCipher.{fn}({_quote_kotlin(case['input']['text'])}, {case['input']['key']}) }}",
-            f"        assertEquals({_quote_kotlin(case['expected']['error_id'])}, if (invalidError{index}.message?.let {{ it.startsWith({_quote_kotlin('key')}) && it.contains({_quote_kotlin('must')}) }} == true) {_quote_kotlin('scytale-invalid-key')} else {_quote_kotlin('unexpected-error')})",
+            f"        val invalidError{index} = expectIllegalArgument {{ ScytaleCipher.{fn}({_quote_kotlin(case['input']['text'])}, {case['input']['key']}) }}",
+            f"        expect(if (invalidError{index}.message?.let {{ it.startsWith({_quote_kotlin('key')}) && it.contains({_quote_kotlin('must')}) }} == true) {_quote_kotlin('scytale-invalid-key')} else {_quote_kotlin('unexpected-error')}).toBe({_quote_kotlin(case['expected']['error_id'])})",
         ]
     brute = _brute_case(cases, "brute-force-ascending")
-    expected = ", ".join(
-        f"ScytaleCipher.BruteForceResult({c['key']}, {_quote_kotlin(c['text'])})"
-        for c in brute["expected"]["candidates"]
-    )
+    keys = ", ".join(str(c["key"]) for c in brute["expected"]["candidates"])
+    texts = ", ".join(_quote_kotlin(c["text"]) for c in brute["expected"]["candidates"])
     lines += [
         f"        // {brute['id']}",
-        f"        assertEquals(listOf({expected}), ScytaleCipher.bruteForce({_quote_kotlin(brute['input']['text'])}))",
+        f"        val brute = ScytaleCipher.bruteForce({_quote_kotlin(brute['input']['text'])})",
+        f"        expect(brute.map {{ it.key }}).toEqual(listOf({keys}))",
+        f"        expect(brute.map {{ it.text }}).toEqual(listOf({texts}))",
     ]
     short = _brute_case(cases, "brute-force-short")
     limit = _brute_case(cases, "brute-force-preflight-limit")
     repeat_scalar, repeat_count = _repeat_descriptor(limit)
     lines += [
         f"        // {short['id']}",
-        f"        assertEquals(emptyList(), ScytaleCipher.bruteForce({_quote_kotlin(short['input']['text'])}))",
+        f"        expect(ScytaleCipher.bruteForce({_quote_kotlin(short['input']['text'])}).isEmpty()).toBeTrue()",
         f"        // {limit['id']}",
-        f"        val limitError = assertThrows<IllegalArgumentException> {{ ScytaleCipher.bruteForce({_quote_kotlin(repeat_scalar)}.repeat({repeat_count})) }}",
-        f"        assertEquals({_quote_kotlin(limit['expected']['error_id'])}, limitError.message)",
+        f"        val limitError = expectIllegalArgument {{ ScytaleCipher.bruteForce({_quote_kotlin(repeat_scalar)}.repeat({repeat_count})) }}",
+        f"        expect(limitError.message).toBe({_quote_kotlin(limit['expected']['error_id'])})",
+        "        Verdict.Pass",
         "    }",
         "}",
     ]

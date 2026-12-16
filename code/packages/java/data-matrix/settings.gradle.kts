@@ -11,3 +11,4 @@ rootProject.name = "data-matrix"
 includeBuild("../gf256")
 includeBuild("../barcode-2d")
 includeBuild("../paint-instructions")
+includeBuild("../test-bootstrap")
