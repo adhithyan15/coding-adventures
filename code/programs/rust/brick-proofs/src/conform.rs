@@ -7,17 +7,21 @@
 //! `control-missing`, ...) and a detail, and a test asserts the name, never only "it failed".
 //!
 //! ```text
-//!   row 1  builder, registration, injective module names, typed errors   registration, module-name, params-accepted
-//!   row 2  independence: no builder in the model, no manifest edge,      model-imports-builder, manifest-edge,
-//!          the file list is the import set, the spec digest                model-files, spec-digest
-//!   row 3  contracts/<name>.md and its provenance                        contract-missing, contract-incomplete,
+//!   row 1  builder, registration (all bricks together), injective       registration, module-name, params-accepted
+//!          module names, typed errors
+//!   row 2  independence: no builder in the model, nothing hidden, the   model-imports-builder, model-imports-hidden,
+//!          listed model files ARE the files on disk, no model in the    model-files-mismatch, model-in-brick,
+//!          builder's file, no manifest edge (transitive), the file      manifest-edge, model-files, spec-digest
+//!          list is the import set, the spec digest
+//!   row 3  contracts/<name>.md (every section non-empty) + provenance    contract-missing, contract-incomplete,
 //!                                                                         contract-not-pending
-//!   row 4  prove() produces the declared obligations, matching the       prove-failed, obligation-missing,
-//!          registration                                                   registry-mismatch
-//!   row 5  an engine control per row; the model sabotages are rejected   control-missing, sabotage-accepted
-//!   row 6  a real instance and an enumerable twin                        no-real-instance, no-twin, twin-not-enumerated
-//!   row 7  the committed receipt is current; the versions table pins it  receipt-missing, receipt-stale,
-//!                                                                         lock-not-pinned, lock-transition
+//!   row 4  prove() produces the declared obligations (at least the      prove-failed, obligation-missing,
+//!          minimum for its kind and role), matching the registration     registry-mismatch
+//!   row 5  an engine control per row; every model sabotage is rejected  control-missing, sabotage-accepted,
+//!          by a counterexample for every parameter set                   sabotage-not-run
+//!   row 6  a real instance and a twin enumerated over the full domain   no-real-instance, no-twin, twin-not-enumerated
+//!   row 7  the committed receipt is current; the versions table pins    receipt-missing, receipt-stale,
+//!          it and holds no row for an unregistered brick                 lock-not-pinned, lock-transition, lock-stale
 //!   row 8  Verilog votes (K5)                                            pending, never a pass
 //!   row 9  README gates, changelog shard, coverage (repository gates)    pending, never a pass
 //! ```
@@ -112,6 +116,13 @@ pub enum Reason {
     ModelFiles(String),
     /// Row 2: a row's `spec` digest is not the digest over the model file list.
     SpecDigest(String),
+    /// Row 2: a listed model file is not, byte for byte, the file in `brick-models` on disk.
+    ModelFilesMismatch(String),
+    /// Row 2: a model file pulls in code the file-list scan cannot see (`#[path]`, `include!`, a
+    /// glob or aliased `crate`/`super` import, ...).
+    ModelImportsHidden(String),
+    /// Row 2: the brick's builder file defines a model (a `Spec` impl, a native closure).
+    ModelInBrick(String),
     /// Row 3: `contracts/<name>.md` is absent or unreadable.
     ContractMissing(String),
     /// Row 3: a required section or provenance line is absent.
@@ -128,6 +139,9 @@ pub enum Reason {
     ControlMissing(String),
     /// Row 5: the engine accepted a deliberately wrong model.
     SabotageAccepted(String),
+    /// Row 5: a model sabotage did not run to a verdict: `prove` refused, or the engine returned
+    /// something other than a counterexample (a budget, a build error, "not implemented").
+    SabotageNotRun(String),
     /// Row 6: no parameter set has the role `real`.
     NoRealInstance,
     /// Row 6: no parameter set has the role `twin`.
@@ -142,6 +156,8 @@ pub enum Reason {
     LockNotPinned(String),
     /// Row 7: the transition from the merge-base table is refused.
     LockTransition(String),
+    /// Row 7: `brick-versions.lock` has a row for a brick that is not registered.
+    LockStale(String),
     /// Precondition: a generated index and its directory disagree.
     IndexStale(String),
 }
@@ -157,6 +173,9 @@ impl Reason {
             Reason::ManifestEdge(_) => "manifest-edge",
             Reason::ModelFiles(_) => "model-files",
             Reason::SpecDigest(_) => "spec-digest",
+            Reason::ModelFilesMismatch(_) => "model-files-mismatch",
+            Reason::ModelImportsHidden(_) => "model-imports-hidden",
+            Reason::ModelInBrick(_) => "model-in-brick",
             Reason::ContractMissing(_) => "contract-missing",
             Reason::ContractIncomplete(_) => "contract-incomplete",
             Reason::ContractNotPending => "contract-not-pending",
@@ -165,6 +184,7 @@ impl Reason {
             Reason::RegistryMismatch(_) => "registry-mismatch",
             Reason::ControlMissing(_) => "control-missing",
             Reason::SabotageAccepted(_) => "sabotage-accepted",
+            Reason::SabotageNotRun(_) => "sabotage-not-run",
             Reason::NoRealInstance => "no-real-instance",
             Reason::NoTwin => "no-twin",
             Reason::TwinNotEnumerated(_) => "twin-not-enumerated",
@@ -172,6 +192,7 @@ impl Reason {
             Reason::ReceiptStale(_) => "receipt-stale",
             Reason::LockNotPinned(_) => "lock-not-pinned",
             Reason::LockTransition(_) => "lock-transition",
+            Reason::LockStale(_) => "lock-stale",
             Reason::IndexStale(_) => "index-stale",
         }
     }
@@ -187,6 +208,9 @@ impl Reason {
             | Reason::ManifestEdge(d)
             | Reason::ModelFiles(d)
             | Reason::SpecDigest(d)
+            | Reason::ModelFilesMismatch(d)
+            | Reason::ModelImportsHidden(d)
+            | Reason::ModelInBrick(d)
             | Reason::ContractMissing(d)
             | Reason::ContractIncomplete(d)
             | Reason::ProveFailed(d)
@@ -194,11 +218,13 @@ impl Reason {
             | Reason::RegistryMismatch(d)
             | Reason::ControlMissing(d)
             | Reason::SabotageAccepted(d)
+            | Reason::SabotageNotRun(d)
             | Reason::TwinNotEnumerated(d)
             | Reason::ReceiptMissing(d)
             | Reason::ReceiptStale(d)
             | Reason::LockNotPinned(d)
             | Reason::LockTransition(d)
+            | Reason::LockStale(d)
             | Reason::IndexStale(d) => d,
         }
     }
@@ -277,13 +303,20 @@ pub const CONTRACT_SECTIONS: [&str; 7] = [
     "Named sabotage",
 ];
 
-/// Run the checklist on one brick.  See the module documentation for the rows.
+/// Run the checklist on one brick that is registered alone.  See [`conform_among`].
 pub fn conform(b: &dyn BrickProof, ctx: &Ctx) -> Report {
+    conform_among(b, &[b], ctx)
+}
+
+/// Run the checklist on `b`, one of the registered bricks `all` (the registry is built from every
+/// brick together, so a slug or module-name collision between two bricks fails both).  See the
+/// module documentation for the rows.
+pub fn conform_among(b: &dyn BrickProof, all: &[&dyn BrickProof], ctx: &Ctx) -> Report {
     let mut r = Report {
         brick: b.name().to_string(),
         ..Report::default()
     };
-    let (found, registry) = row1(b);
+    let (found, registry) = row1(b, all);
     r.row("1 builder, registration, module names, typed errors", found);
     r.row("2a independence of the model", row2_independence(b, ctx));
     r.row("3 contract and provenance", row3(b, ctx));
@@ -298,7 +331,10 @@ pub fn conform(b: &dyn BrickProof, ctx: &Ctx) -> Report {
                 check_spec_digest(b, text),
             );
             r.row("5a an engine control on every row", check_controls(text));
-            r.row("6 a real instance and an enumerable twin", row6(b, &claims));
+            r.row(
+                "6 a real instance and an enumerable twin",
+                check_roles(b, &claims),
+            );
             r.row(
                 "7a the committed receipt is current",
                 row7_receipt(b, ctx, text),
@@ -311,7 +347,7 @@ pub fn conform(b: &dyn BrickProof, ctx: &Ctx) -> Report {
     if let Some(registry) = &registry {
         r.row(
             "7b brick-versions.lock pins the modules",
-            row7_lock(b, ctx, registry),
+            row7_lock(b, all, ctx, registry),
         );
     }
     r.pending
@@ -322,13 +358,22 @@ pub fn conform(b: &dyn BrickProof, ctx: &Ctx) -> Report {
     r
 }
 
-/// Row 1.
-fn row1(b: &dyn BrickProof) -> (Vec<Reason>, Option<Registry>) {
+/// Row 1.  `all` is every registered brick: the registry that must accept them is the one that
+/// holds them together.
+fn row1(b: &dyn BrickProof, all: &[&dyn BrickProof]) -> (Vec<Reason>, Option<Registry>) {
     let mut found = Vec::new();
+    if let Err(e) = kit::registry(all) {
+        found.push(Reason::Registration(format!(
+            "the registry of all {} bricks refuses: {e}",
+            all.len()
+        )));
+    }
     let registry = match kit::registry(&[b]) {
         Ok(g) => Some(g),
         Err(e) => {
-            found.push(Reason::Registration(e.to_string()));
+            if found.is_empty() {
+                found.push(Reason::Registration(e.to_string()));
+            }
             None
         }
     };
@@ -367,16 +412,25 @@ pub fn own_model_file(b: &dyn BrickProof) -> String {
     format!("{}.rs", b.name().replace('-', "_"))
 }
 
-/// The builder crates whose manifests are scanned for an edge to `brick-models`.
-const BUILDER_CRATES: [&str; 5] = [
-    "hnl-builder",
-    "hnl-bricks-comb",
-    "hnl-bricks-mem",
-    "hnl-bricks-io",
-    "hnl-bricks-bus",
-];
+/// The directory of the models inside `brick-models`.
+fn models_dir(ctx: &Ctx) -> PathBuf {
+    ctx.packages_root
+        .join("brick-models")
+        .join("src")
+        .join("models")
+}
 
-/// Row 2, the independence half: the source scan, the manifest edges and the file list.
+/// A model file name the brick lists must be one plain file name: no separator, no `..`.
+fn plain_name(n: &str) -> bool {
+    !n.is_empty()
+        && n.ends_with(".rs")
+        && !n.contains(['/', '\\', '\0'])
+        && n != "mod.rs"
+        && !n.starts_with('.')
+}
+
+/// Row 2, the independence half: the source scan, the binding of the listed files to the files on
+/// disk, the manifest edges and the file list.
 fn row2_independence(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
     let mut found = Vec::new();
     let files = b.model_files();
@@ -387,6 +441,9 @@ fn row2_independence(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
                 "{name} names {}",
                 names.join(", ")
             )));
+        }
+        for h in independence::hidden_imports(name, text) {
+            found.push(Reason::ModelImportsHidden(format!("{name}: {h}")));
         }
     }
     match independence::check_file_list(&own_model_file(b), &files) {
@@ -403,6 +460,8 @@ fn row2_independence(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
             }
         })),
     }
+    found.extend(check_model_files_on_disk(b, ctx));
+    found.extend(check_brick_source(b, ctx));
     match manifest_edges(ctx) {
         Ok(edges) => {
             for e in edges {
@@ -417,18 +476,106 @@ fn row2_independence(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
     found
 }
 
-/// The forbidden manifest edges under `ctx.packages_root`.  `brick-models`'s own manifest must
-/// exist; a builder crate that is not there yet (a later family) is skipped.
-pub fn manifest_edges(ctx: &Ctx) -> Result<Vec<independence::Edge>, String> {
-    let models = io::read_text(&ctx.packages_root.join("brick-models").join("Cargo.toml"))?;
-    let mut builders = Vec::new();
-    for name in BUILDER_CRATES {
-        let p = ctx.packages_root.join(name).join("Cargo.toml");
-        if io::exists(&p) {
-            builders.push((name.to_string(), io::read_text(&p)?));
+/// Row 2, the binding (public for tests): the text a brick lists as its model files is only the
+/// brick's word for what its model is, and `prove` feeds that same text into the claim, so a
+/// comparison of the brick with itself proves nothing.  Every listed file is read from
+/// `brick-models/src/models/` under `ctx.packages_root` and must be **byte for byte** what the
+/// brick lists.
+pub fn check_model_files_on_disk(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
+    let dir = models_dir(ctx);
+    let mut found = Vec::new();
+    for (name, text) in b.model_files() {
+        if !plain_name(&name) {
+            found.push(Reason::ModelFilesMismatch(format!(
+                "{name:?} is not a plain model file name"
+            )));
+            continue;
+        }
+        match io::read_text(&dir.join(&name)) {
+            Err(e) => found.push(Reason::ModelFilesMismatch(format!(
+                "{name} cannot be read from brick-models: {e}"
+            ))),
+            Ok(disk) if disk != text => found.push(Reason::ModelFilesMismatch(format!(
+                "{name} as the brick lists it ({} bytes) is not the file in brick-models ({} bytes)",
+                text.len(),
+                disk.len()
+            ))),
+            Ok(_) => {}
         }
     }
-    independence::check_edges(&models, &builders)
+    found
+}
+
+/// Row 2 (public for tests): the brick's builder file (`src/bricks/<name>.rs`) must not define a
+/// model.  The model lives in `brick-models`, where the independence checks look at it; one
+/// written next to the builder would be checked by nothing.
+pub fn check_brick_source(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
+    let path = ctx
+        .program_dir
+        .join("src")
+        .join("bricks")
+        .join(own_model_file(b));
+    match io::read_text(&path) {
+        Err(e) => vec![Reason::ModelInBrick(format!(
+            "the brick's source file cannot be scanned: {e}"
+        ))],
+        Ok(text) => independence::model_defined_in_brick(&text)
+            .into_iter()
+            .map(|m| Reason::ModelInBrick(format!("{}: {m}", io::show(&path))))
+            .collect(),
+    }
+}
+
+/// Every builder crate directory name under `packages_root`: `hnl-builder` and each `hnl-bricks-*`.
+fn builder_crates(ctx: &Ctx) -> Result<Vec<String>, String> {
+    let mut out = vec!["hnl-builder".to_string()];
+    for d in io::list_dirs(&ctx.packages_root)? {
+        if d.starts_with("hnl-bricks-") {
+            out.push(d);
+        }
+    }
+    Ok(out)
+}
+
+/// The forbidden manifest edges under `ctx.packages_root`.  `brick-models`'s own manifest must
+/// exist.  Path dependencies are followed **transitively** (a crate that reaches a builder through
+/// another crate is still an edge), and a dependency is known by its key, its `package = "..."`
+/// and the directory its `path` names.  The builder crates are `hnl-builder` and every
+/// `hnl-bricks-*` directory; one that is not there (a later family) is skipped.
+pub fn manifest_edges(ctx: &Ctx) -> Result<Vec<independence::Edge>, String> {
+    let read = |p: &std::path::Path| -> Result<Option<String>, String> {
+        if io::exists(p) {
+            io::read_text(p).map(Some)
+        } else {
+            Ok(None)
+        }
+    };
+    let models = ctx.packages_root.join("brick-models");
+    if read(&models.join("Cargo.toml"))?.is_none() {
+        return Err(format!(
+            "{} does not exist",
+            io::show(&models.join("Cargo.toml"))
+        ));
+    }
+    let mut edges = Vec::new();
+    for name in independence::reachable(&models, &ctx.packages_root, &read)? {
+        if independence::is_builder_crate(&name) {
+            edges.push(independence::Edge {
+                from: "brick-models".to_string(),
+                to: name,
+            });
+        }
+    }
+    for name in builder_crates(ctx)? {
+        let dir = ctx.packages_root.join(&name);
+        if independence::reachable(&dir, &ctx.packages_root, &read)?.contains("brick-models") {
+            edges.push(independence::Edge {
+                from: name,
+                to: "brick-models".to_string(),
+            });
+        }
+    }
+    Ok(edges)
 }
 
 /// Row 3.
@@ -445,14 +592,24 @@ fn row3(b: &dyn BrickProof, ctx: &Ctx) -> Vec<Reason> {
         Err(e) => return vec![Reason::ContractMissing(e)],
     };
     let mut found = Vec::new();
-    let headings: BTreeSet<&str> = text
-        .lines()
-        .filter_map(|l| l.strip_prefix("## "))
-        .map(str::trim)
-        .collect();
+    // Each `## Heading` and the text up to the next one.
+    let mut sections: Vec<(&str, bool)> = Vec::new();
+    for l in text.lines() {
+        if let Some(h) = l.strip_prefix("## ") {
+            sections.push((h.trim(), false));
+        } else if !l.trim().is_empty() {
+            if let Some(last) = sections.last_mut() {
+                last.1 = true;
+            }
+        }
+    }
     for s in CONTRACT_SECTIONS {
-        if !headings.contains(s) {
-            found.push(Reason::ContractIncomplete(format!("no `## {s}` section")));
+        match sections.iter().find(|(h, _)| *h == s) {
+            None => found.push(Reason::ContractIncomplete(format!("no `## {s}` section"))),
+            Some((_, false)) => found.push(Reason::ContractIncomplete(format!(
+                "the `## {s}` section is empty"
+            ))),
+            Some(_) => {}
         }
     }
     let line_of = |key: &str| -> Option<String> {
@@ -503,6 +660,21 @@ pub fn check_claims(
             .filter(|c| c.line.params == s.params)
             .flat_map(|c| c.line.requires.iter().map(String::as_str))
             .collect();
+        // What the brick says it produces is not enough on its own (an empty list would pass
+        // everything): a minimum follows from its kind and role.
+        let minimum = minimum_obligations(b, &s);
+        for o in &minimum {
+            if !s.obligations.contains(o) {
+                found.push(Reason::ObligationMissing(format!(
+                    "{prefix}/{o} is required for this brick (kind and role) but the brick does not declare it"
+                )));
+            }
+        }
+        if s.obligations.is_empty() && minimum.is_empty() {
+            found.push(Reason::ObligationMissing(format!(
+                "{prefix} declares no obligation at all"
+            )));
+        }
         for o in &s.obligations {
             let id = format!("{prefix}/{o}");
             if !listed.contains(id.as_str()) {
@@ -511,6 +683,27 @@ pub fn check_claims(
         }
     }
     (found, claims)
+}
+
+/// The least a parameter set must declare and produce (ING05 2.14 item 4), from its kind and role.
+///
+/// * a combinational brick always has a `miter` row;
+/// * it has an `exhaustive` row when it is a **twin** (its reason to exist) or its inputs fit the
+///   enumeration bound of [`kit::limits`], because then there is no excuse for not enumerating;
+/// * a sequential brick's minimum is read from its rows by `hw-proof` (the claim's own kind
+///   check), so only a non-empty declaration is asked for here.
+pub fn minimum_obligations(b: &dyn BrickProof, s: &kit::SetInfo) -> Vec<String> {
+    if b.kind() != hw_proof::BrickKind::Comb {
+        return Vec::new();
+    }
+    let mut out = vec!["miter".to_string()];
+    let fits = b
+        .build(&s.params)
+        .is_ok_and(|n| n.input_bits() <= u64::from(kit::limits().enum_bits));
+    if s.role == Role::Twin || fits {
+        out.push("exhaustive".to_string());
+    }
+    out
 }
 
 /// The word after `key` in a row's text.
@@ -560,7 +753,20 @@ pub fn check_controls(text: &str) -> Vec<Reason> {
     found
 }
 
-/// Row 5, the model sabotages.
+/// What the engine said about one claim run on a deliberately wrong model.
+enum Verdict {
+    /// `Ok`: the engine accepted the wrong model.
+    Accepted,
+    /// A counterexample: the wrong model was rejected, with a witness.
+    Rejected,
+    /// Anything else (a budget, a build error, a refusal): no verdict about the model.
+    Other(String),
+}
+
+/// Row 5, the model sabotages.  A sabotage counts as **rejected** only when the engine returns its
+/// counterexample for **every** registered parameter set.  Any other error (the brick's `prove`
+/// answering "not implemented", an unknown sabotage name, a budget, a build error) is
+/// `sabotage-not-run`: it says nothing about whether the model has teeth.
 fn row5_sabotage(b: &dyn BrickProof) -> Vec<Reason> {
     let names = b.sabotages();
     if names.is_empty() {
@@ -568,19 +774,60 @@ fn row5_sabotage(b: &dyn BrickProof) -> Vec<Reason> {
             "the brick lists no model sabotage".to_string(),
         )];
     }
+    let sets = b.sets();
     let mut found = Vec::new();
     for (i, name) in names.iter().enumerate() {
-        if kit::receipt(b, Some(i)).is_ok() {
-            found.push(Reason::SabotageAccepted(format!(
-                "the engine accepted the wrong model `{name}`"
+        let mut verdicts: Vec<Verdict> = Vec::new();
+        let mut called = false;
+        let result = b.prove(Some(i), &mut |jobs: &[hw_proof::Job<'_>]| {
+            called = true;
+            for job in jobs {
+                verdicts.push(match hw_proof::prove(&job.claim, job.net, &kit::limits()) {
+                    Ok(_) => Verdict::Accepted,
+                    Err(hw_proof::Failure::Counterexample(_)) => Verdict::Rejected,
+                    Err(other) => Verdict::Other(other.to_string()),
+                });
+            }
+            Err(kit::refusal("sabotage probe finished"))
+        });
+        if !called {
+            let why = match result {
+                Err(f) => f.to_string(),
+                Ok(_) => "prove returned without running the engine".to_string(),
+            };
+            found.push(Reason::SabotageNotRun(format!(
+                "sabotage `{name}` never reached the engine: {why}"
             )));
+            continue;
+        }
+        if verdicts.len() != sets.len() {
+            found.push(Reason::SabotageNotRun(format!(
+                "sabotage `{name}` ran {} claims for {} registered parameter sets",
+                verdicts.len(),
+                sets.len()
+            )));
+            continue;
+        }
+        for (set, v) in sets.iter().zip(&verdicts) {
+            match v {
+                Verdict::Rejected => {}
+                Verdict::Accepted => found.push(Reason::SabotageAccepted(format!(
+                    "the engine accepted the wrong model `{name}` for {}",
+                    set.params
+                ))),
+                Verdict::Other(why) => found.push(Reason::SabotageNotRun(format!(
+                    "sabotage `{name}` for {} gave no counterexample: {why}",
+                    set.params
+                ))),
+            }
         }
     }
     found
 }
 
-/// Row 6.
-fn row6(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> Vec<Reason> {
+/// Row 6 (public so a test can hand it claims whose rows were altered): a real instance, a twin,
+/// and every twin enumerated over its full domain.
+pub fn check_roles(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> Vec<Reason> {
     let sets = b.sets();
     let mut found = Vec::new();
     if !sets.iter().any(|s| s.role == Role::Real) {
@@ -590,13 +837,16 @@ fn row6(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> Vec<Reason> {
         found.push(Reason::NoTwin);
     }
     for s in sets.iter().filter(|s| s.role == Role::Twin) {
+        // A row the claim requires whose own fields say it was enumerated over the full domain:
+        // the engine's words (`method enumerated`, `domain full`), not a suffix of an id.
         let enumerated = claims
             .iter()
             .filter(|c| c.line.params == s.params)
-            .any(|c| c.line.requires.iter().any(|id| id.ends_with("/exhaustive")));
+            .flat_map(|c| c.rows.iter().filter(|r| c.line.requires.contains(&r.id)))
+            .any(|r| r.method == "enumerated" && word_after(&r.text, "domain") == Some("full"));
         if !enumerated {
             found.push(Reason::TwinNotEnumerated(format!(
-                "the twin {} has no exhaustive row",
+                "the twin {} has no row enumerated over the full domain",
                 s.params
             )));
         }
@@ -622,8 +872,14 @@ fn row7_receipt(b: &dyn BrickProof, ctx: &Ctx, generated: &str) -> Vec<Reason> {
     }
 }
 
-/// Row 7, the versions table: this brick's rows only (the table holds every brick's).
-fn row7_lock(b: &dyn BrickProof, ctx: &Ctx, registry: &Registry) -> Vec<Reason> {
+/// Row 7, the versions table: this brick's rows must pin its modules, and no row may belong to a
+/// brick that is not registered (`lock-stale`: a deleted brick's pin would otherwise live on).
+fn row7_lock(
+    b: &dyn BrickProof,
+    all: &[&dyn BrickProof],
+    ctx: &Ctx,
+    registry: &Registry,
+) -> Vec<Reason> {
     let mut found = Vec::new();
     let digests = match kit::module_digests(b) {
         Ok(d) => d,
@@ -648,6 +904,14 @@ fn row7_lock(b: &dyn BrickProof, ctx: &Ctx, registry: &Registry) -> Vec<Reason> 
         .filter(|r| r.name == b.name())
         .cloned()
         .collect();
+    for r in &table {
+        if !all.iter().any(|x| x.name() == r.name) {
+            found.push(Reason::LockStale(format!(
+                "the table pins {} v{} and no registered brick has that name",
+                r.name, r.version
+            )));
+        }
+    }
     if let Err(e) = check_versions(&mine, &current) {
         found.push(Reason::LockNotPinned(e.to_string()));
     }

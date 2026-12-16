@@ -51,9 +51,13 @@ pub fn real_ctx() -> Ctx {
     Ctx::new(program_dir())
 }
 
-/// The model text a dummy named `dummy-adder` uses: the real model's text.
+/// The model text a dummy named `dummy-adder` uses: the real model's text, with the one literal
+/// that names the file itself (`include_str!`) following the file to its new name.
 pub fn model_text() -> String {
-    FILES[0].1.to_string()
+    FILES[0].1.replace(
+        "include_str!(\"ripple_adder.rs\")",
+        "include_str!(\"dummy_adder.rs\")",
+    )
 }
 
 /// The worked brick with at most one defect.
@@ -65,6 +69,8 @@ pub struct Dummy {
     pub drop_native_of: Option<usize>,
     /// Ignore the sabotage and prove the right model (so the engine accepts it).
     pub ignore_sabotage: bool,
+    /// Ignore the sabotage for the parameter set at this index only.
+    pub ignore_sabotage_of: Option<usize>,
     pub sets: Vec<SetInfo>,
     pub hostile: Vec<String>,
     pub version: u32,
@@ -81,6 +87,7 @@ impl Dummy {
             sabotages: Real.sabotages(),
             drop_native_of: None,
             ignore_sabotage: false,
+            ignore_sabotage_of: None,
             sets,
             hostile: Real.hostile(),
             version: 1,
@@ -141,7 +148,15 @@ impl BrickProof for Dummy {
             .collect();
         let models: Vec<AdderModel> = widths
             .iter()
-            .map(|&w| AdderModel::wrong(w, fault))
+            .enumerate()
+            .map(|(i, &w)| {
+                let f = if self.ignore_sabotage_of == Some(i) {
+                    Fault::None
+                } else {
+                    fault
+                };
+                AdderModel::wrong(w, f)
+            })
             .collect();
         let files: Vec<(&str, &[u8])> = self
             .files
@@ -170,11 +185,37 @@ pub fn contract_for(name: &str) -> String {
     real.replace("ripple-adder", name)
 }
 
-/// A program directory holding the receipt, contract and versions table of `b`, all current.
+/// A program directory and a packages root holding everything `conform` reads for `b`, all
+/// current: the receipt, contract and versions table; the builder source `src/bricks/<name>.rs`
+/// (a copy of the real one, which defines no model); and `brick-models` with the **model files
+/// exactly as the brick lists them**.
 pub fn fixture(b: &dyn BrickProof) -> (Scratch, Ctx) {
+    let disk: Vec<(String, String)> = b.model_files();
+    fixture_with(b, &disk)
+}
+
+/// [`fixture`], with the model files on disk being `disk` instead of what the brick lists.
+pub fn fixture_with(b: &dyn BrickProof, disk: &[(String, String)]) -> (Scratch, Ctx) {
     let dir = Scratch::new("fixture");
     let mut ctx = Ctx::new(dir.path().to_path_buf());
-    ctx.packages_root = packages_root();
+    ctx.packages_root = dir.path().join("packages");
+    let models = ctx.packages_root.join("brick-models/src/models");
+    std::fs::create_dir_all(&models).unwrap();
+    std::fs::copy(
+        packages_root().join("brick-models/Cargo.toml"),
+        ctx.packages_root.join("brick-models/Cargo.toml"),
+    )
+    .unwrap();
+    for (name, text) in disk {
+        std::fs::write(models.join(name), text).unwrap();
+    }
+    let bricks = dir.path().join("src/bricks");
+    std::fs::create_dir_all(&bricks).unwrap();
+    std::fs::copy(
+        program_dir().join("src/bricks/ripple_adder.rs"),
+        bricks.join(brick_proofs::conform::own_model_file(b)),
+    )
+    .unwrap();
     std::fs::create_dir_all(dir.path().join("receipts")).unwrap();
     std::fs::create_dir_all(dir.path().join("contracts")).unwrap();
     std::fs::write(ctx.receipt_path(b.name()), kit::receipt(b, None).unwrap()).unwrap();
