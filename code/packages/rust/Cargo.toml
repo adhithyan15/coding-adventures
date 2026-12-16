@@ -835,6 +835,7 @@ members = [
     "game-input-frame",
     "game-entity-handles",
     "game-grid-nav",
+    "game-replay-checkpoint",
     "game-pong",
     "game-breakout",
     "game-monster-rpg",
