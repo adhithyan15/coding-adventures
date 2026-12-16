@@ -58,6 +58,11 @@ is returned as `ClientError::Board`; a nonempty successful payload is returned
 as `ClientError::Protocol(ProtocolError::PayloadLengthMismatch)`. The client
 does not retry the reset or invalidate the supplied transport after a refusal.
 
+The legacy `ping()` operation likewise accepts only the response-marked PONG
+with the matching request ID and an empty payload. A nonempty PONG is a
+`ProtocolError::PayloadLengthMismatch`; the client does not retry the exchange
+or consume another response after that refusal.
+
 The crate has no direct operating-system, network, process, clock, or hardware
 capabilities. Those belong to the `RawFrameTransport` implementation supplied
 by the application.

@@ -288,4 +288,162 @@ mod tests {
         renderer.render_block(&mut buf).unwrap();
         assert!(buf.iter().all(|&s| s == 0.0));
     }
+
+    fn goertzel_power(samples: &[f64], sample_rate_hz: f64, freq_hz: f64) -> f64 {
+        let omega = std::f64::consts::TAU * freq_hz / sample_rate_hz;
+        let coeff = 2.0 * omega.cos();
+        let mut s_prev = 0.0_f64;
+        let mut s_prev2 = 0.0_f64;
+        for &x in samples {
+            let s = x + coeff * s_prev - s_prev2;
+            s_prev2 = s_prev;
+            s_prev = s;
+        }
+        s_prev2 * s_prev2 + s_prev * s_prev - coeff * s_prev * s_prev2
+    }
+
+    fn band_energy(samples: &[f64], sr: f64, lo_hz: f64, hi_hz: f64) -> f64 {
+        let n = samples.len() as f64;
+        let k_start = ((lo_hz * n / sr).ceil() as usize).max(1);
+        let k_end = ((hi_hz * n / sr).floor() as usize).max(k_start);
+        let mut total = 0.0_f64;
+        for k in k_start..=k_end {
+            total += goertzel_power(samples, sr, (k as f64) * sr / n);
+        }
+        total
+    }
+
+    #[test]
+    fn acoustic_spectral_warmth_and_strike_lp_regression() {
+        let sr = 48_000.0;
+
+        // 1. Bayan Ge: low-frequency bass (60..250 Hz) strongly dominates metallic > 1200 Hz.
+        let mut bayan = Bayan::new(sr, BayanConfig::default()).unwrap();
+        bayan.trigger(BayanStroke::Ge, 0.9).unwrap();
+        let mut ge_buf = vec![0.0; 4_096];
+        bayan.render_block(&mut ge_buf).unwrap();
+        let ge_low = band_energy(&ge_buf, sr, 60.0, 250.0);
+        let ge_high = band_energy(&ge_buf, sr, 1_200.0, 6_000.0);
+        assert!(
+            ge_low > ge_high * 20.0,
+            "Bayan Ge bass ({ge_low}) must strongly dominate metallic high energy ({ge_high})"
+        );
+
+        // 2. Tabla Dha: low-frequency Bayan anchor (60..250 Hz) dominates > 1200 Hz.
+        let mut tabla = Tabla::new(sr, TablaConfig::default()).unwrap();
+        tabla.trigger(TablaStroke::Dha, 0.9).unwrap();
+        let mut dha_buf = vec![0.0; 4_096];
+        tabla.render_block(&mut dha_buf).unwrap();
+        let dha_low = band_energy(&dha_buf, sr, 60.0, 250.0);
+        let dha_high = band_energy(&dha_buf, sr, 1_200.0, 6_000.0);
+        assert!(
+            dha_low > dha_high * 8.0,
+            "Tabla Dha low-band ({dha_low}) must strongly dominate metallic >1200 Hz ({dha_high})"
+        );
+
+        // 3. Dayan Na: concentrated in 1st/2nd/3rd harmonics rather than harsh 4th/5th ring.
+        let mut dayan = Dayan::new(sr, DayanConfig::default()).unwrap();
+        dayan.trigger(DayanStroke::Na, 0.9).unwrap();
+        let mut na_buf = vec![0.0; 4_096];
+        dayan.render_block(&mut na_buf).unwrap();
+        let na_warm = band_energy(&na_buf, sr, 240.0, 960.0);
+        let na_harsh = band_energy(&na_buf, sr, 1_100.0, 3_000.0);
+        assert!(
+            na_warm > na_harsh * 8.0,
+            "Dayan Na fundamental/2nd/3rd ({na_warm}) must dominate 4th/5th metallic ({na_harsh})"
+        );
+
+        // 4. StrikeExcitation noise LP reduces high-frequency energy vs alpha=1.0 bypass.
+        let mut lp_exc = StrikeExcitation::new(sr, 77).unwrap();
+        lp_exc.set_noise_cutoff_hz(700.0).unwrap();
+        lp_exc.trigger(0.9, 2.0, 0.5, 15.0, 0.0, 0.0, 20.0).unwrap();
+        let mut raw_exc = StrikeExcitation::new(sr, 77).unwrap();
+        raw_exc.set_noise_cutoff_hz(20_000.0).unwrap();
+        raw_exc.trigger(0.9, 2.0, 0.5, 15.0, 0.0, 0.0, 20.0).unwrap();
+        let mut lp_noise = vec![0.0; 1_024];
+        let mut raw_noise = vec![0.0; 1_024];
+        for i in 0..1_024 {
+            lp_noise[i] = lp_exc.next_step().unwrap().0;
+            raw_noise[i] = raw_exc.next_step().unwrap().0;
+        }
+        let lp_hi = band_energy(&lp_noise, sr, 2_000.0, 10_000.0);
+        let raw_hi = band_energy(&raw_noise, sr, 2_000.0, 10_000.0);
+        assert!(lp_hi * 10.0 < raw_hi, "LP cutoff did not attenuate high noise: lp={lp_hi}, raw={raw_hi}");
+
+        // 5. Deterministic parity reference checks for Dha, Dhin, Ge, Na (matched < 1e-6 across all 5 languages).
+        let mut tabla_dhin = Tabla::new(sr, TablaConfig::default()).unwrap();
+        tabla_dhin.trigger(TablaStroke::Dhin, 0.9).unwrap();
+        let mut dhin_buf = vec![0.0; 4_096];
+        tabla_dhin.render_block(&mut dhin_buf).unwrap();
+
+        let expected: [(&str, &[f64], [f64; 6], f64); 4] = [
+            (
+                "Dha",
+                &dha_buf,
+                [
+                    8.42265147826e-4,
+                    1.11517328042e-2,
+                    6.16264054248e-2,
+                    2.97923653890e-1,
+                    -3.48598165161e-1,
+                    1.40028392395e-1,
+                ],
+                1.10520335705e3,
+            ),
+            (
+                "Dhin",
+                &dhin_buf,
+                [
+                    6.22721929450e-4,
+                    8.79619981251e-3,
+                    7.91818320490e-2,
+                    3.47418242156e-1,
+                    -3.49614969785e-1,
+                    1.22395131176e-1,
+                ],
+                1.11125135368e3,
+            ),
+            (
+                "Ge",
+                &ge_buf,
+                [
+                    -1.81581345982e-4,
+                    -5.31387090662e-3,
+                    2.64061852016e-2,
+                    2.37253443998e-1,
+                    -3.39975516584e-1,
+                    1.13925292100e-1,
+                ],
+                9.27921334920e2,
+            ),
+            (
+                "Na",
+                &na_buf,
+                [
+                    1.48505837427e-3,
+                    2.47146302121e-2,
+                    3.98567602557e-2,
+                    1.48231347344e-2,
+                    8.48920592435e-2,
+                    -2.01677628675e-3,
+                ],
+                1.90646835049e2,
+            ),
+        ];
+        let indices = [0_usize, 15, 63, 255, 1023, 4095];
+        for (label, buf, pts, exp_sum) in expected {
+            for (&idx, &exp_val) in indices.iter().zip(pts.iter()) {
+                assert!(
+                    (buf[idx] - exp_val).abs() < 1.0e-6,
+                    "{label}[{idx}] parity mismatch: got {}, expected {exp_val}",
+                    buf[idx]
+                );
+            }
+            let sum_abs: f64 = buf.iter().map(|x| x.abs()).sum();
+            assert!(
+                (sum_abs - exp_sum).abs() < 1.0e-6,
+                "{label} sum_abs parity mismatch: got {sum_abs}, expected {exp_sum}"
+            );
+        }
+    }
 }

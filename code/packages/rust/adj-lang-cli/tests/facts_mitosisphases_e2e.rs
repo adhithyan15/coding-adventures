@@ -11,6 +11,8 @@
 //! prophase's own line, and so was the primary source of the other three
 //! answers; it is now the page's statement of what cell division is.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -49,7 +51,7 @@ const ROWS: [(&str, &str, &str); 4] = [
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("biology/mitosis-phases.adj"))
         .expect("read shipped mitosis-phases.adj");
-    adj[adj.find("table mitosis_phase").expect("table")..].to_string()
+    common::table_onward(&adj, "mitosis_phase").to_string()
 }
 
 /// The whole primary citation, as the serializer emits it.
@@ -164,8 +166,10 @@ fn no_row_carries_a_source_because_no_line_names_its_phase() {
         4,
         "every row opens its own block"
     );
+    // A token count, not a line-start count: a `cites` appended to a row line
+    // must move this number.
     assert_eq!(
-        body.lines().filter(|l| l.trim_start().starts_with("cites \"")).count(),
+        common::count_code_word(&body, "cites"),
         4,
         "each row carries exactly one corroboration"
     );
