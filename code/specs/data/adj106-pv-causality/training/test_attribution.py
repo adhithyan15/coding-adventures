@@ -390,7 +390,7 @@ def test_bypass3_the_command_line_counts_a_bad_tier_as_failing(tmp_path):
     r["tier"] = "paraphrase"
     p = tmp_path / "template.jsonl"
     p.write_text(dumps(r) + "\n")
-    assert V.main([str(p), "--allow-unpinned-files"]) == 1
+    assert V.main([str(p), "--allow-unpinned-files", "--allow-subset"]) == 1
 
 
 # ---- bypass 4: every bank label present, nothing else -----------------------------------------------------
@@ -481,8 +481,8 @@ def test_bypass4_label_noise_fails_unless_allowed_and_then_only_from_the_bank_va
 # ---- bypass 5: a real record not checked against its source fails ------------------------------------------
 def test_bypass5_unchecked_real_records_fail_unless_explicitly_allowed():
     path = str(DATA / "real_naranjo.jsonl.gz")
-    assert V.main([path]) == 1
-    assert V.main([path, "--allow-unchecked-real"]) == 0
+    assert V.main([path, "--allow-subset"]) == 1
+    assert V.main([path, "--allow-unchecked-real", "--allow-subset"]) == 0  # one pinned file: a partial run, said so
 
 
 def test_bypass5_a_template_record_with_a_real_marker_is_held_to_the_real_check():
@@ -786,12 +786,12 @@ def test_round1_poc2_a_phee_shaped_forgery_fails_without_phee_dir(tmp_path):
               "provenance": {"licence": "MIT", "row": 2000, "source": "mneb/phee", "upstream": "ZhaoyueSun/PHEE"}}
     p = tmp_path / "phee_train.jsonl"
     p.write_text(dumps(forged) + "\n")
-    assert V.main([str(p), "--allow-unpinned-files"]) == 1
-    assert V.main([str(p), "--allow-unchecked-phee", "--allow-unpinned-files"]) == 0  # the explicit, documented opt-out
+    assert V.main([str(p), "--allow-unpinned-files", "--allow-subset"]) == 1
+    assert V.main([str(p), "--allow-unchecked-phee", "--allow-unpinned-files", "--allow-subset"]) == 0  # the explicit, documented opt-out
     # hidden in another tier's file: fails whatever the flags
     q = tmp_path / "template.jsonl"
     q.write_text(dumps(TEMPLATES[0]) + "\n" + dumps(forged) + "\n")
-    assert V.main([str(q), "--allow-unchecked-phee", "--allow-unpinned-files"]) == 1
+    assert V.main([str(q), "--allow-unchecked-phee", "--allow-unpinned-files", "--allow-subset"]) == 1
     assert V.file_problems(forged, str(q)) == ["record_not_in_its_tiers_file"]
     assert V.file_problems(forged, "phee_test.jsonl.gz") == ["phee_record_not_in_its_splits_file"]
     assert V.file_problems(TEMPLATES[0], "data/template.jsonl.gz") == []
@@ -807,8 +807,8 @@ def test_round1_poc3_llm_synth_records_fail_unless_allowed_with_specs(tmp_path):
     assert "llm_synth_without_specs" in V.check_record(r, None, allow_llm_synth=True)[0]
     p = tmp_path / "llm_synth.jsonl"
     p.write_text(dumps(r) + "\n")
-    assert V.main([str(p), "--allow-unpinned-files"]) == 1
-    assert V.main([str(p), "--allow-llm-synth"]) == 2
+    assert V.main([str(p), "--allow-unpinned-files", "--allow-subset"]) == 1
+    assert V.main([str(p), "--allow-llm-synth", "--allow-subset"]) == 2
 
 
 def test_round1_poc4_one_age_one_sex_and_the_generators_word_rule():
@@ -858,7 +858,7 @@ def test_round1_poc5_the_id_manifest_is_consulted_whatever_the_file_name(tmp_pat
     real = _read("real_naranjo.jsonl.gz")[0]
     p = tmp_path / "renamed.jsonl"
     p.write_text(dumps(real) + "\n")
-    assert V.main([str(p), "--allow-unchecked-real", "--allow-unpinned-files"]) == 1  # wrong file, and the id set is not the manifest's
+    assert V.main([str(p), "--allow-unchecked-real", "--allow-unpinned-files", "--allow-subset"]) == 1  # wrong file, and the id set is not the manifest's
 
 
 def test_round1_poc6_pair_id_and_noise_must_be_bank_values():
@@ -984,7 +984,7 @@ def test_round2_pocC_strict_json_lines():
 def test_round2_pocC5_a_huge_integer_fails_its_line_not_the_run(tmp_path, capsys):
     p = tmp_path / "template.jsonl"
     p.write_text(dumps(TEMPLATES[3]) + "\n" + '{"id":' + "9" * 5000 + "}\n")
-    assert V.main([str(p), "--allow-unpinned-files"]) == 1
+    assert V.main([str(p), "--allow-unpinned-files", "--allow-subset"]) == 1
     out = capsys.readouterr().out
     assert "json_value_error" in out and "2 examples" in out and "1 failing" in out
 
@@ -992,15 +992,15 @@ def test_round2_pocC5_a_huge_integer_fails_its_line_not_the_run(tmp_path, capsys
 def test_round2_pocC6_duplicate_ids_fail_within_and_across_files(tmp_path, capsys):
     p = tmp_path / "template.jsonl"
     p.write_text(dumps(TEMPLATES[4]) + "\n")
-    assert V.main([str(p), "--allow-unpinned-files"]) == 0
+    assert V.main([str(p), "--allow-unpinned-files", "--allow-subset"]) == 0
     p.write_text((dumps(TEMPLATES[4]) + "\n") * 3)
-    assert V.main([str(p), "--allow-unpinned-files"]) == 1
+    assert V.main([str(p), "--allow-unpinned-files", "--allow-subset"]) == 1
     assert capsys.readouterr().out.count("duplicate_id") == 2
     q = tmp_path / "again" / "template.jsonl"
     q.parent.mkdir()
     p.write_text(dumps(TEMPLATES[4]) + "\n")
     q.write_text(dumps(TEMPLATES[4]) + "\n")
-    assert V.main([str(p), str(q), "--allow-unpinned-files"]) == 1
+    assert V.main([str(p), str(q), "--allow-unpinned-files", "--allow-subset"]) == 1
 
 
 def _gz_member(payload: bytes, *, fname: bytes | None = None, comment: bytes | None = None,
@@ -1046,7 +1046,7 @@ def test_round2_pocD_the_cli_fails_a_smuggling_gzip_and_any_unpinned_file(tmp_pa
     d.mkdir()
     p = d / "template.jsonl.gz"
     p.write_bytes((DATA / "template.jsonl.gz").read_bytes() + _gz_member(b"", comment=PROSE.encode()))
-    assert V.main([str(p), "--allow-unpinned-files"]) == 1
+    assert V.main([str(p), "--allow-unpinned-files", "--allow-subset"]) == 1
     assert V.file_pin_problems("template.jsonl.gz", p.read_bytes()) == ["file_sha256_differs_from_manifest"]
     assert V.file_pin_problems("template.jsonl.gz", (DATA / "template.jsonl.gz").read_bytes()) == []
     assert V.file_pin_problems("extra.jsonl.gz", b"") == ["file_not_in_manifest"]
@@ -1089,3 +1089,199 @@ def test_round2_real_stats_must_be_the_manifests_bytes(monkeypatch):
     monkeypatch.setattr(V, "_REAL_STATS", {})
     assert V.real_stats() is None
     assert "real_stats_missing_or_unreadable" in V.real_record_problems(_read("real_naranjo.jsonl.gz")[0])
+
+
+# ---- review of #21710 (LOW): pocG / pocH / pocI ---------------------------------------------------------
+# Each PoC is run the way the reviewer ran it: the FULL command (default arguments, every data/*.jsonl.gz) on a
+# self-contained copy of training/ + rulebook/.  To keep it fast the copy's template.jsonl.gz holds the first few
+# committed records (re-pinned in the copy's manifest); everything else is the committed bytes.
+ADJ106 = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def tree(tmp_path):
+    import shutil
+
+    dst = tmp_path / "tree"
+    ign = shutil.ignore_patterns("__pycache__", ".pytest_cache", "raw")
+    shutil.copytree(ADJ106 / "training", dst / "training", ignore=ign)
+    shutil.copytree(ADJ106 / "rulebook", dst / "rulebook", ignore=ign)
+    t = dst / "training"
+    keep = "".join(gzip.open(DATA / "template.jsonl.gz", "rt", encoding="utf-8").readlines()[:3])
+    _write_pinned(t, "template.jsonl.gz", keep)
+    return t
+
+
+def _write_pinned(t: Path, name: str, text: str) -> None:
+    """Write data/<name> as gzip.GzipFile does (the verifier's container rule) and re-pin it in the copy's manifest."""
+    p = t / "data" / name
+    with gzip.GzipFile(p, "wb", mtime=0) as gz:
+        gz.write(text.encode("utf-8"))
+    m = json.loads((t / "data" / "manifest.json").read_text())
+    m["files_sha256"][name] = hashlib.sha256(p.read_bytes()).hexdigest()
+    (t / "data" / "manifest.json").write_text(json.dumps(m, indent=1, sort_keys=True) + "\n")
+
+
+def _full_command(t: Path, *extra: str) -> tuple[int, str]:
+    import subprocess
+    import sys
+
+    files = sorted(str(p) for p in (t / "data").glob("*.jsonl.gz"))
+    r = subprocess.run([sys.executable, "verify_dataset.py", *files, "--allow-unchecked-real", "--allow-unchecked-phee", *extra],
+                       cwd=t, capture_output=True, text=True, timeout=600)
+    return r.returncode, r.stdout + r.stderr
+
+
+def test_round3_the_copied_tree_verifies(tree):
+    code, out = _full_command(tree)
+    assert code == 0, out[-2000:]
+    assert " 0 failing" in out
+
+
+@pytest.mark.parametrize("what", ["extra_bank_table", "phee_stats_edited", "stray_data_file", "hidden_file", "symlink"])
+def test_round3_pocG_every_file_under_data_is_pinned(tree, what):
+    """pocG: an extra phrase-bank table, prose in data/phee_stats.json and a stray data/extra.jsonl were never read or
+    pinned, so the full command passed.  Now the data directory is closed and phee_stats.json is in aux_sha256."""
+    d = tree / "data"
+    rec = dumps({"id": "x", "text": PROSE, "label": "probable"}) + "\n"
+    if what == "extra_bank_table":
+        with gzip.GzipFile(d / "phrasebank" / "extra_sentences.jsonl.gz", "wb", mtime=0) as gz:
+            gz.write(rec.encode())
+        want = "data_tree:file_not_pinned_by_manifest:'phrasebank/extra_sentences.jsonl.gz'"
+    elif what == "phee_stats_edited":
+        st = json.loads((d / "phee_stats.json").read_text())
+        st["note"] = PROSE
+        (d / "phee_stats.json").write_text(json.dumps(st, indent=1))
+        want = "data_tree:aux_sha256_differs:'phee_stats.json'"
+    elif what == "stray_data_file":
+        (d / "extra.jsonl").write_text(rec)
+        want = "data_tree:file_not_pinned_by_manifest:'extra.jsonl'"
+    elif what == "hidden_file":
+        (d / "phrasebank" / ".notes").write_text(rec)
+        want = "data_tree:file_not_pinned_by_manifest:'phrasebank/.notes'"
+    else:
+        (d / "phrasebank" / "link.jsonl.gz").symlink_to(d / "phrasebank" / "pairs.jsonl.gz")
+        want = "data_tree:symlink:'phrasebank/link.jsonl.gz'"
+    code, out = _full_command(tree)
+    assert code == 1 and want in out, out[-2000:]
+    assert "phee_stats.json" in json.loads((d / "manifest.json").read_text())["aux_sha256"]
+
+
+def test_round3_pocI_a_deleted_pinned_file_fails(tree):
+    """pocI: deleting real_naranjo.jsonl.gz and phee_test.jsonl.gz (both pinned) still gave 0 failing."""
+    (tree / "data" / "real_naranjo.jsonl.gz").unlink()
+    (tree / "data" / "phee_test.jsonl.gz").unlink()
+    code, out = _full_command(tree)
+    assert code == 1, out[-2000:]
+    assert "FAIL: pinned file(s) not checked: ['phee_test.jsonl.gz', 'real_naranjo.jsonl.gz']" in out
+    assert "data_tree:pinned_file_missing:'real_naranjo.jsonl.gz'" in out
+    assert "real ids differ from data/real_naranjo_stats.json" in out  # the manifest pins the real tier: checked anyway
+
+
+def test_round3_pocI_a_pinned_file_left_off_the_command_line_fails(tree):
+    import subprocess
+    import sys
+
+    files = sorted(str(p) for p in (tree / "data").glob("*.jsonl.gz") if "phee_test" not in p.name)
+    args = [sys.executable, "verify_dataset.py", *files, "--allow-unchecked-real", "--allow-unchecked-phee"]
+    r = subprocess.run(args, cwd=tree, capture_output=True, text=True, timeout=600)
+    assert r.returncode == 1 and "FAIL: pinned file(s) not checked: ['phee_test.jsonl.gz']" in r.stdout
+    r = subprocess.run([*args, "--allow-subset"], cwd=tree, capture_output=True, text=True, timeout=600)
+    assert r.returncode == 0 and "WARN: pinned file(s) not checked" in r.stdout  # the explicit, documented opt-out
+
+
+def test_round3_the_real_id_check_runs_whenever_the_manifest_pins_the_real_tier(tree):
+    """Only the template file given, no real file and no --allow-subset: the real ids are still checked (and the
+    missing pinned files fail)."""
+    import subprocess
+    import sys
+
+    r = subprocess.run([sys.executable, "verify_dataset.py", str(tree / "data" / "template.jsonl.gz")], cwd=tree,
+                       capture_output=True, text=True, timeout=600)
+    assert r.returncode == 1 and "real ids differ from data/real_naranjo_stats.json" in r.stdout
+
+
+def _lookalike_phee(r: dict) -> int:
+    n = 0
+    for f in r["facts"]:
+        for i, e in enumerate(f.get("phee_events", [])):
+            f["phee_events"][i] = float(e)
+            n += 1
+    return n
+
+
+def test_round3_pocH_phee_source_comparison_is_by_dumps_bytes(monkeypatch):
+    """pocH: 1 and 1.0 (and true) are == in Python, so verify_phee_source let a bit ride in a number's type.  The raw
+    row and its conversion are stubbed with the committed record itself (the source re-derivation is exercised end to
+    end by ``test_round3_pocH_full_command_with_raw_sources`` when the raw files are present)."""
+    import ingest_phee
+
+    r = _read("phee_train.jsonl.gz")[0]
+    split, row = r["split"], r["provenance"]["row"]
+    monkeypatch.setattr(V, "_PHEE_ROWS", {("RAW", split): ["{}"] * (row + 1)})
+    monkeypatch.setattr(ingest_phee, "convert_record", lambda *a: copy.deepcopy(r))
+    assert V.verify_phee_source(r, Path("RAW")) == []
+    forged = copy.deepcopy(r)
+    assert _lookalike_phee(forged) > 0 and forged == r  # equal under Python ==, different bytes
+    assert V.verify_phee_source(forged, Path("RAW")) == ["phee_record_differs_from_source"]
+
+
+@pytest.mark.parametrize("edit,want", [
+    (lambda r: r["meta"].update(total_checked=1), "record_differs_from_recomputation:meta"),
+    (lambda r: r["meta"].update(n_items=float(r["meta"]["n_items"])), "record_differs_from_recomputation:meta"),
+    (lambda r: r["facts"][0].update(byte_start=float(r["facts"][0]["byte_start"])), "facts_differ_from_recomputation"),
+])
+def test_round3_pocH_real_recomputation_is_compared_by_dumps_bytes(edit, want):
+    real = _read("real_naranjo.jsonl.gz")[0]
+    assert V.recomputation_problems(copy.deepcopy(real), real) == []
+    forged = copy.deepcopy(real)
+    edit(forged)
+    assert forged == real and dumps(forged) != dumps(real)
+    assert V.recomputation_problems(real, forged) == [want]
+
+
+# the raw sources are not committed; by default they are looked for in the sibling data worktree
+RAW = Path(__import__("os").environ.get(
+    "ADJ106_RAW_DIR", str(ADJ106.parents[4] / "adj106-data" / "code" / "specs" / "data" / "adj106-pv-causality" / "training" / "raw")))
+
+
+@pytest.mark.skipif(not (RAW / "epmc").is_dir() or not (RAW / "phee").is_dir(),
+                    reason="raw sources (ADJ106_RAW_DIR with epmc/ and phee/) not present")
+def test_round3_pocH_full_command_with_raw_sources(tree):
+    """pocH end to end, exactly as the reviewer ran it: float / int look-alikes in phee_train and the real tier,
+    manifest re-pinned, full command with --xml-dir and --phee-dir."""
+    import subprocess
+    import sys
+
+    def rw(name, fn):
+        recs = [json.loads(ln) for ln in gzip.open(tree / "data" / name, "rt", encoding="utf-8")]
+        for r in recs[:5]:
+            fn(r)
+        _write_pinned(tree, name, "".join(dumps(r) + "\n" for r in recs))
+    rw("phee_train.jsonl.gz", _lookalike_phee)
+    rw("real_naranjo.jsonl.gz", lambda r: r["meta"].update(total_checked=1, n_items=float(r["meta"]["n_items"])))
+    files = sorted(str(p) for p in (tree / "data").glob("*.jsonl.gz"))
+    r = subprocess.run([sys.executable, "verify_dataset.py", *files, "--xml-dir", str(RAW / "epmc"), "--phee-dir", str(RAW / "phee")],
+                       cwd=tree, capture_output=True, text=True, timeout=3600)
+    assert r.returncode == 1
+    assert "phee_record_differs_from_source" in r.stdout and "record_differs_from_recomputation:meta" in r.stdout
+
+
+def test_round4_an_unreadable_directory_under_data_fails(tree, monkeypatch):
+    """os.walk skips a directory it cannot list unless ``onerror`` is set, which would hide unpinned files inside it.
+    (Running as root ignores mode 000, so the listing error is simulated.)"""
+    import os
+
+    import verify_dataset as vd
+
+    real_walk = os.walk
+
+    def walk_with_error(top, *a, **kw):
+        err = PermissionError(13, "Permission denied", str(Path(top) / "locked"))
+        if kw.get("onerror"):
+            kw["onerror"](err)
+        yield from real_walk(top, *a, **kw)
+
+    monkeypatch.setattr(vd.os, "walk", walk_with_error)
+    probs = vd.data_tree_problems(tree / "data")
+    assert any(p.startswith("data_tree:unreadable:") for p in probs), probs
