@@ -24,6 +24,8 @@ object ReportCodec {
     private const val maximumJsonNodes = 65_536
     // Valid JSON needs at most five tokens per value; see rejectTooManyValues.
     private const val maximumJsonTokens = 5L * maximumJsonNodes + 8
+    // json-value refuses number literals longer than this.
+    private const val maximumNumberLength = 4_300
     private val topKeys = setOf("workload", "invocation", "revision", "runtime", "os", "arch", "config", "batch_size", "pairs", "analysis")
     private val configKeys = setOf("pairs", "confidence_percent", "minimum_factor", "seed", "target_ns", "max_batch")
 
@@ -178,21 +180,33 @@ object ReportCodec {
      * (each string, each structural character, each run of other non-space characters) and refuses
      * more than [maximumJsonTokens]. Valid JSON needs at most five tokens per value (key, ':', both
      * brackets of an empty container, ','), so that bound never refuses a report the value budget would accept.
+     *
+     * The token count assumes each run of other characters is one lexer token, which holds only for a
+     * JSON literal: the lexer would split "truetrue..." or "1-1-..." into millions of tokens. So every
+     * run is checked against the literal grammar as soon as it ends ([requireJsonLiteral]); anything
+     * else is not valid JSON and is refused here, before json-value sees it.
      */
     private fun rejectTooManyValues(text: String) {
         val open = StringBuilder() // one char per open container: '[' or '{'
         var values = 1L
         var tokens = 0L
-        var inBareToken = false // inside a run of non-space, non-structural characters
+        var bareStart = -1 // where the current run of non-space, non-structural characters began, or -1
         var firstElement = false // the previous significant character was '['
         var index = 0
         while (index < text.length) {
             val character = text[index]
-            if (character == ' ' || character == '\t' || character == '\n' || character == '\r') { inBareToken = false; index++; continue }
             val structural = character == '"' || character == '[' || character == ']' || character == '{' ||
                 character == '}' || character == ',' || character == ':'
-            if (structural || !inBareToken) tokens++
-            inBareToken = !structural
+            val whitespace = character == ' ' || character == '\t' || character == '\n' || character == '\r'
+            if (structural || whitespace) {
+                if (bareStart >= 0) requireJsonLiteral(text, bareStart, index)
+                bareStart = -1
+                if (whitespace) { index++; continue }
+                tokens++
+            } else if (bareStart < 0) {
+                bareStart = index
+                tokens++
+            }
             if (firstElement && character != ']') values++
             firstElement = character == '['
             when (character) {
@@ -208,6 +222,40 @@ object ReportCodec {
             require(values <= maximumJsonNodes && tokens <= maximumJsonTokens) { "report exceeds the JSON value limit" }
             index++
         }
+        if (bareStart >= 0) requireJsonLiteral(text, bareStart, text.length)
+    }
+
+    /**
+     * Throws unless text[start, end) is one JSON literal: true, false, null, or a number
+     * -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)? of at most [maximumNumberLength] characters
+     * (json-value's own cap). Checked by hand in one pass, so a 4 MB run costs linear time.
+     */
+    private fun requireJsonLiteral(text: String, start: Int, end: Int) {
+        val length = end - start
+        if (length == 4 && (text.startsWith("true", start) || text.startsWith("null", start))) return
+        if (length == 5 && text.startsWith("false", start)) return
+        if (length > maximumNumberLength) throw IllegalArgumentException("invalid JSON report")
+        var index = start
+        fun digits(): Int {
+            val from = index
+            while (index < end && text[index] in '0'..'9') index++
+            return index - from
+        }
+        if (index < end && text[index] == '-') index++
+        when {
+            index < end && text[index] == '0' -> index++
+            digits() == 0 -> throw IllegalArgumentException("invalid JSON report")
+        }
+        if (index < end && text[index] == '.') {
+            index++
+            if (digits() == 0) throw IllegalArgumentException("invalid JSON report")
+        }
+        if (index < end && (text[index] == 'e' || text[index] == 'E')) {
+            index++
+            if (index < end && (text[index] == '+' || text[index] == '-')) index++
+            if (digits() == 0) throw IllegalArgumentException("invalid JSON report")
+        }
+        if (index != end) throw IllegalArgumentException("invalid JSON report")
     }
 
     /**

@@ -133,6 +133,22 @@ class ReportCodecFormatTest {
         }
     }
 
+    fun refusesRunsTheLexerWouldSplitBeforeLexingNegativeControl() {
+        // A run with no spaces or punctuation counts as one token in the pre-scan, which is only true of
+        // a JSON literal: the lexer splits "truetrue..." or "1-1-..." into millions of tokens. Such runs
+        // (and a run hiding a form feed, which JSON does not treat as whitespace) are refused quickly.
+        for (text in listOf("1-".repeat(2_000_000), "true".repeat(1_000_000), "null".repeat(1_000_000), "[1\u000C2]", "{\"a\":tru}", "[01]", "[1.]", "[-]", "[1e]")) {
+            val started = System.nanoTime()
+            val error = assertFailsWith<IllegalArgumentException> { ReportCodec.replay(text) }
+            val millis = (System.nanoTime() - started) / 1_000_000
+            assertEquals("invalid JSON report", error.message)
+            // No cause: the pre-scan refused it. The parser path would wrap a JsonValueError, and on a
+            // large heap json-value refuses these too, so the message alone cannot tell the two apart.
+            assertNull(error.cause, text.take(40))
+            assertTrue(millis < 5_000, "pre-scan took $millis ms")
+        }
+    }
+
     fun valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings() {
         // root + array + 65,534 elements = 65,536 values: within budget, so it is refused later, by the schema.
         val atLimit = "{\"x\":[" + "0,".repeat(65_533) + "0]}"

@@ -132,6 +132,22 @@ final class ReportCodecFormatTest {
         }
     }
 
+    @Test void refusesRunsTheLexerWouldSplitBeforeLexingNegativeControl() {
+        // A run with no spaces or punctuation counts as one token in the pre-scan, which is only true of
+        // a JSON literal: the lexer splits "truetrue..." or "1-1-..." into millions of tokens. Such runs
+        // (and a run hiding a form feed, which JSON does not treat as whitespace) are refused quickly.
+        for (String text : List.of("1-".repeat(2_000_000), "true".repeat(1_000_000), "null".repeat(1_000_000), "[1\f2]", "{\"a\":tru}", "[01]", "[1.]", "[-]", "[1e]")) {
+            long started = System.nanoTime();
+            IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(text));
+            long millis = (System.nanoTime() - started) / 1_000_000;
+            assertEquals("invalid JSON report", error.getMessage());
+            // No cause: the pre-scan refused it. The parser path would wrap a JsonValueError, and on a
+            // large heap json-value refuses these too, so the message alone cannot tell the two apart.
+            assertNull(error.getCause(), text.length() > 40 ? text.substring(0, 40) : text);
+            assertTrue(millis < 5_000, "pre-scan took " + millis + " ms");
+        }
+    }
+
     @Test void valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings() {
         // root + array + 65,534 elements = 65,536 values: within budget, so it is refused later, by the schema.
         String atLimit = "{\"x\":[" + "0,".repeat(65_533) + "0]}";

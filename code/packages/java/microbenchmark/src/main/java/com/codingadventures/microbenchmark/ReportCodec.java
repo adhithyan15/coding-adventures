@@ -32,6 +32,8 @@ public final class ReportCodec {
     private static final int MAXIMUM_JSON_NODES = 65_536;
     // Valid JSON needs at most five tokens per value; see rejectTooManyValues.
     private static final long MAXIMUM_JSON_TOKENS = 5L * MAXIMUM_JSON_NODES + 8;
+    // json-value refuses number literals longer than this.
+    private static final int MAXIMUM_NUMBER_LENGTH = 4_300;
     private static final Set<String> TOP_KEYS = Set.of("workload", "invocation", "revision", "runtime", "os", "arch", "config", "batch_size", "pairs", "analysis");
     private static final Set<String> CONFIG_KEYS = Set.of("pairs", "confidence_percent", "minimum_factor", "seed", "target_ns", "max_batch");
 
@@ -219,23 +221,32 @@ public final class ReportCodec {
      * string, each structural character, each run of other non-space characters) and refuses more than
      * MAXIMUM_JSON_TOKENS. Valid JSON needs at most five tokens per value (key, ':', both brackets of an
      * empty container, ','), so that bound never refuses a report the value budget would accept.
+     *
+     * <p>The token count assumes each run of other characters is one lexer token, which holds only for
+     * a JSON literal: the lexer would split "truetrue..." or "1-1-..." into millions of tokens. So every
+     * run is checked against the literal grammar as soon as it ends (requireJsonLiteral); anything else
+     * is not valid JSON and is refused here, before json-value sees it.
      */
     private static void rejectTooManyValues(String text) {
         StringBuilder open = new StringBuilder(); // one char per open container: '[' or '{'
         long values = 1;
         long tokens = 0;
-        boolean inBareToken = false; // inside a run of non-space, non-structural characters
+        int bareStart = -1; // where the current run of non-space, non-structural characters began, or -1
         boolean firstElement = false; // the previous significant character was '['
         for (int index = 0; index < text.length(); index++) {
             char character = text.charAt(index);
-            if (character == ' ' || character == '\t' || character == '\n' || character == '\r') {
-                inBareToken = false;
-                continue;
-            }
             boolean structural = character == '"' || character == '[' || character == ']' || character == '{'
                 || character == '}' || character == ',' || character == ':';
-            if (structural || !inBareToken) tokens++;
-            inBareToken = !structural;
+            boolean whitespace = character == ' ' || character == '\t' || character == '\n' || character == '\r';
+            if (structural || whitespace) {
+                if (bareStart >= 0) requireJsonLiteral(text, bareStart, index);
+                bareStart = -1;
+                if (whitespace) continue;
+                tokens++;
+            } else if (bareStart < 0) {
+                bareStart = index;
+                tokens++;
+            }
             if (firstElement && character != ']') values++;
             firstElement = character == '[';
             if (character == '"') {
@@ -254,6 +265,46 @@ public final class ReportCodec {
                 throw new IllegalArgumentException("report exceeds the JSON value limit");
             }
         }
+        if (bareStart >= 0) requireJsonLiteral(text, bareStart, text.length());
+    }
+
+    /**
+     * Throws unless text[start, end) is one JSON literal: true, false, null, or a number
+     * -?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)? of at most MAXIMUM_NUMBER_LENGTH characters
+     * (json-value's own cap). Checked by hand in one pass, so a 4 MB run costs linear time.
+     */
+    private static void requireJsonLiteral(String text, int start, int end) {
+        int length = end - start;
+        if (length == 4 && (text.startsWith("true", start) || text.startsWith("null", start))) return;
+        if (length == 5 && text.startsWith("false", start)) return;
+        if (length > MAXIMUM_NUMBER_LENGTH) throw new IllegalArgumentException("invalid JSON report");
+        int index = start;
+        if (index < end && text.charAt(index) == '-') index++;
+        if (index < end && text.charAt(index) == '0') {
+            index++;
+        } else {
+            int from = index;
+            index = skipDigits(text, index, end);
+            if (index == from) throw new IllegalArgumentException("invalid JSON report");
+        }
+        if (index < end && text.charAt(index) == '.') {
+            int from = ++index;
+            index = skipDigits(text, index, end);
+            if (index == from) throw new IllegalArgumentException("invalid JSON report");
+        }
+        if (index < end && (text.charAt(index) == 'e' || text.charAt(index) == 'E')) {
+            index++;
+            if (index < end && (text.charAt(index) == '+' || text.charAt(index) == '-')) index++;
+            int from = index;
+            index = skipDigits(text, index, end);
+            if (index == from) throw new IllegalArgumentException("invalid JSON report");
+        }
+        if (index != end) throw new IllegalArgumentException("invalid JSON report");
+    }
+
+    private static int skipDigits(String text, int index, int end) {
+        while (index < end && text.charAt(index) >= '0' && text.charAt(index) <= '9') index++;
+        return index;
     }
 
     /**
