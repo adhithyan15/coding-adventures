@@ -32,12 +32,21 @@ kotlin.sourceSets.getByName("test").kotlin.srcDir(
 )
 
 dependencies {
-    testImplementation(kotlin("test"))
-    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
+    testImplementation("com.codingadventures:json-value")
+}
+
+// Tests are a test-bootstrap L0 suite with a main(), not a JUnit discovery run.
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("codingadventures.unixhistory.ModelTestKt")
+    outputs.upToDateWhen { false }
 }
 
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

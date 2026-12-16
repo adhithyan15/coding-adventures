@@ -1,8 +1,9 @@
 package com.codingadventures.imagecodecpng
 
 import com.codingadventures.pixelcontainer.PixelContainer
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -12,22 +13,29 @@ import java.util.HexFormat
 import java.util.Locale
 import java.util.zip.InflaterInputStream
 import javax.imageio.ImageIO
-import org.junit.jupiter.api.Assertions.assertArrayEquals
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Assertions.assertNotNull
-import org.junit.jupiter.api.Assertions.assertThrows
-import org.junit.jupiter.api.Assertions.fail
-import org.junit.jupiter.api.Test
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = PortableConformanceTest()
+    val png = PngTest()
+    suite.test("codecImplementsPixelContainerContract", png::codecImplementsPixelContainerContract)
+    suite.test("callerPixelLimitIsValidatedWithoutCoercion", png::callerPixelLimitIsValidatedWithoutCoercion)
+    suite.test("encoderValidatesExplicitPixelContainerStateBeforeAllocating", png::encoderValidatesExplicitPixelContainerStateBeforeAllocating)
+    suite.test("errorTaxonomyIsImmutableAndPayloadBlind", png::errorTaxonomyIsImmutableAndPayloadBlind)
+    suite.test("apngRefusalPreservesCrcAndFirstChunkPrecedence", png::apngRefusalPreservesCrcAndFirstChunkPrecedence)
+    suite.test("adlerMatchesPublishedBoundaryVector", png::adlerMatchesPublishedBoundaryVector)
+    suite.test("consumesEveryPortableCaseThroughPublicApis", t::consumesEveryPortableCaseThroughPublicApis)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 class PortableConformanceTest {
-    private val json = ObjectMapper()
     private val hex = HexFormat.of()
 
     private data class Chunk(val type: String, val data: ByteArray)
 
-    @Test
     fun consumesEveryPortableCaseThroughPublicApis() {
-        val document = json.readTree(Files.readString(fixturePath()))
+        val document = Node.parse(Files.readString(fixturePath()))
         val cases = document.required("cases")
 
         assertEquals(1, document.required("schema_version").intValue())
@@ -49,17 +57,17 @@ class PortableConformanceTest {
                     "encode" -> assertEncode(fixture)
                     "encode-error" -> assertEncodeError(fixture)
                     "adler32" -> assertAdler(fixture)
-                    else -> fail<Unit>("unknown fixture operation for $id")
+                    else -> fail("unknown fixture operation for $id")
                 }
             } catch (error: AssertionError) {
-                throw AssertionError("portable case failed: $id", error)
+                throw BootstrapAssertionError("portable case failed: $id: $error").also { it.initCause(error) }
             } catch (error: RuntimeException) {
-                throw AssertionError("portable case failed: $id", error)
+                throw BootstrapAssertionError("portable case failed: $id: $error").also { it.initCause(error) }
             }
         }
     }
 
-    private fun assertDecode(fixture: JsonNode) {
+    private fun assertDecode(fixture: Node) {
         val actual = decode(fixture)
         val expected = fixture.required("expected")
         assertEquals(expected.required("width").intValue(), actual.width)
@@ -67,16 +75,16 @@ class PortableConformanceTest {
         assertArrayEquals(bytes(expected.required("rgba_hex").textValue()), actual.data)
     }
 
-    private fun assertDecodeError(fixture: JsonNode) {
+    private fun assertDecodeError(fixture: Node) {
         val error = assertThrows(PngError::class.java) { decode(fixture) }
         val expected = fixture.at("/expected/error_id").textValue()
         assertEquals(expected, error.code)
         assertEquals(expected, error.message)
     }
 
-    private fun decode(fixture: JsonNode): PixelContainer {
+    private fun decode(fixture: Node): PixelContainer {
         val png = bytes(fixture.required("png_hex").textValue())
-        val options = fixture.get("options")
+        val options = if (fixture.has("options")) fixture.required("options") else null
         return if (options == null) {
             decodePng(png)
         } else {
@@ -84,7 +92,7 @@ class PortableConformanceTest {
         }
     }
 
-    private fun assertEncode(fixture: JsonNode) {
+    private fun assertEncode(fixture: Node) {
         val input = fixture.required("input")
         val encoded = encodeFixture(input)
         val expected = fixture.required("expected")
@@ -112,7 +120,7 @@ class PortableConformanceTest {
         assertArrayEquals(bytes(input.required("rgba_hex").textValue()), rgbaBytes(foreign))
     }
 
-    private fun assertEncodeError(fixture: JsonNode) {
+    private fun assertEncodeError(fixture: Node) {
         val error = assertThrows(PngError::class.java) {
             encodeFixture(fixture.required("input"))
         }
@@ -121,7 +129,7 @@ class PortableConformanceTest {
         assertEquals(expected, error.message)
     }
 
-    private fun encodeFixture(input: JsonNode): ByteArray {
+    private fun encodeFixture(input: Node): ByteArray {
         val width = exactFixtureDimension(input.required("width"))
         val height = exactFixtureDimension(input.required("height"))
         return encodePng(
@@ -129,7 +137,7 @@ class PortableConformanceTest {
         )
     }
 
-    private fun exactFixtureDimension(node: JsonNode): Int {
+    private fun exactFixtureDimension(node: Node): Int {
         if (!node.isNumber) throw PngError("invalid-image-dimensions")
         val value = node.doubleValue()
         if (!value.isFinite() || value != kotlin.math.floor(value)
@@ -140,7 +148,7 @@ class PortableConformanceTest {
         return value.toInt()
     }
 
-    private fun assertAdler(fixture: JsonNode) {
+    private fun assertAdler(fixture: Node) {
         val actual = adler32(bytes(fixture.required("input_hex").textValue()))
         assertEquals(
             fixture.at("/expected/adler32_hex").textValue(),
@@ -155,7 +163,7 @@ class PortableConformanceTest {
             val length = readU32(png, offset)
             val end = offset.toLong() + 12L + length
             if (length > Int.MAX_VALUE || end > png.size) {
-                fail<Unit>("encoder produced a truncated chunk")
+                fail("encoder produced a truncated chunk")
             }
             val size = length.toInt()
             val type = String(png, offset + 4, 4, Charsets.US_ASCII)

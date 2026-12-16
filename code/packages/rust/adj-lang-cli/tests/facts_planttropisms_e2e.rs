@@ -5,6 +5,8 @@
 //! the source's Wikipedia "Tropism" citation, and abstains on a word that is not
 //! one of these tropisms (`sound`) — 0 model calls.
 
+#[path = "common/envelope.rs"]
+mod envelope;
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -286,7 +288,7 @@ fn the_framing_envelope_never_reaches_an_answer() {
     )
     .expect("read shipped plant-tropisms.adj");
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"In biology, a tropism is a phenomenon indicating the growth or turning movement of an organism, usually a plant, in response to an environmental stimulus.\"\n    locator \"https://en.wikipedia.org/wiki/Tropism\"\n    trust consensus"
         ),
         "the envelope carries the page's definition of a tropism, verbatim"

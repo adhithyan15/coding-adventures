@@ -1,33 +1,51 @@
+// Test suite for verilog-parser.
+//
+// This suite runs on test-bootstrap's L0 runner (TAP v14), not on JUnit or
+// kotlin.test: `./gradlew test` delegates to the `runTests` JavaExec task,
+// which calls main() below.
 package com.codingadventures.verilogparser
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class VerilogParserTest {
-    @Test
-    fun parsesSimpleModule() {
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("verilog-parser/parsesSimpleModule") {
         val ast = VerilogParser.parseVerilog("module top; endmodule")
 
-        assertEquals("source_text", ast.ruleName)
-        assertTrue(ast.descendantCount() > 0)
+        expect(ast.ruleName).toBe("source_text")
+        expect(ast.descendantCount() > 0).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun defaultVersionMatchesExplicit2005() {
+    suite.add("verilog-parser/defaultVersionMatchesExplicit2005") {
         val defaultAst = VerilogParser.parseVerilog("module top; endmodule")
         val explicitAst = VerilogParser.parseVerilog("module top; endmodule", "2005")
 
-        assertEquals(defaultAst.ruleName, explicitAst.ruleName)
+        expect(explicitAst.ruleName).toBe(defaultAst.ruleName)
+        Verdict.Pass
     }
 
-    @Test
-    fun rejectsUnknownVersion() {
-        val error = assertFailsWith<IllegalArgumentException> {
+    suite.add("verilog-parser/rejectsUnknownVersion") {
+        var error: IllegalArgumentException? = null
+        try {
             VerilogParser.parseVerilog("module top; endmodule", "2099")
+            throw AssertionError("expected IllegalArgumentException to be thrown")
+        } catch (e: IllegalArgumentException) {
+            error = e
         }
 
-        assertTrue(error.message!!.contains("Unknown Verilog version"))
+        expect(error!!.message!!.contains("Unknown Verilog version")).toBeTrue()
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

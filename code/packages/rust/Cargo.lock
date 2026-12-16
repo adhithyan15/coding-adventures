@@ -1262,6 +1262,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-tcp-server"
+version = "0.1.0"
+dependencies = [
+ "board-vm-device",
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-uart"
 version = "0.1.0"
 dependencies = [
@@ -7235,6 +7247,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-entity-handles"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-flight-sim"
 version = "0.1.0"
 dependencies = [
@@ -7252,6 +7273,15 @@ dependencies = [
  "rng",
  "terrain-lod",
  "trig",
+]
+
+[[package]]
+name = "game-grid-nav"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -16910,7 +16940,7 @@ version = "0.1.0"
 
 [[package]]
 name = "warrant-bitblast"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bit-blaster",
  "coding_adventures_test_bootstrap",

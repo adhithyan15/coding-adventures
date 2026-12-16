@@ -7,3 +7,5 @@ includeBuild("../lexer")
 includeBuild("../parser")
 
 includeBuild("../java-lexer")
+
+includeBuild("../test-bootstrap") { name = "test-bootstrap-kt" }

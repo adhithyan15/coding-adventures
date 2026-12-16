@@ -1,0 +1,674 @@
+[
+ {
+  "pmcid": "PMC13336992",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: not a single case: analysis of published case reports",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13342701",
+  "stage": "curation",
+  "reason": "not a case report: preclinical (animal/cell) study; Naranjo appears only in a literature sentence",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13355446",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: review",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13361190",
+  "stage": "curation",
+  "reason": "multiple sequential immune-related adverse events; Naranjo reported for 'each adverse event' (6); no single primary pair",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13372726",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: cohort/retrospective study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13373384",
+  "stage": "curation",
+  "reason": "not a case report: cross-sectional observational study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13375055",
+  "stage": "curation",
+  "reason": "Naranjo mentioned only as literature (FAERS review); authors give no score for their own case",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13381682",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: two cases reported together",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13381695",
+  "stage": "curation",
+  "reason": "multiple events in a liquorice-tablet abuse/withdrawal case (delirium, hypokalaemia, hypertension); Naranjo applies to one of several and the narrative is a 100+ sentence psychiatric admission",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13389932",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: methods study (screening heuristic)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13391845",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: retrospective cohort",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13394923",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: clinical trial",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13395206",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: case series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13401160",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: two-case report",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13401211",
+  "stage": "curation",
+  "reason": "two suspected agents (isotretinoin and rizatriptan) assessed jointly",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13402506",
+  "stage": "curation",
+  "reason": "not a case report: cohort/association study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13412441",
+  "stage": "curation",
+  "reason": "clinical study (probiotics), not a single case report",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13412950",
+  "stage": "curation",
+  "reason": "cohort study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13415827",
+  "stage": "curation",
+  "reason": "not a case report: randomised/clinical study of an algal extract",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13421152",
+  "stage": "curation",
+  "reason": "not a case report: retrospective cohort",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13422524",
+  "stage": "curation",
+  "reason": "authors' total (6, which the standard bands call probable) is explicitly interpreted by them as only a cautious 'possible temporal association' not establishing causality: label self-contradictory",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13428246",
+  "stage": "curation",
+  "reason": "not a case report: herpetological taxonomy paper (Naranjo is an author/place name)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13430088",
+  "stage": "curation",
+  "reason": "not a case report: drug-utilisation study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13440382",
+  "stage": "curation",
+  "reason": "drug-drug interaction (lithium + nabumetone): two suspect drugs, no single primary pair",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13467901",
+  "stage": "curation",
+  "reason": "not a case report: clinical study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13471110",
+  "stage": "curation",
+  "reason": "combination chemotherapy (docetaxel, carboplatin, TCbHP) assessed together; no single suspected drug",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13472391",
+  "stage": "curation",
+  "reason": "not a case report: cross-sectional study of antipsychotic ADRs",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13472930",
+  "stage": "curation",
+  "reason": "two Naranjo assessments for aumolertinib (4 possible, later reassessed 11 definite) around a rechallenge with a second drug; the label depends on timing",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13473360",
+  "stage": "curation",
+  "reason": "not a case report: prediction-model study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13476368",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: pharmacovigilance database study (FAERS/EudraVigilance)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13478337",
+  "stage": "curation",
+  "reason": "not a clinical case (Naranjo is an author citation)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13479847",
+  "stage": "curation",
+  "reason": "case series (four patients)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13492724",
+  "stage": "curation",
+  "reason": "multiorgan toxicity with Naranjo range 4-5 (possible-to-probable); no single score or category",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13494305",
+  "stage": "curation",
+  "reason": "not a case report: risk-factor cohort",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13495616",
+  "stage": "curation",
+  "reason": "several suspected drugs and reactions (itraconazole immediate reaction, micafungin) in a voriconazole desensitisation report; no single primary pair",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13504902",
+  "stage": "curation",
+  "reason": "not a case report: cohort study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13509894",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: case series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13515619",
+  "stage": "curation",
+  "reason": "not a case report: veterinary/molecular survey (Naranjo is a name)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13524159",
+  "stage": "curation",
+  "reason": "not a case report: narrative review of herb-drug interactions",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13525032",
+  "stage": "curation",
+  "reason": "not a case report: basic science (Naranjo is a name)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13526150",
+  "stage": "curation",
+  "reason": "several drugs implicated; Naranjo total/category not stated explicitly",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13529705",
+  "stage": "curation",
+  "reason": "not a case report: database/ICU study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13533202",
+  "stage": "curation",
+  "reason": "case series (retrospective, several patients)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13535294",
+  "stage": "curation",
+  "reason": "not a case report: intervention study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13541743",
+  "stage": "curation",
+  "reason": "dual toxicity (neutropenia and hepatocellular injury) from one drug; two events, Naranjo reported once as 'remained probable (5)'",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13546065",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: case series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13553974",
+  "stage": "curation",
+  "reason": "not a case report: prognostic-tool study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13561136",
+  "stage": "curation",
+  "reason": "several co-suspected drugs scored separately, no single pair",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13561462",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: case series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13563538",
+  "stage": "curation",
+  "reason": "two drug-event pairs (PPI -> iron-deficiency anaemia, domperidone -> galactorrhoea); single Naranjo score of 8 with no pair identified",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13565879",
+  "stage": "curation",
+  "reason": "not a case report: narrative review",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13569512",
+  "stage": "curation",
+  "reason": "cohort / model-development study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13571621",
+  "stage": "curation",
+  "reason": "cohort / model-development study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13582577",
+  "stage": "curation",
+  "reason": "two patients in one report",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13583620",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: case series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13588453",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: multi-patient / review of DOAC urticaria",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13588798",
+  "stage": "curation",
+  "reason": "not a case report: trial/cohort/database/modelling study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13590153",
+  "stage": "curation",
+  "reason": "two drugs scored (quetiapine 5, risperidone 4); title does not name a primary pair",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13592445",
+  "stage": "curation",
+  "reason": "multiorgan toxicity (several events) on a two-drug regimen (rifapentine + isoniazid); no single pair",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13594794",
+  "stage": "curation",
+  "reason": "two co-initiated drugs (atazanavir/ritonavir); authors state Naranjo cannot attribute to either individually",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13597255",
+  "stage": "curation",
+  "reason": "not a case report: trial/cohort/database/modelling study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13597790",
+  "stage": "curation",
+  "reason": "two drugs scored separately (pazopanib 4, axitinib 6)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13599926",
+  "stage": "curation",
+  "reason": "not a case report: trial/cohort/database/modelling study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13603124",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: not a case report: voice-based Parkinson's screening ML paper",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13607169",
+  "stage": "curation",
+  "reason": "not a case report: trial/cohort/database/modelling study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13610133",
+  "stage": "curation",
+  "reason": "not a case report: trial/cohort/database/modelling study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13610417",
+  "stage": "curation",
+  "reason": "not a case report: trial/cohort/database/modelling study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13610982",
+  "stage": "curation",
+  "reason": "systematic review",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13621944",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: three-patient case series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13623548",
+  "stage": "curation",
+  "reason": "two antineoplastic agents assessed together (Naranjo 4 / WHO-UMC possible for both)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13627297",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: systematic review",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13628165",
+  "stage": "curation",
+  "reason": "survey-based analysis",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13630647",
+  "stage": "curation",
+  "reason": "n-of-1 study; Naranjo not applied to the patient",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13632779",
+  "stage": "curation",
+  "reason": "review, not a case",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13637290",
+  "stage": "curation",
+  "reason": "indirect event chain (ICANS -> SIADH) around blinatumomab/dasatinib; primary suspected drug-event pair not identified; Naranjo given only as a range 5-8",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13637779",
+  "stage": "curation",
+  "reason": "not a case report: trial/cohort/database/modelling study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13646078",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: database analysis",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13655817",
+  "stage": "curation",
+  "reason": "not a case report: trial/cohort/database/modelling study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13655905",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: single-centre case series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13658659",
+  "stage": "curation",
+  "reason": "several patients with Naranjo scores 4-7 (case series)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13659183",
+  "stage": "curation",
+  "reason": "not a drug: whole-fruit (cherry) consumption as a sleep aid",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13662283",
+  "stage": "curation",
+  "reason": "review of reported cases, not a single case",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13664990",
+  "stage": "curation",
+  "reason": "review article, not a single case report",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13683810",
+  "stage": "curation",
+  "reason": "two patients reported together (Case 1 and Case 2)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13689969",
+  "stage": "curation",
+  "reason": "two-drug combination (dabrafenib-trametinib); management report; Naranjo not scored for a single drug",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13690439",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: clinical-presentation series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13696006",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: three-patient case series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13702241",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: mechanistic review",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13703662",
+  "stage": "curation",
+  "reason": "Naranjo applied to a secondary fever recrudescence during flomoxef in a patient whose main report is occult metastatic carcinoma; primary drug-event pair unclear",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13710393",
+  "stage": "curation",
+  "reason": "two events (immune-mediated hepatotoxicity scored by RUCAM; HBV reactivation scored by Naranjo as possible +3); primary pair ambiguous",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13713200",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: disproportionality analysis",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13718553",
+  "stage": "curation",
+  "reason": "topical agents (plural, unspecified) in a Lyell's syndrome report; no single suspected drug",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13723079",
+  "stage": "curation",
+  "reason": "no Naranjo score stated by the authors",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13727764",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: prospective case series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13751421",
+  "stage": "curation",
+  "reason": "two-drug combination (aumolertinib + vebreltinib) scored jointly",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13769830",
+  "stage": "curation",
+  "reason": "multisystem adverse events (several events) from one drug; no single primary event",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13773384",
+  "stage": "curation",
+  "reason": "Naranjo only 'possible range' with no score, and the event is attributed mainly to pheochromocytoma; tirzepatide a minor contributor",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13788245",
+  "stage": "curation",
+  "reason": "two co-suspected drugs (rosuvastatin and goserelin) both scored",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13791843",
+  "stage": "curation",
+  "reason": "multiple events (hydralazine-induced lupus, pancytopenia, DIC) in a 340-sentence admission narrative; no single pair",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13792741",
+  "stage": "curation",
+  "reason": "conditional Naranjo (6 probable if no alternative cause accepted, 3-4 possible otherwise): no single authors' score",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13793680",
+  "stage": "curation",
+  "reason": "two cutaneous immune-related events in one patient (double irAE); no single pair",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13800197",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: systematic evidence map",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13808681",
+  "stage": "curation",
+  "reason": "veterinary case (dog), not human pharmacovigilance",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13811871",
+  "stage": "curation",
+  "reason": "Naranjo mention concerns a minor eosinophilia observation within a CNS-infection report; no primary drug-event pair",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13827310",
+  "stage": "curation",
+  "reason": "authors give no Naranjo or WHO-UMC result for their own case (association 'best regarded as possible')",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13830256",
+  "stage": "curation",
+  "reason": "multidimensional pharmacist assessment of several drugs (quetiapine, diazepam); no single Naranjo pair or total stated",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13841899",
+  "stage": "curation",
+  "reason": "three drugs scored for the nerve injury; no single primary pair",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13848576",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: observational/database study",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13850238",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: systematic review",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13853968",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: case series",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13854059",
+  "stage": "curation",
+  "reason": "two patients in one report",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13861476",
+  "stage": "curation",
+  "reason": "deterministic screen (multi-patient/non-case hint in title or abstract) confirmed on title: case series and literature review",
+  "decided_by": "LLM curator (Claude)"
+ }
+]

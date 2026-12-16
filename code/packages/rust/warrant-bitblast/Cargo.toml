@@ -1,6 +1,6 @@
 [package]
 name = "warrant-bitblast"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "VER04w slice 5: lower a hardware-profile Warrant model over Bool and Bits<N> to a bit-blaster and-inverter graph, behind a Backend trait shaped like hw-proof's BvDomain"
 license = "MIT"

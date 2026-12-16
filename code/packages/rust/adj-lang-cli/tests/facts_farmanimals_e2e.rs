@@ -19,6 +19,8 @@
 //! it. Each answer is now pinned to its **whole serialised citation object**,
 //! closing on `"corroborations":[]`.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -272,7 +274,7 @@ fn the_table_shape_matches_the_measured_rows() {
         "five row-level sources, one per row: {body}"
     );
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "this table ships no corroboration at any indent: {body}"
     );
     assert_eq!(

@@ -1,12 +1,35 @@
 package com.codingadventures.javascriptparser;
 
-import org.junit.jupiter.api.Test;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 
-class JavascriptParserTest {
-    @Test
-    void pingReturnsPackageName() {
-        assertEquals("javascript-parser", new JavascriptParser().ping());
+public final class JavascriptParserTest {
+
+    private JavascriptParserTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "pingReturnsPackageName", JavascriptParserTest::pingReturnsPackageName);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, Runnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+            }
+        });
+    }
+
+    static void pingReturnsPackageName() {
+        expect(new JavascriptParser().ping()).toEqual("javascript-parser");
     }
 }
