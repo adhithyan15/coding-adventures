@@ -24,25 +24,43 @@ tasks.withType<JavaCompile> {
 
 dependencies {
     testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
-tasks.test {
-    useJUnitPlatform()
-    finalizedBy(tasks.jacocoTestReport)
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.historicalwebkt.HistoricalWebAssuranceTestKt")
+    outputs.upToDateWhen { false }
 }
 
 jacoco { toolVersion = "0.8.14" }
 
+jacoco.applyTo(runTests.get())
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
+    finalizedBy(tasks.jacocoTestReport)
+}
+
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
-    reports { xml.required.set(true); html.required.set(true) }
+    dependsOn(runTests)
+    executionData.setFrom(
+        runTests.get().extensions.getByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java).destinationFile,
+    )
+    reports {
+        xml.required.set(true)
+        html.required.set(true)
+    }
 }
 
 tasks.jacocoTestCoverageVerification {
     dependsOn(tasks.jacocoTestReport)
+    executionData.setFrom(
+        runTests.get().extensions.getByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java).destinationFile,
+    )
     violationRules {
         rule {
             limit {
