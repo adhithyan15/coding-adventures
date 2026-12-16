@@ -34,7 +34,7 @@ import make_specs as M  # noqa: E402
 import naranjo  # noqa: E402
 import pytest  # noqa: E402
 import verify_dataset as V  # noqa: E402
-from common import char_to_byte_offsets, sha256_hex  # noqa: E402
+from common import char_to_byte_offsets, dumps, sha256_hex  # noqa: E402
 from llm import ALLOWED_RENDERERS  # noqa: E402
 from phrasebank.bank import Bank  # noqa: E402
 
@@ -305,13 +305,14 @@ def good_records() -> list[dict]:
 
 
 def check(rec, specs=None):
-    return V.check_record(rec, None, specs)[0]
+    return V.check_record(rec, None, specs, allow_llm_synth=True)[0]
 
 
-def test_good_records_pass_with_and_without_specs():
+def test_good_records_pass_only_when_allowed_and_with_specs():
     for r in good_records():
-        assert check(r) == []
         assert check(r, SPECS) == []
+        assert check(r) == ["llm_synth_without_specs"]  # --allow-llm-synth needs --llm-specs
+        assert V.check_record(r, None, SPECS)[0] == ["llm_synth_not_allowed"]  # off by default
 
 
 CONTROLS = {
@@ -354,13 +355,18 @@ def test_spec_binding_controls():
 
 
 def test_dataset_cli_accepts_the_fixture_tier(tmp_path, monkeypatch):
-    p = tmp_path / "t.jsonl"
-    p.write_text("".join(json.dumps(r) + "\n" for r in good_records()))
-    assert V.main([str(p), "--llm-specs", str(HERE / "specs.jsonl")]) == 0
+    p = tmp_path / "llm_synth.jsonl"  # the tier's own file name (verify_dataset.TIER_FILES)
+    # canonical lines (verify_dataset.parse_line); the fixture file is not in data/manifest.json, so it is unpinned
+    p.write_text("".join(dumps(r) + "\n" for r in good_records()))
+    specs = str(HERE / "specs.jsonl")
+    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs, "--allow-unpinned-files"]) == 0
+    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs]) == 1  # not the manifest's bytes
+    assert V.main([str(p), "--llm-specs", specs, "--allow-unpinned-files"]) == 1  # not allowed by default
+    assert V.main([str(p), "--allow-llm-synth"]) == 2  # allowed only against specs
     bad = good_records()
     bad[0] = reseal(bad[0], extra="\nA probable case.")
-    p.write_text("".join(json.dumps(r) + "\n" for r in bad))
-    assert V.main([str(p)]) == 1
+    p.write_text("".join(dumps(r) + "\n" for r in bad))
+    assert V.main([str(p), "--allow-llm-synth", "--llm-specs", specs, "--allow-unpinned-files"]) == 1
 
 
 # --- negative controls added after the security review: invisible / look-alike characters ---
