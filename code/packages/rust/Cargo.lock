@@ -18683,6 +18683,8 @@ dependencies = [
  "interpreter-ir",
  "jit-core",
  "lang-aot",
+ "nib-iir-compiler",
+ "nib-type-checker",
  "x86_64-backend",
  "x86_64-encoder",
 ]
