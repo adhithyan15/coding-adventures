@@ -330,6 +330,11 @@ impl Transition {
                 "a system with no initial-state predicate was asked for it".to_string(),
             ));
         };
+        if s.len() != self.s.len() {
+            return Err(Failure::Internal(
+                "graph replay: the state has the wrong length".to_string(),
+            ));
+        }
         let all: Vec<bool> = vec![false; self.i.len()]
             .into_iter()
             .chain(s.iter().copied())

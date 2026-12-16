@@ -505,13 +505,21 @@ pub(crate) fn hex64(what: &str, s: &str) -> Result<(), Failure> {
     }
 }
 
-/// `hnlf-sha256:` or `warrant:`, then 64 lower-case hex digits: what a row's `netlist` and
-/// `module-sha` fields may say a row is about (an HNLF netlist, or the document of a Warrant
-/// machine, VER04y 7.1). A brick row keeps the stricter [`sha_id`].
+/// `warrant:` and 64 lower-case hex digits: what the `netlist` and `module-sha` fields of an
+/// `init` row or a system `refine` row say the row is about (the document of a system with no
+/// reset pin, VER04y 7.1). An `hnlf-sha256:` id is refused here on purpose: a netlist always has
+/// a reset pin, so no netlist system emits these rows, and a forged one must not pass for it.
+/// Every other row keeps the stricter [`sha_id`].
 pub(crate) fn system_id(what: &str, s: &str) -> Result<(), Failure> {
     match s.strip_prefix("warrant:") {
         Some(h) => hex64(what, h),
-        None => sha_id(what, s),
+        None => Err(Failure::finding(
+            Code::Hw10,
+            format!(
+                "{what} of a system with no reset pin must be warrant:<64 hex digits> (got {} bytes)",
+                s.len()
+            ),
+        )),
     }
 }
 
@@ -1009,6 +1017,12 @@ impl Row {
         let iface = self.iface.as_deref().unwrap_or("");
         let refine_form = iface_part(iface, "boundary").is_some();
         let has = |name: &str| iface_part(iface, name).is_some();
+        // The system labels are spoofable on no other kind of row.
+        if (label == crate::labels::LABEL_REFINE_SYSTEM && !self.is_system_refine())
+            || (label == crate::labels::LABEL_INIT_SYSTEM && self.kind != Some(RowKind::Init))
+        {
+            return bad("a system label belongs to a system refine row or an init row only");
+        }
         let parsed = |name: &str| iface_part(iface, name).and_then(|v| v.parse::<u32>().ok());
         match self.kind {
             Some(RowKind::Refine) => {

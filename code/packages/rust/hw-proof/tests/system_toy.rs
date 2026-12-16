@@ -1139,6 +1139,41 @@ fn a_row_that_misstates_its_citation_does_not_pass_the_audit() {
     );
     assert!(bad.render().is_err());
 
+    // A system label on a row of another kind is refused (no spoofing through the other arms).
+    let sys_label = hw_proof::labels::LABEL_REFINE_SYSTEM.to_string();
+    let init_label = hw_proof::labels::LABEL_INIT_SYSTEM.to_string();
+    for kind in [
+        None,
+        Some(RowKind::Reset),
+        Some(RowKind::ResetSecondForm),
+        Some(RowKind::InvariantBase),
+        Some(RowKind::InvariantStep),
+        Some(RowKind::Bmc),
+        Some(RowKind::StepEquiv),
+        Some(RowKind::Refine),
+    ] {
+        for label in [&sys_label, &init_label] {
+            for base in [&rows[0], &rows[1]] {
+                let mut bad = base.clone();
+                bad.kind = kind;
+                bad.label = label.clone();
+                // (A refine row with the refine label is the one legitimate case.)
+                let legit =
+                    kind == Some(RowKind::Refine) && *label == sys_label && base.id == REFINE;
+                if !legit {
+                    assert!(bad.render().is_err(), "{kind:?} {label}");
+                }
+            }
+        }
+    }
+    // A netlist id on a system row: a forged row for a netlist (which always has a reset pin).
+    for row in &rows[..2] {
+        let mut bad = row.clone();
+        bad.netlist = format!("hnlf-sha256:{}", sha256_hex(b"n"));
+        bad.module_sha = bad.netlist.clone();
+        assert!(bad.render().is_err());
+    }
+
     // The labels belong to their kinds.
     let mut bad = rows[0].clone();
     bad.label = hw_proof::labels::LABEL_REFINE_SYSTEM.to_string();
@@ -1149,6 +1184,20 @@ fn a_row_that_misstates_its_citation_does_not_pass_the_audit() {
 
     // A row of a system is not a basis for an ISA-equivalence claim (it is no netlist row).
     assert!(!rows[1].supports_isa_equivalence(&["a"], &["b"], &["c"]));
+}
+
+#[test]
+fn a_system_with_no_reset_pin_may_not_be_a_netlist_by_identity() {
+    let (m, p0, vok) = (ToyMachine { excluded: 3 }, Phase0, VOk);
+    let r = refinement(&m, 2, &p0, &vok);
+    let mut toy = Toy::new(Bug::None);
+    toy.identity.netlist = format!("hnlf-sha256:{}", sha256_hex(b"n"));
+    toy.identity.module_sha = toy.identity.netlist.clone();
+    finding(
+        prove_system(&claim(&r), &toy, &Limits::default()),
+        Code::Hw10,
+        "warrant:",
+    );
 }
 
 #[test]

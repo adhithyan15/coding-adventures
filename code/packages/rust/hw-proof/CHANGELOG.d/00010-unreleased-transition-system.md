@@ -27,3 +27,9 @@
   and pins `iinit=` to init rows. `rung_of` now keys on `kind == Refine` (a refine row that cites no inv and no
   reset reads Tested alone); every committed netlist refine row already cited both, so no Ingot-4 rung moved.
 - The duplicate-port scan uses a `HashSet`.
+### Fixed (review round 3)
+- LOW-1: the system labels are refused on every row that is not a system refine row (`LABEL_REFINE_SYSTEM`) or an
+  init row (`LABEL_INIT_SYSTEM`), in `refine_story`, so no other kind can carry them.
+- LOW-2: `system_id` accepts `warrant:` only; an init or system refine row with an `hnlf-sha256:` id is refused,
+  and `prove_over` refuses a reset-free system with such an identity (HW10). No committed receipt byte changes.
+- `Transition::init_at` checks the state length (Internal) instead of reaching the simulator's assertion.

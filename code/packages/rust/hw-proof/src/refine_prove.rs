@@ -3388,6 +3388,27 @@ mod tests {
         let r: &dyn Replay = &system;
         assert!(matches!(r.init(&[]), Err(Failure::Internal(_))));
         assert!(matches!(t.init_at(&[]), Err(Failure::Internal(_))));
+        // With an I.init, a state of the wrong length is an internal error, not a panic.
+        let mut g = Aig::new();
+        let (i, s) = (g.input(), g.input());
+        let port = |n: &str, e| hnl_aig::Port {
+            name: n.to_string(),
+            bits: BitVec { bits: vec![e] },
+            clock_bit: None,
+        };
+        let with_init = Transition::from_parts(crate::system::TransitionParts {
+            aig: g,
+            i: vec![i],
+            s: vec![s],
+            d: vec![s],
+            o: vec![s],
+            input_ports: vec![port("i", i)],
+            output_ports: vec![port("o", s)],
+            init: Some(!s),
+        })
+        .unwrap();
+        assert!(matches!(with_init.init_at(&[]), Err(Failure::Internal(_))));
+        assert!(with_init.init_at(&[false]).unwrap());
         assert!(matches!(t.run(&[], &[]), Err(Failure::Internal(_))));
         let zeros = vec![false; CutShape::s(t).len()];
         assert!(matches!(

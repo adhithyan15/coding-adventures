@@ -2295,6 +2295,11 @@ Readings taken where VER04y 7 is silent, all the conservative choice:
   The `iface` gains `ainv=<h>` only when the machine has an `A.inv`, and `iinit=<h>` on an `init` row
   (the digest of `I.init`); no committed Ingot-4 claim has an `A.inv`, so every committed row is
   byte-identical. A replay engine's answer is shape-checked (an internal error, never a panic).
+* Review round 3: the `netlist` and `module-sha` fields of an `init` row and of a system `refine` row accept
+  `warrant:<hex64>` ids only (an `hnlf-sha256:` id is refused, and `prove_over` refuses a reset-free
+  system whose identity is one): a netlist always has a reset pin, so no netlist system emits these rows, and a
+  forged one must not pass for it. `LABEL_REFINE_SYSTEM` is allowed on a system refine row only and
+  `LABEL_INIT_SYSTEM` on an init row only; every other kind refuses both.
 * **Deferred to 6b:** the kind tables of `ca-assurance-report` (`src/hardware.rs`,
   `src/hardware_receipts.rs`) and `ingot4-proofs/src/evidence.rs` do not yet know the `init` kind; a
   receipt with an `init` row is not yet readable by them.
