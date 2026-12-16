@@ -87,12 +87,13 @@ def risk_coverage(rows: list[dict]) -> list[dict]:
     """Answered cases sorted by confidence (high first); one point per distinct threshold."""
     ans = sorted((r for r in rows if r["category"] is not None and r.get("confidence") is not None),
                  key=lambda r: -r["confidence"])
-    n, out, wrong = len(rows), [], 0
+    n, out, wrong, maj_wrong = len(rows), [], 0, 0
     for i, r in enumerate(ans, 1):
         wrong += r["category"] != r["gold"]
+        maj_wrong += r["gold"] != MAJORITY          # the majority baseline's risk on the SAME answered cases
         if i == len(ans) or ans[i]["confidence"] != r["confidence"]:
             out.append(dict(threshold=round(r["confidence"], 6), coverage=round(i / n, 4), risk=round(wrong / i, 4),
-                            answered=i))
+                            majority_risk_same_cases=round(maj_wrong / i, 4), answered=i))
     return out
 
 

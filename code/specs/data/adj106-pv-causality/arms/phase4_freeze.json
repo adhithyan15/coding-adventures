@@ -1,0 +1,603 @@
+{
+ "arms_frozen": [
+  "v2",
+  "v1",
+  "qwen-A",
+  "qwen-B",
+  "phi-A",
+  "phi-B",
+  "majority"
+ ],
+ "chat_formats": {
+  "phi4": {
+   "sys_close_user_open": "<|end|><|user|>",
+   "sys_open": "<|system|>",
+   "user_close_asst_open": "<|end|><|assistant|>"
+  },
+  "qwen3_nothink": {
+   "sys_close_user_open": "<|im_end|>\n<|im_start|>user\n",
+   "sys_open": "<|im_start|>system\n",
+   "user_close_asst_open": "<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+  }
+ },
+ "code_sha256": {
+  "arms/llm_arms.py": "fb724e7255cb14f17721be64c94983cd4cc65907aa6092496031a8f13af93d66",
+  "arms/parse.py": "74f47202a02b2f157c450896eac24996f21c27ee903f16edf2e70aa279ca5364",
+  "arms/run_arms.py": "bb85b3d76bf37419bbf625821c4eb8421c02e8903acd9d2477f64e4ae65d078c",
+  "arms/score_dev.py": "342b2e38243e728ab7b86e8181d745394d9f0f298f8b3b577986b2103db6836a",
+  "arms/v1_dev.py": "0c5c66756cd1af7bed150bcb3a89d225fc186d45efe69ed0139b0120c199f1c9",
+  "benchmark/canon.py": "235a3db8b718d70a420a81a0bdf281e43521552a56d595c2af7fea496ae8fad6",
+  "extractor/adj106_core.py": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+  "extractor/pipeline.py": "d450602876755e0ed7af9ddd246c62aace183c7993ce7c2bd25d64e272cb666d",
+  "rulebook/naranjo.py": "9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177",
+  "training/common.py": "96b91cba4971cdfde755b46bec10d8b160fe7c285caaef0d5048bdd5fc8b03b0"
+ },
+ "decoding": {
+  "A": {
+   "method": "option log-probability after forced prefix",
+   "options": [
+    "definite",
+    "probable",
+    "possible",
+    "doubtful",
+    "abstain"
+   ],
+   "prefix": "{\"category\": \"",
+   "tie_break": "earlier option"
+  },
+  "B": {
+   "max_quote_chars": 300,
+   "max_tokens": 1200,
+   "method": "greedy, json-schema grammar",
+   "min_p": 0.0,
+   "repeat_penalty": 1.0,
+   "temperature": 0.0,
+   "top_k": 1,
+   "top_p": 1.0
+  },
+  "context": {
+   "margin": 32,
+   "marker": "\n[... report truncated ...]",
+   "rule": "head truncation at whitespace to fit mode-B prompt + max_tokens + margin"
+  },
+  "n_batch": 2048,
+  "n_ctx": 8192,
+  "n_threads": 3,
+  "n_threads_batch": 3,
+  "seed": 106
+ },
+ "dev_reference": {
+  "decisions_sha256": "8fa2c13a894210d8ac7259c08c760591caf8cb7e4fded0a077565fb276ae6fcf",
+  "phase3_dev_json_sha256": "d8c3a2bc9b50d1bcca94301a00575f4c9aeb0435805248b90e8a7cc078d72e2e"
+ },
+ "execution": {
+  "affinity": "taskset -c 1-3",
+  "n_threads": 3,
+  "nice": 10
+ },
+ "freeze_sha256": "8e689d4265ee8d3d0d0460da7c92cb6630ef34412048d46c1b2c53954070c6ea",
+ "gate": {
+  "abstention": "rulebook/naranjo.assess_naranjo (README 6.2) + malformed_output",
+  "quote_locator": "pipeline.QuoteJsonExtractor (absent or ambiguous quote rejected)",
+  "span_check": "training/common.verify_span (strict, README 5)"
+ },
+ "mode_a_prefix": "{\"category\": \"",
+ "models": {
+  "phi": {
+   "chat": "phi4",
+   "file": "Phi-4-mini-instruct-Q4_K_M.gguf",
+   "license": "MIT",
+   "repo": "unsloth/Phi-4-mini-instruct-GGUF",
+   "revision": "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
+   "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
+  },
+  "qwen": {
+   "chat": "qwen3_nothink",
+   "file": "Qwen3-8B-Q4_K_M.gguf",
+   "license": "Apache-2.0",
+   "repo": "Qwen/Qwen3-8B-GGUF",
+   "revision": "7c41481f57cb95916b40956ab2f0b139b296d974",
+   "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+  }
+ },
+ "not_frozen": [
+  "*-B-firstocc (secondary sensitivity analysis)"
+ ],
+ "parse_limits": {
+  "max_quote_chars": 300,
+  "max_raw_chars": 16000
+ },
+ "prompts": {
+  "a_prefix": "37412acde7a6b261e0765dd341e6bbdce2be62e6ca2f9ce95d08b34869bff054",
+  "bundle": "b020f59230d2aabce23859a9122ca2bac0759a9a8e339caadb9db93c500fa85b",
+  "chat_formats.json": "df46f87d8e91a10357101de3a1d4c70a6face513f5869234ceff71f276e4a74b",
+  "schema_b.json": "7215ebf4395956b9b3986383bf5854fc8903aff7ce6e9de5d021557c6e25bad9",
+  "system.txt": "0352f028a8d1c60407126df94415d42c00a9c494cb40a0f04fbd4ac807207c45",
+  "task_a.txt": "1e965ee9e311a57bff245ec37fc722cc87c4fb8c13afa14b387674e51826bc0b",
+  "task_b.txt": "b73187f4ced054f950072ba2e03810e032b8714794435285c7025edbb02e7359",
+  "user_head.txt": "b905919217e9f4a91daaa2e0bf6bfd1d404915d119de21c7593894de7c339ff0"
+ },
+ "runtime": {
+  "phi": {
+   "llama_cpp_python": "0.3.16",
+   "llama_cpp_python_sdist_sha256": "34ed0f9bd9431af045bb63d9324ae620ad0536653740e9bb163a2e1fcb973be6",
+   "llama_cpp_system_info": "CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 |"
+  },
+  "qwen": {
+   "llama_cpp_python": "0.3.16",
+   "llama_cpp_python_sdist_sha256": "34ed0f9bd9431af045bb63d9324ae620ad0536653740e9bb163a2e1fcb973be6",
+   "llama_cpp_system_info": "CPU : SSE3 = 1 | SSSE3 = 1 | AVX = 1 | AVX_VNNI = 1 | AVX2 = 1 | F16C = 1 | FMA = 1 | BMI2 = 1 | AVX512 = 1 | AVX512_VBMI = 1 | AVX512_VNNI = 1 | AVX512_BF16 = 1 | AMX_INT8 = 1 | LLAMAFILE = 1 | OPENMP = 1 | REPACK = 1 |"
+  }
+ },
+ "schema": "adj106.phase4_freeze/1",
+ "schema_b": {
+  "additionalProperties": false,
+  "properties": {
+   "adverse_event_quote": {
+    "maxLength": 300,
+    "minLength": 1,
+    "type": "string"
+   },
+   "alternative_causes": {
+    "anyOf": [
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "const": "not_reported"
+       },
+       "quote": {
+        "const": ""
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "enum": [
+         "present",
+         "absent"
+        ]
+       },
+       "quote": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "dechallenge": {
+    "anyOf": [
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "const": "not_reported"
+       },
+       "quote": {
+        "const": ""
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "enum": [
+         "positive",
+         "negative",
+         "not_done"
+        ]
+       },
+       "quote": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "dose_response": {
+    "anyOf": [
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "const": "not_reported"
+       },
+       "quote": {
+        "const": ""
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "enum": [
+         "yes",
+         "no"
+        ]
+       },
+       "quote": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "drug_level_toxic": {
+    "anyOf": [
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "const": "not_reported"
+       },
+       "quote": {
+        "const": ""
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "enum": [
+         "toxic",
+         "not_toxic"
+        ]
+       },
+       "quote": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "objective_evidence": {
+    "anyOf": [
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "const": "not_reported"
+       },
+       "quote": {
+        "const": ""
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "enum": [
+         "yes",
+         "no"
+        ]
+       },
+       "quote": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "placebo_given": {
+    "anyOf": [
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "const": "not_reported"
+       },
+       "quote": {
+        "const": ""
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "enum": [
+         "reaction_recurred",
+         "no_reaction"
+        ]
+       },
+       "quote": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "previous_similar_reaction": {
+    "anyOf": [
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "const": "not_reported"
+       },
+       "quote": {
+        "const": ""
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "enum": [
+         "yes",
+         "no"
+        ]
+       },
+       "quote": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "prior_literature_reports": {
+    "anyOf": [
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "const": "not_reported"
+       },
+       "quote": {
+        "const": ""
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "enum": [
+         "yes",
+         "no"
+        ]
+       },
+       "quote": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "rechallenge": {
+    "anyOf": [
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "const": "not_reported"
+       },
+       "quote": {
+        "const": ""
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "enum": [
+         "positive",
+         "negative",
+         "not_done"
+        ]
+       },
+       "quote": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     }
+    ]
+   },
+   "suspect_drug_quote": {
+    "maxLength": 300,
+    "minLength": 1,
+    "type": "string"
+   },
+   "temporal_sequence": {
+    "anyOf": [
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "const": "not_reported"
+       },
+       "quote": {
+        "const": ""
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     },
+     {
+      "additionalProperties": false,
+      "properties": {
+       "answer": {
+        "enum": [
+         "compatible",
+         "incompatible"
+        ]
+       },
+       "quote": {
+        "maxLength": 300,
+        "minLength": 1,
+        "type": "string"
+       }
+      },
+      "required": [
+       "answer",
+       "quote"
+      ],
+      "type": "object"
+     }
+    ]
+   }
+  },
+  "required": [
+   "suspect_drug_quote",
+   "adverse_event_quote",
+   "prior_literature_reports",
+   "temporal_sequence",
+   "dechallenge",
+   "rechallenge",
+   "alternative_causes",
+   "placebo_given",
+   "drug_level_toxic",
+   "dose_response",
+   "previous_similar_reaction",
+   "objective_evidence"
+  ],
+  "type": "object"
+ },
+ "selector_sha256": {
+  "arms/devset.py": "924188d5659d543e360a77641addf3af284e9f49aa16a48e333393e4aaff06c9"
+ },
+ "statement": "Frozen after the phase-3 dev run. Phase 4 runs each arm ONCE on the test split with exactly these prompts, decoding, gate thresholds, models and code. The only permitted change is the case-selection predicate (the 'selector' file). No test case was run, read or scored in phase 3.",
+ "v1": {
+  "code_sha256": "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
+  "min_conf": 0.0,
+  "role": "reference row (v1's own code at git c18254ff7df, run by arms/v1_dev.py)",
+  "thresholds": {
+   "item": 0.9,
+   "other": 0.2
+  },
+  "train_meta_sha256": "d8c350522ee22b08c3119c14607dc5587dd66ae75c62dc51d00d9861552539ad",
+  "weights_file_sha256": "f1380297bdc28e04b8b66da61068d0df32c767f9d73447a1d12179fb5df4b66c",
+  "weights_sha256_params": "6531b7ba28a801c651034359de3cbeeac9d163aa538bc6ac2133895b7513544b"
+ },
+ "v2": {
+  "min_conf": 0.0,
+  "role": "primary (ours)",
+  "thresholds": {
+   "item": 0.9,
+   "other": 0.5
+  },
+  "thresholds_file_sha256": "e5879bfd187063439ab90392b6668d2d54bb63fc3f56e8ae87e105a75a5db6a7",
+  "train_meta_sha256": "56142400c206d03016a87ea2265e1fcfa7a08a58b9953451f1efc9a1a3363d8b",
+  "weights_file_sha256": "62a5a139def373027507a278f98f89068d797d3400bcc294896ac1e47f1e7505",
+  "weights_sha256_params": "eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612"
+ }
+}

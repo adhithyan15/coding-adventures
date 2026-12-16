@@ -130,13 +130,16 @@ def main(argv=None) -> None:
             L.append(f"| `{a2}` | {f['n']} | {f['right']} | {pct(f['accuracy'])} {ci(f['accuracy_ci'])} | "
                      f"{p['definite']} / {p['probable']} / {p['possible']} / {p['doubtful']} |")
     L += ["",
-          "## 7. Risk-coverage (arms with a confidence)", ""]
+          "## 7. Risk-coverage (arms with a confidence)", "",
+          "Coverage and risk (error rate on answered cases) as the confidence threshold rises; in brackets the majority "
+          "baseline's risk on the same answered cases (selective accuracy is only informative against that).", ""]
     for a2 in arms_in(d["arms"]):
         rc = d["arms"][a2].get("risk_coverage")
         if not rc:
             continue
         pts = rc if len(rc) <= 12 else [rc[int(round(i * (len(rc) - 1) / 11))] for i in range(12)]
-        L += [f"`{a2}`: " + "; ".join(f"cov {pct(p['coverage'])} risk {pct(p['risk'])}" for p in pts), ""]
+        L += [f"`{a2}`: " + "; ".join(f"cov {pct(p['coverage'])} risk {pct(p['risk'])} (majority {pct(p.get('majority_risk_same_cases'))})"
+                                    for p in pts), ""]
     L += ["## 8. Cost", "", "| arm | n | wall s/doc mean (median) | prompt tokens mean (evaluated after KV reuse) | generated tokens mean (max) "
           "| truncated reports |", "|---|---|---|---|---|---|"]
     for a2, c in sorted(d["cost"].items()):
