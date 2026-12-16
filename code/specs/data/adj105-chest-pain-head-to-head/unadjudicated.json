@@ -1,0 +1,1129 @@
+{
+ "note": "screened-pass PMCIDs the curator did not adjudicate (title-blacklisted as clearly off-scope, or not reached). Not exclusions on the merits.",
+ "pmcids": [
+  {
+   "pmcid": "PMC13345708",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13350367",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13350394",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13352077",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13355651",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13355744",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13357981",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13360820",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13365682",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13366072",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13366123",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13367630",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13376977",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13379856",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13379904",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13380022",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13380155",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13384832",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13387028",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13387058",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13388458",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13389906",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13395559",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13400194",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13402143",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13402197",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13402882",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13402884",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13414136",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13420568",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13420693",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13421130",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13422520",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13422631",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13424611",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13427051",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13428548",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13428982",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13429863",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13429995",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13431025",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13432561",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13433546",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13436859",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13437446",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13439979",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13440814",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13442741",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13444721",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13446757",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13448000",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13450797",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13451950",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13452741",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13452984",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13453302",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13453322",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13453729",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13453790",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13456734",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13456900",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13459961",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13466758",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13470253",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13470255",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13471718",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13472480",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13473838",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13475774",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13475827",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13476043",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13476550",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13477737",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13477785",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13480240",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13480922",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13482075",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13485795",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13488025",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13489151",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13492340",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13498975",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13500261",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13501093",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13502877",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13503020",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13505320",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13505857",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13505860",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13511923",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13517982",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13517984",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13517987",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13518044",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13518187",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13519047",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13519885",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13521031",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13522773",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13523391",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13523456",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13523459",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13524521",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13524523",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13524682",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13524710",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13525186",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13525623",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13525785",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13525846",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13525941",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13526316",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13526991",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13527185",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13527461",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13529147",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13529398",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13529609",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13530497",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13531082",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13532373",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13533702",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13536969",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13536977",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13537169",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13537527",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13537811",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13539056",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13539339",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13540604",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13544278",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13544606",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13544714",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13544756",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13544807",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13544853",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13546124",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13546738",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13548362",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13549083",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13549579",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13551564",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13551740",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13554403",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13554543",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13556276",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13557427",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13558226",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13561226",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13561241",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13562053",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13562387",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13562407",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13562913",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13563265",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13563542",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13564053",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13564385",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13566064",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13569082",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13570503",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13570705",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13571336",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13571391",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13572579",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13574376",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13574419",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13575784",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13580695",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13584907",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13585285",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13587747",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13588605",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13589695",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13591671",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13592445",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13593125",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13593130",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13597349",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13598519",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13598677",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13599294",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13599609",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13600038",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13600232",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13602015",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13602646",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13602649",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13602833",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13612751",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13614264",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13615869",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13615900",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13616535",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13617368",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13617683",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13618380",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13618809",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13621178",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13621400",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13623217",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13623231",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13625608",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13625755",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13627917",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13628507",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13628921",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13630276",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13632321",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13632665",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13633831",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13633882",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13634620",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13634621",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13635400",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13635543",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13638539",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13639334",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13640136",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13641974",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13642045",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13643463",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13643477",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13643584",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13643588",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13649067",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13651146",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13652012",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13652021",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13653437",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13654142",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13654238",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13655015",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13655577",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13656691",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13657267",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13657445",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13657451",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13657600",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13657846",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13658108",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13658853",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13659130",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13659673",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13660056",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13660178",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13660180",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13660278",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13660941",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13660961",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13664445",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13664512",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13667891",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13669883",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13669894",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13669926",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13669945",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13669951",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13670675",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13670814",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13673638",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13673769",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13674857",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13675733",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13676014",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13676068",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13676073",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13676434",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13676446",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13677122",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13679017",
+   "title_blacklisted": true
+  },
+  {
+   "pmcid": "PMC13679242",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13679633",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13679810",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13680243",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13680820",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13680883",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13681166",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13681805",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13684347",
+   "title_blacklisted": false
+  },
+  {
+   "pmcid": "PMC13685361",
+   "title_blacklisted": false
+  }
+ ]
+}

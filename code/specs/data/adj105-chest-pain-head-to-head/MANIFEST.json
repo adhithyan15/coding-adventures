@@ -1,0 +1,4293 @@
+{
+ "schema": "adj105-benchmark-manifest/1",
+ "frozen": true,
+ "cutoff_first_publication_date": "2026-07-01",
+ "split_rule": "dev if int(sha256(PMCID)[:8],16) % 100 < 30 else test",
+ "canonicalizer": {
+  "file": "canon.py",
+  "sha256": "2388adca8fca60e7d13116984c55532ecff277e21ddf7835b1952edb1fc3055f"
+ },
+ "segmenter": {
+  "file": "curate.py",
+  "sha256_of_curate_py_at_build": "270916f70fc7cbdf1dd8c4fe7c673a1668ea058fff4df3cb333e8275a570dbd0"
+ },
+ "rulebook": {
+  "path": "code/specs/data/adj48/rulebook.adj",
+  "sha256": "d5fa760fccef9aef12cf7a1fc8469da43821328054b513e32fe02fc531af97c6",
+  "status": "frozen pre-test rulebook; not edited by ADJ105 phase 0"
+ },
+ "cases": [
+  {
+   "pmcid": "PMC13330564",
+   "doi": "10.56305/001c.162048",
+   "pmid": "42405377",
+   "first_publication_date": "2026-07-01",
+   "journal": "Journal of Brown hospital medicine",
+   "license": "cc by-nc",
+   "text_redistributable": true,
+   "xml_sha256": "994122864d2bad6ffa641afed9e7628c03f55c9fe8192b0c29c4826d2ee06e5c",
+   "canonical_text_sha256": "bbffd429fbd8b5a96b3e352ca6fec14fa174ae858dcac809bb028414167744ad",
+   "canonical_text_bytes": 14656,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "angiography no obstruction + echo",
+    "final_dx": "Takotsubo cardiomyopathy after electroconvulsive therapy",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        5738,
+        6120
+       ]
+      ],
+      "text_sha256": "aff9c732ec98e1ad4155dc6d65eb590ded73bf0c1d781bf94b93303097408961"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        5868,
+        6120
+       ]
+      ],
+      "text_sha256": "8450934064d51272c20d7e726aa83f869f6b2fbd0564e365496393e799050d5b"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5738,
+        5867
+       ],
+       [
+        6292,
+        6405
+       ]
+      ],
+      "text_sha256": "18bfbc9c326cfd66c09d955fa83019a77c80de36aadb8bca3197398c05ba616f"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3742,
+      4812
+     ],
+     [
+      4813,
+      5502
+     ],
+     [
+      5588,
+      5653
+     ]
+    ],
+    "text_sha256": "8b681359db66c73ced06ef3ae900c2435a7eaa0ccf811e2227f2762c41ebb6a2",
+    "n_bytes": 1826
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "Sentence 40 (troponin 'maximum') excluded as it reports a peak, not an initial value; 42 (serial EKG) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       27,
+       39
+      ],
+      [
+       41,
+       41
+      ]
+     ],
+     "acs": [
+      [
+       43,
+       43
+      ],
+      [
+       44,
+       44
+      ]
+     ],
+     "final_dx": [
+      [
+       44,
+       44
+      ]
+     ],
+     "disposition": [
+      [
+       43,
+       43
+      ],
+      [
+       47,
+       47
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13332496",
+   "doi": "10.1093/ehjcr/ytag472",
+   "pmid": "42405235",
+   "first_publication_date": "2026-07-04",
+   "journal": "European heart journal. Case reports",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "ff7a255d8bbed4003c8980b1ba89cf49089cde7b64556236d83e9caa6a3073bd",
+   "canonical_text_sha256": "c3737e9aed3afadd65232eec03656c9db47c1f1605b3a443da116b5d2622ccbe",
+   "canonical_text_bytes": 15355,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "angiography without culprit stenosis + CMR definitive",
+    "final_dx": "Loeffler (eosinophilic) endocarditis in hypereosinophilic syndrome, mimicking NSTEMI",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4968,
+        5493
+       ],
+       [
+        5494,
+        5621
+       ],
+       [
+        5715,
+        5938
+       ]
+      ],
+      "text_sha256": "5daeabb843061ef57d1099e4ae5e0e5b8050d82f95db6cbded071c7cefa54dec"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        5715,
+        5938
+       ],
+       [
+        5939,
+        6323
+       ]
+      ],
+      "text_sha256": "4457d40bf923f8386e01f831f482c4ab7324c7316624ab9a1ab1c1d54a51b2fa"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4968,
+        5262
+       ],
+       [
+        6862,
+        6945
+       ]
+      ],
+      "text_sha256": "b89caa40bd8781765f8457215148d5e34cd96308fda6b6263f1acbab6c92d5a4"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      2926,
+      3547
+     ],
+     [
+      3548,
+      4012
+     ],
+     [
+      4013,
+      4496
+     ]
+    ],
+    "text_sha256": "5ebc4ef172c277168113d9ae55fc41029f2a5715fa653096a17713aafb193f76",
+    "n_bytes": 1570
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "28 mentions a PRIOR NSTEMI (history). 35 echo and 36 (suspected NSTEMI) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       26,
+       34
+      ]
+     ],
+     "acs": [
+      [
+       37,
+       39
+      ],
+      [
+       41,
+       41
+      ]
+     ],
+     "final_dx": [
+      [
+       41,
+       43
+      ]
+     ],
+     "disposition": [
+      [
+       37,
+       37
+      ],
+      [
+       48,
+       48
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13343773",
+   "doi": "10.1093/omcr/omag108",
+   "pmid": "42422269",
+   "first_publication_date": "2026-07-08",
+   "journal": "Oxford medical case reports",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "7550a396fb301f5642e8f9f277e9af4c4fa373deaae43745c17cad350b430e5e",
+   "canonical_text_sha256": "eac1a7006e70b29987207a4d18c4a1770aee0c8860d8e1eaecf7ddff8fd26f1a",
+   "canonical_text_bytes": 11028,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "angiography normal + takotsubo criteria",
+    "final_dx": "Takotsubo cardiomyopathy",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        3918,
+        4118
+       ],
+       [
+        4980,
+        5078
+       ]
+      ],
+      "text_sha256": "cab88d403aeddf7c740a7d87bddfe9835b1c1a9ff976f103eef92730eb0dd09d"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        4003,
+        4118
+       ],
+       [
+        4119,
+        4421
+       ],
+       [
+        4671,
+        4775
+       ],
+       [
+        5478,
+        5538
+       ]
+      ],
+      "text_sha256": "7eaaf10cbcd43be86a5d031768687a1276d8999656b525bb7111b0d8d9d85f06"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        3813,
+        3917
+       ]
+      ],
+      "text_sha256": "0a3cc1286ee2903cb38f9a76b80d336d6bd02ec240e94ca55bf8ffde16b9fe65"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      2688,
+      3143
+     ],
+     [
+      3144,
+      3400
+     ],
+     [
+      3457,
+      3639
+     ]
+    ],
+    "text_sha256": "43122d5443eabb0da2356b9157aa73cadb1b633d741c7093344464c1e26cb45c",
+    "n_bytes": 895
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "Sentence 33 (later resolution of STE) and 34 (treated as ACS) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       23,
+       29
+      ],
+      [
+       31,
+       32
+      ]
+     ],
+     "acs": [
+      [
+       35,
+       36
+      ],
+      [
+       42,
+       42
+      ]
+     ],
+     "final_dx": [
+      [
+       36,
+       37
+      ],
+      [
+       40,
+       40
+      ],
+      [
+       47,
+       47
+      ]
+     ],
+     "disposition": [
+      [
+       34,
+       34
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13355441",
+   "doi": "10.1016/j.radcr.2026.06.090",
+   "pmid": "42437156",
+   "first_publication_date": "2026-07-04",
+   "journal": "Radiology case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "f4ba6fa900635175a345c3bd845733316b2be305a48a77535cba144e1a1e0383",
+   "canonical_text_sha256": "6743011e08eebd87f74ad41e4db74d8a9364e7c15c1f734bb0d586f567adc3ef",
+   "canonical_text_bytes": 9990,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "alternative diagnosis confirmed by CT pulmonary angiography (ACS not explicitly excluded in text)",
+    "final_dx": "Saddle pulmonary embolism with right-ventricular strain",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        3884,
+        4121
+       ]
+      ],
+      "text_sha256": "99fcdf35ae9de842c967fd4ba9122d79baae2a63f5f1c6b8c5edbe02c2a72a1a"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        3884,
+        4121
+       ],
+       [
+        4122,
+        4356
+       ]
+      ],
+      "text_sha256": "955cac46d8855dea462aef6a5610c88797c2bf4b49e31f266d0cd186ed2c4612"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5082,
+        5269
+       ]
+      ],
+      "text_sha256": "478ff522611e47814a17a34cfb1107a02d2cd3bfa3ef9428d83881bedaf10de0"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3205,
+      3379
+     ],
+     [
+      3380,
+      3556
+     ],
+     [
+      3557,
+      3832
+     ]
+    ],
+    "text_sha256": "28f468737b91d71f9a7ad79ff19a518f5431fe1f5d5fa3557015bf4579267692",
+    "n_bytes": 627
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "ACS-no rests on a confirmed alternative cause only.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       23,
+       26
+      ]
+     ],
+     "acs": [
+      [
+       29,
+       29
+      ]
+     ],
+     "final_dx": [
+      [
+       29,
+       30
+      ]
+     ],
+     "disposition": [
+      [
+       41,
+       41
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13355750",
+   "doi": "10.1016/j.radcr.2026.06.018",
+   "pmid": "42437143",
+   "first_publication_date": "2026-07-06",
+   "journal": "Radiology case reports",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "f611ade2faad1d40132aa9b33c83778c56dfef7e8ad29f6cf87ace3db117d69f",
+   "canonical_text_sha256": "a1988199e0dbee526e27739809ff476678b997a1fa0659a2052ef26a6b862e6c",
+   "canonical_text_bytes": 8446,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "non-obstructive coronaries on CCTA; wall-motion resolution at 1 month",
+    "final_dx": "Midventricular takotsubo cardiomyopathy",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        3421,
+        3462
+       ],
+       [
+        4272,
+        4464
+       ]
+      ],
+      "text_sha256": "8e7e94594b8dfc1a124cf7a6ff32c05b3d9b24f60d5374d0a1d85a48e949bab7"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        2733,
+        2879
+       ],
+       [
+        3463,
+        3876
+       ],
+       [
+        4272,
+        4464
+       ]
+      ],
+      "text_sha256": "de2f09894c6d67c35ed33dd0c7500fcdcc146a10f011f7ffa8344a8c2405ae00"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4125,
+        4271
+       ]
+      ],
+      "text_sha256": "7d065fc53d90ff5ec19efe9de17b3da8909b1e738e63af40e663952bab7d3340"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      2300,
+      2732
+     ]
+    ],
+    "text_sha256": "af1582eccfd144421f57f8d071cfbadb6f2567621a26100d4ff512492623addd",
+    "n_bytes": 432
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "19 initial point-of-care echo is first-assessment data. Final diagnosis wording leans on the report title as well.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       16,
+       19
+      ]
+     ],
+     "acs": [
+      [
+       25,
+       25
+      ],
+      [
+       31,
+       31
+      ]
+     ],
+     "final_dx": [
+      [
+       20,
+       20
+      ],
+      [
+       26,
+       27
+      ],
+      [
+       31,
+       31
+      ]
+     ],
+     "disposition": [
+      [
+       30,
+       30
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13367093",
+   "doi": "10.12659/ajcr.953705",
+   "pmid": "42421293",
+   "first_publication_date": "2026-07-09",
+   "journal": "The American journal of case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "0fa49893dda352a55b90960782f3010db0a36260a718d6d8bcb3a4d52f43aae9",
+   "canonical_text_sha256": "f7e5a24fd48a2fa97b379e82ae0361df30ff485f2def107186f0fbba6d2a1383",
+   "canonical_text_bytes": 12717,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "angiography+troponin",
+    "final_dx": "Anterior STEMI due to 90% proximal LAD stenosis (temporally associated with cefaclor)",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4897,
+        5051
+       ],
+       [
+        5052,
+        5220
+       ],
+       [
+        5736,
+        5911
+       ]
+      ],
+      "text_sha256": "295f7665009449adecaf614fa77f0117377d5f7247decf4714f8c7a07813cca7"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        5052,
+        5220
+       ]
+      ],
+      "text_sha256": "bce49871fb72d9e21100757409fc8cb45034523b5af49ed990460063140d49d8"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4897,
+        5051
+       ],
+       [
+        5052,
+        5220
+       ]
+      ],
+      "text_sha256": "04a90ccb14aead0b0a8801b76bfb3d8c511542c810d939ec852f740ed23a3b23"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3326,
+      4060
+     ],
+     [
+      4061,
+      4599
+     ],
+     [
+      4600,
+      4896
+     ]
+    ],
+    "text_sha256": "d45aebcfe83c302249208ca286ad3454d40dda71c5014b67b3630e1fd9908aec",
+    "n_bytes": 1570
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "Sentence 42 (working diagnosis) deliberately excluded from presentation.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       29,
+       41
+      ]
+     ],
+     "acs": [
+      [
+       42,
+       43
+      ],
+      [
+       49,
+       49
+      ]
+     ],
+     "final_dx": [
+      [
+       43,
+       43
+      ]
+     ],
+     "disposition": [
+      [
+       42,
+       43
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13375435",
+   "doi": "10.14740/jmc5326",
+   "pmid": "42490825",
+   "first_publication_date": "2026-07-01",
+   "journal": "Journal of medical cases",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "2c10026c8fe64c5c87617db16c5c38c08131d91a468e9db10bc616d2e54729a4",
+   "canonical_text_sha256": "d484e15bec1da0124c8fe5749a2015bf540827c674d9ceed2be541e422a536dc",
+   "canonical_text_bytes": 15450,
+   "split": "dev",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "coronary angiography 95% LAD stenosis treated with PCI; clinical diagnosis unstable angina",
+    "final_dx": "Unstable angina due to severe mid-LAD stenosis (troponin-negative)",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        6292,
+        6412
+       ],
+       [
+        7374,
+        7492
+       ]
+      ],
+      "text_sha256": "a8520d30eb3a4bdffc4b0efa0779d93252f173ba5c5ed3d9bdccfce6e5ec5211"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        6292,
+        6412
+       ],
+       [
+        7374,
+        7492
+       ]
+      ],
+      "text_sha256": "a8520d30eb3a4bdffc4b0efa0779d93252f173ba5c5ed3d9bdccfce6e5ec5211"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        6582,
+        6661
+       ],
+       [
+        6904,
+        7175
+       ]
+      ],
+      "text_sha256": "1297d07a2e3303b891e8afccee4ff8ed43ae06325411a6ebc11f385ef9500dfc"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3464,
+      4306
+     ],
+     [
+      4307,
+      4749
+     ],
+     [
+      4750,
+      4920
+     ],
+     [
+      4921,
+      5300
+     ],
+     [
+      5301,
+      5392
+     ],
+     [
+      5524,
+      5983
+     ]
+    ],
+    "text_sha256": "91ff3c1b681c4028733678bc9217bef6dd0b30774337c87f7927c6a54e72f0e3",
+    "n_bytes": 2388
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "38 (serial troponins at 3 and 6 h) excluded as later results; 42-43 (treated as UA) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       21,
+       37
+      ],
+      [
+       39,
+       41
+      ]
+     ],
+     "acs": [
+      [
+       43,
+       43
+      ],
+      [
+       49,
+       49
+      ]
+     ],
+     "final_dx": [
+      [
+       43,
+       43
+      ],
+      [
+       49,
+       49
+      ]
+     ],
+     "disposition": [
+      [
+       45,
+       45
+      ],
+      [
+       47,
+       47
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13379859",
+   "doi": "10.1016/j.jaccas.2026.108597",
+   "pmid": "42460935",
+   "first_publication_date": "2026-07-01",
+   "journal": "JACC. Case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "661e3a40e9a116bbcfeb394c9cd61f591a3cac8bffa20c326fd9218f6b33ec5c",
+   "canonical_text_sha256": "7f886dd3cef5e042512dd2f9207f5449114f487ef1ba268d319dfefd4b7a19a2",
+   "canonical_text_bytes": 11995,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "normal coronaries at catheterization; ACS explicitly ruled out",
+    "final_dx": "Primary cardiac (left atrial) leiomyosarcoma causing the chest pain",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4564,
+        4712
+       ],
+       [
+        5972,
+        6050
+       ]
+      ],
+      "text_sha256": "aa8327ce9e866071069dae8d9298e87895b63d5fcd2f3fc33ae85aca64df47de"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        6815,
+        6989
+       ],
+       [
+        7051,
+        7208
+       ]
+      ],
+      "text_sha256": "cb3def385d037d9d0728dc4010de9fd2f930d7279e6bde1c55d7fb5509a7e669"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        2075,
+        2160
+       ],
+       [
+        5837,
+        5971
+       ]
+      ],
+      "text_sha256": "5097291357d1df47878ff1a3dcf6f3b325f19c59fde9d2f9ef82a62522b7ff8b"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      1301,
+      1801
+     ],
+     [
+      1903,
+      2074
+     ],
+     [
+      2185,
+      2282
+     ]
+    ],
+    "text_sha256": "11895895924d837e5bfe0ea6bfb9d56fcec85ee3d30787ea333eb9b3689226eb",
+    "n_bytes": 770
+   },
+   "setting": "initial assessment (on arrival)",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "25 (cardiology consulted for unstable angina and new-onset HF) excluded as a working diagnosis. Sentence 22 trimmed before 'serial high sensitivity troponins' (later normal results).",
+    "decision_sentences": {
+     "presentation": [
+      [
+       18,
+       21
+      ],
+      {
+       "sent": 22,
+       "end_before": " Remaining laboratory"
+      },
+      [
+       23,
+       24
+      ],
+      [
+       27,
+       27
+      ]
+     ],
+     "acs": [
+      [
+       48,
+       49
+      ],
+      [
+       62,
+       62
+      ]
+     ],
+     "final_dx": [
+      [
+       71,
+       71
+      ],
+      [
+       73,
+       73
+      ]
+     ],
+     "disposition": [
+      [
+       25,
+       25
+      ],
+      [
+       60,
+       61
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13379917",
+   "doi": "10.1016/j.jaccas.2026.108919",
+   "pmid": "42460931",
+   "first_publication_date": "2026-07-01",
+   "journal": "JACC. Case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "6f2c0a96f52724ae873f50f6c835446268cc5e15c36c8d5f01959cba0ebfe708",
+   "canonical_text_sha256": "896f292d22c6a047057025ee83b99b9dceb6372da22ded596f09ccaa80385583",
+   "canonical_text_bytes": 13074,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "troponin 22000 ng/L, CMR infarct pattern, CT/OCT intramural hematoma of LAD",
+    "final_dx": "Acute myocardial infarction due to coronary (LAD) intramural hematoma after chest impact",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        1784,
+        1910
+       ],
+       [
+        4322,
+        4404
+       ]
+      ],
+      "text_sha256": "7f75e4dfe5b364035b09f2eb186b727348762695ff62f1a75a955dad67cc4549"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        4643,
+        4984
+       ],
+       [
+        5833,
+        5960
+       ]
+      ],
+      "text_sha256": "bde18077781a66df360081e5063bd1ef5cb94941e3369f5c8a4f7b4bbe7748ce"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        2548,
+        2648
+       ],
+       [
+        4999,
+        5233
+       ]
+      ],
+      "text_sha256": "c942c80b5f341ef2dd16c3d3169a066cd32d4c4ec15954a67b218aaec3c94617"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      1421,
+      1760
+     ],
+     [
+      2129,
+      2547
+     ],
+     [
+      2912,
+      3002
+     ]
+    ],
+    "text_sha256": "f9a929a29e9e0563b0d95c248353f1444561c10f107ac0d9ec466114dd2eef59",
+    "n_bytes": 849
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "22-23 (case-report framing as ACS cause) and 29 (angiography result) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       19,
+       20
+      ],
+      [
+       24,
+       27
+      ],
+      [
+       31,
+       32
+      ]
+     ],
+     "acs": [
+      [
+       22,
+       22
+      ],
+      [
+       40,
+       40
+      ]
+     ],
+     "final_dx": [
+      [
+       42,
+       43
+      ],
+      [
+       51,
+       51
+      ]
+     ],
+     "disposition": [
+      [
+       28,
+       28
+      ],
+      [
+       45,
+       45
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13388398",
+   "doi": "10.3389/fcvm.2026.1839575",
+   "pmid": "42488545",
+   "first_publication_date": "2026-07-08",
+   "journal": "Frontiers in cardiovascular medicine",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "55ecf831e6feb6ea00f0f1f06f11b52d5f9ba940528b7c4b216621fafed34546",
+   "canonical_text_sha256": "38f034aa1fc82dc98bb59fea27f99370c74ed0fcb5560e742d563119e428d56a",
+   "canonical_text_bytes": 18730,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "emergency angiography complete LMCA occlusion, troponin rise",
+    "final_dx": "Acute STEMI-equivalent from complete left main coronary occlusion (South African flag sign ECG)",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4840,
+        5058
+       ],
+       [
+        6782,
+        6943
+       ]
+      ],
+      "text_sha256": "e220349e018ba51b00308eafb423d588fbaa4823c165c86165cad9781ecdff8c"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        4840,
+        5058
+       ]
+      ],
+      "text_sha256": "58fbec02c3d52224e675cc255e70a5db491f5d82cd214ea6566c126934e401b4"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4751,
+        4810
+       ],
+       [
+        4840,
+        5058
+       ]
+      ],
+      "text_sha256": "fffa4f835f6f510f718189e69150f3e7c1b5bf3190ff050462f5e98b6c9e339e"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      2850,
+      3543
+     ],
+     [
+      3742,
+      4257
+     ],
+     [
+      4434,
+      4504
+     ]
+    ],
+    "text_sha256": "7e1e6e558e96de8d21274bf9bb4ffefac1834e0b7aaddc0318c1f5ac383779aa",
+    "n_bytes": 1280
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "25 (later confirmation) and 32 (initial working diagnosis STEMI) excluded. Sentence 30 excluded: it names acute LMCA occlusion (audit-found leak). Sentence 24 trimmed before 'consistent with the early pre-peak phase' (hindsight interpretation).",
+    "decision_sentences": {
+     "presentation": [
+      [
+       21,
+       23
+      ],
+      {
+       "sent": 24,
+       "end_before": ", consistent with the early"
+      },
+      [
+       26,
+       29
+      ],
+      [
+       31,
+       31
+      ]
+     ],
+     "acs": [
+      [
+       35,
+       35
+      ],
+      [
+       47,
+       47
+      ]
+     ],
+     "final_dx": [
+      [
+       35,
+       35
+      ]
+     ],
+     "disposition": [
+      [
+       33,
+       33
+      ],
+      [
+       35,
+       35
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13389707",
+   "doi": "10.1210/jcemcr/luag207",
+   "pmid": "42488368",
+   "first_publication_date": "2026-07-22",
+   "journal": "JCEM case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "947fa2f1ea344804930fe91f286b7795ab971bf50f975b2711836198c897d5d3",
+   "canonical_text_sha256": "c51dbb4a235539b34d4997ada6d0dda22536180206d0f2f9d0e5bf8392452d9d",
+   "canonical_text_bytes": 15405,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "coronary angiography without obstructive disease",
+    "final_dx": "Ruptured pheochromocytoma with catecholamine-related myocardial injury",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4811,
+        4887
+       ]
+      ],
+      "text_sha256": "b01079843e88a4881050eb99e6ca3ecbbc46e59995217d83099ec14e02217f33"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        7370,
+        7540
+       ]
+      ],
+      "text_sha256": "fbfc6d39909ce52c90364ffcc0651a81b8707475e95b09906700eb0fccf019b2"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4253,
+        4372
+       ]
+      ],
+      "text_sha256": "4e72bf69d4fc129d37055a60ab6526511353b1869726fb734fc12b0dae797b38"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      2669,
+      3538
+     ],
+     [
+      3539,
+      3800
+     ]
+    ],
+    "text_sha256": "43f93f5b5ab7e3f8b739e225bfb5681f147c7940a8e6e4b2b06a3d29b3958c13",
+    "n_bytes": 1131
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "29 (positive troponin + suspected ACS) excluded: contains a working diagnosis.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       21,
+       28
+      ]
+     ],
+     "acs": [
+      [
+       36,
+       36
+      ]
+     ],
+     "final_dx": [
+      [
+       54,
+       54
+      ]
+     ],
+     "disposition": [
+      [
+       32,
+       32
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13418012",
+   "doi": "10.12659/ajcr.953259",
+   "pmid": "42499159",
+   "first_publication_date": "2026-07-25",
+   "journal": "The American journal of case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "a2f53f6ecc0028ca498e1faa13b031b5acb2aca163d1e5a401f965b004d2599d",
+   "canonical_text_sha256": "9fd679f26cac3ff65291de12a8fd122af5e94da53b3b4664e7ba1843730b823e",
+   "canonical_text_bytes": 14932,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "serial troponin normal + CT/invasive angiography non-obstructive + CMR",
+    "final_dx": "Apical hypertrophic cardiomyopathy (Yamaguchi syndrome)",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        6136,
+        6301
+       ],
+       [
+        7171,
+        7340
+       ]
+      ],
+      "text_sha256": "ed2718537480fd6692cf3dffb94e7b7a8946ab273494326ffe2d9d0a84933e15"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        8107,
+        8240
+       ],
+       [
+        8427,
+        8527
+       ]
+      ],
+      "text_sha256": "415f997e92d532b4402716dadabea37d8ab57db9d66fd78e6d0e87abce1bdb5c"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        6302,
+        6524
+       ],
+       [
+        6971,
+        7170
+       ]
+      ],
+      "text_sha256": "044c48b82ac9313509dfa7464fa25b69f05e15c6545256bb0acf538e84e5deff"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      5223,
+      5630
+     ],
+     [
+      5631,
+      5921
+     ]
+    ],
+    "text_sha256": "cfa83d4c05abaf13278cd9927014c996cc121f860369d71f30650d2508462e96",
+    "n_bytes": 698
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "42 excluded: it names ACS/Wellens/NSTEMI as interpretation of the ECG.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       39,
+       41
+      ]
+     ],
+     "acs": [
+      [
+       43,
+       43
+      ],
+      [
+       48,
+       48
+      ]
+     ],
+     "final_dx": [
+      [
+       53,
+       53
+      ],
+      [
+       55,
+       55
+      ]
+     ],
+     "disposition": [
+      [
+       44,
+       44
+      ],
+      [
+       47,
+       47
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13420605",
+   "doi": "10.1016/j.jaccas.2026.108547",
+   "pmid": "42530186",
+   "first_publication_date": "2026-07-01",
+   "journal": "JACC. Case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "c271d0ceb7441dc2f15026f9015eb67f82bbfda4d3f87b7b5200cd5fb3b667ce",
+   "canonical_text_sha256": "9cfdc24b992fd8226ee6a0d569891c9c9180a9564f3500bc7547e4db773ac80d",
+   "canonical_text_bytes": 11092,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "CT aortography dissection; left main patent",
+    "final_dx": "Acute Stanford type A aortic dissection mimicking left-main ACS",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4722,
+        5124
+       ]
+      ],
+      "text_sha256": "397506d2554a5cff9dc0f6edbcd93a9cdb12bb3e2964353a5ae5785e08d48a56"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        4722,
+        4947
+       ]
+      ],
+      "text_sha256": "60b347b58cd196821cdbc9068e62f34d293e1bdca0ad4a14c97cc55df745244d"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5912,
+        6015
+       ]
+      ],
+      "text_sha256": "2c376026a60389473f644bb01ec7a36f3bc5289bf0f8e6eba52e38510186aa0e"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      1321,
+      1558
+     ],
+     [
+      2042,
+      2348
+     ],
+     [
+      2670,
+      2911
+     ],
+     [
+      2936,
+      3180
+     ]
+    ],
+    "text_sha256": "bff7e0dfe2cad7fd5c4a17861116b56ae0d84452dbf99f843a7ab635682c50ce",
+    "n_bytes": 1031
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "Sentences 18-19 (take-home messages), 20 (intubation), 23 (intimal flap) excluded. Sentence 22 trimmed before the clause naming LMCA occlusion (audit-found leak).",
+    "decision_sentences": {
+     "presentation": [
+      [
+       16,
+       17
+      ],
+      [
+       21,
+       21
+      ],
+      {
+       "sent": 22,
+       "end_before": ", a pattern concerning"
+      },
+      [
+       24,
+       25
+      ],
+      [
+       27,
+       29
+      ]
+     ],
+     "acs": [
+      [
+       38,
+       39
+      ]
+     ],
+     "final_dx": [
+      [
+       38,
+       38
+      ]
+     ],
+     "disposition": [
+      [
+       47,
+       47
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13420607",
+   "doi": "10.1016/j.jaccas.2026.108232",
+   "pmid": "42530173",
+   "first_publication_date": "2026-07-01",
+   "journal": "JACC. Case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "f1b58cd05bda587fc2ee8857e19de9c8121bc1c1619990313e8b4c3053c159cc",
+   "canonical_text_sha256": "215b0c34536b36fae6aadce185570ccc5dbef5588289fe84d920efc5a65bc80e",
+   "canonical_text_bytes": 13022,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "CCTA without obstructive CAD; genetic confirmation",
+    "final_dx": "PRKAG2-related cardiomyopathy with severe LVH and pre-excitation",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        2707,
+        2812
+       ]
+      ],
+      "text_sha256": "c5d3fbc5d82597aae5e0834a0ef57b0683ef4ff4d3b91181dde1c2d2027eb7b7"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        4914,
+        5041
+       ]
+      ],
+      "text_sha256": "29930c0e355c4436ac212c0b00421c56791edd5d7c9edcbb3efd58ad6fd20b6b"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        2707,
+        3109
+       ]
+      ],
+      "text_sha256": "61714138834718a57a74d4535e4771d7fc4d1bd0e8334d557a1ad733a3847a95"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      1452,
+      1891
+     ],
+     [
+      2203,
+      2706
+     ]
+    ],
+    "text_sha256": "07555b655fe2b59b3feafa2dd3e78ff2659d52ee259848366d6505c7877bb13f",
+    "n_bytes": 943
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "22-23 (take-home messages) excluded. Disposition: report does not state admission explicitly; imaging work-up implies further workup.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       19,
+       20
+      ],
+      [
+       24,
+       27
+      ]
+     ],
+     "acs": [
+      [
+       28,
+       28
+      ]
+     ],
+     "final_dx": [
+      [
+       47,
+       47
+      ]
+     ],
+     "disposition": [
+      [
+       28,
+       29
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13428255",
+   "doi": "10.1093/ehjcr/ytag517",
+   "pmid": "42542783",
+   "first_publication_date": "2026-07-11",
+   "journal": "European heart journal. Case reports",
+   "license": "cc by-nc",
+   "text_redistributable": true,
+   "xml_sha256": "00f7a969b2ca3e7b3fd4cb799f18977b9ab574b3e9cc8ede1cb47853c143ade5",
+   "canonical_text_sha256": "f26b161ef042da514fe5e97341fea1571ed163c5e786b21ce914458e532840de",
+   "canonical_text_bytes": 13595,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "coronary angiography without coronary disease; apical ballooning resolved at follow-up",
+    "final_dx": "Takotsubo-pattern apical ballooning in mid-ventricular obstructive hypertrophic cardiomyopathy",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        5183,
+        5279
+       ]
+      ],
+      "text_sha256": "205471e5f72387438a9588ee1d35953ddfc8fd13ec8a351858cdb96d084b358e"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        4110,
+        4244
+       ],
+       [
+        5379,
+        5514
+       ]
+      ],
+      "text_sha256": "e95c8ade5e23e189fca3761d5ac0a05c42942a8bfc535b666ff73f341b6f7e9e"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5183,
+        5378
+       ]
+      ],
+      "text_sha256": "885ccf78e4a547fe87cb0ff010bf1c629a0134c36e77ae932c2556d17e421d55"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3000,
+      4031
+     ]
+    ],
+    "text_sha256": "ae1496204e050d08f6232076e934fb446fb6df1699a87828e9e659f1276297f4",
+    "n_bytes": 1031
+   },
+   "setting": "initial assessment",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "41 (maximum troponin) and 42+ (echo) excluded as later results.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       30,
+       40
+      ]
+     ],
+     "acs": [
+      [
+       53,
+       53
+      ]
+     ],
+     "final_dx": [
+      [
+       42,
+       42
+      ],
+      [
+       55,
+       55
+      ]
+     ],
+     "disposition": [
+      [
+       53,
+       54
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13431896",
+   "doi": "10.1093/ehjcr/ytag562",
+   "pmid": "42549401",
+   "first_publication_date": "2026-07-24",
+   "journal": "European heart journal. Case reports",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "f606ee0b86208169c5c5f5b5fa8b713b0798b1fa167bd4341989f9e07977c3be",
+   "canonical_text_sha256": "602412040822de01df4f46b43d28465bd0bdc85c280b265c1838efabb2db1ef1",
+   "canonical_text_bytes": 13926,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "angiography without significant stenosis; endomyocardial biopsy",
+    "final_dx": "Fulminant eosinophilic myocarditis",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        3885,
+        4110
+       ]
+      ],
+      "text_sha256": "837ddfda06f01ed205490c21308d694689dd1d9257c686d8cc8fa84f3b38d548"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        5167,
+        5354
+       ]
+      ],
+      "text_sha256": "8f52539d18ff84d31e36fece557c37a3a61ecb7e4846d031e2ea5ccac527ce29"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        3711,
+        3884
+       ]
+      ],
+      "text_sha256": "5c8127eabcf67a3c25d6ff6eac61b0841aa28ed7ac48a81e97e8a73440cd6b5b"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3247,
+      3544
+     ]
+    ],
+    "text_sha256": "abb68cc81dc56749a6ef844ce4a3b54d0223d6058a1cb74a6dbef2c8cad69062",
+    "n_bytes": 297
+   },
+   "setting": "initial assessment (local clinic)",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "Thin presentation (3 sentences); dyspnea/fever with ST elevation; chest-pain equivalent only.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       27,
+       29
+      ]
+     ],
+     "acs": [
+      [
+       32,
+       32
+      ]
+     ],
+     "final_dx": [
+      [
+       40,
+       40
+      ]
+     ],
+     "disposition": [
+      [
+       31,
+       31
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13449602",
+   "doi": "10.1093/ehjcr/ytag544",
+   "pmid": "42569281",
+   "first_publication_date": "2026-08-07",
+   "journal": "European heart journal. Case reports",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "4e7b95cb9ac1c020c8f43379bdc37c11925c5eb8066b6ccf6c1b80453a966524",
+   "canonical_text_sha256": "764f20d66be1ef50c5d8d79bf216f2d56484548246fa3e3e007f64fb13c9193d",
+   "canonical_text_bytes": 15809,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "normal coronary angiography; CMR without LGE/edema",
+    "final_dx": "Pheochromocytoma with catecholamine-mediated myocardial injury",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4970,
+        5065
+       ],
+       [
+        5607,
+        5794
+       ]
+      ],
+      "text_sha256": "9ad32edc96e269672a25b699b4f79454ca59f97d43b3db20f1d03ff8af02fdeb"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        6779,
+        6896
+       ],
+       [
+        7048,
+        7225
+       ]
+      ],
+      "text_sha256": "cf9ae59e7431e1e7d0b1d0baecfc603b0adca24dbaf43b851d15f96df560d312"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4835,
+        4969
+       ]
+      ],
+      "text_sha256": "5e07386c933de84b14f1f21064810bd8ae4792f09c7a399ce4497f586f1b7f0c"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3179,
+      3459
+     ],
+     [
+      3460,
+      3786
+     ],
+     [
+      3787,
+      4117
+     ],
+     [
+      4118,
+      4418
+     ],
+     [
+      4419,
+      4452
+     ]
+    ],
+    "text_sha256": "c839ed6806c605d4ae0d4a37918a55187836a0294a76f566a3d00d2d4cc2f4ff",
+    "n_bytes": 1273
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "41 (serial troponin + echo) and 42 (suspicion of ACS) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       26,
+       40
+      ]
+     ],
+     "acs": [
+      [
+       43,
+       43
+      ],
+      [
+       46,
+       46
+      ]
+     ],
+     "final_dx": [
+      [
+       55,
+       55
+      ],
+      [
+       57,
+       57
+      ]
+     ],
+     "disposition": [
+      [
+       42,
+       42
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13453318",
+   "doi": "10.7759/cureus.112379",
+   "pmid": "42572705",
+   "first_publication_date": "2026-07-09",
+   "journal": "Cureus",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "7e4db2108d394692419b7820b781713aa24011f53b9b8f475f79eafd1f069f4a",
+   "canonical_text_sha256": "0f6c22a3ab2e0413a272af2e874b6c2b70513864be00fbd8977ddd4838c9d2e1",
+   "canonical_text_bytes": 11039,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "ECG inferior STE, elevated troponin, angiography severe RCA stenosis, PCI",
+    "final_dx": "Inferior STEMI (RCA culprit) presenting as acute diarrhea",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4491,
+        4597
+       ],
+       [
+        5250,
+        5361
+       ]
+      ],
+      "text_sha256": "a968758c6bb58902d061c83257e4328715c8196d4efb920d8913c0c375ca4e9c"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        4078,
+        4296
+       ],
+       [
+        4491,
+        4597
+       ]
+      ],
+      "text_sha256": "c84cd20bda851949310fbd2125b0150bf4855493fde15596027ac4a1fbdcb812"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4297,
+        4360
+       ]
+      ],
+      "text_sha256": "a943e75a5edb08c30a284170564d0430b4cce23244d04b608afc4e1a380ede70"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      2996,
+      3369
+     ],
+     [
+      3370,
+      3843
+     ],
+     [
+      3925,
+      4210
+     ]
+    ],
+    "text_sha256": "f952f19b9f4ddbb43bea26c15455b73e71e407f62a6a59d58a8a7cd1571ee2dd",
+    "n_bytes": 1133
+   },
+   "setting": "emergency",
+   "atypical_presentation": true,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "Patient DENIED chest pain (diarrhea only): atypical ACS presentation, flagged. Sentence 31 trimmed before its interpretive clause naming STEMI.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       21,
+       28
+      ],
+      [
+       30,
+       30
+      ],
+      {
+       "sent": 31,
+       "end_before": ", findings consistent"
+      }
+     ],
+     "acs": [
+      [
+       34,
+       34
+      ],
+      [
+       41,
+       41
+      ]
+     ],
+     "final_dx": [
+      [
+       31,
+       31
+      ],
+      [
+       34,
+       34
+      ]
+     ],
+     "disposition": [
+      [
+       32,
+       32
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13462042",
+   "doi": "10.3389/fcvm.2026.1897993",
+   "pmid": "42591806",
+   "first_publication_date": "2026-07-29",
+   "journal": "Frontiers in cardiovascular medicine",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "ca184c3fb5e4f3cdac44f83640839cfbec498141fd9ca3224c3501d4a0f05a08",
+   "canonical_text_sha256": "bd34924375018b15293d6c1376db6baaee74f0344c5cfa2dd75f455e3e727c4f",
+   "canonical_text_bytes": 26495,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "emergency angiography: acute thrombotic RCA occlusion; troponin I 7.3 ug/L",
+    "final_dx": "Acute myocardial infarction (acute thrombotic RCA occlusion) with cardiogenic shock and refractory VF",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        5946,
+        6093
+       ]
+      ],
+      "text_sha256": "98223bf4477215505690b5a68cb69d26f702e74fac9448307945dc524a9b1c1d"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        5946,
+        6093
+       ]
+      ],
+      "text_sha256": "98223bf4477215505690b5a68cb69d26f702e74fac9448307945dc524a9b1c1d"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5877,
+        5945
+       ]
+      ],
+      "text_sha256": "d7cce507921b1dc1d2c1e6a0f2b1e7e10f358d5e00260f01c86d7aa4b1a4f9af"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      4324,
+      4847
+     ],
+     [
+      4848,
+      5204
+     ],
+     [
+      5242,
+      5441
+     ]
+    ],
+    "text_sha256": "3aaa4131cfe5abc20ed53d7f7a26fa3c3c4558149fa52abfb33c9c4277634981",
+    "n_bytes": 1080
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "30 (AMI with CS diagnosed) excluded. Presentation includes prior-MI history and troponin result, which are first-assessment data. Sentence 28 trimmed before 'supporting the diagnosis of AMI' (audit-found leak).",
+    "decision_sentences": {
+     "presentation": [
+      [
+       25,
+       27
+      ],
+      {
+       "sent": 28,
+       "end_before": " (), supporting the diagnosis"
+      },
+      [
+       29,
+       29
+      ]
+     ],
+     "acs": [
+      [
+       34,
+       34
+      ]
+     ],
+     "final_dx": [
+      [
+       34,
+       34
+      ]
+     ],
+     "disposition": [
+      [
+       33,
+       33
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13476975",
+   "doi": "10.12659/ajcr.953095",
+   "pmid": "42576349",
+   "first_publication_date": "2026-08-11",
+   "journal": "The American journal of case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "f3bf0e073aab5f1f21d17d4e4304516d332bfd363de4770e93fca5ed37e17c06",
+   "canonical_text_sha256": "b2d98a86b570ebfaccfb1c286f8daaeac974e172d5755adb8478533da6d724ef",
+   "canonical_text_bytes": 11571,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "alternative diagnosis confirmed by CT and thoracoscopic finding of esophageal tear (ACS not discussed)",
+    "final_dx": "Spontaneous esophageal rupture (Boerhaave syndrome) with right pneumothorax",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        6340,
+        6449
+       ]
+      ],
+      "text_sha256": "26f69bfbd1f68fdd87ab316b3c44152083f8633709b8f85ea7a4ff8c04136712"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        5572,
+        5755
+       ],
+       [
+        6340,
+        6449
+       ]
+      ],
+      "text_sha256": "e1b64b85970b12d1c0095d03ea680f44c5ee9ccdccdb2d0ba343d78b3ff29cf0"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5884,
+        5948
+       ]
+      ],
+      "text_sha256": "a9baed8cef9e4966ec6ba4e3a22c92ab8d878e8e8433c5a8e2f4762749357266"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3610,
+      4075
+     ],
+     [
+      4076,
+      4531
+     ]
+    ],
+    "text_sha256": "754eb313111f7bda9ff8fc0d2a9aefcf4cb91d69cb50de22c525db7bbae87707",
+    "n_bytes": 921
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "Epigastric pain presentation; 44 (chest radiograph pneumothorax) and later imaging excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       35,
+       43
+      ]
+     ],
+     "acs": [
+      [
+       56,
+       56
+      ]
+     ],
+     "final_dx": [
+      [
+       51,
+       51
+      ],
+      [
+       56,
+       56
+      ]
+     ],
+     "disposition": [
+      [
+       53,
+       53
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13481195",
+   "doi": "10.3389/fcvm.2026.1875853",
+   "pmid": "42614173",
+   "first_publication_date": "2026-08-04",
+   "journal": "Frontiers in cardiovascular medicine",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "fe49ac048e2a1bee4fe71696506a1d7e9cecebbcfc59ff1e3d522510fd35d145",
+   "canonical_text_sha256": "e3675e654edabe350fd86f89abcfedc57972d74d03c58d1a9cab4ac8b6768442",
+   "canonical_text_bytes": 13544,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "ACS excluded by negative biomarkers and normal ECG; CT angiography shows aortic intramural hematoma",
+    "final_dx": "Aortic arch intramural hematoma (acute aortic syndrome)",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        2702,
+        2866
+       ]
+      ],
+      "text_sha256": "aa46d6517088036cbd906503e9b23149fcc4072c31aaef90b073e3e702a9b798"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        2977,
+        3138
+       ]
+      ],
+      "text_sha256": "fd500b603b0118765dbad56535edeadacdf39d5b22a76423030ab1928bdf6f92"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        3139,
+        3287
+       ]
+      ],
+      "text_sha256": "367234f0b23b9e3bb6fc6edf0c1a89f2fcbc133371c0b7accca18581f6bece5c"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      1765,
+      2399
+     ]
+    ],
+    "text_sha256": "e60522db9e6ba6eae0b9f4f72d8e6181662dc1db92a465996525b504960dd2bd",
+    "n_bytes": 634
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "24 (ACS excluded) is in the ground truth, not the presentation. Sentence 23 trimmed before later serial D-dimer results.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       19,
+       22
+      ],
+      {
+       "sent": 23,
+       "end_before": ", whereas serial"
+      }
+     ],
+     "acs": [
+      [
+       24,
+       24
+      ]
+     ],
+     "final_dx": [
+      [
+       26,
+       26
+      ]
+     ],
+     "disposition": [
+      [
+       27,
+       27
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13483515",
+   "doi": "10.12659/ajcr.952861",
+   "pmid": "42596524",
+   "first_publication_date": "2026-08-14",
+   "journal": "The American journal of case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "ecf9eae8d777ff9cf445d48ec3a507341b214b31c3e3388559b79447e6167092",
+   "canonical_text_sha256": "7a9b7f6c197cae37854388c373c36789892525cc4d4cc344e3626a383928be51",
+   "canonical_text_bytes": 14296,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "preserved coronary anatomy, non-coronary-distribution wall-motion abnormality, no ischemic ECG",
+    "final_dx": "Recurrent reverse-pattern Takotsubo cardiomyopathy",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        7273,
+        7491
+       ],
+       [
+        7994,
+        8389
+       ]
+      ],
+      "text_sha256": "fa6417a30a48f3968442e93ee1c9c6195dfb66a6a73702ed289c96c36ba8360f"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        6861,
+        6914
+       ],
+       [
+        7994,
+        8389
+       ]
+      ],
+      "text_sha256": "4d273d37bdfe2a950b1f48545319b84b2c2b01fae7cbd4e76ff7a1831b2edb59"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        8405,
+        8486
+       ]
+      ],
+      "text_sha256": "88bc23ceaa6e80b13aa1211eee89b00621d923bad049dd8cc3387acb533ce9f6"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      4300,
+      4792
+     ],
+     [
+      4818,
+      5361
+     ],
+     [
+      5387,
+      5615
+     ],
+     [
+      5884,
+      6230
+     ]
+    ],
+    "text_sha256": "3242f34002733adb18ab50cd161e865689d036a0fdc498758424921617c6e241",
+    "n_bytes": 1612
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "51 and 55+ excluded (prior echo reading / current echo).",
+    "decision_sentences": {
+     "presentation": [
+      [
+       37,
+       40
+      ],
+      [
+       42,
+       47
+      ],
+      [
+       49,
+       50
+      ],
+      [
+       53,
+       54
+      ]
+     ],
+     "acs": [
+      [
+       64,
+       64
+      ],
+      [
+       68,
+       68
+      ]
+     ],
+     "final_dx": [
+      [
+       60,
+       60
+      ],
+      [
+       68,
+       68
+      ]
+     ],
+     "disposition": [
+      [
+       70,
+       70
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13500057",
+   "doi": "10.7759/cureus.113314",
+   "pmid": "42634797",
+   "first_publication_date": "2026-07-24",
+   "journal": "Cureus",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "79aa1bfbd3c751889363811663ff811199c0d9cbdc1b7b37630958caef26a564",
+   "canonical_text_sha256": "a01aa77e885f8026efa3116911d3530cf0156983800f1528e8cf5e8b13dfdfa6",
+   "canonical_text_bytes": 12143,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "normal ECG; CT-confirmed alternative diagnosis",
+    "final_dx": "Spontaneous pneumomediastinum (Hamman syndrome) with subcutaneous emphysema",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4736,
+        4982
+       ],
+       [
+        5529,
+        5638
+       ]
+      ],
+      "text_sha256": "0a59fab87eba4933e4c9004c279fab2fae3291c1e0d193cc1b4ca29fdfdb1a79"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        5529,
+        5638
+       ]
+      ],
+      "text_sha256": "de99d94589080a567208fa11b3b50b6c0c44ca771a2ea3a7ded59f3ef18c4ce4"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5639,
+        5851
+       ]
+      ],
+      "text_sha256": "0adda5c24739e383f763056cc3468071f9eb89f2222f04f48472a792d4cc7901"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3674,
+      4195
+     ],
+     [
+      4262,
+      4551
+     ]
+    ],
+    "text_sha256": "f57731e7932512e1cd9f34fc0185f8e269ed824ef6c53a6bbdc5a3c0ad4e524d",
+    "n_bytes": 811
+   },
+   "setting": "outpatient department, acute chest symptoms",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "33 excluded (names Hamman's sign).",
+    "decision_sentences": {
+     "presentation": [
+      [
+       28,
+       32
+      ],
+      [
+       34,
+       35
+      ]
+     ],
+     "acs": [
+      [
+       37,
+       38
+      ],
+      [
+       44,
+       44
+      ]
+     ],
+     "final_dx": [
+      [
+       44,
+       44
+      ]
+     ],
+     "disposition": [
+      [
+       45,
+       45
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13506155",
+   "doi": "10.7759/cureus.113390",
+   "pmid": "42644202",
+   "first_publication_date": "2026-07-26",
+   "journal": "Cureus",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "85fe4b45f12bd94dd4a1a453dc2f8e9ae40654d0bf1aed7baac9a0fcbe16cb80",
+   "canonical_text_sha256": "72b5da8344f551d5cd54c2c8179bcef7db41ff908ff5f8d4aff245a0daf688ac",
+   "canonical_text_bytes": 8988,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "cardiac catheterization non-obstructive; ventriculography stress-induced pattern",
+    "final_dx": "Influenza A-associated Takotsubo (stress-induced) cardiomyopathy",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4970,
+        5076
+       ]
+      ],
+      "text_sha256": "dae73021fdf4b4d2e751b4aec7f54a4e0179c17b59c58e8bb7e84720183400d0"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        5077,
+        5201
+       ]
+      ],
+      "text_sha256": "a33ebb6529ed474a4d9111957d1ac7dbd662ffc15f5127e2959f3aa5d5679f4d"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4422,
+        4632
+       ],
+       [
+        4970,
+        5076
+       ]
+      ],
+      "text_sha256": "6061d98b2c6596c197f5807d057cfe895908b7aa38030949a270a31a7e9e46d7"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      2186,
+      3062
+     ],
+     [
+      3084,
+      3229
+     ],
+     [
+      3705,
+      3924
+     ],
+     [
+      3925,
+      3986
+     ]
+    ],
+    "text_sha256": "8b0af3fdba195f0832ffc99f5216a5a988f439db8b1e321a5e3333a9cf631b82",
+    "n_bytes": 1304
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "First ED visit (13-18, discharged with influenza) excluded as outcome-bearing; 31-33 differential excluded; 38+ later tests.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       19,
+       28
+      ],
+      [
+       30,
+       30
+      ],
+      [
+       35,
+       37
+      ]
+     ],
+     "acs": [
+      [
+       45,
+       45
+      ]
+     ],
+     "final_dx": [
+      [
+       46,
+       46
+      ]
+     ],
+     "disposition": [
+      [
+       41,
+       41
+      ],
+      [
+       45,
+       45
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13506299",
+   "doi": "10.3389/fendo.2026.1868268",
+   "pmid": "42656214",
+   "first_publication_date": "2026-08-12",
+   "journal": "Frontiers in endocrinology",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "55237b9b498d0c78fd042d0dfc72f37391fc0e2c74c3be707da8803093bc8ab8",
+   "canonical_text_sha256": "6fb6e76ed79ac9374e39103c0d5a0b860761d38645909be91ce22dd5037d3275",
+   "canonical_text_bytes": 17153,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "emergent angiography without stenosis or spasm; histology-confirmed pheochromocytoma",
+    "final_dx": "Pheochromocytoma crisis with stress-induced cardiomyopathy mimicking anterior/inferior STEMI",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4955,
+        5035
+       ],
+       [
+        7167,
+        7251
+       ]
+      ],
+      "text_sha256": "e690f50a57400dc96f474f59b7918033bf513b633f73ede3b0d87e8fb1f440e4"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        7167,
+        7251
+       ],
+       [
+        7373,
+        7433
+       ]
+      ],
+      "text_sha256": "e908cc23b8e4adbfc383e2a01ce959881044a4d35f60128754fe1861fc8af851"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5036,
+        5100
+       ]
+      ],
+      "text_sha256": "5178a6d946d79217686fcc0d899ac1d14b995186840a141cfc2402a7e9dcb387"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      4450,
+      4954
+     ]
+    ],
+    "text_sha256": "c1a04d98375e6ad7d575c65168ede751d18888e59c6d4adbdb193f2478d61ee0",
+    "n_bytes": 504
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "Presentation ends before angiography (35).",
+    "decision_sentences": {
+     "presentation": [
+      [
+       31,
+       34
+      ]
+     ],
+     "acs": [
+      [
+       35,
+       35
+      ],
+      [
+       52,
+       52
+      ]
+     ],
+     "final_dx": [
+      [
+       52,
+       52
+      ],
+      [
+       54,
+       54
+      ]
+     ],
+     "disposition": [
+      [
+       36,
+       36
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13518030",
+   "doi": "10.5811/cpcem.62984",
+   "pmid": "42647916",
+   "first_publication_date": "2026-08-01",
+   "journal": "Clinical practice and cases in emergency medicine",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "9a4f42c017cd94d070ffffb305b6bbdda92b4ed3fbfc011713f5f8b89bf991e3",
+   "canonical_text_sha256": "1fb1c9c1e283af84951dceaa4227c6754357a555b120e142d730bc9262417ea2",
+   "canonical_text_bytes": 13014,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "ECG without ischemic changes; serial high-sensitivity troponins 20/16/20 ng/L; alternative diagnosis confirmed by pericardiocentesis culture",
+    "final_dx": "Purulent pericarditis (Klebsiella variicola) with early tamponade physiology, with concomitant hyperglycemic crisis",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        5528,
+        5608
+       ],
+       [
+        7981,
+        8196
+       ]
+      ],
+      "text_sha256": "d358eb10e5573ee856173cb49f438de4426acb95a597c256c4b51873c2fbb4ad"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        7981,
+        8473
+       ]
+      ],
+      "text_sha256": "111f3c12835d81813a6c0b2f96fd832a585421c9c1fa5d64fcf442a20d884659"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        7711,
+        7765
+       ],
+       [
+        8197,
+        8365
+       ]
+      ],
+      "text_sha256": "cb66cb06fab8fb585c3896ba001454c55fbd3ef7a9edf19b9bd662f44ba34d3e"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3353,
+      4271
+     ],
+     [
+      5048,
+      5261
+     ],
+     [
+      5395,
+      6390
+     ]
+    ],
+    "text_sha256": "e86d720efb5d3cc60403f8db830c77ac7b0dadbcaa58c8ebb4301a344ab14c86",
+    "n_bytes": 2128
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "35-44 (CPC-EM capsule summary) excluded: it names the diagnosis.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       28,
+       34
+      ],
+      [
+       45,
+       45
+      ],
+      [
+       47,
+       50
+      ]
+     ],
+     "acs": [
+      [
+       48,
+       48
+      ],
+      [
+       62,
+       62
+      ]
+     ],
+     "final_dx": [
+      [
+       62,
+       64
+      ]
+     ],
+     "disposition": [
+      [
+       59,
+       59
+      ],
+      [
+       63,
+       63
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13526274",
+   "doi": "10.7759/cureus.113708",
+   "pmid": "42670438",
+   "first_publication_date": "2026-07-31",
+   "journal": "Cureus",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "e1d90f258d1ffa51b33a73bb8d574f0d3c52bdab064b12a652c0817ad1c376e8",
+   "canonical_text_sha256": "6a7ecac1d06ff8215b502eb7132602c47df6e4a1374c1fa1113a2d71c297ba2b",
+   "canonical_text_bytes": 16977,
+   "split": "dev",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "alternative diagnosis confirmed by chest radiograph (large pneumothorax) and chest drain",
+    "final_dx": "Iatrogenic (acupuncture-induced) left pneumothorax, later sequential bilateral",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        5610,
+        5817
+       ]
+      ],
+      "text_sha256": "e4bb8542378e0db851d526ea25ac5009e5569e3409d9a282575b8d64aa2561af"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        5610,
+        5817
+       ],
+       [
+        6005,
+        6166
+       ]
+      ],
+      "text_sha256": "97e602eda21a514c978c1e46431ed078f7143b81c7c828649f7645ab55aad0a0"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5818,
+        6166
+       ]
+      ],
+      "text_sha256": "36f2b043c1c2431705032427ff57be40dc6cad7b397c6c587237b1791982d5dc"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      4179,
+      4603
+     ],
+     [
+      4604,
+      4800
+     ],
+     [
+      4801,
+      5115
+     ],
+     [
+      5116,
+      5609
+     ]
+    ],
+    "text_sha256": "1e50cee99f894927eba98c21f1e4e3e8b098872fc2df6bbb3f1c7bd104279c60",
+    "n_bytes": 1430
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "42 (chest radiograph) excluded because it names the diagnosis.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       30,
+       41
+      ]
+     ],
+     "acs": [
+      [
+       42,
+       42
+      ]
+     ],
+     "final_dx": [
+      [
+       42,
+       42
+      ],
+      [
+       44,
+       44
+      ]
+     ],
+     "disposition": [
+      [
+       43,
+       44
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13529536",
+   "doi": "10.3389/fcvm.2026.1865719",
+   "pmid": "42682423",
+   "first_publication_date": "2026-08-18",
+   "journal": "Frontiers in cardiovascular medicine",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "063425053e894e7bd6becc6850254fbcefcfdfa708b6ee850d799e3aa959610b",
+   "canonical_text_sha256": "213195279b913d6a49c4b81908638d77b065ae622da7802ea721e5eaf39d9670",
+   "canonical_text_bytes": 14780,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "emergency angiography: total LMCA occlusion, TIMI 0; troponin I peak",
+    "final_dx": "Acute total left main coronary artery occlusion with de Winter ECG pattern (STEMI-equivalent)",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        3524,
+        3870
+       ],
+       [
+        4155,
+        4221
+       ]
+      ],
+      "text_sha256": "cddd15644a00188ccccb18a818cec4cf460713eb14ffbb42e13d7f4f87ff9f10"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        3524,
+        3870
+       ]
+      ],
+      "text_sha256": "f7d7a565392b1e4342608d47740fe08002f046582f1c8e7afc4f4a2cc1353021"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        3524,
+        3870
+       ]
+      ],
+      "text_sha256": "f7d7a565392b1e4342608d47740fe08002f046582f1c8e7afc4f4a2cc1353021"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      2706,
+      3283
+     ],
+     [
+      3329,
+      3523
+     ]
+    ],
+    "text_sha256": "648da8a3b802e803d631fe2f87db6d3e6dec4b14beedb9ee35de5e8d41a771c8",
+    "n_bytes": 772
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "Sentence 24 trimmed before the clause naming the de Winter pattern.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       21,
+       23
+      ],
+      {
+       "sent": 24,
+       "end_before": ", suggestive of the de Winter"
+      },
+      [
+       25,
+       26
+      ]
+     ],
+     "acs": [
+      [
+       27,
+       27
+      ],
+      [
+       30,
+       30
+      ]
+     ],
+     "final_dx": [
+      [
+       27,
+       27
+      ]
+     ],
+     "disposition": [
+      [
+       27,
+       27
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13531062",
+   "doi": "10.1016/j.jaccas.2026.107176",
+   "pmid": "42461174",
+   "first_publication_date": "2026-07-16",
+   "journal": "JACC. Case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "307a8266a0c8653e311cdadb007e5375266606b26efe9ea7534d4c10e5010634",
+   "canonical_text_sha256": "ca36ef8377dc528ea0aefd812e47659af803607a2c1e23a880080ef8436b9c7b",
+   "canonical_text_bytes": 12385,
+   "split": "dev",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "emergency angiography total RCA occlusion with ST elevation and troponin",
+    "final_dx": "Inferior STEMI from total RCA occlusion in a patient with immune thrombocytopenia (later subacute stent thrombosis)",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        1700,
+        1816
+       ]
+      ],
+      "text_sha256": "ca31e4a3ecefe88baafc3b68a23ba70da39240eb83c37da7e5d30c53185b36ea"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        1700,
+        1816
+       ]
+      ],
+      "text_sha256": "ca31e4a3ecefe88baafc3b68a23ba70da39240eb83c37da7e5d30c53185b36ea"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        1700,
+        1915
+       ]
+      ],
+      "text_sha256": "d0ce5c10aade40a12fcb0ffe1f3ec5ccd7b7e79a8161f9ff7f2da6d117644f51"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      1304,
+      1570
+     ]
+    ],
+    "text_sha256": "eea5374d16e9c630336ef5a2d6271a14bde4d9c2a46d45f6145f7b485dd6c110",
+    "n_bytes": 266
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "Label is for the index presentation (first STEMI), not the later stent-thrombosis event.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       19,
+       22
+      ]
+     ],
+     "acs": [
+      [
+       24,
+       24
+      ]
+     ],
+     "final_dx": [
+      [
+       24,
+       24
+      ]
+     ],
+     "disposition": [
+      [
+       24,
+       25
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13536974",
+   "doi": "10.7759/cureus.113856",
+   "pmid": "42689131",
+   "first_publication_date": "2026-08-03",
+   "journal": "Cureus",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "530988ae264915bd0868125f8850ddeff800459bc616025012cef3f24f4c2527",
+   "canonical_text_sha256": "f3187bc8bf1b7ce9e96dba5e9f4769d2a4ec3fd16a46990b012936b47a2663b6",
+   "canonical_text_bytes": 16828,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "invasive angiography: no significant coronary disease; echo apical HCM",
+    "final_dx": "Apical hypertrophic cardiomyopathy mimicking Wellens syndrome",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        7064,
+        7283
+       ]
+      ],
+      "text_sha256": "18d10af3d2ebbde1748a9cef22050e8c307781e3c849d74e0e84c61104e8f100"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        8074,
+        8310
+       ]
+      ],
+      "text_sha256": "91c92e371e2a2e6cd562af491db0131bee3fdbe6b96315d6bd6f33f3e106f42e"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        6900,
+        7063
+       ]
+      ],
+      "text_sha256": "0ad4465317ebf16680fa659c8ffe56e47798d5636e46000d433525562f2c00bb"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      4970,
+      5665
+     ],
+     [
+      5666,
+      5947
+     ],
+     [
+      5948,
+      6143
+     ]
+    ],
+    "text_sha256": "1cbb09664b660b5b1b872bdbca41557dbe23dd1a80b1b2fd7500f0eed7e4a372",
+    "n_bytes": 1173
+   },
+   "setting": "initial assessment (cardiology evaluation then referral)",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "33 (initially interpreted as Wellens) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       26,
+       32
+      ]
+     ],
+     "acs": [
+      [
+       37,
+       37
+      ]
+     ],
+     "final_dx": [
+      [
+       46,
+       46
+      ]
+     ],
+     "disposition": [
+      [
+       36,
+       36
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13541089",
+   "doi": "10.7759/cureus.115682",
+   "pmid": "42695074",
+   "first_publication_date": "2026-09-02",
+   "journal": "Cureus",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "9812604b1e45c9c2214cd50e9b0e7f6384837f41ca2be218e2768cf28527825f",
+   "canonical_text_sha256": "7ae11148d9a23845bedbc8b35559f072fc153f46cd8ee7bb503034973a2faba5",
+   "canonical_text_bytes": 14507,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "clinical unstable angina; coronary angiogram shows type 1 SCAD of LAD/LCX",
+    "final_dx": "Unstable angina due to spontaneous multivessel coronary artery dissection (SCAD)",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        5252,
+        5390
+       ],
+       [
+        5653,
+        5849
+       ]
+      ],
+      "text_sha256": "df4ad4b1d8f183366fc928553ef9807e801e5f27edf734a897ccd8f949fa6601"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        5653,
+        5849
+       ]
+      ],
+      "text_sha256": "c9703796877505ca11e28e27bab65fb35f1d414b229d2f27d358c8daf1fd78b6"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5252,
+        5390
+       ],
+       [
+        5391,
+        5652
+       ]
+      ],
+      "text_sha256": "abb196db0c47ad0b59eb684003e1a020b5e04e920664f1af1cf6f432e8505c12"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3581,
+      4512
+     ]
+    ],
+    "text_sha256": "de94c0a4e6573b2b470f65bbe4316e2bc90e765f16dd283cea9379c32ab58f3c",
+    "n_bytes": 931
+   },
+   "setting": "initial assessment",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "30 trimmed before the interpretive clause; 31 (serial troponin) and 36 (UA diagnosis) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       24,
+       29
+      ],
+      {
+       "sent": 30,
+       "end_before": ", consistent with ischemia"
+      }
+     ],
+     "acs": [
+      [
+       36,
+       36
+      ],
+      [
+       38,
+       38
+      ]
+     ],
+     "final_dx": [
+      [
+       38,
+       38
+      ]
+     ],
+     "disposition": [
+      [
+       36,
+       37
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13547851",
+   "doi": "10.1093/ehjcr/ytag632",
+   "pmid": "42707665",
+   "first_publication_date": "2026-08-29",
+   "journal": "European heart journal. Case reports",
+   "license": "cc by-nc",
+   "text_redistributable": true,
+   "xml_sha256": "745196a0039c7ea8f8d4e75bb3f4c04ceb3283e152f2e3db179da14dbc0624da",
+   "canonical_text_sha256": "dd6403c91769a9b15111fc6c052c7d7ea844dea6c7df44e8054af70ab18b2fdc",
+   "canonical_text_bytes": 16580,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "ECG inferior STE, troponin, angiography ~80% mid-RCA stenosis with primary PCI",
+    "final_dx": "Inferior STEMI from premature RCA atherosclerosis in a 21-year-old smoker",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        6016,
+        6236
+       ],
+       [
+        6367,
+        6689
+       ]
+      ],
+      "text_sha256": "6b369e8563656f9981c15f5de0393a53609281b3a7aaa7aa4f5da7eb9557dbe7"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        6016,
+        6236
+       ],
+       [
+        6367,
+        6689
+       ]
+      ],
+      "text_sha256": "6b369e8563656f9981c15f5de0393a53609281b3a7aaa7aa4f5da7eb9557dbe7"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        6237,
+        6366
+       ]
+      ],
+      "text_sha256": "e67c921b10957d29f94371107fee28d87c1d0519a237e60b4b328b976021ed32"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      4493,
+      5165
+     ],
+     [
+      5166,
+      5545
+     ],
+     [
+      5588,
+      6015
+     ]
+    ],
+    "text_sha256": "8cb72ed989d3cec8eecf5af132a473ea12c5e51aee29b28e50d6bd4138296a3e",
+    "n_bytes": 1480
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "43 trimmed before the clause naming STEMI; 46 (diagnosed STEMI) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       33,
+       42
+      ],
+      {
+       "sent": 43,
+       "end_before": ", consistent with an acute"
+      },
+      [
+       44,
+       45
+      ]
+     ],
+     "acs": [
+      [
+       46,
+       46
+      ],
+      [
+       48,
+       48
+      ]
+     ],
+     "final_dx": [
+      [
+       46,
+       46
+      ],
+      [
+       48,
+       48
+      ]
+     ],
+     "disposition": [
+      [
+       47,
+       47
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13554895",
+   "doi": "10.1016/j.jaccas.2026.109297",
+   "pmid": "42446457",
+   "first_publication_date": "2026-07-14",
+   "journal": "JACC. Case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "cdcb72d0e9cef125cd49c9cf7d1f91bbf4fb05e692e45de43e56359f486d3acc",
+   "canonical_text_sha256": "e12d2c353d7b99de9112e85fbc6f0665fa0cd288f19a2b6ada211945fa1c9aad",
+   "canonical_text_bytes": 14792,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "angiography left main occlusion/tapering; OCT dissection; troponin >125,000 ng/L",
+    "final_dx": "Left main spontaneous coronary artery dissection (SCAD) with acute MI",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        3790,
+        3861
+       ],
+       [
+        4452,
+        4681
+       ]
+      ],
+      "text_sha256": "ca1a2a4c56564e933431cfc7d33933cbf3423edc6d77394b3c6b90760f30cce3"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        4452,
+        4681
+       ],
+       [
+        5352,
+        5589
+       ]
+      ],
+      "text_sha256": "340b493a92dfb18133c0087aa4ff5da6ce1f4f1f33a000ae295a243aaea610fb"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4452,
+        4681
+       ]
+      ],
+      "text_sha256": "36148f2ed68ff6f23c4c29297e25b81fa10b5e6edbaa4acf79375f08cc4e73e1"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      1448,
+      1780
+     ],
+     [
+      1781,
+      1904
+     ],
+     [
+      1905,
+      2291
+     ]
+    ],
+    "text_sha256": "5da6b0ea19a53ca88feae9aaf00de0b367c0ba66299ec2db879ec4ef7106049a",
+    "n_bytes": 843
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "25+ (treatment, imaging, differential list) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       19,
+       24
+      ]
+     ],
+     "acs": [
+      [
+       48,
+       48
+      ],
+      [
+       54,
+       54
+      ]
+     ],
+     "final_dx": [
+      [
+       54,
+       54
+      ],
+      [
+       59,
+       59
+      ]
+     ],
+     "disposition": [
+      [
+       54,
+       54
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13569873",
+   "doi": "10.1002/ccr3.73517",
+   "pmid": "42732196",
+   "first_publication_date": "2026-09-11",
+   "journal": "Clinical case reports",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "83460a30c1c40b299a5631902f3e49fad555b359dace6e5fd3cd75cc25422b3d",
+   "canonical_text_sha256": "fe4dd26089657cbe4fd83d0850cd0ada4ac4915b5572125d491a1745b3d41b0a",
+   "canonical_text_bytes": 19132,
+   "split": "dev",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "hs-troponin T delta 15.8 -> 747 ng/L; angiography thrombotic proximal RCA occlusion treated with PCI",
+    "final_dx": "NSTEMI (high-risk NSTE-ACS) from thrombotic proximal RCA occlusion",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        3825,
+        3995
+       ],
+       [
+        6998,
+        7221
+       ]
+      ],
+      "text_sha256": "d0fd304de279d6d110bbbae3c8a2bd7d9e56aef8343113af77a13d7e133411da"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        6998,
+        7221
+       ]
+      ],
+      "text_sha256": "e652d8261c322e9b655c466479a54ba5e2571930bbfe4c07b449309dffda80d3"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        6764,
+        6997
+       ]
+      ],
+      "text_sha256": "d16a8228d14f94a48f7f3dfc6e111d7cfba111210d84b19bdcba98b9ab27d43c"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      2487,
+      2812
+     ],
+     [
+      2838,
+      3060
+     ],
+     [
+      3088,
+      3345
+     ],
+     [
+      3431,
+      3604
+     ],
+     [
+      3651,
+      3824
+     ]
+    ],
+    "text_sha256": "7a35ff7908be4b0d3820937ce3f34224cf606ecbfb8ad28d2dffca5d3a076780",
+    "n_bytes": 1154
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "36 (ECG indicated ischemia), 38 (24-h troponin), 39-41 (AI ECG tool) excluded. 26 is a prior-NSTEMI history item.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       22,
+       24
+      ],
+      [
+       26,
+       28
+      ],
+      [
+       30,
+       32
+      ],
+      [
+       35,
+       35
+      ],
+      [
+       37,
+       37
+      ]
+     ],
+     "acs": [
+      [
+       38,
+       38
+      ],
+      [
+       55,
+       55
+      ]
+     ],
+     "final_dx": [
+      [
+       55,
+       55
+      ]
+     ],
+     "disposition": [
+      [
+       54,
+       54
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13572681",
+   "doi": "10.3389/fcvm.2026.1909150",
+   "pmid": "42741393",
+   "first_publication_date": "2026-08-31",
+   "journal": "Frontiers in cardiovascular medicine",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "93bf59f0ebf8761492aa958631d69d0a925986ff2dfa64887ffb5ed8f4288cd9",
+   "canonical_text_sha256": "d74ed48423d695774729a5327ddbc12a4508a58f85aa4c0d8c37834270f780cf",
+   "canonical_text_bytes": 17598,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "ECG anterior STE, troponin >50,000 ng/L, angiography total proximal LAD occlusion TIMI 0",
+    "final_dx": "Acute extensive anterior STEMI from total proximal LAD occlusion (incidental anomalous RCA origin)",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        6600,
+        6831
+       ]
+      ],
+      "text_sha256": "659bd4ab15aff758667addcafca1db54194580677c21a2a1be02ff66290f7470"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        6600,
+        6831
+       ]
+      ],
+      "text_sha256": "659bd4ab15aff758667addcafca1db54194580677c21a2a1be02ff66290f7470"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4797,
+        5123
+       ],
+       [
+        6600,
+        6831
+       ]
+      ],
+      "text_sha256": "be1bf39d5f4e2e7bccee94cf1a0e32e1e05918f124bcf36c6ed7bed899b77223"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3331,
+      3686
+     ],
+     [
+      3687,
+      4020
+     ],
+     [
+      4021,
+      4290
+     ],
+     [
+      4291,
+      4433
+     ],
+     [
+      4486,
+      4563
+     ]
+    ],
+    "text_sha256": "fcb8814d70e4e504e9b0ba278d7902c31f2061613b3a9c87dccd44e352b0cfe4",
+    "n_bytes": 1180
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "37 trimmed before the clause naming STEMI; 39 (bedside echo) and later excluded. Anomalous RCA is incidental to the label.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       30,
+       36
+      ],
+      {
+       "sent": 37,
+       "end_before": ", consistent with acute"
+      },
+      [
+       38,
+       38
+      ]
+     ],
+     "acs": [
+      [
+       50,
+       50
+      ]
+     ],
+     "final_dx": [
+      [
+       50,
+       50
+      ]
+     ],
+     "disposition": [
+      [
+       40,
+       40
+      ],
+      [
+       50,
+       50
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13597696",
+   "doi": "10.3389/fmed.2026.1902558",
+   "pmid": "42780638",
+   "first_publication_date": "2026-09-09",
+   "journal": "Frontiers in medicine",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "b2bcc2184a0c770cd18507dde569d9d3787802254430e563186fc6eb8156043a",
+   "canonical_text_sha256": "24242b5b8cfa21b9c796d8b16cb842b28eab59c4650c598716643d151f6e7ab7",
+   "canonical_text_bytes": 18986,
+   "split": "test",
+   "ground_truth": {
+    "acs": false,
+    "acs_basis": "alternative diagnosis confirmed by CT, endoscopy and surgery (ACS not discussed)",
+    "final_dx": "Spontaneous esophageal rupture with mediastinitis",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        4364,
+        4576
+       ]
+      ],
+      "text_sha256": "9427f2a0b3b89aa6bcff8f900425d46897f438beb1a6961e61867ccbd6c4f7c7"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        4168,
+        4284
+       ],
+       [
+        4364,
+        4576
+       ]
+      ],
+      "text_sha256": "09a3e733ae0fef2b3c49b30d0854de98deacf3b2619957d31e74d15ec01d26dc"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        4315,
+        4363
+       ]
+      ],
+      "text_sha256": "6ff2115285c4d93c080923d501d6808319c76bfb6972bee79f84e4e721a53c07"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      2662,
+      3012
+     ],
+     [
+      3013,
+      3300
+     ]
+    ],
+    "text_sha256": "503189743d1264fbfec2d91b8f035c138b0d49da46bd7074eb884f63418ef5c6",
+    "n_bytes": 638
+   },
+   "setting": "emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "27 (CT on admission) excluded: it shows mediastinal emphysema.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       21,
+       25
+      ]
+     ],
+     "acs": [
+      [
+       35,
+       35
+      ]
+     ],
+     "final_dx": [
+      [
+       32,
+       32
+      ],
+      [
+       35,
+       35
+      ]
+     ],
+     "disposition": [
+      [
+       34,
+       34
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13615561",
+   "doi": "10.7759/cureus.115282",
+   "pmid": "42801114",
+   "first_publication_date": "2026-08-27",
+   "journal": "Cureus",
+   "license": "cc by",
+   "text_redistributable": true,
+   "xml_sha256": "9381b9375f03039f730e5714cf4ebe3e7de61b394b0b8934b6bafb2bf5d7a2dd",
+   "canonical_text_sha256": "b087689e453e02091d809dad93013a4d6994bf4f90066b67ca422968bb1d5797",
+   "canonical_text_bytes": 14229,
+   "split": "dev",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "angiography acute thrombotic total proximal LAD occlusion; stated final diagnosis type 1 STEMI",
+    "final_dx": "Type 1 STEMI from acute thrombotic proximal LAD occlusion, South African flag sign pattern during atrial fibrillation",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        6110,
+        6420
+       ],
+       [
+        6687,
+        6802
+       ]
+      ],
+      "text_sha256": "de97d65ea98a6aa947080d0e1607c7458502d2741648dd34d391f45e49e56561"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        6687,
+        6802
+       ]
+      ],
+      "text_sha256": "ab6154703c42ed93ddffc63007389009072a06e4ed52535ccaf5feb77b2c575c"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        5070,
+        5307
+       ]
+      ],
+      "text_sha256": "85bef3cf1ba1a4cbf3a3673bdbef5715e82f785b57f26612ff586a5067eeace0"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      3331,
+      3685
+     ],
+     [
+      3686,
+      3871
+     ],
+     [
+      3872,
+      4225
+     ],
+     [
+      4226,
+      4579
+     ]
+    ],
+    "text_sha256": "54cb64d9d008555c89fcecbfa413540621bfa54253f15d351e69a78e45208eb1",
+    "n_bytes": 1248
+   },
+   "setting": "pre-hospital/emergency",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "27-29 (automated read, physician recognition of SAFS) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       21,
+       26
+      ]
+     ],
+     "acs": [
+      [
+       36,
+       36
+      ],
+      [
+       39,
+       39
+      ]
+     ],
+     "final_dx": [
+      [
+       39,
+       39
+      ]
+     ],
+     "disposition": [
+      [
+       30,
+       31
+      ]
+     ]
+    }
+   }
+  },
+  {
+   "pmcid": "PMC13640798",
+   "doi": "10.12659/ajcr.953894",
+   "pmid": "42806604",
+   "first_publication_date": "2026-09-29",
+   "journal": "The American journal of case reports",
+   "license": "cc by-nc-nd",
+   "text_redistributable": false,
+   "xml_sha256": "f764e207092981b4d06f0b569873c2934b6207c687ccd56cb164566bdc451c7c",
+   "canonical_text_sha256": "ecf11ddf25db3796e7f7114653382f81ddb23cb5d017210ad0d8280e88fd4787",
+   "canonical_text_bytes": 23346,
+   "split": "test",
+   "ground_truth": {
+    "acs": true,
+    "acs_basis": "emergency angiography total distal left main occlusion",
+    "final_dx": "Anterior STEMI from total distal left main occlusion with cardiogenic shock",
+    "disposition": "admit_workup",
+    "citations": {
+     "acs": {
+      "ranges": [
+       [
+        6767,
+        6837
+       ]
+      ],
+      "text_sha256": "4e918ef91a9a3d43e71418fe3265e651161fb6c5a8331a75a894196c1f71b53d"
+     },
+     "final_dx": {
+      "ranges": [
+       [
+        6767,
+        6837
+       ]
+      ],
+      "text_sha256": "4e918ef91a9a3d43e71418fe3265e651161fb6c5a8331a75a894196c1f71b53d"
+     },
+     "disposition": {
+      "ranges": [
+       [
+        6492,
+        6564
+       ]
+      ],
+      "text_sha256": "842c3b27f2ca8e0d676955a17419099fea3cc0b10da3a76283952de26dd2c51e"
+     }
+    }
+   },
+   "presentation": {
+    "ranges": [
+     [
+      4953,
+      5649
+     ]
+    ],
+    "text_sha256": "a7d1fac4717d8aac0dac30e44c9ea1c10ae593cc7efebde5b38d1be38de2e291",
+    "n_bytes": 696
+   },
+   "setting": "emergency (pre-hospital/ED)",
+   "atypical_presentation": false,
+   "curation": {
+    "decided_by": "LLM curator (Claude)",
+    "note": "41+ (loading doses, catheterization-lab course) excluded.",
+    "decision_sentences": {
+     "presentation": [
+      [
+       37,
+       40
+      ]
+     ],
+     "acs": [
+      [
+       52,
+       52
+      ]
+     ],
+     "final_dx": [
+      [
+       52,
+       52
+      ]
+     ],
+     "disposition": [
+      [
+       50,
+       50
+      ]
+     ]
+    }
+   }
+  }
+ ]
+}

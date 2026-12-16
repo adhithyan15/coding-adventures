@@ -1,0 +1,478 @@
+[
+ {
+  "id": "PMC13330564:later:underwent:4257",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "rolled in a psychiatric partial program where she underwent a brief consultation to receive ECT. In terms of "
+ },
+ {
+  "id": "PMC13330564:later:echocardiogram:4681",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "te coronary artery calcification. She had a prior echocardiogram that showed normal biventricular size and systoli"
+ },
+ {
+  "id": "PMC13330564:later:ct:4613",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "obesity, and CAD incidentally noted on a previous CT chest as moderate coronary artery calcification. "
+ },
+ {
+  "id": "PMC13330564:dx:myocardial infarction:5425",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ting to her left arm. She had no known history of myocardial infarction or prior cardiac intervention. Vital signs were s"
+ },
+ {
+  "id": "PMC13330564:dx:infarction:5436",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": " left arm. She had no known history of myocardial infarction or prior cardiac intervention. Vital signs were s"
+ },
+ {
+  "id": "PMC13330564:later:was started:4825",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "The patient was started on ECT in the outpatient setting. Anesthesia was "
+ },
+ {
+  "id": "PMC13330564:later:subsequent:5217",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": " level was planned to be increased to 60% for the subsequent session. Approximately four hours after awakening"
+ },
+ {
+  "id": "PMC13332496:dx:nstemi:3383",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ncluded a non-ST elevation myocardial infarction (NSTEMI) in January 2024, treated with percutaneous coron"
+ },
+ {
+  "id": "PMC13332496:dx:myocardial infarction:3360",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ardiovascular history included a non-ST elevation myocardial infarction (NSTEMI) in January 2024, treated with percutaneo"
+ },
+ {
+  "id": "PMC13332496:dx:infarction:3371",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ar history included a non-ST elevation myocardial infarction (NSTEMI) in January 2024, treated with percutaneo"
+ },
+ {
+  "id": "PMC13332496:later:percutaneous coronary:3421",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "infarction (NSTEMI) in January 2024, treated with percutaneous coronary intervention and drug-eluting stent (DES) implant"
+ },
+ {
+  "id": "PMC13332496:later:stent:3473",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "rcutaneous coronary intervention and drug-eluting stent (DES) implantation to the mid-left anterior desce"
+ },
+ {
+  "id": "PMC13332496:later:subsequently:3740",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "nd persisted for about an hour at high intensity, subsequently regressed at rest. Since then, he reports more dy"
+ },
+ {
+  "id": "PMC13343773:later:echocardiography:3012",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "rkup of electrocardiogram (ECG) and transthoracic echocardiography turned out to be normal. The patient was hesitant"
+ },
+ {
+  "id": "PMC13343773:later:later:3151",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "Months later, She sought medical care for typical anginal ches"
+ },
+ {
+  "id": "PMC13355441:later:surgery:3521",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "sease managed medically, gastritis, and bariatric surgery performed 13 years earlier."
+ },
+ {
+  "id": "PMC13355750:later:echocardiogram:2582",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "howed no T-wave changes. An initial point-of-care echocardiogram performed in the emergency department suggested p"
+ },
+ {
+  "id": "PMC13367093:later:confirmed:4271",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ms. The exact cefaclor dose could not be reliably confirmed. Approximately 1 hour after ingestion, he develop"
+ },
+ {
+  "id": "PMC13375435:later:aspirin:4120",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "n previously evaluated. She took a single dose of aspirin at home on the advice of her sister, which partia"
+ },
+ {
+  "id": "PMC13375435:outcome:improved:4181",
+  "action": "waive",
+  "reason": "symptom-course wording inside the history (pain resolved with rest / improved with rest / prehospital self-medication / family history of sudden death / prior-event discharge), not an outcome of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "home on the advice of her sister, which partially improved her pain. She also self-administered two doses of"
+ },
+ {
+  "id": "PMC13375435:outcome:improvement:4294",
+  "action": "waive",
+  "reason": "symptom-course wording inside the history (pain resolved with rest / improved with rest / prehospital self-medication / family history of sudden death / prior-event discharge), not an outcome of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "r partner’s metoprolol, resulting in mild further improvement."
+ },
+ {
+  "id": "PMC13375435:dx:myocardial infarction:4816",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "umented history of coronary artery disease, prior myocardial infarction, or cardiac procedures. She denied smoking, use o"
+ },
+ {
+  "id": "PMC13375435:dx:infarction:4827",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "tory of coronary artery disease, prior myocardial infarction, or cardiac procedures. She denied smoking, use o"
+ },
+ {
+  "id": "PMC13379859:outcome:improved:1475",
+  "action": "waive",
+  "reason": "symptom-course wording inside the history (pain resolved with rest / improved with rest / prehospital self-medication / family history of sudden death / prior-event discharge), not an outcome of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "bsternal pressure that worsened with exertion and improved with rest. On arrival, all vital signs were withi"
+ },
+ {
+  "id": "PMC13379917:later:surgical:2940",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "There was no prior medical, surgical, or family history. The patient was an active smo"
+ },
+ {
+  "id": "PMC13388398:later:surgeries:3063",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": " smoking, alcohol consumption, drug allergies, or surgeries. Upon arrival at the emergency department, her vi"
+ },
+ {
+  "id": "PMC13389707:later:surgical:3504",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "of evolution. No relevant family history or prior surgical procedures were reported."
+ },
+ {
+  "id": "PMC13389707:abstract:shingle:6",
+  "action": "waive",
+  "reason": "shared shingle is a case-description sentence also summarised in the abstract; the diagnosis-term scan found no diagnosis words in the presentation, and the arms never see the abstract",
+  "decided_by": "LLM curator (Claude)",
+  "context": "64 year old woman with a history of"
+ },
+ {
+  "id": "PMC13418012:outcome:resolved:5517",
+  "action": "waive",
+  "reason": "symptom-course wording inside the history (pain resolved with rest / improved with rest / prehospital self-medication / family history of sudden death / prior-event discharge), not an outcome of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ur history of typical, exertional chest pain that resolved with rest. He reported experiencing several simil"
+ },
+ {
+  "id": "PMC13428255:later:underwent:3248",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ere was a history of atrial flutter for which she underwent cardioversion 4 years earlier without recurrence."
+ },
+ {
+  "id": "PMC13428255:abstract:shingle:4",
+  "action": "waive",
+  "reason": "shared shingle is a case-description sentence also summarised in the abstract; the diagnosis-term scan found no diagnosis words in the presentation, and the arms never see the abstract",
+  "decided_by": "LLM curator (Claude)",
+  "context": "2 6 systolic murmur along the left sternal"
+ },
+ {
+  "id": "PMC13431896:abstract:shingle:5",
+  "action": "waive",
+  "reason": "shared shingle is a case-description sentence also summarised in the abstract; the diagnosis-term scan found no diagnosis words in the presentation, and the arms never see the abstract",
+  "decided_by": "LLM curator (Claude)",
+  "context": "a local clinic with several days of fever"
+ },
+ {
+  "id": "PMC13449602:abstract:shingle:10",
+  "action": "waive",
+  "reason": "shared shingle is a case-description sentence also summarised in the abstract; the diagnosis-term scan found no diagnosis words in the presentation, and the arms never see the abstract",
+  "decided_by": "LLM curator (Claude)",
+  "context": "44 year old woman who presented to the"
+ },
+ {
+  "id": "PMC13453318:abstract:shingle:4",
+  "action": "waive",
+  "reason": "shared shingle is a case-description sentence also summarised in the abstract; the diagnosis-term scan found no diagnosis words in the presentation, and the arms never see the abstract",
+  "decided_by": "LLM curator (Claude)",
+  "context": "38 year old man with no known past"
+ },
+ {
+  "id": "PMC13462042:dx:myocardial infarction:4602",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ior descending artery stenting for acute anterior myocardial infarction at another hospital and was prescribed dual antip"
+ },
+ {
+  "id": "PMC13462042:dx:infarction:4613",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ing artery stenting for acute anterior myocardial infarction at another hospital and was prescribed dual antip"
+ },
+ {
+  "id": "PMC13462042:later:stenting:4574",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": " he had undergone left anterior descending artery stenting for acute anterior myocardial infarction at anoth"
+ },
+ {
+  "id": "PMC13462042:later:aspirin:4694",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "and was prescribed dual antiplatelet therapy with aspirin 100 mg once daily and ticagrelor 90 mg twice dail"
+ },
+ {
+  "id": "PMC13462042:later:aspirin:4801",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "y. After discharge, he independently discontinued aspirin and ticagrelor without medical advice."
+ },
+ {
+  "id": "PMC13462042:later:ticagrelor:4724",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "atelet therapy with aspirin 100 mg once daily and ticagrelor 90 mg twice daily. After discharge, he independen"
+ },
+ {
+  "id": "PMC13462042:later:ticagrelor:4813",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "charge, he independently discontinued aspirin and ticagrelor without medical advice."
+ },
+ {
+  "id": "PMC13462042:outcome:discharge:4760",
+  "action": "waive",
+  "reason": "symptom-course wording inside the history (pain resolved with rest / improved with rest / prehospital self-medication / family history of sudden death / prior-event discharge), not an outcome of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "nce daily and ticagrelor 90 mg twice daily. After discharge, he independently discontinued aspirin and ticagr"
+ },
+ {
+  "id": "PMC13476975:later:surgical:3967",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "gic response following hepatitis C treatment. Her surgical history included bilateral hip arthroplasty. Curr"
+ },
+ {
+  "id": "PMC13481195:later:echocardiography:2365",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "r function, cardiac biomarkers, and transthoracic echocardiography were unremarkable"
+ },
+ {
+  "id": "PMC13483515:later:catheterization:5542",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ng a similar presentation 1 year earlier, cardiac catheterization had demonstrated non-obstructive coronary artery "
+ },
+ {
+  "id": "PMC13483515:abstract:shingle:2",
+  "action": "waive",
+  "reason": "shared shingle is a case-description sentence also summarised in the abstract; the diagnosis-term scan found no diagnosis words in the presentation, and the arms never see the abstract",
+  "decided_by": "LLM curator (Claude)",
+  "context": "61 year old woman with a history of"
+ },
+ {
+  "id": "PMC13500057:dx:emphysema:4066",
+  "action": "waive",
+  "reason": "physical-examination finding recorded at first assessment, not the diagnosis (spontaneous pneumomediastinum)",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ation, the patient was found to have subcutaneous emphysema around the neck and chest progressing to the face"
+ },
+ {
+  "id": "PMC13500057:dx:subcutaneous:4053",
+  "action": "waive",
+  "reason": "physical-examination finding recorded at first assessment, not the diagnosis (spontaneous pneumomediastinum)",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ic. On examination, the patient was found to have subcutaneous emphysema around the neck and chest progressing t"
+ },
+ {
+  "id": "PMC13500057:outcome:improved:4380",
+  "action": "waive",
+  "reason": "symptom-course wording inside the history (pain resolved with rest / improved with rest / prehospital self-medication / family history of sudden death / prior-event discharge), not an outcome of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "oxygen saturation was only 85% on room air, which improved to 98% when placed on 12L O2 via a non-rebreather"
+ },
+ {
+  "id": "PMC13500057:abstract:shingle:17",
+  "action": "waive",
+  "reason": "shared shingle is a case-description sentence also summarised in the abstract; the diagnosis-term scan found no diagnosis words in the presentation, and the arms never see the abstract",
+  "decided_by": "LLM curator (Claude)",
+  "context": "and chest progressing to the face and upper"
+ },
+ {
+  "id": "PMC13506155:dx:myocardial infarction:2548",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "gh, or sputum production. She denied a history of myocardial infarction. Her family history is significant for hypertensi"
+ },
+ {
+  "id": "PMC13506155:dx:infarction:2559",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "um production. She denied a history of myocardial infarction. Her family history is significant for hypertensi"
+ },
+ {
+  "id": "PMC13506155:later:later:2196",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "Two weeks later, she experienced three episodes of squeezing ches"
+ },
+ {
+  "id": "PMC13506155:outcome:resolved:2339",
+  "action": "waive",
+  "reason": "symptom-course wording inside the history (pain resolved with rest / improved with rest / prehospital self-medication / family history of sudden death / prior-event discharge), not an outcome of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "eath that were triggered by walking. Her symptoms resolved with rest. While being evaluated in the ED, she c"
+ },
+ {
+  "id": "PMC13518030:later:surgical:3581",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "-dependent diabetes and a liver abscess requiring surgical drainage. He had returned to the United States fr"
+ },
+ {
+  "id": "PMC13526274:later:confirmed:4774",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "-19 infection was not documented and could not be confirmed retrospectively."
+ },
+ {
+  "id": "PMC13529536:abstract:shingle:1",
+  "action": "waive",
+  "reason": "shared shingle is a case-description sentence also summarised in the abstract; the diagnosis-term scan found no diagnosis words in the presentation, and the arms never see the abstract",
+  "decided_by": "LLM curator (Claude)",
+  "context": "tall symmetrical t waves in leads v2 v5"
+ },
+ {
+  "id": "PMC13536974:outcome:resolved:5642",
+  "action": "waive",
+  "reason": "symptom-course wording inside the history (pain resolved with rest / improved with rest / prehospital self-medication / family history of sudden death / prior-event discharge), not an outcome of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "adiation or associated adrenergic symptoms, which resolved spontaneously."
+ },
+ {
+  "id": "PMC13541089:later:aspirin:4086",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "12.5 mg once daily, atorvastatin 20 mg nocte, and aspirin 75 mg once daily, which he has been taking consis"
+ },
+ {
+  "id": "PMC13547851:outcome:death:5159",
+  "action": "waive",
+  "reason": "symptom-course wording inside the history (pain resolved with rest / improved with rest / prehospital self-medication / family history of sudden death / prior-event discharge), not an outcome of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "ive for coronary artery disease or sudden cardiac death."
+ },
+ {
+  "id": "PMC13547851:abstract:shingle:5",
+  "action": "waive",
+  "reason": "shared shingle is a case-description sentence also summarised in the abstract; the diagnosis-term scan found no diagnosis words in the presentation, and the arms never see the abstract",
+  "decided_by": "LLM curator (Claude)",
+  "context": "and electronic cigarette use for more than 5"
+ },
+ {
+  "id": "PMC13554895:abstract:shingle:1",
+  "action": "waive",
+  "reason": "shared shingle is a case-description sentence also summarised in the abstract; the diagnosis-term scan found no diagnosis words in the presentation, and the arms never see the abstract",
+  "decided_by": "LLM curator (Claude)",
+  "context": "a 33 year old woman presented to the"
+ },
+ {
+  "id": "PMC13569873:dx:nstemi:2914",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": " diagnosed with hypertension, hyperlipidemia, and NSTEMI. He also had a history of familial cardiac illnes"
+ },
+ {
+  "id": "PMC13615561:dx:mi:3426",
+  "action": "waive",
+  "reason": "negated or past-history item (prior/previous MI or NSTEMI), legitimate first-assessment history; not the index diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "stroesophageal reflux disease (GERD), no previous MI, percutaneous coronary intervention (PCI), cardia"
+ },
+ {
+  "id": "PMC13615561:later:pci:3466",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": " previous MI, percutaneous coronary intervention (PCI), cardiac surgery, or arrhythmia, called emergenc"
+ },
+ {
+  "id": "PMC13615561:later:percutaneous coronary:3430",
+  "action": "waive",
+  "reason": "prior-history procedure/test or first-assessment point-of-care test; its result is not the case's diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "esophageal reflux disease (GERD), no previous MI, percutaneous coronary intervention (PCI), cardiac surgery, or arrhythmi"
+ },
+ {
+  "id": "PMC13615561:later:surgery:3480",
+  "action": "waive",
+  "reason": "chronic/prehospital medication or past-history/temporal wording ('months later', 'surgical history'); not a treatment or test of this episode",
+  "decided_by": "LLM curator (Claude)",
+  "context": "percutaneous coronary intervention (PCI), cardiac surgery, or arrhythmia, called emergency medical services"
+ },
+ {
+  "id": "PMC13640798:dx:anterior:5525",
+  "action": "waive",
+  "reason": "anatomical ECG lead territory, not a diagnosis",
+  "decided_by": "LLM curator (Claude)",
+  "context": "iography (ECG) showed ST-segment elevation in the anterior, anterolateral, and lateral leads (V2–V6, I, and "
+ }
+]

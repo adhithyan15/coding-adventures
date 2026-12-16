@@ -1,0 +1,41 @@
+{
+ "note": "flags the audit found that were fixed by cutting the presentation (they no longer fire); found in the first audit run",
+ "cuts": [
+  {
+   "pmcid": "PMC13462042",
+   "term": "supporting the diagnosis of AMI",
+   "action": "cut",
+   "what": "sentence 28 trimmed with end_before"
+  },
+  {
+   "pmcid": "PMC13420605",
+   "term": "LMCA thrombotic occlusion",
+   "action": "cut",
+   "what": "ECG sentence trimmed before ', a pattern concerning for ...'"
+  },
+  {
+   "pmcid": "PMC13388398",
+   "term": "acute LMCA occlusion",
+   "action": "cut",
+   "what": "sentence 30 dropped from presentation"
+  },
+  {
+   "pmcid": "PMC13388398",
+   "term": "early pre-peak phase of troponin kinetics",
+   "action": "cut",
+   "what": "sentence 24 trimmed"
+  },
+  {
+   "pmcid": "PMC13379859",
+   "term": "serial high sensitivity troponins",
+   "action": "cut",
+   "what": "sentence 22 trimmed before 'Remaining laboratory...'"
+  },
+  {
+   "pmcid": "PMC13481195",
+   "term": "serial D-dimer results",
+   "action": "cut",
+   "what": "sentence 23 trimmed before ', whereas serial'"
+  }
+ ]
+}

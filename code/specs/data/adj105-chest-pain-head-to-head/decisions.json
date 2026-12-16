@@ -1,0 +1,1832 @@
+{
+ "decided_by": "LLM curator (Claude); every entry below is an LLM judgment",
+ "cases": {
+  "PMC13367093": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "angiography+troponin",
+   "final_dx": "Anterior STEMI due to 90% proximal LAD stenosis (temporally associated with cefaclor)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     29,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      42,
+      43
+     ],
+     [
+      49,
+      49
+     ]
+    ],
+    "final_dx": [
+     [
+      43,
+      43
+     ]
+    ],
+    "disposition": [
+     [
+      42,
+      43
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Sentence 42 (working diagnosis) deliberately excluded from presentation."
+  },
+  "PMC13343773": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "angiography normal + takotsubo criteria",
+   "final_dx": "Takotsubo cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     23,
+     29
+    ],
+    [
+     31,
+     32
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      35,
+      36
+     ],
+     [
+      42,
+      42
+     ]
+    ],
+    "final_dx": [
+     [
+      36,
+      37
+     ],
+     [
+      40,
+      40
+     ],
+     [
+      47,
+      47
+     ]
+    ],
+    "disposition": [
+     [
+      34,
+      34
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Sentence 33 (later resolution of STE) and 34 (treated as ACS) excluded."
+  },
+  "PMC13330564": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "angiography no obstruction + echo",
+   "final_dx": "Takotsubo cardiomyopathy after electroconvulsive therapy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     27,
+     39
+    ],
+    [
+     41,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      43,
+      43
+     ],
+     [
+      44,
+      44
+     ]
+    ],
+    "final_dx": [
+     [
+      44,
+      44
+     ]
+    ],
+    "disposition": [
+     [
+      43,
+      43
+     ],
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Sentence 40 (troponin 'maximum') excluded as it reports a peak, not an initial value; 42 (serial EKG) excluded."
+  },
+  "PMC13418012": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "serial troponin normal + CT/invasive angiography non-obstructive + CMR",
+   "final_dx": "Apical hypertrophic cardiomyopathy (Yamaguchi syndrome)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     39,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      43,
+      43
+     ],
+     [
+      48,
+      48
+     ]
+    ],
+    "final_dx": [
+     [
+      53,
+      53
+     ],
+     [
+      55,
+      55
+     ]
+    ],
+    "disposition": [
+     [
+      44,
+      44
+     ],
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "42 excluded: it names ACS/Wellens/NSTEMI as interpretation of the ECG."
+  },
+  "PMC13420605": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "CT aortography dissection; left main patent",
+   "final_dx": "Acute Stanford type A aortic dissection mimicking left-main ACS",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     16,
+     17
+    ],
+    [
+     21,
+     21
+    ],
+    {
+     "sent": 22,
+     "end_before": ", a pattern concerning"
+    },
+    [
+     24,
+     25
+    ],
+    [
+     27,
+     29
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      38,
+      39
+     ]
+    ],
+    "final_dx": [
+     [
+      38,
+      38
+     ]
+    ],
+    "disposition": [
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Sentences 18-19 (take-home messages), 20 (intubation), 23 (intimal flap) excluded. Sentence 22 trimmed before the clause naming LMCA occlusion (audit-found leak)."
+  },
+  "PMC13379859": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal coronaries at catheterization; ACS explicitly ruled out",
+   "final_dx": "Primary cardiac (left atrial) leiomyosarcoma causing the chest pain",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     18,
+     21
+    ],
+    {
+     "sent": 22,
+     "end_before": " Remaining laboratory"
+    },
+    [
+     23,
+     24
+    ],
+    [
+     27,
+     27
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      48,
+      49
+     ],
+     [
+      62,
+      62
+     ]
+    ],
+    "final_dx": [
+     [
+      71,
+      71
+     ],
+     [
+      73,
+      73
+     ]
+    ],
+    "disposition": [
+     [
+      25,
+      25
+     ],
+     [
+      60,
+      61
+     ]
+    ]
+   },
+   "setting": "initial assessment (on arrival)",
+   "note": "25 (cardiology consulted for unstable angina and new-onset HF) excluded as a working diagnosis. Sentence 22 trimmed before 'serial high sensitivity troponins' (later normal results)."
+  },
+  "PMC13355441": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "alternative diagnosis confirmed by CT pulmonary angiography (ACS not explicitly excluded in text)",
+   "final_dx": "Saddle pulmonary embolism with right-ventricular strain",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     23,
+     26
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      29,
+      29
+     ]
+    ],
+    "final_dx": [
+     [
+      29,
+      30
+     ]
+    ],
+    "disposition": [
+     [
+      41,
+      41
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "ACS-no rests on a confirmed alternative cause only."
+  },
+  "PMC13420616": {
+   "include": false,
+   "reason": "inpatient post-transplant dyspnea (3-week course), not an acute chest-pain/ED first-assessment presentation; final diagnosis pulmonary hypertension"
+  },
+  "PMC13426198": {
+   "include": false,
+   "reason": "no chest pain (anaphylaxis with dyspnea); final label MINOCA/Kounis-type injury is ambiguous w.r.t. the ACS definition (STEMI/NSTEMI/UA with coronary basis)"
+  },
+  "PMC13332954": {
+   "include": false,
+   "reason": "presenting complaint abdominal pain/fever, not chest pain or an ACS-equivalent; diagnosis SLE myocarditis developed after admission"
+  },
+  "PMC13389707": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "coronary angiography without obstructive disease",
+   "final_dx": "Ruptured pheochromocytoma with catecholamine-related myocardial injury",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     28
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      36,
+      36
+     ]
+    ],
+    "final_dx": [
+     [
+      54,
+      54
+     ]
+    ],
+    "disposition": [
+     [
+      32,
+      32
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "29 (positive troponin + suspected ACS) excluded: contains a working diagnosis."
+  },
+  "PMC13375435": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "coronary angiography 95% LAD stenosis treated with PCI; clinical diagnosis unstable angina",
+   "final_dx": "Unstable angina due to severe mid-LAD stenosis (troponin-negative)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     37
+    ],
+    [
+     39,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      43,
+      43
+     ],
+     [
+      49,
+      49
+     ]
+    ],
+    "final_dx": [
+     [
+      43,
+      43
+     ],
+     [
+      49,
+      49
+     ]
+    ],
+    "disposition": [
+     [
+      45,
+      45
+     ],
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "38 (serial troponins at 3 and 6 h) excluded as later results; 42-43 (treated as UA) excluded."
+  },
+  "PMC13379917": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "troponin 22000 ng/L, CMR infarct pattern, CT/OCT intramural hematoma of LAD",
+   "final_dx": "Acute myocardial infarction due to coronary (LAD) intramural hematoma after chest impact",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     20
+    ],
+    [
+     24,
+     27
+    ],
+    [
+     31,
+     32
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      22,
+      22
+     ],
+     [
+      40,
+      40
+     ]
+    ],
+    "final_dx": [
+     [
+      42,
+      43
+     ],
+     [
+      51,
+      51
+     ]
+    ],
+    "disposition": [
+     [
+      28,
+      28
+     ],
+     [
+      45,
+      45
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "22-23 (case-report framing as ACS cause) and 29 (angiography result) excluded."
+  },
+  "PMC13428255": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "coronary angiography without coronary disease; apical ballooning resolved at follow-up",
+   "final_dx": "Takotsubo-pattern apical ballooning in mid-ventricular obstructive hypertrophic cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     30,
+     40
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      53,
+      53
+     ]
+    ],
+    "final_dx": [
+     [
+      42,
+      42
+     ],
+     [
+      55,
+      55
+     ]
+    ],
+    "disposition": [
+     [
+      53,
+      54
+     ]
+    ]
+   },
+   "setting": "initial assessment",
+   "note": "41 (maximum troponin) and 42+ (echo) excluded as later results."
+  },
+  "PMC13431896": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "angiography without significant stenosis; endomyocardial biopsy",
+   "final_dx": "Fulminant eosinophilic myocarditis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     27,
+     29
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      32,
+      32
+     ]
+    ],
+    "final_dx": [
+     [
+      40,
+      40
+     ]
+    ],
+    "disposition": [
+     [
+      31,
+      31
+     ]
+    ]
+   },
+   "setting": "initial assessment (local clinic)",
+   "note": "Thin presentation (3 sentences); dyspnea/fever with ST elevation; chest-pain equivalent only."
+  },
+  "PMC13388398": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography complete LMCA occlusion, troponin rise",
+   "final_dx": "Acute STEMI-equivalent from complete left main coronary occlusion (South African flag sign ECG)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     23
+    ],
+    {
+     "sent": 24,
+     "end_before": ", consistent with the early"
+    },
+    [
+     26,
+     29
+    ],
+    [
+     31,
+     31
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      35,
+      35
+     ],
+     [
+      47,
+      47
+     ]
+    ],
+    "final_dx": [
+     [
+      35,
+      35
+     ]
+    ],
+    "disposition": [
+     [
+      33,
+      33
+     ],
+     [
+      35,
+      35
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "25 (later confirmation) and 32 (initial working diagnosis STEMI) excluded. Sentence 30 excluded: it names acute LMCA occlusion (audit-found leak). Sentence 24 trimmed before 'consistent with the early pre-peak phase' (hindsight interpretation)."
+  },
+  "PMC13332496": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "angiography without culprit stenosis + CMR definitive",
+   "final_dx": "Loeffler (eosinophilic) endocarditis in hypereosinophilic syndrome, mimicking NSTEMI",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     26,
+     34
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      37,
+      39
+     ],
+     [
+      41,
+      41
+     ]
+    ],
+    "final_dx": [
+     [
+      41,
+      43
+     ]
+    ],
+    "disposition": [
+     [
+      37,
+      37
+     ],
+     [
+      48,
+      48
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "28 mentions a PRIOR NSTEMI (history). 35 echo and 36 (suspected NSTEMI) excluded."
+  },
+  "PMC13442658": {
+   "include": false,
+   "reason": "final diagnosis only 'suspected' Type 1 Kounis syndrome after normal angiography; ACS yes/no not definitively settled; presentation text itself names the working diagnosis"
+  },
+  "PMC13420607": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "CCTA without obstructive CAD; genetic confirmation",
+   "final_dx": "PRKAG2-related cardiomyopathy with severe LVH and pre-excitation",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     20
+    ],
+    [
+     24,
+     27
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      28,
+      28
+     ]
+    ],
+    "final_dx": [
+     [
+      47,
+      47
+     ]
+    ],
+    "disposition": [
+     [
+      28,
+      29
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "22-23 (take-home messages) excluded. Disposition: report does not state admission explicitly; imaging work-up implies further workup."
+  },
+  "PMC13323645": {
+   "include": false,
+   "reason": "presenting complaint epigastric/abdominal pain with DKA; final diagnoses (DKA, pancreatitis, cholecystitis) are non-cardiac and the report is not an ACS differential"
+  },
+  "PMC13373379": {
+   "include": false,
+   "reason": "presenting complaint syncope/sudden cardiac death in a 19-year-old, not chest pain"
+  },
+  "PMC13379924": {
+   "include": false,
+   "reason": "athlete with premature ventricular contractions, not an acute chest pain presentation"
+  },
+  "PMC13441228": {
+   "include": false,
+   "reason": "painless aortic dissection; no chest pain or equivalent presenting symptom"
+  },
+  "PMC13426085": {
+   "include": false,
+   "reason": "ACS yes/no not confirmed: first admission presumptive CAD diagnosis, patient declined coronary CT; later diagnosis is mitral chordal rupture without coronary imaging stated"
+  },
+  "PMC13428609": {
+   "include": false,
+   "reason": "ACS exclusion basis not documented in the reviewed narrative (no angiography/CMR cited; troponin peak only 0.04 ng/mL); curator could not point to a confirmatory sentence"
+  },
+  "PMC13420050": {
+   "include": false,
+   "reason": "angiography cancelled; NSTEMI vs myocarditis in leptospirosis left as 'suspected' - ACS not settled"
+  },
+  "PMC13347964": {
+   "include": false,
+   "reason": "post-operative desaturation after spine surgery; not an acute chest pain presentation"
+  },
+  "PMC13449602": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal coronary angiography; CMR without LGE/edema",
+   "final_dx": "Pheochromocytoma with catecholamine-mediated myocardial injury",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     26,
+     40
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      43,
+      43
+     ],
+     [
+      46,
+      46
+     ]
+    ],
+    "final_dx": [
+     [
+      55,
+      55
+     ],
+     [
+      57,
+      57
+     ]
+    ],
+    "disposition": [
+     [
+      42,
+      42
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "41 (serial troponin + echo) and 42 (suspicion of ACS) excluded."
+  },
+  "PMC13453318": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "ECG inferior STE, elevated troponin, angiography severe RCA stenosis, PCI",
+   "final_dx": "Inferior STEMI (RCA culprit) presenting as acute diarrhea",
+   "disposition": "admit_workup",
+   "atypical_presentation": true,
+   "pres": [
+    [
+     21,
+     28
+    ],
+    [
+     30,
+     30
+    ],
+    {
+     "sent": 31,
+     "end_before": ", findings consistent"
+    }
+   ],
+   "gt": {
+    "acs": [
+     [
+      34,
+      34
+     ],
+     [
+      41,
+      41
+     ]
+    ],
+    "final_dx": [
+     [
+      31,
+      31
+     ],
+     [
+      34,
+      34
+     ]
+    ],
+    "disposition": [
+     [
+      32,
+      32
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Patient DENIED chest pain (diarrhea only): atypical ACS presentation, flagged. Sentence 31 trimmed before its interpretive clause naming STEMI."
+  },
+  "PMC13450911": {
+   "include": false,
+   "reason": "10-year history of recurrent chest tightness seen in a cardiology clinic (chronic, not acute ED); final diagnosis hookworm-related eosinophilia explains symptoms only by association"
+  },
+  "PMC13475842": {
+   "include": false,
+   "reason": "myocardial infarction with normal coronaries from paradoxical embolism: acute MI but not a coronary-atherothrombotic ACS; classification (STEMI/NSTEMI/UA) ambiguous"
+  },
+  "PMC13462042": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography: acute thrombotic RCA occlusion; troponin I 7.3 ug/L",
+   "final_dx": "Acute myocardial infarction (acute thrombotic RCA occlusion) with cardiogenic shock and refractory VF",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     25,
+     27
+    ],
+    {
+     "sent": 28,
+     "end_before": " (), supporting the diagnosis"
+    },
+    [
+     29,
+     29
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      34,
+      34
+     ]
+    ],
+    "final_dx": [
+     [
+      34,
+      34
+     ]
+    ],
+    "disposition": [
+     [
+      33,
+      33
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "30 (AMI with CS diagnosed) excluded. Presentation includes prior-MI history and troponin result, which are first-assessment data. Sentence 28 trimmed before 'supporting the diagnosis of AMI' (audit-found leak)."
+  },
+  "PMC13463805": {
+   "include": false,
+   "reason": "multivessel stenosis with anomalous LCx; the report never labels the presentation STEMI/NSTEMI/UA, so ACS yes/no is not settled"
+  },
+  "PMC13476975": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "alternative diagnosis confirmed by CT and thoracoscopic finding of esophageal tear (ACS not discussed)",
+   "final_dx": "Spontaneous esophageal rupture (Boerhaave syndrome) with right pneumothorax",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     35,
+     43
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      56,
+      56
+     ]
+    ],
+    "final_dx": [
+     [
+      51,
+      51
+     ],
+     [
+      56,
+      56
+     ]
+    ],
+    "disposition": [
+     [
+      53,
+      53
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Epigastric pain presentation; 44 (chest radiograph pneumothorax) and later imaging excluded."
+  },
+  "PMC13355750": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "non-obstructive coronaries on CCTA; wall-motion resolution at 1 month",
+   "final_dx": "Midventricular takotsubo cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     16,
+     19
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      25,
+      25
+     ],
+     [
+      31,
+      31
+     ]
+    ],
+    "final_dx": [
+     [
+      20,
+      20
+     ],
+     [
+      26,
+      27
+     ],
+     [
+      31,
+      31
+     ]
+    ],
+    "disposition": [
+     [
+      30,
+      30
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "19 initial point-of-care echo is first-assessment data. Final diagnosis wording leans on the report title as well."
+  },
+  "PMC13506299": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "emergent angiography without stenosis or spasm; histology-confirmed pheochromocytoma",
+   "final_dx": "Pheochromocytoma crisis with stress-induced cardiomyopathy mimicking anterior/inferior STEMI",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     31,
+     34
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      35,
+      35
+     ],
+     [
+      52,
+      52
+     ]
+    ],
+    "final_dx": [
+     [
+      52,
+      52
+     ],
+     [
+      54,
+      54
+     ]
+    ],
+    "disposition": [
+     [
+      36,
+      36
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Presentation ends before angiography (35)."
+  },
+  "PMC13529536": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography: total LMCA occlusion, TIMI 0; troponin I peak",
+   "final_dx": "Acute total left main coronary artery occlusion with de Winter ECG pattern (STEMI-equivalent)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     23
+    ],
+    {
+     "sent": 24,
+     "end_before": ", suggestive of the de Winter"
+    },
+    [
+     25,
+     26
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      27,
+      27
+     ],
+     [
+      30,
+      30
+     ]
+    ],
+    "final_dx": [
+     [
+      27,
+      27
+     ]
+    ],
+    "disposition": [
+     [
+      27,
+      27
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Sentence 24 trimmed before the clause naming the de Winter pattern."
+  },
+  "PMC13536974": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "invasive angiography: no significant coronary disease; echo apical HCM",
+   "final_dx": "Apical hypertrophic cardiomyopathy mimicking Wellens syndrome",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     26,
+     32
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      37,
+      37
+     ]
+    ],
+    "final_dx": [
+     [
+      46,
+      46
+     ]
+    ],
+    "disposition": [
+     [
+      36,
+      36
+     ]
+    ]
+   },
+   "setting": "initial assessment (cardiology evaluation then referral)",
+   "note": "33 (initially interpreted as Wellens) excluded."
+  },
+  "PMC13506155": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "cardiac catheterization non-obstructive; ventriculography stress-induced pattern",
+   "final_dx": "Influenza A-associated Takotsubo (stress-induced) cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     28
+    ],
+    [
+     30,
+     30
+    ],
+    [
+     35,
+     37
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      45,
+      45
+     ]
+    ],
+    "final_dx": [
+     [
+      46,
+      46
+     ]
+    ],
+    "disposition": [
+     [
+      41,
+      41
+     ],
+     [
+      45,
+      45
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "First ED visit (13-18, discharged with influenza) excluded as outcome-bearing; 31-33 differential excluded; 38+ later tests."
+  },
+  "PMC13518030": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "ECG without ischemic changes; serial high-sensitivity troponins 20/16/20 ng/L; alternative diagnosis confirmed by pericardiocentesis culture",
+   "final_dx": "Purulent pericarditis (Klebsiella variicola) with early tamponade physiology, with concomitant hyperglycemic crisis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     28,
+     34
+    ],
+    [
+     45,
+     45
+    ],
+    [
+     47,
+     50
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      48,
+      48
+     ],
+     [
+      62,
+      62
+     ]
+    ],
+    "final_dx": [
+     [
+      62,
+      64
+     ]
+    ],
+    "disposition": [
+     [
+      59,
+      59
+     ],
+     [
+      63,
+      63
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "35-44 (CPC-EM capsule summary) excluded: it names the diagnosis."
+  },
+  "PMC13523124": {
+   "include": false,
+   "reason": "recurrent chest pain 3 weeks after a STEMI/PCI with prior Dressler treatment; the question becomes LV thrombus, not a first-assessment ACS vs non-ACS differential"
+  },
+  "PMC13526158": {
+   "include": false,
+   "reason": "final diagnosis only 'suspected' Stanford type A dissection on echocardiography; no confirmatory CT/surgical basis in the report"
+  },
+  "PMC13526259": {
+   "include": false,
+   "reason": "late/chronic stenosis after prior cardiac injury and repair; ACS yes/no not settled (ACS working diagnosis then 'chronic coronary syndrome suspected')"
+  },
+  "PMC13521310": {
+   "include": false,
+   "reason": "presenting complaint cough/dyspnea with asthma exacerbation; pneumomediastinum found on CT; not a chest-pain/ACS differential presentation"
+  },
+  "PMC13526274": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "alternative diagnosis confirmed by chest radiograph (large pneumothorax) and chest drain",
+   "final_dx": "Iatrogenic (acupuncture-induced) left pneumothorax, later sequential bilateral",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     30,
+     41
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      42,
+      42
+     ]
+    ],
+    "final_dx": [
+     [
+      42,
+      42
+     ],
+     [
+      44,
+      44
+     ]
+    ],
+    "disposition": [
+     [
+      43,
+      44
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "42 (chest radiograph) excluded because it names the diagnosis."
+  },
+  "PMC13531062": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography total RCA occlusion with ST elevation and troponin",
+   "final_dx": "Inferior STEMI from total RCA occlusion in a patient with immune thrombocytopenia (later subacute stent thrombosis)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     22
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      24,
+      24
+     ]
+    ],
+    "final_dx": [
+     [
+      24,
+      24
+     ]
+    ],
+    "disposition": [
+     [
+      24,
+      25
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "Label is for the index presentation (first STEMI), not the later stent-thrombosis event."
+  },
+  "PMC13503990": {
+   "include": false,
+   "reason": "not adjudicated: complex shock presentation with multi-step diagnostic escalation; curator did not verify a definitive confirmatory sentence within budget"
+  },
+  "PMC13481195": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "ACS excluded by negative biomarkers and normal ECG; CT angiography shows aortic intramural hematoma",
+   "final_dx": "Aortic arch intramural hematoma (acute aortic syndrome)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     22
+    ],
+    {
+     "sent": 23,
+     "end_before": ", whereas serial"
+    }
+   ],
+   "gt": {
+    "acs": [
+     [
+      24,
+      24
+     ]
+    ],
+    "final_dx": [
+     [
+      26,
+      26
+     ]
+    ],
+    "disposition": [
+     [
+      27,
+      27
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "24 (ACS excluded) is in the ground truth, not the presentation. Sentence 23 trimmed before later serial D-dimer results."
+  },
+  "PMC13483515": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "preserved coronary anatomy, non-coronary-distribution wall-motion abnormality, no ischemic ECG",
+   "final_dx": "Recurrent reverse-pattern Takotsubo cardiomyopathy",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     37,
+     40
+    ],
+    [
+     42,
+     47
+    ],
+    [
+     49,
+     50
+    ],
+    [
+     53,
+     54
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      64,
+      64
+     ],
+     [
+      68,
+      68
+     ]
+    ],
+    "final_dx": [
+     [
+      60,
+      60
+     ],
+     [
+      68,
+      68
+     ]
+    ],
+    "disposition": [
+     [
+      70,
+      70
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "51 and 55+ excluded (prior echo reading / current echo)."
+  },
+  "PMC13489553": {
+   "include": false,
+   "reason": "post-procedural in-hospital respiratory failure after interscalene block, not an acute chest-pain presentation"
+  },
+  "PMC13466649": {
+   "include": false,
+   "reason": "chronic multi-year cardiomyopathy course (Danon disease); no acute first-assessment presentation"
+  },
+  "PMC13541089": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "clinical unstable angina; coronary angiogram shows type 1 SCAD of LAD/LCX",
+   "final_dx": "Unstable angina due to spontaneous multivessel coronary artery dissection (SCAD)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     24,
+     29
+    ],
+    {
+     "sent": 30,
+     "end_before": ", consistent with ischemia"
+    }
+   ],
+   "gt": {
+    "acs": [
+     [
+      36,
+      36
+     ],
+     [
+      38,
+      38
+     ]
+    ],
+    "final_dx": [
+     [
+      38,
+      38
+     ]
+    ],
+    "disposition": [
+     [
+      36,
+      37
+     ]
+    ]
+   },
+   "setting": "initial assessment",
+   "note": "30 trimmed before the interpretive clause; 31 (serial troponin) and 36 (UA diagnosis) excluded."
+  },
+  "PMC13500057": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "normal ECG; CT-confirmed alternative diagnosis",
+   "final_dx": "Spontaneous pneumomediastinum (Hamman syndrome) with subcutaneous emphysema",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     28,
+     32
+    ],
+    [
+     34,
+     35
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      37,
+      38
+     ],
+     [
+      44,
+      44
+     ]
+    ],
+    "final_dx": [
+     [
+      44,
+      44
+     ]
+    ],
+    "disposition": [
+     [
+      45,
+      45
+     ]
+    ]
+   },
+   "setting": "outpatient department, acute chest symptoms",
+   "note": "33 excluded (names Hamman's sign)."
+  },
+  "PMC13505856": {
+   "include": false,
+   "reason": "return visit after a prior pericarditis admission; ACS yes/no not explicitly addressed (troponin only mildly raised, ECG pseudonecrosis)"
+  },
+  "PMC13518043": {
+   "include": false,
+   "reason": "presenting symptoms presyncope/palpitations/dyspnea without chest pain; presentation reduces to two sentences, one naming occlusive MI"
+  },
+  "PMC13547851": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "ECG inferior STE, troponin, angiography ~80% mid-RCA stenosis with primary PCI",
+   "final_dx": "Inferior STEMI from premature RCA atherosclerosis in a 21-year-old smoker",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     33,
+     42
+    ],
+    {
+     "sent": 43,
+     "end_before": ", consistent with an acute"
+    },
+    [
+     44,
+     45
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      46,
+      46
+     ],
+     [
+      48,
+      48
+     ]
+    ],
+    "final_dx": [
+     [
+      46,
+      46
+     ],
+     [
+      48,
+      48
+     ]
+    ],
+    "disposition": [
+     [
+      47,
+      47
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "43 trimmed before the clause naming STEMI; 46 (diagnosed STEMI) excluded."
+  },
+  "PMC13554895": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "angiography left main occlusion/tapering; OCT dissection; troponin >125,000 ng/L",
+   "final_dx": "Left main spontaneous coronary artery dissection (SCAD) with acute MI",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     19,
+     24
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      48,
+      48
+     ],
+     [
+      54,
+      54
+     ]
+    ],
+    "final_dx": [
+     [
+      54,
+      54
+     ],
+     [
+      59,
+      59
+     ]
+    ],
+    "disposition": [
+     [
+      54,
+      54
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "25+ (treatment, imaging, differential list) excluded."
+  },
+  "PMC13553260": {
+   "include": false,
+   "reason": "presenting complaint abdominal pain/diarrhea with chest tightness arising during CT angiography at another hospital; no clean first-assessment cut before the diagnostic imaging"
+  },
+  "PMC13572681": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "ECG anterior STE, troponin >50,000 ng/L, angiography total proximal LAD occlusion TIMI 0",
+   "final_dx": "Acute extensive anterior STEMI from total proximal LAD occlusion (incidental anomalous RCA origin)",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     30,
+     36
+    ],
+    {
+     "sent": 37,
+     "end_before": ", consistent with acute"
+    },
+    [
+     38,
+     38
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      50,
+      50
+     ]
+    ],
+    "final_dx": [
+     [
+      50,
+      50
+     ]
+    ],
+    "disposition": [
+     [
+      40,
+      40
+     ],
+     [
+      50,
+      50
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "37 trimmed before the clause naming STEMI; 39 (bedside echo) and later excluded. Anomalous RCA is incidental to the label."
+  },
+  "PMC13569873": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "hs-troponin T delta 15.8 -> 747 ng/L; angiography thrombotic proximal RCA occlusion treated with PCI",
+   "final_dx": "NSTEMI (high-risk NSTE-ACS) from thrombotic proximal RCA occlusion",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     22,
+     24
+    ],
+    [
+     26,
+     28
+    ],
+    [
+     30,
+     32
+    ],
+    [
+     35,
+     35
+    ],
+    [
+     37,
+     37
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      38,
+      38
+     ],
+     [
+      55,
+      55
+     ]
+    ],
+    "final_dx": [
+     [
+      55,
+      55
+     ]
+    ],
+    "disposition": [
+     [
+      54,
+      54
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "36 (ECG indicated ischemia), 38 (24-h troponin), 39-41 (AI ECG tool) excluded. 26 is a prior-NSTEMI history item."
+  },
+  "PMC13585323": {
+   "include": false,
+   "reason": "multi-admission course with outside-hospital CT/EGD results interleaved in the presentation; no clean first-assessment cut"
+  },
+  "PMC13588603": {
+   "include": false,
+   "reason": "chest pain presentation is a single sentence; final diagnosis (appendicitis within femoral hernia) is unrelated to the chest pain, ACS ruled out only by serial troponin/echo/CT in a mixed narrative"
+  },
+  "PMC13597696": {
+   "include": true,
+   "acs": false,
+   "acs_basis": "alternative diagnosis confirmed by CT, endoscopy and surgery (ACS not discussed)",
+   "final_dx": "Spontaneous esophageal rupture with mediastinitis",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     25
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      35,
+      35
+     ]
+    ],
+    "final_dx": [
+     [
+      32,
+      32
+     ],
+     [
+      35,
+      35
+     ]
+    ],
+    "disposition": [
+     [
+      34,
+      34
+     ]
+    ]
+   },
+   "setting": "emergency",
+   "note": "27 (CT on admission) excluded: it shows mediastinal emphysema."
+  },
+  "PMC13581967": {
+   "include": false,
+   "reason": "not adjudicated: two ED visits with intervening imaging and an unresolved metabolic aetiology; no clean single first-assessment cut within budget"
+  },
+  "PMC13602828": {
+   "include": false,
+   "reason": "multi-patient report (two cases) about dynamic ECG evolution; ACS yes/no per patient not cleanly separable"
+  },
+  "PMC13640798": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "emergency angiography total distal left main occlusion",
+   "final_dx": "Anterior STEMI from total distal left main occlusion with cardiogenic shock",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     37,
+     40
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      52,
+      52
+     ]
+    ],
+    "final_dx": [
+     [
+      52,
+      52
+     ]
+    ],
+    "disposition": [
+     [
+      50,
+      50
+     ]
+    ]
+   },
+   "setting": "emergency (pre-hospital/ED)",
+   "note": "41+ (loading doses, catheterization-lab course) excluded."
+  },
+  "PMC13615561": {
+   "include": true,
+   "acs": true,
+   "acs_basis": "angiography acute thrombotic total proximal LAD occlusion; stated final diagnosis type 1 STEMI",
+   "final_dx": "Type 1 STEMI from acute thrombotic proximal LAD occlusion, South African flag sign pattern during atrial fibrillation",
+   "disposition": "admit_workup",
+   "pres": [
+    [
+     21,
+     26
+    ]
+   ],
+   "gt": {
+    "acs": [
+     [
+      36,
+      36
+     ],
+     [
+      39,
+      39
+     ]
+    ],
+    "final_dx": [
+     [
+      39,
+      39
+     ]
+    ],
+    "disposition": [
+     [
+      30,
+      31
+     ]
+    ]
+   },
+   "setting": "pre-hospital/emergency",
+   "note": "27-29 (automated read, physician recognition of SAFS) excluded."
+  },
+  "PMC13652566": {
+   "include": false,
+   "reason": "not adjudicated: final diagnosis sentence (urosepsis) not verified within budget; presentation entangled with EMS STEMI-protocol treatment"
+  },
+  "PMC13649403": {
+   "include": false,
+   "reason": "multi-hospital, multi-week course (days 0-11) with presumed ACS treatment before angiography; no clean first-assessment cut"
+  },
+  "PMC13606319": {
+   "include": false,
+   "reason": "NSTEMI label with non-obstructive coronaries (myocardial bridge only): MINOCA-type, ambiguous w.r.t. the ACS definition used here"
+  },
+  "PMC13682549": {
+   "include": false,
+   "reason": "presentation is out-of-hospital cardiac arrest; chest discomfort only a prodrome and first-assessment data are post-resuscitation"
+  },
+  "PMC13685893": {
+   "include": false,
+   "reason": "coronary embolism only 'suspected' by criteria; ACS subtype/etiology unconfirmed (no histology or intracoronary imaging)"
+  }
+ }
+}

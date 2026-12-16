@@ -1,0 +1,206 @@
+[
+ {
+  "pmcid": "PMC13323645",
+  "stage": "curation",
+  "reason": "presenting complaint epigastric/abdominal pain with DKA; final diagnoses (DKA, pancreatitis, cholecystitis) are non-cardiac and the report is not an ACS differential",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13332954",
+  "stage": "curation",
+  "reason": "presenting complaint abdominal pain/fever, not chest pain or an ACS-equivalent; diagnosis SLE myocarditis developed after admission",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13347964",
+  "stage": "curation",
+  "reason": "post-operative desaturation after spine surgery; not an acute chest pain presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13373379",
+  "stage": "curation",
+  "reason": "presenting complaint syncope/sudden cardiac death in a 19-year-old, not chest pain",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13379924",
+  "stage": "curation",
+  "reason": "athlete with premature ventricular contractions, not an acute chest pain presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13420050",
+  "stage": "curation",
+  "reason": "angiography cancelled; NSTEMI vs myocarditis in leptospirosis left as 'suspected' - ACS not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13420616",
+  "stage": "curation",
+  "reason": "inpatient post-transplant dyspnea (3-week course), not an acute chest-pain/ED first-assessment presentation; final diagnosis pulmonary hypertension",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13426085",
+  "stage": "curation",
+  "reason": "ACS yes/no not confirmed: first admission presumptive CAD diagnosis, patient declined coronary CT; later diagnosis is mitral chordal rupture without coronary imaging stated",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13426198",
+  "stage": "curation",
+  "reason": "no chest pain (anaphylaxis with dyspnea); final label MINOCA/Kounis-type injury is ambiguous w.r.t. the ACS definition (STEMI/NSTEMI/UA with coronary basis)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13428609",
+  "stage": "curation",
+  "reason": "ACS exclusion basis not documented in the reviewed narrative (no angiography/CMR cited; troponin peak only 0.04 ng/mL); curator could not point to a confirmatory sentence",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13441228",
+  "stage": "curation",
+  "reason": "painless aortic dissection; no chest pain or equivalent presenting symptom",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13442658",
+  "stage": "curation",
+  "reason": "final diagnosis only 'suspected' Type 1 Kounis syndrome after normal angiography; ACS yes/no not definitively settled; presentation text itself names the working diagnosis",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13450911",
+  "stage": "curation",
+  "reason": "10-year history of recurrent chest tightness seen in a cardiology clinic (chronic, not acute ED); final diagnosis hookworm-related eosinophilia explains symptoms only by association",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13463805",
+  "stage": "curation",
+  "reason": "multivessel stenosis with anomalous LCx; the report never labels the presentation STEMI/NSTEMI/UA, so ACS yes/no is not settled",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13466649",
+  "stage": "curation",
+  "reason": "chronic multi-year cardiomyopathy course (Danon disease); no acute first-assessment presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13475842",
+  "stage": "curation",
+  "reason": "myocardial infarction with normal coronaries from paradoxical embolism: acute MI but not a coronary-atherothrombotic ACS; classification (STEMI/NSTEMI/UA) ambiguous",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13489553",
+  "stage": "curation",
+  "reason": "post-procedural in-hospital respiratory failure after interscalene block, not an acute chest-pain presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13503990",
+  "stage": "curation",
+  "reason": "not adjudicated: complex shock presentation with multi-step diagnostic escalation; curator did not verify a definitive confirmatory sentence within budget",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13505856",
+  "stage": "curation",
+  "reason": "return visit after a prior pericarditis admission; ACS yes/no not explicitly addressed (troponin only mildly raised, ECG pseudonecrosis)",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13518043",
+  "stage": "curation",
+  "reason": "presenting symptoms presyncope/palpitations/dyspnea without chest pain; presentation reduces to two sentences, one naming occlusive MI",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13521310",
+  "stage": "curation",
+  "reason": "presenting complaint cough/dyspnea with asthma exacerbation; pneumomediastinum found on CT; not a chest-pain/ACS differential presentation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13523124",
+  "stage": "curation",
+  "reason": "recurrent chest pain 3 weeks after a STEMI/PCI with prior Dressler treatment; the question becomes LV thrombus, not a first-assessment ACS vs non-ACS differential",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13526158",
+  "stage": "curation",
+  "reason": "final diagnosis only 'suspected' Stanford type A dissection on echocardiography; no confirmatory CT/surgical basis in the report",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13526259",
+  "stage": "curation",
+  "reason": "late/chronic stenosis after prior cardiac injury and repair; ACS yes/no not settled (ACS working diagnosis then 'chronic coronary syndrome suspected')",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13553260",
+  "stage": "curation",
+  "reason": "presenting complaint abdominal pain/diarrhea with chest tightness arising during CT angiography at another hospital; no clean first-assessment cut before the diagnostic imaging",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13581967",
+  "stage": "curation",
+  "reason": "not adjudicated: two ED visits with intervening imaging and an unresolved metabolic aetiology; no clean single first-assessment cut within budget",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13585323",
+  "stage": "curation",
+  "reason": "multi-admission course with outside-hospital CT/EGD results interleaved in the presentation; no clean first-assessment cut",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13588603",
+  "stage": "curation",
+  "reason": "chest pain presentation is a single sentence; final diagnosis (appendicitis within femoral hernia) is unrelated to the chest pain, ACS ruled out only by serial troponin/echo/CT in a mixed narrative",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13602828",
+  "stage": "curation",
+  "reason": "multi-patient report (two cases) about dynamic ECG evolution; ACS yes/no per patient not cleanly separable",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13606319",
+  "stage": "curation",
+  "reason": "NSTEMI label with non-obstructive coronaries (myocardial bridge only): MINOCA-type, ambiguous w.r.t. the ACS definition used here",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13649403",
+  "stage": "curation",
+  "reason": "multi-hospital, multi-week course (days 0-11) with presumed ACS treatment before angiography; no clean first-assessment cut",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13652566",
+  "stage": "curation",
+  "reason": "not adjudicated: final diagnosis sentence (urosepsis) not verified within budget; presentation entangled with EMS STEMI-protocol treatment",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13682549",
+  "stage": "curation",
+  "reason": "presentation is out-of-hospital cardiac arrest; chest discomfort only a prodrome and first-assessment data are post-resuscitation",
+  "decided_by": "LLM curator (Claude)"
+ },
+ {
+  "pmcid": "PMC13685893",
+  "stage": "curation",
+  "reason": "coronary embolism only 'suspected' by criteria; ACS subtype/etiology unconfirmed (no histology or intracoronary imaging)",
+  "decided_by": "LLM curator (Claude)"
+ }
+]
