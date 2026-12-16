@@ -19,6 +19,8 @@
 //! sentence the source does not contain; `the_envelope_keeps_the_pages_own_apostrophes`
 //! pins both directions.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -141,7 +143,7 @@ fn only_citation(span: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("biology/plant-parts.adj"))
         .expect("read shipped plant-parts.adj");
-    adj[adj.find("table plant_part_function").expect("table")..].to_string()
+    common::table_onward(&adj, "plant_part_function").to_string()
 }
 
 #[test]
@@ -250,7 +252,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // Keyword-anchored, not indent-scoped: a row-level `cites` at eight spaces
     // must fail this too, without false-positiving on prose in a comment.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "no corroboration at any indent"
     );
     // Indent-independent: the envelope has a `locator` and a `trust` of its

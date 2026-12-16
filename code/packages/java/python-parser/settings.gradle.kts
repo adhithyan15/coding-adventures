@@ -7,3 +7,5 @@ includeBuild("../lexer")
 includeBuild("../parser")
 
 includeBuild("../python-lexer")
+
+includeBuild("../test-bootstrap")

@@ -97,7 +97,7 @@ The workspace and profile-input identities at current main are:
 | Input | Current-main Git blob or content SHA-256 |
 | --- | --- |
 | `code/packages/rust/Cargo.toml` | Git blob `ff2b8da3243bc3b5719d81480bee6d8e57e7d41c`; SHA-256 `79f73908e9de98c0502bb92a273a7353af27802ce25fd1be48e8180f974d4aa3` |
-| `code/packages/rust/Cargo.lock` | Git blob `5327e3addaf272173d372a69932601f9bc624d12`; SHA-256 `b9cb50b7f4d2570c56d9339454456764d98b6ea6f1d7ddac5fb7771c6df07dff` |
+| `code/packages/rust/Cargo.lock` | Git blob `ea224db2a9d4fa84dd7d392cd2566a5a0ba91213`; SHA-256 `c97e5960140035e28581568c158eb73606320324ab9532da7b40fb37b325ffce` |
 | `code/packages/rust/regex-engine/Cargo.toml` | Git blob `aa9dc2ed2cfe82dc328a887b81ab402db00c3500` |
 | `mise.toml` | Git blob `b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e` |
 | `.cargo/config.toml` | SHA-256 `81dad96badab5e1bfa86cf4961fd8236f03c5d0659621e6d3d4d7a0b62743e5a` |
@@ -638,3 +638,8 @@ complete `safex-rust-full-v1` on the reviewed publication head must not be
 described as full SafeX qualification. The CI-only candidate is limited to the
 reviewed actual-main qualification-CI delta; the registered profile input
 closure remains the explicit path set above.
+
+
+## r7 public-main reconciliation
+
+The normative lock identity for public main `8d009a19adbf71a1e0239e16f0d8975a361c834f` is Git blob `ea224db2a9d4fa84dd7d392cd2566a5a0ba91213` and SHA-256 `c97e5960140035e28581568c158eb73606320324ab9532da7b40fb37b325ffce`. This advances the frozen workspace lock while preserving the previously reviewed profile graph.

@@ -7,3 +7,5 @@ includeBuild("../lexer")
 includeBuild("../parser")
 
 includeBuild("../csharp-lexer")
+
+includeBuild("../test-bootstrap")
