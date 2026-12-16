@@ -1627,4 +1627,5 @@ members = [
   "sim-gba-ppu-dma",
   "sim-gba-audio-timer",
   "physics2d-kinematic",
+  "game-anim-tick",
 ]
