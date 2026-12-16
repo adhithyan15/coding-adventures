@@ -1,0 +1,45 @@
+% ADJ103 arm R example: the facts extracted from results/samples/record_0.doc.txt, plus rules and queries.
+table parent_of {
+    columns parent, child
+    row (p_papi, p_savu) { source "Papi is the mother of Savu." locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de#bytes=24-51" }
+    row (p_girane, p_kibo) { source "Girane has a daughter, Kibo." locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de#bytes=52-80" }
+    row (p_savu, p_roba) { source "Savu has a son, Roba." locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de#bytes=81-102" }
+    row (p_roba, p_mapodi) { source "Mapodi's mother is Roba." locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de#bytes=103-127" }
+    row (p_lalito, p_sorapi) { source "Lalito is the mother of Sorapi." locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de#bytes=128-159" }
+    source "extracted facts"
+    locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de"
+    trust inferred
+}
+table person {
+    columns name
+    row (p_girane) { source "Girane" locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de" }
+    row (p_kibo) { source "Kibo" locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de" }
+    row (p_lalito) { source "Lalito" locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de" }
+    row (p_mapodi) { source "Mapodi" locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de" }
+    row (p_papi) { source "Papi" locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de" }
+    row (p_roba) { source "Roba" locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de" }
+    row (p_savu) { source "Savu" locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de" }
+    row (p_sorapi) { source "Sorapi" locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de" }
+    source "names"
+    locator "doc:2d0294b138b60a59f62928e10f7dfe7b25510bab42563904b11774082d7b86de"
+    trust inferred
+}
+rule { head: grandparent($X, $Z)
+       when: parent_of($Y, $X), parent_of($Z, $Y)
+       source "grandparent = parent of a parent" locator "rulebook.adj" trust consensus }
+rule { head: great_grandparent($X, $Z)
+       when: parent_of($Y, $X), parent_of($W, $Y), parent_of($Z, $W)
+       source "great-grandparent = parent of a grandparent" locator "rulebook.adj" trust consensus }
+rule { head: same($A, $A)
+       when: person($A)
+       source "identity" locator "rulebook.adj" trust consensus }
+rule { head: sibling($X, $Y)
+       when: parent_of($P, $X), parent_of($P, $Y), not same($X, $Y)
+       source "siblings share a parent (and are different people)" locator "rulebook.adj" trust consensus }
+rule { head: aunt_or_uncle($A, $Y)
+       when: sibling($A, $P), parent_of($P, $Y)
+       source "an aunt/uncle is a sibling of a parent" locator "rulebook.adj" trust consensus }
+? great_grandparent(p_mapodi, $A)
+? grandparent(p_mapodi, $A)
+? parent_of($A, p_mapodi)
+? aunt_or_uncle($A, p_mapodi)

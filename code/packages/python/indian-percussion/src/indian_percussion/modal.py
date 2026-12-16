@@ -514,6 +514,8 @@ class HelmholtzCavity:
 class StrikeExcitation:
     """Shared impact pulse + deterministic noise transient + pitch contour."""
 
+    _DEFAULT_NOISE_CUTOFF_HZ: float = 2_200.0
+
     __slots__ = (
         "_sample_rate_hz",
         "_pulse_total",
@@ -522,12 +524,18 @@ class StrikeExcitation:
         "_noise_env",
         "_noise_decay_mul",
         "_noise_amp",
+        "_noise_lp_state",
+        "_noise_lp_alpha",
         "_bend_env",
         "_bend_decay_mul",
         "_bend_start_cents",
         "_bend_end_cents",
         "_rng",
     )
+
+    @staticmethod
+    def _compute_noise_lp_alpha(sr: float, cutoff_hz: float) -> float:
+        return clamp_float(1.0 - math.exp(-math.tau * cutoff_hz / sr), 1.0e-6, 1.0)
 
     def __init__(self, sample_rate_hz: float, seed: int) -> None:
         sr = validate_sample_rate(sample_rate_hz)
@@ -539,6 +547,10 @@ class StrikeExcitation:
         self._noise_env: float = 0.0
         self._noise_decay_mul: float = 0.99
         self._noise_amp: float = 0.0
+        self._noise_lp_state: float = 0.0
+        self._noise_lp_alpha: float = self._compute_noise_lp_alpha(
+            sr, self._DEFAULT_NOISE_CUTOFF_HZ
+        )
         self._bend_env: float = 0.0
         self._bend_decay_mul: float = 0.999
         self._bend_start_cents: float = 0.0
@@ -555,12 +567,23 @@ class StrikeExcitation:
         copy._noise_env = self._noise_env
         copy._noise_decay_mul = self._noise_decay_mul
         copy._noise_amp = self._noise_amp
+        copy._noise_lp_state = self._noise_lp_state
+        copy._noise_lp_alpha = self._noise_lp_alpha
         copy._bend_env = self._bend_env
         copy._bend_decay_mul = self._bend_decay_mul
         copy._bend_start_cents = self._bend_start_cents
         copy._bend_end_cents = self._bend_end_cents
         copy._rng = self._rng.clone()
         return copy
+
+    def set_noise_cutoff_hz(self, cutoff_hz: float) -> None:
+        """Configure the passive 1-pole low-pass cutoff frequency (Hz) for noise."""
+        valid_hz = validate_frequency_hz(
+            "noise_cutoff_hz", cutoff_hz, self._sample_rate_hz
+        )
+        self._noise_lp_alpha = self._compute_noise_lp_alpha(
+            self._sample_rate_hz, valid_hz
+        )
 
     def trigger(
         self,
@@ -619,6 +642,7 @@ class StrikeExcitation:
         self._pulse_pos = 0
         self._pulse_amp = 0.0
         self._noise_env = 0.0
+        self._noise_lp_state = 0.0
         self._bend_env = 0.0
 
     def next_step(self) -> tuple[float, float]:
@@ -628,11 +652,21 @@ class StrikeExcitation:
             phase = (float(self._pulse_pos) + 0.5) / float(self._pulse_total)
             drive += self._pulse_amp * math.sin(math.pi * phase)
             self._pulse_pos += 1
-        if self._noise_env > 0.0:
-            drive += self._noise_env * self._noise_amp * self._rng.next_bipolar()
-            self._noise_env = flush_denormal_unchecked(
-                self._noise_env * self._noise_decay_mul
+        if self._noise_env > 0.0 or self._noise_lp_state != 0.0:
+            if self._noise_env > 0.0:
+                raw_noise = (
+                    self._noise_env * self._noise_amp * self._rng.next_bipolar()
+                )
+                self._noise_env = flush_denormal_unchecked(
+                    self._noise_env * self._noise_decay_mul
+                )
+            else:
+                raw_noise = 0.0
+            filtered = self._noise_lp_state + self._noise_lp_alpha * (
+                raw_noise - self._noise_lp_state
             )
+            self._noise_lp_state = flush_denormal_unchecked(filtered)
+            drive += self._noise_lp_state
         if self._bend_env > 0.0:
             c = self._bend_end_cents + (
                 self._bend_start_cents - self._bend_end_cents
@@ -659,6 +693,8 @@ class StrikeExcitation:
             and self._noise_env == other._noise_env
             and self._noise_decay_mul == other._noise_decay_mul
             and self._noise_amp == other._noise_amp
+            and self._noise_lp_state == other._noise_lp_state
+            and self._noise_lp_alpha == other._noise_lp_alpha
             and self._bend_env == other._bend_env
             and self._bend_decay_mul == other._bend_decay_mul
             and self._bend_start_cents == other._bend_start_cents

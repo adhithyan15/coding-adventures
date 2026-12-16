@@ -249,3 +249,28 @@ func TestRustEvidenceBindingsSelectTheBuildTool(t *testing.T) {
 		}
 	}
 }
+
+// A hardware `.warrant` edit alone must select warrant-bitblast (its tests read the documents from
+// disk) and warrant-grammar, and nothing in other languages or lookalike directories.
+func TestHardwareWarrantEditSelectsBitblast(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/warrant-bitblast", Language: "rust"},
+		{Name: "rust/warrant-grammar", Language: "rust"},
+	}
+	for _, f := range []string{"nibble-alu", "pc-increment", "branch-offset", "rotate-through-carry"} {
+		got, err := repositoryInputConsumersForChange([]string{"code/specs/hardware/" + f + ".warrant"}, packages, "all")
+		want := map[string]bool{"rust/warrant-bitblast": true, "rust/warrant-grammar": true}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s selected %v, want %v (err %v)", f, got, want, err)
+		}
+	}
+	for _, f := range []string{"code/specs/hardware2/x.md", "code/specs/hardwar/x.md", "code\\specs\\hardware\\x.warrant", "code/specs/other.md"} {
+		got, err := repositoryInputConsumersForChange([]string{f}, packages, "all")
+		if err != nil || got["rust/warrant-bitblast"] {
+			t.Errorf("%s selected %v (err %v)", f, got, err)
+		}
+	}
+	if got, _ := repositoryInputConsumersForChange([]string{"code/specs/hardware/nibble-alu.warrant"}, packages, "python"); got["rust/warrant-bitblast"] {
+		t.Errorf("python-only run selected bitblast: %v", got)
+	}
+}
