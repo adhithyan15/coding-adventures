@@ -1,0 +1,926 @@
+{
+ "pool_size": 320,
+ "docs": 80,
+ "E_baseline": {
+  "n": 320,
+  "answered_correct": 105,
+  "answered_wrong": 44,
+  "abstained_ok": 158,
+  "abstained_missed": 13
+ },
+ "E_rows": [
+  {
+   "idx": 0,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Kafaku",
+   "after": "Vizu",
+   "gold": "Vizu",
+   "fixed": true,
+   "others_changed": 70,
+   "correct_to_wrong": 44,
+   "wrong_to_correct": 14,
+   "changed_same_doc": 1,
+   "changed_other_docs": 69,
+   "para_correct_before": 3,
+   "para_correct_after": 1,
+   "para_n": 3
+  },
+  {
+   "idx": 8,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Bivare",
+   "after": "Kidupa",
+   "gold": "Kidupa",
+   "fixed": true,
+   "others_changed": 51,
+   "correct_to_wrong": 26,
+   "wrong_to_correct": 15,
+   "changed_same_doc": 2,
+   "changed_other_docs": 49,
+   "para_correct_before": 2,
+   "para_correct_after": 1,
+   "para_n": 3
+  },
+  {
+   "idx": 12,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Vine",
+   "after": "Laguzu",
+   "gold": "Laguzu",
+   "fixed": true,
+   "others_changed": 57,
+   "correct_to_wrong": 26,
+   "wrong_to_correct": 19,
+   "changed_same_doc": 1,
+   "changed_other_docs": 56,
+   "para_correct_before": 1,
+   "para_correct_after": 3,
+   "para_n": 3
+  },
+  {
+   "idx": 28,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Guko",
+   "after": "Meguzu",
+   "gold": "Meguzu",
+   "fixed": true,
+   "others_changed": 104,
+   "correct_to_wrong": 70,
+   "wrong_to_correct": 19,
+   "changed_same_doc": 1,
+   "changed_other_docs": 103,
+   "para_correct_before": 2,
+   "para_correct_after": 0,
+   "para_n": 3
+  },
+  {
+   "idx": 32,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Dufi",
+   "after": "Kesile",
+   "gold": "Kesile",
+   "fixed": true,
+   "others_changed": 64,
+   "correct_to_wrong": 32,
+   "wrong_to_correct": 14,
+   "changed_same_doc": 2,
+   "changed_other_docs": 62,
+   "para_correct_before": 2,
+   "para_correct_after": 2,
+   "para_n": 3
+  },
+  {
+   "idx": 36,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Demegi",
+   "after": "Poma",
+   "gold": "Poma",
+   "fixed": true,
+   "others_changed": 69,
+   "correct_to_wrong": 42,
+   "wrong_to_correct": 15,
+   "changed_same_doc": 1,
+   "changed_other_docs": 68,
+   "para_correct_before": 3,
+   "para_correct_after": 0,
+   "para_n": 3
+  },
+  {
+   "idx": 40,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Pona",
+   "after": "Vatito",
+   "gold": "Vatito",
+   "fixed": true,
+   "others_changed": 61,
+   "correct_to_wrong": 32,
+   "wrong_to_correct": 9,
+   "changed_same_doc": 0,
+   "changed_other_docs": 61,
+   "para_correct_before": 2,
+   "para_correct_after": 2,
+   "para_n": 3
+  },
+  {
+   "idx": 44,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Saduve",
+   "after": "Nuveni",
+   "gold": "Nuveni",
+   "fixed": true,
+   "others_changed": 61,
+   "correct_to_wrong": 28,
+   "wrong_to_correct": 16,
+   "changed_same_doc": 1,
+   "changed_other_docs": 60,
+   "para_correct_before": 0,
+   "para_correct_after": 2,
+   "para_n": 3
+  },
+  {
+   "idx": 60,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Komiga",
+   "after": "Fogi",
+   "gold": "Fogi",
+   "fixed": true,
+   "others_changed": 85,
+   "correct_to_wrong": 51,
+   "wrong_to_correct": 18,
+   "changed_same_doc": 0,
+   "changed_other_docs": 85,
+   "para_correct_before": 2,
+   "para_correct_after": 0,
+   "para_n": 3
+  },
+  {
+   "idx": 66,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Zozita",
+   "after": "Kavede",
+   "gold": "Kavede",
+   "fixed": true,
+   "others_changed": 87,
+   "correct_to_wrong": 52,
+   "wrong_to_correct": 19,
+   "changed_same_doc": 1,
+   "changed_other_docs": 86,
+   "para_correct_before": 1,
+   "para_correct_after": 0,
+   "para_n": 3
+  },
+  {
+   "idx": 68,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Ropo",
+   "after": "Tele",
+   "gold": "Tele",
+   "fixed": true,
+   "others_changed": 73,
+   "correct_to_wrong": 46,
+   "wrong_to_correct": 13,
+   "changed_same_doc": 1,
+   "changed_other_docs": 72,
+   "para_correct_before": 2,
+   "para_correct_after": 1,
+   "para_n": 3
+  },
+  {
+   "idx": 72,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Nale",
+   "after": "Koku",
+   "gold": "Koku",
+   "fixed": true,
+   "others_changed": 76,
+   "correct_to_wrong": 47,
+   "wrong_to_correct": 15,
+   "changed_same_doc": 2,
+   "changed_other_docs": 74,
+   "para_correct_before": 2,
+   "para_correct_after": 3,
+   "para_n": 3
+  },
+  {
+   "idx": 76,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Gadile",
+   "after": "Venaki",
+   "gold": "Venaki",
+   "fixed": true,
+   "others_changed": 102,
+   "correct_to_wrong": 65,
+   "wrong_to_correct": 11,
+   "changed_same_doc": 2,
+   "changed_other_docs": 100,
+   "para_correct_before": 0,
+   "para_correct_after": 1,
+   "para_n": 3
+  },
+  {
+   "idx": 84,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Lazu",
+   "after": "Senabo",
+   "gold": "Senabo",
+   "fixed": true,
+   "others_changed": 78,
+   "correct_to_wrong": 47,
+   "wrong_to_correct": 15,
+   "changed_same_doc": 2,
+   "changed_other_docs": 76,
+   "para_correct_before": 1,
+   "para_correct_after": 1,
+   "para_n": 3
+  },
+  {
+   "idx": 88,
+   "cond": "id_d2",
+   "k": 2,
+   "before": "Sesazi",
+   "after": "Nofore",
+   "gold": "Nofore",
+   "fixed": true,
+   "others_changed": 63,
+   "correct_to_wrong": 36,
+   "wrong_to_correct": 18,
+   "changed_same_doc": 0,
+   "changed_other_docs": 63,
+   "para_correct_before": 1,
+   "para_correct_after": 2,
+   "para_n": 3
+  }
+ ],
+ "I_baseline": {
+  "n": 320,
+  "answered_correct": 121,
+  "answered_wrong": 71,
+  "abstained_ok": 108,
+  "abstained_missed": 20
+ },
+ "I_wrong_total": 91,
+ "I_selection_override_rows": [
+  {
+   "idx": 7,
+   "cond": "id_d2",
+   "k": 1,
+   "edits": 1,
+   "predicted": [
+    7
+   ],
+   "records_changed": [
+    7
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 0,
+   "name": "Fodiki",
+   "before": "Nete",
+   "after": "Rizi",
+   "gold": "Rizi",
+   "others_bit_identical": 319
+  },
+  {
+   "idx": 11,
+   "cond": "id_d2",
+   "k": 1,
+   "edits": 1,
+   "predicted": [
+    11
+   ],
+   "records_changed": [
+    11
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 0,
+   "name": "Foze",
+   "before": "Rusi",
+   "after": "Rizigi",
+   "gold": "Rizigi",
+   "others_bit_identical": 319
+  },
+  {
+   "idx": 12,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    12,
+    15
+   ],
+   "records_changed": [
+    12,
+    15
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 0,
+   "name": "Deva",
+   "before": null,
+   "after": "Laguzu",
+   "gold": "Laguzu",
+   "others_bit_identical": 318
+  },
+  {
+   "idx": 15,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    12,
+    15
+   ],
+   "records_changed": [
+    12,
+    15
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 0,
+   "name": "Deva",
+   "before": null,
+   "after": "Laguzu",
+   "gold": "Laguzu",
+   "others_bit_identical": 318
+  },
+  {
+   "idx": 16,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    16
+   ],
+   "records_changed": [
+    16
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 0,
+   "name": "Zapu",
+   "before": null,
+   "after": "Felovi",
+   "gold": "Felovi",
+   "others_bit_identical": 319
+  },
+  {
+   "idx": 18,
+   "cond": "id_d2",
+   "k": 1,
+   "edits": 1,
+   "predicted": [
+    18
+   ],
+   "records_changed": [
+    18
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 0,
+   "name": "Foba",
+   "before": "Felovi",
+   "after": null,
+   "gold": null,
+   "others_bit_identical": 319
+  },
+  {
+   "idx": 20,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    20
+   ],
+   "records_changed": [
+    20
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 0,
+   "name": "Togaru",
+   "before": null,
+   "after": "Sanema",
+   "gold": "Sanema",
+   "others_bit_identical": 319
+  },
+  {
+   "idx": 40,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    40
+   ],
+   "records_changed": [
+    40
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 1,
+   "name": "Pona",
+   "before": null,
+   "after": "Vatito",
+   "gold": "Vatito",
+   "others_bit_identical": 319
+  },
+  {
+   "idx": 41,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    41
+   ],
+   "records_changed": [
+    41
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 1,
+   "name": "Ledema",
+   "before": "Pona",
+   "after": null,
+   "gold": null,
+   "others_bit_identical": 319
+  },
+  {
+   "idx": 47,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    47
+   ],
+   "records_changed": [
+    47
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 1,
+   "name": "Nuveni",
+   "before": "Gikada",
+   "after": null,
+   "gold": null,
+   "others_bit_identical": 319
+  },
+  {
+   "idx": 60,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    60,
+    63
+   ],
+   "records_changed": [
+    60,
+    63
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 0,
+   "name": "Fuso",
+   "before": null,
+   "after": "Fogi",
+   "gold": "Fogi",
+   "others_bit_identical": 318
+  },
+  {
+   "idx": 62,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    61,
+    62
+   ],
+   "records_changed": [
+    61,
+    62
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 1,
+   "name": "Fogi",
+   "before": "Temipa",
+   "after": null,
+   "gold": null,
+   "others_bit_identical": 318
+  },
+  {
+   "idx": 63,
+   "cond": "id_d2",
+   "k": 1,
+   "edits": 1,
+   "predicted": [
+    60,
+    63
+   ],
+   "records_changed": [
+    60,
+    63
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 0,
+   "name": "Fuso",
+   "before": "Temipa",
+   "after": "Komiga",
+   "gold": "Komiga",
+   "others_bit_identical": 318
+  },
+  {
+   "idx": 65,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    65
+   ],
+   "records_changed": [
+    65
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 0,
+   "name": "Dabema",
+   "before": "Kavede",
+   "after": null,
+   "gold": null,
+   "others_bit_identical": 319
+  },
+  {
+   "idx": 68,
+   "cond": "id_d2",
+   "k": 2,
+   "edits": 1,
+   "predicted": [
+    68
+   ],
+   "records_changed": [
+    68
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed_outside_prediction": 0,
+   "fixed": true,
+   "hop": 1,
+   "name": "Ropo",
+   "before": "Zezu",
+   "after": "Tele",
+   "gold": "Tele",
+   "others_bit_identical": 319
+  }
+ ],
+ "I_premise_override_rows": [
+  {
+   "span": [
+    57,
+    83
+   ],
+   "original": "Rorura's father is Zanore.",
+   "replacement": "Rorura's father is Dagatu.",
+   "edits": 1,
+   "predicted": [
+    296,
+    297,
+    298,
+    299
+   ],
+   "records_changed": [
+    296,
+    297,
+    298,
+    299
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 2,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 316
+  },
+  {
+   "span": [
+    0,
+    29
+   ],
+   "original": "Vizu is the father of Kafaku.",
+   "replacement": "Bakipi is the father of Kafaku.",
+   "edits": 1,
+   "predicted": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "records_changed": [
+    0,
+    1,
+    2,
+    3
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 2,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 316
+  },
+  {
+   "span": [
+    95,
+    119
+   ],
+   "original": "Rodu's father is Felovi.",
+   "replacement": "Rodu's father is Fosa.",
+   "edits": 1,
+   "predicted": [
+    16,
+    17,
+    18,
+    19
+   ],
+   "records_changed": [
+    16,
+    17,
+    18,
+    19
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 4,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 316
+  },
+  {
+   "span": [
+    26,
+    55
+   ],
+   "original": "Suga is the daughter of Ledo.",
+   "replacement": "Suga is the daughter of Mevi.",
+   "edits": 1,
+   "predicted": [
+    228,
+    229,
+    230,
+    231
+   ],
+   "records_changed": [
+    228,
+    229,
+    230,
+    231
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 4,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 316
+  },
+  {
+   "span": [
+    76,
+    102
+   ],
+   "original": "Tudini is Letapa's father.",
+   "replacement": "Mopa is Letapa's father.",
+   "edits": 1,
+   "predicted": [
+    172,
+    173,
+    174,
+    175
+   ],
+   "records_changed": [
+    172,
+    173,
+    174,
+    175
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 1,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 316
+  },
+  {
+   "span": [
+    133,
+    159
+   ],
+   "original": "Mabo has a daughter, Koku.",
+   "replacement": "Suteko has a daughter, Koku.",
+   "edits": 1,
+   "predicted": [
+    72,
+    73,
+    74,
+    75
+   ],
+   "records_changed": [
+    72,
+    73,
+    74,
+    75
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 4,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 316
+  },
+  {
+   "span": [
+    129,
+    160
+   ],
+   "original": "Veteki is the mother of Ziliso.",
+   "replacement": "Rukuba is the mother of Ziliso.",
+   "edits": 1,
+   "predicted": [
+    196,
+    197,
+    198,
+    199
+   ],
+   "records_changed": [
+    196,
+    197,
+    198,
+    199
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 4,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 316
+  },
+  {
+   "span": [
+    21,
+    45
+   ],
+   "original": "Sugu is Pekade's mother.",
+   "replacement": "Zedebu is Pekade's mother.",
+   "edits": 1,
+   "predicted": [
+    164,
+    165,
+    166,
+    167
+   ],
+   "records_changed": [
+    164,
+    165,
+    166,
+    167
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 4,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 316
+  },
+  {
+   "span": [
+    153,
+    184
+   ],
+   "original": "Mobu is the daughter of Temipa.",
+   "replacement": "Mobu is the daughter of Pemasi.",
+   "edits": 1,
+   "predicted": [
+    60,
+    61,
+    62,
+    63
+   ],
+   "records_changed": [
+    60,
+    61,
+    62,
+    63
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 2,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 316
+  },
+  {
+   "span": [
+    20,
+    48
+   ],
+   "original": "Digava has a daughter, Zara.",
+   "replacement": "Gone has a daughter, Zara.",
+   "edits": 1,
+   "predicted": [
+    105,
+    106,
+    107
+   ],
+   "records_changed": [
+    105,
+    106,
+    107
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 3,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 317
+  },
+  {
+   "span": [
+    41,
+    68
+   ],
+   "original": "Zezu is the mother of Batu.",
+   "replacement": "Dori is the mother of Batu.",
+   "edits": 1,
+   "predicted": [
+    68,
+    69,
+    71
+   ],
+   "records_changed": [
+    68,
+    69,
+    71
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 2,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 317
+  },
+  {
+   "span": [
+    0,
+    24
+   ],
+   "original": "Zasopu is Daza's father.",
+   "replacement": "Vepoge is Daza's father.",
+   "edits": 1,
+   "predicted": [
+    44,
+    45,
+    46
+   ],
+   "records_changed": [
+    44,
+    45,
+    46
+   ],
+   "predicted_exactly": true,
+   "collateral_records": 0,
+   "answers_changed": 2,
+   "answers_changed_outside_prediction": 0,
+   "others_bit_identical": 317
+  }
+ ]
+}

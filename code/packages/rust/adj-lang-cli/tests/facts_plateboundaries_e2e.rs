@@ -5,6 +5,8 @@
 //! with the source's National Park Service citation, and abstains on a word that
 //! is not one of the three boundary types (the equator) — 0 model calls.
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -212,7 +214,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("earth-science/plate-boundaries.adj"))
         .expect("read shipped plate-boundaries.adj");
-    adj[adj.find("table boundary_motion").expect("table")..].to_string()
+    common::table_onward(&adj, "boundary_motion").to_string()
 }
 
 #[test]
@@ -365,7 +367,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // `cites` either, so this arm passed there and passes here. It guards
     // against a future one being added, not against the defect this PR fixes.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "this table ships no corroboration at any indent: {body}"
     );
     assert_eq!(

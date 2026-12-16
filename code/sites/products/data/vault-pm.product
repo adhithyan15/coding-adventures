@@ -1,0 +1,96 @@
+{
+  "slug": "vault-pm",
+  "name": "Vault Password Manager",
+  "line": "Trust & Security",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/programs/rust/vault-pm-cli",
+      "note": "The real vault-pm executable is driven through pseudo-terminals by 18 end-to-end tests in tests/local_cli_e2e.rs (init, restart, item create and reveal for each record kind, password generation, search, TOTP codes, export and import, passphrase rotation, storage migration, an attachment of two 64 KiB chunks plus 1,234 bytes, the interactive shell, the local agent). All 18 passed, exit code 0, in 157.9 seconds when run for this page."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/programs/rust/vault-pm-cli-drill/tests/crash_fault_matrix.rs",
+      "note": "A separate crate builds an instrumented twin of the executable and kills it with SIGKILL at enumerated durable writes (generation zero, item create, edit, delete, history restore, conflict merge, passphrase rotation, portable export, attachment add and export), then checks what the next process can see and repair. 18 tests, all passed, exit code 0, when run for this page. The shipped executable has a test that fails if the instrumentation strings are present in it."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/vault-sealed-store",
+      "note": "The envelope-encryption layer has 96 unit tests, all passing when run for this page. Its README states 96.99% line coverage (773 of 797 lines) under Tarpaulin; that coverage figure was read, not re-measured, for this page."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/vault-auth",
+      "note": "66 unit tests passed when run for this page, including one that reproduces every RFC 6238 Appendix B TOTP vector (six timestamps against SHA-1, SHA-256 and SHA-512)."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/vault-pm-format",
+      "note": "13 tests for the canonical binary format (bootstrap, object frame, device certificate, commit and announcement structures) passed when run for this page. Golden-vector and mutation coverage beyond those 13 tests was not examined."
+    }
+  ],
+  "pitch": "A local-first, command-line password manager whose encrypted vault lives in a folder you choose, built on this repository's own cryptography packages. A teaching prototype, not for real secrets.",
+  "why": "The Vault packages started as a worked example of how a secret store is layered: envelope encryption, key custody, records, audit, history, search and sync, each a small package with its own specification. The password manager is the first product assembled from them. Its stated aim is that a person keeps the authoritative encrypted vault in storage they already control, with no account on a vendor's server, and that the storage provider is only a byte store that sees ciphertext. The specification itself says the in-repository cryptography is not ready for real credentials until independent review has happened, and this page repeats that.",
+  "how": [
+    "Key hierarchy. A passphrase is stretched with Argon2id (the shipped executable's constants are 64 MiB of memory, 3 iterations and 1 lane) to unwrap a random 256-bit root key. Item and attachment data are encrypted with XChaCha20-Poly1305, with a fresh 24-byte nonce per envelope. Bootstrap and commit structures are signed with Ed25519, and X25519 is used for device wrapping keys. The HKDF, HMAC, SHA-256 and ct-compare packages are also dependencies of the vault crates. All of these come from the repository's own packages, described on the crypto-primitives page, with the one exception below.",
+    "Format. The vault is a set of immutable, signed, encrypted objects and commits described by VLT-PM01 and stored through a provider-neutral object-store contract (VLT-PM02), so the local-folder backend goes through the same interface a cloud backend would. Heads are merged as a commit graph, concurrent edits to one item surface as conflicts that the user resolves explicitly, and every revision is kept so history and restore work.",
+    "Command line. vault-pm covers init, status, doctor, item add/edit/delete/list/show/reveal for logins, secure notes, cards, API keys, database credentials and TOTP seeds, search, history, conflict resolution, password generation, TOTP codes, encrypted attachments, a signed audit log, passphrase rotation, an interactive shell, and a local agent that holds the unlocked state so each command need not re-derive the key. Passphrases and secret fields are read only from the controlling terminal: there is no flag, environment variable or stdin path for them, and a secret that a command reveals is printed to the terminal rather than to captured standard output.",
+    "Import and export. A passphrase-encrypted portable export can be restored and verified into a separately keyed vault. Importers exist for Bitwarden JSON, CSV, KeePass KDBX4 and otpauth:// URIs.",
+    "Storage. Local filesystem and removable or synced-folder locations are implemented, with a verb to migrate a vault between them and a check that detects conflict files left by file-sync tools. Google Drive, WebDAV and S3 targets parse but always fail closed with an unsupported error.",
+    "Supporting layers. The generic Vault stack also includes key custody, recipients, policy, leases, a key-value engine, a sync engine, encrypted search, revision history and a secure-channel package, each with its own VLT specification. The password manager uses a subset of these; the rest are separate packages that the CLI does not call."
+  ],
+  "demo": { "kind": "none", "href": "", "label": "" },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust/vault-sealed-store && cargo test --offline",
+      "expected": "Exit code 0 (about 27 seconds including compilation on a cold target directory). Prints: test result: ok. 96 passed; 0 failed, followed by a doc-test line with 0 tests."
+    },
+    {
+      "cmd": "cd code/packages/rust/vault-auth && cargo test --offline totp_reproduces_every_rfc6238_appendix_b_vector",
+      "expected": "Exit code 0. Prints: test tests::totp_reproduces_every_rfc6238_appendix_b_vector ... ok, then test result: ok. 1 passed; 0 failed; 65 filtered out."
+    },
+    {
+      "cmd": "cd code/programs/rust/vault-pm-cli && cargo test --offline",
+      "expected": "Exit code 0 after about 3.5 minutes including compilation. Prints: test result: ok. 18 passed; 0 failed; 0 ignored in tests/local_cli_e2e.rs (157.9 seconds of that is the tests). Needs a Unix host with pseudo-terminals; the tests spawn the real vault-pm binary."
+    }
+  ],
+  "limitations": [
+    "Not for real secrets. The product specification says that a release is allowed to hold real credentials only after independent cryptographic review, an application threat-model and penetration test, a fuzzing corpus, an audited production crypto provider, signed reproducible releases and a disclosure process. The repository shows none of these as done. The specification's lowest release label, experimental, permits generated fixtures only; no warning banner was found in the executable's source or README.",
+    "The cryptography is the repository's own educational implementation, not an audited library. The crypto-primitives page lists their limits. No timing-measurement test of the vault code paths was found, so no constant-time property is claimed for the vault; the secret-comparison package is documented as narrow. The one external cryptographic dependency is the ring crate, used by vault-auth for ECDSA P-256 verification of hardware-key assertions.",
+    "Local only in practice. Cloud storage (Google Drive, WebDAV, S3), the web client, desktop client, browser extension and mobile integrations are described in the specification but not built. A sync engine package and a secure-channel package exist, but the vault-pm command line does not use them.",
+    "Hardware security keys (CTAP2 over USB HID, VLT-PM51) have a real I/O package, but the tests run for this page used no physical authenticator, so behaviour with real devices was not exercised. The local agent restricts callers by operating-system peer credentials on Linux, macOS and the BSDs, and Windows named-pipe support is documented as deferred.",
+    "Platform scope. The end-to-end tests need pseudo-terminals, so they run on Unix hosts. The README says the clipboard round trip against the real platform utilities is only exercised behind an opt-in environment variable (VAULT_PM_CLIPBOARD_E2E=1), and the default tests run against a test double. That opt-in test was not run for this page.",
+    "The sealed-store coverage figure of 96.99% is quoted from the package README and was not re-measured. Test counts above are for the packages and programs named; the other Rust vault crates were not run separately for this page.",
+    "Out of scope by design, per the master specification: malware with kernel access while the vault is unlocked, hardware side channels, traffic analysis beyond size padding, post-quantum security and legal compulsion."
+  ],
+  "timeline": [
+    { "pr": 1088, "date": "2026-04-22", "note": "vault-sealed-store: at-rest envelope encryption layer (VLT01), the first Vault package." },
+    { "pr": 1283, "date": "2026-04-24", "note": "VLT00 master specification: threat model, package graph and roadmap for the Vault stack." },
+    { "pr": 10251, "date": "2026-08-09", "note": "VLT-PM00: specification that defines the local-first password manager product and its phased delivery." },
+    { "pr": 10439, "date": "2026-08-10", "note": "First command line: bootstrap composition with init, status and doctor, and a real-process pseudo-terminal test." },
+    { "pr": 11979, "date": "2026-08-18", "note": "Crash and fault matrix: the real executable is killed at enumerated durable writes and the next process must recover." },
+    { "pr": 12042, "date": "2026-08-19", "note": "Chunked encrypted attachments (VLT-PM47)." },
+    { "pr": 12668, "date": "2026-08-25", "note": "Real CTAP2 hardware I/O for the WebAuthn PRF authenticator (VLT-PM51 slice 2)." },
+    { "pr": 14434, "date": "2026-09-07", "note": "KeePass KDBX4 import (VLT-PM49 amendment 2)." }
+  ],
+  "paths": [
+    "code/programs/rust/vault-pm-cli",
+    "code/programs/rust/vault-pm-cli-drill",
+    "code/packages/rust/vault-pm-cli",
+    "code/packages/rust/vault-pm-format",
+    "code/packages/rust/vault-sealed-store",
+    "code/packages/rust/vault-auth",
+    "code/packages/rust/vault-import-keepass",
+    "code/packages/rust/vault-webauthn-ctap2-hid",
+    "code/specs/VLT00-vault-master.md",
+    "code/specs/VLT-PM00-local-first-password-manager.md",
+    "code/specs/VLT-PM01-format.md",
+    "code/specs/VLT-PM41-cli-crash-fault-matrix.md",
+    "code/specs/VLT-PM51-hardware-security-keys.md"
+  ],
+  "builtFrom": ["crypto-primitives", "capability-security"],
+  "usedBy": [],
+  "posts": [],
+  "measuredAt": { "sha": "338e8379456", "date": "2026-12-14" }
+}
