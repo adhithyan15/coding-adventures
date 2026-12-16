@@ -185,6 +185,3 @@ public enum Executor {
         return (process.terminationStatus, stdout, stderr, timedOut)
     }
 }
-
-// Diagnostic probe (comment only): marks swift/build-tool as changed so CI runs the
-// Windows build job without any Python-port content. No behaviour change.

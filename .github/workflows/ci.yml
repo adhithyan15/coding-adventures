@@ -7020,31 +7020,6 @@ jobs:
             --boundary "$BOUNDARY_PATH" \
             --github-output "$GITHUB_OUTPUT"
 
-      # DIAGNOSTIC (probe 8, not for merge): record what is running when the
-      # repository's .cargo/config.toml disappears on Windows.
-      - name: Probe - watch .cargo/config.toml
-        if: runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          $script = @'
-          $target = Join-Path $env:GITHUB_WORKSPACE '.cargo\config.toml'
-          $log = Join-Path $env:RUNNER_TEMP 'cargo-watch.log'
-          "watch started; exists=$(Test-Path $target)" | Out-File $log
-          while ($true) {
-            if (-not (Test-Path $target)) {
-              "MISSING at $(Get-Date -Format o); .cargo dir exists=$(Test-Path (Join-Path $env:GITHUB_WORKSPACE '.cargo'))" | Out-File $log -Append
-              Get-CimInstance Win32_Process | Select-Object ProcessId,ParentProcessId,Name,CommandLine | Format-List | Out-String -Width 400 | Out-File $log -Append
-              break
-            }
-            Start-Sleep -Milliseconds 100
-          }
-          '@
-          $path = Join-Path $env:RUNNER_TEMP 'cargo-watch.ps1'
-          Set-Content -Path $path -Value $script
-          Start-Process -FilePath pwsh -ArgumentList '-NoProfile','-File',$path -WindowStyle Hidden
-          Start-Sleep -Seconds 3
-          Get-Content (Join-Path $env:RUNNER_TEMP 'cargo-watch.log')
-
       - name: Build and test affected packages
         id: pr_build
         if: needs.detect.outputs.full_build != 'true' && (runner.os != 'Windows' || needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
@@ -7098,13 +7073,6 @@ jobs:
             -prune-leaf-targets \
             -language all \
             -show-success-output go/programs/build-tool
-
-      - name: Probe - dump .cargo watch log
-        if: always() && runner.os == 'Windows'
-        shell: pwsh
-        run: |
-          Write-Host "exists now: $(Test-Path (Join-Path $env:GITHUB_WORKSPACE '.cargo\config.toml'))"
-          Get-Content (Join-Path $env:RUNNER_TEMP 'cargo-watch.log') -ErrorAction SilentlyContinue
 
       # ── Force full build on main ──────────────────────────────
       # Same bounded-hang rationale as "Build and test affected packages"

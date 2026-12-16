@@ -218,5 +218,3 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
-
-# CI probe 7: touch only unix-tools (diagnostic).
