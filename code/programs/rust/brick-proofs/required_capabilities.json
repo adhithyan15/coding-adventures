@@ -52,5 +52,5 @@
       "justification": "conform --versions-base-git spawns `git` (rev-parse, merge-base, ls-tree, show) with a fixed argument list and no shell, no standard input, to read brick-versions.lock at the merge base; the reference is limited to [A-Za-z0-9_./-], never starts with - and has no .. . The analyzer also reports std::process::ExitCode (sets the exit status) and std::process::id (the number in the temporary file name). No other process is spawned."
     }
   ],
-  "justification": "A host gen/check/conform program: runs the hardware-proof engine in process on in-memory netlists and reads or writes the files of one brick; no network, no subprocess."
+  "justification": "A host gen/check/conform program: runs the hardware-proof engine in process on in-memory netlists and reads or writes the files of one brick; no network; the one subprocess is `git` (rev-parse, merge-base, ls-tree, show) run read-only, with the caller's repository-redirecting environment removed, only for `conform --versions-base-git`."
 }

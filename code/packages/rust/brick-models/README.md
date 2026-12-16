@@ -11,6 +11,9 @@ model and the check would agree with itself. This crate is therefore kept apart 
   crate (`hnl-builder`, `hnl-bricks-*`, ...);
 - no model source mentions a builder name (checked by `brick-proofs conform`, reason
   `model-imports-builder`);
+- the crate has no other crate root: `lib.rs` is a fixed three-line text, the manifest has no `[lib]`,
+  `[[bin]]` or `build`, and `src/` holds only `lib.rs`, `capabilities.rs` and `models/`
+  (`model-crate-layout`); no macros in a model file;
 - the file list of `src/models/` equals the set of models imported by the proofs program
   (`model-files`), and each listed file is compared byte for byte with the file on disk
   (`model-files-mismatch`). A model file may not use `#[path]`, `include!`, `extern crate`, `mod x;`,

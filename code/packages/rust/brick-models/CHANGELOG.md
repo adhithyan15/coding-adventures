@@ -12,3 +12,10 @@
 
 - README says `checked`, not `proved`; documents what the conformance scan binds (the listed model
   text is the file on disk; no hidden imports).
+
+## 0.1.2 (K3 fix round 2)
+
+- No source change. `brick-proofs conform` now pins the layout of this crate (`model-crate-layout`):
+  `src/lib.rs` is exactly `#![forbid(unsafe_code)] pub mod capabilities; pub mod models;`, the
+  manifest has no `[lib]`, `[[bin]]`, `build` or non-path dependency, and `src/` holds only
+  `lib.rs`, `capabilities.rs` and `models/`. Model files may not use macros (`macro_rules`, `$`).
