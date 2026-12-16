@@ -5,7 +5,7 @@
 > **Superseded in scope by
 > [`build-tool-package-inputs.md`](build-tool-package-inputs.md).** That
 > document replaces this draft's closed two-site table (§3.3) with a general
-> per-package `build-inputs.json` declaration covering every package,
+> per-package, append-only input log (KILN07 change shards) covering every package,
 > including `code/sites/products`. Its §4.3 keeps this draft's strict JSON
 > admission (§4 here), and its §7.1 keeps the race-safe read and
 > change-source rules (§9 and §11.1 here), by reference. Read the rest of

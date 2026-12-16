@@ -10,7 +10,7 @@ registry-fingerprint fan-out), #20889 (the products site). Parent tracker:
 **Supersedes:** the scope of
 [`build-tool-site-inputs.md`](build-tool-site-inputs.md). That draft defined a
 closed, two-row table of site declarations. This document replaces the table
-with a general package-owned declaration. It keeps that draft's strict JSON
+with a general package-owned input log. It keeps that draft's strict JSON
 admission rules (§4 there) and its race-safe, no-link read protocol (§9
 there) by reference, with the `SITE_INPUT_*` codes renamed as listed in §12.
 
@@ -22,9 +22,20 @@ member generalizes, §9); [`KILN03-legacy-keys.md`](KILN03-legacy-keys.md)
 §3.3 item 2 (Kiln legacy keys read declarations instead of the central
 boundary file, §14).
 
+**Builds on:** [`KILN07-changelog-package-pilot.md`](KILN07-changelog-package-pilot.md)
+(immutable, content-named change shards with per-key chains; a small
+key-namespace amendment, §14) and
+[`KILN12-change-checkpoint-descriptor.md`](KILN12-change-checkpoint-descriptor.md)
+(checkpoints).
+
 **Aligns with:** [`KILN00-kiln-build-system.md`](KILN00-kiln-build-system.md)
 §6.2 (the `inputs` / `test-inputs` / `reads` fields) and §16 (the educational
 ports are frozen at the legacy level).
+
+**Scope:** the `@inputs:` namespace of each package's change log. §17
+describes the end state this is the first slice of: every build fact in
+per-package logs, and BUILD files generated at build time rather than
+committed.
 
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in
 RFC 2119.
@@ -94,11 +105,13 @@ connection.
    tree. "`.py` is Python" belongs in the tool. "`code/sites/blog/data/x.md` is
    an input" does not. §10.1 makes this a checked rule.
 2. **Each package owns its inputs.** Anything a package reads beyond what its
-   language implies is declared *by that package*, in a file inside that
-   package. There is no global list of consumers.
-3. **Shards, not a hot file.** A declaration is one small file per package.
-   Adding a package, a post or a fixture consumer edits only the package
-   concerned. Two unrelated PRs never touch the same declaration.
+   language implies is declared *by that package*, in that package's own
+   change log. There is no global list of consumers.
+3. **An append-only log, not a hot file.** A package's inputs are recorded
+   as immutable change shards inside that package, like a write-ahead log.
+   The present state is computed by replaying and compacting the log. No
+   shard is ever edited, so two PRs that both change a package's inputs add
+   two new files and do not conflict.
 4. **Patterns, so content does not need registering.** A declaration MAY name
    a bounded pattern (`data/**`). Adding a blog post adds files that the
    pattern already covers, and edits nothing else.
@@ -115,101 +128,189 @@ connection.
 |---|---|---|---|
 | **Language profile** (generic) | `.rs` is Rust source; `Cargo.toml` at the root is an input; `node_modules` is generated | Compiled into each tool from one canonical neutral file (§11) | A language's rules change. Rare. |
 | **Toolchain-derived inputs** (generic rule, per-package result) | the file a `tsconfig.json` `extends`; a Starlark `load()` target; the Cargo workspace manifest above a crate | Computed by the tool from the package's own files (§6) | The package's own manifest changes |
-| **Package declaration** (repository fact) | the blog reads `data/**`; `rust/game-clock` reads `code/specs/fixtures/game-clock-v1/cases.json` | `build-inputs.json` inside that package (§4) | That package's inputs change |
+| **Package declaration** (repository fact) | the blog reads `data/**`; `rust/game-clock` reads `code/specs/fixtures/game-clock-v1/cases.json` | Append-only change shards in that package's `CHANGELOG.d/`, compacted into a present state (§4) | That package's inputs change (a new shard is appended) |
 
 Nothing else exists. In particular there is no fourth, central home for
 repository facts. The v1 registry rows and boundary rows are migrated into
 the second and third rows of this table (§13, phase 3), then retired.
 
-## 4. The declaration
+## 4. The declaration: an append-only input log
 
-### 4.1 Carrier
+### 4.1 The log
 
-A package declares its inputs in a file named exactly **`build-inputs.json`**
-directly in its package root. A package with nothing beyond its language
-profile and derived inputs has no such file. Absence is valid and means "no
-declared inputs".
+A package's declared inputs are **history, not a file that people edit**.
+Each change to them is one immutable **change shard**, appended to the
+package's own `CHANGELOG.d/` directory. The package's *present* declaration
+is computed by replaying every shard and compacting the result (§4.3). This
+is a write-ahead log: the shards are the durable record, and the present
+state is derived from them.
 
-`build-inputs.json` becomes a universal root-only input, beside
-`required_capabilities.json`, in the language profile's
-`universal_inputs.root_exact_basenames`. Its bytes are therefore part of the
-package's source hash in every language and every collection mode. Editing a
-declaration is a source edit to that package, and it selects and re-hashes
-that package. This is how the design satisfies #20787's warning that
-"reading mutable policy dynamically" is not automatically acceptable. A
-declaration is not global policy read on the side. It is one of the
-package's own hashed inputs, with the same cache semantics as `Cargo.toml`.
+This reuses the storage, naming and replay rules of
+[`KILN07-changelog-package-pilot.md`](KILN07-changelog-package-pilot.md)
+("Authored history, generated present state") instead of inventing a second
+scheme:
 
-Why a new file rather than `package.json` (as the superseded draft used) or a
-`# build-tool:` BUILD header comment:
+- A shard is a `kiln-change/1` JSON object with the closed fields `schema`,
+  `package`, `note` and `changes`. The file is named
+  `kiln-<sha256>.json`, where `<sha256>` is the SHA-256 of its exact bytes.
+  `code/packages/go/bitset/CHANGELOG.d/` already holds such a shard beside
+  `_meta.md` and `CHANGELOG.md`; a package that has no `CHANGELOG.d/` yet
+  creates one in the same layout.
+- Each change has exactly `key`, `previous` and `value`. `previous` is the
+  sorted list of digests of the canonical preceding changes **for the same
+  key** (empty for the first). So every key has its own hash chain.
+- A shard is never edited and never deleted. A correction appends a new
+  shard. Because the name is the content hash, an edited shard no longer
+  matches its name.
+- Changes to **different keys commute**. Two PRs that each add a different
+  read to the same package add two different files, and git merges them
+  without a conflict. Two concurrent changes to the **same** key leave two
+  unresolved tips, which replay refuses (§4.5).
 
-- It has to be language-neutral. Python, Rust, Haskell, Lua and Starlark
-  packages need declarations too.
-- It needs strict, comment-free parsing with bounded size (§4.3). A BUILD
-  comment line would need a second, ad-hoc grammar inside a shell file.
-- A package's existing manifest belongs to its ecosystem's tooling. Members
-  added to it can be rewritten or rejected by that tooling.
+This document adds one **key namespace** to `kiln-change/1`, `@inputs:`,
+and defines its values. It needs a small KILN07 amendment (§14): that key
+grammar admits the namespace, and that each domain adapter ignores keys
+outside its own namespace. The generic replay layer is unchanged; KILN07
+already keeps it free of language and package knowledge.
 
-### 4.2 Shape
+| Key | Value when present | Meaning |
+|---|---|---|
+| `@inputs:source-profile` | `{ "profile": "<lang>", "why": "<text>" }` | §4.6 |
+| `@inputs:inputs:<pattern>` | `{ "why": "<text>" }` | an in-package input, package-relative (§5.3) |
+| `@inputs:reads:<pattern>` | `{ "why": "<text>" }` | an outside build input, repository-relative |
+| `@inputs:test-reads:<pattern>` | `{ "why": "<text>" }` | an outside input that does not propagate to dependents (§7.2) |
+
+A value of `null` removes the key. `<pattern>` is the rest of the key after
+the third `:`, and is checked under §5 like any pattern. Moving an entry
+from `reads` to `test-reads` is one shard that sets the old key to `null`
+and adds the new one. `why` is 1–512 bytes after decoding: a plain-language
+reason, printed when the entry selects the package, because literate
+programming applies to build facts too. The shard's `note` says why the
+change was made. The `why` values say what each entry is for.
+
+**Why a log rather than one `build-inputs.json` per package.** A single
+per-package file already removes the cross-repository hot file. But it is
+still edited in place, so two PRs that add different reads to one popular
+package (a fixture-heavy test harness, the products site) conflict on it.
+A log removes that last conflict. It also matches the Kiln design the
+build tools were meant to adopt.
+
+### 4.2 Example shard
+
+The blog's first, and probably only, shard
+(`code/sites/blog/CHANGELOG.d/kiln-<sha256>.json`):
+
+```json
+{
+  "changes": [
+    { "key": "@inputs:inputs:data/**", "previous": [], "value": { "why": "Forme renders every post, asset and persisted-identity sidecar under data/." } },
+    { "key": "@inputs:source-profile", "previous": [], "value": { "profile": "typescript", "why": "The blog is a TypeScript Forme program under code/sites, which discovery classifies as unknown." } }
+  ],
+  "note": "Declare the blog's authored content as a package-owned subtree (replaces registry row typescript-blog-authored-inputs).",
+  "package": "unknown/blog",
+  "schema": "kiln-change/1"
+}
+```
+
+People do not write shards or compute hashes by hand. A recording command
+(phase 2, §13), for example `build-tool inputs add --package unknown/blog
+--inputs 'data/**' --why '...' --note '...'`, finds the current tip of each
+affected key, writes the canonical shard and names it.
+
+### 4.3 Replay and compaction: the present declaration
+
+The tool replays a package's shards under KILN07's rules: canonical JSON,
+per-key chains, no timestamp or directory-order dependence, and refusal of
+missing predecessors, cycles and multiple unresolved tips. It then
+**compacts** the result into the package's **present declaration**, a
+canonical object with this shape:
 
 ```json
 {
   "version": 1,
+  "source-profile": "typescript",
   "inputs": [
-    { "pattern": "data/**", "why": "Forme renders every Markdown post and identity sidecar under data/." }
+    { "pattern": "data/**", "why": "Forme renders every post, asset and persisted-identity sidecar under data/." }
   ],
   "reads": [],
-  "test-reads": [
-    { "pattern": "code/sites/data/ci-time-series.json", "why": "The release benchmark test compares against the CI time series." }
-  ]
+  "test-reads": []
 }
 ```
 
-The top level is a **closed** object.
+- `version` is the declaration format version, `1`.
+- `source-profile` is present only when its key is live.
+- Each array holds the live keys of that kind, as `{pattern, why}` entries,
+  strictly ascending by the UTF-8 bytes of `pattern`.
+- At most **256** live entries in total (`BUILD_INPUTS_SCHEMA`).
+- The canonical bytes of this object (sorted keys, compact separators, UTF-8)
+  are the **declaration frame**. The frame is what is hashed (§8.1) and
+  what saved plans bind (§9). Two histories that compact to the same present
+  state have the same frame, so compacting a long log into a checkpoint
+  never causes a rebuild.
 
-| Member | Required | Type | Meaning |
-|---|---|---|---|
-| `version` | yes | integer token | Declaration format version. Only `1` is supported. |
-| `source-profile` | no | string | Names a language profile for a package that discovery classifies as `unknown` (§4.4). |
-| `inputs` | no (default `[]`) | array of entries | Extra files **inside** the package, as package-relative patterns. |
-| `reads` | no (default `[]`) | array of entries | Files **outside** the package that affect what the package builds, as repository-relative patterns. |
-| `test-reads` | no (default `[]`) | array of entries | Files outside the package that only its tests read (§7.2). |
+A package with no `@inputs:` keys has the empty present declaration
+(`version` 1, three empty arrays), which is valid and means "no declared
+inputs".
 
-Each **entry** is a closed object with exactly two members:
+Compaction is derived and not committed, as KILN07 §"Compaction" and the
+[KILN12](KILN12-change-checkpoint-descriptor.md) checkpoint descriptor
+define. The tool replays the whole log on every run; the bounds below keep
+that cheap. A committed, trusted checkpoint (so old shards could be retired)
+needs its own specification, and §16 lists it as future work.
 
-| Member | Type | Meaning |
-|---|---|---|
-| `pattern` | string | A portable pattern (§5). |
-| `why` | string, 1–512 bytes after decoding | A plain-language reason, shown when the entry selects the package. Literate programming applies to declarations too. |
+The names `inputs` and `reads` follow KILN00 §6.2, so a future `kiln 1`
+BUILD can express the same facts one-to-one (§14). KILN00 has
+`test-inputs` for in-package test files. This format has no in-package test
+split in v1: every in-package input affects the package hash. `test-reads`
+is new here, and §14 proposes adding it to KILN00.
 
-Rules:
+### 4.4 Admission and binding
 
-- Any other member, a missing required member, or a wrong JSON type is
-  `BUILD_INPUTS_SCHEMA`.
-- Within each array, entries MUST be strictly ascending by the UTF-8 bytes of
-  `pattern`, which also forbids duplicates. This keeps diffs minimal and
-  merges trivial.
-- At most **256 entries** in total across the three arrays.
-- The names `inputs`, `test-inputs` and `reads` follow KILN00 §6.2 so that a
-  future Kiln translator maps a declaration one-to-one (§14). KILN00 has
-  `test-inputs` for in-package test files. This format has no in-package
-  test split in v1: every in-package input affects the package hash.
-  `test-reads` is new here, and §14 proposes adding it to KILN00.
-
-### 4.3 Admission
-
-The file is admitted under the strict JSON rules of
+Each shard is admitted under the strict JSON rules of
 [`build-tool-site-inputs.md`](build-tool-site-inputs.md) §4: well-formed UTF-8
 with no byte-order mark; exactly one RFC 8259 object; depth limit 64; no
 duplicate member names; only the standard escapes; no lone surrogates;
-integer tokens without fraction, exponent or sign. The raw-byte bound for
-the whole file is **65,536 bytes**. It is read with the no-link, race-safe
-protocol of that document's §9, so a symbolic link, reparse point, FIFO or
-directory named `build-inputs.json` is refused rather than followed.
+integer tokens without fraction, exponent or sign. In addition:
 
-The file is parsed as data and never evaluated.
+- one shard is at most **65,536 bytes**; one package has at most **4,096**
+  shards and **4 MiB** of shard bytes in total
+  (`BUILD_INPUTS_LIMIT_EXCEEDED`);
+- the file name MUST equal `kiln-` + the SHA-256 of its exact bytes +
+  `.json` (`BUILD_INPUTS_SHARD_NAME`);
+- `package` MUST equal the graph key that discovery computed for the
+  package whose `CHANGELOG.d/` holds the shard. A shard copied into another
+  package is `BUILD_INPUTS_FOREIGN_SHARD`, and grants nothing;
+- every file is read with the no-link, race-safe protocol of that
+  document's §9. A symbolic link, reparse point, FIFO or directory named
+  like a shard is refused rather than followed.
 
-### 4.4 `source-profile` for `unknown` packages
+Shards are parsed as data and never evaluated.
+
+The **repository root** is established, and nested repositories and
+submodule roots are refused, exactly as in
+[`build-tool-site-inputs.md`](build-tool-site-inputs.md) §3.4, with
+`BUILD_INPUTS_FOREIGN_ROOT` in place of
+`SITE_INPUT_DECLARATION_FOREIGN_ROOT`. Every git command in this document
+runs from that root.
+
+### 4.5 Concurrent changes to one key
+
+Disjoint keys never conflict. Two PRs that change the **same** key (both
+remove the same read, or both rewrite its `why`) each add a shard whose
+`previous` names the same old tip. After both merge, the key has two tips,
+and replay refuses the package (`BUILD_INPUTS_LOG_CONFLICT`). The fix is an
+explicit resolve shard whose `previous` lists both tips, written by the
+recording command's `--resolve` mode, as KILN07's `record --resolve` does.
+
+This is **fail-loud, not fail-open**: the package refuses until resolved;
+it is never built with one tip silently chosen. To catch the conflict
+before it reaches `main`, the replay check runs on the PR's merge result.
+GitHub's `pull_request` checkout already is that merge commit. A branch
+whose base moved after its checks ran can still meet the conflict on
+`main`, where the next run refuses loudly. The conflict is rare (the same
+entry changed twice at once), and the repair is one shard.
+
+### 4.6 `source-profile` for `unknown` packages
 
 Discovery classifies a package as `unknown` when it does not sit under
 `code/packages/<language>` or `code/programs/<language>`. The repository's
@@ -219,19 +320,67 @@ row names it. That is another repository fact inside the tool.
 
 With this contract:
 
-- A package discovered as `unknown` MAY carry `"source-profile": "<lang>"`,
-  where `<lang>` is a language identifier in the tool's profile. Its
-  ordinary inputs are then selected by that profile.
+- A package discovered as `unknown` MAY set the `@inputs:source-profile`
+  key, naming a language identifier in the tool's profile. Its ordinary
+  inputs are then selected by that profile.
 - An `unknown` package without `source-profile` keeps today's behaviour: it
   is refused before traversal (`BUILD_INPUTS_PROFILE_REQUIRED`).
 - `source-profile` on a package whose discovery language is *not* `unknown`
-  is `BUILD_INPUTS_SCHEMA`. A declaration cannot re-label a real package.
+  is `BUILD_INPUTS_SCHEMA`. The log cannot re-label a real package.
 - Graph keys do not change. `unknown/blog` stays `unknown/blog` (#20786
   explicitly does not require renaming).
 
-### 4.5 Worked examples
+### 4.7 Tombstones and compaction checkpoints
 
-**Blog** (`code/sites/blog/build-inputs.json`), replacing the 63-path
+**Tombstones.** Removing an entry appends a change whose `value` is `null`.
+The key's chain still exists, and its tip is now the tombstone. Two
+consequences:
+
+- **No resurrection.** A branch cut before the removal that later re-adds
+  or edits the entry names the *old* tip in `previous`. After merge the key
+  has two tips (the tombstone and the stale edit), and replay refuses
+  (§4.5). A deleted input never quietly comes back from an old branch.
+- Re-adding an entry on purpose is an ordinary change whose `previous` is
+  the tombstone.
+
+A tombstoned key is absent from the present declaration. It still costs one
+replay step until a checkpoint absorbs it.
+
+**Compaction checkpoints.** For v1 sizes (a few shards per package) the
+tool replays the whole log on every run. For packages whose log grows, a
+**checkpoint shard** makes replay start from a verified summary instead of
+from the beginning, following
+[KILN12](KILN12-change-checkpoint-descriptor.md):
+
+- A checkpoint is a `kiln-checkpoint/1` object, named by its content hash
+  like any shard. It records the set of shard digests it **covers**, and
+  for each live or tombstoned key its value and its **head digest** (the
+  digest of the key's last change). Head digests are kept unchanged, so
+  shards written after the checkpoint still name valid `previous` values
+  and nothing has to be re-chained.
+- A checkpoint is admitted only in a change that also **deletes exactly the
+  shards it covers**. That change's replay check must show that replaying
+  the deleted shards at the base revision yields exactly the checkpoint's
+  state (`BUILD_INPUTS_CHECKPOINT_MISMATCH` otherwise). This is the only
+  case in which a shard may be deleted. A shard deletion without a covering
+  checkpoint is `BUILD_INPUTS_SHARD_DELETED`.
+- Tombstones whose key is covered by a checkpoint can be dropped from the
+  checkpoint's state only if no live branch could still name them. v1
+  therefore keeps every tombstone in the checkpoint. Dropping old
+  tombstones needs the trusted-retention specification listed in §16.
+- Replay order: checkpoint state, then the remaining shards. At most one
+  checkpoint per package is live. A newer checkpoint covers the older one
+  and deletes it.
+
+Compaction never changes the present declaration, so it never changes the
+declaration frame (§4.3) and never causes a rebuild.
+
+### 4.8 Worked examples (present declarations)
+
+Each example below is the package's **present declaration**, the compacted
+result of its log. The shards that produce it look like §4.2.
+
+**Blog** (`code/sites/blog`), replacing the 63-path
 `typescript-blog-authored-inputs` row:
 
 ```json
@@ -247,7 +396,7 @@ With this contract:
 A new post is two new files under `data/`. The pattern already covers them.
 Nothing else changes.
 
-**Landing page** (`code/sites/landing-page/build-inputs.json`):
+**Landing page** (`code/sites/landing-page`):
 
 ```json
 {
@@ -289,23 +438,25 @@ the site without selecting its dependents (§7.2). Phase 3 preserves that
 behaviour exactly. Changing it is a separate, reviewed decision.
 
 **A Rust crate that reads a neutral corpus**
-(`code/packages/rust/game-clock/build-inputs.json`), replacing boundary row
+(`code/packages/rust/game-clock`), replacing boundary row
 `repository-rust-game-clock-inputs`:
 
 ```json
 {
   "version": 1,
   "reads": [
+    { "pattern": "code/packages/rust/Cargo.lock", "why": "The proof build pins exact dependency versions through the workspace lock." },
     { "pattern": "code/specs/fixtures/game-clock-v1/cases.json", "why": "Conformance tests include the GAME10 v1 cases." },
     { "pattern": "code/specs/game-clock.warrant", "why": "Tests include the exact Warrant model." }
   ]
 }
 ```
 
-(`.cargo/config.toml` and the workspace `Cargo.toml` are derived, §6.)
+(`.cargo/config.toml` and the workspace `Cargo.toml` are derived, §6. The
+workspace `Cargo.lock` is not derived, for the reason given in §6.)
 
 **A Python uv workspace member**
-(`code/packages/python/clock/build-inputs.json`), replacing that package's
+(`code/packages/python/clock`), replacing that package's
 membership in boundary row `python-uv-workspace-manifest`:
 
 ```json
@@ -317,8 +468,8 @@ membership in boundary row `python-uv-workspace-manifest`:
 }
 ```
 
-When a package moves off `uv`, the same PR deletes this file. Only that
-package changes, and no build tool does. Compare PR #20769, which had to edit
+When a package moves off `uv`, the same PR appends one shard that
+tombstones this read. Only that package changes, and no build tool does. Compare PR #20769, which had to edit
 the Swift and C# build tools for the same event.
 
 ## 5. Patterns
@@ -338,6 +489,13 @@ The existing Go `internal/globmatch` package already implements this
 `**` meaning, and the Go repository-input tables already use it
 (`code/**/?*.mll`).
 
+Matching MUST run in O(|pattern| × |path|) time with no backtracking
+blow-up. Consecutive `**` segments are collapsed before matching, and a
+pattern MAY contain at most 16 wildcard characters (`*`, `?` and class
+openers counted together; `BUILD_INPUTS_PATTERN` beyond that). Each declared
+array is compiled and validated in full before any candidate is matched, as
+the conformance spec already requires for declared globs.
+
 ### 5.2 Syntax rules
 
 A pattern MUST:
@@ -353,22 +511,65 @@ bytes, with no Unicode normalization and no case folding.
 
 ### 5.3 What each array is matched against
 
-**`inputs`** (package-relative). The pattern is matched against the
-package's **ordinary candidate set**: the files that the package's normal
-source walk visits. That is after generated-component pruning, after
-excluding nested packages (any subdirectory with its own BUILD front), and
-with links and non-regular entries skipped, all exactly as today. `inputs`
-can therefore only *add* files the walk already sees but the language
-profile does not select (Markdown, images, sidecars, stylesheets). It cannot
-reach into `node_modules`, a nested package or a link.
+**`inputs`** (package-relative). An `inputs` pattern MUST have one of two
+forms, otherwise `BUILD_INPUTS_PATTERN`:
+
+- an **exact file** path with no wildcard (`landing.css`); or
+- a **subtree** `<dir>/**`, where `<dir>` is one or more literal segments
+  with no wildcard (`data/**`). `**/*.md`, `data/*.md` and `data/**/*.md`
+  are not allowed.
+
+The directory `<dir>` is the pattern's **admitted subtree**, and **every**
+file in it is an input. There is deliberately no way to admit a directory
+but hash only some of its files: whatever the build could read there and
+the hash skipped would be a stale-cache hole.
+
+An admitted subtree is admitted **whole or not at all**. Skipping is not
+allowed inside it, because anything the build can read but the hash skips
+is a stale-cache hole. Inside every admitted subtree, under the rules of
+[`build-tool-site-inputs.md`](build-tool-site-inputs.md) §7 applied to that
+subtree as an authored tree:
+
+- **Entry types (§7.1 there).** Every entry is a directory or a regular
+  file, on the repository root's mount, with link count one. A symbolic
+  link, reparse point, FIFO, socket, device, mount crossing or multiply
+  linked file is `BUILD_INPUTS_NOT_REGULAR`. It is refused, not skipped.
+  The subtree root itself must be a real directory.
+- **Names (§7.2 there).** Portable-name rules apply, including the
+  persisted-identity sidecar form `.<name>.id.json` that §7.2 there admits.
+  A name in `generated_directory_components` (a `dist/`, `node_modules/` or
+  `build/` under `data/`) and a case-colliding pair (`Post.md` beside
+  `post.md`) are `BUILD_INPUTS_ENTRY_REFUSED`.
+- **No nested package.** A BUILD front anywhere inside an admitted subtree
+  is `BUILD_INPUTS_ENTRY_REFUSED`. Otherwise adding `data/sub/BUILD` would
+  silently move `data/sub/**` out of the site's hash while the site still
+  reads it.
+- **Bounds and snapshots (§7.3 and §7.4 there)** apply per subtree, and in
+  aggregate per package.
+
+Outside admitted subtrees, the ordinary package walk is unchanged.
+
+The ordinary walk MUST NOT descend into an admitted subtree a second time:
+the subtree is captured once (§8.1).
 
 **`reads` and `test-reads`** (repository-relative). The pattern is matched
 against the **tracked-file set** of the invocation's checkout: the paths
 that `git ls-files -z` lists from the repository root, as raw bytes. Then:
 
-- A matched path whose working-tree entry is not a regular file (a symbolic
-  link, a gitlink/submodule, a directory or anything else) is
-  `BUILD_INPUTS_NOT_REGULAR`. It is never followed.
+- The tracked set is read with each entry's index mode and flags (for
+  example `git ls-files -z --stage -t -v`). A matched entry whose index mode
+  is not `100644` or `100755` (a symbolic link `120000`, a gitlink
+  `160000`) is `BUILD_INPUTS_NOT_REGULAR`. It is never followed.
+- A matched entry that has the **skip-worktree** bit (sparse checkout), the
+  **assume-unchanged** bit, or no working-tree file is
+  `BUILD_INPUTS_TRACKED_ABSENT`. CI's lean sparse checkout
+  (`LEAN_SPARSE_PATTERNS` in `ci.yml`) excludes paths that some packages
+  read. A selected package with such a read is refused, never hashed
+  without the file; the checkout must then include it. Only in the
+  object-store mode of §8.3 may such an entry be hashed from the object
+  store instead.
+- A matched path whose working-tree entry is not a regular file is
+  `BUILD_INPUTS_NOT_REGULAR`.
 - Untracked and ignored files are never matched. A local `.env`, a
   credentials file or build output cannot become an input by accident.
 - A `.git` segment cannot appear in a pattern (§5.2), and git does not track
@@ -386,7 +587,9 @@ inputs.
 
 ### 5.4 Every pattern must match
 
-A pattern that matches **zero** files is `BUILD_INPUTS_EMPTY_MATCH`. That
+A pattern that matches **zero** admitted files is
+`BUILD_INPUTS_EMPTY_MATCH`. Only present, admitted matches count: a skipped
+or absent entry never satisfies this rule. That
 catches typos, renames and deleted fixtures at the moment they happen,
 instead of leaving a declaration that silently selects nothing. (During
 change *selection*, §7.1 still treats a deletion of a declared file as a
@@ -398,6 +601,13 @@ change, because it matches against the base revision too.)
   combined (`BUILD_INPUTS_TOO_MANY_MATCHES`). The broadest current consumer,
   the Mosaic repository walk, matches well under this. The bound exists to
   make a runaway pattern fail loudly, not to ration CI.
+- Each file outside an admitted subtree (`reads`, `test-reads`, derived
+  inputs) is at most **8 MiB**, and their total per package is at most
+  **256 MiB**. Admitted subtrees keep the §7.3 bounds of the site draft. A
+  reader requests one byte beyond each bound, so the crossing is observed.
+  Exceeding a bound is `BUILD_INPUTS_LIMIT_EXCEEDED`. Phase 2's parity
+  report (§10.4) measures real packages against these bounds before they
+  are enforced.
 - Broad patterns are allowed (`code/**/?*.mll`). Their cost is CI time for
   that one package, and review sees the pattern in the declaration diff.
 
@@ -421,10 +631,37 @@ Version 2 of the profile (§11) has exactly these rules:
 
 | Profile | Rule | Replaces (v1 rows) |
 |---|---|---|
-| typescript | Follow `extends` in the package-root `tsconfig.json`, transitively, for relative string values only. Each file reached is an input. A package `extends` value (one that does not start with `./` or `../`) is ignored: it resolves into `node_modules`. | `typescript-workspace-configuration` (306 roots), `typescript-program-workspace-configuration` |
+| typescript | For every `tsconfig*.json` directly in the package root, follow `extends` transitively. Each file reached is an input. Details below. | `typescript-workspace-configuration` (306 roots), `typescript-program-workspace-configuration` |
 | starlark (any BUILD front evaluated as Starlark) | Each `load()` target the evaluator resolves is an input. | the five `starlark-*-library-rule-consumers` rows (80 roots) |
-| rust | Walking up from the package root, each tracked ancestor `.cargo/config.toml`, and each ancestor `Cargo.toml` up to and including the nearest one with a `[workspace]` table, is an input. This is Cargo's own config and workspace discovery. | `rust-cargo-target-configuration`, `rust-root-workspace-manifest` |
-| haskell | If the package root has no `cabal.project`, the nearest tracked ancestor `cabal.project` is an input. This is Cabal's own project discovery. | `haskell-workspace-project` |
+| rust | Walking up from the package root to the repository root: each tracked ancestor `.cargo/config.toml` and `.cargo/config`; each ancestor `rust-toolchain` and `rust-toolchain.toml`; and each ancestor `Cargo.toml` up to and including the nearest one with a `[workspace]` table, or every ancestor `Cargo.toml` up to the repository root if none has one. This is Cargo's and rustup's own discovery. | `rust-cargo-target-configuration`, `rust-root-workspace-manifest` |
+| haskell | If the package root has no `cabal.project`, the nearest tracked ancestor `cabal.project` is an input, together with any `cabal.project.freeze` and `cabal.project.local` beside it. This is Cabal's own project discovery. | `haskell-workspace-project` |
+
+**TypeScript `extends` details.** `extends` may be a string or, as
+TypeScript 5.0 allows, an array. Each element must be a string, otherwise
+`BUILD_INPUTS_DERIVATION`. A relative value (starting `./` or `../`) is
+resolved lexically against the referencing file's directory and normalized,
+and the result must be in the tracked set, **before** anything is opened.
+An escaping or untracked target is refused without being opened. A bare
+specifier (`@tsconfig/node20`) resolves through `node_modules`. It is
+accepted only if `package-lock.json` (already an input) resolves that
+package from a registry URL with an `integrity` value, so the lock pins its
+bytes. A bare specifier that resolves to a `file:`, `link:` or workspace
+package (which would point back into tracked repository files) is
+`BUILD_INPUTS_DERIVATION` unless a declared `reads` entry covers the target.
+
+**Why the Rust lockfile is not derived.** Cargo reads the workspace
+`Cargo.lock` unconditionally, but a crate's build depends only on its own
+slice of it. The root `code/packages/rust/Cargo.lock` changed 190 times in
+the 30 days before this draft, and about 1,600 `Cargo.toml` manifests sit
+below it.
+Deriving the whole file would rebuild every crate on every one of those
+changes. It therefore stays a **declared** `reads` for the crates that need
+exact-lock behaviour (today's three v1 rows). This is a known gap, listed in
+§16. A per-crate lock projection is the right future derivation.
+
+**Derivations at base and head.** §7.1 evaluates derivations against the
+base revision as well as head, so deleting or moving an ancestor
+configuration file selects its former consumers.
 
 Parsing for derivation uses bounded, strict readers: JSON with comments and
 trailing commas for `tsconfig.json`, as `tsc` accepts; TOML for the
@@ -437,8 +674,8 @@ escapes the repository or is untracked, a cycle), the package is refused with
 applies to every crate under the workspace, including the seven crates that
 the v1 rows excluded (six echo-only BUILD fronts and the standalone
 `os-kernel` crate). Those seven now rebuild when the workspace `Cargo.toml`
-changes. That costs a few Linux seconds and is the correct
-answer to "what does cargo read".
+changes. That is a small extra cost, and it is the correct answer to "what
+does Cargo read".
 
 Anything a toolchain reads only *conditionally* (because the BUILD happens
 to run `uv`, `luacheck`, Cargo from another language, or a Python oracle)
@@ -466,32 +703,49 @@ following holds:
 2. `p` matches one of `X`'s `inputs` patterns (package-relative);
 3. `p` matches one of `X`'s `reads` or `test-reads` patterns, or is one of
    `X`'s derived inputs;
-4. `p` is `X`'s `build-inputs.json` (covered by 1, since it is a universal
-   root input, but stated for clarity).
+4. `p` is a shard or checkpoint in `X`'s `CHANGELOG.d/` (`kiln-*.json`),
+   whether added, modified or deleted. These are universal inputs (§11.1),
+   so this is covered by 1, but stated for clarity.
 
-Conditions 2 and 3 are evaluated against **both** the head declaration and
-the base declaration of `X`. A file that a PR deletes no longer exists at
-head, but the base declaration still names it, so the deletion selects its
-old consumer. A declaration that a PR deletes selects its package by
+Conditions 2 and 3 are evaluated against **both** the head and the base
+revision of `X`: its declaration *and* its §6 derivations. A file that a PR
+deletes no longer exists at head, but the base declaration still names it,
+so the deletion selects its old consumer. Likewise, deleting an ancestor
+`.cargo/config.toml`, or adding a nearer `[workspace]` that hides the old
+root `Cargo.toml`, selects every crate whose base derivation included the
+old file. A declaration that a PR deletes selects its package by
 condition 4.
+
+As a conservative backstop that does not depend on base evaluation, a
+changed path whose basename is a derivation trigger (`tsconfig*.json`,
+`*.star`, `Cargo.toml`, `.cargo/config`, `.cargo/config.toml`,
+`rust-toolchain`, `rust-toolchain.toml`, `cabal.project`,
+`cabal.project.freeze`, `cabal.project.local`) and that lies **outside** any
+package root selects every package of that rule's profile below the path's
+directory.
 
 Pattern matching for selection is purely textual on the changed path. It
 does not consult the tracked set or the filesystem, so a change that
 introduces an inadmissible file still selects the package, and the
 subsequent hash then fails closed (as in the superseded draft's §11.1).
 
-**Reading the base declaration.** For each package whose `build-inputs.json`
-appears in the change set, the tool reads the base version with
-`git show <base>:<root>/build-inputs.json` under the same admission rules.
-For packages whose declaration did not change, base equals head and no read
-is needed. If a base read fails for any reason other than "the file does not
-exist at base", that package is selected. It is never dropped.
+**Reading the base declaration.** For each package that has a shard path
+in the change set, the tool replays its log as it was at base. It lists the
+base shards with `git ls-tree -z <base> -- <root>/CHANGELOG.d/` and reads
+each with `git cat-file blob --end-of-options <base>:<path>` (never
+`git show`, which can apply textconv filters), after checking that the base
+entry's mode is `100644` or `100755`. The same admission and replay rules
+apply. Base derivation inputs are read the same way. For packages whose
+shards and derivation triggers did not change, base equals head and no read
+is needed. If a base read fails for any reason other
+than "the path does not exist at base", that package is selected. It is
+never dropped.
 
 ### 7.2 What a selection propagates to
 
 | Matched through | The package is | Its dependents are |
 |---|---|---|
-| ordinary profile input, `inputs`, `reads`, derived input, `build-inputs.json` | changed | selected through the normal graph closure |
+| ordinary profile input, `inputs`, `reads`, derived input, a log shard | changed | selected through the normal graph closure |
 | `test-reads` only | selected as a **consumer** | not selected |
 
 `test-reads` keeps the existing Go semantics of repository-input consumers
@@ -524,17 +778,41 @@ sequence:
 3. its `reads` and derived inputs, as repository-relative paths, framed with
    a distinct tag so that a package-relative `a/b` and a repository-relative
    `a/b` can never collide;
-4. its `build-inputs.json` bytes (already in item 1 as a universal root
-   input).
+4. its **declaration frame** (§4.3), the canonical bytes of the compacted
+   present declaration, under its own tag. The shard files are also
+   universal inputs (item 1), so editing the log selects the package, but
+   the frame is what makes the hash depend on the declaration's *meaning*.
 
 Each file contributes `(tag, path bytes, SHA-256 of contents)`, sorted by
 `(tag, path bytes)`. Paths are framed, so a same-content rename changes the
 hash.
 
-`test-reads` matches are framed into the package's **test** identity only:
-the cache key of its test step, or, for a tool that has a single build-and-
-test key, that key. They are not framed into the hash that dependents see.
-This is the cache counterpart of §7.2.
+`test-reads` matches are framed into **every** cache key of the declaring
+package (build and test alike), and are excluded only from the hash that
+*dependents* see. A tool with separate build and test keys therefore cannot
+reuse stale build output after a `test-reads` file changed. This is the
+cache counterpart of §7.2.
+
+**One capture.** Every byte that enters a package's hash comes from a single
+capture under the race-safe protocol of
+[`build-tool-site-inputs.md`](build-tool-site-inputs.md) §9, revalidated
+under its §7.4:
+
+- in-package files, admitted subtrees and the log shards from pinned
+  traversal of the package root;
+- `reads`, `test-reads` and derived inputs from pinned, no-link component
+  traversal **from the repository-root handle**, never by name;
+- each shard's bytes that were parsed and replayed are the very buffer that
+  is hashed.
+
+The legacy `Lstat`-then-open-by-name reader is not used for any byte of a
+package that has a declaration or a derived input. **After the build**, and
+before any cache entry is written, the tool re-captures and re-hashes the
+package's inputs. If the result differs from the pre-build hash, nothing is
+written to the cache and the package fails with
+`BUILD_INPUTS_CHANGED_DURING_READ`. A BUILD that rewrites its own (or a
+parallel package's) inputs therefore cannot store a pass under a key for
+bytes it did not build from.
 
 ### 8.2 Profile identity is computed, never written down
 
@@ -554,6 +832,31 @@ Phase 4's acceptance includes a negative-control test: change only the
 embedded profile, run with no diff base, and observe a cache miss on every
 cache path the tool has (§13).
 
+### 8.3 Hosts without the race-safe protocol
+
+The §9 protocol of the site draft is qualified on Linux/amd64 only. Its
+§9.3 refuses every other host before any I/O, and forbids adding a
+check-then-open fallback "merely to claim parity". CI runs the Go tool on
+macOS and Windows legs too. On those hosts a declaration-aware tool MUST use
+**object-store mode**, and nothing else:
+
+- The log shards, admitted subtrees, `reads`, `test-reads` and derived
+  inputs are read from the git object store at `HEAD`
+  (`git cat-file blob --end-of-options HEAD:<path>`, mode-checked as in
+  §7.1). Content-addressed blobs cannot be swapped by a racing writer, and
+  a symbolic link is a `120000` entry, which is refused.
+- Before hashing, the tool verifies that the working tree is clean for every
+  such path: `git status --porcelain=v1 -z --untracked-files=all
+  --ignored=matching` restricted to those paths is empty, and no matched
+  entry has the skip-worktree or assume-unchanged bit. If not, the package
+  is refused with `BUILD_INPUTS_TRACKED_ABSENT`.
+- The tool neither reads nor writes **persistent** cache entries for such a
+  package in this mode. It rebuilds. This costs CI time on those legs and is
+  the price of not having a qualified race-safe reader there.
+
+When #20886 qualifies a host, that host moves from object-store mode to the
+§8.1 capture. No other fallback exists on any host.
+
 ## 9. Saved plans
 
 A saved plan records decisions made under certain declarations. The reserved
@@ -561,8 +864,8 @@ schema-2 member of [`build-plan-v2.md`](build-plan-v2.md),
 `site_input_policy`, is generalized on activation to `package_input_policy`:
 
 - the profile identity (§8.2); and
-- a sorted map from graph key to the SHA-256 of that package's
-  `build-inputs.json` bytes, or `null` when it has none.
+- a sorted map from graph key to the SHA-256 of that package's declaration
+  frame (§4.3).
 
 A consumer validates the live values before replay. Any difference means
 rediscover or refuse, before any cache lookup or execution. The range
@@ -601,6 +904,17 @@ single tree digest held in the check itself. That one digest never changes,
 because the tree never changes.) Negative control: a one-byte edit to a v1
 case.
 
+### 10.2b Log shards are immutable
+
+A required check fails if the change set **modifies** any existing
+`CHANGELOG.d/kiln-*.json`, or **deletes** one other than through a covering
+checkpoint (§4.7). The content-addressed name already catches an edit at
+replay; this check catches it at the PR, with a clear message. Negative
+controls: a one-byte edit to a shard; deletion of a tip shard with no
+checkpoint. Deleting a tip without this check would silently roll the key
+back to its previous value, which is exactly the fail-open a log must not
+allow.
+
 ### 10.3 Undeclared reads (advisory first, then required)
 
 Static cross-checks that catch a package which reads an outside file without
@@ -619,14 +933,24 @@ The checks are heuristics. They raise friction; they do not claim that every
 undeclared read is found. Traced read-sets (KILN04) are the stronger,
 future check.
 
+**Narrowing is flagged.** A shard that tombstones a `reads` or `test-reads`
+entry, or moves an entry from `reads` to `test-reads`, narrows what selects
+the package. Otherwise a two-PR sequence could hide a guard: PR 1 drops the
+read (selecting the guard once, harmlessly), and PR 2 then edits the
+fixture without selecting the guard at all. The PR check therefore lists
+every narrowing change in its summary for reviewer attention. The daily
+full build on `main` (`cross_os_full`) rebuilds everything, which bounds
+how long a wrongly narrowed declaration can hide a failure.
+
 ### 10.4 Migration parity
 
 From phase 2 until phase 4, a required CI step computes, for every package,
 (a) the legacy input set from the v1-equivalent interim policy and Go tables
 and (b) the declaration-derived input set. It fails on any difference that is
-not listed in a reviewed, shrinking exceptions file. The only planned
-exceptions are the widenings this document names: §6 for Rust, and §13
-phase 5 for the sites.
+not listed in a reviewed, shrinking exceptions file. An exception may only
+**widen** the declaration-derived set relative to the legacy set, never
+narrow it. The only planned exceptions are the widenings this document
+names: §6 for Rust, and §13 phase 5 for the sites.
 
 ## 11. Language profile v2 and the ports (#20787)
 
@@ -637,7 +961,9 @@ generic part of the v1 registry, with these differences:
 
 - `package_exact_inputs` is removed from the schema;
 - the `derivations` of §6 are added;
-- `build-inputs.json` is added to `universal_inputs.root_exact_basenames`.
+- a new universal rule makes every `kiln-*.json` file directly in a
+  package's `CHANGELOG.d/` an input of that package, in every language and
+  both collection modes.
 
 Its schema has no member that can hold a package root. A repository fact
 therefore cannot be expressed in it at all.
@@ -667,7 +993,8 @@ takes the profile as an argument; the binary's composition root passes the
 embedded one). Every case therefore exercises the production code path, with
 no test-only copy. No case refers to a real repository path.
 
-Required v2 domains: declaration admission (every `BUILD_INPUTS_*` code);
+Required v2 domains: log admission, replay, tombstones, conflicts and
+checkpoints (every `BUILD_INPUTS_*` code);
 pattern grammar and syntax; `inputs` candidate-set restrictions (pruned,
 nested, link); tracked-set restrictions; empty-match; bounds; derivation
 rules, including refusals; selection with head and base declarations; the
@@ -692,19 +1019,32 @@ the offending pattern, never file contents.
 
 | Code | Meaning |
 |---|---|
-| `BUILD_INPUTS_BYTES_TOO_LARGE` | Declaration over 65,536 bytes (was `SITE_INPUT_BYTES_TOO_LARGE`) |
-| `BUILD_INPUTS_JSON_INVALID` | Not strict JSON per §4.3 (was `SITE_INPUT_JSON_INVALID`) |
+| `BUILD_INPUTS_BYTES_TOO_LARGE` | A shard over 65,536 bytes (was `SITE_INPUT_BYTES_TOO_LARGE`) |
+| `BUILD_INPUTS_JSON_INVALID` | Not strict JSON per §4.4 (was `SITE_INPUT_JSON_INVALID`) |
 | `BUILD_INPUTS_JSON_DEPTH` | Nesting over 64 (was `SITE_INPUT_JSON_DEPTH`) |
 | `BUILD_INPUTS_SCHEMA` | Unknown, missing or wrongly typed member; unsorted or duplicate entries; too many entries; unsupported `version`; misplaced `source-profile` |
-| `BUILD_INPUTS_NOT_REGULAR` | The declaration, or a matched outside file, is not a regular file |
+| `BUILD_INPUTS_NOT_REGULAR` | A shard, an entry in an admitted subtree, or a matched outside file is not a regular file (link, special file, mount crossing, multiple links, non-`1006xx` index mode) |
+| `BUILD_INPUTS_ENTRY_REFUSED` | Generated-directory name, non-portable name, case collision or nested BUILD front inside an admitted subtree |
+| `BUILD_INPUTS_SHARD_NAME` | A shard's file name is not `kiln-` + the SHA-256 of its bytes |
+| `BUILD_INPUTS_FOREIGN_SHARD` | A shard's `package` is not the package whose log holds it |
+| `BUILD_INPUTS_FOREIGN_ROOT` | Nested repository or submodule root (was `SITE_INPUT_DECLARATION_FOREIGN_ROOT`) |
+| `BUILD_INPUTS_LOG_CONFLICT` | Replay found a missing predecessor, a cycle or more than one unresolved tip for a key |
+| `BUILD_INPUTS_SHARD_DELETED` | A shard was modified, or deleted without a covering checkpoint |
+| `BUILD_INPUTS_CHECKPOINT_MISMATCH` | A checkpoint's state differs from replaying the shards it covers at base |
 | `BUILD_INPUTS_PATTERN` | Pattern violates §5.1 or §5.2 |
 | `BUILD_INPUTS_EMPTY_MATCH` | A pattern matched nothing |
 | `BUILD_INPUTS_TOO_MANY_MATCHES` | Over 100,000 matched files |
+| `BUILD_INPUTS_LIMIT_EXCEEDED` | A per-file, aggregate-byte, shard-count or shard-byte bound was crossed |
+| `BUILD_INPUTS_TRACKED_ABSENT` | A matched tracked file is absent, sparse (skip-worktree), assume-unchanged, or not clean in object-store mode |
+| `BUILD_INPUTS_CHANGED_DURING_READ` | Re-capture after the build differs from the pre-build capture; nothing is cached |
 | `BUILD_INPUTS_TRACKED_SET_UNAVAILABLE` | The tracked-file set could not be obtained |
 | `BUILD_INPUTS_PROFILE_REQUIRED` | An `unknown` package has no `source-profile` |
 | `BUILD_INPUTS_DERIVATION` | A §6 derivation could not be completed |
 | `BUILD_INPUTS_CONSUMER_MISSING` | A selected `test-reads` consumer is absent from discovery |
 | `BUILD_INPUTS_CHANGE_SOURCE_INVALID` | The change source can quote or re-encode paths, or returned an unparseable record (was `SITE_INPUT_CHANGE_SOURCE_INVALID`) |
+
+There is **no check-then-open fallback on any host**. A host without the
+qualified race-safe reader uses object-store mode (§8.3) or refuses.
 
 The superseded draft's sidecar-pairing codes are not carried over. Identity
 sidecar pairing is a Forme pipeline invariant, already checked by the site
@@ -719,11 +1059,11 @@ closes it.
 | Phase | What lands | Acceptance evidence | Issue |
 |---|---|---|---|
 | **0** | This specification, plus pointer notes in the superseded and amended specs | Review | all |
-| **1: Freeze and detach** | Copy the live v1 registry and boundary into a **Go-only interim** location inside the Go tool. Have the Go tool's production composition root inject the interim policy, while its v1 conformance tests inject the frozen v1 fixture. Point `build_tool_conformance.py sync-boundary` at the interim copy only. Freeze `build-tool-v1/` (§10.2). | A replay of PR #21200's content change (one new blog post) edits files **only** under `code/sites/blog` and the Go tool. `git diff --stat` shows no other build tool. Every port's suite still passes unchanged. | #20787 |
-| **2: Reader, inactive** | Go: declaration admission, patterns, tracked-set matching, derivations, selection and hash framing behind a flag. Parity job (§10.4) runs in report mode. v2 profile and synthetic cases land. | Go passes every v2 domain. The parity report is published as a CI artifact. | #20786, #20787 |
-| **3: Generate declarations** | A one-time generator turns every interim policy row and every Go repository-input table entry into `build-inputs.json` files, using **exact paths** (no widening yet) and `why` texts taken from the v1 `reason` fields and Go comments. Split by language so each PR is reviewable. Advisory §10.3 checks run. | Parity job required and green, with an empty exceptions list apart from §6's Rust widening. | #20786, #20889 |
-| **4: Activate in Go** | The Go tool uses declarations and derivations. The interim policy and `repository_inputs.go`, `products_docs_input.go`, `external_inputs.go`, `board_vm_bluetooth_optional_inputs.go` and `warrant_grammar_reader_inputs.go` are deleted. `build-plan-v2.md` and KILN03 §3.3 are amended. §10.1 becomes required. | The §8.2 profile-change negative control misses on every cache path, including `NeedsBuild` with `affectedSet == nil`. Real site builds of blog, landing page and products pass on the same head. §10.1 is green with an empty allowlist. | #20786, #20787, #20889 |
-| **5: Widen the sites** | Blog, landing page and products switch from exact lists to the §4.5 patterns. §10.3 checks become required. | **Content-only acceptance PR:** add one blog post. Its diff touches only `code/sites/blog/data/`. CI selects `unknown/blog` (and the products tests through their `test-reads`), and no macOS leg runs for it. | #20786, #20889 |
+| **1: Freeze and detach** | Copy the live v1 registry and boundary into a **Go-only interim** location inside the Go tool. Have the Go tool's production composition root inject the interim policy, while its v1 conformance tests inject the frozen v1 fixture. Point `build_tool_conformance.py sync-boundary` at the interim copy only. Freeze `build-tool-v1/` (§10.2). The Go tool computes the interim policy's identity **at runtime** and binds it everywhere the v1 digest constant is bound today (hasher, `validator` `RegistrySHA256`, the `graphdiff` boundary), so an interim-policy edit cannot reuse a stale pass during phases 1–3. | A replay of PR #21200's content change (one new blog post) edits files **only** under `code/sites/blog` and the Go tool. `git diff --stat` shows no other build tool. Every port's suite still passes unchanged. The §8.2 negative control (change only the interim policy, run with no diff base, observe a miss on every cache path including `NeedsBuild` with `affectedSet == nil`) passes. | #20787 |
+| **2: Reader, inactive** | Go: log admission and replay, tombstones, checkpoints, the recording command (`build-tool inputs add/remove/resolve/compact`), patterns, tracked-set matching, derivations, selection and hash framing behind a flag. The KILN07 key-namespace amendment lands. Parity job (§10.4) runs in report mode. v2 profile and synthetic cases land. | Go passes every v2 domain. The parity report is published as a CI artifact. | #20786, #20787 |
+| **3: Generate declarations** | A one-time generator turns every interim policy row and every Go repository-input table entry into one genesis log shard per consuming package, using **exact paths** (no widening yet) and `why` texts taken from the v1 `reason` fields and Go comments. Split by language so each PR is reviewable. Advisory §10.3 checks run. | Parity job required and green, with an empty exceptions list apart from §6's Rust widening. | #20786, #20889 |
+| **4: Activate in Go** | The Go tool uses declarations and derivations: the §8.1 capture on qualified hosts and object-store mode (§8.3) on the others. The interim policy and `repository_inputs.go`, `products_docs_input.go`, `external_inputs.go`, `board_vm_bluetooth_optional_inputs.go` and `warrant_grammar_reader_inputs.go` are deleted. `build-plan-v2.md` and KILN03 §3.3 are amended. §10.1 becomes required. | The §8.2 profile-change negative control misses on every cache path, including `NeedsBuild` with `affectedSet == nil`. Real site builds of blog, landing page and products pass on the same head, on Linux, macOS and Windows legs. §10.1 is green with an empty allowlist. | #20786, #20787, #20889 |
+| **5: Widen the sites** | Blog, landing page and products switch from exact lists to the §4.8 patterns. §10.3 checks become required. | **Content-only acceptance PR:** add one blog post. Its diff touches only `code/sites/blog/data/` (no shard is needed, because `data/**` already covers it). CI selects `unknown/blog` (and the products tests through their `test-reads`), and no macOS leg runs for it. | #20786, #20889 |
 | **6: Ports (optional)** | Ports adopt v2 in waves, each deleting its v1 embedded copy and its digest literals. | Each port passes the v2 domains, and `implementations.json` records it. | #20787 |
 
 Phase 1 alone ends the cross-port churn and the macOS cost, because no
@@ -732,32 +1072,34 @@ remaining central policy from the Go tool itself.
 
 ## 14. Relation to Kiln
 
-- **KILN00 §6.2.** `inputs` and `reads` carry the same meanings. When a
-  package converts to a `kiln 1` BUILD, the M4 translator moves its
-  declaration into the BUILD's fields and deletes `build-inputs.json`. A
-  package with both is a validator error, so that there is one carrier per
-  package. This document proposes adding `test-reads` to KILN00 §6.2 with
-  the §7.2 meaning: keyed only for `test`, and not changing what consumers
-  build against.
+- **KILN07.** This document uses KILN07's shard format, naming, per-key
+  chains and replay. It needs one amendment there: `kiln-change/1` keys
+  admit the `@inputs:` namespace of §4.1, and each domain adapter (the
+  bitset recipe adapter today, the input adapter here) ignores keys outside
+  its own namespace. KILN07's per-file SHA-256 keys stay specific to its
+  execution pilot. They are deliberately *not* used for input selection,
+  since a shard per content edit would bring back an edit per blog post.
+- **KILN12.** The checkpoints of §4.7 are KILN12 checkpoint descriptors
+  extended with covered-shard sets and per-key head digests.
+- **KILN00 §6.2.** `inputs` and `reads` carry the same meanings, so the
+  `@inputs:` log can later be rendered into a generated `kiln 1` BUILD
+  (§17). This document proposes adding `test-reads` to KILN00 §6.2 with the
+  §7.2 meaning: keyed only for `test`, and not changing what consumers build
+  against.
 - **KILN03 §3.3.** Item 2 (central boundary inputs) is replaced by "the
   package's declared `reads`, `test-reads` and derived inputs". Item 3
   (ancestor configuration) is unchanged. It is a *cache-key* rule, and is
   deliberately broader than §6, which also drives CI *selection*.
-- **KILN07.** Authored change shards and generated BUILD files remain the
-  native-execution path. They are not a prerequisite here. A declaration is
-  already a per-package shard. Per-file SHA-256 pins, which KILN07 shards
-  carry, are deliberately *not* used for input selection, since that would
-  bring back a new edit per content change.
 
 ## 15. Decisions reversed, and why
 
 | Earlier decision | Where | Reversed because |
 |---|---|---|
-| Sites list every post by exact name; "not a glob" | `build-tool-conformance.md` §5; `build-tool-site-inputs.md` §3.3 | Fail-closed is preserved by the package hash covering every file under `data/` and by the site verifiers' route checks. The exact list only made every post a shared-policy change. |
+| Sites list every post by exact name; "not a glob" | `build-tool-conformance.md` §5; `build-tool-site-inputs.md` §3.3 | Fail-closed is preserved because the admitted subtree is hashed whole, and anything in it that could escape or hide from the hash (links, special files, generated-directory names, nested BUILD fronts, case collisions) is refused rather than skipped (§5.3). The site verifiers' route checks remain. The exact list only made every post a shared-policy change. |
 | A closed, spec-owned table of exactly two site declarations | `build-tool-site-inputs.md` §3.3 | A closed table is a central registry under another name. It already failed with the products site (#20889). |
 | Consumers listed centrally per input (boundary rows) | `repository-source-input-boundary.json` | Central lists conflict and fan out. Consumer-declared reads are sharded by construction. |
 | Every port compiles the live registry; tests pin its digest | #20787 decision record | Repository facts in a tool make the tool unusable elsewhere, and turn content PRs into multi-language PRs. Generic profile plus computed identity keeps cache safety without the fan-out. |
-| "Reading mutable policy dynamically" is suspect | #20787 | Agreed for *global* policy. A declaration is the package's own hashed input, not global policy (§4.1). |
+| "Reading mutable policy dynamically" is suspect | #20787 | Agreed for *global* policy. A declaration is the package's own hashed, append-only history, not global policy (§4.1, §8.1). |
 
 ## 16. Non-claims and open items
 
@@ -768,7 +1110,58 @@ remaining central policy from the Go tool itself.
   until a reviewed profile change adds a rule.
 - Host coverage for the race-safe read protocol keeps the superseded draft's
   §9 matrix and #20886's qualification. This contract does not widen it.
+- **The Rust workspace lockfile is not derived** (§6). A crate that relies on
+  exact lock behaviour must declare it. A per-crate lock projection is the
+  right future derivation.
+- **Retiring tombstones** and trusting a checkpoint without the shards it
+  covers still in history need a trusted-retention specification. v1 keeps
+  every tombstone inside checkpoints, and git keeps every deleted shard in
+  history.
+- **Same-key conflicts can reach `main`** when a branch's checks ran before
+  its base moved (§4.5). They fail loudly and are repaired by one resolve
+  shard. A merge queue would move that failure back onto the PR.
 - Phase 3's generator is a one-time migration tool. After phase 4 it is
   deleted rather than kept as a second source of truth.
 - Counts in §1 were measured at the head this draft was written on. Each
   phase re-measures its own numbers rather than quoting these.
+
+## 17. Where this leads: the log is the build description
+
+This document covers one namespace of the per-package log, `@inputs:`, and
+it stops there on purpose. The end state it is built to reach is wider:
+
+- **Every change to a package's build facts is its own log file.** There is
+  no single shared log and no hot file, so there is no contention: each
+  update adds one new, content-named shard to that package's
+  `CHANGELOG.d/`. Inputs (`@inputs:`), dependencies, outputs, tools and
+  recipe steps (KILN07's `@recipe`) are all keys in that log.
+- **Present state is replay plus compaction.** Tombstones record deletions,
+  per-key chains detect concurrent edits, and checkpoints (§4.7) keep
+  replay fast as logs grow.
+- **BUILD files are generated, not committed.** At build time the tool
+  replays a package's log, renders the BUILD front for the host
+  (`BUILD`, `BUILD_windows`, or a `kiln 1` BUILD), and runs it from a
+  private work directory, as KILN07's pilot already does for
+  `go/bitset`. The 6,465 committed BUILD files then disappear from the
+  repository, along with every merge conflict on them.
+
+What that needs beyond this document, each as its own specification:
+
+1. **Discovery from logs.** Today a package exists because a BUILD file
+   exists. In the end state, a package exists because its `CHANGELOG.d/`
+   holds a log with a recipe key. Discovery, the dependency graph and
+   change selection must read the log rather than look for BUILD files.
+2. **Recipe, dependency and output namespaces** (KILN07 `@recipe`
+   generalized, plus `@deps:` and `@outputs:`), and the renderer from
+   compacted state to each BUILD front.
+3. **Migration:** a translator from each committed BUILD to a genesis
+   shard (KILN00 M4), run per language, after which the BUILD file is
+   deleted in the same change. During migration a package has exactly one
+   carrier, a committed BUILD or a recipe log, never both.
+4. **Compaction at scale:** the trusted-retention rules of §16, so long
+   logs can be checkpointed and their old shards retired.
+
+The `@inputs:` slice comes first because it removes the most expensive
+churn today (§1) and exercises every mechanism the end state needs (shards,
+tombstones, conflicts, checkpoints, replay at base and head) on a small,
+well-bounded set of facts.

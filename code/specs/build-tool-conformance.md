@@ -1160,8 +1160,8 @@ absolute paths, mtimes, ownership, locale, or directory enumeration order.
 > [`build-tool-package-inputs.md`](build-tool-package-inputs.md), the v1
 > registry and its cases are frozen at that document's phase 1. Its generic
 > rules continue as the v2 language profile (§11 there). Its
-> `package_exact_inputs` rows move into package-owned `build-inputs.json`
-> declarations (§4 there).
+> `package_exact_inputs` rows move into package-owned, append-only input
+> logs (§4 there).
 
 Source-collection cases do not choose their own extension or metadata
 allowlists. The versioned

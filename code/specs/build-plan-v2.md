@@ -8,7 +8,7 @@ writer emits it and no reader accepts it; every live implementation keeps
 > [`build-tool-package-inputs.md`](build-tool-package-inputs.md) (its
 > phase 4), the reserved `site_input_policy` member generalizes to
 > `package_input_policy`: the profile identity plus a per-graph-key digest of
-> each package's `build-inputs.json` (that document's §9).
+> each package's compacted declaration frame (that document's §9).
 
 > **Reconstruction notice.** This amendment is a *reconstruction* of a lost,
 > previously accepted local draft (see the notice at the top of
