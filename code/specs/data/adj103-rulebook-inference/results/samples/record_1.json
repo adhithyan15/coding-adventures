@@ -1,0 +1,317 @@
+{
+ "abstained": false,
+ "answer": "Gipa",
+ "chain": [
+  "Fosete",
+  "Gipa"
+ ],
+ "hops": [
+  {
+   "evidence": [
+    {
+     "byte_end": 79,
+     "byte_start": 50,
+     "ev_offset": 0,
+     "source": "model:stage1",
+     "text": "Fosete is the mother of Zedo."
+    }
+   ],
+   "output": {
+    "abstained": false,
+    "answer": "Fosete",
+    "logits_sha256": "52875ccfe18e3157ab5064a13b857bec7e8b8fdcb460e7010b03c98e3bd309fa",
+    "output_sha256": "9461bdfb65975ae1b2856158f184ed2f65398dfaa62b92fd21a226f392713bd4",
+    "text": "Fosete.",
+    "tokens": [
+     {
+      "c": "F",
+      "doc_byte": 50,
+      "ev_ptr": 0,
+      "kind": "copy"
+     },
+     {
+      "c": "o",
+      "doc_byte": 51,
+      "ev_ptr": 1,
+      "kind": "copy"
+     },
+     {
+      "c": "s",
+      "doc_byte": 52,
+      "ev_ptr": 2,
+      "kind": "copy"
+     },
+     {
+      "c": "e",
+      "doc_byte": 53,
+      "ev_ptr": 3,
+      "kind": "copy"
+     },
+     {
+      "c": "t",
+      "doc_byte": 54,
+      "ev_ptr": 4,
+      "kind": "copy"
+     },
+     {
+      "c": "e",
+      "doc_byte": 55,
+      "ev_ptr": 5,
+      "kind": "copy"
+     },
+     {
+      "c": ".",
+      "kind": "label"
+     }
+    ]
+   },
+   "query": {
+    "k": 1,
+    "name": "Zedo"
+   },
+   "selection": {
+    "source": "model:stage1",
+    "stage1_logits_sha256": "9678ce715a3a985d27370723c5f87c1e11b243f3a3b086d061bb6b46c1220614"
+   }
+  },
+  {
+   "evidence": [
+    {
+     "byte_end": 134,
+     "byte_start": 105,
+     "ev_offset": 0,
+     "source": "model:stage1",
+     "text": "Gipa is the mother of Fosete."
+    }
+   ],
+   "output": {
+    "abstained": false,
+    "answer": "Gipa",
+    "logits_sha256": "016a2cd3a19585c86eb946907ac4762cf7431c9cd5cf2a2866b6a7a35c2d1ac5",
+    "output_sha256": "1091ac28e3b28d132347d247f9b95628f159164b615d00fdd440cc2c9d26f832",
+    "text": "Gipa.",
+    "tokens": [
+     {
+      "c": "G",
+      "doc_byte": 105,
+      "ev_ptr": 0,
+      "kind": "copy"
+     },
+     {
+      "c": "i",
+      "doc_byte": 106,
+      "ev_ptr": 1,
+      "kind": "copy"
+     },
+     {
+      "c": "p",
+      "doc_byte": 107,
+      "ev_ptr": 2,
+      "kind": "copy"
+     },
+     {
+      "c": "a",
+      "doc_byte": 108,
+      "ev_ptr": 3,
+      "kind": "copy"
+     },
+     {
+      "c": ".",
+      "kind": "label"
+     }
+    ]
+   },
+   "query": {
+    "k": 1,
+    "name": "Fosete"
+   },
+   "selection": {
+    "source": "model:stage1",
+    "stage1_logits_sha256": "0e67e2d5b0b802d8346539ec600945561d3ff538c89224a2320879460877e315"
+   }
+  }
+ ],
+ "input": {
+  "length": 134,
+  "query": {
+   "k": 2,
+   "name": "Zedo"
+  },
+  "query_text": "?2|Zedo|",
+  "sha256": "aa158c655f8baff84f77e840f089c31a958cf6e255c8be229da8b25e42ebd4fe"
+ },
+ "model": {
+  "code_sha256": "f0e783cd824655056fd0bc0c1680b067b1a88f8b817ddac030792693880b8299",
+  "stage1": {
+   "arch": {
+    "D": 64,
+    "DP": 64,
+    "L": 64,
+    "NH": 4,
+    "NL": 2,
+    "V": 70,
+    "kind": "cls"
+   },
+   "param_count": 112640,
+   "weights_sha256": "7fbde194e9117396971fd7adf9056b448e44eea38c70e0e7f72abcd471b11a9c"
+  },
+  "stage2": {
+   "arch": {
+    "D": 64,
+    "DP": 64,
+    "L": 256,
+    "NH": 4,
+    "NL": 2,
+    "V": 70,
+    "kind": "ptr"
+   },
+   "param_count": 137729,
+   "weights_sha256": "9b216493ea4458fe4461efff4a80f04198fc6df118f0ef98129e4baab71b21b7"
+  }
+ },
+ "numerics": {
+  "backend": "cpu",
+  "devices": "[CpuDevice(id=0)]",
+  "dtype": "float32",
+  "jax": "0.12.1",
+  "numpy": "2.5.5",
+  "optax": "0.2.9",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+ },
+ "record_sha256": "8b804e9e929610b35ebdfaf7e98832c60d8360f55126203e434f47ac8d7f1d46",
+ "schema": "adj103.record/2",
+ "training": {
+  "stage1": {
+   "arch": {
+    "D": 64,
+    "DP": 64,
+    "L": 64,
+    "NH": 4,
+    "NL": 2,
+    "V": 70,
+    "kind": "cls"
+   },
+   "batch_size": 128,
+   "code_sha256": "f0e783cd824655056fd0bc0c1680b067b1a88f8b817ddac030792693880b8299",
+   "data_config": {
+    "absent_kinds": [
+     "noX",
+     "hop_missing",
+     "sibling",
+     "broken"
+    ],
+    "depths": [
+     1,
+     2
+    ],
+    "n_sent": [
+     4,
+     7
+    ],
+    "p_absent": 0.4,
+    "query": "single hop ?1|Name| (stages 1/2)",
+    "templates": [
+     "{P} is {C}'s {gp}.",
+     "{C}'s {gp} is {P}.",
+     "{C} is the {gc} of {P}.",
+     "{P} is the {gp} of {C}.",
+     "{P} has a {gc}, {C}."
+    ]
+   },
+   "data_seed": 1000,
+   "final_loss": 0.11614865809679031,
+   "hparams": {
+    "bs": 32,
+    "final_frac": 0.05,
+    "lr": 0.001,
+    "warmup": 200,
+    "wd": 0.01
+   },
+   "init_seed": 0,
+   "kind": "cls",
+   "manifest_def": "sha256 over int32 bytes of every batch x then y, in step order",
+   "numerics": {
+    "backend": "cpu",
+    "devices": "[CpuDevice(id=0)]",
+    "dtype": "float32",
+    "jax": "0.12.1",
+    "numpy": "2.5.5",
+    "optax": "0.2.9",
+    "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+   },
+   "optimizer": "adamw",
+   "param_count": 112640,
+   "schedule": "warmup_cosine_decay",
+   "steps": 10000,
+   "train_seconds": 1839.5795681476593,
+   "training_data_manifest_sha256": "21bd6b92685ea92e41293df41bfe2e2d6476ac019e69df1dd55edc4e2e5ce37f",
+   "weights_sha256": "7fbde194e9117396971fd7adf9056b448e44eea38c70e0e7f72abcd471b11a9c"
+  },
+  "stage2": {
+   "arch": {
+    "D": 64,
+    "DP": 64,
+    "L": 256,
+    "NH": 4,
+    "NL": 2,
+    "V": 70,
+    "kind": "ptr"
+   },
+   "batch_size": 32,
+   "code_sha256": "882aa66f7533c6acc6b003fd6caf872c9460109fa82c2b1be94d0e90f2f7664c",
+   "data_config": {
+    "absent_kinds": [
+     "noX",
+     "hop_missing",
+     "sibling",
+     "broken"
+    ],
+    "depths": [
+     1,
+     2
+    ],
+    "n_sent": [
+     4,
+     7
+    ],
+    "p_absent": 0.4,
+    "query": "single hop ?1|Name| (stages 1/2)",
+    "templates": [
+     "{P} is {C}'s {gp}.",
+     "{C}'s {gp} is {P}.",
+     "{C} is the {gc} of {P}.",
+     "{P} is the {gp} of {C}.",
+     "{P} has a {gc}, {C}."
+    ]
+   },
+   "data_seed": 1000,
+   "final_loss": 0.4182729125022888,
+   "hparams": {
+    "bs": 32,
+    "final_frac": 0.05,
+    "lr": 0.001,
+    "warmup": 200,
+    "wd": 0.01
+   },
+   "init_seed": 0,
+   "kind": "ptr",
+   "manifest_def": "sha256 over int32 bytes of every batch x then y, in step order",
+   "numerics": {
+    "backend": "cpu",
+    "devices": "[CpuDevice(id=0)]",
+    "dtype": "float32",
+    "jax": "0.12.1",
+    "numpy": "2.5.5",
+    "optax": "0.2.9",
+    "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+   },
+   "optimizer": "adamw",
+   "param_count": 137729,
+   "schedule": "warmup_cosine_decay",
+   "steps": 3500,
+   "train_seconds": 1572.331256866455,
+   "training_data_manifest_sha256": "576e1c443d816cb38b280a740ae64100fe1c1f375605a11a16af89e7ef61b6bf",
+   "weights_sha256": "9b216493ea4458fe4461efff4a80f04198fc6df118f0ef98129e4baab71b21b7"
+  }
+ }
+}
