@@ -36,8 +36,14 @@ PMCID_RE = re.compile(r"PMC[0-9]{1,10}")
 
 
 def is_real(r: dict) -> bool:
+    # Any one marker makes a record "real": the tier label, the id prefix, the
+    # provenance kind, or any canonical field.  A tamperer must therefore strip
+    # *every* marker to dodge the canonical check, and a record with none of them
+    # is just a template-shaped record, checked against its own text only.
     prov = r.get("provenance") if isinstance(r.get("provenance"), dict) else {}
-    return ("pmcid" in prov or "canonical_text_sha256" in r
+    return (r.get("tier") == "real" or str(r.get("id", "")).startswith("real-")
+            or prov.get("kind") == "real_report"
+            or "pmcid" in prov or "canonical_text_sha256" in r
             or any(isinstance(f, dict) and any(k.startswith("canon_") for k in f) for f in r.get("facts", [])))
 
 
@@ -106,6 +112,10 @@ if __name__ == "__main__":
                 except json.JSONDecodeError:
                     bad += 1
                     print(f"{path}:{n}", ["json"])
+                    continue
+                if not isinstance(r, dict):  # valid JSON but not a record
+                    bad += 1
+                    print(f"{path}:{n}", ["not_an_object"])
                     continue
                 p, unc = check_record(r, xml_dir)
                 nreal += is_real(r)

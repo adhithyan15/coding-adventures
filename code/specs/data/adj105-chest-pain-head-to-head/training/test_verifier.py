@@ -82,6 +82,13 @@ def test_all():
     pm2 = copy.deepcopy(real)
     pm2["provenance"]["pmcid"] = "PMC1234567890123"
     run("PMCID too long", pm2, True)
+    st = copy.deepcopy(real)  # strip canonical markers, keep tier: must still be real-checked
+    del st["provenance"]["pmcid"]
+    st.pop("canonical_text_sha256", None)
+    for f in st["facts"]:
+        for k in [k for k in f if k.startswith("canon_")]:
+            del f[k]
+    run("tier 'real' with every canonical field stripped", st, True)
     unr = copy.deepcopy(real)
     unr["provenance"]["pmcid"] = "PMC1"
     run("pmcid with no cached XML (I/O error fails the record, does not abort)", unr, True)
