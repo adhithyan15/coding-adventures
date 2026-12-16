@@ -49,7 +49,7 @@ import naranjo  # noqa: E402
 from common import DataError, dumps, sha256_hex, verify_record  # noqa: E402
 from noise import PROFILES, apply_noise  # noqa: E402
 from phrasebank.bank import MIN_BANK, Bank  # noqa: E402
-from render import Case, KeyGen, Section, assemble, header_unit, make_unit  # noqa: E402
+from render import AGE_MAX, AGE_MIN, Case, KeyGen, Section, assemble, header_unit, make_unit  # noqa: E402
 
 # Per-item probability that the text reports it at all; favourable value for a "likely causal" case.
 P_REPORTED = {"temporal_sequence": 0.93, "dechallenge": 0.75, "rechallenge": 0.35, "alternative_causes": 0.85,
@@ -95,9 +95,10 @@ def choose_entry(bank: Bank, key: tuple[str, str], case: Case, rng: random.Rando
 
 def sample_case(bank: Bank, rng: random.Random) -> Case:
     pair = rng.choices(bank.pairs, weights=[p["n"] ** 0.5 for p in bank.pairs])[0]
-    others = [p["drug"] for p in bank.pairs if p["drug"].lower() != pair["drug"].lower()]
-    return Case(bank=bank, rng=rng, drug=pair["drug"], ae=pair["ae"], cdrug=rng.choice(others), age=rng.randint(2, 89),
-                sex="f" if rng.random() < 0.5 else "m", pair_id=pair["id"])
+    others = [p for p in bank.pairs if p["drug"].lower() != pair["drug"].lower()]
+    other = rng.choice(others)
+    return Case(bank=bank, rng=rng, drug=pair["drug"], ae=pair["ae"], cdrug=other["drug"], age=rng.randint(AGE_MIN, AGE_MAX),
+                sex="f" if rng.random() < 0.5 else "m", pair_id=pair["id"], cdrug_id=other["id"])
 
 
 def build_one(bank: Bank, seed: int, i: int, noise: str, hard_rate: float, label_noise: float) -> dict:
@@ -178,7 +179,8 @@ def build_one(bank: Bank, seed: int, i: int, noise: str, hard_rate: float, label
     split = ("test" if (h := int(sha256_hex(f"adj106-split:{seed}:{i}".encode())[:8], 16) % 100) < 5
              else "validation" if h < 10 else "train")
     meta = {"sampled_items": rendered, "contradiction": contradiction, "likely": likely, "sparse": sparse, "gold": gold,
-            "pair_id": case.pair_id, "noise": {"profile": noise, "ops": ops, "edited_items": edited}}
+            "pair_id": case.pair_id, "case": {"age": case.age, "sex": case.sex},
+            "noise": {"profile": noise, "ops": ops, "edited_items": edited}}
     if gold_clean is not None:
         meta["gold_clean"] = gold_clean
     r = {"id": f"tpl-{seed}-{i:05d}", "tier": "template", "split": split, "text": text,

@@ -9,8 +9,6 @@ import com.codingadventures.testbootstrap.l0.FailureIds;
 import com.codingadventures.testbootstrap.l0.L0Runner;
 import com.codingadventures.testbootstrap.l0.Suite;
 import com.codingadventures.testbootstrap.l0.Verdict;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
@@ -20,14 +18,13 @@ import java.util.List;
 import java.util.Map;
 
 public final class DerTlvTest {
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final JsonNode FIXTURE = readFixture();
+    private static final Node FIXTURE = readFixture();
 
     private DerTlvTest() {}
 
     public static void main(String[] args) {
         Suite suite = new Suite();
-        for (JsonNode testCase : FIXTURE.path("cases")) {
+        for (Node testCase : FIXTURE.path("cases")) {
             String caseId = testCase.path("id").asText();
             test(suite, caseId, () -> runConformanceCase(testCase));
         }
@@ -56,15 +53,14 @@ public final class DerTlvTest {
                 });
     }
 
-    private static void runConformanceCase(JsonNode testCase) throws Exception {
+    private static void runConformanceCase(Node testCase) throws Exception {
         byte[] input = materialize(testCase.path("input"));
         Object actual = testCase.path("operation").asText().equals("cursor")
                 ? runCursor(testCase, input)
                 : runDecode(testCase, input);
-        expect(MAPPER.readTree(MAPPER.writeValueAsString(actual)))
-                .toBe(testCase.path("expected"));
+        String serialized = JsonText.toJson(actual);
+        expect(Node.parse(serialized)).toBe(testCase.path("expected"));
         if (testCase.has("redacted_input_hex")) {
-            String serialized = MAPPER.writeValueAsString(actual);
             expect(serialized.indexOf(testCase.path("redacted_input_hex").asText())).toBe(-1);
         }
     }
@@ -86,7 +82,7 @@ public final class DerTlvTest {
         expectThrown(() -> new DerTlv.Cursor(null)).toThrow(NullPointerException.class);
     }
 
-    private static Object runDecode(JsonNode testCase, byte[] input) {
+    private static Object runDecode(Node testCase, byte[] input) {
         try {
             if (testCase.path("operation").asText().equals("decode-one")) {
                 var decoded = DerTlv.decodeOne(input, limits(testCase));
@@ -101,10 +97,10 @@ public final class DerTlvTest {
         }
     }
 
-    private static Object runCursor(JsonNode testCase, byte[] input) {
+    private static Object runCursor(Node testCase, byte[] input) {
         var cursor = new DerTlv.Cursor(input, limits(testCase));
         var events = new ArrayList<Map<String, Object>>();
-        for (JsonNode action : testCase.path("actions")) {
+        for (Node action : testCase.path("actions")) {
             if (action.asText().equals("finish")) {
                 try {
                     cursor.finish();
@@ -146,9 +142,9 @@ public final class DerTlvTest {
         return Map.of("outcome", "error", "error_id", error.kind(), "offset", error.offset());
     }
 
-    private static DerTlv.Limits limits(JsonNode testCase) {
-        JsonNode overrides = testCase.path("limits");
-        JsonNode defaults = FIXTURE.path("defaults");
+    private static DerTlv.Limits limits(Node testCase) {
+        Node overrides = testCase.path("limits");
+        Node defaults = FIXTURE.path("defaults");
         return new DerTlv.Limits(
                 limit(defaults, overrides, "max_input_len"),
                 limit(defaults, overrides, "max_value_len"),
@@ -156,14 +152,14 @@ public final class DerTlvTest {
                 limit(defaults, overrides, "max_tag_number"));
     }
 
-    private static long limit(JsonNode defaults, JsonNode overrides, String name) {
-        JsonNode value = overrides.has(name) ? overrides.path(name) : defaults.path(name);
+    private static long limit(Node defaults, Node overrides, String name) {
+        Node value = overrides.has(name) ? overrides.path(name) : defaults.path(name);
         return value.isTextual() ? Long.MAX_VALUE : value.asLong();
     }
 
-    private static byte[] materialize(JsonNode segments) {
+    private static byte[] materialize(Node segments) {
         var output = new java.io.ByteArrayOutputStream();
-        for (JsonNode segment : segments) {
+        for (Node segment : segments) {
             byte[] value = hex(segment.has("hex") ? segment.path("hex").asText() : segment.path("repeat_hex").asText());
             int count = segment.has("hex") ? 1 : segment.path("count").asInt();
             for (int index = 0; index < count; index++) {
@@ -187,10 +183,10 @@ public final class DerTlvTest {
         return output;
     }
 
-    private static JsonNode readFixture() {
+    private static Node readFixture() {
         Path path = Path.of("..", "..", "..", "specs", "fixtures", "der-tlv-v1", "cases.json");
         try {
-            return MAPPER.readTree(Files.readString(path));
+            return Node.parse(Files.readString(path));
         } catch (IOException error) {
             throw new ExceptionInInitializerError(error);
         }

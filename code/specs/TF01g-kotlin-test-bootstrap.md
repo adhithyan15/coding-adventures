@@ -19,7 +19,7 @@
 
 This specification completes TF01 Level 0 + Level 1 conformance in `code/packages/kotlin/test-bootstrap` with these constraints:
 
-1. **Zero Third-Party Runtime Dependencies:** Only Kotlin stdlib, the JDK 21 standard library, and the sibling `code/packages/java/test-bootstrap` composite build (`api("com.codingadventures:test-bootstrap")`, which itself has zero runtime dependencies). JUnit 5 (`5.11.4`), `kotlin-test`, and JaCoCo (`0.8.14`) are test-time / coverage-verification-time only.
+1. **Zero Third-Party Runtime Dependencies:** Only Kotlin stdlib, the JDK 21 standard library, and the sibling `code/packages/java/test-bootstrap` composite build (`api("com.codingadventures:test-bootstrap")`, which itself has zero runtime dependencies). The package's own unit tests run on its own L0 runner (`SelfTest`, with a built-in canary and case-count guard; see B06a); JaCoCo (`0.8.14`) is coverage-verification-time only. JUnit 5 and `kotlin-test` were removed.
 2. **Bind Pure Primitives, Own the Kotlin Runner & Surface:** Following `VER05f` §1 and `VER06g` §1, Kotlin shares the JVM with Java (`java/test-bootstrap` is never copied or modified) for the bit-exact SplitMix64 PRNG, FNV-1a 64 hash, TFV v1 strict parser/encoder, canonical IEEE-754 f64 bit operations, deep equality, and closed failure-ID table. Kotlin owns:
    - idiomatic Kotlin sealed types (`TfvValue`, `Verdict`), `ULong` PRNG/seed surfaces, and `Tfv.fromKotlin(Any?)` (handling `UByte`/`UShort`/`UInt`/`ULong`, `Pair`/`Triple`, Kotlin arrays, and collections);
    - its own `Suite` / `Harness` (`LANE = "kotlin"`), `Ctx`, `RunOptions`, `L0Runner.runMain`, and YAML scalar quoting enforcing the TAP v14 protocol;

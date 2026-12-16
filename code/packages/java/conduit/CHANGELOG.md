@@ -2,6 +2,12 @@
 
 All notable changes to the Java `conduit` package are documented here.
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 to test-bootstrap; wired BUILD/BUILD_windows/settings (runTests JavaExec, native library path preserved).
+
 ## 0.1.0 — 2026-04-27
 
 Initial release. Java port (WEB09) of the Conduit web framework — the first
