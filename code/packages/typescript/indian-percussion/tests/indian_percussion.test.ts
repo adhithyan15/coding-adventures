@@ -122,6 +122,7 @@ describe("IND04 Indian Percussion Physical Models & Bol/Tala Engine", () => {
     assert.equal(cav.membraneFeedback(), 0.0);
 
     const exc = new StrikeExcitation(48_000, 99n);
+    exc.setNoiseCutoffHz(700.0);
     exc.trigger(0.8, 2.0, 0.3, 5.0, 100.0, 0.0, 50.0);
     const [d1, c1] = exc.nextStep();
     assert.ok(Number.isFinite(d1) && Number.isFinite(c1));
@@ -390,6 +391,179 @@ describe("IND04 Indian Percussion Physical Models & Bol/Tala Engine", () => {
       assertCleanAudio(block);
       assert.ok(w.maxPoleRadius() < 1.0);
       w.reset();
+    }
+  });
+
+  it("Tabla acoustic spectral warmth, StrikeExcitation LP cutoff, and Rust parity vectors", () => {
+    const goertzelPower = (samples: Float64Array, sampleRateHz: number, freqHz: number): number => {
+      const omega = (2.0 * Math.PI * freqHz) / sampleRateHz;
+      const coeff = 2.0 * Math.cos(omega);
+      let sPrev = 0.0;
+      let sPrev2 = 0.0;
+      for (let i = 0; i < samples.length; i++) {
+        const s = samples[i] + coeff * sPrev - sPrev2;
+        sPrev2 = sPrev;
+        sPrev = s;
+      }
+      return sPrev2 * sPrev2 + sPrev * sPrev - coeff * sPrev * sPrev2;
+    };
+
+    const bandEnergy = (samples: Float64Array, sr: number, loHz: number, hiHz: number): number => {
+      const n = samples.length;
+      const kStart = Math.max(Math.ceil((loHz * n) / sr), 1);
+      const kEnd = Math.max(Math.floor((hiHz * n) / sr), kStart);
+      let total = 0.0;
+      for (let k = kStart; k <= kEnd; k++) {
+        total += goertzelPower(samples, sr, (k * sr) / n);
+      }
+      return total;
+    };
+
+    const sr = 48_000.0;
+
+    // 1. Bayan Ge: low-frequency bass (60..250 Hz) strongly dominates metallic > 1200 Hz.
+    const bayan = new Bayan(sr, defaultBayanConfig());
+    bayan.trigger(BayanStroke.Ge, 0.9);
+    const geBuf = new Float64Array(4_096);
+    bayan.renderBlock(geBuf);
+    const geLow = bandEnergy(geBuf, sr, 60.0, 250.0);
+    const geHigh = bandEnergy(geBuf, sr, 1_200.0, 6_000.0);
+    assert.ok(
+      geLow > geHigh * 20.0,
+      `Bayan Ge bass (${geLow}) must strongly dominate metallic high energy (${geHigh})`,
+    );
+
+    // 2. Tabla Dha: low-frequency Bayan anchor (60..250 Hz) dominates > 1200 Hz.
+    const tabla = new Tabla(sr, defaultTablaConfig());
+    tabla.trigger(TablaStroke.Dha, 0.9);
+    const dhaBuf = new Float64Array(4_096);
+    tabla.renderBlock(dhaBuf);
+    const dhaLow = bandEnergy(dhaBuf, sr, 60.0, 250.0);
+    const dhaHigh = bandEnergy(dhaBuf, sr, 1_200.0, 6_000.0);
+    assert.ok(
+      dhaLow > dhaHigh * 8.0,
+      `Tabla Dha low-band (${dhaLow}) must strongly dominate metallic >1200 Hz (${dhaHigh})`,
+    );
+
+    // 3. Dayan Na: concentrated in 1st/2nd/3rd harmonics rather than harsh 4th/5th ring.
+    const dayan = new Dayan(sr, defaultDayanConfig());
+    dayan.trigger(DayanStroke.Na, 0.9);
+    const naBuf = new Float64Array(4_096);
+    dayan.renderBlock(naBuf);
+    const naWarm = bandEnergy(naBuf, sr, 240.0, 960.0);
+    const naHarsh = bandEnergy(naBuf, sr, 1_100.0, 3_000.0);
+    assert.ok(
+      naWarm > naHarsh * 8.0,
+      `Dayan Na fundamental/2nd/3rd (${naWarm}) must dominate 4th/5th metallic (${naHarsh})`,
+    );
+
+    // 4. StrikeExcitation noise LP reduces high-frequency energy vs 20 kHz bypass.
+    const lpExc = new StrikeExcitation(sr, 77n);
+    lpExc.setNoiseCutoffHz(700.0);
+    lpExc.trigger(0.9, 2.0, 0.5, 15.0, 0.0, 0.0, 20.0);
+    const rawExc = new StrikeExcitation(sr, 77n);
+    rawExc.setNoiseCutoffHz(20_000.0);
+    rawExc.trigger(0.9, 2.0, 0.5, 15.0, 0.0, 0.0, 20.0);
+    const lpNoise = new Float64Array(1_024);
+    const rawNoise = new Float64Array(1_024);
+    for (let i = 0; i < 1_024; i++) {
+      lpNoise[i] = lpExc.nextStep()[0];
+      rawNoise[i] = rawExc.nextStep()[0];
+    }
+    const lpHi = bandEnergy(lpNoise, sr, 2_000.0, 10_000.0);
+    const rawHi = bandEnergy(rawNoise, sr, 2_000.0, 10_000.0);
+    assert.ok(
+      lpHi * 10.0 < rawHi,
+      `LP cutoff did not attenuate high noise: lp=${lpHi}, raw=${rawHi}`,
+    );
+
+    // Exercise LP tail after noise envelope decays to 0.0.
+    const tailExc = new StrikeExcitation(sr, 77n);
+    tailExc.setNoiseCutoffHz(25.0);
+    tailExc.trigger(0.9, 0.2, 0.8, 0.1, 0.0, 0.0, 20.0);
+    for (let i = 0; i < 1_024; i++) {
+      const [d] = tailExc.nextStep();
+      assert.ok(Number.isFinite(d));
+    }
+
+    // 5. Deterministic cross-language numerical parity (< 1e-6 vs Rust IND-W18-A).
+    const tablaDhin = new Tabla(sr, defaultTablaConfig());
+    tablaDhin.trigger(TablaStroke.Dhin, 0.9);
+    const dhinBuf = new Float64Array(4_096);
+    tablaDhin.renderBlock(dhinBuf);
+
+    const expected: ReadonlyArray<readonly [string, Float64Array, readonly number[], number]> = [
+      [
+        "Dha",
+        dhaBuf,
+        [
+          8.42265147826e-4,
+          1.11517328042e-2,
+          6.16264054248e-2,
+          2.97923653890e-1,
+          -3.48598165161e-1,
+          1.40028392395e-1,
+        ],
+        1.10520335705e3,
+      ],
+      [
+        "Dhin",
+        dhinBuf,
+        [
+          6.22721929450e-4,
+          8.79619981251e-3,
+          7.91818320490e-2,
+          3.47418242156e-1,
+          -3.49614969785e-1,
+          1.22395131176e-1,
+        ],
+        1.11125135368e3,
+      ],
+      [
+        "Ge",
+        geBuf,
+        [
+          -1.81581345982e-4,
+          -5.31387090662e-3,
+          2.64061852016e-2,
+          2.37253443998e-1,
+          -3.39975516584e-1,
+          1.13925292100e-1,
+        ],
+        9.27921334920e2,
+      ],
+      [
+        "Na",
+        naBuf,
+        [
+          1.48505837427e-3,
+          2.47146302121e-2,
+          3.98567602557e-2,
+          1.48231347344e-2,
+          8.48920592435e-2,
+          -2.01677628675e-3,
+        ],
+        1.90646835049e2,
+      ],
+    ];
+    const indices = [0, 15, 63, 255, 1023, 4095];
+    for (const [label, buf, pts, expSum] of expected) {
+      for (let j = 0; j < indices.length; j++) {
+        const idx = indices[j];
+        const expVal = pts[j];
+        assert.ok(
+          Math.abs(buf[idx] - expVal) < 1.0e-6,
+          `${label}[${idx}] parity mismatch: got ${buf[idx]}, expected ${expVal}`,
+        );
+      }
+      let sumAbs = 0.0;
+      for (let i = 0; i < buf.length; i++) {
+        sumAbs += Math.abs(buf[i]);
+      }
+      assert.ok(
+        Math.abs(sumAbs - expSum) < 1.0e-6,
+        `${label} sum_abs parity mismatch: got ${sumAbs}, expected ${expSum}`,
+      );
     }
   });
 });

@@ -1471,12 +1471,18 @@ typedef struct {
     double noise_env;
     double noise_decay_mul;
     double noise_amp;
+    double noise_lp_state;
+    double noise_lp_alpha;
     double bend_env;
     double bend_decay_mul;
     double bend_start_cents;
     double bend_end_cents;
     ind_splitmix64_t rng;
 } ind_strike_exc_t;
+
+static double compute_noise_lp_alpha(double sr, double cutoff_hz) {
+    return ind_clamp_d(1.0 - ind_exp_d(-(2.0 * IND_PI) * cutoff_hz / sr), 1.0e-6, 1.0);
+}
 
 static ind_err_t strike_exc_init(ind_strike_exc_t *exc, double sample_rate_hz, uint64_t seed) {
     double sr = 0.0;
@@ -1485,8 +1491,18 @@ static ind_err_t strike_exc_init(ind_strike_exc_t *exc, double sample_rate_hz, u
     memset(exc, 0, sizeof(*exc));
     exc->sample_rate_hz = sr;
     exc->noise_decay_mul = 0.99;
+    exc->noise_lp_state = 0.0;
+    exc->noise_lp_alpha = compute_noise_lp_alpha(sr, 2200.0);
     exc->bend_decay_mul = 0.999;
     ind_splitmix64_init(&exc->rng, seed);
+    return IND_OK;
+}
+
+static ind_err_t strike_exc_set_noise_cutoff_hz(ind_strike_exc_t *exc, double cutoff_hz) {
+    double valid_hz = 0.0;
+    ind_err_t err = ind_validate_frequency_hz(cutoff_hz, exc->sample_rate_hz, &valid_hz);
+    if (err != IND_OK) { return err; }
+    exc->noise_lp_alpha = compute_noise_lp_alpha(exc->sample_rate_hz, valid_hz);
     return IND_OK;
 }
 
@@ -1554,6 +1570,7 @@ static void strike_exc_reset(ind_strike_exc_t *exc) {
     exc->pulse_pos = 0u;
     exc->pulse_amp = 0.0;
     exc->noise_env = 0.0;
+    exc->noise_lp_state = 0.0;
     exc->bend_env = 0.0;
 }
 
@@ -1566,9 +1583,16 @@ static ind_err_t strike_exc_next_step(ind_strike_exc_t *exc, double *drive_out,
         drive += exc->pulse_amp * ind_sin_d(IND_PI * phase);
         exc->pulse_pos += 1u;
     }
-    if (exc->noise_env > 0.0) {
-        drive += exc->noise_env * exc->noise_amp * ind_splitmix64_next_bipolar(&exc->rng);
-        exc->noise_env = flush_denormal_unchecked(exc->noise_env * exc->noise_decay_mul);
+    if (exc->noise_env > 0.0 || exc->noise_lp_state != 0.0) {
+        double raw_noise = 0.0;
+        double filtered;
+        if (exc->noise_env > 0.0) {
+            raw_noise = exc->noise_env * exc->noise_amp * ind_splitmix64_next_bipolar(&exc->rng);
+            exc->noise_env = flush_denormal_unchecked(exc->noise_env * exc->noise_decay_mul);
+        }
+        filtered = exc->noise_lp_state + exc->noise_lp_alpha * (raw_noise - exc->noise_lp_state);
+        exc->noise_lp_state = flush_denormal_unchecked(filtered);
+        drive += exc->noise_lp_state;
     }
     if (exc->bend_env > 0.0) {
         double c = exc->bend_end_cents
@@ -1594,6 +1618,8 @@ static int strike_exc_equals(const ind_strike_exc_t *a, const ind_strike_exc_t *
         && d_bits_equal(a->noise_env, b->noise_env)
         && d_bits_equal(a->noise_decay_mul, b->noise_decay_mul)
         && d_bits_equal(a->noise_amp, b->noise_amp)
+        && d_bits_equal(a->noise_lp_state, b->noise_lp_state)
+        && d_bits_equal(a->noise_lp_alpha, b->noise_lp_alpha)
         && d_bits_equal(a->bend_env, b->bend_env)
         && d_bits_equal(a->bend_decay_mul, b->bend_decay_mul)
         && d_bits_equal(a->bend_start_cents, b->bend_start_cents)
@@ -1606,21 +1632,21 @@ static int strike_exc_equals(const ind_strike_exc_t *a, const ind_strike_exc_t *
 /* ================================================================== */
 
 static const ind_mode_spec_t DAYAN_MODE_SPECS[7] = {
-    {1.00, 1.00, 0.42},
-    {2.00, 0.85, 0.34},
-    {3.00, 0.62, 0.25},
-    {4.00, 0.40, 0.17},
-    {5.00, 0.26, 0.12},
-    {1.59, 0.35, 0.06},
-    {2.92, 0.24, 0.045}
+    {1.00, 1.00, 0.38},
+    {2.00, 0.72, 0.28},
+    {3.00, 0.32, 0.13},
+    {4.00, 0.11, 0.055},
+    {5.00, 0.04, 0.028},
+    {1.59, 0.13, 0.032},
+    {2.92, 0.06, 0.020}
 };
 
 static const ind_mode_spec_t BAYAN_MODE_SPECS[5] = {
-    {1.00, 1.15, 0.55},
-    {1.58, 0.55, 0.32},
-    {2.00, 0.48, 0.28},
-    {2.68, 0.28, 0.14},
-    {3.45, 0.16, 0.08}
+    {1.00, 1.60, 0.52},
+    {1.58, 0.28, 0.18},
+    {2.00, 0.18, 0.12},
+    {2.68, 0.06, 0.045},
+    {3.45, 0.03, 0.022}
 };
 
 static const ind_mode_spec_t BARREL_TREBLE_SPECS[7] = {
@@ -1724,11 +1750,11 @@ ind_dayan_config_t ind_dayan_default_config(void) {
 ind_bayan_config_t ind_bayan_default_config(void) {
     ind_bayan_config_t cfg;
     memset(&cfg, 0, sizeof(cfg));
-    cfg.fundamental_hz = 98.0;
-    cfg.cavity_hz = 132.0;
-    cfg.cavity_coupling = 0.48;
-    cfg.heel_pressure = 0.35;
-    cfg.damping = 0.20;
+    cfg.fundamental_hz = 82.41;
+    cfg.cavity_hz = 96.0;
+    cfg.cavity_coupling = 0.55;
+    cfg.heel_pressure = 0.25;
+    cfg.damping = 0.18;
     cfg.seed = UINT64_C(0x1D040002);
     return cfg;
 }
@@ -1738,8 +1764,8 @@ ind_tabla_config_t ind_tabla_default_config(void) {
     memset(&cfg, 0, sizeof(cfg));
     cfg.dayan = ind_dayan_default_config();
     cfg.bayan = ind_bayan_default_config();
-    cfg.dayan_level = 0.90;
-    cfg.bayan_level = 0.95;
+    cfg.dayan_level = 0.72;
+    cfg.bayan_level = 1.25;
     return cfg;
 }
 
@@ -1819,6 +1845,9 @@ struct ind_dayan {
     ind_dayan_config_t config;
     struct ind_modal_bank bank;
     ind_strike_exc_t excitation;
+    double stroke_decay_scale;
+    double last_bend_cents;
+    int bend_dirty;
 };
 
 static int dayan_config_equals(const ind_dayan_config_t *a, const ind_dayan_config_t *b) {
@@ -1845,7 +1874,15 @@ static ind_err_t dayan_init_internal(struct ind_dayan *d, double sample_rate_hz,
         modal_bank_cleanup_internal(&d->bank);
         return err;
     }
+    err = strike_exc_set_noise_cutoff_hz(&d->excitation, 2200.0);
+    if (err != IND_OK) {
+        modal_bank_cleanup_internal(&d->bank);
+        return err;
+    }
     d->config = cfg;
+    d->stroke_decay_scale = 1.0;
+    d->last_bend_cents = 0.0;
+    d->bend_dirty = 0;
     return IND_OK;
 }
 
@@ -1864,6 +1901,9 @@ static ind_err_t dayan_trigger_internal(struct ind_dayan *d, ind_dayan_stroke_t 
     double pulse_ms;
     double noise_amp;
     double noise_ms;
+    double b_start;
+    double b_end;
+    double b_ms;
     double decay_scale;
     ind_strike_exc_t next_exc;
     ind_err_t err;
@@ -1877,30 +1917,35 @@ static ind_err_t dayan_trigger_internal(struct ind_dayan *d, ind_dayan_stroke_t 
     switch (stroke) {
         case IND_DAYAN_NA:
         case IND_DAYAN_TA:
-            weights[0] = 0.18; weights[1] = 1.25 * h + 0.15; weights[2] = 1.05 * h + 0.1;
-            weights[3] = 0.60 * h; weights[4] = 0.32 * h; weights[5] = 0.52; weights[6] = 0.35;
-            stroke_decay = 0.85; pulse_ms = 1.4; noise_amp = 0.38; noise_ms = 5.0;
+            weights[0] = 0.48; weights[1] = 1.05 * h + 0.15; weights[2] = 0.50 * h;
+            weights[3] = 0.18 * h; weights[4] = 0.07 * h; weights[5] = 0.20; weights[6] = 0.10;
+            stroke_decay = 0.85; pulse_ms = 2.4; noise_amp = 0.16; noise_ms = 5.0;
+            b_start = 35.0; b_end = 0.0; b_ms = 18.0;
             break;
         case IND_DAYAN_TIN:
             weights[0] = 0.95; weights[1] = 1.05 * h + 0.1; weights[2] = 0.68 * h;
             weights[3] = 0.35 * h; weights[4] = 0.18 * h; weights[5] = 0.25; weights[6] = 0.14;
-            stroke_decay = 1.25; pulse_ms = 2.0; noise_amp = 0.24; noise_ms = 7.0;
+            stroke_decay = 1.25; pulse_ms = 3.0; noise_amp = 0.11; noise_ms = 7.0;
+            b_start = 35.0; b_end = 0.0; b_ms = 18.0;
             break;
         case IND_DAYAN_TUN:
             weights[0] = 1.30; weights[1] = 0.45 * h; weights[2] = 0.22 * h;
             weights[3] = 0.10 * h; weights[4] = 0.05 * h; weights[5] = 0.12; weights[6] = 0.06;
-            stroke_decay = 1.45; pulse_ms = 2.5; noise_amp = 0.15; noise_ms = 6.0;
+            stroke_decay = 1.45; pulse_ms = 3.2; noise_amp = 0.08; noise_ms = 6.0;
+            b_start = 0.0; b_end = 0.0; b_ms = 20.0;
             break;
         case IND_DAYAN_TE:
         case IND_DAYAN_TI:
             weights[0] = 0.32; weights[1] = 0.22; weights[2] = 0.14;
             weights[3] = 0.08; weights[4] = 0.04; weights[5] = 0.62; weights[6] = 0.48;
             stroke_decay = 0.14; pulse_ms = 1.1; noise_amp = 0.55; noise_ms = 3.5;
+            b_start = 0.0; b_end = 0.0; b_ms = 20.0;
             break;
         case IND_DAYAN_RE:
             weights[0] = 0.26; weights[1] = 0.28; weights[2] = 0.16;
             weights[3] = 0.09; weights[4] = 0.05; weights[5] = 0.50; weights[6] = 0.38;
             stroke_decay = 0.18; pulse_ms = 1.2; noise_amp = 0.48; noise_ms = 3.8;
+            b_start = 0.0; b_end = 0.0; b_ms = 20.0;
             break;
         default:
             return IND_ERR_OUT_OF_RANGE;
@@ -1908,24 +1953,37 @@ static ind_err_t dayan_trigger_internal(struct ind_dayan *d, ind_dayan_stroke_t 
 
     decay_scale = ind_clamp_d(stroke_decay * damp_factor, 0.02, 8.0);
     next_exc = d->excitation;
-    err = strike_exc_trigger(&next_exc, vel, pulse_ms, noise_amp, noise_ms, 0.0, 0.0, 20.0);
+    err = strike_exc_trigger(&next_exc, vel, pulse_ms, noise_amp, noise_ms, b_start, b_end, b_ms);
     if (err != IND_OK) { return err; }
     err = modal_bank_configure_stroke_internal(&d->bank, weights, 7u, decay_scale);
     if (err != IND_OK) { return err; }
     d->excitation = next_exc;
+    d->stroke_decay_scale = decay_scale;
+    d->bend_dirty = 1;
     return IND_OK;
 }
 
 static ind_err_t dayan_process_sample_internal(struct ind_dayan *d, double *out) {
     double drive = 0.0;
-    double unused_cents = 0.0;
+    double contour_cents = 0.0;
+    double target_cents;
     double bank_out = 0.0;
     ind_err_t err;
-    err = strike_exc_next_step(&d->excitation, &drive, &unused_cents);
+    err = strike_exc_next_step(&d->excitation, &drive, &contour_cents);
     if (err != IND_OK) { return err; }
+    target_cents = flush_denormal_unchecked(ind_clamp_d(contour_cents, -1200.0, 1200.0));
+    if (d->bend_dirty || ind_abs_d(target_cents - d->last_bend_cents) > 0.25) {
+        double ratio = 1.0;
+        err = ind_cents_to_ratio(target_cents, &ratio);
+        if (err != IND_OK) { return err; }
+        err = modal_bank_modulate_internal(&d->bank, ratio, d->stroke_decay_scale);
+        if (err != IND_OK) { return err; }
+        d->last_bend_cents = target_cents;
+        d->bend_dirty = 0;
+    }
     err = modal_bank_process_coupled_internal(&d->bank, drive, 0.0, &bank_out);
     if (err != IND_OK) { return err; }
-    return ind_safe_soft_clip(bank_out * 0.9, out);
+    return ind_safe_soft_clip(bank_out * 0.72, out);
 }
 
 ind_err_t ind_dayan_create(double sample_rate_hz, const ind_dayan_config_t *config,
@@ -1984,7 +2042,10 @@ int ind_dayan_equals(const ind_dayan_t *a, const ind_dayan_t *b) {
     }
     return dayan_config_equals(&a->config, &b->config)
         && modal_bank_equals_internal(&a->bank, &b->bank)
-        && strike_exc_equals(&a->excitation, &b->excitation);
+        && strike_exc_equals(&a->excitation, &b->excitation)
+        && d_bits_equal(a->stroke_decay_scale, b->stroke_decay_scale)
+        && d_bits_equal(a->last_bend_cents, b->last_bend_cents)
+        && a->bend_dirty == b->bend_dirty;
 }
 
 void ind_dayan_destroy(ind_dayan_t **drum) {
@@ -2008,6 +2069,9 @@ ind_err_t ind_dayan_reset(ind_dayan_t *drum) {
     }
     modal_bank_reset_internal(&drum->bank);
     strike_exc_reset(&drum->excitation);
+    drum->stroke_decay_scale = 1.0;
+    drum->last_bend_cents = 0.0;
+    drum->bend_dirty = 0;
     return IND_OK;
 }
 
@@ -2057,6 +2121,7 @@ struct ind_bayan {
     struct ind_modal_bank bank;
     struct ind_helmholtz_cavity cavity;
     ind_strike_exc_t excitation;
+    double stroke_decay_scale;
     double last_bend_cents;
     int bend_dirty;
 };
@@ -2093,7 +2158,14 @@ static ind_err_t bayan_init_internal(struct ind_bayan *b, double sample_rate_hz,
         secure_zero_bytes(b, sizeof(*b));
         return err;
     }
+    err = strike_exc_set_noise_cutoff_hz(&b->excitation, 700.0);
+    if (err != IND_OK) {
+        modal_bank_cleanup_internal(&b->bank);
+        secure_zero_bytes(b, sizeof(*b));
+        return err;
+    }
     b->config = cfg;
+    b->stroke_decay_scale = 1.0;
     b->last_bend_cents = 0.0;
     b->bend_dirty = 0;
     return IND_OK;
@@ -2108,7 +2180,6 @@ static ind_err_t bayan_trigger_internal(struct ind_bayan *b, ind_bayan_stroke_t 
                                         double velocity) {
     double vel = 0.0;
     double damp_factor;
-    double heel_cents;
     double weights[5];
     double stroke_decay;
     double pulse_ms;
@@ -2125,24 +2196,19 @@ static ind_err_t bayan_trigger_internal(struct ind_bayan *b, ind_bayan_stroke_t 
     if (err != IND_OK) { return err; }
 
     damp_factor = 1.15 - 0.65 * b->config.damping;
-    heel_cents = b->config.heel_pressure * 550.0;
 
     switch (stroke) {
         case IND_BAYAN_GE:
             weights[0] = 1.20; weights[1] = 0.52; weights[2] = 0.45;
             weights[3] = 0.20; weights[4] = 0.10;
-            stroke_decay = 1.15; pulse_ms = 4.2; noise_amp = 0.18; noise_ms = 8.0;
-            b_start = heel_cents - 110.0;
-            b_end = heel_cents + 240.0 * b->config.heel_pressure;
-            b_ms = 110.0;
+            stroke_decay = 1.15; pulse_ms = 8.0; noise_amp = 0.08; noise_ms = 7.0;
+            b_start = -110.0; b_end = 170.0; b_ms = 140.0;
             break;
         case IND_BAYAN_GHE:
             weights[0] = 1.35; weights[1] = 0.62; weights[2] = 0.52;
             weights[3] = 0.25; weights[4] = 0.14;
-            stroke_decay = 1.28; pulse_ms = 4.8; noise_amp = 0.22; noise_ms = 9.5;
-            b_start = heel_cents - 140.0;
-            b_end = heel_cents + 300.0 * b->config.heel_pressure;
-            b_ms = 125.0;
+            stroke_decay = 1.28; pulse_ms = 8.8; noise_amp = 0.10; noise_ms = 8.0;
+            b_start = -110.0; b_end = 170.0; b_ms = 140.0;
             break;
         case IND_BAYAN_KE:
         case IND_BAYAN_KA:
@@ -2168,6 +2234,7 @@ static ind_err_t bayan_trigger_internal(struct ind_bayan *b, ind_bayan_stroke_t 
     err = modal_bank_configure_stroke_internal(&b->bank, weights, 5u, decay_scale);
     if (err != IND_OK) { return err; }
     b->excitation = next_exc;
+    b->stroke_decay_scale = decay_scale;
     b->bend_dirty = 1;
     return IND_OK;
 }
@@ -2175,6 +2242,7 @@ static ind_err_t bayan_trigger_internal(struct ind_bayan *b, ind_bayan_stroke_t 
 static ind_err_t bayan_process_sample_internal(struct ind_bayan *b, double *out) {
     double drive = 0.0;
     double contour_cents = 0.0;
+    double heel_cents;
     double target_cents;
     double mem = 0.0;
     double cav = 0.0;
@@ -2182,13 +2250,14 @@ static ind_err_t bayan_process_sample_internal(struct ind_bayan *b, double *out)
 
     err = strike_exc_next_step(&b->excitation, &drive, &contour_cents);
     if (err != IND_OK) { return err; }
+    heel_cents = b->config.heel_pressure * 260.0;
     target_cents = flush_denormal_unchecked(
-        ind_clamp_d(contour_cents + b->config.heel_pressure * 180.0, -1200.0, 1200.0));
+        ind_clamp_d(contour_cents + heel_cents, -1200.0, 1200.0));
     if (b->bend_dirty || ind_abs_d(target_cents - b->last_bend_cents) > 0.25) {
         double ratio = 1.0;
         err = ind_cents_to_ratio(target_cents, &ratio);
         if (err != IND_OK) { return err; }
-        err = modal_bank_modulate_internal(&b->bank, ratio, 1.0);
+        err = modal_bank_modulate_internal(&b->bank, ratio, b->stroke_decay_scale);
         if (err != IND_OK) { return err; }
         err = modal_resonator_modulate_internal(&b->cavity.resonator, b->cavity.sample_rate_hz,
                                                 ind_sqrt_d(ratio), 1.0);
@@ -2201,7 +2270,7 @@ static ind_err_t bayan_process_sample_internal(struct ind_bayan *b, double *out)
     if (err != IND_OK) { return err; }
     err = helmholtz_process_coupled_internal(&b->cavity, 0.0, mem, &cav);
     if (err != IND_OK) { return err; }
-    return ind_safe_soft_clip((mem + cav) * 0.72, out);
+    return ind_safe_soft_clip((mem + cav) * 0.92, out);
 }
 
 ind_err_t ind_bayan_create(double sample_rate_hz, const ind_bayan_config_t *config,
@@ -2262,6 +2331,7 @@ int ind_bayan_equals(const ind_bayan_t *a, const ind_bayan_t *b) {
         && modal_bank_equals_internal(&a->bank, &b->bank)
         && helmholtz_equals_internal(&a->cavity, &b->cavity)
         && strike_exc_equals(&a->excitation, &b->excitation)
+        && d_bits_equal(a->stroke_decay_scale, b->stroke_decay_scale)
         && d_bits_equal(a->last_bend_cents, b->last_bend_cents)
         && a->bend_dirty == b->bend_dirty;
 }
@@ -2301,6 +2371,7 @@ ind_err_t ind_bayan_reset(ind_bayan_t *drum) {
     modal_bank_reset_internal(&drum->bank);
     helmholtz_reset_internal(&drum->cavity);
     strike_exc_reset(&drum->excitation);
+    drum->stroke_decay_scale = 1.0;
     drum->last_bend_cents = 0.0;
     drum->bend_dirty = 0;
     return IND_OK;
@@ -2513,13 +2584,8 @@ static ind_err_t tabla_trigger_internal(struct ind_tabla *t, ind_tabla_stroke_t 
 }
 
 static void tabla_reset_internal(struct ind_tabla *t) {
-    modal_bank_reset_internal(&t->dayan.bank);
-    strike_exc_reset(&t->dayan.excitation);
-    modal_bank_reset_internal(&t->bayan.bank);
-    helmholtz_reset_internal(&t->bayan.cavity);
-    strike_exc_reset(&t->bayan.excitation);
-    t->bayan.last_bend_cents = 0.0;
-    t->bayan.bend_dirty = 0;
+    ind_dayan_reset(&t->dayan);
+    ind_bayan_reset(&t->bayan);
     memset(t->micro_taps, 0, sizeof(t->micro_taps));
 }
 

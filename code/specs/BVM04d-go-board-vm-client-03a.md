@@ -107,3 +107,13 @@ Exercise the reporter with missing and orphan mappings, an unentered empty arm a
 - Confirm 4,096 local TX/RX defaults, 65,535 local maximum and peer-TX/local-RX distinction.
 - Confirm the finite timeout default and public typed error names; constructor ownership transfers only after successful validation.
 - Confirm the independent Go CRC export producer and #20957/provider/Go-v2 prerequisite; make no evidence claim before source-bound support exists.
+
+## Additive operation clarification
+
+After HELLO succeeds, the first subsequently dispatched operation uses request
+ID 2. CAPS uses ID 2 when it is first; PING uses ID 2 when it is first. IDs are
+consumed only at dispatch, remain nonzero, wrap 65535 to 1, and are not
+consumed by preflight refusal. A valid correlated BoardError after a ready
+03a operation leaves the session ready. BVM04e multipart upload is an explicit
+exception: after PROGRAM_BEGIN dispatch, ambiguous partial-upload failures
+close the session. BVM01 request-only board admission remains unchanged.

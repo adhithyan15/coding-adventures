@@ -21,6 +21,8 @@
 //! a whole span without the shared-word hazard `comet-part.adj` has, where all
 //! three spans contain "nucleus".
 
+mod common;
+
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -180,7 +182,7 @@ fn only_citation(span: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("astronomy/comet-tail-type.adj"))
         .expect("read shipped comet-tail-type.adj");
-    adj[adj.find("table comet_tail_type").expect("table")..].to_string()
+    common::table_onward(&adj, "comet_tail_type").to_string()
 }
 
 #[test]
@@ -240,7 +242,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // its own sentence was a mere corroboration. Keyword-anchored, so a `cites`
     // at any indent fails it.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "no corroboration at any indent: {body}"
     );
     // Indent-independent: the envelope has a `locator` and a `trust` of its

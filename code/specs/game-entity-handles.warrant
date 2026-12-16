@@ -1,0 +1,149 @@
+-- Phase 3 Brick 1 -- Generational Entity Handles, Dense Sparse-Set Component Store,
+-- and Deterministic Tick-Order Scheduler (`game-entity-handles` / GBL-053).
+--
+-- Warrant document for game-entity-handles (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded entity/system capacities, non-zero
+-- generational handles without wrap-around (CWE-190 / CWE-416), bounded slot
+-- addressing (CWE-20 / CWE-125), and zero-divisor-safe cadence scheduling
+-- (CWE-369 / CWE-400).
+
+warrant game_entity_handles v1
+  error EntityError = CapacityExceeded | AllocatorFull | InvalidHandle | InvalidGeneration | SlotOutOfBounds | StaleHandle | InvalidInterval | DuplicateSystemId | BufferTooSmall
+
+  model Unit = Bool
+
+  -- Bounded entity capacity capped at MAX_ENTITIES = 65_536 (CWE-400).
+  model valid_entity_capacity(capacity: Nat) -> Bool = capacity <= 65536
+  -- Bounded scheduler capacity capped at MAX_SYSTEMS = 256 (CWE-400).
+  model valid_system_capacity(capacity: Nat) -> Bool = capacity <= 256
+  -- Entity generation must be in [1, 4_294_967_295]; 0 is the invalid sentinel and u32::MAX retires permanently (CWE-190 / CWE-416).
+  model valid_entity_generation(generation: Nat) -> Bool = generation >= 1 and generation <= 4294967295
+  -- Entity slot index must fall strictly below the bounded capacity (CWE-20 / CWE-125).
+  model valid_entity_slot(slot: Nat, capacity: Nat) -> Bool = capacity <= 65536 and slot < capacity
+  -- System tick interval must be in [1, 4_294_967_295] to prevent zero-interval / division-by-zero (CWE-20 / CWE-369).
+  model valid_system_interval(interval_ticks: Nat) -> Bool = interval_ticks >= 1 and interval_ticks <= 4294967295
+  -- Pure deterministic cadence predicate with overflow-free phase offset and non-zero divisor guard (CWE-190 / CWE-369).
+  model expected_system_due(tick: Nat, interval_ticks: Nat, phase_ticks: Nat) -> Result<Bool, EntityError> = if interval_ticks < 1 or interval_ticks > 4294967295 then Err(EntityError.InvalidInterval) else (if tick < phase_ticks then Ok(false) else Ok(unwrap_or(rem(tick - phase_ticks, interval_ticks), 1) == 0))
+
+  op validate_entity_capacity(capacity: Nat) -> Result<Unit, EntityError>
+  op validate_system_capacity(capacity: Nat) -> Result<Unit, EntityError>
+  op validate_entity_generation(generation: Nat) -> Result<Unit, EntityError>
+  op validate_entity_slot(slot: Nat, capacity: Nat) -> Result<Unit, EntityError>
+  op validate_system_interval(interval_ticks: Nat) -> Result<Unit, EntityError>
+  op validate_system_due(tick: Nat, interval_ticks: Nat, phase_ticks: Nat) -> Result<Bool, EntityError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_entity_capacity:
+    capacity public
+  labels validate_system_capacity:
+    capacity public
+  labels validate_entity_generation:
+    generation public
+  labels validate_entity_slot:
+    slot public
+    capacity public
+  labels validate_system_interval:
+    interval_ticks public
+  labels validate_system_due:
+    tick public
+    interval_ticks public
+    phase_ticks public
+
+  input validate_entity_capacity.capacity:
+    hostile
+    ensures no_panic, terminates
+  input validate_system_capacity.capacity:
+    hostile
+    ensures no_panic, terminates
+  input validate_entity_generation.generation:
+    hostile
+    ensures no_panic, terminates
+  input validate_entity_slot.slot:
+    hostile
+    ensures no_panic, terminates
+  input validate_entity_slot.capacity:
+    hostile
+    ensures no_panic, terminates
+  input validate_system_interval.interval_ticks:
+    hostile
+    ensures no_panic, terminates
+  input validate_system_due.tick:
+    hostile
+    ensures no_panic, terminates
+  input validate_system_due.interval_ticks:
+    hostile
+    ensures no_panic, terminates
+  input validate_system_due.phase_ticks:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_entity_capacity:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_system_capacity:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_entity_generation:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_entity_slot:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_system_interval:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_system_due:
+    steps <= 64
+    heap <= 0
+    depth <= 4
+
+  example entity_cap_max:
+    validate_entity_capacity(65536) == Ok(true)
+  example entity_cap_over:
+    validate_entity_capacity(65537) == Err(EntityError.CapacityExceeded)
+  example system_cap_max:
+    validate_system_capacity(256) == Ok(true)
+  example system_cap_over:
+    validate_system_capacity(257) == Err(EntityError.CapacityExceeded)
+  example gen_one:
+    validate_entity_generation(1) == Ok(true)
+  example gen_zero:
+    validate_entity_generation(0) == Err(EntityError.InvalidGeneration)
+  example gen_max:
+    validate_entity_generation(4294967295) == Ok(true)
+  example slot_in_bounds:
+    validate_entity_slot(63, 64) == Ok(true)
+  example slot_oob:
+    validate_entity_slot(64, 64) == Err(EntityError.SlotOutOfBounds)
+  example interval_one:
+    validate_system_interval(1) == Ok(true)
+  example interval_zero:
+    validate_system_interval(0) == Err(EntityError.InvalidInterval)
+  example due_on_phase:
+    validate_system_due(5, 4, 5) == Ok(true)
+  example due_before_phase:
+    validate_system_due(4, 4, 5) == Ok(false)
+  example due_zero_interval:
+    validate_system_due(10, 0, 0) == Err(EntityError.InvalidInterval)
+
+  claim validate_entity_capacity_agrees:
+    forall c: Nat. validate_entity_capacity(c) == (if valid_entity_capacity(c) then Ok(true) else Err(EntityError.CapacityExceeded))
+  claim validate_system_capacity_agrees:
+    forall c: Nat. validate_system_capacity(c) == (if valid_system_capacity(c) then Ok(true) else Err(EntityError.CapacityExceeded))
+  claim validate_entity_generation_agrees:
+    forall g: Nat. validate_entity_generation(g) == (if valid_entity_generation(g) then Ok(true) else Err(EntityError.InvalidGeneration))
+  claim validate_entity_slot_agrees:
+    forall s: Nat, c: Nat. validate_entity_slot(s, c) == (if valid_entity_slot(s, c) then Ok(true) else Err(EntityError.SlotOutOfBounds))
+  claim validate_system_interval_agrees:
+    forall i: Nat. validate_system_interval(i) == (if valid_system_interval(i) then Ok(true) else Err(EntityError.InvalidInterval))
+  claim validate_system_due_agrees:
+    forall t: Nat, i: Nat, p: Nat. validate_system_due(t, i, p) == expected_system_due(t, i, p)
