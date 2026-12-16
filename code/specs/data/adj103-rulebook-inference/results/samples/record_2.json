@@ -1,0 +1,232 @@
+{
+ "abstained": true,
+ "answer": null,
+ "chain": [
+  null
+ ],
+ "hops": [
+  {
+   "evidence": [],
+   "output": {
+    "abstained": true,
+    "answer": null,
+    "logits_sha256": "b14f0449310719e8d95d56eac10fc6bd669eddd0bf20da20820dc18ccb1044ac",
+    "output_sha256": "007fdb0d494f6f6a0564d6efbe5be2d0e1ea9522c34d05b5d33103c503dc1fa1",
+    "text": "none.",
+    "tokens": [
+     {
+      "c": "n",
+      "kind": "label"
+     },
+     {
+      "c": "o",
+      "kind": "label"
+     },
+     {
+      "c": "n",
+      "kind": "label"
+     },
+     {
+      "c": "e",
+      "kind": "label"
+     },
+     {
+      "c": ".",
+      "kind": "label"
+     }
+    ]
+   },
+   "query": {
+    "k": 1,
+    "name": "Fupile"
+   },
+   "selection": {
+    "source": "model:stage1",
+    "stage1_logits_sha256": "4df1623aae7babcad97825a0a0d4b6d7bb813857c42af6e713d8a93e787a23b1"
+   }
+  }
+ ],
+ "input": {
+  "length": 158,
+  "query": {
+   "k": 2,
+   "name": "Fupile"
+  },
+  "query_text": "?2|Fupile|",
+  "sha256": "4d90dda95cfdcf48cd4589bde8dc99434bfc4c55aabf3c3ea8de8660d31091c7"
+ },
+ "model": {
+  "code_sha256": "f0e783cd824655056fd0bc0c1680b067b1a88f8b817ddac030792693880b8299",
+  "stage1": {
+   "arch": {
+    "D": 64,
+    "DP": 64,
+    "L": 64,
+    "NH": 4,
+    "NL": 2,
+    "V": 70,
+    "kind": "cls"
+   },
+   "param_count": 112640,
+   "weights_sha256": "7fbde194e9117396971fd7adf9056b448e44eea38c70e0e7f72abcd471b11a9c"
+  },
+  "stage2": {
+   "arch": {
+    "D": 64,
+    "DP": 64,
+    "L": 256,
+    "NH": 4,
+    "NL": 2,
+    "V": 70,
+    "kind": "ptr"
+   },
+   "param_count": 137729,
+   "weights_sha256": "9b216493ea4458fe4461efff4a80f04198fc6df118f0ef98129e4baab71b21b7"
+  }
+ },
+ "numerics": {
+  "backend": "cpu",
+  "devices": "[CpuDevice(id=0)]",
+  "dtype": "float32",
+  "jax": "0.12.1",
+  "numpy": "2.5.5",
+  "optax": "0.2.9",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+ },
+ "record_sha256": "c68091fb63aa3e0f56cfbb3b7468b81261fbc3cefe812502659aee1de865e0e1",
+ "schema": "adj103.record/2",
+ "training": {
+  "stage1": {
+   "arch": {
+    "D": 64,
+    "DP": 64,
+    "L": 64,
+    "NH": 4,
+    "NL": 2,
+    "V": 70,
+    "kind": "cls"
+   },
+   "batch_size": 128,
+   "code_sha256": "f0e783cd824655056fd0bc0c1680b067b1a88f8b817ddac030792693880b8299",
+   "data_config": {
+    "absent_kinds": [
+     "noX",
+     "hop_missing",
+     "sibling",
+     "broken"
+    ],
+    "depths": [
+     1,
+     2
+    ],
+    "n_sent": [
+     4,
+     7
+    ],
+    "p_absent": 0.4,
+    "query": "single hop ?1|Name| (stages 1/2)",
+    "templates": [
+     "{P} is {C}'s {gp}.",
+     "{C}'s {gp} is {P}.",
+     "{C} is the {gc} of {P}.",
+     "{P} is the {gp} of {C}.",
+     "{P} has a {gc}, {C}."
+    ]
+   },
+   "data_seed": 1000,
+   "final_loss": 0.11614865809679031,
+   "hparams": {
+    "bs": 32,
+    "final_frac": 0.05,
+    "lr": 0.001,
+    "warmup": 200,
+    "wd": 0.01
+   },
+   "init_seed": 0,
+   "kind": "cls",
+   "manifest_def": "sha256 over int32 bytes of every batch x then y, in step order",
+   "numerics": {
+    "backend": "cpu",
+    "devices": "[CpuDevice(id=0)]",
+    "dtype": "float32",
+    "jax": "0.12.1",
+    "numpy": "2.5.5",
+    "optax": "0.2.9",
+    "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+   },
+   "optimizer": "adamw",
+   "param_count": 112640,
+   "schedule": "warmup_cosine_decay",
+   "steps": 10000,
+   "train_seconds": 1839.5795681476593,
+   "training_data_manifest_sha256": "21bd6b92685ea92e41293df41bfe2e2d6476ac019e69df1dd55edc4e2e5ce37f",
+   "weights_sha256": "7fbde194e9117396971fd7adf9056b448e44eea38c70e0e7f72abcd471b11a9c"
+  },
+  "stage2": {
+   "arch": {
+    "D": 64,
+    "DP": 64,
+    "L": 256,
+    "NH": 4,
+    "NL": 2,
+    "V": 70,
+    "kind": "ptr"
+   },
+   "batch_size": 32,
+   "code_sha256": "882aa66f7533c6acc6b003fd6caf872c9460109fa82c2b1be94d0e90f2f7664c",
+   "data_config": {
+    "absent_kinds": [
+     "noX",
+     "hop_missing",
+     "sibling",
+     "broken"
+    ],
+    "depths": [
+     1,
+     2
+    ],
+    "n_sent": [
+     4,
+     7
+    ],
+    "p_absent": 0.4,
+    "query": "single hop ?1|Name| (stages 1/2)",
+    "templates": [
+     "{P} is {C}'s {gp}.",
+     "{C}'s {gp} is {P}.",
+     "{C} is the {gc} of {P}.",
+     "{P} is the {gp} of {C}.",
+     "{P} has a {gc}, {C}."
+    ]
+   },
+   "data_seed": 1000,
+   "final_loss": 0.4182729125022888,
+   "hparams": {
+    "bs": 32,
+    "final_frac": 0.05,
+    "lr": 0.001,
+    "warmup": 200,
+    "wd": 0.01
+   },
+   "init_seed": 0,
+   "kind": "ptr",
+   "manifest_def": "sha256 over int32 bytes of every batch x then y, in step order",
+   "numerics": {
+    "backend": "cpu",
+    "devices": "[CpuDevice(id=0)]",
+    "dtype": "float32",
+    "jax": "0.12.1",
+    "numpy": "2.5.5",
+    "optax": "0.2.9",
+    "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+   },
+   "optimizer": "adamw",
+   "param_count": 137729,
+   "schedule": "warmup_cosine_decay",
+   "steps": 3500,
+   "train_seconds": 1572.331256866455,
+   "training_data_manifest_sha256": "576e1c443d816cb38b280a740ae64100fe1c1f375605a11a16af89e7ef61b6bf",
+   "weights_sha256": "9b216493ea4458fe4461efff4a80f04198fc6df118f0ef98129e4baab71b21b7"
+  }
+ }
+}

@@ -3093,6 +3093,16 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		globs:     warrantGrammarReaderGlobs,
 	},
 	{
+		// The hardware Warrant documents warrant-bitblast's differential and hardware tests
+		// bit-blast and compare (the tests read them from disk, outside the package directory).
+		name:      "rust/warrant-bitblast",
+		language:  "rust",
+		inputs:    "the hardware Warrant documents under code/specs/hardware read by the differential and hardware tests",
+		matches:   isWarrantBitblastHardwareInput,
+		paths:     warrantBitblastHardwarePaths,
+		treePaths: warrantBitblastHardwarePaths,
+	},
+	{
 		name:      "rust/ca-assurance-report",
 		language:  "rust",
 		inputs:    "the Warrant lane inputs, fixed-point evidence and compiled weakness registry consumed by its assurance sandbox",
@@ -4105,6 +4115,16 @@ func isWarrantGoLanePilotInput(changed string) bool {
 // warrantDocumentGlob is exactly isWarrantDocument as a glob: the `?` keeps a
 // bare ".warrant" out, and the suffix keeps ".warrant.draft" out.
 const warrantDocumentGlob = "**/?*.warrant"
+
+// warrantBitblastHardwarePaths is the directory of hardware Warrant documents that
+// rust/warrant-bitblast's tests (differential, hostile, support/catalog) read from disk.
+var warrantBitblastHardwarePaths = []string{"code/specs/hardware"}
+
+// isWarrantBitblastHardwareInput reports whether a changed path is code/specs/hardware or
+// beneath it. Raw Git paths only: a backslash or lookalike directory must not select it.
+func isWarrantBitblastHardwareInput(changed string) bool {
+	return isUnderExactInputTree(changed, warrantBitblastHardwarePaths[0])
+}
 
 // isWarrantDocument reports whether a changed path is a Warrant document, in
 // any directory. rust/warrant-grammar's v0_compat test parses and checks every

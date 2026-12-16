@@ -1,24 +1,105 @@
 package com.codingadventures.buildtool
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.codingadventures.jsonvalue.JsonArray
+import com.codingadventures.jsonvalue.JsonNull
+import com.codingadventures.jsonvalue.JsonNumber
+import com.codingadventures.jsonvalue.JsonObject
+import com.codingadventures.jsonvalue.JsonString
+import com.codingadventures.jsonvalue.JsonValue
+import com.codingadventures.jsonvalue.JsonValues
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
 import java.nio.file.Files
 import java.nio.file.Path
 import kotlin.io.path.extension
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.system.exitProcess
 
-class BuildToolCoreTest {
-    private val mapper = ObjectMapper()
+// L0 suite for the build-tool core, run on the in-repo Kotlin test-bootstrap
+// harness (TF01g) with fixtures decoded by the in-repo json-value package, so
+// the tests need neither JUnit/kotlin-test nor Jackson.
 
-    @Test
+fun buildSuite(): Suite {
+    val suite = Suite()
+    val tests = BuildToolCoreTest()
+    suite.add("build-tool/consumes-every-shared-graph-and-diff-fixture") {
+        tests.consumesEverySharedGraphAndDiffFixture()
+        Verdict.Pass
+    }
+    suite.add("build-tool/rejects-malformed-inputs-before-evaluation") {
+        tests.rejectsMalformedInputsBeforeEvaluation()
+        Verdict.Pass
+    }
+    suite.add("build-tool/covers-empty-partial-cycle-glob-and-boundary-edges") {
+        tests.coversEmptyPartialCycleGlobAndBoundaryEdges()
+        Verdict.Pass
+    }
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
+}
+
+/** The equivalent of kotlin.test's assertEquals(expected, actual). */
+private fun <T> assertEquals(expected: T, actual: T) {
+    expect(actual).toBe(expected)
+}
+
+/**
+ * The equivalent of kotlin.test's assertFailsWith: requires [block] to throw
+ * [T] and returns it so callers can check the message.
+ */
+private inline fun <reified T : Throwable> assertFailsWith(block: () -> Unit): T {
+    try {
+        block()
+    } catch (e: Throwable) {
+        if (e is T) return e
+        throw BootstrapAssertionError("expected ${T::class.java.name}, got $e")
+    }
+    throw BootstrapAssertionError("expected ${T::class.java.name}, but nothing was thrown")
+}
+
+/**
+ * A read-only cursor over a decoded JSON document. A missing key or
+ * out-of-range index yields an absent node (value == null) whose `asText()` is
+ * the empty string, so chained `path(...)` calls never fail midway. This is
+ * the small slice of tree navigation the fixtures need, built on the in-repo
+ * json-value types.
+ */
+private class Node(private val value: JsonValue?) : Iterable<Node> {
+    fun path(key: String): Node = Node((value as? JsonObject)?.get(key))
+
+    operator fun get(index: Int): Node =
+        Node((value as? JsonArray)?.elements()?.getOrNull(index))
+
+    fun has(key: String): Boolean = (value as? JsonObject)?.pairs()?.containsKey(key) ?: false
+
+    /** Scalar text, or [fallback] when the node is absent or null. */
+    fun asText(fallback: String = ""): String = when (value) {
+        null, is JsonNull -> fallback
+        is JsonString -> value.value()
+        is JsonNumber -> value.value().toString()
+        else -> value.toString()
+    }
+
+    fun asInt(): Int = (value as? JsonNumber)?.toBigInteger()?.intValueExact() ?: 0
+
+    override fun iterator(): Iterator<Node> =
+        ((value as? JsonArray)?.elements() ?: emptyList()).map { Node(it) }.iterator()
+}
+
+private fun readJson(path: Path): Node = Node(JsonValues.parse(Files.readString(path)))
+
+private class BuildToolCoreTest {
     fun consumesEverySharedGraphAndDiffFixture() {
         val fixtureRoot = repositoryRoot().resolve("code/specs/fixtures/build-tool-v1")
         val seen = mutableSetOf<String>()
         Files.list(fixtureRoot.resolve("cases")).use { paths ->
             paths.filter { it.extension == "json" }.sorted().forEach { path ->
-                val fixture = mapper.readTree(path.toFile())
+                val fixture = readJson(path)
                 when (fixture.path("domain").asText()) {
                     "graph" -> {
                         seen += fixture.path("id").asText()
@@ -45,7 +126,6 @@ class BuildToolCoreTest {
         assertEquals(EXPECTED_CASES, seen)
     }
 
-    @Test
     fun rejectsMalformedInputsBeforeEvaluation() {
         assertFailsWith<IllegalArgumentException> {
             BuildToolCore.evaluateGraph(
@@ -119,7 +199,6 @@ class BuildToolCoreTest {
         )
     }
 
-    @Test
     fun coversEmptyPartialCycleGlobAndBoundaryEdges() {
         assertEquals(GraphResult(emptyList(), emptyList(), ""), BuildToolCore.evaluateGraph(GraphInput(emptyList(), emptyList())))
         val cycle = BuildToolCore.evaluateGraph(
@@ -172,7 +251,7 @@ class BuildToolCoreTest {
         changedPaths, "", null,
     )
 
-    private fun assertGraphFixture(fixture: JsonNode) {
+    private fun assertGraphFixture(fixture: Node) {
         val options = fixture.path("input").path("options")
         val actual = BuildToolCore.evaluateGraph(
             GraphInput(strings(options.path("packages")), edges(options.path("edges"))),
@@ -189,13 +268,13 @@ class BuildToolCoreTest {
         }
     }
 
-    private fun assertDiffFixture(fixture: JsonNode, fixtureRoot: Path) {
+    private fun assertDiffFixture(fixture: Node, fixtureRoot: Path) {
         val options = fixture.path("input").path("options")
         val digest = options.path("boundary_sha256").asText("")
         val boundary = if (digest.isEmpty()) {
             null
         } else {
-            boundary(mapper.readTree(fixtureRoot.resolve("repository-source-input-boundary.json").toFile()))
+            boundary(readJson(fixtureRoot.resolve("repository-source-input-boundary.json")))
         }
         val input = DiffSelectionInput(
             packages(options.path("packages")),
@@ -222,7 +301,7 @@ class BuildToolCoreTest {
         }
     }
 
-    private fun packages(nodes: JsonNode): List<PackageSpec> = nodes.map { node ->
+    private fun packages(nodes: Node): List<PackageSpec> = nodes.map { node ->
         PackageSpec(
             node.path("name").asText(),
             node.path("rel_path").asText(),
@@ -231,7 +310,7 @@ class BuildToolCoreTest {
         )
     }
 
-    private fun boundary(node: JsonNode): RepositoryBoundary = RepositoryBoundary(
+    private fun boundary(node: Node): RepositoryBoundary = RepositoryBoundary(
         node.path("schema_version").asInt(),
         node.path("language_source_input_registry_sha256").asText(),
         node.path("boundaries").map { rule ->
@@ -257,9 +336,9 @@ class BuildToolCoreTest {
         },
     )
 
-    private fun strings(nodes: JsonNode): List<String> = nodes.map(JsonNode::asText)
+    private fun strings(nodes: Node): List<String> = nodes.map { it.asText() }
 
-    private fun edges(nodes: JsonNode): List<Edge> = nodes.map { Edge(it[0].asText(), it[1].asText()) }
+    private fun edges(nodes: Node): List<Edge> = nodes.map { Edge(it[0].asText(), it[1].asText()) }
 
     private fun repositoryRoot(): Path {
         var current: Path? = Path.of("").toAbsolutePath()

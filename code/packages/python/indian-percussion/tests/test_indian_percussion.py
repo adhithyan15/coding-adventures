@@ -338,3 +338,159 @@ def test_modal_primitives_and_numeric_helpers() -> None:
     assert len(bseq.events) == 1
     with pytest.raises(ValueError):
         BolSequence(events="bad", total_beats=1.0)  # type: ignore[arg-type]
+
+
+def _goertzel_power(
+    samples: list[float], sample_rate_hz: float, freq_hz: float
+) -> float:
+    omega = math.tau * freq_hz / sample_rate_hz
+    coeff = 2.0 * math.cos(omega)
+    s_prev = 0.0
+    s_prev2 = 0.0
+    for x in samples:
+        s = x + coeff * s_prev - s_prev2
+        s_prev2 = s_prev
+        s_prev = s
+    return s_prev2 * s_prev2 + s_prev * s_prev - coeff * s_prev * s_prev2
+
+
+def _band_energy(
+    samples: list[float], sr: float, lo_hz: float, hi_hz: float
+) -> float:
+    n = float(len(samples))
+    k_start = max(math.ceil(lo_hz * n / sr), 1)
+    k_end = max(math.floor(hi_hz * n / sr), k_start)
+    return sum(
+        _goertzel_power(samples, sr, float(k) * sr / n)
+        for k in range(k_start, k_end + 1)
+    )
+
+
+def test_acoustic_spectral_warmth_and_cross_language_parity() -> None:
+    sr = 48_000.0
+
+    # 1. Bayan Ge: low bass (60..250 Hz) strongly dominates metallic > 1200 Hz.
+    bayan = Bayan(sr, BayanConfig())
+    bayan.trigger(BayanStroke.GE, 0.9)
+    ge_buf = [0.0] * 4_096
+    bayan.render_block(ge_buf)
+    ge_low = _band_energy(ge_buf, sr, 60.0, 250.0)
+    ge_high = _band_energy(ge_buf, sr, 1_200.0, 6_000.0)
+    assert ge_low > ge_high * 20.0, (
+        f"Bayan Ge bass ({ge_low}) must strongly dominate metallic high ({ge_high})"
+    )
+
+    # 2. Tabla Dha: low-frequency Bayan anchor (60..250 Hz) dominates > 1200 Hz.
+    tabla = Tabla(sr, TablaConfig())
+    tabla.trigger(TablaStroke.DHA, 0.9)
+    dha_buf = [0.0] * 4_096
+    tabla.render_block(dha_buf)
+    dha_low = _band_energy(dha_buf, sr, 60.0, 250.0)
+    dha_high = _band_energy(dha_buf, sr, 1_200.0, 6_000.0)
+    assert dha_low > dha_high * 8.0, (
+        f"Tabla Dha low-band ({dha_low}) must strongly dominate >1200 Hz ({dha_high})"
+    )
+
+    # 3. Dayan Na: concentrated in 1st/2nd/3rd harmonics rather than harsh 4th/5th ring.
+    dayan = Dayan(sr, DayanConfig())
+    dayan.trigger(DayanStroke.NA, 0.9)
+    na_buf = [0.0] * 4_096
+    dayan.render_block(na_buf)
+    na_warm = _band_energy(na_buf, sr, 240.0, 960.0)
+    na_harsh = _band_energy(na_buf, sr, 1_100.0, 3_000.0)
+    assert na_warm > na_harsh * 8.0, (
+        f"Dayan Na warm harmonics ({na_warm}) must dominate harsh ({na_harsh})"
+    )
+
+    # 4. StrikeExcitation noise LP reduces high-frequency energy vs near-Nyquist bypass.
+    lp_exc = StrikeExcitation(sr, 77)
+    lp_exc.set_noise_cutoff_hz(700.0)
+    lp_exc.trigger(0.9, 2.0, 0.5, 15.0, 0.0, 0.0, 20.0)
+    raw_exc = StrikeExcitation(sr, 77)
+    raw_exc.set_noise_cutoff_hz(20_000.0)
+    raw_exc.trigger(0.9, 2.0, 0.5, 15.0, 0.0, 0.0, 20.0)
+    lp_noise = [lp_exc.next_step()[0] for _ in range(1_024)]
+    raw_noise = [raw_exc.next_step()[0] for _ in range(1_024)]
+    lp_hi = _band_energy(lp_noise, sr, 2_000.0, 10_000.0)
+    raw_hi = _band_energy(raw_noise, sr, 2_000.0, 10_000.0)
+    assert lp_hi * 10.0 < raw_hi, (
+        f"LP cutoff did not attenuate high noise: lp={lp_hi}, raw={raw_hi}"
+    )
+
+    # Cover LP tail ring-out branch when noise_env reaches 0 while noise_lp_state != 0.
+    tail_exc = StrikeExcitation(sr, 77)
+    tail_exc.set_noise_cutoff_hz(200.0)
+    tail_exc.trigger(0.9, 0.1, 0.5, 0.1, 0.0, 0.0, 20.0)
+    for _ in range(400):
+        tail_exc.next_step()
+
+    # 5. Deterministic parity reference checks for Dha, Dhin, Ge, Na (< 1e-6).
+    tabla_dhin = Tabla(sr, TablaConfig())
+    tabla_dhin.trigger(TablaStroke.DHIN, 0.9)
+    dhin_buf = [0.0] * 4_096
+    tabla_dhin.render_block(dhin_buf)
+
+    expected: list[tuple[str, list[float], list[float], float]] = [
+        (
+            "Dha",
+            dha_buf,
+            [
+                8.42265147826e-4,
+                1.11517328042e-2,
+                6.16264054248e-2,
+                2.97923653890e-1,
+                -3.48598165161e-1,
+                1.40028392395e-1,
+            ],
+            1.10520335705e3,
+        ),
+        (
+            "Dhin",
+            dhin_buf,
+            [
+                6.22721929450e-4,
+                8.79619981251e-3,
+                7.91818320490e-2,
+                3.47418242156e-1,
+                -3.49614969785e-1,
+                1.22395131176e-1,
+            ],
+            1.11125135368e3,
+        ),
+        (
+            "Ge",
+            ge_buf,
+            [
+                -1.81581345982e-4,
+                -5.31387090662e-3,
+                2.64061852016e-2,
+                2.37253443998e-1,
+                -3.39975516584e-1,
+                1.13925292100e-1,
+            ],
+            9.27921334920e2,
+        ),
+        (
+            "Na",
+            na_buf,
+            [
+                1.48505837427e-3,
+                2.47146302121e-2,
+                3.98567602557e-2,
+                1.48231347344e-2,
+                8.48920592435e-2,
+                -2.01677628675e-3,
+            ],
+            1.90646835049e2,
+        ),
+    ]
+    indices = (0, 15, 63, 255, 1023, 4095)
+    for label, buf, pts, exp_sum in expected:
+        for idx, exp_val in zip(indices, pts, strict=True):
+            assert abs(buf[idx] - exp_val) < 1.0e-6, (
+                f"{label}[{idx}] parity mismatch: got {buf[idx]}, expected {exp_val}"
+            )
+        sum_abs = sum(abs(x) for x in buf)
+        assert abs(sum_abs - exp_sum) < 1.0e-6, (
+            f"{label} sum_abs parity mismatch: got {sum_abs}, expected {exp_sum}"
+        )
