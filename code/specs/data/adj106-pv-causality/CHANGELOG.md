@@ -1,5 +1,45 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## Verifier traces every template byte to the phrase bank, fail-closed (2026-12-16)
+
+THE RULE (owner) needs evidence the verifier itself produces, not only the tests. `verify_dataset.py` now
+replays every template record from the committed phrase bank and fails it unless every byte is a mined unit,
+a declared slot value or listed glue. Designed against the five bypasses the ADJ105 security reviews found.
+
+* `verify_dataset.scan_template_record` (spec: `DATASET.md`, "Byte attribution"): units must tile the text with
+  one listed separator (space / newline; `templates.GLUE_SEPARATORS`) between neighbours; each `bank_id` must be
+  in the bank table of the unit's own kind; fills must match the pattern's slots one to one and be declared bank
+  values of the slot's type (`fill_problem`: mined drug-event pairs for DRUG/AE/CDRUG tied to `meta.pair_id`,
+  value rows of the right slot and shape, AGE with a sampled age 2-89 in place of the number, SEX words of the
+  replaced kind); each logged edit must be one `noise.py` can make (`noise.edit_problem`), inside one mined-text
+  piece, never overlapping an earlier edit, within the per-record maxima `noise.RECORD_EDIT_LIMITS`; the unit's
+  bytes must equal `render.layout` of the bank pattern with the edits replayed; the unit's facts are derived from
+  the bank entry and must all be present with exact predicate, polarity, value, attrs, args and byte span, and
+  every record fact must belong to exactly one unit; `meta.noise.edited_items` must equal the replayed pre-edit
+  item quotes. Label noise fails unless `--allow-label-noise`.
+* Fail-closed dispatch: tiers outside the four fail; `template` is scanned, `llm_synth` (or any `ls-` id) gets
+  `ls_checks`, `real_naranjo` gets a shape check plus source re-derivation, `phee` gets a shape check plus, with
+  the new `--phee-dir`, a re-run of `ingest_phee.convert_record` on the hash-pinned raw row. Template markers on
+  a non-template tier fail. A real record not checked against its source XML now **fails** unless
+  `--allow-unchecked-real`. New `--bank-dir`.
+* Provenance added by the generator (`render.assemble`): per unit `edits` (`op`, `at`, `before`, `after`) and
+  `facts` (fact ids in render order); a CDRUG fill records its mined pair id (was the placeholder `cdrug`); a
+  SEX fill must be a mined value (placeholder `sex-word` removed; it never occurred). `render.layout` is the
+  single (pattern, fills) -> pieces step shared by `make_unit` and the verifier; `render.edit_piece` logs edits.
+* Generator fix: `noise.py` used to re-typo an already-typo'd word (`drugs` -> `drjgs` -> `drrjgs`); 45 of the
+  3000 seed-106 records had such chains. Typos and abbreviations now skip words that are not whole in the unit or
+  that overlap an earlier edit. `data/template.jsonl.gz` regenerated (seed 106): those 45 records' text changed,
+  the other 2955 are byte-identical; labels, fact counts and gold are unchanged. sha256
+  `d910a224a863b96f7309bda592cfbfd6ce53554419dc2641abbdd796280a6cbf` ->
+  `4a87219ff47f2260038a33e33f3ac1ce209745dff46994837e44c24dc4a6da8d`; `data/manifest.json` and `DATASET.md` regenerated.
+* New `test_attribution.py`: negative controls for each bypass (forged whole-sentence edit, edits on fills, chained
+  and part-word typos, edit limits, tier relabelling, PHEE source, dropped / added / relabelled / moved labels,
+  kind flip, label noise, unchecked real records), slot forgery (free text, unknown ids, wrong slot type, wrong
+  shape, impossible age, wrong sex word, another pair) and glue forgery (words as glue, a free-standing full stop,
+  appended or hidden text). `test_phrasebank.py` also runs the verifier over every committed record.
+* Not closed by default: PHEE records are re-derived from the raw rows only with `--phee-dir` (WARN otherwise);
+  log strings nobody trains on (`meta.noise.ops`, unit `flags`) are not traced. `reproduce.sh` now passes `--phee-dir`.
+
 ## Mined phrase banks; local-only renderer; noise injection (2026-12-16)
 
 Driven by the repo owner's rule: every natural-language sentence in a training set comes from licensed real

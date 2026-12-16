@@ -228,17 +228,17 @@ def test_a_real_record_cannot_silently_disappear(tmp_path):
     lines = gzip.open(src, "rt", encoding="utf-8").read().splitlines()
     full = tmp_path / "real_naranjo.jsonl.gz"
     _write_gz(full, ("\n".join(lines) + "\n").encode())
-    assert V.main([str(full)]) == 0
+    assert V.main([str(full), "--allow-unchecked-real"]) == 0
     short = tmp_path / "short" / "real_naranjo.jsonl.gz"
     short.parent.mkdir()
     _write_gz(short, ("\n".join(lines[1:]) + "\n").encode())
-    assert V.main([str(short)]) == 1
+    assert V.main([str(short), "--allow-unchecked-real"]) == 1
     renamed = tmp_path / "renamed" / "real_naranjo.jsonl.gz"
     renamed.parent.mkdir()
     first = json.loads(lines[0])
     first["id"] = "real-PMC9"
     _write_gz(renamed, ("\n".join([json.dumps(first), *lines[1:]]) + "\n").encode())
-    assert V.main([str(renamed)]) == 1
+    assert V.main([str(renamed), "--allow-unchecked-real"]) == 1
 
 
 def test_real_record_id_split_and_meta_are_bound_to_the_source(tmp_path):

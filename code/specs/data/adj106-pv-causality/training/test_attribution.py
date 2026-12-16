@@ -1,0 +1,681 @@
+"""test_attribution.py -- negative controls for the verifier's byte-attribution scan of the template tier.
+
+(run: ``python3 -m pytest -q`` in this directory)
+
+THE RULE (repo owner, 2026-12-16): every sentence or phrase in a training set comes from licensed real text,
+a permissive local open-weights model, or the owner.  ``verify_dataset.py`` is the evidence that the rule
+holds for the template tier: it traces every byte of every template record to a mined phrase-bank unit, a
+declared slot value, or listed glue.  A verifier that has never been seen to fail proves nothing, so each
+test below takes a committed record, forges one thing the way an attacker (or a buggy generator) would, and
+asserts the *specific* diagnostic.  The forgeries are kept otherwise consistent (text hash, later offsets)
+where that matters, so the check under test is the one that catches them.
+
+Forged strings in this file ("FORGED", runs of "x") are test inputs; they are in no tier.
+
+Bypasses found by the ADJ105 security reviews, each closed here from the start:
+
+1. a trusted edit log (one "typo" edit replaced a whole sentence)        -> ``test_bypass1_*``
+2. chained edits on one word, part-word typos, too many edits             -> ``test_bypass2_*``
+3. dispatch on a self-declared tier or id                                 -> ``test_bypass3_*``
+4. dropped / added / relabelled labels                                    -> ``test_bypass4_*``
+5. a "real" record not checked against its source                         -> ``test_bypass5_*``
+
+plus slot-fill forgery (``test_slot_*``) and glue forgery (``test_glue_*``).
+"""
+
+from __future__ import annotations
+
+import collections
+import copy
+import gzip
+import hashlib
+import json
+import random
+import re
+from pathlib import Path
+
+import noise as N
+import pytest
+import synth
+import verify_dataset as V
+from common import PREDICATES
+from phrasebank.bank import Bank
+from render import TOKEN, layout
+
+DATA = Path(__file__).resolve().parent / "data"
+BANK = Bank.load()
+IDX = V.BankIndex(BANK)
+
+
+def _read(name: str) -> list[dict]:
+    with gzip.open(DATA / name, "rt", encoding="utf-8") as fh:
+        return [json.loads(ln) for ln in fh]
+
+
+TEMPLATES = _read("template.jsonl.gz")
+
+
+def scan(r: dict, **kw) -> list[str]:
+    return V.scan_template_record(r, IDX, **kw)
+
+
+def check(r: dict, **kw) -> list[str]:
+    return V.check_record(r, None, None, IDX, **kw)[0]
+
+
+def has(problems: list[str], prefix: str) -> bool:
+    return any(p.startswith(prefix) for p in problems)
+
+
+def pick(pred) -> tuple[dict, int]:
+    """A deep copy of the first committed record with a unit satisfying ``pred(record, unit)``, and that unit's index."""
+    for r in TEMPLATES:
+        for i, u in enumerate(r["provenance"]["units"]):
+            if pred(r, u):
+                return copy.deepcopy(r), i
+    raise AssertionError("no committed record has such a unit")
+
+
+def unit_text(r: dict, u: dict) -> str:
+    return r["text"].encode("utf-8")[u["byte_start"]:u["byte_end"]].decode("utf-8")
+
+
+def replace_unit_text(r: dict, ui: int, new: str) -> None:
+    """Put ``new`` in place of unit ``ui``'s bytes and keep the rest of the record consistent (later units, glue
+    and facts shifted; facts inside the unit clamped to it, quotes refreshed; text hash recomputed)."""
+    raw = r["text"].encode("utf-8")
+    u = r["provenance"]["units"][ui]
+    a, b = u["byte_start"], u["byte_end"]
+    nb = new.encode("utf-8")
+    d = len(nb) - (b - a)
+    out = raw[:a] + nb + raw[b:]
+    u["byte_end"] = a + len(nb)
+    for x in r["provenance"]["units"]:
+        if x["byte_start"] >= b:
+            x["byte_start"] += d
+            x["byte_end"] += d
+    for g in r["provenance"]["glue"]:
+        if g[0] >= b:
+            g[0] += d
+            g[1] += d
+    for f in r["facts"]:
+        if f["byte_start"] >= b:
+            f["byte_start"] += d
+            f["byte_end"] += d
+        elif f["byte_start"] >= a:
+            f["byte_start"], f["byte_end"] = a, a + len(nb)
+            f["quote"] = nb.decode("utf-8")
+    r["text"] = out.decode("utf-8")
+    r["text_sha256"] = hashlib.sha256(out).hexdigest()
+
+
+def pieces_of(r: dict, u: dict):
+    """The unit's pieces as the generator laid them out (before its edits)."""
+    entry = IDX.by_kind[u["kind"]][u["bank_id"]]
+    return layout(entry["pattern"], [f["text"] for f in u["fills"]])[0]
+
+
+def _unedited(kind: str | None = None, facts: bool | None = None):
+    def ok(r, u):
+        return (not u["edits"] and u["kind"] != "header" and (kind is None or u["kind"] == kind)
+                and (facts is None or bool(u["facts"]) == facts))
+    return ok
+
+
+# ---- the committed data and freshly generated data pass ---------------------------------------------------
+def test_every_committed_template_record_is_attributed():
+    bad = [(r["id"], p) for r in TEMPLATES for p in [scan(r)] if p]
+    assert len(TEMPLATES) == 3000 and not bad, bad[:5]
+
+
+def test_freshly_generated_records_with_another_seed_are_attributed():
+    """The generator holds itself to the verifier's rules on a seed the committed file does not use."""
+    recs = synth.build(400, 7, BANK)
+    bad = [(r["id"], p) for r in recs for p in [check(r)] if p]
+    assert not bad, bad[:5]
+    assert sum(len(u["edits"]) for r in recs for u in r["provenance"]["units"]) > 100  # noise really ran
+
+
+# ---- bypass 1: the edit log is not trusted ----------------------------------------------------------------
+def test_bypass1_a_typo_edit_cannot_replace_a_whole_sentence():
+    r, ui = pick(_unedited(facts=False))
+    u = r["provenance"]["units"][ui]
+    old = unit_text(r, u)
+    new = "FORGED " + "x" * 20
+    u["edits"] = [{"op": "typo", "at": 0, "before": old, "after": new}]
+    replace_unit_text(r, ui, new)
+    assert has(scan(r), "edit_rejected:typo_not_a_single_slip"), scan(r)
+
+
+@pytest.mark.parametrize(("edit", "why"), [
+    ({"op": "punct", "at": None, "before": ", ", "after": " FORGED "}, "punct_not_a_noise_edit"),
+    ({"op": "abbrev", "at": None, "before": None, "after": "FORGED"}, "abbrev_not_in_bank"),
+    ({"op": "rewrite", "at": None, "before": None, "after": "FORGED"}, "unknown_edit_op"),
+    ({"op": "typo", "at": None, "before": None, "after": None, "extra": 1}, "edit_fields"),
+])
+def test_bypass1_only_edits_noise_can_make_are_replayed(edit, why):
+    r, ui = pick(lambda r, u: _unedited(facts=False)(r, u) and ", " in unit_text(r, u)
+                 and re.search(r"\b[a-z]{6,}\b", unit_text(r, u)))
+    u = r["provenance"]["units"][ui]
+    t = unit_text(r, u)
+    e = dict(edit)
+    if e["before"] is None:
+        e["before"] = re.search(r"\b[a-z]{6,}\b", t).group(0)
+    if e["after"] is None:
+        e["after"] = e["before"][0] + e["before"][2] + e["before"][1] + e["before"][3:]
+    e["at"] = t.index(e["before"])
+    u["edits"] = [e]
+    replace_unit_text(r, ui, t[:e["at"]] + e["after"] + t[e["at"] + len(e["before"]):])
+    assert has(scan(r), f"edit_rejected:{why}"), scan(r)
+
+
+def test_bypass1_an_edit_may_not_touch_a_slot_fill_or_a_link_trigger():
+    def drug_unit(r, u):
+        return (not u["edits"] and u["kind"] == "structural"
+                and any(f["slot"] == "DRUG" and re.fullmatch(r"[a-z]{6,}", f["text"]) for f in u["fills"]))
+    r, ui = pick(drug_unit)
+    u = r["provenance"]["units"][ui]
+    pieces = pieces_of(r, u)
+    off = 0
+    for p in pieces:
+        if p.kind == "slot" and re.fullmatch(r"[a-z]{6,}", p.text) and N.whole_word("".join(q.text for q in pieces), off, off + len(p.text)):
+            break
+        off += len(p.text)
+    else:
+        pytest.skip("no whole-word drug fill")
+    w = p.text
+    after = w[0] + w[2] + w[1] + w[3:]
+    t = unit_text(r, u)
+    u["edits"] = [{"op": "typo", "at": off, "before": w, "after": after}]
+    replace_unit_text(r, ui, t[:off] + after + t[off + len(w):])
+    assert has(scan(r), "edit_rejected:edit_outside_mined_text"), scan(r)
+
+
+def test_bypass1_dropping_a_full_stop_must_be_the_units_own_final_stop():
+    r, ui = pick(lambda r, u: _unedited(facts=False)(r, u) and ". " in unit_text(r, u)[:-1])
+    u = r["provenance"]["units"][ui]
+    t = unit_text(r, u)
+    at = t.index(". ")
+    u["edits"] = [{"op": "punct", "at": at, "before": ".", "after": ""}]
+    replace_unit_text(r, ui, t[:at] + t[at + 1:])
+    assert has(scan(r), "edit_rejected:punct_not_a_noise_edit"), scan(r)
+
+
+# ---- bypass 2: no chained edits, whole words only, the generator's own maxima ------------------------------
+def test_bypass2_chained_typos_cannot_rewrite_a_word():
+    """Each link of the chain is a valid one-letter slip on its own; together they would turn one word into
+    another (ADJ105 poc3: "without" -> "with").  An edit may not touch what an earlier edit wrote."""
+    r, ui = pick(lambda r, u: _unedited()(r, u) and re.search(r"\b[a-z]{7,}\b", "".join(
+        p.text for p in pieces_of(r, u) if p.kind == "bank")))
+    u = r["provenance"]["units"][ui]
+    t = unit_text(r, u)
+    m = next(m for m in re.finditer(r"\b[a-z]{7,}\b", t)
+             if all(p.kind == "bank" for p in [_piece_at(pieces_of(r, u), m.start())]))
+    w, at = m.group(0), m.start()
+    step1 = w[:2] + w[3:]  # drop
+    step2 = step1[:2] + step1[3:]  # drop again, inside the stretch the first edit wrote
+    assert step1 in N.typo_outputs(w) and step2 in N.typo_outputs(step1)
+    u["edits"] = [{"op": "typo", "at": at, "before": w, "after": step1},
+                  {"op": "typo", "at": at, "before": step1, "after": step2}]
+    replace_unit_text(r, ui, t[:at] + step2 + t[m.end():])
+    assert has(scan(r), "edit_rejected:edit_overlaps_an_earlier_edit"), scan(r)
+
+
+def _piece_at(pieces, at: int):
+    off = 0
+    for p in pieces:
+        if off <= at < off + len(p.text):
+            return p
+        off += len(p.text)
+    return pieces[-1]
+
+
+def test_bypass2_a_typo_must_be_a_whole_word():
+    r, ui = pick(lambda r, u: _unedited()(r, u) and re.search(r"\b[a-z]{8,}\b", unit_text(r, u)))
+    u = r["provenance"]["units"][ui]
+    t = unit_text(r, u)
+    m = re.search(r"\b[a-z]{8,}\b", t)
+    frag = m.group(0)[1:]  # the word without its first letter: a "slip" here would hit the first letter
+    after = sorted(N.typo_outputs(frag))[0]
+    u["edits"] = [{"op": "typo", "at": m.start() + 1, "before": frag, "after": after}]
+    replace_unit_text(r, ui, t[:m.start() + 1] + after + t[m.end():])
+    assert has(scan(r), "edit_rejected:typo_not_a_whole_word"), scan(r)
+
+
+def test_bypass2_per_record_edit_limits_are_the_generators_maxima():
+    assert N.RECORD_EDIT_LIMITS == {"typo": 3, "abbrev": 2, "punct:full_stop": 2, "punct:comma": 1}
+    # one more typo than the generator ever makes, each on a different whole word of mined text
+    n = N.RECORD_EDIT_LIMITS["typo"] + 1
+    r, ui = pick(lambda r, u: _unedited()(r, u) and len(_bank_words(r, u)) >= n
+                 and not any(x["edits"] for x in r["provenance"]["units"]))
+    u = r["provenance"]["units"][ui]
+    t, edits = unit_text(r, u), []
+    for m in reversed(_bank_words(r, u)[:n]):  # right to left, so earlier offsets stay valid
+        w = m.group(0)
+        a = w[0] + w[2] + w[1] + w[3:]
+        if a == w:
+            a = w[0] + w[1] + w[1:]
+        edits.insert(0, {"op": "typo", "at": m.start(), "before": w, "after": a})
+        t = t[:m.start()] + a + t[m.end():]
+    shift = 0
+    for e in edits:  # re-express each offset in the text as it is when that edit is applied
+        e["at"] += shift
+        shift += len(e["after"]) - len(e["before"])
+    u["edits"] = edits
+    replace_unit_text(r, ui, t)
+    assert has(scan(r), "edit_rejected:too_many_typo_edits_in_record"), scan(r)
+
+
+def _bank_words(r, u):
+    pieces = pieces_of(r, u)
+    text = "".join(p.text for p in pieces)
+    return [m for m in re.finditer(r"[A-Za-z]{5,64}", text)
+            if N.whole_word(text, m.start(), m.end()) and _piece_at(pieces, m.start()).kind == "bank"
+            and m.end() <= _end_of(pieces, _piece_at(pieces, m.start()))]
+
+
+def _end_of(pieces, target) -> int:
+    off = 0
+    for p in pieces:
+        off += len(p.text)
+        if p is target:
+            return off
+    return off
+
+
+def test_typo_outputs_cover_every_typo_the_generator_makes():
+    rng = random.Random(0)
+    for w in ("patient", "discontinued", "reaction", "Hepatitis", "rashes"):
+        allowed = N.typo_outputs(w)
+        for _ in range(300):
+            out, _kind = N.typo_word(w, rng)
+            assert out in allowed and out[0] == w[0]
+
+
+@pytest.mark.parametrize(("edit", "text", "why"), [
+    ({"op": "typo", "at": 4, "before": "patient", "after": "pateint"}, "The patient", None),
+    ({"op": "typo", "at": 4, "before": "patient", "after": "xatient"}, "The patient", "typo_not_a_single_slip"),
+    ({"op": "typo", "at": 4, "before": "patient", "after": "pat"}, "The patient", "typo_not_a_single_slip"),
+    ({"op": "typo", "at": 5, "before": "atient", "after": "atinet"}, "The patient", "typo_not_a_whole_word"),
+    ({"op": "typo", "at": 4, "before": "pat", "after": "pta"}, "The pat", "typo_not_a_single_slip"),
+    ({"op": "typo", "at": 3, "before": "patient", "after": "pateint"}, "The patient", "edit_does_not_apply"),
+    ({"op": "typo", "at": True, "before": "patient", "after": "pateint"}, "The patient", "edit_field_types"),
+    ({"op": "punct", "at": 11, "before": ".", "after": ""}, "The patient.", None),
+    ({"op": "punct", "at": 3, "before": ".", "after": ""}, "The. patient.", "punct_not_a_noise_edit"),
+    ({"op": "punct", "at": 3, "before": ", ", "after": " "}, "The, patient", None),
+    ({"op": "punct", "at": 3, "before": ", ", "after": ""}, "The, patient", "punct_not_a_noise_edit"),
+])
+def test_edit_validator(edit, text, why):
+    assert N.edit_problem(edit, text, {}) == why
+
+
+def test_edit_validator_abbreviations_are_bank_defined_and_whole_words():
+    ab = {"absolute neutrophil count": {"ANC"}}
+    ok = {"op": "abbrev", "at": 4, "before": "absolute neutrophil count", "after": "ANC"}
+    assert N.edit_problem(ok, "Low absolute neutrophil count", ab) is None
+    assert N.edit_problem(dict(ok, after="ABC"), "Low absolute neutrophil count", ab) == "abbrev_not_in_bank"
+    assert N.edit_problem(dict(ok, at=5), "Lowxabsolute neutrophil count", ab) == "edit_does_not_apply"
+    glued = {"op": "abbrev", "at": 3, "before": "absolute neutrophil count", "after": "ANC"}
+    assert N.edit_problem(glued, "Lowabsolute neutrophil count", ab) == "abbrev_inside_a_word"
+
+
+def test_the_generator_never_re_edits_its_own_edits():
+    """Before this verifier, the generator itself chained typos (45 of the 3000 committed records)."""
+    for r in synth.build(300, 11, BANK):
+        for u in r["provenance"]["units"]:
+            seen: list[tuple[int, int]] = []
+            for e in u["edits"]:
+                assert not N.overlaps(e["at"], e["at"] + len(e["before"]), seen), (r["id"], u["edits"])
+                d = len(e["after"]) - len(e["before"])
+                seen = [(s + d, x + d) if s >= e["at"] + len(e["before"]) else (s, x) for s, x in seen]
+                seen.append((e["at"], e["at"] + len(e["after"])))
+
+
+# ---- bypass 3: dispatch is fail-closed --------------------------------------------------------------------
+@pytest.mark.parametrize("tier", ["phee", "real_naranjo", "llm_synth", "paraphrase", None])
+def test_bypass3_a_template_record_relabelled_to_another_tier_fails(tier):
+    r = copy.deepcopy(TEMPLATES[0])
+    r["tier"] = tier
+    p = check(r)
+    assert "template_markers_on_a_non_template_tier" in p, p
+    if tier not in V.TIERS:
+        assert has(p, "tier_not_allowed"), p
+
+
+def test_bypass3_a_stripped_template_record_claiming_phee_fails_the_phee_shape():
+    r = copy.deepcopy(TEMPLATES[0])
+    r.update(tier="phee", id="phee-train-99999", provenance={"source": "mneb/phee", "upstream": "ZhaoyueSun/PHEE",
+                                                              "licence": "MIT", "row": 99998})
+    assert "phee_id_not_its_row" in check(r)
+
+
+def test_bypass3_phee_shape_passes_but_the_raw_row_does_not(tmp_path, monkeypatch):
+    """With every marker stripped and PHEE's provenance copied, only the raw source can tell: --phee-dir
+    re-runs ingest_phee on the row and the record must equal it.  (Without --phee-dir this is a WARN.)"""
+    import test_phee as TP
+
+    raw_row = TP.rec(TP.AE)
+    line = json.dumps(raw_row, ensure_ascii=False) + "\n"
+    (tmp_path / "train.jsonl").write_text(line, encoding="utf-8")
+    monkeypatch.setattr(V, "PHEE_SHA256", dict(V.PHEE_SHA256, train=hashlib.sha256(line.encode()).hexdigest()))
+    monkeypatch.setattr(V, "_PHEE_ROWS", {})
+    good = __import__("ingest_phee").convert_record(raw_row, "train", 0, collections.Counter())
+    assert V.check_record(good, None, phee_dir=tmp_path)[0] == []
+    forged = copy.deepcopy(good)
+    forged["text"] = "FORGED" + forged["text"][6:]
+    forged["text_sha256"] = hashlib.sha256(forged["text"].encode()).hexdigest()
+    assert V.check_record(forged, None)[0] == []  # shape only: this is the documented WARN gap
+    assert V.check_record(forged, None, phee_dir=tmp_path)[0] == ["phee_record_differs_from_source"]
+    monkeypatch.setattr(V, "_PHEE_ROWS", {})
+    monkeypatch.setattr(V, "PHEE_SHA256", dict(V.PHEE_SHA256, train="0" * 64))
+    assert V.check_record(good, None, phee_dir=tmp_path)[0] == ["phee_raw_missing_or_hash_differs"]
+
+
+def test_bypass3_an_ls_id_runs_the_llm_checks_whatever_the_tier():
+    r = copy.deepcopy(TEMPLATES[0])
+    r["id"] = "ls-1-00000"
+    assert has(check(r), "provenance_"), check(r)
+
+
+def test_bypass3_a_template_record_without_unit_provenance_fails():
+    r = copy.deepcopy(TEMPLATES[0])
+    r["provenance"] = {"generator": "synth.py"}
+    assert "template_without_unit_provenance" in check(r)
+
+
+def test_bypass3_the_command_line_counts_a_bad_tier_as_failing(tmp_path):
+    r = copy.deepcopy(TEMPLATES[0])
+    r["tier"] = "paraphrase"
+    p = tmp_path / "x.jsonl"
+    p.write_text(json.dumps(r) + "\n")
+    assert V.main([str(p)]) == 1
+
+
+# ---- bypass 4: every bank label present, nothing else -----------------------------------------------------
+def _drop_fact(r: dict, fid: str) -> None:
+    r["facts"] = [f for f in r["facts"] if f["id"] != fid]
+    for f in r["facts"]:
+        if "args" in f:
+            f["args"] = {k: [x for x in v if x != fid] for k, v in f["args"].items()}
+
+
+def test_bypass4_a_dropped_item_label_is_caught():
+    r, ui = pick(lambda r, u: u["kind"] == "item")
+    u = r["provenance"]["units"][ui]
+    fid = u["facts"][0]
+    _drop_fact(r, fid)
+    u["facts"] = u["facts"][1:]  # and the unit's own list, so the record is self-consistent
+    assert has(check(r), "unit_labels_differ_from_bank"), check(r)
+    r2, ui2 = pick(lambda r, u: u["kind"] == "item")
+    _drop_fact(r2, r2["provenance"]["units"][ui2]["facts"][0])  # unit list left alone
+    assert has(check(r2), "unit_label_missing"), check(r2)
+
+
+def test_bypass4_a_dropped_entity_label_is_caught():
+    r, ui = pick(lambda r, u: u["kind"] == "structural" and len(u["facts"]) >= 3)
+    u = r["provenance"]["units"][ui]
+    victim = next(fid for fid in u["facts"] if next(f for f in r["facts"] if f["id"] == fid)["predicate"] == "subject_age"
+                  ) if any(f["slot"] == "AGE" for f in u["fills"]) else u["facts"][-1]
+    _drop_fact(r, victim)
+    u["facts"] = [x for x in u["facts"] if x != victim]
+    assert has(check(r), "unit_labels_differ_from_bank"), check(r)
+
+
+def test_bypass4_a_relabelled_item_value_is_caught():
+    r, ui = pick(lambda r, u: u["kind"] == "item")
+    fid = r["provenance"]["units"][ui]["facts"][0]
+    f = next(f for f in r["facts"] if f["id"] == fid)
+    f["value"] = next(v for v in sorted(PREDICATES[f["predicate"]]) if v != f["value"])  # still in the vocabulary
+    assert has(check(r), "fact_label_differs_from_bank"), check(r)
+
+
+def test_bypass4_a_moved_item_span_is_caught():
+    r, ui = pick(lambda r, u: u["kind"] == "item")
+    fid = r["provenance"]["units"][ui]["facts"][0]
+    f = next(f for f in r["facts"] if f["id"] == fid)
+    f["byte_end"] -= 1  # still inside the unit and a verbatim quote, but not the bank's span
+    f["quote"] = r["text"].encode("utf-8")[f["byte_start"]:f["byte_end"]].decode("utf-8", "replace")
+    assert has(check(r), "fact_span_differs_from_bank"), check(r)
+
+
+@pytest.mark.parametrize("kind", ["distractor", "trap", "header"])
+def test_bypass4_units_without_item_facts_cannot_carry_a_label(kind):
+    r, ui = pick(lambda r, u: u["kind"] == kind and not u["facts"])
+    u = r["provenance"]["units"][ui]
+    raw = r["text"].encode("utf-8")
+    item_pred = next(f for f in r["facts"] if f["predicate"] in V.ITEM_PREDICATES) if any(
+        f["predicate"] in V.ITEM_PREDICATES for f in r["facts"]) else None
+    f = {"id": "f999", "predicate": item_pred["predicate"] if item_pred else "dechallenge", "polarity": "present",
+         "value": item_pred["value"] if item_pred else "positive", "byte_start": u["byte_start"],
+         "byte_end": u["byte_end"], "quote": raw[u["byte_start"]:u["byte_end"]].decode("utf-8")}
+    r["facts"].append(f)
+    assert has(check(r), "fact_without_a_bank_unit"), check(r)  # an unclaimed label
+    u["facts"] = ["f999"]
+    want = "header_with_fills_edits_or_facts" if kind == "header" else "unit_labels_differ_from_bank"
+    assert has(check(r), want), check(r)
+
+
+def test_bypass4_a_unit_cannot_change_its_kind_to_shed_its_label():
+    r, ui = pick(lambda r, u: u["kind"] == "item")
+    u = r["provenance"]["units"][ui]
+    u["kind"] = "trap"
+    for fid in u["facts"]:
+        _drop_fact(r, fid)
+    u["facts"] = []
+    assert has(check(r), "unit_not_in_bank:trap"), check(r)
+
+
+def test_bypass4_label_noise_fails_unless_allowed_and_then_only_from_the_bank_value():
+    r = synth.build(60, 5, BANK, label_noise=1.0)
+    rec = next(x for x in r if x["provenance"]["label_noise"]["flipped"])
+    assert has(check(rec), "label_noise_present")
+    assert check(rec, allow_label_noise=True) == []
+    bad = copy.deepcopy(rec)
+    bad["provenance"]["label_noise"]["flipped"][0]["from"] = "FORGED"
+    assert has(check(bad, allow_label_noise=True), "label_flip_not_from_bank_value")
+
+
+# ---- bypass 5: a real record not checked against its source fails ------------------------------------------
+def test_bypass5_unchecked_real_records_fail_unless_explicitly_allowed():
+    path = str(DATA / "real_naranjo.jsonl.gz")
+    assert V.main([path]) == 1
+    assert V.main([path, "--allow-unchecked-real"]) == 0
+
+
+def test_bypass5_a_template_record_with_a_real_marker_is_held_to_the_real_check():
+    r = copy.deepcopy(TEMPLATES[0])
+    r["provenance"]["pmcid"] = "PMC1"
+    p, unchecked = V.check_record(r, None, None, IDX)
+    assert unchecked is True and p == []  # main() turns this into real_not_checked_against_source
+
+
+def test_bypass5_a_real_tier_record_needs_a_real_shape():
+    r = copy.deepcopy(_read("real_naranjo.jsonl.gz")[0])
+    assert V.real_record_problems(r) == []
+    r["provenance"]["pmcid"] = "PMC1; rm -rf"
+    del r["provenance"]["canonical_text_sha256"]
+    r["provenance"]["units"] = []
+    assert V.real_record_problems(r) == ["real_without_valid_pmcid", "real_without_canonical_text_sha256",
+                                         "real_with_template_markers"]
+
+
+# ---- slot fills are declared bank values of the slot's type ---------------------------------------------------
+def _fill_unit(slot: str):
+    return lambda r, u: not u["edits"] and any(f["slot"] == slot for f in u["fills"])
+
+
+def _refill(r: dict, ui: int, slot: str, **changes) -> None:
+    """Change the first ``slot`` fill of unit ``ui`` and re-render the unit text from the bank pattern, so the
+    text agrees with the forged fill (as a forger would make it)."""
+    u = r["provenance"]["units"][ui]
+    f = next(f for f in u["fills"] if f["slot"] == slot)
+    f.update(changes)
+    replace_unit_text(r, ui, "".join(p.text for p in pieces_of(r, u)))
+
+
+def test_slot_free_text_in_a_fill_fails():
+    r, ui = pick(_fill_unit("DRUG"))
+    _refill(r, ui, "DRUG", text="FORGED")
+    assert has(scan(r), "fill_text_differs_from_pair:DRUG"), scan(r)
+
+
+def test_slot_value_id_must_exist_in_the_bank():
+    r, ui = pick(_fill_unit("AE"))
+    _refill(r, ui, "AE", value_id="pp-000000000000")
+    assert has(scan(r), "fill_not_a_mined_pair:AE"), scan(r)
+
+
+def test_slot_value_row_must_be_of_the_slots_type():
+    r, ui = pick(_fill_unit("IND"))
+    wrong = next(v for v in BANK.value_rows if v["slot"] == "ROUTE")
+    _refill(r, ui, "IND", value_id=wrong["id"], text=wrong["value"])
+    assert has(scan(r), "fill_not_a_declared_value:IND"), scan(r)
+
+
+def test_slot_value_row_must_have_the_replaced_spans_shape():
+    def ok(r, u):
+        return _fill_unit("DOSE")(r, u) and u["kind"] == "structural"
+    r, ui = pick(ok)
+    u = r["provenance"]["units"][ui]
+    cur = IDX.values[next(f for f in u["fills"] if f["slot"] == "DOSE")["value_id"]]
+    wrong = next(v for v in BANK.value_rows if v["slot"] == "DOSE" and v["shape"] != cur["shape"])
+    _refill(r, ui, "DOSE", value_id=wrong["id"], text=wrong["value"])
+    assert has(scan(r), "fill_shape_differs:DOSE"), scan(r)
+
+
+def test_slot_age_must_be_the_mined_value_with_a_sampled_age():
+    r, ui = pick(_fill_unit("AGE"))
+    f = next(f for f in r["provenance"]["units"][ui]["fills"] if f["slot"] == "AGE")
+    _refill(r, ui, "AGE", text=re.sub(r"\d+", "150", f["text"], count=1))
+    assert has(scan(r), "fill_age_not_the_value_with_a_sampled_age"), scan(r)
+    r2, ui2 = pick(_fill_unit("AGE"))
+    f2 = next(f for f in r2["provenance"]["units"][ui2]["fills"] if f["slot"] == "AGE")
+    _refill(r2, ui2, "AGE", text=f2["text"] + " FORGED")
+    assert has(scan(r2), "fill_age_not_the_value_with_a_sampled_age"), scan(r2)
+
+
+def test_slot_sex_word_must_be_a_banked_word_of_the_same_kind():
+    r, ui = pick(_fill_unit("SEX"))
+    f = next(f for f in r["provenance"]["units"][ui]["fills"] if f["slot"] == "SEX")
+    assert f["text"] in V.SEX_WORDS[True] | V.SEX_WORDS[False]
+    noun = f["text"] in V.SEX_WORDS[True]
+    # a banked word, but a pronoun, not one Case.fill picks
+    pron = next(v for v in BANK.values["SEX"] if v["value"] in ("he", "she"))
+    r1 = copy.deepcopy(r)
+    _refill(r1, ui, "SEX", value_id=pron["id"], text=pron["value"])
+    assert has(scan(r1), "fill_sex_word"), scan(r1)
+    # a banked word of the other kind (an adjective where the mined sentence had a noun, or vice versa)
+    swap = next(v for v in BANK.values["SEX"] if v["value"] in V.SEX_WORDS[not noun])
+    _refill(r, ui, "SEX", value_id=swap["id"], text=swap["value"])
+    assert has(scan(r), "fill_sex_word"), scan(r)
+
+
+def test_slot_drug_must_be_the_records_own_pair_and_cdrug_another_drug():
+    r, ui = pick(_fill_unit("DRUG"))
+    other = next(p for p in BANK.pairs if p["id"] != r["meta"]["pair_id"])
+    _refill(r, ui, "DRUG", value_id=other["id"], text=other["drug"])
+    assert has(scan(r), "fill_pair_differs_from_case:DRUG"), scan(r)
+    r2, ui2 = pick(_fill_unit("CDRUG"))
+    own = IDX.pairs[r2["meta"]["pair_id"]]
+    _refill(r2, ui2, "CDRUG", value_id=own["id"], text=own["drug"])
+    assert has(scan(r2), "concomitant_is_the_suspect"), scan(r2)
+
+
+def test_slot_fills_must_match_the_patterns_slots():
+    r, ui = pick(_fill_unit("DRUG"))
+    u = r["provenance"]["units"][ui]
+    u["fills"].append(dict(u["fills"][0]))
+    assert has(scan(r), "fills_differ_from_pattern_slots"), scan(r)
+    r2, ui2 = pick(lambda r, u: u["kind"] == "item" and not u["fills"])
+    r2["provenance"]["units"][ui2]["fills"] = [{"slot": "DOSE", "value_id": BANK.values["DOSE"][0]["id"],
+                                                "text": BANK.values["DOSE"][0]["value"]}]
+    assert has(scan(r2), "fills_differ_from_pattern_slots"), scan(r2)
+
+
+def test_slot_only_entities_outside_structural_sentences():
+    item = next(e for e in BANK.item_rows if "{DRUG}" in e["pattern"])
+    assert V.fill_problem({"slot": "DOSE", "value_id": "x", "text": "x"}, "item", None, IDX, None) == "slot_not_allowed_in_item:DOSE"
+    assert [m.group(1) for m in TOKEN.finditer(item["pattern"])][0] in V.ENTITY_SLOTS
+
+
+# ---- glue: only a space or a newline between units --------------------------------------------------------
+def test_glue_a_listed_separator_replaced_by_words_fails():
+    r = copy.deepcopy(next(x for x in TEMPLATES if x["provenance"]["glue"]))
+    g = r["provenance"]["glue"][0]
+    raw = r["text"].encode("utf-8")
+    forged = b" FORGED "
+    d = len(forged) - (g[1] - g[0])
+    out = raw[:g[0]] + forged + raw[g[1]:]
+    for u in r["provenance"]["units"]:
+        if u["byte_start"] >= g[1]:
+            u["byte_start"] += d
+            u["byte_end"] += d
+    for h in r["provenance"]["glue"][1:]:
+        h[0] += d
+        h[1] += d
+    for f in r["facts"]:
+        if f["byte_start"] >= g[1]:
+            f["byte_start"] += d
+            f["byte_end"] += d
+    g[1], g[2] = g[0] + len(forged), forged.decode()
+    r["text"], r["text_sha256"] = out.decode(), hashlib.sha256(out).hexdigest()
+    assert check(r) == [f"glue_not_listed:{forged.decode()!r}"], check(r)
+
+
+def test_glue_a_free_standing_full_stop_is_not_a_separator():
+    r = copy.deepcopy(next(x for x in TEMPLATES if " " in [g[2] for g in x["provenance"]["glue"]]))
+    g = next(g for g in r["provenance"]["glue"] if g[2] == " ")
+    raw = r["text"].encode("utf-8")
+    out = raw[:g[0]] + b"." + raw[g[1]:]  # same length: nothing else moves
+    g[2] = "."
+    r["text"], r["text_sha256"] = out.decode(), hashlib.sha256(out).hexdigest()
+    assert has(check(r), "glue_not_listed:'.'"), check(r)
+
+
+def test_glue_text_appended_after_the_last_unit_is_unattributed():
+    r = copy.deepcopy(TEMPLATES[0])
+    r["text"] += " FORGED"
+    r["text_sha256"] = hashlib.sha256(r["text"].encode()).hexdigest()
+    assert "unattributed_bytes_after_last_unit" in check(r)
+
+
+def test_glue_text_hidden_inside_a_widened_glue_range_fails():
+    r = copy.deepcopy(next(x for x in TEMPLATES if x["provenance"]["glue"]))
+    g = r["provenance"]["glue"][0]
+    raw = r["text"].encode("utf-8")
+    out = raw[:g[1]] + b"FORGED " + raw[g[1]:]
+    for u in r["provenance"]["units"]:
+        if u["byte_start"] >= g[1]:
+            u["byte_start"] += 7
+            u["byte_end"] += 7
+    for h in r["provenance"]["glue"][1:]:
+        h[0] += 7
+        h[1] += 7
+    for f in r["facts"]:
+        if f["byte_start"] >= g[1]:
+            f["byte_start"] += 7
+            f["byte_end"] += 7
+    r["text"], r["text_sha256"] = out.decode(), hashlib.sha256(out).hexdigest()
+    assert has(check(r), "units_do_not_tile_the_text"), check(r)  # 7 bytes nobody claims
+    g[1] += 7
+    assert has(check(r), "glue_bytes_differ"), check(r)  # claimed by a glue entry whose text is " "
+
+
+def test_glue_count_and_shape_are_checked():
+    r = copy.deepcopy(next(x for x in TEMPLATES if x["provenance"]["glue"]))
+    r["provenance"]["glue"].append([0, 1, " "])
+    assert has(scan(r), "glue_count_differs_from_unit_gaps")
+    r2 = copy.deepcopy(next(x for x in TEMPLATES if x["provenance"]["glue"]))
+    r2["provenance"]["glue"][0] = [True, 2, " "]
+    assert has(scan(r2), "glue_malformed")
+
+
+# ---- the clean-quote field cannot carry text of its own ---------------------------------------------------
+def test_meta_edited_items_must_be_the_replayed_clean_quotes():
+    r = copy.deepcopy(next(x for x in TEMPLATES if x["meta"]["noise"]["edited_items"]))
+    fid = next(iter(r["meta"]["noise"]["edited_items"]))
+    r["meta"]["noise"]["edited_items"][fid] = "FORGED"
+    assert "meta_edited_items_differ_from_replay" in scan(r)
+    r2 = copy.deepcopy(TEMPLATES[0])
+    r2["meta"]["noise"]["edited_items"] = {"f0": "FORGED"}
+    assert "meta_edited_items_differ_from_replay" in scan(r2)
