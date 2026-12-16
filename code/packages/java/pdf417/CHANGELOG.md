@@ -7,6 +7,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## Unreleased
 
+### Changed
+
+- Migrated tests from JUnit 5 to test-bootstrap (L0 runner, local `Assertions` helper); wired BUILD, BUILD_windows and settings.gradle.kts to `java/test-bootstrap`.
+
 - **Windows build.** New `BUILD_windows` running the same gradle command without the POSIX
   lock loop (`while ! mkdir ...; do sleep 1; done; ...; status=$?`), which `cmd /C` cannot run.
   Flagged by the build tool's new Windows env-assignment check.

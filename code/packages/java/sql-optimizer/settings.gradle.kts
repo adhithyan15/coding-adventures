@@ -5,3 +5,4 @@ rootProject.name = "coding-adventures-sql-optimizer"
 // java/sql-planner) and satisfy the BUILD file validator that checks all
 // relative path references in BUILD commands are declared predecessors.
 includeBuild("../sql-planner")
+includeBuild("../test-bootstrap")
