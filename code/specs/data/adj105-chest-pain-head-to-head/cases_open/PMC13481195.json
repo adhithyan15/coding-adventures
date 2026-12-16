@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13481195",
+ "license": "cc by",
+ "source_doi": "10.3389/fcvm.2026.1875853",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 69-year-old woman presented to the emergency department with stabbing chest pain radiating to the back. Preoperative evaluation revealed a history of hypertension and gastroesophageal reflux disease, treated with an angiotensin receptor blocker, beta-blocker, and proton pump inhibitor. The patient was a non-smoker, had no relevant family history, and was not receiving anticoagulant or antiplatelet therapy. On admission, the patient was hemodynamically stable, with unremarkable physical examination findings. Routine blood tests, renal and liver function, cardiac biomarkers, and transthoracic echocardiography were unremarkable",
+ "ground_truth_excerpts": {
+  "acs": "Acute coronary syndrome was initially considered in the differential diagnosis but was excluded based on negative cardiac biomarkers and a normal electrocardiogram.",
+  "final_dx": "Imaging demonstrated an aortic arch intramural hematoma with a maximum thickness of 8 mm extending from the mid-aortic arch to the origin of the celiac trunk ().",
+  "disposition": "The patient was then referred to our Cardiac Surgery Unit. defines the complete timeline of events that characterized the patient's clinical course."
+ }
+}

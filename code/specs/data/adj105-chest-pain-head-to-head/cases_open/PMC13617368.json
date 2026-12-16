@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13617368",
+ "license": "cc by",
+ "source_doi": "10.3389/fcvm.2026.1906135",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 31-year-old male patient with a known history of hypertension presented to our center with atypical chest pain and progressively worsening exertional dyspnea. Physical examination revealed a blood pressure of 140/78 mmHg, heart rate of 96 beats per minute, and oxygen saturation of 96% on room air. A grade III/VI to-and-fro murmur was detected from cardiac auscultation. The patient was examined using a 12-lead electrocardiogram, showing a normal sinus rhythm with slight right axis deviation, which possibly reflects a right ventricular volume loading from the left-to-right shunt. Left ventricular hypertrophy exists without any ischemic signs or conduction abnormalities. Chest radiography also revealed cardiomegaly.",
+ "ground_truth_excerpts": {
+  "acs": "The patient was examined using a 12-lead electrocardiogram, showing a normal sinus rhythm with slight right axis deviation, which possibly reflects a right ventricular volume loading from the left-to-right shunt. Left ventricular hypertrophy exists without any ischemic signs or conduction abnormalities. Bedside transthoracic echocardiography (TTE) and TEE confirmed a ruptured aneurysm in the right coronary cusp of the sinus of Valsalva with shunting into the right atrium ().",
+  "final_dx": "Bedside transthoracic echocardiography (TTE) and TEE confirmed a ruptured aneurysm in the right coronary cusp of the sinus of Valsalva with shunting into the right atrium ().",
+  "disposition": "Bedside transthoracic echocardiography (TTE) and TEE confirmed a ruptured aneurysm in the right coronary cusp of the sinus of Valsalva with shunting into the right atrium ()."
+ }
+}

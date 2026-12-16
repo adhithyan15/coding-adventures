@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13529536",
+ "license": "cc by",
+ "source_doi": "10.3389/fcvm.2026.1865719",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 54-year-old man with no significant medical history presented to the emergency department with persistent chest pain accompanied by sweating and nausea for two hours. The patient had a history of smoking, hypertension and dyslipidemia. There was no history of diabetes, family history or other cardiovascular risk factors. The 12-lead ECG revealed an upsloping ST-segment depression of up to 4 mm at the J point in leads V2–V6 and lead I; tall, symmetrical T waves in leads V2–V5; 2 mm J point elevation in lead aVR; and a 2 mm ST-segment depression in the inferior leads On arrival, the patient's heart rate was 90 beats/min, and blood pressure was 80/50 mmHg. Crackles were auscultated in the lungs, and heart sounds were regular without murmurs, rubs, or gallops.",
+ "ground_truth_excerpts": {
+  "acs": "The patient received loading-dose antiplatelet therapy with aspirin enteric-coated tablets 300 mg and ticagrelor 180 mg, together with rosuvastatin 10 mg. Emergency coronary angiography revealed total occlusion of the LMCA with antegrade TIMI grade 0 flow (), no collateral channels, and no significant obstructive coronary disease in the RCA (). A 3.5 mm × 21 mm drug-eluting stent was implanted in the LMCA ().",
+  "final_dx": "The patient received loading-dose antiplatelet therapy with aspirin enteric-coated tablets 300 mg and ticagrelor 180 mg, together with rosuvastatin 10 mg. Emergency coronary angiography revealed total occlusion of the LMCA with antegrade TIMI grade 0 flow (), no collateral channels, and no significant obstructive coronary disease in the RCA ().",
+  "disposition": "The patient received loading-dose antiplatelet therapy with aspirin enteric-coated tablets 300 mg and ticagrelor 180 mg, together with rosuvastatin 10 mg. Emergency coronary angiography revealed total occlusion of the LMCA with antegrade TIMI grade 0 flow (), no collateral channels, and no significant obstructive coronary disease in the RCA ()."
+ }
+}

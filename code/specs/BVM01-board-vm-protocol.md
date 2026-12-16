@@ -554,3 +554,28 @@ If the board is running a background program, it must still accept `STOP`,
 - Multiplexed request streams for boards with RTOS support.
 - Binary trace streaming for instruction-level debugging.
 - Negotiated vendor extension schemas.
+
+## Host operation response mapping (BVM04e additive)
+
+The following host-operation checks add no wire tags and do not change
+request-only board admission. Operation requests use flags exactly `0x01` and
+nonzero IDs. Successful responses use flags exactly `0x02`, matching outer ID,
+expected response type, and the identity checks below. ERROR is decoded only
+with flags exactly `0x06`, type `ERROR`, matching outer ID, and matching inner
+`ErrorPayload.request_id`.
+
+| Request | Response | Required identity |
+|---|---|---|
+| `CAPS_QUERY` | `CAPS_REPORT` | Complete bounded header and declared descriptors, preserving order and duplicates. |
+| `PROGRAM_BEGIN` | `PROGRAM_BEGIN` | Program ID, format, total length, and CRC32 declaration echo. |
+| `PROGRAM_CHUNK` | `PROGRAM_CHUNK` | Program ID, offset, length, and exact bytes echo. |
+| `PROGRAM_END` | `PROGRAM_END` | Program ID echo and no trailing payload. |
+| `RUN` | `RUN_REPORT` | Program ID equals the last successfully uploaded/requested ID; status and bounded returns are valid. |
+| `STOP` | `RUN_REPORT` | Status is `stopped`; reported program ID may be zero when no program is loaded. |
+
+CAPS, RUN, and STOP board errors are recoverable when validly correlated.
+BEGIN, CHUNK, and END board errors are fatal because remote upload state is
+ambiguous. Transport, malformed-response, identity, cancellation, and
+deadline failures after dispatch are fatal under the host session contract.
+This mapping does not define a compiler, software-blink module, transport,
+hardware behavior, or provider qualification.
