@@ -6,7 +6,6 @@
     "@vscode/vsce",
     "electron-builder",
     "esbuild",
-    "jest",
     "npm",
     "playwright",
     "ts-node",
