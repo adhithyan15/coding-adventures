@@ -1,5 +1,11 @@
 # Changelog — md5-native (Kotlin)
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from kotlin.test (JUnit 5 platform) to test-bootstrap; wired BUILD/BUILD_windows/settings (runTests JavaExec, native library path preserved).
+
 ## 0.1.0 — 2026-07-11
 
 ### Added

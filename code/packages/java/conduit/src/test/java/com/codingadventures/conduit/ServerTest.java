@@ -1,33 +1,82 @@
 package com.codingadventures.conduit;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+import static com.codingadventures.conduit.TestKit.require;
 
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.Suite;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
 import java.time.Duration;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
-import org.junit.jupiter.api.AfterAll;
-import org.junit.jupiter.api.BeforeAll;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestInstance;
-import org.junit.jupiter.api.Timeout;
 
 /**
  * End-to-end tests: a real server on an OS-assigned port, driven over HTTP with
  * {@link HttpClient}. One application with every feature is started once and
  * shared across the test methods.
  *
- * <p>A class-level {@link Timeout} fails any test (or lifecycle method) that
- * runs longer than 30s, so a hung server/dispatch surfaces as a clear failure
- * instead of stalling the whole CI job toward the multi-hour default limit.
+ * <p>Every case (and the server start-up) is bounded to 30s by a watchdog, so a
+ * hung server/dispatch surfaces as a clear failure instead of stalling the
+ * whole CI job toward the multi-hour default limit. The shared server is
+ * started lazily on first use and stopped by {@link #shutdown()} after the
+ * suite finishes.
  */
-@TestInstance(TestInstance.Lifecycle.PER_CLASS)
-@Timeout(value = 30, unit = TimeUnit.SECONDS)
-class ServerTest {
+final class ServerTest {
+
+    private static final long TIMEOUT_SECONDS = 30;
+
+    private final ExecutorService watchdog = Executors.newCachedThreadPool(r -> {
+        Thread t = new Thread(r, "server-test-watchdog");
+        t.setDaemon(true);
+        return t;
+    });
+    private boolean started;
+
+    /** Runs {@code body} under the 30s watchdog, rethrowing whatever it threw. */
+    private void bounded(Expect.ThrowingRunnable body) throws Throwable {
+        Future<?> f = watchdog.submit(() -> {
+            try {
+                ensureStarted();
+                body.run();
+            } catch (Throwable t) {
+                throw new RuntimeException(t);
+            }
+        });
+        try {
+            f.get(TIMEOUT_SECONDS, TimeUnit.SECONDS);
+        } catch (java.util.concurrent.TimeoutException e) {
+            f.cancel(true);
+            throw new AssertionError("timed out after " + TIMEOUT_SECONDS + "s");
+        } catch (java.util.concurrent.ExecutionException e) {
+            throw e.getCause().getCause() != null ? e.getCause().getCause() : e.getCause();
+        }
+    }
+
+    private void addCase(Suite suite, String name, Expect.ThrowingRunnable body) {
+        TestKit.add(suite, "ServerTest." + name, () -> bounded(body));
+    }
+
+    void register(Suite suite) {
+        addCase(suite, "rootReturnsHtml", this::rootReturnsHtml);
+        addCase(suite, "pingReturnsText", this::pingReturnsText);
+        addCase(suite, "healthReturnsJson", this::healthReturnsJson);
+        addCase(suite, "routeParamCaptured", this::routeParamCaptured);
+        addCase(suite, "queryParamsParsed", this::queryParamsParsed);
+        addCase(suite, "echoReturnsBody", this::echoReturnsBody);
+        addCase(suite, "beforeFilterHalts", this::beforeFilterHalts);
+        addCase(suite, "redirectReturns302WithLocation", this::redirectReturns302WithLocation);
+        addCase(suite, "haltResponseReturns403", this::haltResponseReturns403);
+        addCase(suite, "thrownHaltExceptionReturnsStatus", this::thrownHaltExceptionReturnsStatus);
+        addCase(suite, "thrownErrorRoutesToErrorHandler", this::thrownErrorRoutesToErrorHandler);
+        addCase(suite, "notFoundHandlerRuns", this::notFoundHandlerRuns);
+        addCase(suite, "serverMetadata", this::serverMetadata);
+        addCase(suite, "runningTogglesAfterStop", this::runningTogglesAfterStop);
+    }
 
     private Application app;
     private Server server;
@@ -37,8 +86,11 @@ class ServerTest {
             .connectTimeout(Duration.ofSeconds(5))
             .build();
 
-    @BeforeAll
-    void startServer() throws Exception {
+    private synchronized void ensureStarted() throws Exception {
+        if (started) {
+            return;
+        }
+        started = true;
         app = new Application();
         app.before(req -> req.path().equals("/down") ? Responses.halt(503, "Maintenance") : null)
                 .get("/", req -> Responses.html("<h1>OK</h1>"))
@@ -66,8 +118,9 @@ class ServerTest {
         port = server.localPort();
     }
 
-    @AfterAll
-    void stopServer() {
+    /** Stops the shared server and application (the old @AfterAll). */
+    void shutdown() {
+        watchdog.shutdownNow();
         if (server != null) {
             server.stop();
             server.close();
@@ -96,92 +149,78 @@ class ServerTest {
         return client.send(request, HttpResponse.BodyHandlers.ofString());
     }
 
-    @Test
     void rootReturnsHtml() throws Exception {
         HttpResponse<String> r = get("/");
-        assertEquals(200, r.statusCode());
-        assertEquals("<h1>OK</h1>", r.body());
-        assertTrue(r.headers().firstValue("content-type").orElse("").contains("text/html"));
+        expect(r.statusCode()).toBe(200);
+        expect(r.body()).toBe("<h1>OK</h1>");
+        expect(r.headers().firstValue("content-type").orElse("").contains("text/html")).toBeTrue();
     }
 
-    @Test
     void pingReturnsText() throws Exception {
-        assertEquals("pong", get("/ping").body());
+        expect(get("/ping").body()).toBe("pong");
     }
 
-    @Test
     void healthReturnsJson() throws Exception {
         HttpResponse<String> r = get("/health");
-        assertEquals(200, r.statusCode());
-        assertTrue(r.body().contains("\"ok\":true"));
+        expect(r.statusCode()).toBe(200);
+        expect(r.body().contains("\"ok\":true")).toBeTrue();
     }
 
-    @Test
     void routeParamCaptured() throws Exception {
-        assertEquals("Hello Adhithya", get("/hello/Adhithya").body());
+        expect(get("/hello/Adhithya").body()).toBe("Hello Adhithya");
     }
 
-    @Test
     void queryParamsParsed() throws Exception {
-        assertEquals("q=hello", get("/search?q=hello&n=5").body());
+        expect(get("/search?q=hello&n=5").body()).toBe("q=hello");
     }
 
-    @Test
     void echoReturnsBody() throws Exception {
         HttpResponse<String> r = post("/echo", "hello world");
-        assertEquals(200, r.statusCode());
-        assertEquals("hello world", r.body());
+        expect(r.statusCode()).toBe(200);
+        expect(r.body()).toBe("hello world");
     }
 
-    @Test
     void beforeFilterHalts() throws Exception {
         HttpResponse<String> r = get("/down");
-        assertEquals(503, r.statusCode());
-        assertEquals("Maintenance", r.body());
+        expect(r.statusCode()).toBe(503);
+        expect(r.body()).toBe("Maintenance");
     }
 
-    @Test
     void redirectReturns302WithLocation() throws Exception {
         HttpResponse<String> r = get("/old");
-        assertEquals(302, r.statusCode());
-        assertEquals("/new", r.headers().firstValue("location").orElse(""));
+        expect(r.statusCode()).toBe(302);
+        expect(r.headers().firstValue("location").orElse("")).toBe("/new");
     }
 
-    @Test
     void haltResponseReturns403() throws Exception {
         HttpResponse<String> r = get("/forbidden");
-        assertEquals(403, r.statusCode());
-        assertEquals("Forbidden", r.body());
+        expect(r.statusCode()).toBe(403);
+        expect(r.body()).toBe("Forbidden");
     }
 
-    @Test
     void thrownHaltExceptionReturnsStatus() throws Exception {
         HttpResponse<String> r = get("/deephalt");
-        assertEquals(401, r.statusCode());
-        assertEquals("deep", r.body());
+        expect(r.statusCode()).toBe(401);
+        expect(r.body()).toBe("deep");
     }
 
-    @Test
     void thrownErrorRoutesToErrorHandler() throws Exception {
         HttpResponse<String> r = get("/boom");
-        assertEquals(500, r.statusCode());
-        assertTrue(r.body().contains("kaboom"), r.body());
+        expect(r.statusCode()).toBe(500);
+        require(r.body().contains("kaboom"), r.body());
     }
 
-    @Test
     void notFoundHandlerRuns() throws Exception {
         HttpResponse<String> r = get("/missing");
-        assertEquals(404, r.statusCode());
-        assertTrue(r.body().contains("Not Found: /missing"));
+        expect(r.statusCode()).toBe(404);
+        expect(r.body().contains("Not Found: /missing")).toBeTrue();
     }
 
-    @Test
     void serverMetadata() {
-        assertTrue(port > 0);
-        assertTrue(server.running());
+        expect(port > 0).toBeTrue();
+        expect(server.running()).toBeTrue();
     }
 
-    @Test
     void runningTogglesAfterStop() throws Exception {
         try (Application a = new Application()) {
             a.get("/", req -> Responses.text("ok"));
@@ -192,9 +231,9 @@ class ServerTest {
             // pattern). Stopping the instant after serveBackground() can race
             // the loop's startup on some platforms.
             Thread.sleep(150);
-            assertTrue(s.running());
+            expect(s.running()).toBeTrue();
             s.stop();
-            assertFalse(s.running());
+            expect(s.running()).toBeFalse();
             s.close();
         }
     }
