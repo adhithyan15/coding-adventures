@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 / kotlin.test to test-bootstrap (L0 runner via a `runTests` task; one suite entry point `TestMain.kt`); wired BUILD/BUILD_windows/settings.
+
 ## 0.1.0
 
 - add the Kotlin port of `cowsay`, parsing `code/specs/cowsay.json` via

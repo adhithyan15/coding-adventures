@@ -1,0 +1,26 @@
+{
+ "naranjo/oa_case_report_label": {
+  "query": "(Naranjo) AND OPEN_ACCESS:y AND FIRST_PDATE:[2026-07-01 TO 2026-12-31] AND (PUB_TYPE:\"Case Reports\" OR TITLE_ABS:\"case report\")",
+  "hitCount": 238
+ },
+ "naranjo/oa_any_type": {
+  "query": "(Naranjo) AND OPEN_ACCESS:y AND FIRST_PDATE:[2026-07-01 TO 2026-12-31]",
+  "hitCount": 593
+ },
+ "naranjo/any_access": {
+  "query": "(Naranjo) AND FIRST_PDATE:[2026-07-01 TO 2026-12-31]",
+  "hitCount": 765
+ },
+ "who_umc/oa_case_report_label": {
+  "query": "((\"WHO-UMC\" OR \"WHO UMC\" OR \"Uppsala Monitoring Centre\")) AND OPEN_ACCESS:y AND FIRST_PDATE:[2026-07-01 TO 2026-12-31] AND (PUB_TYPE:\"Case Reports\" OR TITLE_ABS:\"case report\")",
+  "hitCount": 42
+ },
+ "who_umc/oa_any_type": {
+  "query": "((\"WHO-UMC\" OR \"WHO UMC\" OR \"Uppsala Monitoring Centre\")) AND OPEN_ACCESS:y AND FIRST_PDATE:[2026-07-01 TO 2026-12-31]",
+  "hitCount": 189
+ },
+ "who_umc/any_access": {
+  "query": "((\"WHO-UMC\" OR \"WHO UMC\" OR \"Uppsala Monitoring Centre\")) AND FIRST_PDATE:[2026-07-01 TO 2026-12-31]",
+  "hitCount": 211
+ }
+}

@@ -69,6 +69,8 @@ dependencies = [
  "asciimath",
  "bignum-core",
  "cas-solve",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "grammar-tools",
  "latex",
  "lexer",
@@ -1259,6 +1261,18 @@ dependencies = [
  "board-vm-client",
  "board-vm-loopback",
  "board-vm-stream",
+]
+
+[[package]]
+name = "board-vm-tcp-server"
+version = "0.1.0"
+dependencies = [
+ "board-vm-device",
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
 ]
 
 [[package]]
@@ -7261,6 +7275,15 @@ dependencies = [
  "rng",
  "terrain-lod",
  "trig",
+]
+
+[[package]]
+name = "game-grid-nav"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]

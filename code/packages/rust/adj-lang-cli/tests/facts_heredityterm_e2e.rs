@@ -7,6 +7,8 @@
 
 mod common;
 
+#[path = "common/envelope.rs"]
+mod envelope;
 #[path = "common/scratch.rs"]
 mod scratch;
 use scratch::scratch;
@@ -367,7 +369,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
         "the shipped column names are unchanged"
     );
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"Genetics is the branch of biology concerned with the study of inheritance, including the interplay of genes, DNA variation and their interactions with environmental factors.\"\n    locator \"https://www.genome.gov/genetics-glossary/Genetics\"\n    trust authoritative"
         ),
         "the envelope carries the glossary's definition of genetics, verbatim"

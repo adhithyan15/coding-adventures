@@ -4,53 +4,67 @@
 
 package com.codingadventures.scytalecipher
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
 
-class GeneratedClassicalCipherFixtureTest {
-    private fun scalars(vararg values: Int): String = values.joinToString("") { String(java.lang.Character.toChars(it)) }
+private fun scalars(vararg values: Int): String = values.joinToString("") { String(java.lang.Character.toChars(it)) }
 
-    @Test
-    fun matchesAllNormativeScytaleCases() {
+private fun expectIllegalArgument(action: () -> Unit): IllegalArgumentException {
+    try {
+        action()
+    } catch (error: IllegalArgumentException) {
+        return error
+    } catch (other: Throwable) {
+        throw BootstrapAssertionError("expected IllegalArgumentException, got " + other.javaClass.name)
+    }
+    throw BootstrapAssertionError("expected IllegalArgumentException, but nothing was thrown")
+}
+
+fun registerGeneratedClassicalCipherFixtureCases(suite: Suite) {
+    suite.add("generated-matches-all-normative-scytale-cases") {
         // classical-ciphers-v1-scytale-worked-encrypt
-        assertEquals(scalars(72, 76, 87, 76, 69, 79, 79, 68, 76, 32, 82, 32), ScytaleCipher.encrypt(scalars(72, 69, 76, 76, 79, 32, 87, 79, 82, 76, 68), 3))
+        expect(ScytaleCipher.encrypt(scalars(72, 69, 76, 76, 79, 32, 87, 79, 82, 76, 68), 3)).toBe(scalars(72, 76, 87, 76, 69, 79, 79, 68, 76, 32, 82, 32))
         // classical-ciphers-v1-scytale-worked-decrypt
-        assertEquals(scalars(72, 69, 76, 76, 79, 32, 87, 79, 82, 76, 68), ScytaleCipher.decrypt(scalars(72, 76, 87, 76, 69, 79, 79, 68, 76, 32, 82, 32), 3))
+        expect(ScytaleCipher.decrypt(scalars(72, 76, 87, 76, 69, 79, 79, 68, 76, 32, 82, 32), 3)).toBe(scalars(72, 69, 76, 76, 79, 32, 87, 79, 82, 76, 68))
         // classical-ciphers-v1-scytale-ragged-decrypt
-        assertEquals(scalars(65, 67, 69, 70, 66, 68), ScytaleCipher.decrypt(scalars(65, 66, 67, 68, 69, 70), 4))
+        expect(ScytaleCipher.decrypt(scalars(65, 66, 67, 68, 69, 70), 4)).toBe(scalars(65, 67, 69, 70, 66, 68))
         // classical-ciphers-v1-scytale-unicode-encrypt
-        assertEquals(scalars(65, 233, 128512, 32, 66, 32), ScytaleCipher.encrypt(scalars(65, 128512, 66, 233), 3))
+        expect(ScytaleCipher.encrypt(scalars(65, 128512, 66, 233), 3)).toBe(scalars(65, 233, 128512, 32, 66, 32))
         // classical-ciphers-v1-scytale-unicode-decrypt
-        assertEquals(scalars(65, 128512, 66, 233), ScytaleCipher.decrypt(scalars(65, 233, 128512, 32, 66, 32), 3))
+        expect(ScytaleCipher.decrypt(scalars(65, 233, 128512, 32, 66, 32), 3)).toBe(scalars(65, 128512, 66, 233))
         // classical-ciphers-v1-scytale-combining-scalar-encrypt
-        assertEquals(scalars(65, 66, 101, 32, 769, 32), ScytaleCipher.encrypt(scalars(65, 101, 769, 66), 3))
+        expect(ScytaleCipher.encrypt(scalars(65, 101, 769, 66), 3)).toBe(scalars(65, 66, 101, 32, 769, 32))
         // classical-ciphers-v1-scytale-combining-scalar-decrypt
-        assertEquals(scalars(65, 101, 769, 66), ScytaleCipher.decrypt(scalars(65, 66, 101, 32, 769, 32), 3))
+        expect(ScytaleCipher.decrypt(scalars(65, 66, 101, 32, 769, 32), 3)).toBe(scalars(65, 101, 769, 66))
         // classical-ciphers-v1-scytale-genuine-trailing-space-encrypt
-        assertEquals(scalars(69, 32, 78, 32, 68, 32), ScytaleCipher.encrypt(scalars(69, 78, 68, 32), 3))
+        expect(ScytaleCipher.encrypt(scalars(69, 78, 68, 32), 3)).toBe(scalars(69, 32, 78, 32, 68, 32))
         // classical-ciphers-v1-scytale-genuine-trailing-space-loss
-        assertEquals(scalars(69, 78, 68), ScytaleCipher.decrypt(scalars(69, 32, 78, 32, 68, 32), 3))
+        expect(ScytaleCipher.decrypt(scalars(69, 32, 78, 32, 68, 32), 3)).toBe(scalars(69, 78, 68))
         // classical-ciphers-v1-scytale-trailing-tab-retained
-        assertEquals(scalars(65, 66, 9), ScytaleCipher.decrypt(scalars(65, 9, 66, 32), 2))
+        expect(ScytaleCipher.decrypt(scalars(65, 9, 66, 32), 2)).toBe(scalars(65, 66, 9))
         // classical-ciphers-v1-scytale-newline-nbsp-retained
-        assertEquals(scalars(65, 9, 10, 160), ScytaleCipher.decrypt(scalars(65, 160, 9, 32, 10, 32), 3))
+        expect(ScytaleCipher.decrypt(scalars(65, 160, 9, 32, 10, 32), 3)).toBe(scalars(65, 9, 10, 160))
         // classical-ciphers-v1-scytale-empty-before-low-key
-        assertEquals(scalars(), ScytaleCipher.encrypt(scalars(), -1))
+        expect(ScytaleCipher.encrypt(scalars(), -1)).toBe(scalars())
         // classical-ciphers-v1-scytale-empty-before-high-key
-        assertEquals(scalars(), ScytaleCipher.decrypt(scalars(), 8194))
+        expect(ScytaleCipher.decrypt(scalars(), 8194)).toBe(scalars())
         // classical-ciphers-v1-scytale-invalid-low-key
-        val invalidError0 = assertThrows<IllegalArgumentException> { ScytaleCipher.encrypt(scalars(65), 1) }
-        assertEquals(scalars(115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121), if (invalidError0.message?.let { it.startsWith(scalars(107, 101, 121)) && it.contains(scalars(109, 117, 115, 116)) } == true) scalars(115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121) else scalars(117, 110, 101, 120, 112, 101, 99, 116, 101, 100, 45, 101, 114, 114, 111, 114))
+        val invalidError0 = expectIllegalArgument { ScytaleCipher.encrypt(scalars(65), 1) }
+        expect(if (invalidError0.message?.let { it.startsWith(scalars(107, 101, 121)) && it.contains(scalars(109, 117, 115, 116)) } == true) scalars(115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121) else scalars(117, 110, 101, 120, 112, 101, 99, 116, 101, 100, 45, 101, 114, 114, 111, 114)).toBe(scalars(115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121))
         // classical-ciphers-v1-scytale-invalid-high-key
-        val invalidError1 = assertThrows<IllegalArgumentException> { ScytaleCipher.decrypt(scalars(65, 66, 67), 4) }
-        assertEquals(scalars(115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121), if (invalidError1.message?.let { it.startsWith(scalars(107, 101, 121)) && it.contains(scalars(109, 117, 115, 116)) } == true) scalars(115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121) else scalars(117, 110, 101, 120, 112, 101, 99, 116, 101, 100, 45, 101, 114, 114, 111, 114))
+        val invalidError1 = expectIllegalArgument { ScytaleCipher.decrypt(scalars(65, 66, 67), 4) }
+        expect(if (invalidError1.message?.let { it.startsWith(scalars(107, 101, 121)) && it.contains(scalars(109, 117, 115, 116)) } == true) scalars(115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121) else scalars(117, 110, 101, 120, 112, 101, 99, 116, 101, 100, 45, 101, 114, 114, 111, 114)).toBe(scalars(115, 99, 121, 116, 97, 108, 101, 45, 105, 110, 118, 97, 108, 105, 100, 45, 107, 101, 121))
         // classical-ciphers-v1-scytale-brute-force-ascending
-        assertEquals(listOf(ScytaleCipher.BruteForceResult(2, scalars(72, 79, 76, 68, 87, 76, 76, 32, 69, 82, 79)), ScytaleCipher.BruteForceResult(3, scalars(72, 69, 76, 76, 79, 32, 87, 79, 82, 76, 68)), ScytaleCipher.BruteForceResult(4, scalars(72, 76, 79, 32, 76, 69, 68, 82, 87, 79, 76)), ScytaleCipher.BruteForceResult(5, scalars(72, 76, 79, 76, 82, 76, 69, 68, 32, 32, 87, 79)), ScytaleCipher.BruteForceResult(6, scalars(72, 87, 69, 79, 76, 82, 76, 76, 79, 68))), ScytaleCipher.bruteForce(scalars(72, 76, 87, 76, 69, 79, 79, 68, 76, 32, 82, 32)))
+        val brute = ScytaleCipher.bruteForce(scalars(72, 76, 87, 76, 69, 79, 79, 68, 76, 32, 82, 32))
+        expect(brute.map { it.key }).toEqual(listOf(2, 3, 4, 5, 6))
+        expect(brute.map { it.text }).toEqual(listOf(scalars(72, 79, 76, 68, 87, 76, 76, 32, 69, 82, 79), scalars(72, 69, 76, 76, 79, 32, 87, 79, 82, 76, 68), scalars(72, 76, 79, 32, 76, 69, 68, 82, 87, 79, 76), scalars(72, 76, 79, 76, 82, 76, 69, 68, 32, 32, 87, 79), scalars(72, 87, 69, 79, 76, 82, 76, 76, 79, 68)))
         // classical-ciphers-v1-scytale-brute-force-short
-        assertEquals(emptyList(), ScytaleCipher.bruteForce(scalars(65, 66, 67)))
+        expect(ScytaleCipher.bruteForce(scalars(65, 66, 67)).isEmpty()).toBeTrue()
         // classical-ciphers-v1-scytale-brute-force-preflight-limit
-        val limitError = assertThrows<IllegalArgumentException> { ScytaleCipher.bruteForce(scalars(65).repeat(4097)) }
-        assertEquals(scalars(115, 99, 121, 116, 97, 108, 101, 45, 98, 114, 117, 116, 101, 45, 102, 111, 114, 99, 101, 45, 108, 105, 109, 105, 116), limitError.message)
+        val limitError = expectIllegalArgument { ScytaleCipher.bruteForce(scalars(65).repeat(4097)) }
+        expect(limitError.message).toBe(scalars(115, 99, 121, 116, 97, 108, 101, 45, 98, 114, 117, 116, 101, 45, 102, 111, 114, 99, 101, 45, 108, 105, 109, 105, 116))
+        Verdict.Pass
     }
 }

@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13759019",
+ "license": "cc by",
+ "source_doi": "10.7759/cureus.118227",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 32-year-old man of Indian origin, living in the United Kingdom since 2021, presented with worsening right-sided pleuritic chest pain on a background of intermittent chest pain for approximately two years. The pain had become significantly more severe over the preceding three weeks and was described as sharp and exacerbated by deep inspiration and coughing. He also reported several months of night sweats and a persistent dry cough. There was no associated dyspnea, hemoptysis, recent travel, known tuberculosis exposure, smoking history, alcohol use, or recreational drug use. His medical history was notable only for well-controlled asthma. On admission, the patient was hemodynamically stable, with a blood pressure of 115/83 mmHg, heart rate of 86 beats/min, respiratory rate of 17 breaths/min, oxygen saturation of 98% on room air, and temperature of 36°C. He appeared comfortable at rest and was not in respiratory distress. Respiratory examination demonstrated mildly reduced right-sided chest expansion and reduced air entry over the right hemithorax, with dullness to percussion over the affected area.",
+ "ground_truth_excerpts": {
+  "acs": "Contrast-enhanced CT of the thorax, abdomen, and pelvis demonstrated a right posterior pleural collection extending through the chest wall into the adjacent paraspinal musculature, consistent with EN (Figures -).",
+  "final_dx": "Contrast-enhanced CT of the thorax, abdomen, and pelvis demonstrated a right posterior pleural collection extending through the chest wall into the adjacent paraspinal musculature, consistent with EN (Figures -). A diagnosis of tuberculous EN was therefore confirmed.",
+  "disposition": "Given the chronic constitutional symptoms, imaging findings, and epidemiological background, tuberculous EN was considered the leading diagnosis."
+ }
+}

@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13812971",
+ "license": "cc by",
+ "source_doi": "10.7759/cureus.118710",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "We present the case of a 26-year-old Caucasian male complaining of severe pain throughout the left hemithorax during a family dinner. The pain had started suddenly 36 hours earlier and was described as a sharp, stabbing sensation (7/10 on the visual analog scale), nonradiating, accompanied by movement limitation and progressively worsening dyspnea that disrupted his sleep the previous night. He denied trauma, cough, or fever. His family perceived the symptoms as intestinal colic. The pain did not respond to 1 g of oral paracetamol. His personal history includes tobacco smoking starting at age 17, consuming 10 cigarettes/day (4.5 pack-years), and having stopped smoking five days prior to symptom onset. He denied any previous history of cough, dyspnea, chest pain, known recent infections, alcohol or substance abuse, allergies, or recent travel. His immunization status was up to date according to the National Vaccination Program, and he was taking no chronic medications. His family history includes the following: maternal grandfather, a smoker with dyslipidemia, arterial hypertension, and Parkinson's disease; maternal grandmother with arterial hypertension, dyslipidemia, and glaucoma; and mother, a former smoker with Crohn's disease.",
+ "ground_truth_excerpts": {
+  "acs": "A chest radiograph was performed and demonstrated complete hyperlucency and an absence of lung markings throughout the left hemithorax, accompanied by a rightward shift of the mediastinum and trachea, consistent with a left-sided tension pneumothorax (Figure ).",
+  "final_dx": "A chest radiograph was performed and demonstrated complete hyperlucency and an absence of lung markings throughout the left hemithorax, accompanied by a rightward shift of the mediastinum and trachea, consistent with a left-sided tension pneumothorax (Figure ).",
+  "disposition": "A post-procedure chest X-ray confirmed complete left lung re-expansion (Figure )."
+ }
+}
