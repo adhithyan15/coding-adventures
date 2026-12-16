@@ -326,7 +326,7 @@ final class SpecLoader {
             }
 
             int variadicMin = intValue(argumentNode, "variadic_min", required ? 1 : 0);
-            Integer variadicMax = nullableInt(get(argumentNode, "variadic_max"));
+            Integer variadicMax = nullableInt(get(argumentNode, "variadic_max"), "variadic_max");
             arguments.add(new ArgumentDef(
                     id,
                     displayName,
@@ -470,28 +470,48 @@ final class SpecLoader {
 
     private static int intValue(JsonValue node, String fieldName, int defaultValue) {
         JsonValue child = present(node, fieldName);
-        return child == null ? defaultValue : asInt(child, defaultValue);
+        return child == null ? defaultValue : asInt(child, fieldName, defaultValue);
     }
 
-    private static Integer nullableInt(JsonValue node) {
+    private static Integer nullableInt(JsonValue node, String fieldName) {
         if (node == null || node instanceof JsonNull) {
             return null;
         }
-        return asInt(node, 0);
+        return asInt(node, fieldName, 0);
     }
 
-    /** Numbers narrow like a Java cast; numeric strings are parsed; anything else is the default. */
-    private static int asInt(JsonValue node, int defaultValue) {
+    /**
+     * Numbers and numeric strings are read as ints; anything else is the default. A value that does
+     * not fit an int is an error: Jackson wrapped integers (4294967297 became 1) and saturated
+     * decimals, which silently turned a bad bound into a different, plausible one.
+     */
+    private static int asInt(JsonValue node, String fieldName, int defaultValue) {
         return switch (node) {
             case JsonNumber number -> number.isInteger()
-                    ? number.toBigInteger().intValue()
-                    : (int) number.doubleValue();
-            case JsonString string -> parseAsInt(string.value(), defaultValue);
+                    ? exactInt(number.toBigInteger(), fieldName)
+                    : exactInt(number.doubleValue(), fieldName);
+            case JsonString string -> parseAsInt(string.value(), fieldName, defaultValue);
             default -> defaultValue;
         };
     }
 
-    private static int parseAsInt(String raw, int defaultValue) {
+    private static int exactInt(BigInteger value, String fieldName) {
+        try {
+            return value.intValueExact();
+        } catch (ArithmeticException tooBig) {
+            throw new SpecError("Field '" + fieldName + "' is out of range for a 32-bit integer: " + value);
+        }
+    }
+
+    /** A decimal truncates toward zero, as a cast does, but only inside the int range. */
+    private static int exactInt(double value, String fieldName) {
+        if (!(value > Integer.MIN_VALUE - 1.0 && value < Integer.MAX_VALUE + 1.0)) {
+            throw new SpecError("Field '" + fieldName + "' is out of range for a 32-bit integer: " + value);
+        }
+        return (int) value;
+    }
+
+    private static int parseAsInt(String raw, String fieldName, int defaultValue) {
         String text = raw.trim();
         if (text.startsWith("+")) {
             text = text.substring(1);
@@ -506,7 +526,7 @@ final class SpecLoader {
             }
         }
         try {
-            return digitsOnly ? Integer.parseInt(text) : (int) Double.parseDouble(text);
+            return digitsOnly ? exactInt(new BigInteger(text), fieldName) : exactInt(Double.parseDouble(text), fieldName);
         } catch (NumberFormatException notANumber) {
             return defaultValue;
         }
@@ -531,6 +551,14 @@ final class SpecLoader {
         return ids;
     }
 
+    private static long exactLong(BigInteger value) {
+        try {
+            return value.longValueExact();
+        } catch (ArithmeticException tooBig) {
+            throw new SpecError("Default value is out of range for a 64-bit integer: " + value);
+        }
+    }
+
     private static List<String> strings(List<JsonValue> arrayNode) {
         List<String> values = new ArrayList<>();
         for (JsonValue item : arrayNode) {
@@ -546,7 +574,7 @@ final class SpecLoader {
             case null -> null;
             case JsonNull ignored -> null;
             case JsonBool bool -> bool.value();
-            case JsonNumber number -> number.isInteger() ? (Object) number.toBigInteger().longValue() : (Object) number.doubleValue();
+            case JsonNumber number -> number.isInteger() ? (Object) exactLong(number.toBigInteger()) : (Object) number.doubleValue();
             case JsonArray array -> {
                 List<Object> values = new ArrayList<>();
                 for (JsonValue child : array.elements()) {

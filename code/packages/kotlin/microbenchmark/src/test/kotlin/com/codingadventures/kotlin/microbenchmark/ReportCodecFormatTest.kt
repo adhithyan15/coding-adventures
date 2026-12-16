@@ -3,6 +3,7 @@ package com.codingadventures.kotlin.microbenchmark
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 /**
  * Pins the exact bytes [ReportCodec.toJson] writes and the JSON the reader accepts.
@@ -99,5 +100,39 @@ class ReportCodecFormatTest {
         for (text in listOf("", "{", "{} {}", "[1,]", "{'a':1}", "{\"a\":01}", "{\"a\":NaN}", "/*c*/{}", "{\"a\":1e999}", "[".repeat(129) + "]".repeat(129))) {
             assertFailsWith<IllegalArgumentException>(text) { ReportCodec.replay(text) }
         }
+    }
+
+    @Test fun refusesTooManyValuesBeforeParsingNegativeControl() {
+        // 4,000,000 characters, two million elements. json-value's parser needs far more memory per
+        // value than the 65,536-node budget allows, so this must be refused by the pre-scan, quickly
+        // and without an OutOfMemoryError, under the ordinary test heap.
+        val huge = "[" + "1,".repeat(1_999_999) + "1]"
+        assertTrue(huge.length < 4 * 1024 * 1024)
+        val started = System.nanoTime()
+        val error = assertFailsWith<IllegalArgumentException> { ReportCodec.replay(huge) }
+        val millis = (System.nanoTime() - started) / 1_000_000
+        assertEquals("report exceeds the JSON value limit", error.message)
+        assertTrue(millis < 5_000, "pre-scan took $millis ms")
+        // The same for objects, and for values hidden in nested containers.
+        val members = "{" + "\"k\":1,".repeat(600_000) + "\"z\":1}"
+        assertEquals("report exceeds the JSON value limit", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(members) }.message)
+        val nested = "[" + "[1],".repeat(500_000) + "[1]]"
+        assertEquals("report exceeds the JSON value limit", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(nested) }.message)
+    }
+
+    @Test fun valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings() {
+        // root + array + 65,534 elements = 65,536 values: within budget, so it is refused later, by the schema.
+        val atLimit = "{\"x\":[" + "0,".repeat(65_533) + "0]}"
+        assertEquals("report fields do not match portable schema", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(atLimit) }.message)
+        val overLimit = "{\"x\":[" + "0,".repeat(65_534) + "0]}"
+        assertEquals("report exceeds the JSON value limit", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(overLimit) }.message)
+        // Commas, colons and brackets inside strings (even with escaped quotes) are not values; empty arrays add none.
+        val punctuation = "{\"a\":\"" + ",:[{\\\"".repeat(100_000) + "\",\"b\":[],\"c\":[ ]}"
+        assertEquals("report fields do not match portable schema", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(punctuation) }.message)
+    }
+
+    @Test fun repeatedKeysAreFoundWhateverEscapesSpellThem() {
+        val text = "{\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u00e9\":1,\"\\u0022\\u005c\\u002f\\u0008\\u000c\\u000a\\u000d\\u0009\u00e9\":2}"
+        assertEquals("duplicate JSON object key", assertFailsWith<IllegalArgumentException> { ReportCodec.replay(text) }.message)
     }
 }

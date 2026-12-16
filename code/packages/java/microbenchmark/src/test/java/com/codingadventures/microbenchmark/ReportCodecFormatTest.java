@@ -96,4 +96,43 @@ final class ReportCodecFormatTest {
             assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(text), text);
         }
     }
+
+    @Test void refusesTooManyValuesBeforeParsingNegativeControl() {
+        // 4,000,000 characters, two million elements. json-value's parser needs far more memory per
+        // value than the 65,536-node budget allows, so this must be refused by the pre-scan, quickly
+        // and without an OutOfMemoryError, under the ordinary test heap.
+        String huge = "[" + "1,".repeat(1_999_999) + "1]";
+        assertTrue(huge.length() < ReportCodec.MAXIMUM_JSON_BYTES);
+        long started = System.nanoTime();
+        IllegalArgumentException error = assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(huge));
+        long millis = (System.nanoTime() - started) / 1_000_000;
+        assertEquals("report exceeds the JSON value limit", error.getMessage());
+        assertTrue(millis < 5_000, "pre-scan took " + millis + " ms");
+        // The same for objects, and for values hidden in nested containers.
+        String members = "{" + "\"k\":1,".repeat(600_000) + "\"z\":1}";
+        assertEquals("report exceeds the JSON value limit",
+                assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(members)).getMessage());
+        String nested = "[" + "[1],".repeat(500_000) + "[1]]";
+        assertEquals("report exceeds the JSON value limit",
+                assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(nested)).getMessage());
+    }
+
+    @Test void valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings() {
+        // root + array + 65,534 elements = 65,536 values: within budget, so it is refused later, by the schema.
+        String atLimit = "{\"x\":[" + "0,".repeat(65_533) + "0]}";
+        assertEquals("report fields do not match the portable schema",
+                assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(atLimit)).getMessage());
+        String overLimit = "{\"x\":[" + "0,".repeat(65_534) + "0]}";
+        assertEquals("report exceeds the JSON value limit",
+                assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(overLimit)).getMessage());
+        // Commas, colons and brackets inside strings (even with escaped quotes) are not values; empty arrays add none.
+        String punctuation = "{\"a\":\"" + ",:[{\\\"".repeat(100_000) + "\",\"b\":[],\"c\":[ ]}";
+        assertEquals("report fields do not match the portable schema",
+                assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(punctuation)).getMessage());
+    }
+
+    @Test void repeatedKeysAreFoundWhateverEscapesSpellThem() {
+        String text = "{\"\\\"\\\\\\/\\b\\f\\n\\r\\t\\u00e9\":1,\"\\u0022\\u005c\\u002f\\u0008\\u000c\\u000a\\u000d\\u0009\u00e9\":2}";
+        assertEquals("duplicate JSON object key", assertThrows(IllegalArgumentException.class, () -> ReportCodec.replay(text)).getMessage());
+    }
 }

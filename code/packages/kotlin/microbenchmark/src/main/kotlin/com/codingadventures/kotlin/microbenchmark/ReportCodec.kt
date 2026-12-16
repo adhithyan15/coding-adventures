@@ -150,6 +150,10 @@ object ReportCodec {
     // report that says "seed" twice is ambiguous rather than merely redundant.
 
     private fun parse(text: String): JsonValue {
+        // Count values before building anything: json-value's grammar parser spends far more memory per
+        // value (tokens, AST, memo table) than the node budget below allows for, so a 4 MB run of "1,"
+        // must be refused here, not after it has exhausted the heap.
+        rejectTooManyValues(text)
         val root = try {
             JsonValues.parse(text)
         } catch (error: JsonValueError) {
@@ -160,9 +164,42 @@ object ReportCodec {
     }
 
     /**
+     * Counts the values in the text in one pass, without parsing, and throws past the node budget.
+     * Outside strings, every value is the root, the member after a ':', an element after a ',' inside
+     * an array, or the first element right after a '['. The count is exact for valid JSON and, because
+     * only valid JSON gets past the parser, never lower than the number of nodes validateNodeBudget
+     * would see. Strings are skipped by hand (a backslash hides the next character).
+     */
+    private fun rejectTooManyValues(text: String) {
+        val open = StringBuilder() // one char per open container: '[' or '{'
+        var values = 1L
+        var firstElement = false // the previous significant character was '['
+        var index = 0
+        while (index < text.length) {
+            val character = text[index]
+            if (character == ' ' || character == '\t' || character == '\n' || character == '\r') { index++; continue }
+            if (firstElement && character != ']') values++
+            firstElement = character == '['
+            when (character) {
+                '"' -> {
+                    index++
+                    while (index < text.length && text[index] != '"') index += if (text[index] == '\\') 2 else 1
+                }
+                '[', '{' -> open.append(character)
+                ']', '}' -> if (open.isNotEmpty()) open.setLength(open.length - 1)
+                ':' -> values++
+                ',' -> if (open.isNotEmpty() && open[open.length - 1] == '[') values++
+            }
+            require(values <= maximumJsonNodes) { "report exceeds the JSON value limit" }
+            index++
+        }
+    }
+
+    /**
      * Throws if any object in already-valid JSON text repeats a key. It walks the text once,
      * keeping one key set per open object. Strings are skipped by hand (a backslash hides the
      * next character), and a string is a key exactly when it follows "{" or "," inside an object.
+     * Keys with escapes are decoded inline so that "a" and "\u0061" count as the same key.
      */
     private fun rejectDuplicateKeys(text: String) {
         val open = ArrayList<MutableSet<String>?>() // one entry per open container; null for an array
@@ -176,11 +213,10 @@ object ReportCodec {
                 ',' -> expectKey = open.isNotEmpty() && open.last() != null
                 '"' -> {
                     var end = index + 1
-                    while (text[end] != '"') end += if (text[end] == '\\') 2 else 1
+                    var escaped = false
+                    while (text[end] != '"') { if (text[end] == '\\') { escaped = true; end++ }; end++ }
                     if (expectKey) {
-                        val literal = text.substring(index, end + 1)
-                        val key = if ('\\' !in literal) literal.substring(1, literal.length - 1)
-                        else (JsonValues.parse(literal) as JsonString).value()
+                        val key = if (escaped) unescape(text, index + 1, end) else text.substring(index + 1, end)
                         require(open.last()!!.add(key)) { "duplicate JSON object key" }
                         expectKey = false
                     }
@@ -189,6 +225,27 @@ object ReportCodec {
             }
             index++
         }
+    }
+
+    /** Decodes the RFC 8259 escapes of an already-validated string body. */
+    private fun unescape(text: String, from: Int, to: Int): String {
+        val out = StringBuilder(to - from)
+        var index = from
+        while (index < to) {
+            val character = text[index]
+            if (character != '\\') { out.append(character); index++; continue }
+            when (val escape = text[++index]) {
+                'b' -> out.append('\b')
+                'f' -> out.append('\u000C')
+                'n' -> out.append('\n')
+                'r' -> out.append('\r')
+                't' -> out.append('\t')
+                'u' -> { out.append(text.substring(index + 1, index + 5).toInt(16).toChar()); index += 4 }
+                else -> out.append(escape) // quote, backslash, slash
+            }
+            index++
+        }
+        return out.toString()
     }
 
     /** Reads no more than the replay byte budget from a caller-selected report path. */

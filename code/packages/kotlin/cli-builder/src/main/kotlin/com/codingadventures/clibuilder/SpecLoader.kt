@@ -10,6 +10,7 @@ import com.codingadventures.jsonvalue.JsonValue
 import com.codingadventures.jsonvalue.JsonValueError
 import com.codingadventures.jsonvalue.JsonValues
 import java.io.IOException
+import java.math.BigInteger
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.ArrayDeque
@@ -269,7 +270,7 @@ internal class SpecLoader {
                 required = required,
                 variadic = variadic,
                 variadicMin = intValue(argumentNode, "variadic_min", if (required) 1 else 0),
-                variadicMax = nullableInt(get(argumentNode, "variadic_max")),
+                variadicMax = nullableInt(get(argumentNode, "variadic_max"), "variadic_max"),
                 defaultValue = value(get(argumentNode, "default")),
                 enumValues = enumValues,
                 requiredUnlessFlag = strings(array(argumentNode, "required_unless_flag")),
@@ -367,27 +368,53 @@ internal class SpecLoader {
         }
 
     private fun intValue(node: JsonValue?, fieldName: String, defaultValue: Int): Int =
-        present(node, fieldName)?.let { asInt(it, defaultValue) } ?: defaultValue
+        present(node, fieldName)?.let { asInt(it, fieldName, defaultValue) } ?: defaultValue
 
-    private fun nullableInt(node: JsonValue?): Int? =
-        if (node == null || node is JsonNull) null else asInt(node, 0)
+    private fun nullableInt(node: JsonValue?, fieldName: String): Int? =
+        if (node == null || node is JsonNull) null else asInt(node, fieldName, 0)
 
-    /** Numbers narrow like a Java cast; numeric strings are parsed; anything else is the default. */
-    private fun asInt(node: JsonValue, defaultValue: Int): Int = when (node) {
-        is JsonNumber -> if (node.isInteger) node.toBigInteger().toInt() else node.doubleValue().toInt()
-        is JsonString -> parseAsInt(node.value(), defaultValue)
+    /**
+     * Numbers and numeric strings are read as ints; anything else is the default. A value that does
+     * not fit an int is an error: Jackson wrapped integers (4294967297 became 1) and saturated
+     * decimals, which silently turned a bad bound into a different, plausible one.
+     */
+    private fun asInt(node: JsonValue, fieldName: String, defaultValue: Int): Int = when (node) {
+        is JsonNumber -> if (node.isInteger) exactInt(node.toBigInteger(), fieldName) else exactInt(node.doubleValue(), fieldName)
+        is JsonString -> parseAsInt(node.value(), fieldName, defaultValue)
         else -> defaultValue
     }
 
-    private fun parseAsInt(raw: String, defaultValue: Int): Int {
+    private fun exactInt(value: BigInteger, fieldName: String): Int =
+        try {
+            value.intValueExact()
+        } catch (_: ArithmeticException) {
+            throw SpecError("Field '$fieldName' is out of range for a 32-bit integer: $value")
+        }
+
+    /** A decimal truncates toward zero, as a cast does, but only inside the int range. */
+    private fun exactInt(value: Double, fieldName: String): Int {
+        if (!(value > Int.MIN_VALUE - 1.0 && value < Int.MAX_VALUE + 1.0)) {
+            throw SpecError("Field '$fieldName' is out of range for a 32-bit integer: $value")
+        }
+        return value.toInt()
+    }
+
+    private fun parseAsInt(raw: String, fieldName: String, defaultValue: Int): Int {
         val text = raw.trim().removePrefix("+")
         val digitsOnly = text.removePrefix("-").all { it in '0'..'9' }
         return try {
-            if (digitsOnly) Integer.parseInt(text) else java.lang.Double.parseDouble(text).toInt()
+            if (digitsOnly) exactInt(BigInteger(text), fieldName) else exactInt(java.lang.Double.parseDouble(text), fieldName)
         } catch (_: NumberFormatException) {
             defaultValue
         }
     }
+
+    private fun exactLong(value: BigInteger): Long =
+        try {
+            value.longValueExact()
+        } catch (_: ArithmeticException) {
+            throw SpecError("Default value is out of range for a 64-bit integer: $value")
+        }
 
     private fun collectIds(nodes: List<JsonValue>, fieldName: String): Set<String> =
         nodes.mapNotNullTo(linkedSetOf()) { text(it, fieldName) }
@@ -398,7 +425,7 @@ internal class SpecLoader {
     private fun value(node: JsonValue?): Any? = when (node) {
         null, is JsonNull -> null
         is JsonBool -> node.value()
-        is JsonNumber -> if (node.isInteger) node.toBigInteger().toLong() else node.doubleValue()
+        is JsonNumber -> if (node.isInteger) exactLong(node.toBigInteger()) else node.doubleValue()
         is JsonArray -> node.elements().map { value(it) }
         else -> asText(node)
     }

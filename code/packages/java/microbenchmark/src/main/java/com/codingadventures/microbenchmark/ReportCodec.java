@@ -190,6 +190,10 @@ public final class ReportCodec {
     // report that says "seed" twice is ambiguous rather than merely redundant.
 
     private static JsonValue parse(String text) {
+        // Count values before building anything: json-value's grammar parser spends far more memory per
+        // value (tokens, AST, memo table) than the node budget below allows for, so a 4 MB run of "1,"
+        // must be refused here, not after it has exhausted the heap.
+        rejectTooManyValues(text);
         JsonValue root;
         try {
             root = JsonValues.parse(text);
@@ -201,9 +205,42 @@ public final class ReportCodec {
     }
 
     /**
+     * Counts the values in the text in one pass, without parsing, and throws past MAXIMUM_JSON_NODES.
+     * Outside strings, every value is the root, the member after a ':', an element after a ',' inside
+     * an array, or the first element right after a '['. The count is exact for valid JSON and, because
+     * only valid JSON gets past the parser, never lower than the number of nodes validateNodeBudget
+     * would see. Strings are skipped by hand (a backslash hides the next character).
+     */
+    private static void rejectTooManyValues(String text) {
+        StringBuilder open = new StringBuilder(); // one char per open container: '[' or '{'
+        long values = 1;
+        boolean firstElement = false; // the previous significant character was '['
+        for (int index = 0; index < text.length(); index++) {
+            char character = text.charAt(index);
+            if (character == ' ' || character == '\t' || character == '\n' || character == '\r') continue;
+            if (firstElement && character != ']') values++;
+            firstElement = character == '[';
+            if (character == '"') {
+                index++;
+                while (index < text.length() && text.charAt(index) != '"') index += text.charAt(index) == '\\' ? 2 : 1;
+            } else if (character == '[' || character == '{') {
+                open.append(character);
+            } else if (character == ']' || character == '}') {
+                if (open.length() > 0) open.setLength(open.length() - 1);
+            } else if (character == ':') {
+                values++;
+            } else if (character == ',' && open.length() > 0 && open.charAt(open.length() - 1) == '[') {
+                values++;
+            }
+            if (values > MAXIMUM_JSON_NODES) throw new IllegalArgumentException("report exceeds the JSON value limit");
+        }
+    }
+
+    /**
      * Throws if any object in already-valid JSON text repeats a key. It walks the text once,
      * keeping one key set per open object. Strings are skipped by hand (a backslash hides the
      * next character), and a string is a key exactly when it follows "{" or "," inside an object.
+     * Keys with escapes are decoded inline so that "a" and "\u0061" count as the same key.
      */
     private static void rejectDuplicateKeys(String text) {
         List<Set<String>> open = new ArrayList<>(); // one entry per open container; null for an array
@@ -216,17 +253,36 @@ public final class ReportCodec {
             else if (character == ',') expectKey = !open.isEmpty() && open.get(open.size() - 1) != null;
             else if (character == '"') {
                 int end = index + 1;
-                while (text.charAt(end) != '"') end += text.charAt(end) == '\\' ? 2 : 1;
+                boolean escaped = false;
+                while (text.charAt(end) != '"') { if (text.charAt(end) == '\\') { escaped = true; end++; } end++; }
                 if (expectKey) {
-                    String literal = text.substring(index, end + 1);
-                    String key = literal.indexOf('\\') < 0 ? literal.substring(1, literal.length() - 1)
-                            : ((JsonString) JsonValues.parse(literal)).value();
+                    String key = escaped ? unescape(text, index + 1, end) : text.substring(index + 1, end);
                     require(open.get(open.size() - 1).add(key), "duplicate JSON object key");
                     expectKey = false;
                 }
                 index = end;
             }
         }
+    }
+
+    /** Decodes the RFC 8259 escapes of an already-validated string body. */
+    private static String unescape(String text, int from, int to) {
+        StringBuilder out = new StringBuilder(to - from);
+        for (int index = from; index < to; index++) {
+            char character = text.charAt(index);
+            if (character != '\\') { out.append(character); continue; }
+            char escape = text.charAt(++index);
+            switch (escape) {
+                case 'b' -> out.append('\b');
+                case 'f' -> out.append('\f');
+                case 'n' -> out.append('\n');
+                case 'r' -> out.append('\r');
+                case 't' -> out.append('\t');
+                case 'u' -> { out.append((char) Integer.parseInt(text, index + 1, index + 5, 16)); index += 4; }
+                default -> out.append(escape); // quote, backslash, slash
+            }
+        }
+        return out.toString();
     }
 
     /** Reads at most the replay byte budget from a caller-selected report path. */
