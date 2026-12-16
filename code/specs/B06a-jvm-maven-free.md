@@ -334,8 +334,12 @@ are usually harmless, so they must be rewritten or a reviewed exception
 added): lambdas and `->`, `for` loops, `fun`/`object`/`class`, `uri(`, `exec`,
 `the<...>()`, `configurations.*`, `extensions.configure` (except the JaCoCo
 forms), `java.net.URI`, `google { content { ... } }` repository forms,
-`projectDir` assignments, `enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")`,
-`compose.material3` style accessors, and the `kotlin-dsl` and foojay plugins.
+`enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")`, `compose.material3`
+style accessors, and the `kotlin-dsl` plugin. Plugins such as the foojay
+toolchain resolver are not rejected but recorded (as
+`plugin:org.gradle.toolchains.foojay-resolver-convention`), so they need an
+allowlist entry. `projectDir` assignments are not checked at all (see the
+gaps above: code outside the three block kinds is accepted unless banned).
 Also banned because they add artifacts implicitly: `useJUnitJupiter(`,
 `useJUnit(`, `useKotlinTest(`, `useSpock(`, `useTestNG(`,
 `kotlinCompilerExtensionVersion`, `ktlint(`, and any `toolVersion` except the
