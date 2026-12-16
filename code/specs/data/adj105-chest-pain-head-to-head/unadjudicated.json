@@ -1,0 +1,9 @@
+{
+ "note": "fetch-list entries for which no full text could be retrieved (HTTP 404, or 5xx after 12 retries), so they could not be screened; every fetched screen-passer has a decision in decisions.json",
+ "pmcids": [
+  {
+   "pmcid": "PMC13857352",
+   "reason": "full text not retrievable (persistent HTTP 500 from Europe PMC on 2026-12-16)"
+  }
+ ]
+}

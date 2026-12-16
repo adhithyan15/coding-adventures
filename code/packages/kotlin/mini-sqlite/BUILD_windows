@@ -1,7 +1,7 @@
-# build-tool: deps=kotlin/sql-backend,kotlin/sql-codegen,kotlin/sql-optimizer,kotlin/sql-planner,kotlin/sql-vm
-(cd ..\sql-backend && gradle jar --quiet) || cd .
-(cd ..\sql-planner && gradle jar --quiet)
-(cd ..\sql-optimizer && gradle jar --quiet)
-(cd ..\sql-codegen && gradle jar --quiet)
-(cd ..\sql-vm && gradle jar --quiet)
-gradle test jacocoTestReport jacocoTestCoverageVerification
+# build-tool: deps=kotlin/sql-backend,kotlin/sql-codegen,kotlin/sql-optimizer,kotlin/sql-planner,kotlin/sql-vm,kotlin/test-bootstrap
+(cd ..\sql-backend && gradle --no-daemon jar --quiet) || cd .
+(cd ..\sql-planner && gradle --no-daemon jar --quiet)
+(cd ..\sql-optimizer && gradle --no-daemon jar --quiet)
+(cd ..\sql-codegen && gradle --no-daemon jar --quiet)
+(cd ..\sql-vm && gradle --no-daemon jar --quiet)
+gradle --no-daemon --no-build-cache --max-workers=1 test check

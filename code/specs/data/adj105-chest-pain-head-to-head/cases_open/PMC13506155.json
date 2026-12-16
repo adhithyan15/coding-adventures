@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13506155",
+ "license": "cc by",
+ "source_doi": "10.7759/cureus.113390",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "Two weeks later, she experienced three episodes of squeezing chest pain associated with shortness of breath that were triggered by walking. Her symptoms resolved with rest. While being evaluated in the ED, she complained of sudden-onset chest pain that was radiating to her left arm. She denied palpitations, cough, or sputum production. She denied a history of myocardial infarction. Her family history is significant for hypertension in her mother. Her social history is relevant for a remote history of intravenous drug use 14 years prior. She smokes one-fifth of a pack of cigarettes per day and has two alcoholic drinks per week. On examination, she appeared in acute distress due to pain. Her vitals included a forehead temperature of 98.2°F, pulse rate of 75 beats per minute, blood pressure of 135/70, respiratory rate of 19, and oxygen saturation of 99% on room air. The patient’s past medical history includes hypertension, diabetes mellitus, anxiety, depression, bipolar disorder, and post-menopausal status. Figure shows the initial 12-lead ECG obtained. It exhibits T-wave inversion in the inferior leads (II, III, aVF), the precordial leads V2-V6, and lead I, along with poor R-wave progression in the precordial leads V1-V4. Chest radiograph showed no acute cardiopulmonary abnormality.",
+ "ground_truth_excerpts": {
+  "acs": "The patient underwent cardiac catheterization, which demonstrated non-obstructive coronary artery disease.",
+  "final_dx": "Left ventriculography revealed severe apical hypokinesis and hyperdynamic basal segments consistent with stress-induced TCM.",
+  "disposition": "Rapid influenza test was positive for influenza A. After ruling out aortic dissection, the patient was loaded with clopidogrel 600 mg and aspirin 325 mg. She was started on intravenous heparin per ACS protocol. The patient underwent cardiac catheterization, which demonstrated non-obstructive coronary artery disease."
+ }
+}

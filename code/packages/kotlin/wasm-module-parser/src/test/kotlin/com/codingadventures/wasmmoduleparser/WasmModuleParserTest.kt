@@ -1,43 +1,75 @@
+// Test suite for wasm-module-parser.
+//
+// This suite runs on test-bootstrap's L0 runner (TAP v14), not on JUnit or
+// kotlin.test: `gradle test` delegates to the `runTests` JavaExec task,
+// which calls main() below.
 package com.codingadventures.wasmmoduleparser
 
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
 import com.codingadventures.wasmleb128.WasmLeb128
 import com.codingadventures.wasmtypes.ExternalKind
 import com.codingadventures.wasmtypes.FUNCREF
 import com.codingadventures.wasmtypes.ValueType
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
+import kotlin.system.exitProcess
 
-class WasmModuleParserTest {
-    private val parser = WasmModuleParser()
+private val parser = WasmModuleParser()
+private val WASM_HEADER = byteArrayOf(0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00)
+private const val I32 = 0x7F
 
-    @Test
-    fun exposesVersion() {
-        assertEquals("0.1.0", VERSION)
+private fun makeWasm(vararg sections: ByteArray): ByteArray = concat(WASM_HEADER, *sections)
+
+private fun makeSection(id: Int, payload: ByteArray): ByteArray = concat(byteArrayOf(id.toByte()), encodeUnsigned(payload.size), payload)
+
+private fun makeString(value: String): ByteArray = concat(encodeUnsigned(value.encodeToByteArray().size), value.encodeToByteArray())
+
+private fun encodeUnsigned(value: Int): ByteArray = WasmLeb128.encodeUnsigned(value.toLong())
+
+private fun concat(vararg parts: ByteArray): ByteArray {
+    val output = ArrayList<Byte>(parts.sumOf { it.size })
+    parts.forEach { output.addAll(it.toList()) }
+    return output.toByteArray()
+}
+
+/** Parses [bytes], requiring a [WasmParseError], and returns it. */
+private fun parseExpectingError(bytes: ByteArray): WasmParseError {
+    try {
+        parser.parse(bytes)
+        throw AssertionError("expected WasmParseError to be thrown")
+    } catch (e: WasmParseError) {
+        return e
+    }
+}
+
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("wasm-module-parser/exposesVersion") {
+        expect(VERSION).toBe("0.1.0")
+        Verdict.Pass
     }
 
-    @Test
-    fun parsesMinimalModule() {
+    suite.add("wasm-module-parser/parsesMinimalModule") {
         val module = parser.parse(WASM_HEADER)
 
-        assertEquals(0, module.types.size)
-        assertEquals(0, module.imports.size)
-        assertEquals(0, module.functions.size)
-        assertEquals(0, module.tables.size)
-        assertEquals(0, module.memories.size)
-        assertEquals(0, module.globals.size)
-        assertEquals(0, module.exports.size)
-        assertNull(module.start)
-        assertEquals(0, module.elements.size)
-        assertEquals(0, module.code.size)
-        assertEquals(0, module.data.size)
-        assertEquals(0, module.customs.size)
+        expect(module.types.size).toBe(0)
+        expect(module.imports.size).toBe(0)
+        expect(module.functions.size).toBe(0)
+        expect(module.tables.size).toBe(0)
+        expect(module.memories.size).toBe(0)
+        expect(module.globals.size).toBe(0)
+        expect(module.exports.size).toBe(0)
+        expect(module.start).toBeNull()
+        expect(module.elements.size).toBe(0)
+        expect(module.code.size).toBe(0)
+        expect(module.data.size).toBe(0)
+        expect(module.customs.size).toBe(0)
+        Verdict.Pass
     }
 
-    @Test
-    fun parsesTypeFunctionExportAndCodeSections() {
+    suite.add("wasm-module-parser/parsesTypeFunctionExportAndCodeSections") {
         val typeSection = makeSection(1, byteArrayOf(1, 0x60, 2, I32.toByte(), I32.toByte(), 1, I32.toByte()))
         val functionSection = makeSection(3, byteArrayOf(1, 0))
         val exportSection = makeSection(7, concat(byteArrayOf(1), makeString("main"), byteArrayOf(0x00, 0x00)))
@@ -46,17 +78,17 @@ class WasmModuleParserTest {
 
         val module = parser.parse(makeWasm(typeSection, functionSection, exportSection, codeSection))
 
-        assertEquals(listOf(ValueType.I32, ValueType.I32), module.types[0].params)
-        assertEquals(listOf(ValueType.I32), module.types[0].results)
-        assertEquals(listOf(0), module.functions)
-        assertEquals("main", module.exports[0].name)
-        assertEquals(ExternalKind.FUNCTION, module.exports[0].kind)
-        assertEquals(listOf(ValueType.I32), module.code[0].locals)
-        assertContentEquals(byteArrayOf(0x20, 0x00, 0x21, 0x02, 0x20, 0x02, 0x0B), module.code[0].code)
+        expect(module.types[0].params).toBe(listOf(ValueType.I32, ValueType.I32))
+        expect(module.types[0].results).toBe(listOf(ValueType.I32))
+        expect(module.functions).toBe(listOf(0))
+        expect(module.exports[0].name).toBe("main")
+        expect(module.exports[0].kind).toBe(ExternalKind.FUNCTION)
+        expect(module.code[0].locals).toBe(listOf(ValueType.I32))
+        expect(byteArrayOf(0x20, 0x00, 0x21, 0x02, 0x20, 0x02, 0x0B).contentEquals(module.code[0].code)).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun parsesImportsMemoryGlobalsDataElementsStartAndCustomSection() {
+    suite.add("wasm-module-parser/parsesImportsMemoryGlobalsDataElementsStartAndCustomSection") {
         val typeSection = makeSection(1, byteArrayOf(1, 0x60, 0, 0))
         val importSection =
             makeSection(
@@ -73,63 +105,47 @@ class WasmModuleParserTest {
 
         val module = parser.parse(makeWasm(typeSection, importSection, tableSection, memorySection, globalSection, startSection, elementSection, dataSection, customSection))
 
-        assertEquals("env", module.imports[0].moduleName)
-        assertEquals("host_add", module.imports[0].name)
-        assertEquals(ExternalKind.FUNCTION, module.imports[0].kind)
-        assertEquals(FUNCREF, module.tables[0].elementType)
-        assertEquals(1, module.memories[0].limits.min)
-        assertEquals(4, module.memories[0].limits.max)
-        assertEquals(ValueType.I32, module.globals[0].globalType.valueType)
-        assertEquals(1, module.start)
-        assertEquals(listOf(5, 6), module.elements[0].functionIndices)
-        assertContentEquals("abc".encodeToByteArray(), module.data[0].data)
-        assertEquals("name", module.customs[0].name)
+        expect(module.imports[0].moduleName).toBe("env")
+        expect(module.imports[0].name).toBe("host_add")
+        expect(module.imports[0].kind).toBe(ExternalKind.FUNCTION)
+        expect(module.tables[0].elementType).toBe(FUNCREF)
+        expect(module.memories[0].limits.min).toBe(1)
+        expect(module.memories[0].limits.max).toBe(4)
+        expect(module.globals[0].globalType.valueType).toBe(ValueType.I32)
+        expect(module.start).toBe(1)
+        expect(module.elements[0].functionIndices).toBe(listOf(5, 6))
+        expect("abc".encodeToByteArray().contentEquals(module.data[0].data)).toBeTrue()
+        expect(module.customs[0].name).toBe("name")
+        Verdict.Pass
     }
 
-    @Test
-    fun rejectsInvalidMagic() {
-        val error = assertFailsWith<WasmParseError> {
-            parser.parse(byteArrayOf(0x01, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00))
-        }
+    suite.add("wasm-module-parser/rejectsInvalidMagic") {
+        val error = parseExpectingError(byteArrayOf(0x01, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00))
 
-        assertEquals(0, error.offset)
+        expect(error.offset).toBe(0)
+        Verdict.Pass
     }
 
-    @Test
-    fun rejectsTruncatedSectionPayload() {
+    suite.add("wasm-module-parser/rejectsTruncatedSectionPayload") {
         val broken = concat(WASM_HEADER, byteArrayOf(0x01, 0x05, 0x01, 0x60))
-        val error = assertFailsWith<WasmParseError> { parser.parse(broken) }
-        assertEquals(10, error.offset)
+        val error = parseExpectingError(broken)
+        expect(error.offset).toBe(10)
+        Verdict.Pass
     }
 
-    @Test
-    fun rejectsOutOfOrderSections() {
+    suite.add("wasm-module-parser/rejectsOutOfOrderSections") {
         val exportSection = makeSection(7, concat(byteArrayOf(1), makeString("main"), byteArrayOf(0x00, 0x00)))
         val typeSection = makeSection(1, byteArrayOf(1, 0x60, 0, 0))
 
-        val error = assertFailsWith<WasmParseError> {
-            parser.parse(makeWasm(exportSection, typeSection))
-        }
+        val error = parseExpectingError(makeWasm(exportSection, typeSection))
 
-        assertEquals(18, error.offset)
+        expect(error.offset).toBe(18)
+        Verdict.Pass
     }
 
-    private fun makeWasm(vararg sections: ByteArray): ByteArray = concat(WASM_HEADER, *sections)
+    return suite
+}
 
-    private fun makeSection(id: Int, payload: ByteArray): ByteArray = concat(byteArrayOf(id.toByte()), encodeUnsigned(payload.size), payload)
-
-    private fun makeString(value: String): ByteArray = concat(encodeUnsigned(value.encodeToByteArray().size), value.encodeToByteArray())
-
-    private fun encodeUnsigned(value: Int): ByteArray = WasmLeb128.encodeUnsigned(value.toLong())
-
-    private fun concat(vararg parts: ByteArray): ByteArray {
-        val output = ArrayList<Byte>(parts.sumOf { it.size })
-        parts.forEach { output.addAll(it.toList()) }
-        return output.toByteArray()
-    }
-
-    companion object {
-        private val WASM_HEADER = byteArrayOf(0x00, 0x61, 0x73, 0x6D, 0x01, 0x00, 0x00, 0x00)
-        private const val I32 = 0x7F
-    }
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

@@ -1,7 +1,5 @@
 package com.codingadventures.zip
 
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
 import java.io.ByteArrayOutputStream
 import java.io.IOException
 import java.nio.charset.StandardCharsets
@@ -11,16 +9,11 @@ import java.util.HexFormat
 import java.util.zip.DataFormatException
 import java.util.zip.Deflater
 import java.util.zip.Inflater
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 /** Runs the shared CMP09 raw RFC 1951 corpus against the Kotlin lane. */
 class RawRfc1951ConformanceTest {
-    @Test
     fun closedPortableCorpusPasses() {
-        val root = json.readTree(Files.readString(findFixture()))
+        val root = Node.read(findFixture())
         assertEquals(1, root.path("schema_version").asInt())
         assertEquals("zip-owned-raw-rfc1951-v1", root.path("profile").asText())
         assertEquals(MAX_RAW_OUTPUT, root.path("limits").path("default_max_output").asInt())
@@ -64,7 +57,6 @@ class RawRfc1951ConformanceTest {
         }
     }
 
-    @Test
     fun foreignFullWindowAndHistoricalWrapperPass() {
         val expected = ByteArray(65_536)
         for (index in 0 until 32_768) {
@@ -76,7 +68,6 @@ class RawRfc1951ConformanceTest {
         assertContentEquals(historical, rawInflate(rawDeflate(historical)))
     }
 
-    @Test
     fun zipReaderRequiresExactContainerBoundaries() {
         val compressed = fromHex("0dc28911c0200c03b0d8f97028ec3f6ed129cab7dd96a0c2445bdb93809663a5d303f6b265e20c2b79ea03379d227e")
         val plain = fromHex("0406030b000e070909010906010a04070007000000000501010908030108050302030401000401000207090009020a0a020605020d060c01020b020302090201")
@@ -114,10 +105,9 @@ class RawRfc1951ConformanceTest {
     }
 
     companion object {
-        private val json = ObjectMapper()
         private val hex = HexFormat.of()
 
-        private fun materialize(output: JsonNode): ByteArray {
+        private fun materialize(output: Node): ByteArray {
             if (output.has("hex")) return fromHex(output.path("hex").asText())
             return ByteArray(output.path("count").asInt()) { fromHex(output.path("repeat_hex").asText())[0] }
         }

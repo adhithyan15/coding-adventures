@@ -1,12 +1,12 @@
 package org.mosaic.flux
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 
 private data class SelS(val a: Int = 0, val b: Int = 0, val label: String = "")
 
 class SelectorTest {
-    @Test
     fun singleInputRecomputesOnChange() {
         var calls = 0
         val doubled = createSelector<SelS, Int, Int>(
@@ -18,7 +18,6 @@ class SelectorTest {
         assertEquals(2, calls)
     }
 
-    @Test
     fun singleInputCachesOnStable() {
         var calls = 0
         val doubled = createSelector<SelS, Int, Int>(
@@ -30,7 +29,6 @@ class SelectorTest {
         assertEquals(1, calls)
     }
 
-    @Test
     fun singleInputCachesAcrossStateRefs() {
         var calls = 0
         val doubled = createSelector<SelS, Int, Int>(
@@ -42,7 +40,6 @@ class SelectorTest {
         assertEquals(1, calls)
     }
 
-    @Test
     fun twoInputRecomputesWhenEitherChanges() {
         var calls = 0
         val sum = createSelector<SelS, Int, Int, Int>(
@@ -56,7 +53,6 @@ class SelectorTest {
         assertEquals(3, calls)
     }
 
-    @Test
     fun threeInputRecomputesWhenAnyChanges() {
         var calls = 0
         val fmt = createSelector<SelS, Int, Int, String, String>(
@@ -69,5 +65,29 @@ class SelectorTest {
         assertEquals("x:3", fmt(SelS(a = 1, b = 2, label = "x")))
         assertEquals("y:3", fmt(SelS(a = 1, b = 2, label = "y")))
         assertEquals(2, calls)
+    }
+}
+
+/** Registers every case of [SelectorTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerSelectorTest(suite: Suite) {
+    suite.add("mosaic-flux-compose/singleInputRecomputesOnChange") {
+        SelectorTest().singleInputRecomputesOnChange()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/singleInputCachesOnStable") {
+        SelectorTest().singleInputCachesOnStable()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/singleInputCachesAcrossStateRefs") {
+        SelectorTest().singleInputCachesAcrossStateRefs()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/twoInputRecomputesWhenEitherChanges") {
+        SelectorTest().twoInputRecomputesWhenEitherChanges()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/threeInputRecomputesWhenAnyChanges") {
+        SelectorTest().threeInputRecomputesWhenAnyChanges()
+        Verdict.Pass
     }
 }

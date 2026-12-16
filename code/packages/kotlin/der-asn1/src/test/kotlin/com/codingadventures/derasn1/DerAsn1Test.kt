@@ -6,48 +6,56 @@ import com.codingadventures.derasn1.DerAsn1.Asn1Error
 import com.codingadventures.derasn1.DerAsn1.Asn1ErrorKind
 import com.codingadventures.derasn1.DerAsn1.Asn1Limits
 import com.codingadventures.dertlv.DerTlv
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
 import java.io.ByteArrayOutputStream
 import java.lang.reflect.Modifier
 import java.nio.ByteBuffer
 import java.nio.ReadOnlyBufferException
-import java.nio.file.Files
 import java.nio.file.Path
-import java.util.stream.Stream
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
-import org.junit.jupiter.api.DynamicTest
-import org.junit.jupiter.api.TestFactory
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = DerAsn1Test()
+    suite.test("portableConformanceFixtureShape", t::portableConformanceFixtureShape)
+    t.registerPortableConformance(suite)
+    suite.test("nativeContractsCoverSnapshotsLimitsUnsignedValuesAndRedaction", t::nativeContractsCoverSnapshotsLimitsUnsignedValuesAndRedaction)
+    suite.test("publishedJvmApiCannotForgeOrMutateValidatedValues", t::publishedJvmApiCannotForgeOrMutateValidatedValues)
+    suite.test("oversizedInputIsRejectedWithoutChangingCallerBuffer", t::oversizedInputIsRejectedWithoutChangingCallerBuffer)
+    suite.test("structurallyEqualLimitsShareCursorsAndViewsAreReadOnly", t::structurallyEqualLimitsShareCursorsAndViewsAreReadOnly)
+    suite.test("comparesEveryCursorLimitField", t::comparesEveryCursorLimitField)
+    suite.test("malformedContainerFinishMapsFramingFailure", t::malformedContainerFinishMapsFramingFailure)
+    suite.test("exercisesTypedHelpersAndErrorPrecedence", t::exercisesTypedHelpersAndErrorPrecedence)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 class DerAsn1Test {
-    private val mapper = ObjectMapper()
     private val fixture = readFixture("der-asn1-v1")
     private val upstream = readFixture("der-tlv-v1")
 
-    @TestFactory
-    fun portableConformance(): Stream<DynamicTest> {
+    /** The fixture-shape guards that used to run inside the dynamic-test factory. */
+    fun portableConformanceFixtureShape() {
         assertEquals(122, fixture.path("cases").size())
         assertEquals(22, fixture.path("error_ids").size())
         val references = fixture.path("cases").filter { it.has("der_tlv_case_id") }
         assertEquals(46, references.size)
         assertEquals(46, references.map { it.path("der_tlv_case_id").asText() }.toSet().size)
-        return fixture.path("cases").map { testCase ->
-            DynamicTest.dynamicTest(testCase.path("id").asText()) {
-                val actual = runCase(testCase)
-                assertEquals(testCase.path("expected"), mapper.readTree(mapper.writeValueAsString(actual)))
-                if (testCase.has("redacted_input_hex")) {
-                    assertFalse(mapper.writeValueAsString(actual).contains(testCase.path("redacted_input_hex").asText()))
-                }
-            }
-        }.stream()
     }
 
-    @Test
+    /** One TAP case per fixture row (the former dynamic tests). */
+    fun registerPortableConformance(suite: Suite) {
+        for (testCase in fixture.path("cases")) {
+            suite.test("portableConformance/" + testCase.path("id").asText()) {
+                val actual = runCase(testCase)
+                assertEquals(testCase.path("expected"), Node.parse(JsonText.toJson(actual)))
+                if (testCase.has("redacted_input_hex")) {
+                    assertFalse(JsonText.toJson(actual).contains(testCase.path("redacted_input_hex").asText()))
+                }
+            }
+        }
+    }
+
     fun nativeContractsCoverSnapshotsLimitsUnsignedValuesAndRedaction() {
         assertEquals(Asn1Limits(), Asn1Limits())
         assertFailsWith<IllegalArgumentException> { Asn1Limits(maxDepth = -1) }
@@ -84,7 +92,6 @@ class DerAsn1Test {
         assertFalse(error.toString().contains("255"))
     }
 
-    @Test
     fun publishedJvmApiCannotForgeOrMutateValidatedValues() {
         assertTrue(Asn1ErrorKind.entries.contains(Asn1ErrorKind.FRAMING))
         val validatedTypes = listOf(
@@ -104,7 +111,6 @@ class DerAsn1Test {
         )
     }
 
-    @Test
     fun oversizedInputIsRejectedWithoutChangingCallerBuffer() {
         val input = ByteArray(65) { 0x05 }
         val limits = Asn1Limits(der = DerTlv.Limits(maxInputLength = 64))
@@ -114,7 +120,6 @@ class DerAsn1Test {
         assertTrue(input.all { it == 0x05.toByte() })
     }
 
-    @Test
     fun structurallyEqualLimitsShareCursorsAndViewsAreReadOnly() {
         val first = Asn1Decoder()
         val cursor = first.sequence(first.decodeExact(fromHex("30020500")))
@@ -125,7 +130,6 @@ class DerAsn1Test {
         assertFailsWith<ReadOnlyBufferException> { cursor.remaining.put(0, 0) }
     }
 
-    @Test
     fun comparesEveryCursorLimitField() {
         val defaults = Asn1Limits()
         val variants = listOf(
@@ -145,7 +149,6 @@ class DerAsn1Test {
         }
     }
 
-    @Test
     fun malformedContainerFinishMapsFramingFailure() {
         val decoder = Asn1Decoder()
         val cursor = decoder.sequence(decoder.decodeExact(fromHex("300101")))
@@ -155,7 +158,6 @@ class DerAsn1Test {
         assertEquals(0, error.offset)
     }
 
-    @Test
     fun exercisesTypedHelpersAndErrorPrecedence() {
         val oid = DerAsn1.decodeObjectIdentifier(Asn1Decoder().decodeExact(fromHex("06032a0304")))
         assertTrue(oid.equalsArcs(listOf(1uL, 2uL, 3uL, 4uL)))
@@ -192,7 +194,7 @@ class DerAsn1Test {
         )
     }
 
-    private fun runCase(testCase: JsonNode): Any {
+    private fun runCase(testCase: Node): Any {
         if (testCase.has("der_tlv_case_id")) return verifyUpstream(testCase.path("der_tlv_case_id").asText())
         val configured = limits(testCase)
         val decoder = Asn1Decoder(configured)
@@ -255,7 +257,7 @@ class DerAsn1Test {
             assertEquals(expected.path("offset").asInt(), failure.offset, id)
             if (referenced.has("redacted_input_hex")) {
                 assertFalse(failure.toString().contains(referenced.path("redacted_input_hex").asText()))
-                assertFalse(mapper.writeValueAsString(failure(failure, "operation-input"))
+                assertFalse(JsonText.toJson(failure(failure, "operation-input"))
                     .contains(referenced.path("redacted_input_hex").asText()))
             }
         }
@@ -302,7 +304,7 @@ class DerAsn1Test {
             else -> error("unsupported operation $operation")
         }
 
-    private fun cursorResult(testCase: JsonNode, decoder: Asn1Decoder, root: Asn1Element): Any {
+    private fun cursorResult(testCase: Node, decoder: Asn1Decoder, root: Asn1Element): Any {
         val cursor = decoder.sequence(root)
         val total = cursor.remaining.remaining()
         val events = mutableListOf<Map<String, Any?>>()
@@ -342,7 +344,7 @@ class DerAsn1Test {
         )
     }
 
-    private fun limits(testCase: JsonNode): Asn1Limits {
+    private fun limits(testCase: Node): Asn1Limits {
         val defaults = fixture.path("defaults")
         val overrides = testCase.path("limits")
         return Asn1Limits(
@@ -353,17 +355,17 @@ class DerAsn1Test {
         )
     }
 
-    private fun derLimits(defaults: JsonNode, overrides: JsonNode): DerTlv.Limits = DerTlv.Limits(
+    private fun derLimits(defaults: Node, overrides: Node): DerTlv.Limits = DerTlv.Limits(
         maxInputLength = longLimit(defaults, overrides, "max_input_len"),
         maxValueLength = longLimit(defaults, overrides, "max_value_len"),
         maxElements = longLimit(defaults, overrides, "max_elements"),
         maxTagNumber = longLimit(defaults, overrides, "max_tag_number"),
     )
 
-    private fun intLimit(defaults: JsonNode, overrides: JsonNode, name: String): Int =
+    private fun intLimit(defaults: Node, overrides: Node, name: String): Int =
         (if (overrides.has(name)) overrides.path(name) else defaults.path(name)).asInt()
 
-    private fun longLimit(defaults: JsonNode, overrides: JsonNode, name: String): Long {
+    private fun longLimit(defaults: Node, overrides: Node, name: String): Long {
         val value = if (overrides.has(name)) overrides.path(name) else defaults.path(name)
         return if (value.isTextual) Long.MAX_VALUE else value.asLong()
     }
@@ -376,7 +378,7 @@ class DerAsn1Test {
         "outcome" to "error", "error_id" to error.kind.id, "offset" to error.offset, "offset_scope" to scope,
     ).also { if (error.framingKind != null) it["framing_error_id"] = error.framingKind }
 
-    private fun materialize(segments: JsonNode): ByteArray {
+    private fun materialize(segments: Node): ByteArray {
         val output = ByteArrayOutputStream()
         for (segment in segments) {
             val value = fromHex(if (segment.has("hex")) segment.path("hex").asText() else segment.path("repeat_hex").asText())
@@ -396,8 +398,8 @@ class DerAsn1Test {
         return ByteArray(copy.remaining()).also(copy::get)
     }
 
-    private fun readFixture(name: String): JsonNode {
+    private fun readFixture(name: String): Node {
         val path = Path.of("..", "..", "..", "specs", "fixtures", name, "cases.json")
-        return mapper.readTree(Files.readString(path))
+        return Node.read(path)
     }
 }

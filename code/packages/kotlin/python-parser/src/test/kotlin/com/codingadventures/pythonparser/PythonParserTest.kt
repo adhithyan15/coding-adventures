@@ -1,11 +1,27 @@
+// Test suite for python-parser.
+//
+// This suite runs on test-bootstrap's L0 runner (TAP v14), not on JUnit or
+// kotlin.test: `./gradlew test` delegates to the `runTests` JavaExec task,
+// which calls main() below.
 package com.codingadventures.pythonparser
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class PythonParserTest {
-    @Test
-    fun pingReturnsPackageName() {
-        assertEquals("python-parser", PythonParser().ping())
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("python-parser/pingReturnsPackageName") {
+        expect(PythonParser().ping()).toBe("python-parser")
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

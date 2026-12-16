@@ -1,5 +1,13 @@
 package com.codingadventures.microqr;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect.ThrowingRunnable;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+import static com.codingadventures.microqr.Assertions.*;
+
 import com.codingadventures.barcode2d.ModuleGrid;
 import com.codingadventures.barcode2d.ModuleShape;
 import com.codingadventures.microqr.MicroQR.EccLevel;
@@ -8,12 +16,7 @@ import com.codingadventures.microqr.MicroQR.InputTooLongException;
 import com.codingadventures.microqr.MicroQR.ECCNotAvailableException;
 import com.codingadventures.microqr.MicroQR.UnsupportedModeException;
 
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.params.ParameterizedTest;
-import org.junit.jupiter.params.provider.CsvSource;
-import org.junit.jupiter.params.provider.ValueSource;
 
-import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Unit tests for the Micro QR Code encoder.
@@ -33,7 +36,8 @@ import static org.junit.jupiter.api.Assertions.*;
  *   <li>Determinism and idempotency</li>
  * </ul>
  */
-class MicroQRTest {
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
+public class MicroQRTest {
 
     // =========================================================================
     // Helper
@@ -62,7 +66,6 @@ class MicroQRTest {
     // =========================================================================
 
     /** M1 produces an 11×11 symbol. */
-    @Test
     void testM1Is11x11() {
         ModuleGrid g = MicroQR.encode("1", null, null);
         assertEquals(11, g.rows, "M1 rows");
@@ -70,7 +73,6 @@ class MicroQRTest {
     }
 
     /** M2 produces a 13×13 symbol. */
-    @Test
     void testM2Is13x13() {
         ModuleGrid g = MicroQR.encode("HELLO", null, null);
         assertEquals(13, g.rows, "M2 rows");
@@ -78,7 +80,6 @@ class MicroQRTest {
     }
 
     /** M3 produces a 15×15 symbol. */
-    @Test
     void testM3Is15x15() {
         ModuleGrid g = MicroQR.encode("MICRO QR TEST", null, null);
         assertEquals(15, g.rows, "M3 rows");
@@ -86,7 +87,6 @@ class MicroQRTest {
     }
 
     /** M4 produces a 17×17 symbol. */
-    @Test
     void testM4Is17x17() {
         ModuleGrid g = MicroQR.encode("https://a.b", null, null);
         assertEquals(17, g.rows, "M4 rows");
@@ -94,23 +94,18 @@ class MicroQRTest {
     }
 
     /** The grid is always square (rows == cols). */
-    @ParameterizedTest
-    @ValueSource(strings = {"1", "12345", "HELLO", "hello", "https://a.b", "MICRO QR TEST"})
     void testGridIsSquare(String input) {
         ModuleGrid g = MicroQR.encode(input, null, null);
         assertEquals(g.rows, g.cols, "grid should be square for '" + input + "'");
     }
 
     /** Module shape is always SQUARE. */
-    @Test
     void testModuleShapeIsSquare() {
         ModuleGrid g = MicroQR.encode("1", null, null);
         assertEquals(ModuleShape.SQUARE, g.moduleShape);
     }
 
     /** Grid dimensions match the module list dimensions. */
-    @ParameterizedTest
-    @ValueSource(strings = {"1", "HELLO", "hello", "https://a.b"})
     void testGridDimensionsMatchModuleList(String input) {
         ModuleGrid g = MicroQR.encode(input, null, null);
         assertEquals(g.rows, g.modules.size());
@@ -124,50 +119,42 @@ class MicroQRTest {
     // =========================================================================
 
     /** Single digit selects M1. */
-    @Test
     void testAutoSelectsM1ForSingleDigit() {
         assertEquals(11, MicroQR.encode("1", null, null).rows);
     }
 
     /** "12345" (5 digits = M1 numeric capacity) selects M1. */
-    @Test
     void testAutoSelectsM1For12345() {
         assertEquals(11, MicroQR.encode("12345", null, null).rows);
     }
 
     /** "123456" (6 digits > M1 capacity) falls through to M2. */
-    @Test
     void testAutoSelectsM2For6Digits() {
         assertEquals(13, MicroQR.encode("123456", null, null).rows);
     }
 
     /** "HELLO" (5 alphanumeric chars) fits M2-L. */
-    @Test
     void testAutoSelectsM2ForHello() {
         assertEquals(13, MicroQR.encode("HELLO", null, null).rows);
     }
 
     /** "hello" (lowercase = byte mode, 5 bytes) fits M3-L (byte cap 9). */
-    @Test
     void testAutoSelectsM3ForHelloLowercase() {
         assertTrue(MicroQR.encode("hello", null, null).rows >= 15);
     }
 
     /** "https://a.b" (byte mode, 11 bytes) fits M4-L (byte cap 15). */
-    @Test
     void testAutoSelectsM4ForUrl() {
         assertEquals(17, MicroQR.encode("https://a.b", null, null).rows);
     }
 
     /** Forcing version M4 with single digit still produces 17×17. */
-    @Test
     void testForcedVersionM4() {
         ModuleGrid g = MicroQR.encode("1", MicroQRVersion.M4, null);
         assertEquals(17, g.rows);
     }
 
     /** L and M produce different grids for the same input (different format info). */
-    @Test
     void testForcedEccLVsM() {
         ModuleGrid gl = MicroQR.encode("HELLO", null, EccLevel.L);
         ModuleGrid gm = MicroQR.encode("HELLO", null, EccLevel.M);
@@ -186,15 +173,6 @@ class MicroQRTest {
      * All 15 language implementations must produce ModuleGrid outputs that
      * serialize to the same string for each input.
      */
-    @ParameterizedTest
-    @CsvSource({
-        "1,            11",
-        "12345,        11",
-        "HELLO,        13",
-        "01234567,     13",
-        "https://a.b,  17",
-        "MICRO QR TEST,15"
-    })
     void testCrossLanguageCorpus(String input, int expectedSize) {
         input = input.strip();
         ModuleGrid g = MicroQR.encode(input, null, null);
@@ -211,7 +189,6 @@ class MicroQRTest {
      * Inner ring must be all light (row 1/5 cols 1–5, col 1/5 rows 1–5).
      * Core (rows 2–4, cols 2–4) must be all dark.
      */
-    @Test
     void testFinderPatternM1() {
         ModuleGrid g = MicroQR.encode("1", null, null);
         var m = g.modules;
@@ -249,7 +226,6 @@ class MicroQRTest {
     // =========================================================================
 
     /** Row 7 cols 0–7 and col 7 rows 0–7 must all be light (separator). */
-    @Test
     void testSeparatorM2() {
         ModuleGrid g = MicroQR.encode("HELLO", null, null);
         var m = g.modules;
@@ -269,7 +245,6 @@ class MicroQRTest {
      * Timing row 0 cols 8..size-1: even col = dark, odd col = light.
      * Timing col 0 rows 8..size-1: even row = dark, odd row = light.
      */
-    @Test
     void testTimingPatternM4() {
         ModuleGrid g = MicroQR.encode("https://a.b", null, null);
         var m = g.modules;
@@ -281,7 +256,6 @@ class MicroQRTest {
         }
     }
 
-    @Test
     void testTimingPatternM2() {
         ModuleGrid g = MicroQR.encode("HELLO", null, null);
         var m = g.modules;
@@ -298,7 +272,6 @@ class MicroQRTest {
     // =========================================================================
 
     /** Format info area (row 8 cols 1–8 and col 8 rows 1–7) should not all be zero. */
-    @Test
     void testFormatInfoNonZeroM4() {
         ModuleGrid g = MicroQR.encode("HELLO", MicroQRVersion.M4, EccLevel.L);
         var m = g.modules;
@@ -308,7 +281,6 @@ class MicroQRTest {
         assertTrue(anyDark, "format info should have some dark modules");
     }
 
-    @Test
     void testFormatInfoNonZeroM1() {
         ModuleGrid g = MicroQR.encode("1", null, null);
         var m = g.modules;
@@ -319,7 +291,6 @@ class MicroQRTest {
     }
 
     /** M4-L mask 0 has format word 0x17F3 → verify some specific bit positions. */
-    @Test
     void testFormatInfoDiffersAcrossEccLevels() {
         // Same version, different ECC → different format info → different row 8 / col 8
         ModuleGrid gl = MicroQR.encode("1", MicroQRVersion.M4, EccLevel.L);
@@ -366,7 +337,6 @@ class MicroQRTest {
      * this test verifies that the RS encoder produces a consistent result and
      * that a known simple case works: for data=[0,0,...,0], ECC=[0,...,0].
      */
-    @Test
     void testRsEncodeAllZerosProducesAllZeros() {
         byte[] data = {0, 0, 0};
         int[] gen = {0x01, 0x03, 0x02};
@@ -376,7 +346,6 @@ class MicroQRTest {
     }
 
     /** RS encode with generator of degree 5, known test vector. */
-    @Test
     void testRsEncodeAllZeros5Ecc() {
         byte[] data = new byte[5]; // all zeros
         int[] gen = {0x01, 0x1f, 0xf6, 0x44, (byte) 0xd9 & 0xFF, 0x68};
@@ -385,7 +354,6 @@ class MicroQRTest {
     }
 
     /** Different data produces different ECC codewords. */
-    @Test
     void testRsEncodeDifferentDataDifferentEcc() {
         int[] gen = {0x01, 0x63, 0x0d, 0x60, 0x6d, 0x5b, 0x10, (byte)0xa2 & 0xFF, (byte)0xa3 & 0xFF};
         byte[] ecc1 = MicroQR.rsEncode(new byte[]{0x10, 0x20, 0x30}, gen);
@@ -395,7 +363,6 @@ class MicroQRTest {
     }
 
     /** ECC output length matches requested count. */
-    @Test
     void testRsEncodeOutputLength() {
         for (int eccCount : new int[]{2, 5, 6, 8, 10, 14}) {
             // Use the package's own generator lookup via a private method test
@@ -417,7 +384,6 @@ class MicroQRTest {
     // =========================================================================
 
     /** Mask 0: (row + col) % 2 == 0. */
-    @Test
     void testMaskCondition0() {
         assertTrue(MicroQR.maskCondition(0, 0, 0));   // 0+0=0
         assertFalse(MicroQR.maskCondition(0, 0, 1));  // 0+1=1
@@ -426,7 +392,6 @@ class MicroQRTest {
     }
 
     /** Mask 1: row % 2 == 0. */
-    @Test
     void testMaskCondition1() {
         assertTrue(MicroQR.maskCondition(1, 0, 5));   // row 0 even
         assertFalse(MicroQR.maskCondition(1, 1, 5));  // row 1 odd
@@ -434,7 +399,6 @@ class MicroQRTest {
     }
 
     /** Mask 2: col % 3 == 0. */
-    @Test
     void testMaskCondition2() {
         assertTrue(MicroQR.maskCondition(2, 5, 0));   // col 0
         assertFalse(MicroQR.maskCondition(2, 5, 1));  // col 1
@@ -443,7 +407,6 @@ class MicroQRTest {
     }
 
     /** Mask 3: (row + col) % 3 == 0. */
-    @Test
     void testMaskCondition3() {
         assertTrue(MicroQR.maskCondition(3, 0, 0));   // 0+0=0
         assertFalse(MicroQR.maskCondition(3, 0, 1));  // 0+1=1
@@ -453,7 +416,6 @@ class MicroQRTest {
     }
 
     /** Invalid mask index returns false. */
-    @Test
     void testMaskConditionInvalidIndex() {
         assertFalse(MicroQR.maskCondition(4, 0, 0));
         assertFalse(MicroQR.maskCondition(-1, 0, 0));
@@ -471,7 +433,6 @@ class MicroQRTest {
      * Rule 4: dark=25, total=25 → 100% dark → prev5=100, next5=105
      *         min(|100-50|, |105-50|) = min(50, 55) = 50 → 50/5×10 = 100
      */
-    @Test
     void testPenaltyAllDark5x5() {
         boolean[][] m = new boolean[5][5];
         for (boolean[] row : m) java.util.Arrays.fill(row, true);
@@ -484,7 +445,6 @@ class MicroQRTest {
      * A 5×5 all-light grid has the same penalty as all-dark by symmetry.
      * Rule 4: dark=0, 0% dark → min(|0-50|, |5-50|) = min(50, 45) = 45 → 90
      */
-    @Test
     void testPenaltyAllLight5x5() {
         boolean[][] m = new boolean[5][5];
         // all false (light) already
@@ -500,7 +460,6 @@ class MicroQRTest {
      * Rule 3: no finder-like 11-module sequences (need sz≥11) → 0
      * Rule 4: for 5×5=25 modules: 12 or 13 dark → near 50%
      */
-    @Test
     void testPenaltyCheckerboard5x5() {
         boolean[][] m = new boolean[5][5];
         for (int r = 0; r < 5; r++) {
@@ -514,7 +473,6 @@ class MicroQRTest {
     }
 
     /** Rule 1 exact: a run of exactly 5 in a row adds 3. */
-    @Test
     void testPenaltyRule1RunOf5() {
         // 7×7 grid, row 0 all dark except cols 5,6 → run of 5 dark at cols 0-4
         boolean[][] m = new boolean[7][7];
@@ -530,7 +488,6 @@ class MicroQRTest {
     }
 
     /** Rule 2: a 2×2 block of same color adds 3. */
-    @Test
     void testPenaltyRule2Block() {
         boolean[][] m = new boolean[5][5];
         // Place one 2×2 dark block at (1,1)
@@ -546,8 +503,6 @@ class MicroQRTest {
     // =========================================================================
 
     /** Encoding the same input twice produces identical grids. */
-    @ParameterizedTest
-    @ValueSource(strings = {"1", "12345", "HELLO", "A1B2C3", "hello", "https://a.b"})
     void testDeterministic(String input) {
         ModuleGrid g1 = MicroQR.encode(input, null, null);
         ModuleGrid g2 = MicroQR.encode(input, null, null);
@@ -556,7 +511,6 @@ class MicroQRTest {
     }
 
     /** Different inputs produce different grids. */
-    @Test
     void testDifferentInputsDifferentGrids() {
         ModuleGrid g1 = MicroQR.encode("1", null, null);
         ModuleGrid g2 = MicroQR.encode("2", null, null);
@@ -568,21 +522,18 @@ class MicroQRTest {
     // =========================================================================
 
     /** M1 with DETECTION ECC works. */
-    @Test
     void testM1Detection() {
         ModuleGrid g = MicroQR.encode("1", MicroQRVersion.M1, EccLevel.DETECTION);
         assertEquals(11, g.rows);
     }
 
     /** M4 with Q ECC works. */
-    @Test
     void testM4Q() {
         ModuleGrid g = MicroQR.encode("HELLO", MicroQRVersion.M4, EccLevel.Q);
         assertEquals(17, g.rows);
     }
 
     /** M4 L, M, Q all produce valid 17×17 symbols but differ. */
-    @Test
     void testM4AllEccDiffer() {
         ModuleGrid gl = MicroQR.encode("HELLO", MicroQRVersion.M4, EccLevel.L);
         ModuleGrid gm = MicroQR.encode("HELLO", MicroQRVersion.M4, EccLevel.M);
@@ -597,49 +548,42 @@ class MicroQRTest {
     // =========================================================================
 
     /** M1 does not support ECC level L — should throw ECCNotAvailableException. */
-    @Test
     void testM1RejectsEccL() {
         assertThrows(ECCNotAvailableException.class,
             () -> MicroQR.encode("1", MicroQRVersion.M1, EccLevel.L));
     }
 
     /** M1 does not support ECC level M. */
-    @Test
     void testM1RejectsEccM() {
         assertThrows(ECCNotAvailableException.class,
             () -> MicroQR.encode("1", MicroQRVersion.M1, EccLevel.M));
     }
 
     /** M1 does not support ECC level Q. */
-    @Test
     void testM1RejectsEccQ() {
         assertThrows(ECCNotAvailableException.class,
             () -> MicroQR.encode("1", MicroQRVersion.M1, EccLevel.Q));
     }
 
     /** M2 does not support ECC level Q. */
-    @Test
     void testM2RejectsEccQ() {
         assertThrows(ECCNotAvailableException.class,
             () -> MicroQR.encode("1", MicroQRVersion.M2, EccLevel.Q));
     }
 
     /** M3 does not support ECC level Q. */
-    @Test
     void testM3RejectsEccQ() {
         assertThrows(ECCNotAvailableException.class,
             () -> MicroQR.encode("1", MicroQRVersion.M3, EccLevel.Q));
     }
 
     /** M2 does not support DETECTION mode. */
-    @Test
     void testM2RejectsDetection() {
         assertThrows(ECCNotAvailableException.class,
             () -> MicroQR.encode("1", MicroQRVersion.M2, EccLevel.DETECTION));
     }
 
     /** Invalid version+ECC combo (M1 with Q) throws ECCNotAvailableException. */
-    @Test
     void testEccNotAvailableForNonexistentCombo() {
         assertThrows(ECCNotAvailableException.class,
             () -> MicroQR.encode("1", MicroQRVersion.M1, EccLevel.Q));
@@ -650,21 +594,18 @@ class MicroQRTest {
     // =========================================================================
 
     /** 36 digits exceeds M4-L numeric capacity of 35 → InputTooLongException. */
-    @Test
     void testInputTooLong36Digits() {
         assertThrows(InputTooLongException.class,
             () -> MicroQR.encode("1".repeat(36), null, null));
     }
 
     /** 16 bytes exceeds M4-L byte capacity of 15 → InputTooLongException. */
-    @Test
     void testInputTooLong16Bytes() {
         assertThrows(InputTooLongException.class,
             () -> MicroQR.encode("a".repeat(16), null, null));
     }
 
     /** 22 alphanumeric chars exceeds M4-L alpha cap of 21. */
-    @Test
     void testInputTooLong22Alpha() {
         assertThrows(InputTooLongException.class,
             () -> MicroQR.encode("A".repeat(22), null, null));
@@ -675,44 +616,37 @@ class MicroQRTest {
     // =========================================================================
 
     /** M1 max: exactly 5 numeric digits fits. */
-    @Test
     void testM1Max5Digits() {
         assertEquals(11, MicroQR.encode("12345", null, null).rows);
     }
 
     /** M1 overflow: 6 digits falls through to M2. */
-    @Test
     void testM1Overflow6Digits() {
         assertEquals(13, MicroQR.encode("123456", null, null).rows);
     }
 
     /** M4 max: 35 digits fits M4-L (numeric capacity = 35). */
-    @Test
     void testM4Max35Digits() {
         assertEquals(17, MicroQR.encode("1".repeat(35), null, null).rows);
     }
 
     /** M4 overflow: 36 digits throws InputTooLongException. */
-    @Test
     void testM4Overflow36Digits() {
         assertThrows(InputTooLongException.class,
             () -> MicroQR.encode("1".repeat(36), null, null));
     }
 
     /** M4-L max byte: 15 chars (byte mode) fits. */
-    @Test
     void testM4MaxByte15Chars() {
         assertEquals(17, MicroQR.encode("a".repeat(15), null, null).rows);
     }
 
     /** M4-Q max numeric: 21 digits fits. */
-    @Test
     void testM4QMax21Numeric() {
         assertEquals(17, MicroQR.encode("1".repeat(21), null, EccLevel.Q).rows);
     }
 
     /** M4-Q overflow: 22 digits with Q ECC doesn't fit M4-Q (cap=21). */
-    @Test
     void testM4QOverflow22Numeric() {
         // 22 digits doesn't fit in M4-Q (cap 21 numeric), but fits M4-L (cap 35).
         // With ecc=Q pinned, should throw.
@@ -721,13 +655,11 @@ class MicroQRTest {
     }
 
     /** M2-L max alphanumeric: 6 chars. */
-    @Test
     void testM2LMax6Alpha() {
         assertEquals(13, MicroQR.encode("ABCDEF", MicroQRVersion.M2, EccLevel.L).rows);
     }
 
     /** M2-L overflow: 7 alphanumeric chars falls through to M3. */
-    @Test
     void testM2LOverflow7Alpha() {
         // 7 alphanumeric > M2-L cap (6), should use M3-L
         assertEquals(15, MicroQR.encode("ABCDEFG", null, EccLevel.L).rows);
@@ -738,13 +670,11 @@ class MicroQRTest {
     // =========================================================================
 
     /** Empty string encodes to M1 (numeric mode, 0 digits fits anywhere). */
-    @Test
     void testEmptyStringEncodesToM1() {
         assertEquals(11, MicroQR.encode("", null, null).rows);
     }
 
     /** Empty string with forced M4 produces 17×17. */
-    @Test
     void testEmptyStringForcedM4() {
         assertEquals(17, MicroQR.encode("", MicroQRVersion.M4, EccLevel.L).rows);
     }
@@ -754,14 +684,12 @@ class MicroQRTest {
     // =========================================================================
 
     /** Single digit 0 encodes correctly. */
-    @Test
     void testSingleDigit0() {
         ModuleGrid g = MicroQR.encode("0", null, null);
         assertEquals(11, g.rows);
     }
 
     /** Single alphanumeric character 'A'. */
-    @Test
     void testSingleAlphaA() {
         // 'A' is in the alphanumeric set, but M1 doesn't support alphanumeric.
         // Auto-selection falls to M2.
@@ -770,7 +698,6 @@ class MicroQRTest {
     }
 
     /** Single byte character (lowercase). */
-    @Test
     void testSingleByteLowercaseA() {
         // 'a' requires byte mode → M3 (M2 byte cap = 4, which fits 1 byte).
         // M2-L byte cap is 4, so 'a' fits in M2-L.
@@ -783,21 +710,18 @@ class MicroQRTest {
     // =========================================================================
 
     /** "12345" should use numeric mode (fits M1). */
-    @Test
     void testModeNumericFor12345() {
         // Verify it's M1 (numeric mode, M1 numeric cap=5)
         assertEquals(11, MicroQR.encode("12345", null, null).rows);
     }
 
     /** "HELLO WORLD" should use alphanumeric mode. */
-    @Test
     void testModeAlphanumericForHelloWorld() {
         // 11 chars, alphanumeric → M3-L (alpha cap=14)
         assertEquals(15, MicroQR.encode("HELLO WORLD", null, null).rows);
     }
 
     /** Lowercase "hello" should use byte mode (not in alphanumeric set). */
-    @Test
     void testModeByteForLowercase() {
         // M3-L byte cap=9; "hello" is 5 bytes → fits M3-L
         ModuleGrid g = MicroQR.encode("hello", null, null);
@@ -805,7 +729,6 @@ class MicroQRTest {
     }
 
     /** Alphanumeric special chars: ' ', '$', '%', '*', '+', '-', '.', '/', ':' */
-    @Test
     void testAlphanumericSpecialChars() {
         // All special chars in the 45-char set
         ModuleGrid g = MicroQR.encode("A$%*+-./:", null, null);
@@ -817,7 +740,6 @@ class MicroQRTest {
     // =========================================================================
 
     /** "MICRO QR" at M4-L, M4-M, M4-Q all produce valid 17×17 symbols. */
-    @Test
     void testMicroQrAtAllM4EccLevels() {
         String input = "MICRO QR";
         for (EccLevel level : new EccLevel[]{EccLevel.L, EccLevel.M, EccLevel.Q}) {
@@ -827,32 +749,27 @@ class MicroQRTest {
     }
 
     /** M2-M can hold up to 8 numeric digits. */
-    @Test
     void testM2MMax8Digits() {
         assertEquals(13, MicroQR.encode("12345678", MicroQRVersion.M2, EccLevel.M).rows);
     }
 
     /** M3-L can hold up to 23 numeric digits. */
-    @Test
     void testM3LMax23Digits() {
         assertEquals(15, MicroQR.encode("1".repeat(23), MicroQRVersion.M3, EccLevel.L).rows);
     }
 
     /** M3-M can hold up to 7 bytes (M3-L holds 9). */
-    @Test
     void testM3MMax7Bytes() {
         assertEquals(15, MicroQR.encode("a".repeat(7), MicroQRVersion.M3, EccLevel.M).rows);
     }
 
     /** The convenience overload encode(String) with no version/ecc works. */
-    @Test
     void testConvenienceOverloadNoArgs() {
         ModuleGrid g = MicroQR.encode("HELLO");
         assertEquals(13, g.rows);
     }
 
     /** Numeric string at M2-M boundary (8 digits fits, 9 does not). */
-    @Test
     void testM2MBoundaryNumeric() {
         assertEquals(13, MicroQR.encode("12345678", MicroQRVersion.M2, EccLevel.M).rows);
         // 9 digits doesn't fit M2-M but fits M3-M
@@ -865,7 +782,6 @@ class MicroQRTest {
     // =========================================================================
 
     /** The returned ModuleGrid is immutable (inner row lists are unmodifiable). */
-    @Test
     void testModuleGridIsImmutable() {
         ModuleGrid g = MicroQR.encode("1", null, null);
         assertThrows(UnsupportedOperationException.class,
@@ -875,11 +791,128 @@ class MicroQRTest {
     }
 
     /** Each call to encode produces a distinct ModuleGrid object (not the same reference). */
-    @Test
     void testEncodingReturnsFreshObject() {
         ModuleGrid g1 = MicroQR.encode("1", null, null);
         ModuleGrid g2 = MicroQR.encode("1", null, null);
         assertNotSame(g1, g2);
         assertEquals(g1, g2); // same content
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 entry point
+    // =========================================================================
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "testM1Is11x11", () -> new MicroQRTest().testM1Is11x11());
+        add(suite, "testM2Is13x13", () -> new MicroQRTest().testM2Is13x13());
+        add(suite, "testM3Is15x15", () -> new MicroQRTest().testM3Is15x15());
+        add(suite, "testM4Is17x17", () -> new MicroQRTest().testM4Is17x17());
+        add(suite, "testGridIsSquare.0", () -> new MicroQRTest().testGridIsSquare("1"));
+        add(suite, "testGridIsSquare.1", () -> new MicroQRTest().testGridIsSquare("12345"));
+        add(suite, "testGridIsSquare.2", () -> new MicroQRTest().testGridIsSquare("HELLO"));
+        add(suite, "testGridIsSquare.3", () -> new MicroQRTest().testGridIsSquare("hello"));
+        add(suite, "testGridIsSquare.4", () -> new MicroQRTest().testGridIsSquare("https://a.b"));
+        add(suite, "testGridIsSquare.5", () -> new MicroQRTest().testGridIsSquare("MICRO QR TEST"));
+        add(suite, "testModuleShapeIsSquare", () -> new MicroQRTest().testModuleShapeIsSquare());
+        add(suite, "testGridDimensionsMatchModuleList.0", () -> new MicroQRTest().testGridDimensionsMatchModuleList("1"));
+        add(suite, "testGridDimensionsMatchModuleList.1", () -> new MicroQRTest().testGridDimensionsMatchModuleList("HELLO"));
+        add(suite, "testGridDimensionsMatchModuleList.2", () -> new MicroQRTest().testGridDimensionsMatchModuleList("hello"));
+        add(suite, "testGridDimensionsMatchModuleList.3", () -> new MicroQRTest().testGridDimensionsMatchModuleList("https://a.b"));
+        add(suite, "testAutoSelectsM1ForSingleDigit", () -> new MicroQRTest().testAutoSelectsM1ForSingleDigit());
+        add(suite, "testAutoSelectsM1For12345", () -> new MicroQRTest().testAutoSelectsM1For12345());
+        add(suite, "testAutoSelectsM2For6Digits", () -> new MicroQRTest().testAutoSelectsM2For6Digits());
+        add(suite, "testAutoSelectsM2ForHello", () -> new MicroQRTest().testAutoSelectsM2ForHello());
+        add(suite, "testAutoSelectsM3ForHelloLowercase", () -> new MicroQRTest().testAutoSelectsM3ForHelloLowercase());
+        add(suite, "testAutoSelectsM4ForUrl", () -> new MicroQRTest().testAutoSelectsM4ForUrl());
+        add(suite, "testForcedVersionM4", () -> new MicroQRTest().testForcedVersionM4());
+        add(suite, "testForcedEccLVsM", () -> new MicroQRTest().testForcedEccLVsM());
+        add(suite, "testCrossLanguageCorpus.0", () -> new MicroQRTest().testCrossLanguageCorpus("1", 11));
+        add(suite, "testCrossLanguageCorpus.1", () -> new MicroQRTest().testCrossLanguageCorpus("12345", 11));
+        add(suite, "testCrossLanguageCorpus.2", () -> new MicroQRTest().testCrossLanguageCorpus("HELLO", 13));
+        add(suite, "testCrossLanguageCorpus.3", () -> new MicroQRTest().testCrossLanguageCorpus("01234567", 13));
+        add(suite, "testCrossLanguageCorpus.4", () -> new MicroQRTest().testCrossLanguageCorpus("https://a.b", 17));
+        add(suite, "testCrossLanguageCorpus.5", () -> new MicroQRTest().testCrossLanguageCorpus("MICRO QR TEST", 15));
+        add(suite, "testFinderPatternM1", () -> new MicroQRTest().testFinderPatternM1());
+        add(suite, "testSeparatorM2", () -> new MicroQRTest().testSeparatorM2());
+        add(suite, "testTimingPatternM4", () -> new MicroQRTest().testTimingPatternM4());
+        add(suite, "testTimingPatternM2", () -> new MicroQRTest().testTimingPatternM2());
+        add(suite, "testFormatInfoNonZeroM4", () -> new MicroQRTest().testFormatInfoNonZeroM4());
+        add(suite, "testFormatInfoNonZeroM1", () -> new MicroQRTest().testFormatInfoNonZeroM1());
+        add(suite, "testFormatInfoDiffersAcrossEccLevels", () -> new MicroQRTest().testFormatInfoDiffersAcrossEccLevels());
+        add(suite, "testRsEncodeAllZerosProducesAllZeros", () -> new MicroQRTest().testRsEncodeAllZerosProducesAllZeros());
+        add(suite, "testRsEncodeAllZeros5Ecc", () -> new MicroQRTest().testRsEncodeAllZeros5Ecc());
+        add(suite, "testRsEncodeDifferentDataDifferentEcc", () -> new MicroQRTest().testRsEncodeDifferentDataDifferentEcc());
+        add(suite, "testRsEncodeOutputLength", () -> new MicroQRTest().testRsEncodeOutputLength());
+        add(suite, "testMaskCondition0", () -> new MicroQRTest().testMaskCondition0());
+        add(suite, "testMaskCondition1", () -> new MicroQRTest().testMaskCondition1());
+        add(suite, "testMaskCondition2", () -> new MicroQRTest().testMaskCondition2());
+        add(suite, "testMaskCondition3", () -> new MicroQRTest().testMaskCondition3());
+        add(suite, "testMaskConditionInvalidIndex", () -> new MicroQRTest().testMaskConditionInvalidIndex());
+        add(suite, "testPenaltyAllDark5x5", () -> new MicroQRTest().testPenaltyAllDark5x5());
+        add(suite, "testPenaltyAllLight5x5", () -> new MicroQRTest().testPenaltyAllLight5x5());
+        add(suite, "testPenaltyCheckerboard5x5", () -> new MicroQRTest().testPenaltyCheckerboard5x5());
+        add(suite, "testPenaltyRule1RunOf5", () -> new MicroQRTest().testPenaltyRule1RunOf5());
+        add(suite, "testPenaltyRule2Block", () -> new MicroQRTest().testPenaltyRule2Block());
+        add(suite, "testDeterministic.0", () -> new MicroQRTest().testDeterministic("1"));
+        add(suite, "testDeterministic.1", () -> new MicroQRTest().testDeterministic("12345"));
+        add(suite, "testDeterministic.2", () -> new MicroQRTest().testDeterministic("HELLO"));
+        add(suite, "testDeterministic.3", () -> new MicroQRTest().testDeterministic("A1B2C3"));
+        add(suite, "testDeterministic.4", () -> new MicroQRTest().testDeterministic("hello"));
+        add(suite, "testDeterministic.5", () -> new MicroQRTest().testDeterministic("https://a.b"));
+        add(suite, "testDifferentInputsDifferentGrids", () -> new MicroQRTest().testDifferentInputsDifferentGrids());
+        add(suite, "testM1Detection", () -> new MicroQRTest().testM1Detection());
+        add(suite, "testM4Q", () -> new MicroQRTest().testM4Q());
+        add(suite, "testM4AllEccDiffer", () -> new MicroQRTest().testM4AllEccDiffer());
+        add(suite, "testM1RejectsEccL", () -> new MicroQRTest().testM1RejectsEccL());
+        add(suite, "testM1RejectsEccM", () -> new MicroQRTest().testM1RejectsEccM());
+        add(suite, "testM1RejectsEccQ", () -> new MicroQRTest().testM1RejectsEccQ());
+        add(suite, "testM2RejectsEccQ", () -> new MicroQRTest().testM2RejectsEccQ());
+        add(suite, "testM3RejectsEccQ", () -> new MicroQRTest().testM3RejectsEccQ());
+        add(suite, "testM2RejectsDetection", () -> new MicroQRTest().testM2RejectsDetection());
+        add(suite, "testEccNotAvailableForNonexistentCombo", () -> new MicroQRTest().testEccNotAvailableForNonexistentCombo());
+        add(suite, "testInputTooLong36Digits", () -> new MicroQRTest().testInputTooLong36Digits());
+        add(suite, "testInputTooLong16Bytes", () -> new MicroQRTest().testInputTooLong16Bytes());
+        add(suite, "testInputTooLong22Alpha", () -> new MicroQRTest().testInputTooLong22Alpha());
+        add(suite, "testM1Max5Digits", () -> new MicroQRTest().testM1Max5Digits());
+        add(suite, "testM1Overflow6Digits", () -> new MicroQRTest().testM1Overflow6Digits());
+        add(suite, "testM4Max35Digits", () -> new MicroQRTest().testM4Max35Digits());
+        add(suite, "testM4Overflow36Digits", () -> new MicroQRTest().testM4Overflow36Digits());
+        add(suite, "testM4MaxByte15Chars", () -> new MicroQRTest().testM4MaxByte15Chars());
+        add(suite, "testM4QMax21Numeric", () -> new MicroQRTest().testM4QMax21Numeric());
+        add(suite, "testM4QOverflow22Numeric", () -> new MicroQRTest().testM4QOverflow22Numeric());
+        add(suite, "testM2LMax6Alpha", () -> new MicroQRTest().testM2LMax6Alpha());
+        add(suite, "testM2LOverflow7Alpha", () -> new MicroQRTest().testM2LOverflow7Alpha());
+        add(suite, "testEmptyStringEncodesToM1", () -> new MicroQRTest().testEmptyStringEncodesToM1());
+        add(suite, "testEmptyStringForcedM4", () -> new MicroQRTest().testEmptyStringForcedM4());
+        add(suite, "testSingleDigit0", () -> new MicroQRTest().testSingleDigit0());
+        add(suite, "testSingleAlphaA", () -> new MicroQRTest().testSingleAlphaA());
+        add(suite, "testSingleByteLowercaseA", () -> new MicroQRTest().testSingleByteLowercaseA());
+        add(suite, "testModeNumericFor12345", () -> new MicroQRTest().testModeNumericFor12345());
+        add(suite, "testModeAlphanumericForHelloWorld", () -> new MicroQRTest().testModeAlphanumericForHelloWorld());
+        add(suite, "testModeByteForLowercase", () -> new MicroQRTest().testModeByteForLowercase());
+        add(suite, "testAlphanumericSpecialChars", () -> new MicroQRTest().testAlphanumericSpecialChars());
+        add(suite, "testMicroQrAtAllM4EccLevels", () -> new MicroQRTest().testMicroQrAtAllM4EccLevels());
+        add(suite, "testM2MMax8Digits", () -> new MicroQRTest().testM2MMax8Digits());
+        add(suite, "testM3LMax23Digits", () -> new MicroQRTest().testM3LMax23Digits());
+        add(suite, "testM3MMax7Bytes", () -> new MicroQRTest().testM3MMax7Bytes());
+        add(suite, "testConvenienceOverloadNoArgs", () -> new MicroQRTest().testConvenienceOverloadNoArgs());
+        add(suite, "testM2MBoundaryNumeric", () -> new MicroQRTest().testM2MBoundaryNumeric());
+        add(suite, "testModuleGridIsImmutable", () -> new MicroQRTest().testModuleGridIsImmutable());
+        add(suite, "testEncodingReturnsFreshObject", () -> new MicroQRTest().testEncodingReturnsFreshObject());
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, String.valueOf(e.getMessage()));
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.PANIC, t.toString());
+            }
+        });
     }
 }

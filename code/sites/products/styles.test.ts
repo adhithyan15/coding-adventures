@@ -66,9 +66,9 @@ describe("tokens.lattice", () => {
     expect(compiled).toEqual(original);
     // Guard the guard: the comparison really covers both schemes and every token.
     expect(original.map(r => r.prelude)).toEqual([":root", "@media(prefers-color-scheme:dark)"]);
-    expect(original[0]!.declarations).toHaveLength(20);
+    expect(original[0]!.declarations).toHaveLength(23);
     expect(original[1]!.rules[0]!.prelude).toBe(":root");
-    expect(original[1]!.rules[0]!.declarations).toHaveLength(20);
+    expect(original[1]!.rules[0]!.declarations).toHaveLength(23);
   });
 
   it("the parser used for the comparison notices a changed value, selector or order", () => {

@@ -41,22 +41,40 @@ dependencies {
     implementation(files("../sql-planner/gradle-build/libs/coding-adventures-sql-planner-0.1.0.jar"))
     implementation(files("../sql-optimizer/gradle-build/libs/coding-adventures-sql-optimizer-0.1.0.jar"))
 
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
 }
 
-tasks.test {
-    useJUnitPlatform()
-    finalizedBy(tasks.jacocoTestReport)
+// The suite is a plain main() on test-bootstrap's L0 runner (TAP output), not a
+// JUnit run, so Gradle's own `test` task is disabled and delegates to runTests.
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.sqlcodegen.SqlCodegenTestKt")
+    outputs.upToDateWhen { false }
 }
 
+// JaCoCo coverage configuration.  Coverage is measured on the runTests JavaExec
+// (the suite's real runner), so the agent is attached there rather than to the
+// disabled `test` task.  The 80% floor is unchanged from the JUnit-era build.
 jacoco {
     toolVersion = "0.8.12"
 }
 
+jacoco.applyTo(runTests.get())
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
+    finalizedBy(tasks.jacocoTestReport)
+}
+
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    dependsOn(runTests)
+    executionData.setFrom(
+        runTests.get().extensions.getByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java).destinationFile,
+    )
     reports {
         xml.required.set(true)
         html.required.set(true)
@@ -65,6 +83,9 @@ tasks.jacocoTestReport {
 
 tasks.jacocoTestCoverageVerification {
     dependsOn(tasks.jacocoTestReport)
+    executionData.setFrom(
+        runTests.get().extensions.getByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java).destinationFile,
+    )
     violationRules {
         rule {
             limit {

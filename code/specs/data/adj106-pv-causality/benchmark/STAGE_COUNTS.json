@@ -1,0 +1,117 @@
+{
+ "cutoff_first_publication_date": "2026-07-01",
+ "europe_pmc_query_hit_counts": {
+  "naranjo/oa_case_report_label": {
+   "query": "(Naranjo) AND OPEN_ACCESS:y AND FIRST_PDATE:[2026-07-01 TO 2026-12-31] AND (PUB_TYPE:\"Case Reports\" OR TITLE_ABS:\"case report\")",
+   "hitCount": 238
+  },
+  "naranjo/oa_any_type": {
+   "query": "(Naranjo) AND OPEN_ACCESS:y AND FIRST_PDATE:[2026-07-01 TO 2026-12-31]",
+   "hitCount": 593
+  },
+  "naranjo/any_access": {
+   "query": "(Naranjo) AND FIRST_PDATE:[2026-07-01 TO 2026-12-31]",
+   "hitCount": 765
+  },
+  "who_umc/oa_case_report_label": {
+   "query": "((\"WHO-UMC\" OR \"WHO UMC\" OR \"Uppsala Monitoring Centre\")) AND OPEN_ACCESS:y AND FIRST_PDATE:[2026-07-01 TO 2026-12-31] AND (PUB_TYPE:\"Case Reports\" OR TITLE_ABS:\"case report\")",
+   "hitCount": 42
+  },
+  "who_umc/oa_any_type": {
+   "query": "((\"WHO-UMC\" OR \"WHO UMC\" OR \"Uppsala Monitoring Centre\")) AND OPEN_ACCESS:y AND FIRST_PDATE:[2026-07-01 TO 2026-12-31]",
+   "hitCount": 189
+  },
+  "who_umc/any_access": {
+   "query": "((\"WHO-UMC\" OR \"WHO UMC\" OR \"Uppsala Monitoring Centre\")) AND FIRST_PDATE:[2026-07-01 TO 2026-12-31]",
+   "hitCount": 211
+  }
+ },
+ "stages": [
+  {
+   "stage": "1 candidate pool: union of the Naranjo and WHO-UMC queries, open access, FIRST_PDATE >= cutoff (deduplicated by PMCID)",
+   "n": 720
+  },
+  {
+   "stage": "1b of which carry a case-report flag (PUB_TYPE 'Case Reports' or case wording in title/abstract) -- informational, not a filter",
+   "n": 317
+  },
+  {
+   "stage": "2 full-text XML retrieved",
+   "n": 556
+  },
+  {
+   "stage": "2b full text unavailable (null hash)",
+   "n": 0
+  },
+  {
+   "stage": "3 XML parsed by canon.py",
+   "n": 556
+  },
+  {
+   "stage": "4 deterministic screen: body text (outside title/abstract) mentions Naranjo or WHO-UMC",
+   "n": 391
+  },
+  {
+   "stage": "5 deterministic screen: a sentence states a numeric/category result near the tool name",
+   "n": 277
+  },
+  {
+   "stage": "6 case-level reading by the LLM curator (decisions.json)",
+   "n": 277,
+   "note": "screen-passers without a decision: 0"
+  },
+  {
+   "stage": "6a excluded at case level",
+   "n": 112,
+   "by_reason_bucket": {
+    "multi_patient_series_or_database": 35,
+    "not_a_case_report_or_not_a_drug_or_not_human": 32,
+    "other": 13,
+    "several_suspect_drugs_no_single_pair": 13,
+    "several_events_no_single_pair": 9,
+    "no_single_authors_score_or_label_unusable": 7,
+    "primary_pair_unclear": 3
+   }
+  },
+  {
+   "stage": "7 INCLUDED in the frozen manifest",
+   "n": 165
+  }
+ ],
+ "screen_rejections": {
+  "naranjo_mentioned_without_result_in_same_paragraph": 70,
+  "no_body_mention_of_naranjo_or_who_umc": 165,
+  "who_umc_only_no_naranjo": 44
+ },
+ "leakage_audit": {
+  "cases_audited": 165,
+  "flags_total": 95,
+  "flags_by_category": {
+   "conclusion": 34,
+   "label": 53,
+   "challenge": 3,
+   "score": 4,
+   "abstract": 1
+  }
+ },
+ "included_by_split_and_category": {
+  "dev": {
+   "definite": 5,
+   "probable": 38,
+   "possible": 9,
+   "doubtful": 0
+  },
+  "test": {
+   "definite": 1,
+   "probable": 85,
+   "possible": 27,
+   "doubtful": 0
+  }
+ },
+ "included_by_licence": {
+  "cc by-nc-nd": 30,
+  "cc by": 123,
+  "cc by-nc-sa": 3,
+  "cc by-nc": 9
+ }
+}

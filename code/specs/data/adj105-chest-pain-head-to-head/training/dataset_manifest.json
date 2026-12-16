@@ -1,0 +1,272 @@
+{
+ "counts": {
+  "real/dev": 1,
+  "real/train": 13,
+  "template/dev": 147,
+  "template/train": 2853
+ },
+ "dataset_version": "adj105-train-v2",
+ "examples_total": 3014,
+ "excluded_tiers": {
+  "paraphrase": {
+   "reason": "data/para.jsonl (15 Qwen3-8B paraphrases) was made from phase-1 template records, and the paraphrase prompt quoted each fact's Claude-written wording ('Existing wording: ...'); many paraphrase quotes copy that wording verbatim (e.g. 'He denies any recent trauma', 'History of GERD').  Kept on disk for the record; regenerate from the mined template tier before re-admitting it.",
+   "records_on_disk": 15
+  }
+ },
+ "experiment": "ADJ105 phase 1b",
+ "facts_total": 15079,
+ "files": {
+  "audit_sample.jsonl": {
+   "bytes": 383177,
+   "lines": 100,
+   "sha256": "07a6d4bdd98169f30e34e4513d5ddca345e756450fb4853863a34dbf9ebf7121"
+  },
+  "dev.jsonl": {
+   "bytes": 423316,
+   "lines": 148,
+   "sha256": "ad852ca15412e26c62cfeb4272670ce20905f394bbb250ddffca3e1c1dec752f"
+  },
+  "train.jsonl": {
+   "bytes": 8095034,
+   "lines": 2866,
+   "sha256": "2cae2c91ac2d2f1d004a91e2e54791b667b591ecc021f753e2bb78ccfec4caee"
+  }
+ },
+ "label_distribution": {
+  "associated_symptom(diaphoresis)|negated": 106,
+  "associated_symptom(diaphoresis)|present": 436,
+  "associated_symptom(dyspnea)|negated": 170,
+  "associated_symptom(dyspnea)|present": 870,
+  "associated_symptom(nausea_vomiting)|negated": 154,
+  "associated_symptom(nausea_vomiting)|present": 351,
+  "biomarker(troponin_dynamic_rise)|present": 121,
+  "biomarker(troponin_elevated_static)|negated": 70,
+  "biomarker(troponin_elevated_static)|present": 225,
+  "demographic(age_over_55)|present": 1390,
+  "demographic(age_under_40)|present": 720,
+  "denied(ecg_acute_st_changes)|present": 362,
+  "ecg(new_q_waves)|present": 82,
+  "ecg(new_st_depression)|present": 192,
+  "ecg(new_st_elevation)|negated": 121,
+  "ecg(new_st_elevation)|present": 302,
+  "ecg(new_t_wave_inversion)|present": 121,
+  "pmh(diabetes)|negated": 103,
+  "pmh(diabetes)|present": 340,
+  "pmh(family_history_cad)|negated": 255,
+  "pmh(hypertension)|negated": 102,
+  "pmh(hypertension)|present": 906,
+  "pmh(smoker)|negated": 369,
+  "pmh(smoker)|present": 592,
+  "precipitator(exertional)|negated": 83,
+  "precipitator(exertional)|present": 258,
+  "precipitator(rest)|present": 237,
+  "symptom_quality(pleuritic)|present": 2,
+  "symptom_quality(pressure_like)|present": 693,
+  "symptom_quality(radiates_left_arm)|present": 136,
+  "unmapped|negated": 2351,
+  "unmapped|present": 641,
+  "vital_signs(hypotension_with_chest_pain)|present": 156,
+  "vital_signs(tachycardia)|present": 487,
+  "vital_signs(within_normal_limits)|present": 1575
+ },
+ "label_distribution_by_tier": {
+  "real": {
+   "associated_symptom(dyspnea)|present": 4,
+   "demographic(age_over_55)|present": 3,
+   "demographic(age_under_40)|present": 5,
+   "ecg(new_q_waves)|present": 1,
+   "ecg(new_st_elevation)|present": 1,
+   "pmh(diabetes)|present": 1,
+   "pmh(hypertension)|present": 4,
+   "pmh(smoker)|negated": 1,
+   "pmh(smoker)|present": 1,
+   "symptom_quality(pleuritic)|present": 2,
+   "symptom_quality(pressure_like)|present": 4,
+   "symptom_quality(radiates_left_arm)|present": 1
+  },
+  "template": {
+   "associated_symptom(diaphoresis)|negated": 106,
+   "associated_symptom(diaphoresis)|present": 436,
+   "associated_symptom(dyspnea)|negated": 170,
+   "associated_symptom(dyspnea)|present": 866,
+   "associated_symptom(nausea_vomiting)|negated": 154,
+   "associated_symptom(nausea_vomiting)|present": 351,
+   "biomarker(troponin_dynamic_rise)|present": 121,
+   "biomarker(troponin_elevated_static)|negated": 70,
+   "biomarker(troponin_elevated_static)|present": 225,
+   "demographic(age_over_55)|present": 1387,
+   "demographic(age_under_40)|present": 715,
+   "denied(ecg_acute_st_changes)|present": 362,
+   "ecg(new_q_waves)|present": 81,
+   "ecg(new_st_depression)|present": 192,
+   "ecg(new_st_elevation)|negated": 121,
+   "ecg(new_st_elevation)|present": 301,
+   "ecg(new_t_wave_inversion)|present": 121,
+   "pmh(diabetes)|negated": 103,
+   "pmh(diabetes)|present": 339,
+   "pmh(family_history_cad)|negated": 255,
+   "pmh(hypertension)|negated": 102,
+   "pmh(hypertension)|present": 902,
+   "pmh(smoker)|negated": 368,
+   "pmh(smoker)|present": 591,
+   "precipitator(exertional)|negated": 83,
+   "precipitator(exertional)|present": 258,
+   "precipitator(rest)|present": 237,
+   "symptom_quality(pressure_like)|present": 689,
+   "symptom_quality(radiates_left_arm)|present": 135,
+   "unmapped|negated": 2351,
+   "unmapped|present": 641,
+   "vital_signs(hypotension_with_chest_pain)|present": 156,
+   "vital_signs(tachycardia)|present": 487,
+   "vital_signs(within_normal_limits)|present": 1575
+  }
+ },
+ "measurements": {
+  "paraphrase_tier": {
+   "attempts": 69,
+   "drops": {
+    "fact_ids_not_exactly_once": 7,
+    "judge_failed_negative_control": 21,
+    "judge_rejected_fact": 23,
+    "marker_error": 1
+   },
+   "judge_no": 28,
+   "judge_yes": 287,
+   "kept": 17,
+   "negative_control_flipped_polarity_judged_no": 17,
+   "negative_control_flipped_polarity_judged_yes_FALSE_ACCEPT": 21,
+   "paraphraser_gen_tokens": 4523,
+   "paraphraser_wall_s": 2423,
+   "pilot_20_kept": 7,
+   "pilot_20_wall_s": 1454
+  },
+  "pool": {
+   "TRAIN_POOL_records": 543,
+   "docs_labelled": 16,
+   "licence_filter_for_labelling": "cc by, cc by-sa",
+   "usable_presentation_texts": 542,
+   "xml_present": 543
+  },
+  "real_stats": {
+   "agreed_but_rule_rejected": 3,
+   "agreement_rate": 0.2138,
+   "disagree": 228,
+   "docs_both": 16,
+   "docs_with_kept": 14,
+   "facts_A_raw": 208,
+   "facts_A_verified": 175,
+   "facts_B_raw": 183,
+   "facts_B_verified": 115,
+   "kept": 28,
+   "quote_fail_A": 33,
+   "quote_fail_B": 68,
+   "quote_fail_rate_A": 0.1587,
+   "quote_fail_rate_B": 0.3716,
+   "unparseable_A": 12,
+   "unparseable_B": 13
+  },
+  "real_teacher_A": {
+   "docs": 16,
+   "early_stopped": 1,
+   "gen_tokens": 6893,
+   "prompt_tokens_incl_cached_prefix": 23892,
+   "truncated_outputs": 12,
+   "wall_s": 3473
+  },
+  "real_teacher_B": {
+   "docs": 16,
+   "early_stopped": 3,
+   "gen_tokens": 6632,
+   "prompt_tokens_incl_cached_prefix": 22767,
+   "truncated_outputs": 13,
+   "wall_s": 1965
+  },
+  "template_tier": {
+   "attempted": 3000,
+   "duplicates": 0,
+   "kept": 3000,
+   "span_check_rejected": 0
+  }
+ },
+ "models": {
+  "A": {
+   "family": "Qwen3",
+   "file": "Qwen3-8B-Q4_K_M.gguf",
+   "license": "Apache-2.0",
+   "repo": "Qwen/Qwen3-8B-GGUF",
+   "revision": "7c41481f57cb95916b40956ab2f0b139b296d974",
+   "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+  },
+  "B": {
+   "family": "Phi-4-mini",
+   "file": "Phi-4-mini-instruct-Q4_K_M.gguf",
+   "license": "MIT",
+   "repo": "unsloth/Phi-4-mini-instruct-GGUF",
+   "revision": "78eb92a46fc37e6b524df991ed9aca9bc6aa7b80",
+   "sha256": "88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a"
+  }
+ },
+ "real_checked_against_canonical_text": true,
+ "rejected_at_assembly": {},
+ "schema_sha256": "570610857854ee503e3a684ac9cb0ef3443c30647ad40477b6c978cb72c5ef5e",
+ "scripts_sha256": {
+  "assemble.py": "47d30a4108294b78f04c5e80278c0c919412fe7323863879db0e55554708cea5",
+  "common.py": "30d1146c2c195637e37d55cd3729bc11efa7874ac03a2c639f061cc94589c041",
+  "label_real.py": "80f9c2e54a6f29a1b4308d63d30f04afb1fd3ca896ac9f3b74bfa4ff23000c3c",
+  "llm.py": "55f7397bb8ddacfd5dd42cf927e38f5f40f12f4b441e50bc223e9489db59107d",
+  "make_schema.py": "79dc7a2db5c7297d1a7794d96010aa3d98de8acb40d54a0f7d351320e19d6535",
+  "noise.py": "67b9a76d6368998516b5e82ea2372fa7f1de5883de9b63609e2022ebad5452bf",
+  "phrasebank/bank.py": "2fde5c39767e319a513c5282b1c38baa235524c287664b8a4466f19978ff4d4c",
+  "phrasebank/concepts.py": "83bf102191c8edcc09befed97598345162921d6dfc465c988b916d3f65711650",
+  "phrasebank/cues.py": "73bffa387780b08db83b8036160ad62527f8687e5dafe6d6954f76976792b7e4",
+  "phrasebank/make_exclusions.py": "23ee4c2b1df51cd415126de7c8c4e5e4a4226e57b5dc3f33133a81c5091a858e",
+  "phrasebank/mine.py": "d424ca7b936cec1e4a7c7ec696bc3cfa7122b7606662f4ddd98a46d8c8007c3f",
+  "phrasebank/textutil.py": "dec51ad76559c121191db02d411a63994c8a2cedbc4a572140deca113fc4fc2f",
+  "remap_real.py": "26d79f93c2c6e53ac4ad5f967879e23fe5fa167063bab8aaff207a0661746f8d",
+  "render.py": "09bb11e98df9587d02d1a2c6241e27b67ad29a293427731501c2f130d2cd0b39",
+  "synth.py": "838760fec0493944d1eebf6229a6fc564bfc0532c0eebdad88a55c9a41c8211f",
+  "templates.py": "61e46cc116983613c287a3695d04da55512ab6fe86bdd95e33546ff8d3a3a002",
+  "test_agreement.py": "efe43b99b66e7522caf7bc1e9ddfbb1d1900859ad009f5b1ce337b60b805ee89",
+  "test_phrasebank.py": "4e0f84b17c334c4bb113a24b9ae15b3a8d61bc587f439159e1d9e8879e62cf0d",
+  "test_synth.py": "ddd95c9e47f10a9c9e29afde39f402a39ff09eb356e220faf4759190995050f2",
+  "test_verifier.py": "3f0d9e1e83fca9dfe025161b6f15abc78170cae48fe213b6bb49d2fc9f3bff64",
+  "verify_dataset.py": "9fbdf1e64ef1951e0fe0057c7a9d9f11478f9af0fc7f959caafcc64a8951e877"
+ },
+ "sources": {
+  "real": {
+   "origin": "phase-0 TRAIN_POOL.json (pre-2026-07 PMC case reports)",
+   "pmcids": [
+    "PMC11500752",
+    "PMC11743886",
+    "PMC11947429",
+    "PMC12101809",
+    "PMC12396896",
+    "PMC12578552",
+    "PMC12578556",
+    "PMC12685895",
+    "PMC12687103",
+    "PMC12712550",
+    "PMC12716098",
+    "PMC12739963",
+    "PMC12744359",
+    "PMC12782451"
+   ],
+   "text_licensing_note": "source article licences are those recorded by phase 0; not re-checked here"
+  },
+  "synthetic": {
+   "generator": "adj105-synth-v3",
+   "phrasebank_stats_sha256": "cb9e1d62c57e3fa01b3357b935085864c84c4e60471e75de23cbc9d96eb29522",
+   "seed_base": 105,
+   "template_file_sha256": "b53c0f54436faa645e10da68685d7aec837c5bde6437593364200a26092644d3",
+   "template_text_origin": "sentences mined from CC BY / CC BY-SA case reports of the phase-0 training pool (data/phrasebank/, each with PMCID, DOI, licence, byte span); glue limited to space and newline; no Claude-written text"
+  }
+ },
+ "stratum_counts_synthetic": {
+  "0.05-0.15": 1130,
+  "0.15-0.40": 652,
+  "0.40-0.80": 326,
+  "<0.05": 448,
+  ">=0.80": 444
+ },
+ "vocabulary_sha256": "d5fa760fccef9aef12cf7a1fc8469da43821328054b513e32fe02fc531af97c6"
+}

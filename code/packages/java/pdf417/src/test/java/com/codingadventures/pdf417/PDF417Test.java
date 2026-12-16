@@ -1,10 +1,16 @@
 package com.codingadventures.pdf417;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect.ThrowingRunnable;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+import static com.codingadventures.pdf417.Assertions.*;
+
 import com.codingadventures.barcode2d.ModuleGrid;
 import com.codingadventures.barcode2d.ModuleShape;
 
-import org.junit.jupiter.api.Test;
-import static org.junit.jupiter.api.Assertions.*;
 
 import java.util.Arrays;
 import java.util.List;
@@ -24,32 +30,29 @@ import java.util.List;
  *   <li>Error handling: bad ECC level, bad columns, data too long</li>
  * </ol>
  */
-class PDF417Test {
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
+public class PDF417Test {
 
     // =========================================================================
     // 1. GF(929) arithmetic
     // =========================================================================
 
     /** GF(929) add: ordinary addition mod 929. */
-    @Test
     void testGfAdd_basicAddition() {
         // (100 + 900) mod 929 = 1000 mod 929 = 71
         assertEquals(71, PDF417.gfAdd(100, 900));
     }
 
-    @Test
     void testGfAdd_noWrap() {
         // 10 + 20 = 30 (no modular reduction needed)
         assertEquals(30, PDF417.gfAdd(10, 20));
     }
 
-    @Test
     void testGfAdd_maxValues() {
         // 928 + 928 = 1856, 1856 mod 929 = 927
         assertEquals(927, PDF417.gfAdd(928, 928));
     }
 
-    @Test
     void testGfAdd_identityZero() {
         // Adding 0 is identity
         assertEquals(42, PDF417.gfAdd(42, 0));
@@ -57,7 +60,6 @@ class PDF417Test {
     }
 
     /** GF(929) mul: using log/antilog tables. */
-    @Test
     void testGfMul_byZero() {
         // Anything × 0 = 0
         assertEquals(0, PDF417.gfMul(0, 5));
@@ -65,27 +67,23 @@ class PDF417Test {
         assertEquals(0, PDF417.gfMul(0, 0));
     }
 
-    @Test
     void testGfMul_byOne() {
         // Anything × 1 = itself (1 = α^0 = GF_EXP[0])
         assertEquals(42, PDF417.gfMul(42, 1));
         assertEquals(42, PDF417.gfMul(1, 42));
     }
 
-    @Test
     void testGfMul_simple() {
         // 3 × 3 = 9 (no modular reduction needed at this scale)
         assertEquals(9, PDF417.gfMul(3, 3));
     }
 
-    @Test
     void testGfMul_withReduction() {
         // 400 × 400 = 160000. 160000 mod 929:
         // 929 × 172 = 159788, 160000 − 159788 = 212.
         assertEquals(212, PDF417.gfMul(400, 400));
     }
 
-    @Test
     void testGfMul_inverse_of_3() {
         // The multiplicative inverse of 3 mod 929:
         // 3 × x ≡ 1 (mod 929) → x = 310
@@ -93,7 +91,6 @@ class PDF417Test {
         assertEquals(1, PDF417.gfMul(3, 310));
     }
 
-    @Test
     void testGfMul_commutativity() {
         // GF multiplication is commutative.
         for (int a : new int[]{2, 7, 100, 500, 928}) {
@@ -108,7 +105,6 @@ class PDF417Test {
     }
 
     /** Log/antilog table round-trip: exp[log[v]] == v for all non-zero v. */
-    @Test
     void testGfTables_roundTrip() {
         // For every non-zero element v in GF(929), α^(log v) == v.
         for (int v = 1; v < PDF417.GF929_PRIME; v++) {
@@ -120,7 +116,6 @@ class PDF417Test {
     }
 
     /** Fermat's little theorem: α^(p-1) = α^928 ≡ 1 (mod 929). */
-    @Test
     void testGfExp_fermatLittleTheorem() {
         // The 929th entry in GF_EXP should wrap: GF_EXP[928] = GF_EXP[0] = 1.
         assertEquals(1, PDF417.GF_EXP[0],  "α^0 should be 1");
@@ -128,7 +123,6 @@ class PDF417Test {
     }
 
     /** The generator α = 3 is a primitive root: all 928 non-zero elements appear. */
-    @Test
     void testGfExp_coversAllNonZero() {
         // Every value in 1..928 must appear exactly once in GF_EXP[0..927].
         boolean[] seen = new boolean[929];
@@ -149,7 +143,6 @@ class PDF417Test {
     // =========================================================================
 
     /** For ECC level 0 (k=2), the generator polynomial must have degree 2. */
-    @Test
     void testBuildGenerator_level0_degree() {
         int[] g = PDF417.buildGenerator(0);
         // Level 0: k = 2^(0+1) = 2 ECC codewords → degree-2 polynomial → 3 coefficients.
@@ -159,7 +152,6 @@ class PDF417Test {
     }
 
     /** For ECC level 2 (k=8), the generator must have 9 coefficients. */
-    @Test
     void testBuildGenerator_level2_degree() {
         int[] g = PDF417.buildGenerator(2);
         assertEquals(9, g.length, "ECC level 2 generator must have 9 coefficients (degree 8)");
@@ -170,7 +162,6 @@ class PDF417Test {
      * Encode a trivial one-codeword message and verify ECC is computed.
      * The exact values depend on the generator; we just check length and range.
      */
-    @Test
     void testRsEncode_level0_outputLength() {
         int[] data = {100};
         int[] ecc = PDF417.rsEncode(data, 0);
@@ -181,7 +172,6 @@ class PDF417Test {
         }
     }
 
-    @Test
     void testRsEncode_level2_outputLength() {
         int[] data = {100, 200, 300};
         int[] ecc = PDF417.rsEncode(data, 2);
@@ -192,7 +182,6 @@ class PDF417Test {
     }
 
     /** Identical data must produce identical ECC (determinism). */
-    @Test
     void testRsEncode_deterministic() {
         int[] data = {1, 2, 3, 4, 5};
         int[] ecc1 = PDF417.rsEncode(data, 2);
@@ -201,7 +190,6 @@ class PDF417Test {
     }
 
     /** Different data must produce different ECC (no constant output). */
-    @Test
     void testRsEncode_differentiates() {
         int[] dataA = {100, 200, 300};
         int[] dataB = {101, 200, 300};
@@ -215,7 +203,6 @@ class PDF417Test {
     // =========================================================================
 
     /** Single byte: should emit [924, byte_value]. */
-    @Test
     void testByteCompact_singleByte() {
         byte[] input = {0x41}; // 'A' = 65
         List<Integer> cw = PDF417.byteCompact(input);
@@ -225,7 +212,6 @@ class PDF417Test {
     }
 
     /** 0xFF byte: should emit [924, 255]. */
-    @Test
     void testByteCompact_highByte() {
         byte[] input = {(byte) 0xFF};
         List<Integer> cw = PDF417.byteCompact(input);
@@ -241,7 +227,6 @@ class PDF417Test {
      *      = 71,362,724,440,134  (verify with Python: int.from_bytes(b'ABCDEF', 'big'))
      * Base-900 decomposition of n → exactly 5 codewords.
      */
-    @Test
     void testByteCompact_sixBytes_fiveCodewords() {
         byte[] input = {0x41, 0x42, 0x43, 0x44, 0x45, 0x46}; // ABCDEF
         List<Integer> cw = PDF417.byteCompact(input);
@@ -259,7 +244,6 @@ class PDF417Test {
      * 7 bytes "ABCDEFG" → 5 codewords from 6-byte group + 1 direct byte = 6 data codewords.
      * Total with latch: 7 codewords.
      */
-    @Test
     void testByteCompact_sevenBytes() {
         byte[] input = {0x41, 0x42, 0x43, 0x44, 0x45, 0x46, 0x47}; // ABCDEFG
         List<Integer> cw = PDF417.byteCompact(input);
@@ -271,7 +255,6 @@ class PDF417Test {
     }
 
     /** 12 bytes: two full 6-byte groups → 10 codewords + latch = 11 total. */
-    @Test
     void testByteCompact_twelvBytes() {
         byte[] input = new byte[12];
         List<Integer> cw = PDF417.byteCompact(input);
@@ -279,7 +262,6 @@ class PDF417Test {
     }
 
     /** Empty input: should emit just [924] (latch only). */
-    @Test
     void testByteCompact_empty() {
         byte[] input = new byte[0];
         List<Integer> cw = PDF417.byteCompact(input);
@@ -288,7 +270,6 @@ class PDF417Test {
     }
 
     /** Verify the 6-byte base-900 decomposition is reversible. */
-    @Test
     void testByteCompact_sixBytes_reversible() {
         // For any 6 bytes, we should be able to reconstruct the original bytes
         // from the 5 base-900 codewords. This verifies correctness of the encoding.
@@ -312,31 +293,26 @@ class PDF417Test {
     // 4. Auto ECC level selection
     // =========================================================================
 
-    @Test
     void testAutoEccLevel_smallData() {
         assertEquals(2, PDF417.autoEccLevel(1));
         assertEquals(2, PDF417.autoEccLevel(40));
     }
 
-    @Test
     void testAutoEccLevel_mediumData() {
         assertEquals(3, PDF417.autoEccLevel(41));
         assertEquals(3, PDF417.autoEccLevel(160));
     }
 
-    @Test
     void testAutoEccLevel_largeData() {
         assertEquals(4, PDF417.autoEccLevel(161));
         assertEquals(4, PDF417.autoEccLevel(320));
     }
 
-    @Test
     void testAutoEccLevel_veryLargeData() {
         assertEquals(5, PDF417.autoEccLevel(321));
         assertEquals(5, PDF417.autoEccLevel(863));
     }
 
-    @Test
     void testAutoEccLevel_maximum() {
         assertEquals(6, PDF417.autoEccLevel(864));
         assertEquals(6, PDF417.autoEccLevel(2000));
@@ -346,7 +322,6 @@ class PDF417Test {
     // 5. Dimension selection
     // =========================================================================
 
-    @Test
     void testChooseDimensions_coversTotal() {
         // For any total, rows × cols must be ≥ total.
         for (int total : new int[]{1, 5, 10, 20, 50, 100, 200, 500, 1000, 2700}) {
@@ -356,7 +331,6 @@ class PDF417Test {
         }
     }
 
-    @Test
     void testChooseDimensions_boundsRespected() {
         for (int total : new int[]{1, 10, 100, 1000, 2700}) {
             PDF417.Dimensions d = PDF417.chooseDimensions(total);
@@ -382,7 +356,6 @@ class PDF417Test {
     //   Row 2 (cluster 2): LRI = 30×0 + C_info = 2,  RRI = 30×0 + L_info = 6
     //   Row 3 (cluster 0): LRI = 30×1 + R_info = 33, RRI = 30×1 + C_info = 32
 
-    @Test
     void testRowIndicators_specVector() {
         int R = 10, C = 3, L = 2;
 
@@ -403,7 +376,6 @@ class PDF417Test {
         assertEquals(32, PDF417.computeRRI(3, R, C, L), "Row 3 RRI");
     }
 
-    @Test
     void testRowIndicators_allInRange() {
         // All LRI and RRI values must be in 0..928 (valid codeword values).
         int R = 30, C = 10, L = 4;
@@ -420,7 +392,6 @@ class PDF417Test {
     // =========================================================================
 
     /** Encoding "A" (1 byte) should produce a valid symbol. */
-    @Test
     void testEncode_singleByte_returnsGrid() {
         ModuleGrid grid = PDF417.encode("A");
         assertNotNull(grid, "encode() must return a non-null ModuleGrid");
@@ -430,7 +401,6 @@ class PDF417Test {
     }
 
     /** The module grid dimensions must satisfy the PDF417 width formula: 69 + 17×cols. */
-    @Test
     void testEncode_widthFormula() {
         // Encode with explicit column count so we know exactly which c to expect.
         PDF417.PDF417Options opts = new PDF417.PDF417Options();
@@ -444,7 +414,6 @@ class PDF417Test {
     }
 
     /** Row height multiplier must produce total rows = logical_rows × rowHeight. */
-    @Test
     void testEncode_rowHeightMultiplier() {
         PDF417.PDF417Options opts = new PDF417.PDF417Options();
         opts.columns = 3;
@@ -457,7 +426,6 @@ class PDF417Test {
     }
 
     /** Every row in the symbol must start with the PDF417 start pattern. */
-    @Test
     void testEncode_startPattern_everyRow() {
         // Start pattern: 11111111010101000 (17 modules)
         // bar/space widths: [8, 1, 1, 1, 1, 1, 1, 3]
@@ -480,7 +448,6 @@ class PDF417Test {
     }
 
     /** Every row in the symbol must end with the PDF417 stop pattern. */
-    @Test
     void testEncode_stopPattern_everyRow() {
         // Stop pattern: 111111101000101001 (18 modules)
         // bar/space widths: [7, 1, 1, 3, 1, 1, 1, 2, 1]
@@ -504,7 +471,6 @@ class PDF417Test {
     }
 
     /** "HELLO WORLD" (11 bytes) — auto ECC level should be 2 (data count ≤ 40). */
-    @Test
     void testEncode_helloWorld_eccLevel2() {
         // "HELLO WORLD" = 11 bytes
         // Byte compaction: latch(1) + ceil(11/6)*5 + 5 rem = 1 + 5 + 5 = 11 data cwords.
@@ -520,7 +486,6 @@ class PDF417Test {
     }
 
     /** Encoding "1234567890" (10 bytes in v0.1.0 byte mode) must produce a valid grid. */
-    @Test
     void testEncode_digits() {
         ModuleGrid grid = PDF417.encode("1234567890");
         assertNotNull(grid);
@@ -529,7 +494,6 @@ class PDF417Test {
     }
 
     /** Encoding all 256 byte values [0x00..0xFF] must work without error. */
-    @Test
     void testEncode_allByteValues() {
         byte[] allBytes = new byte[256];
         for (int i = 0; i < 256; i++) allBytes[i] = (byte) i;
@@ -541,7 +505,6 @@ class PDF417Test {
     }
 
     /** ModuleGrid dimensions (width formula) for minimal "A" input. */
-    @Test
     void testEncode_minimalInput_dimensions() {
         PDF417.PDF417Options opts = new PDF417.PDF417Options();
         opts.rowHeight = 1;
@@ -558,7 +521,6 @@ class PDF417Test {
     }
 
     /** Two identical inputs must produce identical grids. */
-    @Test
     void testEncode_deterministic() {
         byte[] data = "PDF417".getBytes();
         ModuleGrid g1 = PDF417.encode(data);
@@ -573,7 +535,6 @@ class PDF417Test {
     // =========================================================================
 
     /** Negative ECC level must throw InvalidECCLevelException. */
-    @Test
     void testEncode_negativeEccLevel_throws() {
         PDF417.PDF417Options opts = new PDF417.PDF417Options();
         opts.eccLevel = -1;
@@ -583,7 +544,6 @@ class PDF417Test {
     }
 
     /** ECC level > 8 must throw InvalidECCLevelException. */
-    @Test
     void testEncode_eccLevel9_throws() {
         PDF417.PDF417Options opts = new PDF417.PDF417Options();
         opts.eccLevel = 9;
@@ -592,7 +552,6 @@ class PDF417Test {
     }
 
     /** columns = 0 must throw InvalidDimensionsException. */
-    @Test
     void testEncode_zeroColumns_throws() {
         PDF417.PDF417Options opts = new PDF417.PDF417Options();
         opts.columns = 0;
@@ -601,7 +560,6 @@ class PDF417Test {
     }
 
     /** columns = 31 must throw InvalidDimensionsException. */
-    @Test
     void testEncode_tooManyColumns_throws() {
         PDF417.PDF417Options opts = new PDF417.PDF417Options();
         opts.columns = 31;
@@ -610,7 +568,6 @@ class PDF417Test {
     }
 
     /** Valid ECC levels 0–8 must all work without error. */
-    @Test
     void testEncode_allEccLevels_valid() {
         for (int ecc = 0; ecc <= 8; ecc++) {
             PDF417.PDF417Options opts = new PDF417.PDF417Options();
@@ -622,7 +579,6 @@ class PDF417Test {
     }
 
     /** Valid column counts 1–30 must all work without error. */
-    @Test
     void testEncode_allColumnCounts_valid() {
         byte[] data = "HELLO WORLD PDF417".getBytes();
         for (int c = 1; c <= 30; c++) {
@@ -640,7 +596,6 @@ class PDF417Test {
     // =========================================================================
 
     /** Each cluster table must have exactly 929 entries (codeword values 0..928). */
-    @Test
     void testClusterTables_size() {
         assertEquals(3, ClusterTables.CLUSTER_TABLES.length, "Must have 3 cluster tables");
         for (int i = 0; i < 3; i++) {
@@ -656,7 +611,6 @@ class PDF417Test {
      * unpack the 8 bar/space widths and verify their sum equals 17.
      * This catches any corrupted table entries.
      */
-    @Test
     void testClusterTables_patternIntegrity() {
         for (int ci = 0; ci < 3; ci++) {
             for (int cw = 0; cw < 929; cw++) {
@@ -689,5 +643,80 @@ class PDF417Test {
             result[i] = bits.charAt(i) == '1';
         }
         return result;
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 entry point
+    // =========================================================================
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "testGfAdd_basicAddition", () -> new PDF417Test().testGfAdd_basicAddition());
+        add(suite, "testGfAdd_noWrap", () -> new PDF417Test().testGfAdd_noWrap());
+        add(suite, "testGfAdd_maxValues", () -> new PDF417Test().testGfAdd_maxValues());
+        add(suite, "testGfAdd_identityZero", () -> new PDF417Test().testGfAdd_identityZero());
+        add(suite, "testGfMul_byZero", () -> new PDF417Test().testGfMul_byZero());
+        add(suite, "testGfMul_byOne", () -> new PDF417Test().testGfMul_byOne());
+        add(suite, "testGfMul_simple", () -> new PDF417Test().testGfMul_simple());
+        add(suite, "testGfMul_withReduction", () -> new PDF417Test().testGfMul_withReduction());
+        add(suite, "testGfMul_inverse_of_3", () -> new PDF417Test().testGfMul_inverse_of_3());
+        add(suite, "testGfMul_commutativity", () -> new PDF417Test().testGfMul_commutativity());
+        add(suite, "testGfTables_roundTrip", () -> new PDF417Test().testGfTables_roundTrip());
+        add(suite, "testGfExp_fermatLittleTheorem", () -> new PDF417Test().testGfExp_fermatLittleTheorem());
+        add(suite, "testGfExp_coversAllNonZero", () -> new PDF417Test().testGfExp_coversAllNonZero());
+        add(suite, "testBuildGenerator_level0_degree", () -> new PDF417Test().testBuildGenerator_level0_degree());
+        add(suite, "testBuildGenerator_level2_degree", () -> new PDF417Test().testBuildGenerator_level2_degree());
+        add(suite, "testRsEncode_level0_outputLength", () -> new PDF417Test().testRsEncode_level0_outputLength());
+        add(suite, "testRsEncode_level2_outputLength", () -> new PDF417Test().testRsEncode_level2_outputLength());
+        add(suite, "testRsEncode_deterministic", () -> new PDF417Test().testRsEncode_deterministic());
+        add(suite, "testRsEncode_differentiates", () -> new PDF417Test().testRsEncode_differentiates());
+        add(suite, "testByteCompact_singleByte", () -> new PDF417Test().testByteCompact_singleByte());
+        add(suite, "testByteCompact_highByte", () -> new PDF417Test().testByteCompact_highByte());
+        add(suite, "testByteCompact_sixBytes_fiveCodewords", () -> new PDF417Test().testByteCompact_sixBytes_fiveCodewords());
+        add(suite, "testByteCompact_sevenBytes", () -> new PDF417Test().testByteCompact_sevenBytes());
+        add(suite, "testByteCompact_twelvBytes", () -> new PDF417Test().testByteCompact_twelvBytes());
+        add(suite, "testByteCompact_empty", () -> new PDF417Test().testByteCompact_empty());
+        add(suite, "testByteCompact_sixBytes_reversible", () -> new PDF417Test().testByteCompact_sixBytes_reversible());
+        add(suite, "testAutoEccLevel_smallData", () -> new PDF417Test().testAutoEccLevel_smallData());
+        add(suite, "testAutoEccLevel_mediumData", () -> new PDF417Test().testAutoEccLevel_mediumData());
+        add(suite, "testAutoEccLevel_largeData", () -> new PDF417Test().testAutoEccLevel_largeData());
+        add(suite, "testAutoEccLevel_veryLargeData", () -> new PDF417Test().testAutoEccLevel_veryLargeData());
+        add(suite, "testAutoEccLevel_maximum", () -> new PDF417Test().testAutoEccLevel_maximum());
+        add(suite, "testChooseDimensions_coversTotal", () -> new PDF417Test().testChooseDimensions_coversTotal());
+        add(suite, "testChooseDimensions_boundsRespected", () -> new PDF417Test().testChooseDimensions_boundsRespected());
+        add(suite, "testRowIndicators_specVector", () -> new PDF417Test().testRowIndicators_specVector());
+        add(suite, "testRowIndicators_allInRange", () -> new PDF417Test().testRowIndicators_allInRange());
+        add(suite, "testEncode_singleByte_returnsGrid", () -> new PDF417Test().testEncode_singleByte_returnsGrid());
+        add(suite, "testEncode_widthFormula", () -> new PDF417Test().testEncode_widthFormula());
+        add(suite, "testEncode_rowHeightMultiplier", () -> new PDF417Test().testEncode_rowHeightMultiplier());
+        add(suite, "testEncode_startPattern_everyRow", () -> new PDF417Test().testEncode_startPattern_everyRow());
+        add(suite, "testEncode_stopPattern_everyRow", () -> new PDF417Test().testEncode_stopPattern_everyRow());
+        add(suite, "testEncode_helloWorld_eccLevel2", () -> new PDF417Test().testEncode_helloWorld_eccLevel2());
+        add(suite, "testEncode_digits", () -> new PDF417Test().testEncode_digits());
+        add(suite, "testEncode_allByteValues", () -> new PDF417Test().testEncode_allByteValues());
+        add(suite, "testEncode_minimalInput_dimensions", () -> new PDF417Test().testEncode_minimalInput_dimensions());
+        add(suite, "testEncode_deterministic", () -> new PDF417Test().testEncode_deterministic());
+        add(suite, "testEncode_negativeEccLevel_throws", () -> new PDF417Test().testEncode_negativeEccLevel_throws());
+        add(suite, "testEncode_eccLevel9_throws", () -> new PDF417Test().testEncode_eccLevel9_throws());
+        add(suite, "testEncode_zeroColumns_throws", () -> new PDF417Test().testEncode_zeroColumns_throws());
+        add(suite, "testEncode_tooManyColumns_throws", () -> new PDF417Test().testEncode_tooManyColumns_throws());
+        add(suite, "testEncode_allEccLevels_valid", () -> new PDF417Test().testEncode_allEccLevels_valid());
+        add(suite, "testEncode_allColumnCounts_valid", () -> new PDF417Test().testEncode_allColumnCounts_valid());
+        add(suite, "testClusterTables_size", () -> new PDF417Test().testClusterTables_size());
+        add(suite, "testClusterTables_patternIntegrity", () -> new PDF417Test().testClusterTables_patternIntegrity());
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, String.valueOf(e.getMessage()));
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.PANIC, t.toString());
+            }
+        });
     }
 }
