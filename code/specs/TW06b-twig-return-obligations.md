@@ -49,3 +49,30 @@ unchanged.
 
 In Lenient mode, `outside` is accepted with a return diagnostic; an unknown
 identity result is accepted silently. In Off mode no return obligation runs.
+
+## Warrant models and finite binding
+
+The return decision is represented by two checked Warrant Bool models. The
+admission model accepts exactly the explicit domain
+`{off, optout, strict, safe, unsafe, unknown}` with `optout` denoting the
+lowercase `any` annotation. The diagnostic model accepts exactly
+`{off, optout, strict, safe, unsafe, unknown, knownunsafe}`; `knownunsafe`
+records a known mismatch independently of whether the selected mode refuses
+it. Both models are evaluated for every value in their declared domains.
+Invalid Boolean encodings are outside these domains and must be rejected by
+admission, never coerced to false.
+
+A binding harness must obtain parser and `check_program` observations from
+actual source inputs and compare the model decision with that same immutable
+observation. Its finite source set covers literal, range, membership, and
+known-kind cases, including Safe, Unsafe, and Unknown in all three modes and
+case-sensitive `any` handling. Model inference and source checking are
+separate observations: a generated decision that merely echoes the observed
+answer is not evidence of correct inference. Include wrong-input and constant-
+true controls while holding the recorded checker observation fixed, and require
+both controls to fail comparison. This finite binding makes no claim about all
+Twig expressions or all i64 values.
+
+No syntax is added. The domain is deliberately finite and does not establish a
+general all-i64 proof. Existing checker APIs remain the source of actual
+program observations; the Warrant model does not replace the checker.
