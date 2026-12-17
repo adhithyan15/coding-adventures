@@ -290,6 +290,23 @@ def test_cands_and_plus_end_to_end(tmp_path, monkeypatch):
     assert rep["replay"]["identical"] and rep["selected"]["variant"] == "v1"
     assert {"A+", "A-cand", "D", "A0", "M"} <= set(rep["arms"])
     assert rep["arms"]["D"]["full_dev"]["p_all"]["right"] == 1      # the date-only row
+    # frozen (16.6): the same arms applied unchanged reproduce plus's numbers on dev
+    E.main(["tag", "--reports", str(rp), "--weights", str(tmp_path / "w.step2.npz"), "--out", str(tmp_path / "t.jsonl")])
+    tau = rep["selected"]["tau"]
+    fz = tmp_path / "frozen.json"
+    args = ["frozen", "--reports", str(rp), "--split", "dev", "--cands", str(tmp_path / "c.jsonl"),
+            "--tau-plus", str(tau), "--tags-a", str(tmp_path / "t.jsonl"), "--tau-a", "0.9", "--terciles", "50,100",
+            "--out", str(fz), "--decisions-plus", str(tmp_path / "fp.jsonl"), "--decisions-a", str(tmp_path / "fa.jsonl")]
+    E.main(args)
+    f = json.loads(fz.read_text())
+    assert f["replay"]["A+"] and f["replay"]["A"]
+    assert f["arms"]["A+"]["full"] == rep["arms"]["A+"]["full_dev"]
+    assert (tmp_path / "fp.jsonl").read_text() == (tmp_path / "d.jsonl").read_text()
+    # the split's rows must match the recorded files exactly
+    E.main(["cands", "--reports", str(rp), "--weights", str(tmp_path / "w.step2.npz"), "--split", "test",
+            "--out", str(tmp_path / "ct.jsonl")])
+    with pytest.raises(SystemExit):
+        E.main(args[:5] + [str(tmp_path / "ct.jsonl")] + args[6:])
 
 
 def test_decide_cand_and_combine():

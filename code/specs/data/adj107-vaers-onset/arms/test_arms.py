@@ -262,6 +262,12 @@ def test_adjudicate_sheet_and_tally(tmp_path, monkeypatch):
             "--out", str(sheet)])
     txt = sheet.read_text()
     assert "QUOTE NOT IN NARRATIVE" in txt and "[[2 days after]]" in txt
+    # arm A+ (README 16): decisions with byte-span cites, like arm A's
+    dec.write_text("".join(json.dumps(dict(id=r["id"], answer=[9, 9], source="cand", why="answered",
+                                           cites=[dict(byte_start=6, byte_end=18, quote="2 days after")])) + "\n"
+                           for r in rows))
+    A.main(["sheet", "--arm", "A+", "--reports", str(rp), "--decisions", str(dec), "--out", str(sheet)])
+    assert sheet.read_text().count("[[2 days after]]") == 4
 
 
 # -- llm_arm run, with a fake model --------------------------------------------------------
@@ -335,3 +341,15 @@ def test_answerable_and_bar():
     assert b["phrase"]["meets_bar"] and b["phrase"]["abstain_rate"] == 0.02
     assert not b["date"]["meets_bar"] and b["any"]["n"] == 101
     assert S.bar([])["any"]["abstain_rate"] is None
+
+
+def test_adjudicate_draw_seed_by_split():
+    import random
+
+    import adjudicate as A
+
+    ids = [f"{i}#1" for i in range(200)]
+    # dev keeps its phase-2 seed, so the committed dev adjudications still reproduce
+    assert A.draw("A+", ids) == sorted(random.Random(f"{A.SEED}|A+").sample(ids, 50), key=S._row_key)
+    assert A.draw("A+", ids, "test") != A.draw("A+", ids)
+    assert len(A.draw("A+", ids[:7], "test")) == 7

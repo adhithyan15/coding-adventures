@@ -1,7 +1,12 @@
 # ADJ107: VAERS onset evidence, with real-narrative spans checked against structured fields
 
-Status: **phase 2 under way: arm A trained and selected on dev (13.1-13.2); the LLM arms
-are running on the dev sample (13.3).** Phase 1 (builder, labels, audit gate) is done:
+Status: **phase 2 done on dev; arms frozen for the single test run (16.6).**
+
+* Arm A: 13.
+* LLM arms: 13.3.
+* A+ meets the owner's bar on dev phrase-answerable rows: 16.5.
+
+Phase 1 (builder, labels, audit gate) is done:
 sections 4.5-4.7, 5.4 and 11. No test-split outcome has been computed by any arm. The
 phase-1 status, kept as written: the section-3 numbers are re-derived exactly by the
 committed scripts; the precision gate failed on round 1, passed on round 2 after the one
@@ -1224,3 +1229,65 @@ decides.**
 * The P-all wrong rate stays near 21%, the price of the bar.
 * If date-answerable abstention does not fall, the cue analysis was wrong, and we say so.
 * Test is still untouched and decides; it runs once, after the freeze (6.5).
+
+### 16.5 Round 2 results on dev (`results/2019/dev_aplus.json`, `adjudication/dev_Aplus.json`)
+
+**Selected: v1, step 1,000, tau 0.05, tier "both"** (16.3, rule 1). Replay byte-identical.
+Citation validity 100%.
+
+| Arm (full dev) | Phrase-ans (505): R / W / A | abstain / wrong | Date-ans (91): R / W / A | abstain / wrong | P-all coverage / wrong |
+|---|---|---|---|---|---|
+| **A+ round 2** | 487 / 8 / 10 | **1.98% / 1.62%** | 76 / 2 / 13 | 14.3% / 2.6% | 30.2% / 24.5% |
+| A+ round 1 | 485 / 10 / 10 | 1.98% / 2.02% | 71 / 6 / 14 | 15.4% / 7.8% | 28.0% / 21.9% |
+| A-cand (v1:1000, 0.05) | 496 / 9 / 0 | 0% / 1.78% | 65 / 3 / 23 | 25.3% / 4.4% | 28.4% / 24.8% |
+| D v2 | 150 / 11 / 344 | 68.1% / 6.8% | 77 / 3 / 11 | 12.1% / 3.75% | 8.8% / 15.9% |
+| A0 | 476 / 0 / 29 | 5.7% / 0% | 49 / 0 / 42 | 46.2% / 0% | 17.0% / 18.3% |
+| A (12.3, v1) | 290 / 2 / 213 | 42.2% / 0.7% | 61 / 0 / 30 | 33.0% / 0% | 11.2% / 3.6% |
+
+Over all 548 answerable rows, A+ abstains on 4.2% and is wrong on 1.9%. 102 answers come
+from D, and 32 rows abstain on a clash.
+
+* **Phrase-answerable rows meet the owner's bar on dev, both halves.**
+* **Date-answerable rows do not.** Wrongs fall from 6 to 2. Abstention falls only from 15.4% to
+  14.3%. 16.4 expected this: the remaining abstentions are mostly visit-dated labels
+  (16.3).
+* **The price is the P-all wrong rate: 24.5%** raw, against arm A's 3.6%. Claude read the
+  seeded 50 of A+'s 290 wrongs:
+
+  | Oracle disagreement | Reader error | Grammar | Adjudicated wrong rate |
+  |---:|---:|---:|---|
+  | 10 | 37 | 3 | **19.6%** (16.4-21.7%) |
+
+  * Most reader errors are the same kinds the LLMs make, cited verbatim: durations ("for two
+    days after"), persistence ("still visible 7 weeks later"), visits ("presented to
+    pharmacy 3 days after"), and a second event ("the next day she was lethargic" after an
+    evening reaction).
+  * A low threshold is what lets the model answer every answerable row, and it also
+    answers on these.
+  * Grammar errors (written down; not fixed for test, the grammar is frozen):
+    * the compound "six months and ten days after" is read as 10 days;
+    * "in the 72 hours following" is read as 2-4 days;
+    * D took the second date of "between 28-MAR and 01-APR".
+  * D also took "initially received from pharmacist ... on 14-Oct-2019" as an onset. The
+    "received from" guard looks only 40 characters back.
+* **v2 under the 14.2 rule** (`results/2019/dev_armA_v2.json`): the 12.3 rule selects
+  v2:2000, tau 0.95, with coverage 12.4% (v1 11.2%) and raw wrong rate 7.6%. That is above
+  v1's 5.8% bound, so v1 stays as the 12.3 arm A. It is still reported on test.
+* **Two operating points, both reported on test.** A+ is the arm that meets the owner's
+  bar. Arm A (12.3) is the arm to use when a wrong answer costs more than an abstention:
+  0.7% wrong on phrase rows, 3.6% raw (0.46% adjudicated) on P-all, at 42% phrase
+  abstention. Which one to deploy is the owner's call. The experiment reports both.
+
+### 16.6 The freeze for test (6.5, amended)
+
+Frozen at the commit that adds this section. The arms on test are:
+
+* A+ (v1:1000, tau 0.05, D v2, clash abstains);
+* A (v1:2000, tau 0.9, 12.3);
+* A0; M;
+* B1 Qwen3-8B and B2 Phi-4-mini on the test 400 (seed `adj107-llm-v1|test`, prompt bundle
+  `06f39891...`).
+
+The test outcome is computed once, after this commit is pushed. It is reported in full,
+with the bar per kind and an adjudication of up to 50 wrongs per arm. Nothing is tuned
+after it.

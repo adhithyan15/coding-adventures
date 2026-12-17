@@ -21,6 +21,10 @@ Usage::
     python -I evaluate.py tag    --reports R.jsonl --weights W/adj107_s0.step1000.npz --out T1000.jsonl
     python -I evaluate.py select --reports R.jsonl --tags 1000=T1000.jsonl ... --out dev_armA.json \\
                                  --decisions D.jsonl
+
+Later subcommands: ``cands`` and ``plus`` (README 15-16: the owner's bar), and ``frozen``
+(6.5, 16.6): the frozen arms applied unchanged to one split, for the single test run.
+``tag`` and ``cands`` take ``--split`` (default dev).
 """
 
 from __future__ import annotations
@@ -66,7 +70,7 @@ def cmd_tag(a) -> None:
     out = Path(a.out)
     paths.refuse_inside_repo(out.parent, "--out directory")
     p = C.load_weights(a.weights)
-    rows = [r for r in read_reports(a.reports) if r["split"] == "dev"]
+    rows = [r for r in read_reports(a.reports) if r["split"] == a.split]
     with paths.open_private(out, "--out") as fh:
         for i, r in enumerate(rows):
             shown, cut = S.truncate(r["text"])
@@ -109,7 +113,7 @@ def cmd_cands(a) -> None:
     out = Path(a.out)
     paths.refuse_inside_repo(out.parent, "--out directory")
     p = C.load_weights(a.weights)
-    rows = [r for r in read_reports(a.reports) if r["split"] == "dev"]
+    rows = [r for r in read_reports(a.reports) if r["split"] == a.split]
     with paths.open_private(out, "--out") as fh:
         for i, r in enumerate(rows):
             shown, cut = S.truncate(r["text"])
@@ -474,6 +478,111 @@ def cmd_plus(a) -> None:
               f"{b['date']['abstain_rate']} wrong {b['date']['wrong_rate']}")
 
 
+# ---------------------------------------------------------------------------------------
+# frozen (README 6.5, 16.6): the frozen arms, unchanged, on one split -- no selection here
+# ---------------------------------------------------------------------------------------
+def file_sha256(path: str) -> str:
+    with open(path, "rb") as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
+
+
+def cmd_frozen(a) -> None:
+    """Apply the frozen arms to ``--split`` and score them.  Nothing is chosen: the settings
+    come in as arguments (16.6), the inputs come in as recorded files, and every number is
+    computed once.  Run on dev first, it must reproduce the dev results exactly -- the check
+    that the plumbing, not the arms, is what changed.
+
+        A+   decide_cand(cands, tau_plus), falling back to D v2; a clash abstains (16.3)
+        A    the 12.3 resolver on recorded tags at tau_a
+        A0   the grammar alone;  M  the train majority;  A-cand and D reported alone too
+    """
+    import dates as D
+
+    outs = [Path(a.decisions_plus), Path(a.decisions_a)]
+    for o in outs:
+        paths.refuse_inside_repo(o.parent, "decisions directory")
+    recs = read_reports(a.reports)
+    rows = [r for r in recs if r["split"] == a.split]
+    pall = [r for r in rows if r["numdays"] is not None]
+    shown = {r["id"]: S.truncate(r["text"])[0] for r in rows}
+    views = {k: v.encode("utf-8") for k, v in shown.items()}
+    kinds = {r["id"]: S.answerable(r, len(views[r["id"]])) for r in pall}
+
+    def load(path, key):
+        with open(path, encoding="utf-8") as fh:
+            got = {o["id"]: o[key] for o in map(json.loads, fh.read().split("\n")[:-1])}
+        if set(got) != {r["id"] for r in rows}:
+            raise SystemExit(f"{path}: rows do not match the {a.split} split")
+        return got
+
+    tags, cands = load(a.tags_a, "spans"), load(a.cands, "cands")
+    mode = Counter(r["numdays"] for r in recs if r["split"] == "train" and r["numdays"] is not None).most_common(1)[0][0]
+    terciles = tuple(int(x) for x in a.terciles.split(","))
+    sample_ids = {r["id"] for r in S.dev_sample(recs, a.split)}
+
+    dread = {r["id"]: D.read(shown[r["id"]]) for r in rows}
+    cand = {r["id"]: decide_cand(views[r["id"]], cands[r["id"]], a.tau_plus) for r in rows}
+    plus, clashes, sources = {}, 0, Counter()
+    for r in rows:
+        d, clash = combine(cand[r["id"]], dread[r["id"]])
+        plus[r["id"]] = d
+        if r["numdays"] is not None:
+            clashes += clash
+            sources[d["source"] or ("clash" if clash else "abstain")] += 1
+    arm_a = {r["id"]: resolve(views[r["id"]], tags[r["id"]], a.tau_a) for r in rows}
+
+    def a0(r):
+        x = G.a0_answer(shown[r["id"]])
+        if x is None:
+            return None, None
+        raw = views[r["id"]]
+        return [x[0], x[1]], [dict(byte_start=x[2], byte_end=x[3], quote=raw[x[2]:x[3]].decode("utf-8", "replace"))]
+
+    arms = {
+        "A+": lambda r: (plus[r["id"]]["answer"], plus[r["id"]]["cites"]),
+        "A": lambda r: (arm_a[r["id"]]["answer"], arm_a[r["id"]]["cites"]),
+        "A-cand": lambda r: (cand[r["id"]]["answer"], cand[r["id"]]["cites"]),
+        "D": lambda r: (dread[r["id"]]["answer"], dread[r["id"]]["cites"]),
+        "A0": a0,
+        "M": lambda r: ([mode, mode], None),
+    }
+    rep = {"split": a.split, "frozen": {"tau_plus": a.tau_plus, "tau_a": a.tau_a, "terciles": list(terciles)},
+           "inputs_sha256": {"cands": file_sha256(a.cands), "tags_a": file_sha256(a.tags_a)},
+           "rows": len(rows), "p_all": len(pall), "sample_400_rows": len(sample_ids),
+           "answerable_counts": {k: sum(k in x for x in kinds.values()) for k in ("phrase", "date")}
+           | {"any": sum(bool(x) for x in kinds.values())},
+           "a_plus_sources": dict(sorted(sources.items())), "cand_date_clashes": clashes,
+           "majority_numdays": mode, "arms": {}}
+    for name, f in arms.items():
+        for scope, rr in (("full", pall), ("sample_400", [r for r in pall if r["id"] in sample_ids])):
+            o = [G.score(tuple(f(r)[0]) if f(r)[0] else None, r["numdays"]) for r in rr]
+            rep["arms"].setdefault(name, {})[scope] = dict(
+                p_all=S.tally(o), bar=S.bar([(kinds[r["id"]], x) for r, x in zip(rr, o)]))
+        rep["arms"][name]["report"] = arm_report(pall, f, views, terciles)
+    rep["arms"]["A+"]["why"] = dict(sorted(Counter(plus[r["id"]]["why"] for r in pall).items()))
+    rep["arms"]["A"]["why"] = dict(sorted(Counter(arm_a[r["id"]]["why"] for r in pall).items()))
+
+    def digest(ds):
+        return hashlib.sha256(canon([ds[r["id"]] for r in rows]).encode()).hexdigest()
+
+    rep["replay"] = {
+        "A+": digest(plus) == digest({r["id"]: combine(decide_cand(views[r["id"]], cands[r["id"]], a.tau_plus),
+                                                       D.read(shown[r["id"]]))[0] for r in rows}),
+        "A": digest(arm_a) == digest({r["id"]: resolve(views[r["id"]], tags[r["id"]], a.tau_a) for r in rows}),
+        "decisions_sha256": {"A+": digest(plus), "A": digest(arm_a)}}
+    for path, ds in zip(outs, (plus, arm_a)):
+        with paths.open_private(path, "decisions") as fh:
+            for rid in sorted(ds, key=S._row_key):
+                fh.write(canon(dict(id=rid, **ds[rid])) + "\n")
+    with open(a.out, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(rep, indent=1, sort_keys=True) + "\n")
+    for name, v in rep["arms"].items():
+        m, b = v["full"]["p_all"], v["full"]["bar"]
+        print(f"{name:7s} cov {m['coverage']:.3f} wrong {m['wrong_rate']} | phrase abstain "
+              f"{b['phrase']['abstain_rate']} wrong {b['phrase']['wrong_rate']} | date abstain "
+              f"{b['date']['abstain_rate']} wrong {b['date']['wrong_rate']}")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -481,6 +590,7 @@ def main(argv=None) -> None:
     t.add_argument("--reports", required=True)
     t.add_argument("--weights", required=True)
     t.add_argument("--out", required=True)
+    t.add_argument("--split", choices=("dev", "test"), default="dev")
     s = sub.add_parser("select")
     s.add_argument("--reports", required=True)
     s.add_argument("--tags", nargs="+", required=True, help="CHECKPOINT=path pairs")
@@ -490,14 +600,26 @@ def main(argv=None) -> None:
     c.add_argument("--reports", required=True)
     c.add_argument("--weights", required=True)
     c.add_argument("--out", required=True)
+    c.add_argument("--split", choices=("dev", "test"), default="dev")
     q = sub.add_parser("plus")
     q.add_argument("--reports", required=True)
     q.add_argument("--cands", nargs="+", required=True, help="VARIANT:CHECKPOINT=path, e.g. v1:2000=c2000.jsonl")
     q.add_argument("--armA-decisions", dest="armA_decisions", default="")
     q.add_argument("--out", required=True)
     q.add_argument("--decisions", required=True)
+    f = sub.add_parser("frozen")
+    f.add_argument("--reports", required=True)
+    f.add_argument("--split", choices=("dev", "test"), required=True)
+    f.add_argument("--cands", required=True, help="A+ candidates for the split (frozen checkpoint)")
+    f.add_argument("--tau-plus", dest="tau_plus", type=float, required=True)
+    f.add_argument("--tags-a", dest="tags_a", required=True, help="arm A tags for the split (frozen checkpoint)")
+    f.add_argument("--tau-a", dest="tau_a", type=float, required=True)
+    f.add_argument("--terciles", required=True, help="lo,hi length terciles in bytes (dev's, 6.2)")
+    f.add_argument("--out", required=True)
+    f.add_argument("--decisions-plus", dest="decisions_plus", required=True)
+    f.add_argument("--decisions-a", dest="decisions_a", required=True)
     a = ap.parse_args(argv)
-    {"tag": cmd_tag, "select": cmd_select, "cands": cmd_cands, "plus": cmd_plus}[a.cmd](a)
+    {"tag": cmd_tag, "select": cmd_select, "cands": cmd_cands, "plus": cmd_plus, "frozen": cmd_frozen}[a.cmd](a)
 
 
 if __name__ == "__main__":

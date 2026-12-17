@@ -91,16 +91,17 @@ def main(argv=None) -> None:
     ap.add_argument("--terciles", default="", help="lo,hi length terciles in bytes (from dev_armA.json)")
     ap.add_argument("--out", required=True)
     ap.add_argument("--decisions", required=True)
+    ap.add_argument("--split", choices=("dev", "test"), default="dev")
     a = ap.parse_args(argv)
     paths.refuse_inside_repo(Path(a.decisions).parent, "--decisions directory")
     recs = read_jsonl(a.reports)
-    rows = S.dev_sample(recs)
+    rows = S.dev_sample(recs, a.split)
     if a.terciles:
         terciles = tuple(int(x) for x in a.terciles.split(","))
     else:
-        lens = sorted(len(S.truncate(r["text"])[0].encode()) for r in S.p_all(recs, "dev"))
+        lens = sorted(len(S.truncate(r["text"])[0].encode()) for r in S.p_all(recs, a.split))
         terciles = (lens[len(lens) // 3], lens[2 * len(lens) // 3])
-    rep = {"sample_rows": len(rows), "length_terciles_bytes": list(terciles), "arms": {}, "pilot": {}}
+    rep = {"split": a.split, "sample_rows": len(rows), "length_terciles_bytes": list(terciles), "arms": {}, "pilot": {}}
     all_dec = {}
     for model, path in _pairs(a.run).items():
         runs = {x["id"]: x for x in read_jsonl(path)}
