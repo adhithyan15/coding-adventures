@@ -11,12 +11,17 @@ The main monorepo CI workflow can change in two very different ways:
 
 from __future__ import annotations
 
+import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
 from build_tool.gitexec import run_git
 
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
+
+# A configuration include pointed at a FIFO can block git forever; past
+# this, the patch counts as unreadable and every toolchain is selected.
+_DIFF_TIMEOUT_SECONDS = 30
 
 _TOOLCHAIN_MARKERS: dict[str, tuple[str, ...]] = {
     "python": (
@@ -248,10 +253,34 @@ def _get_file_diff(root: Path, diff_base: str, relative_path: str) -> str | None
     for revisions in ((f"{diff_base}...HEAD",), (diff_base, "HEAD")):
         try:
             result = run_git(
-                root, "diff", "--unified=0", *revisions, "--", relative_path, text=True
+                root,
+                "diff",
+                "--unified=0",
+                *revisions,
+                "--",
+                relative_path,
+                text=True,
+                timeout=_DIFF_TIMEOUT_SECONDS,
             )
-        except FileNotFoundError:
+        except (FileNotFoundError, subprocess.TimeoutExpired):
             return None
         if result.returncode == 0:
-            return result.stdout
+            return result.stdout if _is_readable_patch(result.stdout) else None
     return None
+
+
+def _is_readable_patch(patch: str) -> bool:
+    """Whether a patch is empty or carries hunks this module can read.
+
+    A file header (``diff --git``) with no ``@@`` hunk means git described
+    the change some other way, for example "Binary files ... differ" or a
+    mode change. Classifying that as "no changed lines" would select no
+    toolchain for a real edit, so it counts as unreadable.
+
+        ""                                     -> True  (no change)
+        "diff --git a/x b/x\n...@@ -1 +1 @@\n" -> True
+        "diff --git a/x b/x\nBinary files ..." -> False
+    """
+    if not patch:
+        return True
+    return "\n@@ " in patch or patch.startswith("@@ ")

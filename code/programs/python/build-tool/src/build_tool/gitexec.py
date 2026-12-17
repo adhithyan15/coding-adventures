@@ -40,17 +40,26 @@ Every command gets, before the subcommand::
 
 Command-line ``-c`` settings take precedence over every configuration file,
 so the repository cannot turn them back on; they also reach the child
-processes git starts (through ``GIT_CONFIG_PARAMETERS``). A diff also gets::
+processes git starts (through ``GIT_CONFIG_PARAMETERS``). A diff also gets,
+right after ``diff``::
 
-    --no-ext-diff --no-textconv --submodule=short
+    --no-ext-diff --no-textconv     no external diff, no content filter
+    --submodule=short               no child diff inside a submodule
+    --ignore-submodules=none        .gitmodules "ignore = all" or
+                                    diff.ignoreSubmodules cannot hide a
+                                    changed submodule from the change list
+    --no-color --text               color.diff=always or a "-diff" / binary
+                                    attribute cannot turn a patch into text
+                                    the caller reads as "no changed lines"
 
-right after ``diff``. The environment is the inherited one, overridden by::
+The environment is the inherited one, overridden by::
 
     GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
     GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
                                older gits; repository config cannot widen it
     GIT_TERMINAL_PROMPT=0      never wait for a password
     GIT_OPTIONAL_LOCKS=0       do not write the index while reading
+    GIT_NO_REPLACE_OBJECTS=1   refs/replace cannot swap what a diff sees
 
 No fetch at all, not even over https. A fetch's destination is chosen by
 the repository (``remote.<name>.url``, ``url.<base>.insteadOf``), and its
@@ -64,14 +73,15 @@ more, never less.
 
 The user's own system and global configuration are still read: they belong
 to whoever runs the build tool (for example ``safe.directory``), not to the
-repository being built.
+repository being built. Standard input is closed, so a configuration
+include of ``/dev/stdin`` cannot read the build tool's input.
 
 Example::
 
     git_args("diff", "--name-only", "a...b")
     -> ["--no-pager", "-c", "core.fsmonitor=false", ..., "-c", "core.askPass=",
         "diff", "--no-ext-diff", "--no-textconv", "--submodule=short",
-        "--name-only", "a...b"]
+        "--ignore-submodules=none", "--no-color", "--text", "--name-only", "a...b"]
 """
 
 from __future__ import annotations
@@ -100,13 +110,21 @@ GLOBAL_ARGS: tuple[str, ...] = (
     "core.askPass=",
 )
 
-DIFF_ARGS: tuple[str, ...] = ("--no-ext-diff", "--no-textconv", "--submodule=short")
+DIFF_ARGS: tuple[str, ...] = (
+    "--no-ext-diff",
+    "--no-textconv",
+    "--submodule=short",
+    "--ignore-submodules=none",
+    "--no-color",
+    "--text",
+)
 
 HARDENED_ENV: dict[str, str] = {
     "GIT_NO_LAZY_FETCH": "1",
     "GIT_ALLOW_PROTOCOL": "",
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_OPTIONAL_LOCKS": "0",
+    "GIT_NO_REPLACE_OBJECTS": "1",
 }
 
 
@@ -143,6 +161,7 @@ def run_git(
         ["git", *git_args(subcommand, *args)],
         cwd=cwd,
         env=git_env(),
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         text=text,
         timeout=timeout,
