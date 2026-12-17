@@ -4,6 +4,22 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **F12 phase 1: one token at a time** (#21879). `GrammarLexer.nextToken(mode?)`
+  lexes a single token, `snapshot()` records every piece of state the next
+  token depends on (position, line and column, group stack, skip flag, last
+  token, bracket depths, pending trivia, token index, token count) as a frozen
+  `LexerSnapshot`, and `restore()` returns to one. A `mode` argument lexes that
+  one token in another group; the active group and the F10 transitions are
+  untouched by it. Characters (and reserved words) that match nothing become
+  `LEX_ERROR` tokens, so the error is the parser's to report if it needs the
+  token. `maxTokens` still throws, counting from the restored snapshot. The
+  methods refuse on-token callbacks, post-tokenize hooks and indentation and
+  layout modes, which work on the whole stream. `tokenize()` is unchanged.
+  Tests check `nextToken()` against `tokenize()` on the Python, Ruby and
+  ES2025 grammars, with and without source info.
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
