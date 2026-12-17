@@ -39,5 +39,5 @@ curl http://localhost:3000/missing
 ## Tests
 
 ```bash
-npx vitest run
+npm test
 ```

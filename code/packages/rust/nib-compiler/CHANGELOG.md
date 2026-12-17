@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Tests (#21520): `tests/n17_builtins.rs` runs `widen`, `digit` and `lo` on the 4004 simulator (every nibble and every bcd digit, expected values from the N17 definitions) and pins that `hi` is a clean refusal naming `nib-ir-compiler` and the missing shift.  The behaviour comes from `nib-ir-compiler`.
+
+- Tests (#21520): `control_flow.rs` renames the locals `lo`/`hi` to `lb`/`ub`. NIB00 0.3.0 (N17) reserves `lo`, `hi`, `widen` and `digit` as conversion built-ins, so the type checker now refuses a local of that name (`nib.E12`); the properties pinned are unchanged.
+
 - Tests (#21481): `while` and `*` are now refused by the type checker (`nib.E25-not-in-v1`) before the IR compiler, so `failclosed` and `control_flow` expect that id for them. The test that gave a `for` loop variable bounds (`lo..hi`) and assigned `hi` in the body used a program NIB00 N8 refuses (`nib.E18-for-bound-nonconst`); it now uses literal bounds, and `variable_for_bounds_are_refused` pins the refusal.
 
 - Test programs that bound a comparison with `let r: u4 = x == y` now use
