@@ -47,7 +47,8 @@
     "Hamurabi and Lunar Lander also exist as packages in many languages, tested against shared JSON fixtures in code/specs/fixtures.",
     "Console hardware is built from cycle-level device models: the NES picture unit (2C02), audio unit (2A03) and cartridge mappers, the Game Boy picture unit, sound unit, timers and mappers (MBC1, 2, 3 and 5), and for the Game Boy Advance a hardware bridge with an ARM7TDMI adapter, a picture unit with four DMA channels, and DirectSound FIFO audio with cascading timers.",
     "The Flash line follows the SWF roadmap: a SWF container reader, shape lowering to paint instructions, an ActionScript compiler and AVM bytecode lifter, a display list, and a capability-contained player host checked with a synthetic corpus.",
-    "Small playable shells (play-hamurabi, play-lunar-lander, play-arcade, play-3d, play-flash, play-nes, play-gameboy) wire a core to a terminal or software-rendered window. The blog post 'Hamurabi on a PDP-8' covers a related path in which a line of game text is typed by simulated PDP-8 machine code onto a simulated Teletype."
+    "Reusable building blocks for new game cores, each a pure Rust crate with an empty capability list in its README: game-anim-tick (integer sprite-animation clips, a tick player that emits frame events and hitboxes, and a state machine), camera2d-viewport (fixed-point 2D camera with deadzone, screen shake, tile culling and parallax), physics2d-kinematic (swept-box character controller against a tile map, platformer and top-down), game-grid-nav (BFS, Dijkstra and A* path search and multi-goal distance fields on a cost grid), game-entity-handles (generation-checked entity handles, a sparse-set component store and a tick-order scheduler) and bsp3d-quake-c-bridge (a Quake-style BSP loader and renderer plus a QuakeC bytecode lifter that runs on vm-core).",
+    "Small playable shells (play-hamurabi, play-lunar-lander, play-arcade, play-3d, play-flash, play-nes, play-gameboy, play-gba) wire a core to a terminal or software-rendered window. The blog post 'Hamurabi on a PDP-8' covers a related path in which a line of game text is typed by simulated PDP-8 machine code onto a simulated Teletype."
   ],
   "demo": {
     "kind": "none",
@@ -69,10 +70,11 @@
     }
   ],
   "limitations": [
+    "The six building-block crates (game-anim-tick, camera2d-viewport, physics2d-kinematic, game-grid-nav, game-entity-handles, bsp3d-quake-c-bridge) were read, not run, for this page: their descriptions come from their READMEs, and the test counts, the zero-allocation claims and the security-closure claims in those READMEs were not re-run.",
     "Nothing in this product is deployed as a web page: no play-* program is on the project's published site, so there is no in-browser demo. The players run in a terminal, headless, or in a software-rendered window from a source checkout.",
     "The simulators have been exercised only with built-in clean-room demo ROMs and synthetic SWF files. Third-party NES test ROMs and real-world Flash movies were not run, so compatibility with existing software is unknown.",
     "The Game Boy (DMG) is playable through play-gameboy, but only with three built-in clean-room ROMs (testcard, sprite-mover, stat-raster) and an option to load an external .gb file up to 8 MiB; that option was not exercised for this page, and no commercial or third-party Game Boy ROM was run. Color Game Boy is not covered.",
-    "The Game Boy Advance work is hardware models only (picture unit, DMA, audio, timers, a bus bridge and an ARM7TDMI adapter). There is no Game Boy Advance player program, and no Game Boy Advance ROM has been run on these models.",
+    "The Game Boy Advance work is the hardware models (picture unit, DMA, audio, timers, a bus bridge and an ARM7TDMI adapter) plus the play-gba shell (#21534). Per its README, play-gba runs three built-in clean-room demo ROMs (mode3-bars, sprite-mover, dma-directsound) and can load an external .gba file up to 32 MiB; its own integration tests were added in that PR, but neither play-gba nor any Game Boy Advance ROM was built or run for this page, and no commercial or third-party ROM is claimed to work.",
     "The Hamurabi on a PDP-8 path types one line of status text from the game on the simulated machine; the PDP-8 does not play Hamurabi.",
     "Cross-language parity of the game packages is not established. The backlog audit dated 2026-11-17 was a static audit and is historical: the Rust Hamurabi crate now reads the shared fixture (#19609), but the audit's other findings, including inline corpus copies in some lanes, were not re-run. Lunar Lander is present in 7 language directories (go, lua, perl, python, ruby, rust, typescript) against 18 for Hamurabi, counted from code/packages for this page.",
     "Most game cores are Rust-only. The Flash player host is a clean-room design with a synthetic conformance corpus, not a drop-in Flash Player."
@@ -147,6 +149,41 @@
       "pr": 21510,
       "date": "2026-12-14",
       "note": "Game Boy Advance DirectSound FIFO, DMG audio and cascading timers (GAME29b)."
+    },
+    {
+      "pr": 21524,
+      "date": "2026-12-14",
+      "note": "bsp3d-quake-c-bridge: Quake-style BSP traversal and renderer and a QuakeC bytecode bridge to vm-core (GAME35)."
+    },
+    {
+      "pr": 21534,
+      "date": "2026-12-14",
+      "note": "play-gba: interactive Game Boy Advance console runner shell (Playable Shell 7)."
+    },
+    {
+      "pr": 21630,
+      "date": "2026-12-15",
+      "note": "game-entity-handles: generational entity handles, sparse-set store and tick scheduler (GBL-053)."
+    },
+    {
+      "pr": 21680,
+      "date": "2026-12-16",
+      "note": "game-grid-nav: deterministic grid pathfinding and distance fields (GBL-054)."
+    },
+    {
+      "pr": 21708,
+      "date": "2026-12-16",
+      "note": "physics2d-kinematic: swept-box 2D character controller on a tile map."
+    },
+    {
+      "pr": 21719,
+      "date": "2026-12-16",
+      "note": "camera2d-viewport: fixed-point 2D camera, culling, shake and parallax (ITEM-29a)."
+    },
+    {
+      "pr": 21734,
+      "date": "2026-12-16",
+      "note": "game-anim-tick: integer sprite-animation clips, player and state machine (GBL-056)."
     }
   ],
   "paths": [
@@ -167,6 +204,12 @@
     "code/packages/rust/game-monster-rpg",
     "code/packages/rust/game-labyrinth3d",
     "code/packages/rust/game-flight-sim",
+    "code/packages/rust/game-anim-tick",
+    "code/packages/rust/camera2d-viewport",
+    "code/packages/rust/physics2d-kinematic",
+    "code/packages/rust/game-grid-nav",
+    "code/packages/rust/game-entity-handles",
+    "code/packages/rust/bsp3d-quake-c-bridge",
     "code/packages/rust/sim-nes-ppu",
     "code/packages/rust/sim-nes-apu-mappers",
     "code/packages/rust/sim-gameboy-ppu",
@@ -190,7 +233,8 @@
     "code/programs/rust/play-3d",
     "code/programs/rust/play-flash",
     "code/programs/rust/play-nes",
-    "code/programs/rust/play-gameboy"
+    "code/programs/rust/play-gameboy",
+    "code/programs/rust/play-gba"
   ],
   "builtFrom": [
     "paint-vm",
@@ -201,7 +245,7 @@
     "2026-12-09-hamurabi-on-a-pdp-8"
   ],
   "measuredAt": {
-    "sha": "338e8379456",
-    "date": "2026-12-14"
+    "sha": "54041a5d0b5",
+    "date": "2026-12-17"
   }
 }
