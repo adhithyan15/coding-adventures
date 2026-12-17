@@ -125,6 +125,7 @@ package CodingAdventures::BuildTool::GitExec;
 
 use strict;
 use warnings;
+use Cwd ();
 use File::Spec ();
 use File::Temp ();
 use IO::Select ();
@@ -200,6 +201,8 @@ my %MESSAGE = (
     start_failed     => 'cannot start git: %s',
     no_pipe          => 'cannot make a pipe: %s',
     no_fork          => 'cannot fork: %s',
+    no_git           => 'no git on PATH outside the checkout',
+    unreadable       => 'cannot read git output: %s',
 );
 
 # git_args -- git's full argument list after `git -C <root>`.
@@ -364,8 +367,42 @@ sub _failure {
 #   start ──► waitpid(WNOHANG) every few ms ──► exited ──► read both files
 #                  │
 #                  └── deadline passed ──► KILL, reap ──► timed_out
+# _git_program -- the absolute path of git for the file-capture path.
+#
+# Windows starts a bare program name by searching the current directory
+# before PATH, and `git -C <root>` does not change that directory. A build
+# step could plant git.exe (or git.bat) in the checkout and have it run with
+# the build tool's authority. So the search is done here: absolute PATH
+# entries only, never one inside the checkout or the current directory.
+#
+#   PATH=.;C:\repo\bin;C:\Program Files\Git\cmd   (checkout C:\repo)
+#   # => C:\Program Files\Git\cmd\git.exe
+sub _git_program {
+    my ($cwd) = @_;
+    my $windows = $^O eq 'MSWin32';
+    my $name = $windows ? 'git.exe' : 'git';
+    my $fold = sub { my $p = shift; $p =~ s{\\}{/}g; $p =~ s{/+\z}{}; $windows ? lc $p : $p };
+    my @inside = map { $fold->($_) }
+        grep { defined && length } map { Cwd::abs_path($_) } ($cwd, Cwd::getcwd());
+    DIR: for my $dir (File::Spec->path()) {
+        next unless defined $dir && length $dir && File::Spec->file_name_is_absolute($dir);
+        my $real = Cwd::abs_path($dir);
+        next unless defined $real;
+        my $folded = $fold->($real);
+        for my $top (@inside) {
+            next DIR if $folded eq $top || index($folded, "$top/") == 0;
+        }
+        my $file = File::Spec->catfile($real, $name);
+        return $file if -f $file && -x _;
+    }
+    return undef;
+}
+
 sub _capture_files {
     my ($argv, $timeout) = @_;
+    my $git = _git_program($argv->[2]);
+    return _failure($MESSAGE{no_git}) unless defined $git;
+    $argv = [$git, @{$argv}[1 .. $#{$argv}]];
     my $out = File::Temp->new();
     my $err = File::Temp->new();
     binmode($out);
@@ -394,21 +431,32 @@ sub _capture_files {
         if (Time::HiRes::time() >= $deadline) {
             $timed_out = 1;
             kill 'KILL', $pid;
-            waitpid($pid, 0);
+            # Reap with a bound too: if the kill failed, a blocking wait
+            # would outlive the deadline it is enforcing.
+            my $reap_by = Time::HiRes::time() + 2;
+            while (waitpid($pid, POSIX::WNOHANG()) == 0
+                && Time::HiRes::time() < $reap_by) {
+                Time::HiRes::sleep(0.02);
+            }
             last;
         }
         Time::HiRes::sleep($nap);
         $nap = $nap * 2 > 0.02 ? 0.02 : $nap * 2;
     }
 
+    # A read that fails must not look like "git printed nothing": an empty
+    # change list with ok=1 would build less, so any I/O error is a failure.
     my %text;
     for my $pair ([out => $out], [err => $err]) {
         my ($name, $fh) = @{$pair};
-        seek($fh, 0, 0);
+        seek($fh, 0, 0) or return _failure(sprintf($MESSAGE{unreadable}, $!));
         local $/;
-        $text{$name} = <$fh>;
-        $text{$name} = '' unless defined $text{$name};
-        close($fh);
+        $! = 0;
+        my $bytes = <$fh>;
+        return _failure(sprintf($MESSAGE{unreadable}, $!))
+            if !defined $bytes && ($! || !eof($fh));
+        $text{$name} = defined $bytes ? $bytes : '';
+        close($fh) or return _failure(sprintf($MESSAGE{unreadable}, $!));
     }
     return {
         stdout    => $text{out},

@@ -17,6 +17,17 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   selects the path (default: on Windows only) so Linux tests exercise it too.
 - `t/18-gitexec.t` gains a subtest running the file-capture path.
 
+### Security
+
+- The file-capture path resolves git itself: absolute PATH entries only,
+  never one inside the checkout or the current directory, because Windows
+  would otherwise search the current directory first and could run a
+  planted `git.exe`.
+- A failed seek, read or close of git's output is now a failure, not an
+  empty answer with `ok=1` (which would have built less).
+- The reap after a timeout kill is bounded too, so a kill that fails cannot
+  hold the build tool past its deadline.
+
 ## Unreleased - hardened git (#21847)
 
 ### Security

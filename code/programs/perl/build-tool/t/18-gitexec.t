@@ -373,6 +373,27 @@ subtest 'file capture (the native Windows path) answers like the pipe path' => s
     like($bad->{stderr}, qr/\S/, 'and git says why');
 };
 
+subtest 'the file-capture path never runs a git planted in the checkout' => sub {
+    # Windows searches the current directory before PATH, so that path finds
+    # git itself and skips any PATH entry inside the checkout or the cwd.
+    my $repo = tempdir(CLEANUP => 1);
+    my $name = $^O eq 'MSWin32' ? 'git.exe' : 'git';
+    my $planted = File::Spec->catfile($repo, $name);
+    open(my $fh, '>', $planted) or die "cannot plant: $!";
+    print {$fh} "#!/bin/sh\nexit 0\n";
+    close($fh);
+    chmod 0755, $planted;
+    my $sep = $^O eq 'MSWin32' ? ';' : ':';
+    local $ENV{PATH} = join($sep, $repo, '.', 'relative', $ENV{PATH});
+    my $git = CodingAdventures::BuildTool::GitExec::_git_program($repo);
+    ok(defined $git, 'a real git is still found');
+    isnt($git, $planted, 'the planted one is skipped');
+    ok(File::Spec->file_name_is_absolute($git), 'and the path is absolute');
+    local $ENV{PATH} = $repo;
+    is(CodingAdventures::BuildTool::GitExec::_git_program($repo), undef,
+        'with only the checkout on PATH there is no git');
+};
+
 # ---------------------------------------------------------------------------
 # 2. Ratchet
 # ---------------------------------------------------------------------------
