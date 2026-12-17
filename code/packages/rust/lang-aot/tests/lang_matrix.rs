@@ -1895,7 +1895,7 @@ const PROGRAMS: &[Prog] = &[
     Prog {
         lang: Language::Nib,
         ext: "nib",
-        src: "static digit: bcd = 9; fn main() -> bcd { return digit; }",
+        src: "static dgt: bcd = 9; fn main() -> bcd { return dgt; }",
         expect: Expect::Exit(9),
         backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
         release: None,

@@ -5,8 +5,8 @@
   "type": "module",
   "main": "index.ts",
   "scripts": {
-    "test": "vitest run",
-    "test:coverage": "vitest run --coverage"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-include=index.ts --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-include=index.ts --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "dependencies": {
     "@coding-adventures/grammar-tools": "file:../../../packages/typescript/grammar-tools",
@@ -15,9 +15,8 @@
     "@coding-adventures/directed-graph": "file:../../../packages/typescript/directed-graph"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
     "@types/node": "^22.0.0",
-    "vitest": "^4.1.11",
-    "@vitest/coverage-v8": "^4.1.11",
     "typescript": "^5.0.0"
   }
 }
