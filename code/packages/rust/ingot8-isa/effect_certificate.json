@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/ingot8-isa",
+  "source_digest": "6a506b8e190931047c62f7351556ad05ebde407ec05dc85be193ea5f42c0b619",
+  "manifest_digest": "39d095b9fcecc2ac62c31d25ad589f82ba10620aed0abd048797accd97e22209",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}
