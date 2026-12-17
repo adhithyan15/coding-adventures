@@ -1464,3 +1464,20 @@ model. Our arms' replay is 17's (byte-identical).
 
 Reported per arm: mean wall seconds per report on the cores it used, and peak resident
 memory. The LLMs use 3 cores and llama.cpp. Arm A's tagger uses 1 core and JAX.
+
+**A change during the run (stated before any result was read).** The first log-prob
+recorder kept a float64 copy of every generation step's logits. The LLM process grew by
+about 40 MB per row on a 10 GB baseline, and the 16 GB container ran out of memory and
+restarted every 20-60 rows. Each restart killed the run, which resumes by report id.
+Rows 1-80 of Qwen were produced by that version.
+
+The recorder now keeps one step's logits at a time (`StepRecorder`). It records the
+chosen token's raw log-prob when the next step reveals which token that was. Decoding,
+prompts and the bundle are unchanged.
+
+Three of those 80 rows were re-run with the new recorder. Completions and every per-token
+log-prob were byte-identical, so the two segments are pooled. Memory then stayed flat,
+growing about 1 MB per row.
+
+Peak RSS is reported from the final uninterrupted segment, because each relaunch rewrites
+the wrapper's record.
