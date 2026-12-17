@@ -289,9 +289,12 @@ class _FakeModel:
         self.llm, self.bos = _FakeLlm(), True
         return self
 
-    def run(self, toks):
-        return {"raw": J(answer="unknown", quote="", days=0), "finish_reason": "stop", "prompt_tokens": len(toks),
-                "gen_tokens": 3, "prompt_s": 0.1, "wall_s": 0.2}
+    def run(self, toks, record=False):
+        res = {"raw": J(answer="unknown", quote="", days=0), "finish_reason": "stop", "prompt_tokens": len(toks),
+               "gen_tokens": 3, "prompt_s": 0.1, "wall_s": 0.2}
+        if record:
+            res["steps"] = [[len(res["raw"].encode()), 0.0]]
+        return res
 
 
 def test_run_records_completions_and_resumes(tmp_path, monkeypatch):
@@ -353,3 +356,97 @@ def test_adjudicate_draw_seed_by_split():
     assert A.draw("A+", ids) == sorted(random.Random(f"{A.SEED}|A+").sample(ids, 50), key=S._row_key)
     assert A.draw("A+", ids, "test") != A.draw("A+", ids)
     assert len(A.draw("A+", ids[:7], "test")) == 7
+
+
+# ---------------------------------------------------------------------------------------
+# Phase 3 (README 18): the extended sample, confidence, the step recorder.
+# ---------------------------------------------------------------------------------------
+def test_extended_sample_is_the_400_plus_every_answerable_row():
+    recs = [dict(r, label=None, vax_date_span=None, onset_date_span=None, split="test" if r["split"] == "dev" else "train")
+            for r in _recs()]
+    base = {r["id"] for r in S.dev_sample(recs, "test")}
+    extra = [r for r in recs if r["split"] == "test" and r["numdays"] is not None and r["id"] not in base][:3]
+    for r in extra:
+        r["label"] = dict(byte_start=0, byte_end=1)
+    shut = next(r for r in recs if r["split"] == "train" and r["numdays"] is not None)
+    shut["label"] = dict(byte_start=0, byte_end=1)            # answerable, but not in the test split
+    ext = S.extended_sample(recs, "test")
+    ids = [r["id"] for r in ext]
+    assert set(ids) == base | {r["id"] for r in extra} and len(ids) == len(set(ids))
+    assert ids == sorted(ids, key=S._row_key)
+
+
+def test_value_span_reads_strings_and_digits():
+    raw = J(answer="known", quote='x "days": 3', days=14).encode()
+    a = S._value_span(raw, b'"answer":')
+    d = S._value_span(raw, b'"days":')
+    assert raw[a[0]:a[1]] == b"known" and raw[d[0]:d[1]] == b"14"
+    assert S._value_span(b'{"x": 1}', b'"days":') is None
+    assert S._value_span(b'"days": }', b'"days":') is None
+    assert S._value_span(b'"answer": "open', b'"answer":') is None
+
+
+def _steps(raw: str, lp_of: dict[str, float]) -> list[list]:
+    """One step per byte, with a chosen log-prob for the bytes of named substrings."""
+    b = raw.encode()
+    lps = [0.0] * len(b)
+    for sub, lp in lp_of.items():
+        i = b.find(sub.encode())
+        for k in range(i, i + len(sub.encode())):
+            lps[k] = lp
+    return [[1, x] for x in lps]
+
+
+def test_confidence_is_the_probability_of_known_and_days():
+    import math
+
+    raw = J(answer="known", quote="hives in 5 minutes", days=0)
+    c = S.llm_confidence(raw, _steps(raw, {"known": -0.1, '"days": 0': 0.0, "hives": -9.0}))
+    assert math.isclose(c, math.exp(-0.5))                # 5 bytes of "known" at -0.1; the quote is ignored
+    raw2 = J(answer="known", quote="q", days=12)
+    steps = _steps(raw2, {})
+    steps[raw2.encode().rfind(b"12")][1] = -1.0
+    assert math.isclose(S.llm_confidence(raw2, steps), math.exp(-1.0))
+
+
+def test_confidence_is_none_for_abstentions_and_bad_records():
+    unk = J(answer="unknown", quote="", days=0)
+    assert S.llm_confidence(unk, _steps(unk, {})) is None
+    assert S.llm_confidence("not json", [[8, 0.0]]) is None
+    raw = J(answer="known", quote="q", days=1)
+    assert S.llm_confidence(raw, [[1, 0.0]]) is None      # steps do not tile the bytes
+
+
+class _VocabLlm:
+    def detokenize(self, ids):
+        return {0: b"{", 1: b"ab", 2: b"\xc3"}[ids[0]]
+
+
+def test_step_recorder_keeps_logits_and_returns_them_unchanged():
+    import math
+
+    import numpy as np
+
+    rec = L.StepRecorder()
+    z1 = np.array([0.0, 0.0, 0.0], dtype=np.float32)
+    z2 = np.array([2.0, 0.0, -1.0], dtype=np.float32)
+    assert rec(None, z1) is z1 and rec(None, z2) is z2
+    st = rec.token_steps(_VocabLlm(), [1, 2])
+    assert st[0][0] == 2 and math.isclose(st[0][1], math.log(1 / 3))
+    assert st[1][0] == 1 and math.isclose(st[1][1], -1.0 - math.log(math.exp(2) + 1 + math.exp(-1)))
+
+
+def test_run_test_ext_with_steps(tmp_path, monkeypatch):
+    import paths
+
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    monkeypatch.setattr(L, "LocalModel", _FakeModel)
+    recs = [dict(id=f"{7000 + i}#1", group=str(7000 + i), split="test", numdays=1, text="x" * 50, label=None,
+                 vax_date_span=None, onset_date_span=None) for i in range(5)]
+    rp = tmp_path / "r.jsonl"
+    rp.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    out = tmp_path / "o.jsonl"
+    L.main(["run", "--model", "qwen", "--which", "test-ext", "--steps", "--reports", str(rp), "--models-dir", "m",
+            "--out", str(out)])
+    got = [json.loads(x) for x in out.read_text().splitlines()]
+    assert len(got) == 5 and all(g["which"] == "test-ext" and g["steps"] for g in got)
