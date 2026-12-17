@@ -26,3 +26,8 @@
   `file:../<dep>`, which resolved to another program. Generated BUILD lines
   install dependencies with `npm ci --prefix <dir>` so the working directory
   never moves between lines.
+- Security: generated TypeScript BUILD lines are only written when every
+  dependency path segment is `..` or kebab-case (transitive names come from
+  other packages' package.json, not the validated CLI); the package.json
+  `description` is emitted with `JSON.stringify`, so quotes and backslashes
+  can no longer break or extend the JSON.

@@ -795,6 +795,9 @@ export async function generateVisualizationApp(options: GenerateVisualizationOpt
   const pagesSlug = options.pagesSlug ?? options.name;
   assertKebab(pagesSlug, "pages slug");
   const packageDeps = [...new Set(options.packageDeps)].sort();
+  // Dependency names are spliced into BUILD shell lines, package.json `file:`
+  // paths and workflow YAML, so they get the same kebab-case check as `name`.
+  for (const dep of packageDeps) assertKebab(dep, "package dependency");
 
   const programRoot = appDir(options.repoRoot, options.name);
   const files: FileMap = {
@@ -830,6 +833,7 @@ export async function generateElectronWrapper(options: GenerateElectronWrapperOp
   const appId = options.appId ?? `com.codingadventures.${joinedLower(options.name)}`;
   const tagPrefix = options.tagPrefix ?? options.name;
   const rendererPackageDeps = [...new Set(options.rendererPackageDeps)].sort();
+  for (const dep of rendererPackageDeps) assertKebab(dep, "renderer package dependency");
 
   const programRoot = appDir(options.repoRoot, options.name);
   const files: FileMap = {

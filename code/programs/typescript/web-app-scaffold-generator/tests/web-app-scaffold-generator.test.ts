@@ -153,6 +153,41 @@ describe("generateVisualizationApp", () => {
   });
 });
 
+describe("dependency name validation", () => {
+  // Dependency names are spliced into BUILD shell lines, `file:` paths and
+  // workflow YAML; anything but kebab-case must be refused before writing.
+  for (const bad of ["code39; rm -rf ~", "../../secrets", "a b", "$(id)"]) {
+    it(`refuses visualization package dependency ${JSON.stringify(bad)}`, async () => {
+      const repoRoot = makeRepoRoot();
+      await expect(
+        generateVisualizationApp({
+          repoRoot,
+          name: "code39-visualizer",
+          description: "x",
+          pagesSlug: "code39",
+          packageDeps: [bad],
+        }),
+      ).rejects.toThrowError(/kebab-case/);
+    });
+
+    it(`refuses electron renderer dependency ${JSON.stringify(bad)}`, async () => {
+      const repoRoot = makeRepoRoot();
+      await expect(
+        generateElectronWrapper({
+          repoRoot,
+          name: "code39-desktop",
+          description: "x",
+          rendererApp: "code39-visualizer",
+          rendererPackageDeps: [bad],
+          productName: "Code 39",
+          appId: "com.codingadventures.code39",
+          tagPrefix: "code39-desktop",
+        }),
+      ).rejects.toThrowError(/kebab-case/);
+    });
+  }
+});
+
 describe("generateElectronWrapper", () => {
   it("creates an Electron wrapper and release workflow", async () => {
     const repoRoot = makeRepoRoot();

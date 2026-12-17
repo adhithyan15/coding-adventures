@@ -1091,6 +1091,17 @@ register("data:text/javascript," + encodeURIComponent(hook));
  * most common CI failure in this repo), before the package's own `npm ci`.
  */
 function tsBuild(testBootstrapDir: string, depDirs: string[]): string {
+  // Every line below is executed by a shell in CI.  Dependency names reach
+  // here from other packages' package.json files (the transitive closure),
+  // not only from validated CLI input, so re-check each path segment: only
+  // `..` and kebab-case names may appear, never spaces, `;`, `$`, quotes...
+  for (const dir of [testBootstrapDir, ...depDirs]) {
+    for (const segment of dir.split("/")) {
+      if (segment !== ".." && !KEBAB_RE.test(segment)) {
+        throw new Error(`unsafe dependency path in generated BUILD: ${JSON.stringify(dir)}`);
+      }
+    }
+  }
   const lines = [
     "# build-tool: deps=typescript/test-bootstrap",
     `npm ci --prefix ${testBootstrapDir} --silent`,
@@ -1166,7 +1177,8 @@ export function generateTypeScriptLibrary(
 ): void {
   let packageJson = '{\n  "name": "@coding-adventures/' + pkgName + '",\n';
   packageJson += '  "version": "0.1.0",\n';
-  packageJson += `  "description": "${description}",\n`;
+  // JSON.stringify escapes quotes and backslashes in the free-text description.
+  packageJson += `  "description": ${JSON.stringify(description)},\n`;
   packageJson += '  "type": "module",\n';
   packageJson += '  "main": "src/index.ts",\n';
   packageJson += '  "scripts": {\n';
@@ -1268,7 +1280,7 @@ export function generateTypeScriptProgram(
   "name": "@coding-adventures/${pkgName}",
   "private": true,
   "version": "0.1.0",
-  "description": "${description}",
+  "description": ${JSON.stringify(description)},
   "type": "module",
   "main": "electron/main.ts",
   "scripts": {

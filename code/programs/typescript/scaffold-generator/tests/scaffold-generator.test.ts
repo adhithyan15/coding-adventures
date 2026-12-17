@@ -907,6 +907,27 @@ describe("generateTypeScript", () => {
     expectNoLegacyRunner(tmpDir);
   });
 
+  it("refuses a non-kebab transitive dependency before writing BUILD", () => {
+    // Transitive names come from other packages' package.json files, not the
+    // validated CLI, and every BUILD line is run by a shell in CI.
+    expect(() =>
+      generateTypeScript(tmpDir, "my-lib", "library", "A lib", "", [], ["ok-dep", "bad; rm -rf ~"]),
+    ).toThrow(/unsafe dependency path/);
+    expect(() =>
+      generateTypeScript(tmpDir, "my-app", "program", "An app", "", [], ["$(id)"]),
+    ).toThrow(/unsafe dependency path/);
+  });
+
+  it("JSON-escapes quotes and backslashes in the package.json description", () => {
+    const description = 'says "hi" and \\ back';
+    for (const kind of ["library", "program"] as const) {
+      const dir = path.join(tmpDir, kind);
+      generateTypeScript(dir, "my-pkg", kind, description, "", [], []);
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf-8"));
+      expect(pkg.description).toBe(description);
+    }
+  });
+
   it("program points direct dependencies at packages/typescript, not siblings", () => {
     // A program lives in programs/typescript/<name>; a sibling `file:../dep`
     // would resolve to another program, so libraries are three levels up.
