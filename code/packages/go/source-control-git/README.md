@@ -1,0 +1,73 @@
+# go/source-control-git — the git adapter
+
+Answers the [source-control port](../source-control/README.md)'s question,
+"what changed?", from a git repository. It's a separate module. Code that
+consumes change sets imports only `go/source-control`. The composer imports
+this module at the application boundary and passes the adapter in as a
+`ChangeProvider`.
+
+Specified by [KILN19](../../../specs/KILN19-source-control-port.md) §6.1.
+
+## What it does
+
+The adapter runs git with an environment and options that switch off every
+way a repository's `.git/config` could make git run a program:
+
+```text
+git --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null diff
+    --no-ext-diff --no-textconv --no-color --no-renames --no-relative
+    --ignore-submodules=none -O/dev/null --name-status -z
+    --end-of-options FROM...TO --
+```
+
+It then translates git's statuses into the port's three neutral kinds:
+
+| git status | port changes |
+|---|---|
+| `A` | added |
+| `M` | modified |
+| `D` | deleted |
+| `T` | modified |
+| `R` | deleted old, added new |
+| `C` | added new |
+| `U`, `X`, `B` | refused |
+
+## It starts no process
+
+The adapter builds a `Command`, and a `Runner` that you inject runs it. The
+Runner must run the program exactly as given: same directory, complete
+environment, nothing inherited, and output bounded. `gittest.Runner` scripts
+git's output for tests.
+
+```go
+provider := gitadapter.Git{
+	Program:  "/usr/bin/git", // absolute: no PATH lookup
+	RepoRoot: "/work/repo",
+	Runner:   myRunner,       // the composer's, scoped process authority
+	Limits:   sourcecontrol.DefaultLimits(),
+}
+set, outcome := sourcecontrol.ChangesOrEverything(ctx, provider, q, limits, recorder)
+```
+
+## No formatting, no inline text
+
+Like the port, this module never imports `fmt`. Failures are `*Error` values
+that carry a closed `Problem` enum. Git's arguments and status letters are in
+`tokens.go`, and sentences are in the `messages.go` catalog. Tests enforce
+both rules.
+
+## Testing
+
+```sh
+go test -count=1 -coverpkg=./... -cover ./...
+```
+
+`TestRealGitHostileConfig` builds a real repository and plants
+`diff.external`, `core.fsmonitor` and a textconv driver, each pointing at a
+script that leaves a marker file.
+
+1. As a negative control, a plain `git diff` must trip the trap.
+2. The adapter must then answer correctly without tripping it.
+
+The test skips on Windows, because the trap is a shell script, and skips
+when git is not installed.

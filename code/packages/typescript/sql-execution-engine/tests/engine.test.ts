@@ -16,17 +16,15 @@
  *   2  | Marketing   | 200000
  */
 
-import { describe, test, expect } from "vitest";
+import { describe, test, expect } from "@coding-adventures/test-bootstrap";
 import {
   execute,
   executeAll,
-  DataSource,
-  QueryResult,
   TableNotFoundError,
   ColumnNotFoundError,
   ExecutionError,
 } from "../src/index.js";
-import type { Row, SqlValue } from "../src/index.js";
+import type { DataSource, QueryResult, Row, SqlValue } from "../src/index.js";
 
 // ---------------------------------------------------------------------------
 // In-memory test source
