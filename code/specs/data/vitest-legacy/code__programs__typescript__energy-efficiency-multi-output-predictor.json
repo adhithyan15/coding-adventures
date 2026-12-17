@@ -1,7 +1,0 @@
-{
-  "manifest": "code/programs/typescript/energy-efficiency-multi-output-predictor/package.json",
-  "legacy_names": [
-    "@vitest/coverage-v8",
-    "vitest"
-  ]
-}

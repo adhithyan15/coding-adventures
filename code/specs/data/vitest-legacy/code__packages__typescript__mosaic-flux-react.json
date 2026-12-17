@@ -1,7 +1,0 @@
-{
-  "manifest": "code/packages/typescript/mosaic-flux-react/package.json",
-  "legacy_names": [
-    "@vitest/coverage-v8",
-    "vitest"
-  ]
-}

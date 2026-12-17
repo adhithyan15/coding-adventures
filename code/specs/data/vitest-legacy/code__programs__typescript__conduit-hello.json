@@ -1,6 +1,0 @@
-{
-  "manifest": "code/programs/typescript/conduit-hello/package.json",
-  "legacy_names": [
-    "vitest"
-  ]
-}
