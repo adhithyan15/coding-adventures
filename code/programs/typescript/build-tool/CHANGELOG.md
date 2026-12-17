@@ -9,13 +9,15 @@ tool runs now goes through one module, `src/gitexec.ts`.
 
 - **Nothing in the repository can make git start a program.** Every call
   passes `--no-pager --work-tree=.` and turns off `core.fsmonitor`,
-  `core.hooksPath`, `core.alternateRefsCommand`, `credential.helper` and
-  `core.askPass`. Diffs add `--no-ext-diff --no-textconv --submodule=short
+  `core.hooksPath`, `core.alternateRefsCommand`, `credential.helper`,
+  `core.askPass` and `core.commitGraph` (and silences
+  `advice.graftFileDeprecated`). Diffs add `--no-ext-diff --no-textconv --submodule=short
   --ignore-submodules=none --no-color --text --no-relative
   --inter-hunk-context=0`. The environment sets `GIT_NO_LAZY_FETCH=1`, an
   empty `GIT_ALLOW_PROTOCOL`, `GIT_TERMINAL_PROMPT=0`,
-  `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1` and
-  `GIT_GRAFT_FILE=/dev/null`, and stdin is the null device. A missing
+  `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1`,
+  `GIT_GRAFT_FILE=/dev/null` and `GIT_TEST_COMMIT_GRAPH=0`, and stdin is the
+  null device. A missing
   object is never fetched, over any transport: repository config would
   choose where the fetch goes and which `http.*` settings it uses.
 - **Repository config cannot reshape what the diff says.**
@@ -24,8 +26,15 @@ tool runs now goes through one module, `src/gitexec.ts`.
   the shared edit read as context of a toolchain-only hunk.
   `GIT_GRAFT_FILE=/dev/null` stops `.git/info/grafts` from moving the merge
   base past committed changes, which would drop them from the change list.
-  Both were found by this port's security review and apply to every port;
-  each has a real-git test with a negative control.
+  `core.commitGraph=false` stops a planted
+  `.git/objects/info/commit-graph` from swapping the tree git uses for a
+  commit (git believes the graph without checking its checksum), which made
+  the diff between two commit ids list nothing; `GIT_TEST_COMMIT_GRAPH=0`
+  stops an inherited value from turning the graph back on. All three were
+  found by security review and apply to every port; each has a real-git
+  test with a negative control. These cover repository config and info
+  files; someone who can rewrite `.git` outright can still make a diff say
+  less, though git still starts no program and fetches nothing.
 - **Diffs are tree-to-tree only.** `diffCommits` resolves each side with
   `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes the
   merge base itself, and diffs the two object ids. A working-tree diff

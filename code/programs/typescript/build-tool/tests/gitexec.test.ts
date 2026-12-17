@@ -62,6 +62,7 @@ const GLOBAL = [
   "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
   "-c", "diff.submodule=short", "-c", "core.alternateRefsCommand=",
   "-c", "credential.helper=", "-c", "core.askPass=",
+  "-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false",
 ];
 
 // -- 1. Arguments and environment ------------------------------------------
@@ -89,7 +90,7 @@ describe("arguments and environment", () => {
     expect(HARDENED_ENV).toEqual({
       GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0",
       GIT_OPTIONAL_LOCKS: "0", GIT_NO_REPLACE_OBJECTS: "1",
-      GIT_GRAFT_FILE: "/dev/null",
+      GIT_GRAFT_FILE: "/dev/null", GIT_TEST_COMMIT_GRAPH: "0",
     });
   });
 
@@ -461,6 +462,34 @@ function withoutProxies<T>(fn: () => T): T {
  * checks only that answer cannot tell a read patch from an unreadable one.
  * This checks that the hardened git really read the edit's hunk.
  */
+/**
+ * Record `newTree` as the root tree of the commit whose tree is `oldTree`.
+ * Git takes a commit's tree from .git/objects/info/commit-graph instead of
+ * reading the commit object, and does not check the file's trailing
+ * checksum when it loads it, so swapping the 20 bytes is enough.
+ */
+function forgeCommitGraphTree(h: Hostile, oldTree: string, newTree: string): void {
+  const graph = path.join(h.dir, ".git", "objects", "info", "commit-graph");
+  const data = fs.readFileSync(graph);
+  const oldId = Buffer.from(oldTree, "hex");
+  const newId = Buffer.from(newTree, "hex");
+  expect([oldId.length, newId.length], "SHA-1 tree ids").toEqual([20, 20]);
+  const at = data.indexOf(oldId);
+  expect(at, "the tree is recorded").toBeGreaterThanOrEqual(0);
+  expect(data.indexOf(oldId, at + 1), "the tree is recorded once").toBe(-1);
+  newId.copy(data, at);
+  fs.writeFileSync(graph, data);
+}
+
+/** One hardening layer by itself: the hardened environment plus `extraEnv`. */
+function layerOutput(h: Hostile, args: string[], extraEnv: NodeJS.ProcessEnv = {}): string {
+  const result = spawnSync("git", args, {
+    cwd: h.dir, env: { ...gitEnv(), ...extraEnv }, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"],
+  });
+  expect(result.status, result.stderr).toBe(0);
+  return result.stdout;
+}
+
 function expectReadCIEdit(h: Hostile, label: string): void {
   const patch = getFileDiff(h.dir, "base", CI);
   expect(patch, `${label}: the patch was unreadable`).not.toBeNull();
@@ -717,6 +746,39 @@ describe("fail closed", () => {
     expect(patch).not.toBeNull();
     expect((patch ?? "").split("\n@@ ").length - 1, patch ?? "").toBe(2);
     expect(analyzeCIWorkflowChanges(h.dir, "base").requiresFullRebuild).toBe(true);
+  });
+
+  it("a forged commit-graph cannot swap a commit's tree", () => {
+    // A planted commit-graph that records the base's tree for HEAD makes the
+    // diff between the two commit ids (the only diff shape diffCommits
+    // runs) list nothing, while git exits 0.
+    const h = new Hostile().ciEdit();
+    const [baseId, headId] = [h.git("rev-parse", "base"), h.git("rev-parse", "HEAD")];
+    const [headTree, baseTree] = [h.git("rev-parse", "HEAD^{tree}"), h.git("rev-parse", "base^{tree}")];
+    h.git("commit-graph", "write", "--reachable");
+    forgeCommitGraphTree(h, headTree, baseTree);
+    const { out, ok } = h.plain(["diff", "--name-only", baseId, headId, "--"]);
+    expect(ok && out === "", `negative control: ${out}`).toBe(true);
+    expect(getChangedFiles(h.dir, "base")).toEqual([CI]);
+    expectReadCIEdit(h, "forged commit-graph");
+    // Each layer is needed. Without the -c setting the graph is on by
+    // default; an inherited GIT_TEST_COMMIT_GRAPH=1 that won over the
+    // environment override would make git ignore core.commitGraph=false.
+    const full = gitArgs("diff", "--name-only", baseId, headId, "--");
+    const at = full.indexOf("core.commitGraph=false");
+    expect(at).toBeGreaterThan(0);
+    const withoutConfig = [...full.slice(0, at - 1), ...full.slice(at + 1)];
+    expect(layerOutput(h, withoutConfig), "without core.commitGraph=false").toBe("");
+    expect(layerOutput(h, full, { GIT_TEST_COMMIT_GRAPH: "1" }), "GIT_TEST_COMMIT_GRAPH=1").toBe("");
+    expect(layerOutput(h, full)).toBe(`${CI}\n`);
+    // The build tool's own override wins over an inherited value.
+    const saved = process.env.GIT_TEST_COMMIT_GRAPH;
+    process.env.GIT_TEST_COMMIT_GRAPH = "1";
+    try {
+      expect(getChangedFiles(h.dir, "base")).toEqual([CI]);
+    } finally {
+      restore("GIT_TEST_COMMIT_GRAPH", saved);
+    }
   });
 
   it("grafts cannot hide committed changes", () => {
