@@ -1,0 +1,157 @@
+{
+ "arch": {
+  "D": 128,
+  "FF": 512,
+  "KCONV": 5,
+  "NC": 37,
+  "NH": 4,
+  "NL": 3,
+  "NLAB_per_layer": [
+   45,
+   31
+  ],
+  "W": 320,
+  "layers": [
+   "item",
+   "other"
+  ],
+  "version": 2
+ },
+ "checkpoint_batches_sha256": {
+  "150": "807c132068d3ce82eff3c4f4dad02999642c0f4ed8a36513202f88caea18cde2",
+  "250": "7950328c8018cae346c9d87cea492edd9d3cd0f7e741e1e06b20b061df061842",
+  "500": "a473006baf911b07764c72e2cd80114150d7e7727c9c355ae3d09c6b1a8bb793",
+  "750": "4559bb34884b3105c3983e89620ed154e6b01d082c1e3742ceb293587bfe0a12",
+  "1000": "7e5c89dcacc927b9f4963b638553e129e2cbca619f6b2cc32868920a6b479601",
+  "1250": "4f2d9e8448ae10d2b1a17f70561f4b20696dc8db8e4867e70e730bf3e1a13966",
+  "1500": "456c53bde3e428bac8bd1bc5238d58f168b1c58868ea2efa1f1aa6c7bd1814c6"
+ },
+ "checkpoint_steps": [
+  150,
+  250,
+  500,
+  750,
+  1000,
+  1250,
+  1500
+ ],
+ "checkpoint_weights_sha256": {
+  "150": "e7a26e74a3453506df6a47371f108969cdac4c0e06f9ad5eb224ab1f76a54501",
+  "250": "59d3b6b2b7bd95a26ac48b0140f69eaada36e6d725a89aa94d4c05f7a28c97cb",
+  "500": "1aebce143827cc227c3145e7086c58d9011a139f8ca2bb75250fe02e37927470",
+  "750": "f2418e98175a6dc647be2a604f19a94f5aa725540520a69558d2115d08c20670",
+  "1000": "f51a6f46c17c58fb74d63402a2ed1a435dbbf0d1e9856714251398ab0e9bbcbc",
+  "1250": "0e2fe36ee0bee71515c16c261d75d6f719d78ec96c1281fe2e10ced17edd27bc",
+  "1500": "8e2eeb8cce8de60d3a16105a1d9e9369b6145c7b59c84e8fcea3ee1b98854640"
+ },
+ "code_sha256": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+ "code_sha256_at_end": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+ "config": {
+  "ckpt_every": 250,
+  "mask_silver_o": true,
+  "mix": {
+   "phee": 10,
+   "real_naranjo": 8,
+   "real_silver": 2,
+   "template": 12
+  },
+  "name": "C3",
+  "overrides": [],
+  "peak_lr": 0.0002,
+  "pre_registered": true,
+  "steps": 1500
+ },
+ "data_manifest_files_sha256": {
+  "phee_test.jsonl.gz": "31f6dae47d7e38b2947e5e2f3f471bc4271a50c1a86c4b5f43542ba9807eb1d2",
+  "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+  "phee_validation.jsonl.gz": "faa7b962bb3830369588b15feadb218b5f537536c922e78c7836f96f88dec42f",
+  "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+  "real_silver.jsonl.gz": "47cb211b52245c7d3c7ebca30a018cdd14cbba9804372a364bf6001410a388a5",
+  "template.jsonl.gz": "85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e"
+ },
+ "data_manifest_json_sha256": "e30e95784a7ea323a139b3665d92692a6ee269b9ac07cb6c348249512ac67d94",
+ "data_seed": 1000,
+ "facts_lost_to_window_cut": {
+  "phee": 4,
+  "real_naranjo": 0,
+  "real_silver": 25,
+  "template": 186
+ },
+ "final_loss": 0.81223064661026,
+ "gold_overlap_dropped": {
+  "phee": 880,
+  "real_naranjo": 0,
+  "real_silver": 13,
+  "template": 0
+ },
+ "hparams": {
+  "bs": 32,
+  "clip": 1.0,
+  "final_frac": 0.05,
+  "lr": 0.0002,
+  "mix": {
+   "phee": 10,
+   "real_naranjo": 8,
+   "real_silver": 2,
+   "template": 12
+  },
+  "real_pos_frac": 0.5,
+  "silver_pos_frac": 0.75,
+  "warmup": 150,
+  "wd": 0.01
+ },
+ "init": {
+  "file_sha256": "62a5a139def373027507a278f98f89068d797d3400bcc294896ac1e47f1e7505",
+  "path": "weights/extractor_v2_step4000.npz",
+  "pinned_v2": true,
+  "weights_sha256": "eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612"
+ },
+ "init_seed": 0,
+ "manifest_def": "sha256 over x bytes then y bytes of every batch, in step order",
+ "numerics": {
+  "backend": "cpu",
+  "devices": "[CpuDevice(id=0)]",
+  "dtype": "float32",
+  "jax": "0.12.1",
+  "numpy": "2.5.5",
+  "optax": "0.2.9",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+ },
+ "optimizer": "adamw+clip (fresh moments)",
+ "param_count": 677836,
+ "real_narrative_windows_removed": 3491,
+ "schedule": "warmup_cosine_decay",
+ "silver_o_bytes_masked": 765247,
+ "steps": 1500,
+ "steps_run": 1500,
+ "train_seconds": 1855.95498919487,
+ "train_windows": {
+  "phee": 2924,
+  "real_naranjo": 1400,
+  "real_silver": 3305,
+  "template": 10123
+ },
+ "trainer": "train_silver2.py (README 13)",
+ "trainers_sha256": {
+  "train_silver.py": "f04b12e8f8e1a4cf7f1b07ed8fd2c000e195c6c378ba080b729ccf9547d5a412",
+  "train_silver2.py": "5b30aab07d678f297d9a17543bc5766077991abc75f6392ca19e1a7f3380d0fd"
+ },
+ "trainers_sha256_at_end": {
+  "train_silver.py": "f04b12e8f8e1a4cf7f1b07ed8fd2c000e195c6c378ba080b729ccf9547d5a412",
+  "train_silver2.py": "5b30aab07d678f297d9a17543bc5766077991abc75f6392ca19e1a7f3380d0fd"
+ },
+ "training_data_files_sha256": {
+  "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+  "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+  "real_silver.jsonl.gz": "47cb211b52245c7d3c7ebca30a018cdd14cbba9804372a364bf6001410a388a5",
+  "template.jsonl.gz": "85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e"
+ },
+ "training_data_manifest_sha256": "456c53bde3e428bac8bd1bc5238d58f168b1c58868ea2efa1f1aa6c7bd1814c6",
+ "weights_sha256": "8e2eeb8cce8de60d3a16105a1d9e9369b6145c7b59c84e8fcea3ee1b98854640",
+ "windows_with_fact": {
+  "phee": 2905,
+  "real_naranjo": 232,
+  "real_silver": 187,
+  "template": 9533
+ }
+}

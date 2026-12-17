@@ -7388,6 +7388,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-replay-checkpoint"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-clock",
+ "game-input-frame",
+]
+
+[[package]]
 name = "garbage-collector"
 version = "0.1.0"
 
@@ -8841,7 +8852,10 @@ version = "0.1.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
+ "hw-proof",
  "ingotg1-isa",
 ]
 

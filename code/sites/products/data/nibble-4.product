@@ -78,7 +78,10 @@
     "The machine is byte-serial: each clock reads one byte, with a one-bit phase register for two-byte instructions, so an instruction takes one or two clocks, with no pipeline and no microcode. State is the accumulator, a carry bit, sixteen 4-bit registers, a program counter, a three-entry return stack and a halt bit. Program memory is external in the Tiny Tapeout profile (8-bit program counter). The FPGA profile uses a 12-bit counter with its program ROM inside the FPGA; that profile is planned.",
     "What is on main, in Rust. The netlist format (gate-netlist-format, with flatten and the validator rules R8 to R13; hnl-flat for the canonical flat format) and the HNL simulator (hardware-vm). The netlist builder (hnl-builder), the six blocks and the top-level CPU (ingot4-netlist). The three-way lock-step harness on the golden corpus (cpu-lockstep, ingot4-oracles, ingot4-golden). Checks at the checked rung: the AIG import (hnl-aig), the proof engine (hw-proof), the instruction-set model (ingot4-isa) and the Ingot-4 proofs (ingot4-proofs). The whole-CPU step refinement of the netlist against the ISA model is on main. The evidence-rows manifest (PR #21343, ingot4-proofs/evidence/hw-claims.json read by ca-assurance-report) is on main.",
     "The Python lane (nibble4-netlist, hardware-vm) is frozen. It remains in the repository; new work goes to the Rust crates.",
-    "Status by milestone. M1, Ingot-4 runs: done. M2, Ingot-4 checked: on main, with the evidence manifest (#21343). M3, the published instruction-set contract: the Bits<N> Warrant profile spec (VER04w, PR #21397) and its parser and lane-gate slice (PR #21496) are on main; the machine and refinement contract (#20811), the HNL binding (#20812), the VER29 contract linking (#20813), the Ingot-4 ISA as a Warrant machine (#21020) and the first software consumer (#21021) are not started. M4, fab-ready: the structural Verilog writer is merged (PR #21378) and the external Yosys, Icarus and Verilator votes on it are recorded (PR #21469); the Tiny Tapeout package (issue #21022) is not started."
+    "Status by milestone. M1, Ingot-4 runs: done. M2, Ingot-4 checked: on main, with the evidence manifest (#21343). M3, the published instruction-set contract: the Bits<N> Warrant profile spec (VER04w, PR #21397) and its parser and lane-gate slice (PR #21496) are on main, with the checker (PR #21526), evaluator (PR #21537) and bit-blaster (PR #21591) for Bits<N> after them; the machine and refinement contract (#20811, VER04y) is partly landed. On main: the specification (PR #21595), the amendments it required to VER04w, VER04i, VER18, VER29 and ING00 (PR #21632), slice 2, the parser for `profile machine`, `machine` and `refines` with a fail-closed lane gate (PR #21629), and slice 6a, the hw-proof refine driver generalised over a transition system, with the committed Ingot-4 receipts unchanged and a toy transition system as its test (PR #21724). Still open: the checker (slice 3), the evaluator (4), bit-blasting of records and tuples (5), the warrant-machine glue (6b), the Ingot-4 claim itself (7), cross-lane refusals (8) and the hostile-input and mutation tests (9), so no machine or refines claim is checked yet and the checker refuses such a document for now. The HNL binding (#20812), the VER29 contract linking (#20813), the Ingot-4 ISA as a Warrant machine (#21020) and the first software consumer (#21021) are not started. M4, fab-ready: the structural Verilog writer is merged (PR #21378) and the external Yosys, Icarus and Verilator votes on it are recorded (PR #21469); the Tiny Tapeout package (issue #21022) is not started.",
+    "The ladder beyond Ingot-4 (specifications first, almost all of it not built). ING04 (code/specs/ING04-ingot-4x.md, PR #21550) is a draft specification for Ingot-4X, a CPU for the full 46-instruction 4004 instruction set built from reusable bricks; it says it contains no implementation code and no new crates. ING05 (code/specs/ING05-ingot-brick-kit-v1.md, PR #21551) is a draft specification of the brick kit: reusable hardware blocks whose proofs are filed under the brick so a second chip can cite them. GPU00 (code/specs/GPU00-ingot-g1.md, PR #21549) is a draft, specification-only design for Ingot-G1, a small beam-racing shader array; its cell counts are estimates and its proof rows are plans, with nothing claimed at any rung yet. These three are specs, not hardware.",
+    "What exists beyond the specs is software. ingotg1-isa (code/packages/rust/ingotg1-isa, PR #21732) is the Ingot-G1 instruction-set reference model, assembler, validator and golden shaders; it is a library and not a lane netlist, and its README records 100 percent line coverage with branch coverage pending. brick-kit (code/packages/rust/brick-kit, PR #21717) is the library side of the brick kit (keys, blob encodings, a registry, bricks.lock and a version check), a pure library that reads and writes no files; the proofs program that would use it is a later slice. The hnl-builder datapath module was split whole into hnl-bricks-comb (adders, comparators, mux trees, decoders) and hnl-bricks-mem (registers, register files, counters, stacks) (PR #21592), a move with no function edited.",
+    "The proof side of the same work. hw-proof gained brick claims and brick citations, and ca-assurance-report reads them with its own independent reader, labelling each citation pinned or re-run (PR #21628); the refine driver now runs over a transition system rather than only a netlist (PR #21724, slice 6a above). These are checked-rung tools, and no Ingot-4X or Ingot-G1 netlist exists to run them on."
   ],
   "demo": {
     "kind": "none",
@@ -276,6 +279,10 @@
     "code/packages/rust/hnl-flat",
     "code/packages/rust/hnl-aig",
     "code/packages/rust/hw-proof",
+    "code/packages/rust/brick-kit",
+    "code/packages/rust/hnl-bricks-comb",
+    "code/packages/rust/hnl-bricks-mem",
+    "code/packages/rust/ingotg1-isa",
     "code/packages/rust/hnl-verilog",
     "code/programs/rust/hnl-verilog-votes",
     "code/packages/python/nibble4-netlist",
@@ -289,6 +296,10 @@
     "code/specs/ING01-ingot-scaling-roadmap.md",
     "code/specs/ING02-nib-iir-ingot4.md",
     "code/specs/VER04w-warrant-bits.md",
+    "code/specs/VER04y-warrant-machine-refines.md",
+    "code/specs/ING04-ingot-4x.md",
+    "code/specs/ING05-ingot-brick-kit-v1.md",
+    "code/specs/GPU00-ingot-g1.md",
     "code/specs/ISA-ingot4-step-model.md",
     "code/specs/gate-netlist-format.md",
     "code/specs/hnl-flat-format.md",
@@ -302,7 +313,7 @@
   "usedBy": [],
   "posts": [],
   "measuredAt": {
-    "sha": "338e8379456",
-    "date": "2026-12-14"
+    "sha": "54041a5d0b5",
+    "date": "2026-12-17"
   }
 }
