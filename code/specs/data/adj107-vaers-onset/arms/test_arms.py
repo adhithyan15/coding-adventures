@@ -220,3 +220,106 @@ def test_cost_of_nothing():
     import llm_report as R
 
     assert R.cost([])["wall_s_mean"] is None
+
+
+# -- adjudicate ----------------------------------------------------------------------------
+def test_adjudicate_sheet_and_tally(tmp_path, monkeypatch):
+    import adjudicate as A
+    import paths
+
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    recs = [dict(id=f"{7000 + i}#1", group=str(7000 + i), split="dev", numdays=0 if i % 2 else 2, label=None,
+                 text="Fever 2 days after vaccine.") for i in range(80)]
+    rp = tmp_path / "r.jsonl"
+    rp.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    sheet = tmp_path / "s.txt"
+    A.main(["sheet", "--arm", "A0", "--reports", str(rp), "--out", str(sheet)])
+    ids = [ln.split()[1] for ln in sheet.read_text().splitlines() if ln.startswith("===")]
+    assert len(ids) == 40 and "[[2 days after]]" in sheet.read_text()
+    ver = tmp_path / "v.txt"
+    ver.write_text("".join(f"{x} {'oracle' if k % 4 == 0 else 'reader'}\n" for k, x in enumerate(ids)))
+    out = tmp_path / "o.json"
+    A.main(["tally", "--arm", "A0", "--reports", str(rp), "--verdicts", str(ver), "--out", str(out)])
+    rep = json.loads(out.read_text())
+    assert (rep["answered"], rep["wrong"], rep["counts"]["oracle"]) == (80, 40, 10)
+    assert rep["raw_wrong_rate"] == 0.5 and rep["adjudicated_wrong_rate"] == 0.375
+    ver.write_text(ids[0] + " nonsense\n")
+    with pytest.raises(SystemExit):
+        A.main(["tally", "--arm", "A0", "--reports", str(rp), "--verdicts", str(ver), "--out", str(out)])
+    ver.write_text(ids[0] + " reader\n")
+    with pytest.raises(SystemExit):
+        A.main(["tally", "--arm", "A0", "--reports", str(rp), "--verdicts", str(ver), "--out", str(out)])
+    # an LLM arm: decisions tagged with the model, the quote read from the completions
+    dec = tmp_path / "d.jsonl"
+    comp = tmp_path / "c.jsonl"
+    rows = recs[:4]
+    dec.write_text("".join(json.dumps(dict(model="qwen", id=r["id"], answer=[9, 9], cited=k % 2 == 0)) + "\n"
+                           for k, r in enumerate(rows)))
+    comp.write_text("".join(json.dumps(dict(id=r["id"], raw=J(answer="known", quote="2 days after" if k % 2 == 0
+                                                               else "invented", days=9))) + "\n"
+                            for k, r in enumerate(rows)))
+    A.main(["sheet", "--arm", "qwen", "--reports", str(rp), "--decisions", str(dec), "--completions", str(comp),
+            "--out", str(sheet)])
+    txt = sheet.read_text()
+    assert "QUOTE NOT IN NARRATIVE" in txt and "[[2 days after]]" in txt
+
+
+# -- llm_arm run, with a fake model --------------------------------------------------------
+class _FakeLlm:
+    n_tokens = 0
+
+    def token_bos(self):
+        return 1
+
+    def tokenize(self, b, add_bos, special):
+        return [2] * min(len(b), 3)
+
+
+class _FakeModel:
+    def __init__(self, spec, model_dir):
+        self.spec = spec
+
+    def load(self):
+        self.llm, self.bos = _FakeLlm(), True
+        return self
+
+    def run(self, toks):
+        return {"raw": J(answer="unknown", quote="", days=0), "finish_reason": "stop", "prompt_tokens": len(toks),
+                "gen_tokens": 3, "prompt_s": 0.1, "wall_s": 0.2}
+
+
+def test_run_records_completions_and_resumes(tmp_path, monkeypatch):
+    import paths
+
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    monkeypatch.setattr(L, "LocalModel", _FakeModel)
+    recs = [dict(id=f"{9000 + i}#1", group=str(9000 + i), split="dev", numdays=1, text="x" * 2100) for i in range(500)]
+    rp = tmp_path / "r.jsonl"
+    rp.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    out = tmp_path / "o.jsonl"
+    args = ["run", "--model", "phi", "--which", "pilot", "--reports", str(rp), "--models-dir", "m", "--out", str(out)]
+    L.main(args + ["--limit", "5"])
+    L.main(args)                                      # resumes: the first 5 are not redone
+    got = [json.loads(x) for x in out.read_text().splitlines()]
+    assert len(got) == 20 and len({g["id"] for g in got}) == 20
+    assert all(g["truncated"] and g["bundle"] == L.frozen_bundle() for g in got)
+    L.main(["run", "--model", "qwen", "--which", "dev", "--reports", str(rp), "--models-dir", "m",
+            "--out", str(tmp_path / "d.jsonl"), "--limit", "2"])
+    assert len((tmp_path / "d.jsonl").read_text().splitlines()) == 2
+
+
+def test_run_refuses_a_drifted_prompt_bundle(tmp_path, monkeypatch):
+    import paths
+
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    monkeypatch.setattr(L, "frozen_bundle", lambda: "0" * 64)
+    with pytest.raises(SystemExit):
+        L.main(["run", "--model", "qwen", "--which", "pilot", "--reports", "r", "--models-dir", "m",
+                "--out", str(tmp_path / "o.jsonl")])
+
+
+def test_freeze_writes_the_live_bundle(tmp_path, monkeypatch, capsys):
+    f = tmp_path / "F.json"
+    monkeypatch.setattr(L, "FROZEN", str(f))
+    L.main(["freeze"])
+    assert L.frozen_bundle(str(f)) == L.prompt_shas()["bundle"] == capsys.readouterr().out.strip()
