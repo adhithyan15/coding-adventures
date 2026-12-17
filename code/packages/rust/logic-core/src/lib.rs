@@ -43,6 +43,12 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod unify_evidence;
+
+pub use unify_evidence::{
+    compound_bytes, ground_bytes, list_bytes, occurs_bytes, var_bind_bytes, var_var_bytes,
+};
+
 // ---------------------------------------------------------------------------
 // Numbers — int and float kept distinct so equality is exact for integers
 // ---------------------------------------------------------------------------
