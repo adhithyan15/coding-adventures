@@ -722,8 +722,9 @@ Telling apart mentions that count is the rulebook's job, and the rulebook alread
 
 This is a hypothesis, not a result. Testing it needs a new pre-registered run: flag-N
 mentions ignored in the loss instead of labelled O, so the tagger learns mention detection
-only and the rules keep the decision. That run would have to be scored on test, because
-dev has now been seen.
+only and the rules keep the decision. Because dev has now been seen, that run's dev
+score is post hoc, and the held-out evidence is the single test run. Section 17
+pre-registers it.
 
 ### 16.5 Against the expectations (15.4)
 
@@ -745,3 +746,44 @@ The CPU arm to compare with the local LLMs is **A0**: lexicon, cue rules and the
 with every fact tied to a byte span. A learned tagger trained on these labels adds nothing
 over A0 except on disability. Arm A stays in the frozen comparison as pre-registered, and
 is reported next to A0 and the LLM arms on the same seeded 400 (15.5).
+
+## 17. Phase 2c, pre-registered: retrain with flag-N mentions ignored (written before training 2c)
+
+**The hypothesis (16.4).** Labelling a criterion mention O when the report's flag is N
+teaches the tagger whether the box was ticked, which is noisy, not whether a mention is
+there. That costs recall.
+
+**The one change.** In `span_labels`, a criterion mention in a report whose flag is N
+becomes **ignored in the loss** (like an unknown span), instead of O. Everything else is
+exactly as in 15:
+
+* the pools and the batch mix;
+* seed 0 and 3,000 steps;
+* the 12-cell grid and the selection rule;
+* the cue rules and the rulebook.
+
+The pool definitions do not change either. A report whose only criterion mentions are
+flag-N is still "neg", and its windows still teach O on every other byte. A training
+option selects the variant (`--flag-n ignore`); the default stays `O`, which is arm A. The
+weights go to their own directory, and the meta to `results/2019/train_meta_2c.json`.
+
+**Scored on dev, honestly labelled.** Dev has been read, so 2c is post hoc: the hypothesis
+came from dev. Its numbers are reported as a dev result of a pre-registered follow-up, not
+as a held-out result. The selected 2c cell is frozen next to arm A and A0 for the single
+test run (9), and that run is the held-out evidence.
+
+**Expectations (stated before training 2c).**
+
+* **Recall comes back.** Sensitivity ≥ 0.55, against A's 0.514 and A0's 0.565. Fewer than
+  25 of the 219 answerable reports have no span of the wanted kind; A had 50.
+* **Precision comes from the rules, as for A0.** PPV ≥ 0.88, against A's 0.834 and A0's
+  0.917.
+* **F1:** above A's 0.636, and within 0.02 of A0's 0.699 either way. Beating A0 clearly is
+  not expected: with the noise removed, the tagger mostly relearns the lexicon.
+* **The owner's bar** stays out of reach, because any recall miss on an answerable report
+  counts as wrong. Expected: wrong rate below 10%, but not ≤ 2%.
+* **Disability:** A's gain over A0 survives (TP ≥ 15 with PPV ≥ 0.85).
+* **Replay** is identical, and the tagging cost is unchanged.
+
+If recall does not come back (sensitivity < 0.53), the hypothesis is wrong and 16.4 will
+say so.
