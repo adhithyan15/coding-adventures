@@ -105,30 +105,56 @@ class TestGitExec < Minitest::Test
   LAUNCHERS = %w[git_exec.rb executor.rb].freeze
   LAUNCH_IDENTS = %w[system spawn exec popen popen2 popen2e popen3 capture2 capture2e
     capture3 pipeline pipeline_r pipeline_w pipeline_rw pipeline_start fork syscall].freeze
-  LAUNCH_CONSTS = %w[Open3 PTY].freeze
+  # Methods that call another method by a computed name, or run code.
+  DYNAMIC_IDENTS = %w[eval instance_eval class_eval module_eval instance_exec
+    send public_send __send__ method public_method instance_method
+    const_get].freeze
+  LAUNCH_CONSTS = %w[Open3 PTY Fiddle].freeze
+  # IO class methods that start a program when the path begins with "|".
+  IO_PIPE_READERS = %w[read readlines foreach write binread binwrite].freeze
 
   # launch_sites -- line numbers where Ruby source could start a program:
-  # backticks and %x(), a call or symbol naming a launching method
-  # (system, spawn, exec, popen*, capture*, pipeline*, fork, syscall),
-  # Open3 or PTY, Kernel#send/public_send/method with a non-literal or
-  # launching name, eval, and a "git" string as a whole literal.
-  # Ripper's tokens leave comments and string contents apart, so a word in a
-  # comment or a message is not a hit.
+  #
+  #   `...`, %x(...), <<~`CMD`      a shell command
+  #   system, spawn, exec, popen*,  a launching method, called or named by
+  #   capture*, pipeline*, fork,    symbol
+  #   syscall
+  #   Open3, PTY, Fiddle            a launching library
+  #   send, method, const_get,      a method or constant reached by a
+  #   eval and friends              computed name
+  #   open(...), Kernel.open        Kernel#open starts "|cmd"
+  #   IO.read("|cmd") and friends   the same pipe form on IO
+  #   "git", %w[git ...]            git named as a whole word
+  #
+  # File.open and File.read are not hits: File never opens a pipe. Ripper's
+  # tokens keep comments and string contents apart, so a word in a comment
+  # or a message is not a hit.
   def launch_sites(source)
     found = []
     tokens = Ripper.lex(source)
+    kind = ->(i) { (i >= 0) ? tokens[i]&.dig(1) : nil }
+    text_at = ->(i) { (i >= 0) ? tokens[i]&.dig(2) : nil }
     tokens.each_with_index do |((line, _col), type, text, _state), i|
       case type
       when :on_backtick
         found << line
+      when :on_heredoc_beg
+        found << line if text.include?("`")
       when :on_ident
-        found << line if LAUNCH_IDENTS.include?(text) || %w[eval instance_eval class_eval].include?(text)
+        dotted = kind.call(i - 1) == :on_period
+        receiver = dotted ? text_at.call(i - 2) : nil
+        found << line if LAUNCH_IDENTS.include?(text) || DYNAMIC_IDENTS.include?(text)
+        found << line if text == "open" && (!dotted || %w[Kernel IO URI].include?(receiver))
+        found << line if receiver == "IO" && IO_PIPE_READERS.include?(text)
       when :on_const
         found << line if LAUNCH_CONSTS.include?(text)
       when :on_tstring_content
-        prev = tokens[i - 1]&.dig(1)
-        nxt = tokens[i + 1]&.dig(1)
-        found << line if text == "git" && prev == :on_tstring_beg && nxt == :on_tstring_end
+        prev = kind.call(i - 1)
+        nxt = kind.call(i + 1)
+        whole = prev == :on_tstring_beg && nxt == :on_tstring_end
+        word = %i[on_qwords_beg on_words_beg on_words_sep].include?(prev) &&
+          %i[on_words_sep on_tstring_end].include?(nxt)
+        found << line if text == "git" && (whole || word)
       end
     end
     found.uniq.sort
@@ -143,8 +169,27 @@ class TestGitExec < Minitest::Test
       'IO.popen(["git"])' => [1],
       'Process.spawn("x")' => [1],
       "Kernel.send(:system, cmd)" => [1],
+      'Kernel.send("sys" + "tem", cmd)' => [1],
+      "Kernel.public_send(name, cmd)" => [1],
+      "Kernel.__send__(name, cmd)" => [1],
+      "Kernel.method(name).call(cmd)" => [1],
+      'Object.const_get("Op" + "en3")' => [1],
+      "Fiddle::Function.new(sym, [], 0)" => [1],
       "eval(code)" => [1],
+      'open("|git diff")' => [1],
+      'Kernel.open("|" + cmd)' => [1],
+      'IO.read("|git diff")' => [1],
+      "IO.readlines(cmd)" => [1],
+      "IO.foreach(cmd) { }" => [1],
+      "IO.write(cmd, x)" => [1],
+      "x = <<~`CMD`\n  git diff\nCMD\n" => [1],
       'cmd = ["git", "diff"]' => [1],
+      "cmd = %w[git diff]" => [1],
+      "cmd = %W[--no-pager git]" => [1],
+      'File.open("x") { }' => [],
+      'File.read("x")' => [],
+      "x = <<~TEXT\n  git diff\nTEXT\n" => [],
+      "words = %w[gitk github]" => [],
       "# system call in a comment\nx = 1" => [],
       'puts "run git diff"' => [],
       'File.join("a", "b")' => []
@@ -557,6 +602,29 @@ class TestGitExec < Minitest::Test
     end
   end
 
+  def test_drain_does_not_wait_on_a_pipe_someone_else_holds_open
+    reader, writer = IO.pipe
+    thread = Thread.new { reader.read }
+    started = Time.now
+    assert_equal "".b, GitExec.drain(thread, reader)
+    assert_operator Time.now - started, :<, 3
+  ensure
+    writer&.close
+  end
+
+  def test_a_blocked_step_ends_diff_commits_at_once
+    hostile do |h|
+      fifo = h.root / "include.fifo"
+      File.mkfifo(fifo.to_s)
+      h.git("config", "include.path", fifo.to_s)
+      started = Time.now
+      result = GitExec.diff_commits(h.dir, "base", "HEAD", "--name-only", timeout: 0.5)
+      refute result.ok
+      assert result.timed_out
+      assert_operator Time.now - started, :<, 1.4
+    end
+  end
+
   def test_blocking_config_include_times_out_to_a_full_rebuild
     hostile do |h|
       h.ci_edit!
@@ -567,8 +635,11 @@ class TestGitExec < Minitest::Test
       CIWorkflow.send(:remove_const, :DIFF_TIMEOUT_SECONDS)
       CIWorkflow.const_set(:DIFF_TIMEOUT_SECONDS, 1)
       started = Time.now
-      assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
-      assert_operator Time.now - started, :<, 15
+      change = CIWorkflow.analyze_changes(h.dir, "base")
+      assert change.requires_full_rebuild
+      assert_equal all_toolchains, change.toolchains
+      # One timeout in all: no later step or two-dot retry waits again.
+      assert_operator Time.now - started, :<, 1.9
     ensure
       CIWorkflow.send(:remove_const, :DIFF_TIMEOUT_SECONDS)
       CIWorkflow.const_set(:DIFF_TIMEOUT_SECONDS, saved || 30)

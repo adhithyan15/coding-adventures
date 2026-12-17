@@ -234,6 +234,7 @@ module BuildTool
       [true, false].each do |merge_base|
         result = GitExec.diff_commits(root, diff_base, "HEAD", "--unified=0",
           paths: [relative_path], merge_base: merge_base, timeout: DIFF_TIMEOUT_SECONDS)
+        return nil if result.timed_out
         next unless result.ok
         patch = result.stdout.dup.force_encoding(Encoding::UTF_8)
         return readable_patch?(patch) ? patch : nil

@@ -175,23 +175,30 @@ module BuildTool
     # "diff <options> <id> <id> -- <paths>" and nothing else. When a side
     # does not resolve, the result is a failure and no diff runs. Options
     # outside the fixed list raise ArgumentError.
+    #
+    # A step that times out ends the call at once with timed_out set, so a
+    # git that blocks (a FIFO include, say) costs one timeout, not one per
+    # step; callers should not retry a timed-out result either.
     def diff_commits(cwd, base, head, *options, paths: [], merge_base: true, timeout: nil)
       options.each do |option|
         next if DIFF_OPTIONS.include?(option) || UNIFIED.match?(option)
         raise ArgumentError, "diff_commits: option #{option.inspect} is not allowed"
       end
       base_id = resolve_commit(cwd, base, timeout)
+      return base_id if base_id.is_a?(Result)
       head_id = resolve_commit(cwd, head, timeout)
-      return failure("unresolved revision") if base_id.nil? || head_id.nil?
+      return head_id if head_id.is_a?(Result)
       if merge_base
         found = run_git(cwd, "merge-base", base_id, head_id, timeout: timeout)
+        return found if found.timed_out
         base_id = found.stdout.strip
         return failure("no merge base") unless found.ok && OBJECT_ID.match?(base_id)
       end
       capture(cwd, "diff", *options, base_id, head_id, "--", *paths, timeout: timeout)
     end
 
-    # resolve_commit -- the commit id a revision names, or nil.
+    # resolve_commit -- the commit id a revision names, or a failed Result
+    # (timed_out set when git did not answer in time).
     #
     # The ^{commit} suffix refuses anything but a commit and, appended to
     # every revision, already keeps one spelled like an option ("-G",
@@ -200,8 +207,9 @@ module BuildTool
     def resolve_commit(cwd, revision, timeout)
       result = run_git(cwd, "rev-parse", "--verify", "--quiet", "--end-of-options",
         "#{revision}^{commit}", timeout: timeout)
+      return result if result.timed_out
       oid = result.stdout.strip
-      (result.ok && OBJECT_ID.match?(oid)) ? oid : nil
+      (result.ok && OBJECT_ID.match?(oid)) ? oid : failure("unresolved revision")
     end
 
     def failure(reason)
@@ -225,13 +233,27 @@ module BuildTool
             nil
           end
           wait.join
-          return Result.new(stdout: out_reader.value, stderr: err_reader.value, ok: false, timed_out: true)
+          # A grandchild could still hold the pipes open; do not wait on it.
+          out = drain(out_reader, stdout)
+          err = drain(err_reader, stderr)
+          return Result.new(stdout: out, stderr: err, ok: false, timed_out: true)
         end
         Result.new(stdout: out_reader.value, stderr: err_reader.value, ok: wait.value.success?, timed_out: false)
       end
     rescue SystemCallError => e
       # git is not installed, or cwd does not exist.
       Result.new(stdout: "".b, stderr: e.message, ok: false, timed_out: false)
+    end
+
+    # drain -- what a reader thread got, waiting at most one second; then
+    # the pipe is closed, which ends the thread's read with IOError.
+    def drain(reader, io)
+      return reader.value if reader.join(1)
+      io.close
+      reader.join
+      "".b
+    rescue IOError
+      "".b
     end
   end
 end

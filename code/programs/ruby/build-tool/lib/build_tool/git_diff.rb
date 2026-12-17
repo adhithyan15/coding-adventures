@@ -92,6 +92,7 @@ module BuildTool
 
       # Try three-dot diff first (merge base).
       result = GitExec.diff_commits(repo_root, diff_base, "HEAD", *options, timeout: 30)
+      return nil if result.timed_out
       unless result.ok
         # Fallback: two-dot diff.
         result = GitExec.diff_commits(repo_root, diff_base, "HEAD", *options,
