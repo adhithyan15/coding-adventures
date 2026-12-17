@@ -525,6 +525,10 @@ reviewable:
 - [x] Elixir Mix manifests and tool installs: path dependencies are local only
   when a tracked target declares the same app identity; executable Mix
   installer commands are frozen at zero.
+- [x] JVM Gradle manifests (`build.gradle*`, `settings.gradle*`, version
+  catalogs): dependency coordinates, plugin ids and `kotlin(...)` shorthands
+  are parsed without executing Gradle; dynamic coordinates are rejected and
+  in-repo `com.codingadventures` builds are local (B06a slice 1).
 
 Each slice rejects both additions and stale allowlist entries. The second rule
 turns "may only shrink" into an executable guarantee: when the final use of a

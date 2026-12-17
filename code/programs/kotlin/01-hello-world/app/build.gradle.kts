@@ -61,8 +61,7 @@ android {
 dependencies {
     // Jetpack Compose BOM (Bill of Materials) pins all Compose library
     // versions so they stay compatible with each other.
-    val composeBom = platform(libs.androidx.compose.bom)
-    implementation(composeBom)
+    implementation(platform(libs.androidx.compose.bom))
 
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.lifecycle.runtime.ktx)

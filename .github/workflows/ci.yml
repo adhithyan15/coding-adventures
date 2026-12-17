@@ -1330,6 +1330,11 @@ jobs:
           # own currently-empty monotone inventory.
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
+          # Gradle scripts and version catalogs are parsed as data, never run.
+          # Only literal group:name coordinates and plugin ids are accepted;
+          # in-repository com.codingadventures coordinates and includeBuild
+          # edges are local. B06a: the name set may only shrink.
+          python3 code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
           # B06b: the per-manifest ratchet for legacy JavaScript test tooling
           # (vitest, jsdom, @testing-library/*, jest). One shard per manifest
