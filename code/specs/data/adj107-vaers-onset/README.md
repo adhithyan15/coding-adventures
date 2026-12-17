@@ -939,3 +939,118 @@ decides.
 * The raw wrong rate rises somewhat. The extra answers include more oracle disagreements,
   which count as wrong against `NUMDAYS`. The adjudicated rate should stay low.
 * If coverage does not rise, the neg-pool explanation is wrong, and we say so.
+
+## 15. The owner's bar: no abstention when the narrative gives the full data (pre-registered)
+
+The owner's instruction, verbatim: "Abstaining is fine. But when you have situations where
+the full data is provided, it still can't abstain. That is the bar that I would hold it
+to."
+
+This section was written after the 13.2 dev results and one diagnostic of arm A's
+abstentions (below). It was committed before any number was computed with the methods it
+introduces.
+
+### 15.1 The answerable set and the bar
+
+A P-all row is **answerable** when its narrative, as shown (2,000 bytes), carries the full
+data for the onset interval. There are two kinds:
+
+* **phrase-answerable:** the row has an `onset_interval` label (4.2), with the span inside
+  the shown text. The narrative states an interval, that interval agrees with the coded
+  dates, and it passes the context filter;
+* **date-answerable:** the narrative states both the vaccination date and the onset date.
+  These are the 4.3 date labels, unambiguous mentions of `VAX_DATE` and `ONSET_DATE`, so
+  their difference is `NUMDAYS`.
+
+On dev, 505 rows are phrase-answerable and 91 are date-answerable; 42 of the
+date-answerable rows have no phrase label.
+
+**The bar, per arm, on the answerable rows:**
+
+* **abstention ≤ 2%**: it essentially never abstains;
+* **raw wrong rate on answered ≤ 2%.**
+
+Both are reported with Wilson intervals, separately for phrase-answerable and
+date-answerable rows. Away from the answerable set, abstaining is fine; the P-all wrong
+rate there is still reported.
+
+The bar becomes **success criterion 6.4.6**, evaluated on test with the others. Criteria
+6.4.1-6.4.5 are unchanged.
+
+### 15.2 The diagnostic that motivates the fix
+
+On the 505 phrase-answerable dev rows, the selected v1 arm abstains on 114 (13.2):
+
+* 60 have no decoded span;
+* 50 have a span that overlaps the stated phrase but with wrong boundaries, so the
+  grammar cannot read it;
+* 4 have two conflicting spans;
+* relative-day phrases ("the next day") are the weakest family: 43 of 94 abstained.
+
+Lowering tau below 0.5 changes nothing, because Viterbi decoding emits only spans the
+model already prefers. A0 answers 94.3% of these rows with no wrong answer.
+
+### 15.3 Fix 1: grammar-proposed, model-scored candidates (arm A-cand)
+
+This is a decoding change. The trained weights are unchanged, and it applies to v1 and v2
+alike.
+
+* **Candidates.** Every G2 phrase in the shown narrative, whether or not it passes the
+  context filter, with its exact byte span and interval. Boundaries come from the
+  grammar, so every candidate is readable by construction.
+* **Score.** The mean, over the candidate's bytes, of the tagger's P(B) + P(I).
+  Windows do not overlap, so each byte has one probability.
+* **Decision at threshold tau.** Answer the highest-scoring candidate's interval if its
+  score is at least tau, citing its span; otherwise abstain (`low_score`, or
+  `no_candidate` if the grammar finds none). Ties go to the earlier span.
+* **Grid.** Checkpoints {1,000, 2,000, 3,000} x tau {0.05, 0.1, 0.2, 0.3, 0.4, 0.5,
+  0.7, 0.9}.
+
+### 15.4 Fix 2: a date reader (arm D), developed on train only
+
+A deterministic reader of the narrative's own dates. It uses no structured field at
+inference.
+
+* **Rule.** Find the full calendar dates in the text: numeric, ISO and month-name forms,
+  with a year. Ambiguous numeric day/month forms are excluded, as in 4.3.
+  * A **vaccination date** is a date in a sentence with a vaccination cue.
+  * An **onset date** is a date in a sentence with an onset cue and no vaccination cue.
+  * If exactly one distinct vaccination date and one distinct onset date are found, and
+    onset ≥ vaccination, answer [onset − vaccination, same], citing both spans.
+    Otherwise abstain.
+* **Development.** The rule is developed and tuned on **train** rows only, against the
+  train date labels. Its precision and recall on train are reported. The frozen rule is
+  then run on dev once.
+
+### 15.5 The combined arm A+ and its selection (replaces 12.3 for the final arm A)
+
+**A+ = A-cand, falling back to D.**
+
+* If A-cand answers, its answer stands.
+* Otherwise, if D answers, D's answer stands.
+* If both answer with disagreeing intervals, A-cand stands and the disagreement is
+  counted.
+
+**Selection on dev, over checkpoints x tau, for v1 and v2 weights alike:**
+
+1. The arm must meet the 15.1 bar on dev phrase-answerable rows: abstention ≤ 2%.
+   Among the settings that meet it, choose the lowest dev P-all raw wrong rate.
+2. If no setting meets it, choose the lowest phrase-answerable abstention, and the bar is
+   reported as failed on dev.
+3. Ties go to the lower P-all wrong rate, then v1 over v2, then the earlier checkpoint,
+   then the lower tau.
+
+This replaces the 14.2 rule for choosing between v1 and v2. 14.2 was written before the
+owner's bar and optimised the P-all wrong rate. The original 12.3 arm A (v1, step 2,000,
+tau 0.9) is still reported, as is v2 by the 14.2 rule.
+
+### 15.6 Expectations (stated before computing)
+
+* A-cand removes the 50 boundary failures by construction, and reaches phrase-answerable
+  abstention close to A0's 5.7% or below. Whether it gets under 2% depends on the 29 rows
+  where A0 sees two context-passing phrases; there the model has to pick one.
+* The P-all wrong rate at low tau rises towards A0's, because a low threshold answers on
+  more non-onset phrases. The P-all wrong rate is the price of the bar, and it is
+  reported.
+* D answers a majority of the 42 date-only rows at a low wrong rate. Date roles are
+  sometimes unclear ("seen on 3/5 for symptoms that began ..."), so not all of them.
