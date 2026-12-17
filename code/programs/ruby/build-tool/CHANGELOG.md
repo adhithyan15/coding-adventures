@@ -12,11 +12,20 @@ runs now goes through one helper, `BuildTool::GitExec`.
   `core.hooksPath`, `core.alternateRefsCommand`, `credential.helper` and
   `core.askPass`. Diffs add `--no-ext-diff --no-textconv
   --submodule=short --ignore-submodules=none --no-color --text
-  --no-relative`. The environment sets `GIT_NO_LAZY_FETCH=1`, an empty
-  `GIT_ALLOW_PROTOCOL`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0` and
-  `GIT_NO_REPLACE_OBJECTS=1`, and stdin is closed. A missing object is never
-  fetched, over any transport: repository config would choose where the
-  fetch goes and which `http.*` settings it uses.
+  --no-relative --inter-hunk-context=0`. The environment sets
+  `GIT_NO_LAZY_FETCH=1`, an empty `GIT_ALLOW_PROTOCOL`,
+  `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1`
+  and `GIT_GRAFT_FILE=/dev/null`, and stdin is closed. A missing object is
+  never fetched, over any transport: repository config would choose where
+  the fetch goes and which `http.*` settings it uses.
+- **Repository config cannot reshape what the diff says.**
+  `--inter-hunk-context=0` stops `diff.interHunkContext` from fusing a
+  toolchain-line hunk with a nearby shared `run:` edit, which would make
+  the shared edit read as context of a toolchain-only hunk.
+  `GIT_GRAFT_FILE=/dev/null` stops `.git/info/grafts` from moving the merge
+  base past committed changes, which would drop them from the change list.
+  Each has a real-git test with a negative control showing an unhardened
+  git is fooled.
 - **Diffs are tree-to-tree only.** `GitExec.diff_commits` resolves each side
   with `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes
   the merge base itself, and diffs the two object ids. A working-tree diff

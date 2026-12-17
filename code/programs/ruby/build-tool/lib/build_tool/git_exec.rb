@@ -54,6 +54,10 @@
 #   --no-color --text               color or a binary attribute cannot hide
 #                                   the changed lines
 #   --no-relative                   diff.relative cannot narrow the answer
+#   --inter-hunk-context=0          diff.interHunkContext cannot fuse nearby
+#                                   hunks, which would turn the unchanged
+#                                   lines between them into context a hunk
+#                                   classifier reads as the hunk's toolchain
 #
 # The environment is the inherited one, overridden by:
 #
@@ -62,6 +66,9 @@
 #   GIT_TERMINAL_PROMPT=0      never wait for a password
 #   GIT_OPTIONAL_LOCKS=0       do not write the index while reading
 #   GIT_NO_REPLACE_OBJECTS=1   refs/replace cannot swap what a diff sees
+#   GIT_GRAFT_FILE=/dev/null   .git/info/grafts cannot rewrite ancestry,
+#                              which would move the merge base forward and
+#                              hide committed changes from the change list
 #
 # No fetch at all, not even over https: the repository chooses a fetch's
 # destination, and its http.* keys steer the session (http.cookieFile with
@@ -113,7 +120,7 @@ module BuildTool
 
     DIFF_ARGS = %w[
       --no-ext-diff --no-textconv --submodule=short --ignore-submodules=none
-      --no-color --text --no-relative
+      --no-color --text --no-relative --inter-hunk-context=0
     ].freeze
 
     HARDENED_ENV = {
@@ -121,7 +128,8 @@ module BuildTool
       "GIT_ALLOW_PROTOCOL" => "",
       "GIT_TERMINAL_PROMPT" => "0",
       "GIT_OPTIONAL_LOCKS" => "0",
-      "GIT_NO_REPLACE_OBJECTS" => "1"
+      "GIT_NO_REPLACE_OBJECTS" => "1",
+      "GIT_GRAFT_FILE" => NULL_DEVICE
     }.freeze
 
     # The only subcommands run_git runs: they read refs and objects, never
@@ -143,7 +151,7 @@ module BuildTool
     #
     #   git_args("diff", "--name-only", "a", "b", "--")
     #   # => ["--no-pager", "--work-tree=.", "-c", "core.fsmonitor=false", ...,
-    #   #     "diff", "--no-ext-diff", ..., "--no-relative",
+    #   #     "diff", "--no-ext-diff", ..., "--inter-hunk-context=0",
     #   #     "--name-only", "a", "b", "--"]
     def git_args(subcommand, *args)
       out = GLOBAL_ARGS + [subcommand]

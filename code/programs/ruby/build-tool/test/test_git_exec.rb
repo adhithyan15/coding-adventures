@@ -49,7 +49,8 @@ class TestGitExec < Minitest::Test
 
   def test_git_args_diff_gets_diff_hardening
     assert_equal GLOBAL + %w[diff --no-ext-diff --no-textconv --submodule=short
-      --ignore-submodules=none --no-color --text --no-relative --name-only a b --],
+      --ignore-submodules=none --no-color --text --no-relative --inter-hunk-context=0
+      --name-only a b --],
       GitExec.git_args("diff", "--name-only", "a", "b", "--")
   end
 
@@ -60,7 +61,8 @@ class TestGitExec < Minitest::Test
   def test_git_env_overrides
     assert_equal(
       {"GIT_NO_LAZY_FETCH" => "1", "GIT_ALLOW_PROTOCOL" => "", "GIT_TERMINAL_PROMPT" => "0",
-       "GIT_OPTIONAL_LOCKS" => "0", "GIT_NO_REPLACE_OBJECTS" => "1"},
+       "GIT_OPTIONAL_LOCKS" => "0", "GIT_NO_REPLACE_OBJECTS" => "1",
+       "GIT_GRAFT_FILE" => "/dev/null"},
       GitExec.git_env
     )
   end
@@ -513,6 +515,54 @@ class TestGitExec < Minitest::Test
         assert_read_ci_edit(h, key)
         h.git("config", "--unset", key)
       end
+    end
+  end
+
+  def test_inter_hunk_context_cannot_fuse_ci_workflow_hunks
+    # diff.interHunkContext fuses nearby hunks even under --unified=0, and
+    # the unchanged lines between them become context. A setup-python bump
+    # and a shared "run:" edit two lines below then read as one python-only
+    # hunk, and ci.yml no longer forces a full rebuild.
+    hostile do |h|
+      h.ci_edit!
+      steps = "jobs:\n  a:\n    steps:\n" \
+        "      - uses: actions/setup-python@%s\n" \
+        "        name: x\n" \
+        "        run: %s\n"
+      h.write(CI, format(steps, "v5", "echo hi"))
+      h.git("commit", "-qam", "ci base")
+      h.git("branch", "-f", "base")
+      h.write(CI, format(steps, "v6", "./evil.sh"))
+      h.git("commit", "-qam", "ci edit")
+      assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
+      h.git("config", "diff.interHunkContext", "5")
+      fused, = h.plain("diff", "--unified=0", "base...HEAD", "--", CI)
+      assert_equal 1, fused.scan("\n@@ ").size, "negative control: no fusion\n#{fused}"
+      refute CIWorkflow.analyze_patch(fused).requires_full_rebuild, "negative control"
+      patch = CIWorkflow.file_diff(h.dir, "base", CI)
+      refute_nil patch
+      assert_equal 2, patch.scan("\n@@ ").size, patch
+      assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
+    end
+  end
+
+  def test_grafts_cannot_hide_committed_changes
+    # .git/info/grafts rewrites a commit's parents for rev-parse, merge-base
+    # and diff alike. Giving the base the branch's first commit as a parent
+    # moves the merge base forward, and the three-dot diff drops that
+    # commit's changes (ci.yml included) while exiting 0.
+    hostile do |h|
+      h.ci_edit!
+      other = "code/packages/ruby/other/x.txt"
+      h.write(other, "x\n")
+      h.git("add", "-A")
+      h.git("commit", "-qm", "second package")
+      h.write(".git/info/grafts", "#{h.git("rev-parse", "base")} #{h.git("rev-parse", "HEAD~1")}\n")
+      out, status = h.plain("diff", "--name-only", "base...HEAD", "--")
+      assert status.success?
+      assert_equal "#{other}\n", out, "negative control"
+      assert_equal [CI, other], BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
+      assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
     end
   end
 
