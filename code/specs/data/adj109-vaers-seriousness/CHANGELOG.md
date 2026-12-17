@@ -11,7 +11,18 @@
   under a JSON-schema grammar, per-variant `FROZEN.json` bundles, resumable by report id.
 * `arms/score_llm.py` holds the sample, schemas, strict parsing, the quote byte check,
   and the raw and verified decisions.
-* `arms/test_llm.py` has 17 tests and uses a fake model.
+* `arms/llm_report.py` scores finished runs: metrics on the seeded 400, the bar on
+  answerable reports, and cost (with arm A on the same rows when its spans are given).
+* Hardening from the security review (all findings LOW or INFO):
+  * a resumed `--out` is read through `open_private`'s checked descriptor (new `"a+"`
+    mode), and every record already in it must carry this model, variant and frozen
+    bundle, or the run refuses to resume;
+  * the scorer refuses completions that do not carry the committed frozen bundle;
+  * prompt files are read once, and those same bytes are both hashed and used;
+  * the GGUF is hashed through one `O_NOFOLLOW` descriptor, and after loading, the path
+    must still name the same unchanged file;
+  * `parse` caps a completion at 16 KiB and treats deep nesting as invalid JSON.
+* `arms/test_llm.py` has 23 tests and uses a fake model.
 
 ## phase 1b: the rulebook in Adj-Lang, the equivalence test; phase 2 pre-registered (2026-12-17)
 

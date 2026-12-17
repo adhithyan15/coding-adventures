@@ -52,6 +52,7 @@ import seriousness as R  # noqa: E402
 
 SAMPLE_SEED = "adj109-llm-v1"
 DEV_N = 400
+MAX_RAW_CHARS = 16384
 MAX_QUOTE_CHARS = 200
 MAX_FACTS = 8
 KINDS = R.CRITERIA + ("er_visit", "observation", "office_visit")
@@ -122,9 +123,13 @@ def _no_dupes(pairs):
 def parse(raw: str, variant: str) -> tuple[dict | None, str | None]:
     """(parsed, None) or (None, why). Re-checks the schema in code: the grammar should
     guarantee it, and a scorer that trusts its input is not a check."""
+    # The grammar and max_tokens bound a real completion far below this; the cap (and the
+    # RecursionError catch) keep a hostile or corrupt record from crashing a whole scoring run.
+    if not isinstance(raw, str) or len(raw) > MAX_RAW_CHARS:
+        return None, "too_long"
     try:
         o = json.loads(raw, object_pairs_hook=_no_dupes)
-    except ValueError as e:
+    except (ValueError, RecursionError) as e:
         return None, f"not_json: {str(e)[:80]}"
     if not isinstance(o, dict):
         return None, "not_object"

@@ -39,6 +39,7 @@ import argparse
 import hashlib
 import json
 import os
+import stat
 import sys
 import time
 from dataclasses import dataclass
@@ -69,13 +70,23 @@ def sha256_hex(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def sha256_file(path: str, chunk: int = 1 << 20) -> str:
-    """sha256 of a file read in 1 MiB chunks (a GGUF is several GB)."""
-    h = hashlib.sha256()
-    with open(path, "rb") as fh:
-        while b := fh.read(chunk):
+def file_identity(st: os.stat_result) -> tuple[int, int, int, int]:
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+
+
+def sha256_fd_checked(path: str, chunk: int = 1 << 20) -> tuple[str, tuple[int, int, int, int]]:
+    """(sha256, identity) of a regular file opened once with O_NOFOLLOW. The identity is taken
+    after hashing, so a write during the hash shows up as a changed mtime at the later check."""
+    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    try:
+        if not stat.S_ISREG(os.fstat(fd).st_mode):
+            raise RuntimeError(f"{path}: not a regular file")
+        h = hashlib.sha256()
+        while b := os.read(fd, chunk):
             h.update(b)
-    return h.hexdigest()
+        return h.hexdigest(), file_identity(os.fstat(fd))
+    finally:
+        os.close(fd)
 
 
 def canon_json(o) -> str:
@@ -120,17 +131,25 @@ def prompt_dir(variant: str) -> str:
     return os.path.join(PROMPT_ROOT, variant)
 
 
-def load_prompts(variant: str) -> dict[str, str]:
+def read_prompt_bytes(variant: str) -> dict[str, bytes]:
+    """The prompt files' bytes, read once. ``cmd_run`` hashes and uses these same bytes, so a
+    file edited while the model loads cannot run under the frozen bundle's name."""
     out = {}
     for f in PROMPT_FILES:
-        with open(os.path.join(prompt_dir(variant), f), encoding="utf-8") as fh:
+        with open(os.path.join(prompt_dir(variant), f), "rb") as fh:
             out[f] = fh.read()
     return out
 
 
-def prompt_shas(variant: str) -> dict[str, str]:
+def load_prompts(variant: str, raw: dict[str, bytes] | None = None) -> dict[str, str]:
+    raw = read_prompt_bytes(variant) if raw is None else raw
+    return {f: b.decode("utf-8") for f, b in raw.items()}
+
+
+def prompt_shas(variant: str, raw: dict[str, bytes] | None = None) -> dict[str, str]:
     """sha256 of every artefact that shapes a completion, and their combined ``bundle``."""
-    shas = {f: sha256_file(os.path.join(prompt_dir(variant), f)) for f in PROMPT_FILES}
+    raw = read_prompt_bytes(variant) if raw is None else raw
+    shas = {f: sha256_hex(raw[f]) for f in PROMPT_FILES}
     shas["schema.json"] = sha256_hex(canon_json(S.schema(variant)).encode())
     shas["chat_formats.json"] = sha256_hex(canon_json(CHAT_FORMATS).encode())
     shas["decoding.json"] = sha256_hex(canon_json(decoding_params(variant)).encode())
@@ -174,10 +193,16 @@ class LocalModel:
     def load(self) -> LocalModel:
         from llama_cpp import Llama, LlamaGrammar
 
-        if sha256_file(self.path) != self.spec.sha256:
+        # Hash through one O_NOFOLLOW descriptor, then check after loading that the path still
+        # names that same file, unchanged (device, inode, size, mtime): a GGUF swapped, edited
+        # or relinked between the hash and llama.cpp's own open is refused, not run unverified.
+        before = sha256_fd_checked(self.path)
+        if before[0] != self.spec.sha256:
             raise RuntimeError(f"sha256 mismatch for {self.spec.filename}")
         self.llm = Llama(model_path=self.path, n_ctx=N_CTX, n_threads=N_THREADS, n_threads_batch=N_THREADS,
                          n_batch=N_BATCH, seed=SEED, verbose=False)
+        if file_identity(os.stat(self.path, follow_symlinks=False)) != before[1]:
+            raise RuntimeError(f"{self.spec.filename} changed while it was loading")
         self.grammar = LlamaGrammar.from_json_schema(json.dumps(S.schema(self.variant)), verbose=False)
         self.bos = bool(self.llm._model.add_bos_token())
         return self
@@ -221,20 +246,19 @@ def cmd_freeze(a) -> None:
 def cmd_run(a, model_cls=LocalModel) -> None:
     out = Path(a.out)
     paths.refuse_inside_repo(out.parent, "--out directory")
-    live = prompt_shas(a.variant)["bundle"]
+    raw = read_prompt_bytes(a.variant)
+    live = prompt_shas(a.variant, raw)["bundle"]
     if live != frozen_bundle(a.variant):
         raise SystemExit(f"prompt bundle {live} differs from prompts/{a.variant}/FROZEN.json; refusing to run")
+    prompts = load_prompts(a.variant, raw)
     rows = run_rows(E.read_reports(a.reports))
     if a.limit:
         rows = rows[: a.limit]
-    done = set()
-    if out.exists():
-        with open(out, encoding="utf-8") as fh:
-            done = {json.loads(x)["id"] for x in fh.read().split("\n") if x}
     spec = MODELS[a.model]
-    m = model_cls(spec, a.models_dir, a.variant).load()
-    prompts = load_prompts(a.variant)
-    with paths.open_private(out, "--out", "a") as fh:
+    with paths.open_private(out, "--out", "a+") as fh:
+        fh.seek(0)
+        done = resumed_ids(fh, spec.tag, a.variant, live)
+        m = model_cls(spec, a.models_dir, a.variant).load()
         for i, r in enumerate(rows):
             if r["id"] in done:
                 continue
@@ -244,6 +268,25 @@ def cmd_run(a, model_cls=LocalModel) -> None:
             fh.flush()
             print(f"[{spec.tag}/{a.variant}] {i + 1}/{len(rows)} {res['wall_s']}s prompt={res['prompt_tokens']} "
                   f"gen={res['gen_tokens']}", flush=True)
+
+
+def resumed_ids(fh, tag: str, variant: str, bundle: str) -> set[str]:
+    """Ids already completed in a resumed ``--out``. Every record must come from this model,
+    variant and frozen bundle: a file started under other prompts is refused, never mixed."""
+    done = set()
+    for n, line in enumerate(fh, 1):
+        if not line.strip():
+            continue
+        try:
+            rec = json.loads(line)
+            ok = (rec["model"], rec["variant"], rec["bundle"]) == (tag, variant, bundle)
+            rid = rec["id"]
+        except (ValueError, KeyError, TypeError):
+            raise SystemExit(f"--out line {n}: not a completion record; refusing to resume") from None
+        if not ok:
+            raise SystemExit(f"--out line {n}: another model, variant or prompt bundle; refusing to resume")
+        done.add(rid)
+    return done
 
 
 def main(argv=None, model_cls=LocalModel) -> None:

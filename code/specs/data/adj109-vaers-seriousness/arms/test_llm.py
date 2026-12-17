@@ -53,6 +53,8 @@ def test_schema_variants():
     (J(serious="yes", criteria=[{"criterion": "death", "quote": ""}]), "quote"),
     (J(serious="maybe", criteria=[]), "enum:serious"),
     ('{"serious": "no", "serious": "no", "criteria": []}', "not_json"),
+    ("[" * 5000, "not_json"),
+    (" " * (S.MAX_RAW_CHARS + 1), "too_long"),
 ])
 def test_parse_direct_rejects(raw, why):
     o, w = S.parse(raw, "direct")
@@ -145,6 +147,47 @@ def test_run_resumes_and_refuses_a_changed_bundle(tmp_path, monkeypatch):
         L.main(args, model_cls=_FakeModel)
 
 
+def test_resume_refuses_foreign_or_corrupt_records(tmp_path, monkeypatch):
+    import paths
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    monkeypatch.setattr(L, "frozen_bundle", lambda v: L.prompt_shas(v)["bundle"])
+    rp = tmp_path / "r.jsonl"
+    rp.write_text(json.dumps(rep(0, "He died.", died=True)) + "\n", encoding="utf-8")
+    out = tmp_path / "o.jsonl"
+    args = ["run", "--model", "qwen", "--variant", "direct", "--reports", str(rp), "--models-dir", "m", "--out", str(out)]
+    good = {"id": "x", "model": L.MODELS["qwen"].tag, "variant": "direct", "bundle": L.prompt_shas("direct")["bundle"]}
+    for bad, why in ((dict(good, bundle="0" * 64), "bundle"), (dict(good, model=L.MODELS["phi"].tag), "bundle"),
+                     (dict(good, variant="facts"), "bundle"), ({"id": "x"}, "not a completion"), ("[1]", "not a")):
+        out.write_text((bad if isinstance(bad, str) else json.dumps(bad)) + "\n")
+        with pytest.raises(SystemExit, match=why):
+            L.main(args, model_cls=_FakeModel)
+    out.write_text(json.dumps(good) + "\n\n")
+    L.main(args, model_cls=_FakeModel)
+    assert len([x for x in out.read_text().splitlines() if x]) == 2
+
+
+def test_prompt_bytes_are_read_once_and_hashed():
+    raw = L.read_prompt_bytes("direct")
+    assert L.prompt_shas("direct", raw) == L.prompt_shas("direct")
+    assert L.load_prompts("direct", raw)["user.txt"] == raw["user.txt"].decode()
+    changed = dict(raw, **{"system.txt": raw["system.txt"] + b" "})
+    assert L.prompt_shas("direct", changed)["bundle"] != L.prompt_shas("direct")["bundle"]
+
+
+def test_gguf_hash_refuses_links_and_reports_identity(tmp_path):
+    import hashlib
+    f = tmp_path / "m.gguf"
+    f.write_bytes(b"GGUF" * 1000)
+    h, ident = L.sha256_fd_checked(str(f), chunk=7)
+    assert h == hashlib.sha256(b"GGUF" * 1000).hexdigest()
+    assert ident == L.file_identity(os.stat(f, follow_symlinks=False))
+    (tmp_path / "link").symlink_to(f)
+    with pytest.raises(OSError):
+        L.sha256_fd_checked(str(tmp_path / "link"))
+    with pytest.raises(RuntimeError):
+        L.sha256_fd_checked(str(tmp_path))
+
+
 def test_freeze_writes(tmp_path, monkeypatch):
     monkeypatch.setattr(L, "PROMPT_ROOT", str(tmp_path))
     for v in L.VARIANTS:
@@ -156,3 +199,38 @@ def test_freeze_writes(tmp_path, monkeypatch):
     (tmp_path / "direct" / "FROZEN.json").write_text(json.dumps({"shas": {"bundle": "nope"}}))
     with pytest.raises(ValueError):
         L.frozen_bundle("direct")
+
+
+def test_llm_report(tmp_path, monkeypatch):
+    import llm_report as LR
+    rows = [rep(i, "He died." if i % 3 == 0 else "Sore arm.", died=(i % 3 == 0)) for i in range(30)]
+    rp = tmp_path / "r.jsonl"
+    rp.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
+    f = dict(polarity="affirmed", subject="patient", timing="after_vaccination", setting="none")
+
+    def comp(r, variant):
+        if variant == "direct":
+            raw = J(serious="yes", criteria=[{"criterion": "death", "quote": "died"}]) if "died" in r["text"] \
+                else J(serious="no", criteria=[])
+        else:
+            raw = J(facts=[dict(f, kind="death", quote="died")] if "died" in r["text"] else [])
+        return {"id": r["id"], "raw": raw, "wall_s": 2.0, "finish_reason": "stop", "variant": variant,
+                "bundle": L.frozen_bundle(variant)}
+    for v in ("direct", "facts"):
+        (tmp_path / f"{v}.jsonl").write_text("".join(json.dumps(comp(r, v)) + "\n" for r in rows))
+    out = tmp_path / "o.json"
+    LR.main(["--reports", str(rp), "--run", f"qwen:direct={tmp_path / 'direct.jsonl'}",
+             f"qwen:facts={tmp_path / 'facts.jsonl'}", "--out", str(out)])
+    d = json.loads(out.read_text())
+    assert d["seeded_rows"] == 30 and d["answerable_rows"] == 10
+    r = d["runs"]["qwen:direct"]
+    assert r["verified"]["seeded400"]["serious"]["ppv"] == 1.0 and r["quotes_found"] == r["quotes"] == 10
+    assert d["runs"]["qwen:facts"]["rulebook"]["bar"]["any"]["right"] == 10
+    assert r["cost"]["year_days_at_mean"] == round(2.0 * LR.YEAR_REPORTS / 86400, 1)
+    stale = [dict(comp(r, "direct"), bundle="0" * 64) for r in rows]
+    (tmp_path / "stale.jsonl").write_text("".join(json.dumps(c) + "\n" for c in stale))
+    with pytest.raises(SystemExit, match="frozen"):
+        LR.main(["--reports", str(rp), "--run", f"qwen:direct={tmp_path / 'stale.jsonl'}", "--out", str(out)])
+    (tmp_path / "facts.jsonl").write_text("")
+    with pytest.raises(SystemExit):
+        LR.main(["--reports", str(rp), "--run", f"qwen:facts={tmp_path / 'facts.jsonl'}", "--out", str(out)])
