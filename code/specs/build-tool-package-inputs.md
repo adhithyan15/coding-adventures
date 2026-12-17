@@ -37,6 +37,12 @@ describes the end state this is the first slice of: every build fact in
 per-package logs, and BUILD files generated at build time rather than
 committed.
 
+**Implementation standard:** [`KILN18-hermetic-verified-roadmap.md`](KILN18-hermetic-verified-roadmap.md)
+§1. The logic this document calls for lands as VER-compliant Go library
+packages, which take capabilities as arguments and are tested against the
+simulated host. The Go build tool and Kiln both consume them, so no work is
+lost when build-tool retires.
+
 **Runs inside:** [`KILN17-plugin-pipeline.md`](KILN17-plugin-pipeline.md).
 The change log described here is one plugin in that model, `changelog-log`,
 which taps the `declare` hook. The derivations of §6 are `derive` steps.

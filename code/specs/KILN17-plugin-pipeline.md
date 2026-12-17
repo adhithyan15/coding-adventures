@@ -17,6 +17,10 @@ tools, ledger), [KILN02](KILN02-key-encoding.md) (key encoding),
 objects), and [CLOC10](CLOC10-pass-plugin-api.md) (a precedent in this repo
 for a documented plugin API).
 
+**Roadmap:** [KILN18](KILN18-hermetic-verified-roadmap.md) places this
+model on the path to a hermetic, VER-compliant Kiln. It also adds the
+evidence hooks of §4.2 and the store interfaces behind §8.3.
+
 **Hosts:** [`build-tool-package-inputs.md`](build-tool-package-inputs.md) and
 [`build-tool-language-rules.md`](build-tool-language-rules.md). Both describe
 plugins that run inside this model (§9).
@@ -135,6 +139,10 @@ hooks are added by amending this table, with a changelog shard in the
 | `expand` | `waterfall`, **owning pack only** | declaration, deps, tools → graph fragment (§5) | The pack's rule produces the package's steps |
 | `extend` | `append` | graph fragment → added fragments | Cross-cutting plugins add steps to the packages they declare |
 | `render` | `one` | graph fragment, host → `kiln.front/1` | Legacy BUILD front rendering, on legacy hosts only |
+| `verify` | `parallel`, cross-cutting, additive | package graph → evidence steps | Add steps producing `kiln.evidence/1`: Warrant-generated tests, property and fuzz runs, proofs, capability audits (KILN18 §5) |
+| `assure` | `series`, core-owned | evidence → VER01 assurance report | Fold evidence into the package's report |
+| `gate` | `one`, core-owned, `required` | assurance report → verdict | Fail closed, with policy read from a protected ref |
+| `cutoff` | `one`, **reserved and disabled** | — | The future certificate-based dependency cutoff (KILN-BACKLOG D0). The core answers "no cutoff" and refuses taps until an owner-accepted spec enables it |
 | `run:done` | `event` | redacted event snapshot → reports | Timing, summaries, dashboards |
 
 **Who may tap what.** Kiln enforces the restrictions in the type column.
@@ -389,6 +397,10 @@ package fails if:
   sorted first. This rule is a lint, backed by the determinism tests of
   §8.3.
 
+This standard-library allowlist is transitional. VER00 §8.6.2 allows no
+standard library above the runtime layer, so the list shrinks as in-repo
+replacements pass their own rungs (KILN18 §7).
+
 Pure steps are supported on 64-bit targets only, so `int` width and
 `strconv.IntSize` are the same on every host that shares memo results.
 
@@ -508,7 +520,9 @@ sound only where the consumer's key covers everything it can read:
 
 A memo record maps an invocation key to its output artifact digests and its
 **provenance**: the plugin identity and the run that produced it.
-The bytes live in the CAS (CAS02, KILN08). Memo records follow the ledger's
+The bytes live in the CAS (CAS02, KILN08). The CAS, memo and ledger are each an
+interface, with local, GitHub-cache, S3 and HTTP adapters and signed shared
+records (KILN18 §6). Memo records follow the ledger's
 rules (KILN00 §10): strict canonical encoding, immutable segments,
 tombstones, and shared writes **only from trusted runs**. A hit is used only
 when every named artifact is present in the CAS and verifies on read.

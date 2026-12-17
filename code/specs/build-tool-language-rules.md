@@ -16,6 +16,12 @@ of every action that uses it"), [`KILN01-language.md`](KILN01-language.md)
 toolchain pin policy in `mise.toml`, `code/specs/data/toolchain-pins.json` and
 `code/scripts/toolchain_pins.py`.
 
+**Implementation standard:** [`KILN18-hermetic-verified-roadmap.md`](KILN18-hermetic-verified-roadmap.md)
+§1. The logic this document calls for lands as VER-compliant Go library
+packages, which take capabilities as arguments and are tested against the
+simulated host. The Go build tool and Kiln both consume them, so no work is
+lost when build-tool retires.
+
 **Runs inside:** [`KILN17-plugin-pipeline.md`](KILN17-plugin-pipeline.md).
 Rule units, scanners, toolchains, discovery and the legacy-front renderer
 described here are plugins in that model: steps that tap its hooks
