@@ -237,6 +237,9 @@ run the same histories through every adapter and require identical
     echoes the unknown option back.
   - Git treats even an empty `.git/shallow` as shallow, and fails on a
     malformed one.
+  - The check and the diff are two reads. Only something writing `.git`
+    between them could split them, and that writer is already outside
+    what these settings cover (below).
   - A caller that wants a diff from a CI checkout must fetch full history
     (for example `fetch-depth: 0`), or accept the fallback to building
     everything.

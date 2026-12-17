@@ -120,7 +120,10 @@ var diffArgsAfter = []string{"--"}
 // older git that does not know the option echoes it back, which is not
 // shallowNo either. An empty .git/shallow still counts as shallow; a
 // malformed one makes git fail. Every path that is not a plain "no" ends in
-// a Problem, and the port falls back to building everything.
+// a Problem, and the port falls back to building everything. The check and
+// the diff are two reads of .git; only something rewriting .git between
+// them could split them, and that is already outside what these settings
+// cover (see hardenedEnv).
 var shallowArgs = []string{"rev-parse", "--is-shallow-repository"}
 
 // shallowNo and shallowYes are git's whole answers to the shallow check.
