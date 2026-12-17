@@ -32,6 +32,7 @@ import socket
 import subprocess
 import sys
 import threading
+import warnings
 from pathlib import Path
 
 from _harness import skip
@@ -504,10 +505,24 @@ def test_run_git_closes_standard_input(monkeypatch):
 # =========================================================================
 
 
+# Git's reasons for refusing a lazy fetch: the first from GIT_NO_LAZY_FETCH
+# (gits 2.44 to 2.55 print it), the second from the empty GIT_ALLOW_PROTOCOL.
+# Newer gits refuse under GIT_NO_LAZY_FETCH without a word and report only
+# the missing object, so a test proving *why* git failed also accepts
+# stderr naming the object it dropped (_failed_on_missing).
 _FETCH_REFUSED = ("lazy fetching disabled", "not allowed")
 
 
-def _partial_clone_with_trapped_upload_pack(tmp_path: Path) -> Hostile:
+def _failed_on_missing(stderr: str, dropped: str) -> bool:
+    """Whether git failed on the dropped object: a stated refusal, or its id."""
+    return any(reason in stderr for reason in _FETCH_REFUSED) or dropped in stderr
+
+
+def _partial_clone_with_trapped_upload_pack(tmp_path: Path) -> tuple[Hostile, str]:
+    """A partial clone whose upload-pack is the trap, missing one tree.
+
+    Returns the repository and the dropped tree's id.
+    """
     h = Hostile(tmp_path)
     tree = h.git("rev-parse", "HEAD:code/packages/python/demo")
     h.claim_partial_clone(str(h.dir))
@@ -516,11 +531,11 @@ def _partial_clone_with_trapped_upload_pack(tmp_path: Path) -> Hostile:
     h.drop_object(tree)
     h.plain("diff", "--name-only", "base...HEAD", "--")
     assert h.tripped(), "negative control: a plain diff did not lazy-fetch"
-    return h
+    return h, tree
 
 
 def test_no_lazy_fetch_runs_upload_pack(tmp_path):
-    h = _partial_clone_with_trapped_upload_pack(tmp_path)
+    h, tree = _partial_clone_with_trapped_upload_pack(tmp_path)
     # The diff cannot complete without the tree, and the fallback is the
     # empty list (the caller then uses the hash cache); nothing was fetched.
     assert get_changed_files(h.dir, "base") == []
@@ -530,40 +545,51 @@ def test_no_lazy_fetch_runs_upload_pack(tmp_path):
     # And it failed because the fetch was refused, not for another reason.
     result = gitexec.diff_commits(h.dir, "base", "HEAD", "--name-only", text=True)
     assert result.returncode != 0
-    assert any(reason in result.stderr for reason in _FETCH_REFUSED), result.stderr
+    assert _failed_on_missing(result.stderr, tree), result.stderr
     assert not h.tripped()
 
 
 def test_each_fetch_layer_holds_on_its_own(tmp_path):
     # GIT_NO_LAZY_FETCH needs git 2.44 (or a backport); an empty
     # GIT_ALLOW_PROTOCOL works on every git. Each must refuse alone.
-    h = _partial_clone_with_trapped_upload_pack(tmp_path)
+    h, tree = _partial_clone_with_trapped_upload_pack(tmp_path)
     layers = {
         "GIT_NO_LAZY_FETCH": "lazy fetching disabled",
         "GIT_ALLOW_PROTOCOL": "not allowed",
     }
+    # Each layer is switched off by the value that disables it, not by
+    # deleting it, so an inherited variable cannot stand in for it.
+    disabled = {"GIT_NO_LAZY_FETCH": "0", "GIT_ALLOW_PROTOCOL": "file"}
     saved = dict(gitexec.HARDENED_ENV)
+
+    def diff_with(**overrides: str) -> tuple[subprocess.CompletedProcess, bool]:
+        gitexec.HARDENED_ENV.clear()
+        gitexec.HARDENED_ENV.update(saved)
+        gitexec.HARDENED_ENV.update(overrides)
+        result = gitexec.diff_commits(h.dir, "base", "HEAD", "--name-only", text=True)
+        return result, h.tripped()
+
     try:
+        # Control: with both layers off, the rest of the hardening does not
+        # stop the fetch. So a refusal below is that one layer's own.
+        _, tripped = diff_with(**disabled)
+        assert tripped, "control: the hardened git with both layers off did not fetch"
         for kept, reason in layers.items():
-            gitexec.HARDENED_ENV.clear()
-            gitexec.HARDENED_ENV.update(saved)
-            for other in layers:
-                if other != kept:
-                    del gitexec.HARDENED_ENV[other]
-            result = gitexec.diff_commits(
-                h.dir, "base", "HEAD", "--name-only", text=True
-            )
-            if (
-                kept == "GIT_NO_LAZY_FETCH"
-                and "lazy fetching disabled" not in result.stderr
-            ):
-                # This git predates GIT_NO_LAZY_FETCH: then only the
-                # protocol layer protects it, which the next pass checks.
-                h.tripped()
+            other = next(name for name in layers if name != kept)
+            result, tripped = diff_with(**{other: disabled[other]})
+            if kept == "GIT_NO_LAZY_FETCH" and tripped and reason not in result.stderr:
+                # A git without GIT_NO_LAZY_FETCH (before 2.44, unless
+                # backported) fetched: only the protocol layer protects it,
+                # which the next pass checks. Say so rather than pass quietly.
+                warnings.warn("this git ignores GIT_NO_LAZY_FETCH", stacklevel=1)
                 continue
-            assert result.returncode != 0
-            assert reason in result.stderr, f"{kept} alone: {result.stderr}"
-            assert not h.tripped(), f"{kept} alone did not stop upload-pack"
+            assert result.returncode != 0, f"{kept} alone: git succeeded"
+            assert not tripped, f"{kept} alone did not stop upload-pack"
+            # Gits from 2.56 refuse under GIT_NO_LAZY_FETCH without a word
+            # and name only the missing object.
+            assert reason in result.stderr or (
+                kept == "GIT_NO_LAZY_FETCH" and tree in result.stderr
+            ), f"{kept} alone failed for another reason: {result.stderr}"
     finally:
         gitexec.HARDENED_ENV.clear()
         gitexec.HARDENED_ENV.update(saved)
@@ -632,7 +658,7 @@ def test_no_https_request(tmp_path):
                 paths=("code/packages/python/demo/ci.txt",),
                 text=True,
             )
-            assert any(r in result.stderr for r in _FETCH_REFUSED), result.stderr
+            assert _failed_on_missing(result.stderr, blob), result.stderr
         finally:
             os.environ.update(saved)
         stop.wait(0.3)
@@ -800,6 +826,9 @@ def _forge_commit_graph_tree(h: Hostile, old_tree: str, new_tree: str) -> None:
     old, new = bytes.fromhex(old_tree), bytes.fromhex(new_tree)
     assert len(old) == len(new) == 20, "SHA-1 tree ids"
     assert data.count(old) == 1, "the tree is recorded exactly once"
+    # Git writes the file read-only. Root writes over that anyway; a CI
+    # runner's user cannot, so make it writable first.
+    graph.chmod(0o600)
     graph.write_bytes(data.replace(old, new))
 
 
