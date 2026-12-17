@@ -1,0 +1,321 @@
+/**
+ * gitexec.ts -- the build tool's one way to start git
+ * =====================================================
+ *
+ * ## Why one door
+ *
+ * A repository's own configuration file, `.git/config`, can name programs
+ * for git to run while it only *reads*:
+ *
+ * ```
+ * diff.external, diff.<driver>.command   an external diff program
+ * diff.<driver>.textconv                 a filter run on each file's
+ *                                        content (also by "diff -G")
+ * core.fsmonitor                         a file-system monitor program
+ * remote.<name>.uploadpack, core.sshCommand, credential helpers,
+ * core.alternateRefsCommand              run by a fetch; a partial clone
+ *                                        fetches a missing object on
+ *                                        demand during a diff
+ * ```
+ *
+ * An earlier build step with write access to the checkout could plant any
+ * of these, and the build tool's next `git diff` would run it with the build
+ * tool's authority (issues #21793 and #21847). This module closes those
+ * doors for every git command the build tool runs, so no call site can
+ * forget. The Go, Python and Ruby build tools use the same argument lists,
+ * byte for byte.
+ *
+ * ## How
+ *
+ * Every command gets, before the subcommand:
+ *
+ * ```
+ * --no-pager
+ * --work-tree=.                     the command's directory is the work
+ *                                   tree: core.worktree in the repository's
+ *                                   config cannot move it to a parent, which
+ *                                   would make every path a subdirectory
+ *                                   path and empty every answer (callers
+ *                                   always pass the repository root)
+ * -c core.fsmonitor=false           no file-system monitor program
+ * -c core.hooksPath=/dev/null       no hooks
+ * -c diff.submodule=short           a submodule diff never starts a child
+ *                                   "git diff" inside the submodule, which
+ *                                   would not inherit --no-ext-diff and
+ *                                   would read the submodule's own config
+ * -c core.alternateRefsCommand=     blanked fetch-time programs: a second
+ * -c credential.helper=             layer, should a fetch ever get through
+ * -c core.askPass=
+ * ```
+ *
+ * Command-line `-c` settings take precedence over every configuration file,
+ * so the repository cannot turn them back on; they also reach the child
+ * processes git starts (through `GIT_CONFIG_PARAMETERS`). A diff also gets,
+ * right after `diff`:
+ *
+ * ```
+ * --no-ext-diff --no-textconv     no external diff, no content filter
+ * --submodule=short               no child diff inside a submodule
+ * --ignore-submodules=none        .gitmodules "ignore = all" or
+ *                                 diff.ignoreSubmodules cannot hide a
+ *                                 changed submodule from the change list
+ * --no-color --text               color.diff=always or a "-diff" / binary
+ *                                 attribute cannot turn a patch into text
+ *                                 the caller reads as "no changed lines"
+ * --no-relative                   diff.relative cannot cut the change
+ *                                 list down to the current subdirectory
+ * ```
+ *
+ * The environment is the inherited one, overridden by:
+ *
+ * ```
+ * GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
+ * GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
+ *                            older gits; repository config cannot widen it
+ * GIT_TERMINAL_PROMPT=0      never wait for a password
+ * GIT_OPTIONAL_LOCKS=0       do not write the index while reading
+ * GIT_NO_REPLACE_OBJECTS=1   refs/replace cannot swap what a diff sees
+ * ```
+ *
+ * No fetch at all, not even over https. A fetch's destination is chosen by
+ * the repository (`remote.<name>.url`, `url.<base>.insteadOf`), and its
+ * `http.*` keys steer the https session: `http.cookieFile` with
+ * `http.saveCookies` overwrites any file the build tool can write, and
+ * `http.curloptResolve` with `http.sslVerify=false` sends the operator's own
+ * credentials to another host. A partial clone must therefore already hold
+ * the blobs a patch diff needs (CI's detect job fetches them first). When a
+ * blob is missing the diff fails, and every caller falls back to building
+ * more, never less.
+ *
+ * The user's own system and global configuration are still read: they
+ * belong to whoever runs the build tool (for example `safe.directory`), not
+ * to the repository being built.
+ *
+ * Diffs go only through `diffCommits`, never `runGit`: a diff against the
+ * working tree or the index runs `filter.<driver>.clean` for files whose
+ * cached stat looks stale, and no `-c` setting can blank every driver name.
+ * `diffCommits` resolves each side to a commit id first
+ * (`git rev-parse --verify --end-of-options <rev>^{commit}`), takes the
+ * merge base itself when asked, and passes git exactly two object ids, so no
+ * spelling of a revision or option can turn it into a working-tree diff. Its
+ * options come from a fixed list. Standard input is closed, so a
+ * configuration include of `/dev/stdin` cannot read the build tool's input.
+ *
+ * ```
+ * gitArgs("diff", "--name-only", "a", "b")
+ * -> ["--no-pager", "--work-tree=.", "-c", "core.fsmonitor=false", ...,
+ *     "diff", "--no-ext-diff", "--no-textconv", "--submodule=short",
+ *     "--ignore-submodules=none", "--no-color", "--text", "--no-relative",
+ *     "--name-only", "a", "b"]
+ * ```
+ */
+
+import { spawnSync } from "node:child_process";
+
+// The empty hooks directory. Git for Windows maps this spelling to NUL, so
+// one spelling serves every platform and matches the other build tools.
+const NULL_DEVICE = "/dev/null";
+
+export const GLOBAL_ARGS: readonly string[] = Object.freeze([
+  "--no-pager",
+  "--work-tree=.",
+  "-c", "core.fsmonitor=false",
+  "-c", `core.hooksPath=${NULL_DEVICE}`,
+  "-c", "diff.submodule=short",
+  "-c", "core.alternateRefsCommand=",
+  "-c", "credential.helper=",
+  "-c", "core.askPass=",
+]);
+
+export const DIFF_ARGS: readonly string[] = Object.freeze([
+  "--no-ext-diff",
+  "--no-textconv",
+  "--submodule=short",
+  "--ignore-submodules=none",
+  "--no-color",
+  "--text",
+  "--no-relative",
+]);
+
+export const HARDENED_ENV: Readonly<Record<string, string>> = Object.freeze({
+  GIT_NO_LAZY_FETCH: "1",
+  GIT_ALLOW_PROTOCOL: "",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_OPTIONAL_LOCKS: "0",
+  GIT_NO_REPLACE_OBJECTS: "1",
+});
+
+// The only subcommands runGit runs: they read refs and objects, never the
+// working tree or the index.
+const OBJECT_ONLY_SUBCOMMANDS: ReadonlySet<string> = new Set(["rev-parse", "merge-base"]);
+
+// The only options diffCommits passes on. Anything else could take a
+// separate value (-G x, -O file, --output file) and change how git reads the
+// arguments after it. JavaScript's `$` without the `m` flag matches only at
+// the very end, so these are whole-string matches.
+const DIFF_OPTIONS: ReadonlySet<string> = new Set([
+  "--no-renames", "--name-only", "--name-status", "-z",
+]);
+const UNIFIED = /^--unified=[0-9]{1,4}$/;
+const OBJECT_ID = /^(?:[0-9a-f]{40}|[0-9a-f]{64})$/;
+
+// A very large change list must not fail for want of buffer (Node's default
+// is 1 MiB).
+const MAX_OUTPUT_BYTES = 64 * 1024 * 1024;
+
+/** One git run. `stdout` is raw bytes: no newline translation, no locale. */
+export type GitResult = {
+  stdout: Buffer;
+  stderr: string;
+  ok: boolean;
+  timedOut: boolean;
+};
+
+/**
+ * The argument list for one hardened git command (everything after
+ * "git").
+ */
+export function gitArgs(subcommand: string, ...args: string[]): string[] {
+  const diff = subcommand === "diff" ? DIFF_ARGS : [];
+  return [...GLOBAL_ARGS, subcommand, ...diff, ...args];
+}
+
+/**
+ * The inherited environment with the hardening on top. An inherited
+ * `GIT_ALLOW_PROTOCOL=https` or `GIT_NO_LAZY_FETCH=0` loses.
+ */
+export function gitEnv(): NodeJS.ProcessEnv {
+  return { ...process.env, ...HARDENED_ENV };
+}
+
+/**
+ * Run rev-parse or merge-base, hardened. Any other subcommand throws (diffs
+ * use diffCommits).
+ */
+export function runGit(
+  cwd: string,
+  subcommand: string,
+  args: readonly string[],
+  timeoutMs?: number,
+): GitResult {
+  if (!OBJECT_ONLY_SUBCOMMANDS.has(subcommand)) {
+    throw new Error(`runGit: ${JSON.stringify(subcommand)} is not allowed; diffs use diffCommits`);
+  }
+  return capture(cwd, subcommand, args, timeoutMs);
+}
+
+export type DiffCommitsOptions = {
+  /** Paths after the closing `--`. */
+  paths?: readonly string[];
+  /** true is "git diff base...head"; false is "git diff base head". */
+  mergeBase?: boolean;
+  timeoutMs?: number;
+};
+
+/**
+ * Diff two commits, from `base` (or its merge base with `head`).
+ *
+ * Each side is resolved to a commit id first, so git sees
+ * `diff <options> <id> <id> -- <paths>` and nothing else. When a side does
+ * not resolve, the result is a failure and no diff runs. Options outside
+ * the fixed list throw.
+ *
+ * A step that times out ends the call at once with `timedOut` set, so a git
+ * that blocks (a FIFO include, say) costs one timeout, not one per step;
+ * callers should not retry a timed-out result either.
+ *
+ * ```
+ * diffCommits(root, "origin/main", "HEAD", ["--name-only", "-z"])
+ * -> git ... diff ... --name-only -z <merge-base id> <HEAD id> --
+ * ```
+ */
+export function diffCommits(
+  cwd: string,
+  base: string,
+  head: string,
+  options: readonly string[],
+  { paths = [], mergeBase = true, timeoutMs }: DiffCommitsOptions = {},
+): GitResult {
+  for (const option of options) {
+    if (!DIFF_OPTIONS.has(option) && !UNIFIED.test(option)) {
+      throw new Error(`diffCommits: option ${JSON.stringify(option)} is not allowed`);
+    }
+  }
+  const baseSide = resolveCommit(cwd, base, timeoutMs);
+  if (typeof baseSide !== "string") {
+    return baseSide;
+  }
+  const headId = resolveCommit(cwd, head, timeoutMs);
+  if (typeof headId !== "string") {
+    return headId;
+  }
+  let baseId = baseSide;
+  if (mergeBase) {
+    const found = runGit(cwd, "merge-base", [baseId, headId], timeoutMs);
+    if (found.timedOut) {
+      return found;
+    }
+    baseId = found.stdout.toString("latin1").trim();
+    if (!found.ok || !OBJECT_ID.test(baseId)) {
+      return failure("no merge base");
+    }
+  }
+  return capture(cwd, "diff", [...options, baseId, headId, "--", ...paths], timeoutMs);
+}
+
+/**
+ * The commit id a revision names, or a failed result (`timedOut` set when
+ * git did not answer in time).
+ *
+ * The `^{commit}` suffix refuses anything but a commit and, appended to
+ * every revision, already keeps one spelled like an option ("-G",
+ * "--default=HEAD") from matching an option on git 2.43. `--end-of-options`
+ * is a second layer for gits that parse differently.
+ */
+function resolveCommit(cwd: string, revision: string, timeoutMs?: number): string | GitResult {
+  const result = runGit(
+    cwd,
+    "rev-parse",
+    ["--verify", "--quiet", "--end-of-options", `${revision}^{commit}`],
+    timeoutMs,
+  );
+  if (result.timedOut) {
+    return result;
+  }
+  const oid = result.stdout.toString("latin1").trim();
+  return result.ok && OBJECT_ID.test(oid) ? oid : failure("unresolved revision");
+}
+
+function failure(reason: string): GitResult {
+  return { stdout: Buffer.alloc(0), stderr: reason, ok: false, timedOut: false };
+}
+
+/**
+ * Start git with the hardening, standard input closed (`ignore` opens the
+ * null device), both pipes read, and killed if `timeoutMs` passes. Git is
+ * started directly with an argument list; no shell sees any argument.
+ */
+function capture(
+  cwd: string,
+  subcommand: string,
+  args: readonly string[],
+  timeoutMs?: number,
+): GitResult {
+  const result = spawnSync("git", gitArgs(subcommand, ...args), {
+    cwd,
+    env: gitEnv(),
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: timeoutMs,
+    killSignal: "SIGKILL",
+    maxBuffer: MAX_OUTPUT_BYTES,
+    windowsHide: true,
+    shell: false,
+  });
+  const code = (result.error as NodeJS.ErrnoException | undefined)?.code;
+  return {
+    stdout: result.stdout ?? Buffer.alloc(0),
+    stderr: result.stderr?.toString("utf-8") ?? result.error?.message ?? "",
+    ok: result.error === undefined && result.status === 0,
+    timedOut: code === "ETIMEDOUT",
+  };
+}

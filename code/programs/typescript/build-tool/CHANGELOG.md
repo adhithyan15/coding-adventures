@@ -2,6 +2,45 @@
 
 All notable changes to the TypeScript build tool will be documented in this file.
 
+## Unreleased - hardened git invocations (#21847)
+
+Ports the reviewed Go, Python and Ruby design. Every git command the build
+tool runs now goes through one module, `src/gitexec.ts`.
+
+- **Nothing in the repository can make git start a program.** Every call
+  passes `--no-pager --work-tree=.` and turns off `core.fsmonitor`,
+  `core.hooksPath`, `core.alternateRefsCommand`, `credential.helper` and
+  `core.askPass`. Diffs add `--no-ext-diff --no-textconv --submodule=short
+  --ignore-submodules=none --no-color --text --no-relative`. The
+  environment sets `GIT_NO_LAZY_FETCH=1`, an empty `GIT_ALLOW_PROTOCOL`,
+  `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0` and
+  `GIT_NO_REPLACE_OBJECTS=1`, and stdin is the null device. A missing
+  object is never fetched, over any transport: repository config would
+  choose where the fetch goes and which `http.*` settings it uses.
+- **Diffs are tree-to-tree only.** `diffCommits` resolves each side with
+  `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes the
+  merge base itself, and diffs the two object ids. A working-tree diff
+  would run `filter.<driver>.clean`. Diff options come from an allowlist;
+  `runGit` runs only `rev-parse` and `merge-base`.
+- **An unreadable `ci.yml` patch forces a full rebuild with every
+  toolchain.** Unreadable means git failed, timed out (30 seconds; a FIFO
+  `include.path` blocks forever), printed a file header with no hunk
+  (binary attribute, mode-only edit), or printed nothing for a file it had
+  listed. Before, each of these read as "no toolchain changed" (and a
+  failed `ci.yml` diff had no timeout at all). A blocked git costs one
+  timeout, not one per step.
+- **A full rebuild requested by `ci.yml` now plans and builds every
+  package.** Before, the CLI went on to map the other changed files to
+  packages; when `ci.yml` changed alone the affected set was empty, and the
+  executor skipped every package even though `force` was set.
+- `tests/gitexec.test.ts` plants each trap in a hostile repository, checks
+  that an unhardened git falls for it (the negative control), then checks
+  that the build tool does not; each layer is also tested on its own. A
+  ratchet built on `@babel/parser` (now an explicit dev dependency, already
+  in the lockfile through the coverage tooling; TypeScript 7 ships no parser
+  API) rejects any other way of starting a program outside `gitexec.ts` and
+  `executor.ts`.
+
 ## Unreleased - raw change paths from git
 
 - The revisions are closed with `--`, so files committed under the same names as the revisions can no longer make `git diff` refuse to answer.

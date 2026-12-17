@@ -1,0 +1,808 @@
+/**
+ * gitexec.test.ts -- the hardened door to git
+ * =============================================
+ *
+ * Issue #21847: the build tool's git commands must not run programs, fetch,
+ * read the working tree, or answer "nothing changed" because of the
+ * repository's own .git/config. Each trap below is planted in a real
+ * repository and points at a script that leaves a marker file. A plain git
+ * command is the *negative control*: it must trip the trap (or show the
+ * hiding effect), proving the trap is live. Then the build tool's own entry
+ * points run, and must not.
+ *
+ * Sections:
+ *
+ *   1. Arguments and environment -- the exact hardening.
+ *   2. Ratchet -- no source file but gitexec.ts and executor.ts starts a
+ *      program.
+ *   3. Planted programs -- diff.external, textconv, fsmonitor, clean filters.
+ *   4. No fetch -- a planted upload-pack, and an https remote pointed at a
+ *      local listener with a cookie file aimed at a victim.
+ *   5. Submodules -- diff.submodule=diff would start an unhardened child.
+ *   6. Fail closed -- an unreadable or hidden ci.yml patch means a full
+ *      rebuild, and the CLI honours it.
+ */
+
+import { describe, expect, it } from "vitest";
+import { execFile, execFileSync, spawn, spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as net from "node:net";
+import * as os from "node:os";
+import * as path from "node:path";
+import { fileURLToPath, pathToFileURL } from "node:url";
+import { promisify } from "node:util";
+import { parse } from "@babel/parser";
+
+import {
+  DIFF_ARGS,
+  GLOBAL_ARGS,
+  HARDENED_ENV,
+  diffCommits,
+  gitArgs,
+  gitEnv,
+  runGit,
+} from "../src/gitexec.js";
+import { getChangedFiles } from "../src/gitdiff.js";
+import {
+  CI_WORKFLOW_PATH as CI,
+  analyzeCIWorkflowChanges,
+  getFileDiff,
+  isReadablePatch,
+  unreadableCIWorkflowChange,
+} from "../src/ci-workflow.js";
+
+const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+const FETCH_REFUSED = ["lazy fetching disabled", "not allowed"];
+const PROXY_VARIABLES = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"];
+const posixOnly = process.platform === "win32" ? it.skip : it;
+
+const GLOBAL = [
+  "--no-pager", "--work-tree=.",
+  "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+  "-c", "diff.submodule=short", "-c", "core.alternateRefsCommand=",
+  "-c", "credential.helper=", "-c", "core.askPass=",
+];
+
+// -- 1. Arguments and environment ------------------------------------------
+
+describe("arguments and environment", () => {
+  it("gives a diff the diff hardening", () => {
+    expect(gitArgs("diff", "--name-only", "a", "b", "--")).toEqual([
+      ...GLOBAL, "diff", "--no-ext-diff", "--no-textconv", "--submodule=short",
+      "--ignore-submodules=none", "--no-color", "--text", "--no-relative",
+      "--name-only", "a", "b", "--",
+    ]);
+  });
+
+  it("gives other subcommands the global hardening only", () => {
+    expect(gitArgs("rev-parse", "HEAD")).toEqual([...GLOBAL, "rev-parse", "HEAD"]);
+  });
+
+  it("freezes the lists", () => {
+    expect(Object.isFrozen(GLOBAL_ARGS)).toBe(true);
+    expect(Object.isFrozen(DIFF_ARGS)).toBe(true);
+    expect(Object.isFrozen(HARDENED_ENV)).toBe(true);
+  });
+
+  it("overrides the environment", () => {
+    expect(HARDENED_ENV).toEqual({
+      GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0",
+      GIT_OPTIONAL_LOCKS: "0", GIT_NO_REPLACE_OBJECTS: "1",
+    });
+  });
+
+  it("wins over inherited values", () => {
+    const saved = { allow: process.env.GIT_ALLOW_PROTOCOL, lazy: process.env.GIT_NO_LAZY_FETCH };
+    process.env.GIT_ALLOW_PROTOCOL = "file:https:ext";
+    process.env.GIT_NO_LAZY_FETCH = "0";
+    try {
+      // Read the values back through a child that prints its own environment.
+      const out = execFileSync(process.execPath, [
+        "-e", "process.stdout.write(JSON.stringify([process.env.GIT_ALLOW_PROTOCOL, process.env.GIT_NO_LAZY_FETCH]))",
+      ], { env: gitEnv(), encoding: "utf-8" });
+      expect(JSON.parse(out)).toEqual(["", "1"]);
+    } finally {
+      restore("GIT_ALLOW_PROTOCOL", saved.allow);
+      restore("GIT_NO_LAZY_FETCH", saved.lazy);
+    }
+  });
+
+  posixOnly("closes git's standard input", async () => {
+    // A config include of /dev/stdin would read the build tool's input; git
+    // must get the null device. A child process stands in for the build
+    // tool, with a stdin this test holds open until the child exits. In the
+    // child, a git that inherits that stdin cannot answer (the negative
+    // control): on a pipe it blocks on the include until killed, and on
+    // Node's socket pair it cannot open /dev/stdin and rejects the config.
+    // The build tool's runGit must answer normally.
+    const dir = tempDir();
+    plainSync(dir, "init", "-q");
+    plainSync(dir, "config", "include.path", "/dev/stdin");
+    const script = path.join(path.dirname(dir), `${path.basename(dir)}-stdin-probe.mts`);
+    fs.writeFileSync(script, [
+      'import { spawnSync } from "node:child_process";',
+      `import { runGit } from ${JSON.stringify(pathToFileURL(path.join(packageRoot, "src", "gitexec.ts")).href)};`,
+      `const dir = ${JSON.stringify(dir)};`,
+      'const control = spawnSync("git", ["rev-parse", "--git-dir"], {',
+      '  cwd: dir, stdio: ["inherit", "pipe", "pipe"], timeout: 1500, killSignal: "SIGKILL" });',
+      'const hardened = runGit(dir, "rev-parse", ["--git-dir"], 5000);',
+      'process.stdout.write(JSON.stringify({ control: control.error?.code ?? control.status, timedOut: hardened.timedOut, ok: hardened.ok }));',
+      "process.exit(0);",
+    ].join("\n"));
+    const child = spawn(process.execPath, [tsxCli(), script], {
+      env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+    let out = "";
+    let err = "";
+    child.stdout.on("data", (chunk) => { out += chunk; });
+    child.stderr.on("data", (chunk) => { err += chunk; });
+    const code = await new Promise((resolve) => child.on("close", resolve));
+    child.stdin.end();
+    expect(err).toBe("");
+    expect(code).toBe(0);
+    const result = JSON.parse(out);
+    expect(result.control, "negative control: a git that inherits stdin answered").not.toBe(0);
+    expect(result).toMatchObject({ timedOut: false, ok: true });
+  }, 30_000);
+
+  it("refuses every subcommand but rev-parse and merge-base", () => {
+    for (const subcommand of ["diff", "status", "ls-files", "add", "checkout", "fetch", "log"]) {
+      expect(() => runGit(".", subcommand, [])).toThrow(/not allowed/);
+    }
+  });
+
+  it("refuses diff options outside the fixed list", () => {
+    for (const option of ["-G", "-O", "-S", "-l", "--output", "--output=x", "--cached",
+      "--no-index", "x", "--unified=3\n", "--unified=12345", "--ext-diff"]) {
+      expect(() => diffCommits(".", "base", "HEAD", [option])).toThrow(/not allowed/);
+    }
+  });
+});
+
+// -- 2. Ratchet --------------------------------------------------------------
+
+const LAUNCHERS = new Set(["gitexec.ts", "executor.ts"]);
+// Modules whose exports start programs or run code in another process.
+const LAUNCH_MODULES = new Set([
+  "child_process", "node:child_process", "worker_threads", "node:worker_threads",
+  "cluster", "node:cluster",
+]);
+// Names that reach a program or code by another road.
+const LAUNCH_NAMES = new Set([
+  "eval", "Function", "binding", "_linkedBinding", "dlopen", "Bun", "Deno",
+]);
+
+/**
+ * Line numbers where TypeScript or JavaScript source could start a program:
+ *
+ * ```
+ * import/export ... from "child_process"   a launching module (also
+ * "child_process" anywhere as a string     worker_threads, cluster)
+ * require(x), import(x), req(x)            x not a plain string; req is
+ *                                          any name bound from
+ *                                          createRequire(...)
+ * eval, Function, process.binding,         code or a program by
+ * process.dlopen, Bun, Deno                another road
+ * "git", `git`                             git named as a whole string
+ * ```
+ * Babel's parser (TypeScript 7 ships no
+ * parser API) keeps comments and string contents apart, so a word in a
+ * comment or a message is not a hit, and `RegExp#exec` is not mistaken for
+ * child_process.exec.
+ */
+type AstNode = { type: string; loc?: { start: { line: number } } | null; [key: string]: unknown };
+
+function launchSites(source: string): number[] {
+  const file = parse(source, {
+    sourceType: "module",
+    plugins: ["typescript"],
+    errorRecovery: false,
+  }) as unknown as AstNode;
+  const found = new Set<number>();
+  const hit = (node: AstNode) => found.add(node.loc?.start.line ?? 0);
+  // Every name bound from createRequire(...) loads modules like require.
+  const requirers = new Set(["require"]);
+  const collect = (node: AstNode): void => {
+    const init = node.init as AstNode | undefined;
+    const id = node.id as AstNode | undefined;
+    if (node.type === "VariableDeclarator" && init?.type === "CallExpression" &&
+      (init.callee as AstNode).type === "Identifier" &&
+      (init.callee as AstNode).name === "createRequire" && id?.type === "Identifier") {
+      requirers.add(id.name as string);
+    }
+    forEachChild(node, collect);
+  };
+  collect(file);
+  const literal = (node: unknown): string | null => {
+    const n = node as AstNode | undefined;
+    if (n?.type === "StringLiteral") return n.value as string;
+    if (n?.type === "TemplateLiteral" && (n.expressions as unknown[]).length === 0) {
+      return ((n.quasis as AstNode[])[0].value as { cooked: string }).cooked;
+    }
+    return null;
+  };
+  const launching = (name: string | null) => name === null || LAUNCH_MODULES.has(name);
+
+  const visit = (node: AstNode): void => {
+    switch (node.type) {
+      case "ImportDeclaration":
+      case "ExportNamedDeclaration":
+      case "ExportAllDeclaration": {
+        const name = literal(node.source);
+        if (name !== null && LAUNCH_MODULES.has(name)) hit(node);
+        break;
+      }
+      case "TSExternalModuleReference":
+        if (launching(literal(node.expression))) hit(node);
+        break;
+      case "ImportExpression":
+        if (launching(literal(node.source))) hit(node);
+        break;
+      case "CallExpression": {
+        const callee = node.callee as AstNode;
+        const required = callee.type === "Identifier" && requirers.has(callee.name as string);
+        if (callee.type === "Import" || required) {
+          if (launching(literal((node.arguments as unknown[])[0]))) hit(node);
+        }
+        break;
+      }
+      case "Identifier":
+        if (LAUNCH_NAMES.has(node.name as string)) hit(node);
+        break;
+      case "StringLiteral":
+        if (node.value === "git" || LAUNCH_MODULES.has(node.value as string)) hit(node);
+        break;
+      case "TemplateLiteral":
+        if (literal(node) === "git") hit(node);
+        break;
+    }
+    forEachChild(node, visit);
+  };
+  visit(file);
+  return Array.from(found).sort((a, b) => a - b);
+}
+
+function forEachChild(node: AstNode, fn: (child: AstNode) => void): void {
+  for (const [key, child] of Object.entries(node)) {
+    if (key === "loc" || key === "extra") continue;
+    for (const c of Array.isArray(child) ? child : [child]) {
+      if (c && typeof c === "object" && typeof (c as AstNode).type === "string") fn(c as AstNode);
+    }
+  }
+}
+
+describe("ratchet", () => {
+  it("detects planted launches", () => {
+    const cases: Array<[string, number[]]> = [
+      ['import { spawn } from "node:child_process";', [1]],
+      ['import * as cp from "child_process";', [1]],
+      ['export { exec } from "node:child_process";', [1]],
+      ['const cp = require("child_process");', [1]],
+      ['import cp = require("node:child_process");', [1]],
+      ["const cp = require(name);", [1]],
+      ['const cp = await import("node:" + "child_process");', [1]],
+      ['import { Worker } from "node:worker_threads";', [1]],
+      ['const req = createRequire(import.meta.url);\nreq(name);', [2]],
+      ['const req = createRequire(import.meta.url);\nreq("node:child_process");', [2]],
+      ['const req = createRequire(import.meta.url);\nreq("@scope/pkg");', []],
+      ['const m = "child_process";', [1]],
+      ['process.binding("spawn_sync");', [1]],
+      ['process.dlopen(module, "x.node");', [1]],
+      ["eval(code);", [1]],
+      ['new Function("return 1")();', [1]],
+      ['Bun.spawn(["x"]);', [1]],
+      ['new Deno.Command("x");', [1]],
+      ['const argv = ["git", "diff"];', [1]],
+      ["const argv = [`git`];", [1]],
+      ["// spawn and git in a comment\nconst x = 1;", []],
+      ['console.log("run git diff");', []],
+      ["const m = /x/.exec(line);", []],
+      ['import * as fs from "node:fs";', []],
+      ['const x = await import("./local.js");', []],
+    ];
+    for (const [source, lines] of cases) {
+      expect(launchSites(source), source).toEqual(lines);
+    }
+  });
+
+  it("finds launches only in gitexec.ts and executor.ts", () => {
+    const files = [
+      ...listFiles(path.join(packageRoot, "src")),
+      ...listFiles(path.join(packageRoot, "scripts")),
+    ].filter((file) => /\.(?:ts|mts|js|mjs|cjs)$/.test(file));
+    expect(files.length).toBeGreaterThan(10);
+    const offenders = files.flatMap((file) => {
+      if (path.dirname(file) === path.join(packageRoot, "src") && LAUNCHERS.has(path.basename(file))) {
+        return [];
+      }
+      return launchSites(fs.readFileSync(file, "utf-8")).map(
+        (line) => `${path.relative(packageRoot, file)}:${line}`,
+      );
+    });
+    expect(offenders, "start git through gitexec.ts").toEqual([]);
+  });
+});
+
+// -- Hostile repository fixture ----------------------------------------------
+
+/**
+ * A two-commit repository, a trap script that leaves a marker, and an
+ * environment that ignores the runner's own git configuration.
+ */
+class Hostile {
+  readonly root: string;
+  readonly dir: string;
+  readonly marker: string;
+  readonly trap: string;
+  readonly env: NodeJS.ProcessEnv;
+
+  constructor() {
+    this.root = tempDir();
+    this.dir = path.join(this.root, "repo");
+    this.marker = path.join(this.root, "trap-fired");
+    this.trap = path.join(this.root, "trap.sh");
+    this.env = { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" };
+    for (const key of PROXY_VARIABLES) delete this.env[key];
+    fs.writeFileSync(this.trap, `#!/bin/sh\ntouch '${this.marker}'\ncat "$1" 2>/dev/null\nexit 0\n`, { mode: 0o755 });
+    fs.mkdirSync(this.dir);
+    this.git("init", "-q", "-b", "main");
+    this.write("code/packages/typescript/demo/BUILD", "npm test\n");
+    this.write("code/packages/typescript/demo/ci.txt", "one\n");
+    this.git("add", "-A");
+    this.git("commit", "-qm", "base");
+    this.git("branch", "base");
+    this.write("code/packages/typescript/demo/BUILD", "npm test\nnpm run lint\n");
+    this.write("code/packages/typescript/demo/ci.txt", "two\n");
+    this.git("add", "-A");
+    this.git("commit", "-qm", "change");
+  }
+
+  git(...args: string[]): string {
+    return this.gitIn(this.dir, ...args);
+  }
+
+  gitIn(cwd: string, ...args: string[]): string {
+    return execFileSync("git", [
+      "-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false", ...args,
+    ], { cwd, env: this.env, encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"] }).trim();
+  }
+
+  /** The negative control: an unhardened git. */
+  plain(args: string[], extraEnv: NodeJS.ProcessEnv = {}): { out: string; ok: boolean } {
+    const result = spawnSync("git", args, {
+      cwd: this.dir, env: { ...this.env, ...extraEnv }, encoding: "utf-8", timeout: 30_000,
+    });
+    return { out: result.stdout ?? "", ok: result.status === 0 };
+  }
+
+  write(rel: string, body: string): void {
+    const file = path.join(this.dir, rel);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, body);
+  }
+
+  tripped(): boolean {
+    if (!fs.existsSync(this.marker)) return false;
+    fs.unlinkSync(this.marker);
+    return true;
+  }
+
+  dropObject(oid: string): void {
+    fs.unlinkSync(path.join(this.dir, ".git", "objects", oid.slice(0, 2), oid.slice(2)));
+  }
+
+  claimPartialClone(url: string): void {
+    this.git("config", "core.repositoryformatversion", "1");
+    this.git("config", "extensions.partialClone", "origin");
+    this.git("config", "remote.origin.promisor", "true");
+    this.git("config", "remote.origin.url", url);
+  }
+
+  /** Make ci.yml's last commit a shared (non-toolchain) edit. */
+  ciEdit(): this {
+    this.write(CI, "jobs:\n  build:\n    runs-on: ubuntu-latest\n");
+    this.git("add", "-A");
+    this.git("commit", "-qm", "ci");
+    this.git("branch", "-f", "base");
+    this.write(CI, "jobs:\n  build:\n    runs-on: ubuntu-24.04\n");
+    this.git("add", "-A");
+    this.git("commit", "-qm", "ci change");
+    return this;
+  }
+}
+
+function tempDir(): string {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "gitexec-test-"));
+}
+
+function plainSync(dir: string, ...args: string[]): void {
+  execFileSync("git", args, {
+    cwd: dir,
+    env: { ...process.env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: "/dev/null" },
+    stdio: "ignore",
+  });
+}
+
+function restore(key: string, value: string | undefined): void {
+  if (value === undefined) delete process.env[key];
+  else process.env[key] = value;
+}
+
+function listFiles(dir: string): string[] {
+  return fs.readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
+    entry.isDirectory() ? listFiles(path.join(dir, entry.name)) : [path.join(dir, entry.name)],
+  );
+}
+
+function tsxCli(): string {
+  return path.join(packageRoot, "node_modules", "tsx", "dist", "cli.mjs");
+}
+
+function allToolchains(): Set<string> {
+  return unreadableCIWorkflowChange().toolchains;
+}
+
+/** Run fn with the proxy variables removed from this process. */
+function withoutProxies<T>(fn: () => T): T {
+  const saved = PROXY_VARIABLES.map((key) => [key, process.env[key]] as const);
+  for (const key of PROXY_VARIABLES) delete process.env[key];
+  try {
+    return fn();
+  } finally {
+    for (const [key, value] of saved) restore(key, value);
+  }
+}
+
+/**
+ * The fail-closed fallback also answers "full rebuild", so a test that
+ * checks only that answer cannot tell a read patch from an unreadable one.
+ * This checks that the hardened git really read the edit's hunk.
+ */
+function expectReadCIEdit(h: Hostile, label: string): void {
+  const patch = getFileDiff(h.dir, "base", CI);
+  expect(patch, `${label}: the patch was unreadable`).not.toBeNull();
+  expect(patch, label).toContain("+    runs-on: ubuntu-24.04\n");
+  expect(analyzeCIWorkflowChanges(h.dir, "base").requiresFullRebuild, label).toBe(true);
+}
+
+// -- 3. Planted programs -----------------------------------------------------
+
+describe("planted programs", () => {
+  posixOnly("a patch diff runs no external diff or textconv", () => {
+    const h = new Hostile();
+    for (const key of ["diff.external", "diff.trap.textconv"]) {
+      h.git("config", key, h.trap);
+      h.write(".git/info/attributes", "* diff=trap\n");
+      h.plain(["diff", "--unified=0", "base...HEAD", "--", "code/packages/typescript/demo/ci.txt"]);
+      expect(h.tripped(), `negative control: ${key} did not fire`).toBe(true);
+      const patch = getFileDiff(h.dir, "base", "code/packages/typescript/demo/ci.txt");
+      expect(patch).toContain("+two");
+      expect(h.tripped(), `the build tool's patch diff ran ${key}`).toBe(false);
+      h.git("config", "--unset", key);
+    }
+  });
+
+  posixOnly("the change list runs no fsmonitor", () => {
+    const h = new Hostile();
+    h.git("config", "core.fsmonitor", h.trap);
+    h.plain(["diff", "--name-only"]);
+    expect(h.tripped(), "negative control: core.fsmonitor did not fire").toBe(true);
+    // runGit refuses a working-tree diff outright, so check the -c layer by
+    // itself with the same arguments and environment.
+    const layer = spawnSync("git", gitArgs("diff", "--name-only"), {
+      cwd: h.dir, env: gitEnv(), stdio: ["ignore", "pipe", "pipe"],
+    });
+    expect(layer.status).toBe(0);
+    expect(h.tripped(), "the hardened arguments ran core.fsmonitor").toBe(false);
+    expect(getChangedFiles(h.dir, "base")).toEqual([
+      "code/packages/typescript/demo/BUILD",
+      "code/packages/typescript/demo/ci.txt",
+    ]);
+    expect(h.tripped()).toBe(false);
+  });
+
+  posixOnly("no diff reads the working tree", () => {
+    const h = new Hostile();
+    h.git("commit", "--allow-empty", "-qm", "fix..thing");
+    h.git("config", "filter.t.clean", h.trap);
+    h.write(".git/info/attributes", "* filter=t\n");
+    const stale = path.join(h.dir, "code/packages/typescript/demo/ci.txt");
+    const makeStale = () => fs.utimesSync(stale, 1, 1);
+    makeStale();
+    h.plain(["diff", "--name-only"]);
+    expect(h.tripped(), "negative control: filter.t.clean did not run").toBe(true);
+    for (const shape of [["-G", "x", "HEAD", "--"], [":/fix..thing", "--"]]) {
+      makeStale();
+      h.plain(["diff", "--name-only", ...shape]);
+      expect(h.tripped(), `negative control: ${shape.join(" ")} did not reach the work tree`).toBe(true);
+    }
+    for (const base of ["base", ":/fix..thing", "HEAD^{/fix..thing}", "-G", "--cached", "x..y",
+      "--default=HEAD", "--all", "", "-", "--output=x"]) {
+      for (const mergeBase of [true, false]) {
+        makeStale();
+        diffCommits(h.dir, base, "HEAD", ["--name-only"], { mergeBase });
+        expect(h.tripped(), `diffCommits(${JSON.stringify(base)}) ran the clean filter`).toBe(false);
+      }
+    }
+    for (const optionLike of ["-G", "--default=HEAD", "--all", "--output=x"]) {
+      expect(diffCommits(h.dir, optionLike, "HEAD", ["--name-only"]).ok).toBe(false);
+    }
+    expect(fs.existsSync(path.join(h.dir, "x"))).toBe(false);
+    const result = diffCommits(h.dir, "base", "HEAD", ["--name-only"]);
+    expect(result.ok).toBe(true);
+    expect(result.stdout.toString("utf-8")).toContain("ci.txt");
+  });
+});
+
+// -- 4. No fetch ---------------------------------------------------------------
+
+function partialCloneWithTrappedUploadPack(h: Hostile): void {
+  const tree = h.git("rev-parse", "HEAD:code/packages/typescript/demo");
+  h.claimPartialClone(h.dir);
+  h.git("config", "remote.origin.uploadpack", h.trap);
+  h.git("config", "protocol.file.allow", "always");
+  h.dropObject(tree);
+  h.plain(["diff", "--name-only", "base...HEAD", "--"]);
+  expect(h.tripped(), "negative control: a plain diff did not lazy-fetch").toBe(true);
+}
+
+describe("no fetch", () => {
+  posixOnly("no lazy fetch runs upload-pack", () => {
+    const h = new Hostile();
+    partialCloneWithTrappedUploadPack(h);
+    expect(getChangedFiles(h.dir, "base")).toEqual([]);
+    expect(h.tripped(), "the build tool's git lazy-fetched, running upload-pack").toBe(false);
+    const result = diffCommits(h.dir, "base", "HEAD", ["--name-only"]);
+    expect(result.ok).toBe(false);
+    expect(FETCH_REFUSED.some((reason) => result.stderr.includes(reason)), result.stderr).toBe(true);
+    expect(h.tripped()).toBe(false);
+  });
+
+  posixOnly("each fetch layer holds on its own", () => {
+    const h = new Hostile();
+    partialCloneWithTrappedUploadPack(h);
+    const layers: Array<[string, string, string, string]> = [
+      ["GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "file", "lazy fetching disabled"],
+      ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH", "0", "not allowed"],
+    ];
+    for (const [kept, dropped, value, reason] of layers) {
+      const result = spawnSync("git", gitArgs("diff", "--name-only", "base", "HEAD", "--"), {
+        cwd: h.dir, env: { ...gitEnv(), [dropped]: value }, encoding: "utf-8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      if (kept === "GIT_NO_LAZY_FETCH" && !result.stderr.includes(reason)) {
+        h.tripped(); // this git predates GIT_NO_LAZY_FETCH
+        continue;
+      }
+      expect(result.status).not.toBe(0);
+      expect(result.stderr, `${kept} alone`).toContain(reason);
+      expect(h.tripped(), `${kept} alone did not stop upload-pack`).toBe(false);
+    }
+  });
+
+  posixOnly("makes no https request", async () => {
+    const h = new Hostile();
+    let connections = 0;
+    const server = net.createServer((socket) => {
+      connections += 1;
+      socket.destroy();
+    });
+    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+    try {
+      const port = (server.address() as net.AddressInfo).port;
+      const victim = path.join(h.root, "victim");
+      fs.writeFileSync(victim, "victim-original");
+      const blob = h.git("rev-parse", "base:code/packages/typescript/demo/ci.txt");
+      h.claimPartialClone(`https://127.0.0.1:${port}/repo`);
+      h.git("config", "http.cookieFile", victim);
+      h.git("config", "http.saveCookies", "true");
+      h.git("config", "http.sslVerify", "false");
+      h.dropObject(blob);
+      // The control runs asynchronously so this process can accept the
+      // connection while git waits on it.
+      await promisify(execFile)("git", [
+        "diff", "--unified=0", "base...HEAD", "--", "code/packages/typescript/demo/ci.txt",
+      ], {
+        cwd: h.dir, env: { ...h.env, GIT_ALLOW_PROTOCOL: "https", GIT_TERMINAL_PROMPT: "0" }, timeout: 30_000,
+      }).catch(() => undefined);
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(connections, "negative control: a plain diff did not try to fetch over https").toBeGreaterThan(0);
+      connections = 0;
+      // The build tool's git runs synchronously: a connection would wait in
+      // the listen backlog, git would wait on it, and the timeout ends both.
+      const patch = withoutProxies(() =>
+        getFileDiff(h.dir, "base", "code/packages/typescript/demo/ci.txt", 5_000),
+      );
+      expect(patch).toBeNull();
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(connections, "the build tool's git made an https connection").toBe(0);
+      expect(fs.readFileSync(victim, "utf-8")).toBe("victim-original");
+    } finally {
+      await new Promise((resolve) => server.close(resolve));
+    }
+  });
+});
+
+// -- 5. Submodules -------------------------------------------------------------
+
+describe("submodules", () => {
+  posixOnly("a submodule diff starts no unhardened child", () => {
+    const h = new Hostile();
+    const sub = path.join(h.root, "sub");
+    fs.mkdirSync(sub);
+    h.gitIn(sub, "init", "-q", "-b", "main");
+    fs.writeFileSync(path.join(sub, "f.txt"), "a\n");
+    h.gitIn(sub, "add", "-A");
+    h.gitIn(sub, "commit", "-qm", "a");
+    h.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "vendored");
+    h.git("commit", "-qm", "add submodule");
+    h.git("branch", "-f", "base");
+    const vendored = path.join(h.dir, "vendored");
+    fs.writeFileSync(path.join(vendored, "f.txt"), "b\n");
+    h.gitIn(vendored, "commit", "-qam", "change inside");
+    h.git("commit", "-qam", "bump submodule");
+    h.git("config", "diff.submodule", "diff");
+    h.gitIn(vendored, "config", "diff.external", h.trap);
+    h.plain(["diff", "--no-ext-diff", "base...HEAD", "--", "vendored"]);
+    expect(h.tripped(), "negative control: the submodule child diff did not run diff.external").toBe(true);
+    expect(getFileDiff(h.dir, "base", "vendored")).not.toBeNull();
+    expect(h.tripped(), "the build tool's diff started an unhardened submodule child diff").toBe(false);
+    // Each of the two layers keeps the child diff from starting by itself.
+    const full = gitArgs("diff", "base", "HEAD", "--", "vendored");
+    const withoutConfig = full.filter((_, i) => !(
+      (full[i] === "-c" && full[i + 1] === "diff.submodule=short") ||
+      (full[i] === "diff.submodule=short" && full[i - 1] === "-c")));
+    const withoutOption = full.filter((arg) => arg !== "--submodule=short");
+    for (const [label, args] of [["-c diff.submodule=short", withoutConfig], ["--submodule=short", withoutOption]] as const) {
+      expect(args.length, label).toBeLessThan(full.length);
+      spawnSync("git", args, { cwd: h.dir, env: gitEnv(), stdio: ["ignore", "pipe", "pipe"] });
+      expect(h.tripped(), `without ${label}`).toBe(false);
+    }
+  });
+});
+
+// -- 6. Fail closed --------------------------------------------------------------
+
+describe("fail closed", () => {
+  it("an unreadable ci.yml patch forces a full rebuild", () => {
+    const notARepo = tempDir();
+    expect(getFileDiff(notARepo, "base", CI)).toBeNull();
+    const change = analyzeCIWorkflowChanges(notARepo, "base");
+    expect(change.requiresFullRebuild).toBe(true);
+    expect(change.toolchains).toEqual(allToolchains());
+    expect(allToolchains().size).toBeGreaterThan(10);
+  });
+
+  it("a shared ci.yml edit needs a full rebuild in a clean repo", () => {
+    const h = new Hostile().ciEdit();
+    expectReadCIEdit(h, "clean repo");
+  });
+
+  posixOnly("color config cannot hide ci.yml lines", () => {
+    const h = new Hostile().ciEdit();
+    for (const key of ["color.diff", "color.ui"]) {
+      h.git("config", key, "always");
+      const { out } = h.plain(["diff", "--unified=0", "base...HEAD", "--", CI]);
+      expect(out, `negative control: ${key} did not color`).toContain("\x1b[");
+      expectReadCIEdit(h, key);
+      h.git("config", "--unset", key);
+    }
+  });
+
+  posixOnly("a binary attribute cannot hide ci.yml lines", () => {
+    const h = new Hostile().ciEdit();
+    const cases: Array<[string, string[] | null]> = [
+      [`${CI} -diff\n`, null],
+      [`${CI} diff=bin\n`, ["diff.bin.binary", "true"]],
+    ];
+    for (const [attributes, config] of cases) {
+      h.write(".git/info/attributes", attributes);
+      if (config) h.git("config", ...config);
+      const { out } = h.plain(["diff", "--unified=0", "base...HEAD", "--", CI]);
+      expect(out, `negative control: ${attributes}`).toContain("Binary files");
+      expectReadCIEdit(h, attributes);
+    }
+  });
+
+  posixOnly("a relocated work tree cannot empty answers", () => {
+    const h = new Hostile().ciEdit();
+    h.git("config", "core.worktree", path.dirname(h.dir));
+    h.git("config", "diff.relative", "true");
+    const { out, ok } = h.plain(["diff", "--name-only", "base...HEAD", "--"]);
+    expect(ok && out === "", "negative control").toBe(true);
+    expect(getChangedFiles(h.dir, "base")).toEqual([CI]);
+    expectReadCIEdit(h, "relocated work tree");
+    // Each of the two layers keeps the answer whole by itself.
+    for (const dropped of ["--work-tree=.", "--no-relative"]) {
+      const args = gitArgs("diff", "--name-only", "base", "HEAD", "--").filter((arg) => arg !== dropped);
+      const result = spawnSync("git", args, {
+        cwd: h.dir, env: gitEnv(), encoding: "utf-8", stdio: ["ignore", "pipe", "pipe"],
+      });
+      expect(result.status, `without ${dropped}`).toBe(0);
+      expect(result.stdout, `without ${dropped}`).toBe(`${CI}\n`);
+    }
+  });
+
+  it("tells a readable patch from a header without a hunk", () => {
+    expect(isReadablePatch("")).toBe(true);
+    expect(isReadablePatch("diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n-a\n+b\n")).toBe(true);
+    expect(isReadablePatch("diff --git a/x b/x\nBinary files a/x and b/x differ\n")).toBe(false);
+    expect(isReadablePatch("diff --git a/x b/x\nold mode 100644\nnew mode 100755\n")).toBe(false);
+  });
+
+  it("an empty patch for a listed ci.yml forces a full rebuild", () => {
+    // The CLI asks only after git listed ci.yml as changed, so an empty patch
+    // here means the read went wrong, not that nothing changed. A repo whose
+    // ci.yml did not change gives git's empty answer for real.
+    const h = new Hostile();
+    expect(getFileDiff(h.dir, "base", CI)).toBe("");
+    const change = analyzeCIWorkflowChanges(h.dir, "base");
+    expect(change.requiresFullRebuild).toBe(true);
+    expect(change.toolchains).toEqual(allToolchains());
+  });
+
+  posixOnly("a mode-only ci.yml change forces a full rebuild", () => {
+    const h = new Hostile().ciEdit();
+    h.git("branch", "-f", "base");
+    h.git("update-index", "--chmod=+x", CI);
+    h.git("commit", "-qm", "mode only");
+    expect(getFileDiff(h.dir, "base", CI)).toBeNull();
+    const change = analyzeCIWorkflowChanges(h.dir, "base");
+    expect(change.requiresFullRebuild).toBe(true);
+    expect(change.toolchains).toEqual(allToolchains());
+  });
+
+  it("a missing ci.yml blob forces a full rebuild", () => {
+    const h = new Hostile().ciEdit();
+    const blob = h.git("rev-parse", `HEAD:${CI}`);
+    h.claimPartialClone(h.dir);
+    h.dropObject(blob);
+    expect(getChangedFiles(h.dir, "base")).toContain(CI);
+    expect(getFileDiff(h.dir, "base", CI)).toBeNull();
+    expect(analyzeCIWorkflowChanges(h.dir, "base").requiresFullRebuild).toBe(true);
+  });
+
+  posixOnly("a blocked step ends diffCommits at once", () => {
+    const h = new Hostile();
+    const fifo = path.join(h.root, "include.fifo");
+    execFileSync("mkfifo", [fifo]);
+    h.git("config", "include.path", fifo);
+    const started = Date.now();
+    const result = diffCommits(h.dir, "base", "HEAD", ["--name-only"], { timeoutMs: 500 });
+    expect(result.ok).toBe(false);
+    expect(result.timedOut).toBe(true);
+    expect(Date.now() - started).toBeLessThan(1_400);
+  });
+
+  posixOnly("a blocking config include times out to a full rebuild", () => {
+    const h = new Hostile().ciEdit();
+    const fifo = path.join(h.root, "include.fifo");
+    execFileSync("mkfifo", [fifo]);
+    h.git("config", "include.path", fifo);
+    const started = Date.now();
+    const change = analyzeCIWorkflowChanges(h.dir, "base", 1_000);
+    expect(change.requiresFullRebuild).toBe(true);
+    expect(change.toolchains).toEqual(allToolchains());
+    // One timeout in all: no later step or two-dot retry waits again.
+    expect(Date.now() - started).toBeLessThan(1_900);
+    // The change list fails the same way, once.
+    const listStarted = Date.now();
+    expect(getChangedFiles(h.dir, "base", 1_000)).toEqual([]);
+    expect(Date.now() - listStarted).toBeLessThan(1_900);
+  });
+
+  it("a shared ci.yml edit alone plans every package", () => {
+    const h = new Hostile().ciEdit();
+    const plan = path.join(h.root, "plan.json");
+    const result = spawnSync(process.execPath, [
+      tsxCli(), path.join(packageRoot, "src", "index.ts"),
+      "--root", h.dir, "--diff-base", "base", "--emit-plan", "--plan-file", plan,
+    ], { encoding: "utf-8", timeout: 60_000 });
+    expect(result.error).toBeUndefined();
+    expect(result.status, result.stderr).toBe(0);
+    const emitted = JSON.parse(fs.readFileSync(plan, "utf-8"));
+    expect(emitted.force).toBe(true);
+    expect(emitted.affected_packages).toBeNull();
+  }, 90_000);
+});
