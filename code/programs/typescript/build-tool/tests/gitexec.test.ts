@@ -180,6 +180,16 @@ const LAUNCH_MODULES = new Set([
   "child_process", "node:child_process", "worker_threads", "node:worker_threads",
   "cluster", "node:cluster", "vm", "node:vm", "inspector", "node:inspector",
 ]);
+// The only modules src/ and scripts/ may load, besides relative paths. An
+// allowlist, not a denylist: Node keeps adding builtins that run code or
+// start processes (repl, inspector/promises, test runners), and a new one
+// must be reviewed here before it can be imported.
+const ALLOWED_SPECIFIERS = new Set([
+  "node:crypto", "node:fs", "node:module", "node:os", "node:path", "node:url", "node:util",
+  "@coding-adventures/starlark-interpreter",
+]);
+const allowedSpecifier = (name: string) =>
+  name.startsWith("./") || name.startsWith("../") || ALLOWED_SPECIFIERS.has(name);
 // Names that reach a program or code by another road.
 const LAUNCH_NAMES = new Set([
   "eval", "Function", "binding", "_linkedBinding", "dlopen", "getBuiltinModule",
@@ -229,10 +239,16 @@ const LAUNCH_NAMES = new Set([
  * loader, and compares them with an exact allowlist. Whatever a misread `/`
  * hides from the token rules is still raw text.
  *
- * Known gaps, shared with a parser-based check: computed member access
- * (`process["bin" + "ding"]`), the Function constructor reached without its
- * name (`(() => {}).constructor`), and module names split across template
- * chunks (`` `child_${""}process` ``).
+ * Modules load only from an allowlist (`ALLOWED_SPECIFIERS`), checked both
+ * on tokens and on raw text, so a builtin that runs code (repl,
+ * inspector/promises, the test runner) cannot be imported unreviewed.
+ *
+ * Known gap: a property key computed in another statement
+ * (`const k = "constr" + "uctor"; f[k](code)`) reaches the Function
+ * constructor, or anything else, and no text rule can see it. A static
+ * check is cumulative friction, not a proof; a runtime layer (running the
+ * non-launcher tests under Node's permission model without child-process
+ * or worker access) is the independent check for that class.
  */
 type Token =
   | { kind: "name"; text: string; line: number }
@@ -550,6 +566,12 @@ function launchSites(source: string): number[] {
     }
     if (t.kind !== "name") return;
     if (LAUNCH_NAMES.has(t.text)) found.add(t.line);
+    // Every module named after `from`, `import` or a requirer must be allowed.
+    const next = at(k + 1);
+    const loaded = (t.text === "from" || t.text === "import") && next?.kind === "string" ? next
+      : (t.text === "import" || requirers.has(t.text)) && isPunct(next, "(") && at(k + 2)?.kind === "string"
+        ? at(k + 2) : undefined;
+    if (loaded?.kind === "string" && !allowedSpecifier(loaded.value)) found.add(t.line);
     // `name("plain string")` or `name("plain string",)`.
     const plainCall = () => isPunct(at(k + 1), "(") && at(k + 2)?.kind === "string" &&
       (isPunct(at(k + 3), ")") || (isPunct(at(k + 3), ",") && isPunct(at(k + 4), ")")));
@@ -579,7 +601,8 @@ describe("ratchet", () => {
       ['import { Worker } from "node:worker_threads";', [1]],
       ['const req = createRequire(import.meta.url);\nreq(name);', [2]],
       ['const req = createRequire(import.meta.url);\nreq("node:child_process");', [2]],
-      ['const req = createRequire(import.meta.url);\nreq("@scope/pkg");', []],
+      ['const req = createRequire(import.meta.url);\nreq("@coding-adventures/starlark-interpreter");', []],
+      ['const req = createRequire(import.meta.url);\nreq("@scope/pkg");', [2]],
       ['const m = "child_process";', [1]],
       ['process.binding("spawn_sync");', [1]],
       ['process.dlopen(module, "x.node");', [1]],
@@ -621,7 +644,15 @@ describe("ratchet", () => {
       ['const req = createRequire(import.meta.url);\n(req)(name);', [2]],
       ['const req = createRequire(import.meta.url);\nreq?.(name);', [2]],
       ['const req = createRequire(import.meta.url);\nconst r = req;', [2]],
-      ['const req = createRequire(import.meta.url);\nreq(\n  "@scope/pkg",\n);', []],
+      ['const req = createRequire(import.meta.url);\nreq(\n  "./local.js",\n);', []],
+      // Only allowlisted modules load (security review round 3).
+      ['import proc from "process";', [1]],
+      ['import { Session } from "node:inspector/promises";', [1]],
+      ['import * as repl from "node:repl";', [1]],
+      ['import { run } from "node:test";', [1]],
+      ['import "node:sqlite";', [1]],
+      ['export * from "some-package";', [1]],
+      ['import * as fs from "node:fs";\nimport { x } from "../x.js";', []],
       ['const m = require.resolve(name);', [1]],
       ['process.getBuiltinModule(name);', [1]],
       ['import * as vm from "node:vm";', [1]],
@@ -708,6 +739,14 @@ describe("ratchet", () => {
       'Reflect.get(process, "x");',
       "globalThis[k];",
       "Module._load(name);",
+      // Round-3 review.
+      'import proc from "process";',
+      'import { Session } from "node:inspector/promises";',
+      "import * as repl from 'node:repl';",
+      'export { run } from "node:test";',
+      'const p = global["process"];',
+      "global.process;",
+      'f["constr" + "uctor"]("x")();',
     ]) {
       expect(RAW_LAUNCH_TEXT.test(text), text).toBe(true);
     }
@@ -720,6 +759,9 @@ describe("ratchet", () => {
       "process.exit(code); process.env.X; process.argv.slice(2); process.cwd();",
       "const keys = Reflect.ownKeys(value);",
       "// a child process, or a process that runs; tests require BUILD maps",
+      "import { x } from '../x.js'; export * from './y.js';",
+      "/** Resolve all roles without treating a scoped selector as global. */",
+      " * append a dict to the global ``_targets`` list. After evaluation, we read",
     ]) {
       expect(RAW_LAUNCH_TEXT.test(text), text).toBe(false);
     }
@@ -767,6 +809,13 @@ const RAW_LAUNCH_TEXT = new RegExp([
   "\\bprocess\\s*(?:\\[|\\?\\.\\s*\\[|!|\\)|\\bas\\b|;|$)", "[=(,{:]\\s*process\\b(?!\\s*\\.)",
   "\\.\\.\\.\\s*process\\b", "\\bReflect\\b(?!\\.ownKeys\\b)", "\\bglobalThis\\b",
   "\\b_load\\b", "_resolveFilename", "_compile\\b",
+  // The process object by another name, and keys built by concatenation.
+  "[\"'`](?:node:)?process[\"'`]",
+  "\\bglobal\\s*(?:\\[|\\?|\\)|;|,|=|$|\\.\\s*[A-Za-z_$])", "[=(,{:]\\s*global\\b",
+  "\\[\\s*[\"'`][^\"'`]*[\"'`]\\s*\\+",
+  // A module named after from or import that is not relative or allowed.
+  `\\b(?:from|import)\\s*(["'])(?!\\.\\.?/)(?!(?:${[...ALLOWED_SPECIFIERS]
+    .map((name) => name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})\\1)`,
 ].join("|"));
 
 // Every line outside the launchers that holds launch text, as

@@ -83,8 +83,15 @@ tool runs now goes through one module, `src/gitexec.ts`.
   check that uses no lexer: raw lines holding launch words, any `\u`/`\x`
   escape, any `require` or `import` other than a static form or prose,
   `process` indexed, cast or handed on, `Reflect` other than `ownKeys`,
-  `globalThis` and `Module._load` must match an exact allowlist of seven
-  lines, so code a misread `/` hides from the token rules still shows. A
+  `globalThis`, `global`, `"process"`, a computed key built by `+`, and
+  `Module._load` must match an exact allowlist of seven lines, so code a
+  misread `/` hides from the token rules still shows. Modules load only
+  from an allowlist (seven `node:` builtins, the Starlark interpreter and
+  relative paths), checked on tokens and raw text, so a builtin that runs
+  code (`node:repl`, `node:inspector/promises`, `node:test`) cannot be
+  imported unreviewed. Known gap: a property key computed in another
+  statement (`f[k]` with `k = "constr" + "uctor"`) is invisible to any text
+  rule; the static check is friction, not a proof. A
   third fails on any file under `src/` or `scripts/` the
   scan does not read (`.tsx`, `.cts` and the rest are read; JSON is data).
 
