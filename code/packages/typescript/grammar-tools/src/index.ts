@@ -43,6 +43,7 @@ export type {
   GrammarElement,
   GrammarRule,
   ParserGrammar,
+  RelexRule,
 } from "./parser-grammar.js";
 export {
   ParserGrammarError,
@@ -51,6 +52,8 @@ export {
   ruleNames,
   grammarTokenReferences,
   grammarRuleReferences,
+  MAX_RELEX_RULES,
+  MAX_RELEX_FROM,
 } from "./parser-grammar.js";
 
 // Cross-validation

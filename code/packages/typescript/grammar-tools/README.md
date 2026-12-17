@@ -100,6 +100,26 @@ grammar-tools compile-grammar path/to/lang.grammar --out src/generated/parser-gr
 `--kind tokens` or `--kind grammar` when compiling from a non-standard file
 extension.
 
+### Relex rules (F12)
+
+A `.grammar` file may carry a `relex:` section: grammar data that tells the
+parser how to correct the lexer's first guess for context-dependent tokens.
+
+```text
+relex:
+  SLASH from REGEX                in mode div
+  REGEX from SLASH | SLASH_EQUALS in mode default
+```
+
+"When the grammar expects SLASH and finds a REGEX, lex that token again in
+mode `div`." Modes are the lexer's pattern groups. `parseParserGrammar`
+puts the rules in `grammar.relex` (absent when there is no section, so other
+grammars are unchanged), `crossValidate` checks every token and mode against
+the `.tokens` file, and `compileParserGrammar` emits them. The parser
+applies them only when built with `GrammarParser.withLexer`. Limits:
+`MAX_RELEX_RULES` rules, `MAX_RELEX_FROM` sources per rule, and one rule per
+(expected, found) pair. See `code/specs/F12-parser-driven-lexical-goals.md`.
+
 ## Grammar Element Types
 
 The parser grammar AST uses TypeScript discriminated unions. Each node has a `type` field:
