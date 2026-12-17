@@ -211,6 +211,12 @@ export function gitArgs(subcommand: string, ...args: string[]): string[] {
 /**
  * The inherited environment with the hardening on top. An inherited
  * `GIT_ALLOW_PROTOCOL=https` or `GIT_NO_LAZY_FETCH=0` loses.
+ *
+ * The hardening guards against a hostile *repository*, not against code in
+ * this process: PATH (which finds git) and every variable not overridden
+ * here are read at call time. So no other module may write process.env;
+ * the launch ratchet in tests/gitexec.test.ts allows only reads of a named
+ * variable outside gitexec.ts and executor.ts.
  */
 export function gitEnv(): NodeJS.ProcessEnv {
   return { ...process.env, ...HARDENED_ENV };

@@ -227,6 +227,11 @@ const PROCESS_MEMBERS = ["argv", "cwd", "env", "exit", "exitCode", "pid", "platf
 // Keys that reach the Function constructor or rewrite objects; as string
 // literals (`f["constructor"]`) they are hits like the names below.
 const REFLECTIVE_KEYS = new Set(["constructor", "prototype", "__proto__"]);
+// Reflection that enumerates an object's own keys finds the Function
+// constructor without naming it (security review round 6).
+const ENUMERATING_NAMES = new Set([
+  "getOwnPropertyNames", "getOwnPropertyDescriptors", "getOwnPropertySymbols", "setPrototypeOf",
+]);
 // Names that reach a program or code by another road.
 const LAUNCH_NAMES = new Set([
   "eval", "Function", "binding", "_linkedBinding", "dlopen", "getBuiltinModule", "execve",
@@ -574,6 +579,25 @@ function tokenize(source: string): Token[] {
   return tokens;
 }
 
+/** Whether the tokens from k on start an assignment (`=`, `+=`, `??=`, `++`). */
+function isAssignment(tokens: Token[], k: number): boolean {
+  const ops: string[] = [];
+  for (let j = k; j < tokens.length && j < k + 4; j += 1) {
+    const t = tokens[j];
+    if (t.kind !== "punct") break;
+    if (t.text === "++" || t.text === "--") return ops.length === 0;
+    if (t.text === "=") {
+      const comparison = tokens[j + 1]?.kind === "punct" && (tokens[j + 1] as { text: string }).text === "=";
+      // `<=` and `>=` compare; `<<=`, `>>=` and the rest assign.
+      const relational = ops.length === 1 && (ops[0] === "<" || ops[0] === ">");
+      return !comparison && !relational && !ops.includes("!") && !ops.includes("=");
+    }
+    if (!"+-*/%&|^?<>!".includes(t.text)) break;
+    ops.push(t.text);
+  }
+  return false;
+}
+
 function isNameToken(t: Token | undefined, text: string): boolean {
   return t?.kind === "name" && t.text === text;
 }
@@ -607,7 +631,16 @@ function launchSites(source: string, file = path.join(packageRoot, "src", "case.
       found.add(t.line);
     }
     if (t.kind !== "name") return;
-    if (LAUNCH_NAMES.has(t.text)) found.add(t.line);
+    if (LAUNCH_NAMES.has(t.text) || ENUMERATING_NAMES.has(t.text)) found.add(t.line);
+    // constructor, prototype and __proto__ as names: only a class
+    // constructor (`constructor(`) and Object.prototype are allowed, so
+    // `{ constructor: make } = fn` and `f.constructor` are hits.
+    if (REFLECTIVE_KEYS.has(t.text)) {
+      const classConstructor = t.text === "constructor" && isPunct(at(k + 1), "(");
+      const objectPrototype = t.text === "prototype" && isPunct(at(k - 1), ".") &&
+        isName(at(k - 2), "Object");
+      if (!classConstructor && !objectPrototype) found.add(t.line);
+    }
     // Every module named after `from`, `import` or a requirer must be allowed.
     const next = at(k + 1);
     const loaded = (t.text === "from" || t.text === "import") && next?.kind === "string" ? next
@@ -625,6 +658,16 @@ function launchSites(source: string, file = path.join(packageRoot, "src", "case.
       const listed = t.text === "process" && member?.kind === "name" &&
         PROCESS_MEMBERS.includes(member.text);
       if (!listed) found.add(t.line);
+      // process.env only as a read of a named variable: a write (PATH,
+      // NODE_OPTIONS, GIT_*) steers the launchers, which inherit it.
+      if (listed && member?.kind === "name" && member.text === "env") {
+        const envAt = dot + 1;
+        const after = at(envAt + 1);
+        const named = (isPunct(after, ".") && at(envAt + 2)?.kind === "name") ||
+          (isPunct(after, "?") && isPunct(at(envAt + 2), ".") && at(envAt + 3)?.kind === "name");
+        const end = isPunct(after, ".") ? envAt + 3 : envAt + 4;
+        if (!named || isAssignment(tokens, end) || isName(at(k - 1), "delete")) found.add(t.line);
+      }
     }
     // `name("plain string")` or `name("plain string",)`.
     const plainCall = () => isPunct(at(k + 1), "(") && at(k + 2)?.kind === "string" &&
@@ -715,6 +758,20 @@ describe("ratchet", () => {
       ["const g = global;", [1]],
       ['f["constructor"]("code")();', [1]],
       ['const k = "execve";', [1]],
+      // Round-6 review.
+      ["const { constructor: make } = (() => 0) as unknown as { constructor: Body };", [1]],
+      ["const f = (async () => 0).constructor;", [1]],
+      ["const p = Object.getOwnPropertyDescriptors(x);", [1]],
+      ["class A { constructor() {} }", []],
+      ["const ok = Object.prototype.hasOwnProperty.call(a, b);", []],
+      ['process.env.PATH = dir + ":" + process.env.PATH;', [1]],
+      ["process.env.PATH ??= dir;", [1]],
+      ["process.env.X += y;", [1]],
+      ["delete process.env.X;", [1]],
+      ["Object.assign(process.env, extra);", [1]],
+      ['process.env["PATH"] = dir;', [1]],
+      ["const out = process.env.GITHUB_OUTPUT;", []],
+      ["if (process.env.X === y || process.env.Y >= z) {}", []],
       ["const x = obj.process;", []],
       ['import proc from "process";', [1]],
       ['import { Session } from "node:inspector/promises";', [1]],
@@ -841,6 +898,14 @@ describe("ratchet", () => {
       'Reflect.get(process, "x");',
       "globalThis[k];",
       "Module._load(name);",
+      // Round-6 review.
+      "const { constructor: make } = (() => 0) as unknown as { constructor: Body };",
+      "Object.values(Object.getOwnPropertyDescriptors(Object.getPrototypeOf(() => 0)))",
+      "process.env.PATH = dir + path.delimiter + (process.env.PATH ?? \"\");",
+      "process.env.PATH ??= dir;",
+      "Object.assign(process.env, { NODE_OPTIONS: x });",
+      "delete process.env.GIT_DIR;",
+      "x = Function.prototype;",
       // Round-5 review.
       "const p = [process][0] as unknown as Record<string, Exec>;",
       "const p = /**/process/**/ as unknown;",
@@ -873,6 +938,9 @@ describe("ratchet", () => {
       "// tests require BUILD maps; a processor; process_count",
       "import { x } from './x.js'; export * from './y.js';",
       "process.exit(code); process?.env.X; process.argv.length;",
+      "const out = process.env.GITHUB_OUTPUT; if (process.env.A === b) {}",
+      "class A { constructor(readonly code: string) {} }",
+      "!Object.prototype.hasOwnProperty.call(packageSnapshot.buildFiles, \"BUILD\")",
     ]) {
       expect(RAW_LAUNCH_TEXT.test(text), text).toBe(false);
     }
@@ -942,6 +1010,15 @@ const RAW_LAUNCH_TEXT = new RegExp([
   // process anywhere but directly before a listed member (so aliased,
   // indexed, wrapped in comments, spaced, or process.execve); global anywhere.
   `\\bprocess\\b(?!\\??\\.(?:${PROCESS_MEMBERS.join("|")})\\b)`, "\\bglobal\\b", "node_modules[/\\\\]",
+  // constructor except a class constructor, prototype except
+  // Object.prototype, __proto__, and own-key enumeration.
+  "\\bconstructor\\b(?!\\s*\\()", "(?<!\\bObject\\.)\\bprototype\\b", "\\b__proto__\\b",
+  `\\b(?:${[...ENUMERATING_NAMES].join("|")})\\b`,
+  // process.env other than a read of a named variable: handed on, indexed,
+  // assigned, updated or deleted.
+  "\\bprocess\\??\\.env\\b(?!\\s*\\??\\.\\s*[A-Za-z_$])",
+  "\\bprocess\\??\\.env\\s*\\??\\.\\s*[A-Za-z_$][\\w$]*\\s*(?:(?:\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?|[-+*/%&|^])?=(?!=)|\\+\\+|--)",
+  "\\bdelete\\s+process\\b",
   // Launch names and reflective keys as string literals (f["constructor"]).
   `[\"'\`](?:${[...LAUNCH_NAMES, ...REFLECTIVE_KEYS].join("|")})[\"'\`]`,
   // The process object by another name, and keys built by concatenation.
@@ -962,6 +1039,7 @@ const RAW_ALLOWED = [
   'src/starlark-evaluator.ts: import { createRequire } from "node:module";',
   "src/starlark-evaluator.ts: const req = createRequire(import.meta.url);",
   "src/starlark-evaluator.ts: const { StarlarkInterpreter: Interpreter } = req(",
+  "src/resolver.ts: * Trim only spaces and tabs (`String.prototype.trim` also eats NBSP, ...).",
   // Prose that names a process or a global (comments, not code).
   "src/cache.ts: * To prevent corruption if the process is interrupted mid-write, we write to",
   "src/cache.ts: * corruption if the process is interrupted mid-write.",
