@@ -1,6 +1,7 @@
 package gitadapter_test
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"go/ast"
@@ -10,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -65,11 +67,16 @@ func TestCommandIsExactlyHardened(t *testing.T) {
 	if !reflect.DeepEqual(c.Args, want) {
 		t.Errorf("args =\n%q\nwant\n%q", c.Args, want)
 	}
-	wantEnv := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_OPTIONAL_LOCKS=0", "GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "LC_ALL=C"}
+	wantEnv := []string{
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "GIT_OPTIONAL_LOCKS=0",
+		"GIT_TERMINAL_PROMPT=0", "GIT_PAGER=cat", "LC_ALL=C",
+		"GIT_NO_LAZY_FETCH=1", "GIT_ALLOW_PROTOCOL=", "GIT_NO_REPLACE_OBJECTS=1",
+		"GIT_CEILING_DIRECTORIES=/",
+	}
 	if !reflect.DeepEqual(c.Env, wantEnv) {
 		t.Errorf("env = %q", c.Env)
 	}
-	if c.Program != "/usr/bin/git" || c.Dir != "/repo" || c.MaxStdoutBytes != sc.DefaultLimits().MaxInput {
+	if c.Program != "/usr/bin/git" || c.Dir != "/repo" || c.MaxStdoutBytes != sc.DefaultLimits().MaxInput+1 {
 		t.Errorf("command = %+v", c)
 	}
 	// The environment is a copy: changing it cannot change the next command.
@@ -89,6 +96,9 @@ func TestConfigRefusals(t *testing.T) {
 		{Program: "/git", RepoRoot: "repo", Runner: r, Limits: sc.DefaultLimits()},
 		{Program: "/git", RepoRoot: "", Runner: r, Limits: sc.DefaultLimits()},
 		{Program: "/git", RepoRoot: "/r", Runner: r},
+		{Program: "/git", RepoRoot: "/", Runner: r, Limits: sc.DefaultLimits()},
+		{Program: "/git", RepoRoot: `C:\`, Runner: r, Limits: sc.DefaultLimits()},
+		{Program: "/git", RepoRoot: "/r", Runner: r, Limits: sc.Limits{MaxChanges: 1, MaxPathBytes: 1, MaxInput: int(^uint(0) >> 1)}},
 	}
 	for i, g := range bad {
 		if _, err := g.Changes(context.Background(), q(t, "a", "b")); problem(err) != gitadapter.ProblemInvalidConfig {
@@ -106,6 +116,29 @@ func TestConfigRefusals(t *testing.T) {
 	}
 	if len(r.Commands()) != 0 {
 		t.Error("a refused configuration still ran git")
+	}
+}
+
+func TestCeilingIsTheParentOfRepoRoot(t *testing.T) {
+	cases := map[string]string{
+		"/work/repo":   "/work",
+		"/work/repo/":  "/work",
+		"/repo":        "/",
+		`C:\work\repo`: `C:\work`,
+		`C:\repo`:      `C:\`,
+		"c:/a/b":       "c:/a",
+		`D:\repo\`:     `D:\`,
+	}
+	for root, want := range cases {
+		g := adapter(&gittest.Runner{})
+		g.RepoRoot = root
+		c, err := g.Command(q(t, "a", "b"))
+		if err != nil {
+			t.Fatalf("%s: %v", root, err)
+		}
+		if got := c.Env[len(c.Env)-1]; got != "GIT_CEILING_DIRECTORIES="+want {
+			t.Errorf("%s: %s", root, got)
+		}
 	}
 }
 
@@ -178,6 +211,17 @@ func TestRunFailures(t *testing.T) {
 	if _, err := g.Changes(ctx, q(t, "a", "b")); problem(err) != gitadapter.ProblemOutputTooLarge {
 		t.Errorf("misbehaving runner trusted: %v", err)
 	}
+	// A Runner that truncates at the room it was given, instead of failing,
+	// must not yield a precise answer. Output of exactly MaxInput is fine.
+	g = adapter(&gittest.Runner{Stdout: []byte("M\x00ab\x00A\x00c\x00")})
+	g.Limits.MaxInput = 8 // the output is 9 bytes: exactly the room given
+	if _, err := g.Changes(ctx, q(t, "a", "b")); problem(err) != gitadapter.ProblemOutputTooLarge {
+		t.Errorf("truncating runner trusted: %v", err)
+	}
+	g.Limits.MaxInput = 9
+	if set, err := g.Changes(ctx, q(t, "a", "b")); err != nil || set.Len() != 2 {
+		t.Errorf("exact limit: %v", err)
+	}
 	_, err = adapter(&gittest.Runner{Stdout: []byte("M\x00/etc/passwd\x00")}).Changes(ctx, q(t, "a", "b"))
 	if problem(err) != gitadapter.ProblemPathRefused || !errors.Is(err, sc.ProblemAbsolutePath) {
 		t.Errorf("path: %v", err)
@@ -239,6 +283,29 @@ func TestParseNameStatusRefusals(t *testing.T) {
 	}
 	if got, err := gitadapter.ParseNameStatus([]byte("R0\x00a\x00b\x00C100\x00c\x00d\x00"), 10); err != nil || len(got) != 3 {
 		t.Errorf("score bounds: %v %v", got, err)
+	}
+}
+
+func TestParseMemoryIsBounded(t *testing.T) {
+	measure := func(f func()) uint64 {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		f()
+		runtime.ReadMemStats(&after)
+		return after.TotalAlloc - before.TotalAlloc
+	}
+	nuls := make([]byte, 16<<20)
+	if got := measure(func() { _, _ = gitadapter.ParseNameStatus(nuls, 1<<20) }); got > 1<<20 {
+		t.Errorf("NUL flood allocated %d bytes", got)
+	}
+	many := bytes.Repeat([]byte("M\x00a\x00"), 4<<20)
+	var err error
+	if got := measure(func() { _, err = gitadapter.ParseNameStatus(many, 1000) }); got > 1<<20 {
+		t.Errorf("many records allocated %d bytes", got)
+	}
+	if problem(err) != gitadapter.ProblemOutputTooLarge {
+		t.Errorf("many records: %v", err)
 	}
 }
 

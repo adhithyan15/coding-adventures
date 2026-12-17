@@ -78,33 +78,38 @@ func DecodeChangeList(data []byte, limits Limits) (Query, ChangeSet, error) {
 	if len(data) == 0 || data[len(data)-1] != listNewline[0] {
 		return Query{}, ChangeSet{}, fail(ProblemMissingFinalNewline, -1)
 	}
-	lines := strings.Split(string(data[:len(data)-1]), listNewline)
-	if len(lines) < 3 {
+	// Lines are read one at a time and only kept paths are copied, so memory
+	// stays proportional to MaxChanges however hostile the input is.
+	r := lineReader{data: data}
+	format, _ := r.next()
+	fromLine, ok1 := r.next()
+	toLine, ok2 := r.next()
+	if !ok1 || !ok2 {
 		return Query{}, ChangeSet{}, fail(ProblemIncompleteHeader, -1)
 	}
-	if lines[0] != ChangeListFormat {
+	if string(format) != ChangeListFormat {
 		return Query{}, ChangeSet{}, fail(ProblemWrongFormat, 1)
 	}
-	from, ok := headerRevision(lines[1], listFromPrefix)
+	from, ok := headerRevision(string(fromLine), listFromPrefix)
 	if !ok {
 		return Query{}, ChangeSet{}, fail(ProblemBadFromLine, 2)
 	}
-	to, ok := headerRevision(lines[2], listToPrefix)
+	to, ok := headerRevision(string(toLine), listToPrefix)
 	if !ok {
 		return Query{}, ChangeSet{}, fail(ProblemBadToLine, 3)
 	}
 	q := Query{From: from, To: to}
-	body := lines[3:]
-	if len(body) == 1 && body[0] == listEverything {
-		return q, EverythingChanged(), nil
-	}
-	if len(body) > limits.MaxChanges {
-		return Query{}, ChangeSet{}, fail(ProblemTooManyChanges, -1)
-	}
-	changes := make([]Change, 0, len(body))
-	for i, line := range body {
-		n := i + 4
-		word, path, ok := strings.Cut(line, listSeparator)
+	var changes []Change
+	for !r.done() {
+		n := r.number + 1
+		line, _ := r.next()
+		if n == 4 && r.done() && string(line) == listEverything {
+			return q, EverythingChanged(), nil
+		}
+		if len(changes) >= limits.MaxChanges {
+			return Query{}, ChangeSet{}, fail(ProblemTooManyChanges, -1)
+		}
+		word, path, ok := strings.Cut(string(line), listSeparator)
 		if !ok {
 			return Query{}, ChangeSet{}, fail(ProblemNotAChange, n)
 		}
@@ -115,7 +120,7 @@ func DecodeChangeList(data []byte, limits Limits) (Query, ChangeSet, error) {
 		if p := ValidatePath(path, limits.MaxPathBytes); p != ProblemNone {
 			return Query{}, ChangeSet{}, fail(p, n)
 		}
-		if i > 0 && path <= changes[i-1].Path {
+		if len(changes) > 0 && path <= changes[len(changes)-1].Path {
 			return Query{}, ChangeSet{}, fail(ProblemOutOfOrder, n)
 		}
 		changes = append(changes, Change{Path: path, Kind: kind})
@@ -124,6 +129,30 @@ func DecodeChangeList(data []byte, limits Limits) (Query, ChangeSet, error) {
 	// one constructor for every ChangeSet.
 	set, err := NewChangeSet(changes, limits)
 	return q, set, err
+}
+
+// lineReader walks LF-terminated lines without copying them. The input is
+// known to end with a LF, so every line has one.
+type lineReader struct {
+	data   []byte
+	pos    int
+	number int // lines read so far
+}
+
+func (r *lineReader) done() bool { return r.pos >= len(r.data) }
+
+func (r *lineReader) next() ([]byte, bool) {
+	if r.done() {
+		return nil, false
+	}
+	start := r.pos
+	for r.data[r.pos] != listNewline[0] {
+		r.pos++
+	}
+	line := r.data[start:r.pos]
+	r.pos++
+	r.number++
+	return line, true
 }
 
 func headerRevision(line, prefix string) (Revision, bool) {

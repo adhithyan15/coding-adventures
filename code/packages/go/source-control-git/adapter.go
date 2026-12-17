@@ -25,7 +25,7 @@
 // The adapter builds a Command and hands it to a Runner the composer
 // injects. The Runner must run exactly that program, in that directory,
 // with exactly that environment (inheriting nothing), and stop reading after
-// MaxStdoutBytes. That keeps process authority at the application boundary,
+// MaxStdoutBytes (it must fail or report the overflow, never truncate). That keeps process authority at the application boundary,
 // where it can be scoped, and lets tests script git's output (gittest).
 //
 // # Errors without fmt
@@ -86,8 +86,11 @@ func (g Git) Changes(ctx context.Context, q sc.Query) (sc.ChangeSet, error) {
 	if res.ExitCode != 0 {
 		return sc.ChangeSet{}, &Error{Problem: ProblemNonZeroExit, Index: res.ExitCode}
 	}
-	if len(res.Stdout) > g.Limits.MaxInput {
-		// A Runner that ignored MaxStdoutBytes: refuse rather than trust it.
+	if len(res.Stdout) >= cmd.MaxStdoutBytes {
+		// The Runner was asked for at most MaxInput bytes and given room for
+		// one more. Output that fills the room means git said more than the
+		// limit allows, or a Runner truncated silently instead of failing.
+		// Either way the answer may be missing paths: refuse it.
 		return sc.ChangeSet{}, &Error{Problem: ProblemOutputTooLarge, Index: -1}
 	}
 	changes, err := ParseNameStatus(res.Stdout, g.Limits.MaxChanges)
@@ -104,7 +107,8 @@ func (g Git) Changes(ctx context.Context, q sc.Query) (sc.ChangeSet, error) {
 // Command returns the exact process Changes would run for q, after checking
 // the adapter's configuration and both revisions.
 func (g Git) Command(q sc.Query) (Command, error) {
-	if g.Runner == nil || !g.Limits.Valid() || !isAbsolute(g.Program) || !isAbsolute(g.RepoRoot) {
+	parent, ok := parentDir(g.RepoRoot)
+	if g.Runner == nil || !g.Limits.Valid() || g.Limits.MaxInput == maxInt || !isAbsolute(g.Program) || !ok {
 		return Command{}, &Error{Problem: ProblemInvalidConfig, Index: -1}
 	}
 	if !q.Valid() {
@@ -118,12 +122,17 @@ func (g Git) Command(q sc.Query) (Command, error) {
 	args = append(args, diffArgsBefore...)
 	args = append(args, from+rangeSeparator+to)
 	args = append(args, diffArgsAfter...)
+	env := make([]string, 0, len(hardenedEnv)+1)
+	env = append(env, hardenedEnv...)
+	env = append(env, ceilingVar+parent)
 	return Command{
-		Program:        g.Program,
-		Args:           args,
-		Dir:            g.RepoRoot,
-		Env:            append([]string(nil), hardenedEnv...),
-		MaxStdoutBytes: g.Limits.MaxInput,
+		Program: g.Program,
+		Args:    args,
+		Dir:     g.RepoRoot,
+		Env:     env,
+		// One byte of room beyond the limit, so that overflow is visible
+		// even to a Runner that truncates instead of failing.
+		MaxStdoutBytes: g.Limits.MaxInput + 1,
 	}, nil
 }
 
@@ -169,5 +178,44 @@ func isAbsolute(p string) bool {
 	}
 	return len(p) >= 3 && isLetter(p[0]) && p[1] == ':' && (p[2] == '\\' || p[2] == '/')
 }
+
+// parentDir returns the directory above an absolute RepoRoot, for
+// GIT_CEILING_DIRECTORIES. A filesystem root has no parent and is refused:
+// a repository is never the root of a disk in a build.
+//
+//	/work/repo      /work
+//	/repo           /
+//	C:\work\repo    C:\work
+//	C:\repo         C:\
+//	/work/repo/     /work  (one trailing separator is ignored)
+func parentDir(p string) (string, bool) {
+	if !isAbsolute(p) {
+		return "", false
+	}
+	root := 1 // the root is "/", or a drive such as C:\ (three bytes)
+	if p[0] != '/' {
+		root = 3
+	}
+	if len(p) > root && isSep(p[len(p)-1]) {
+		p = p[:len(p)-1]
+	}
+	if len(p) <= root {
+		return "", false
+	}
+	i := len(p) - 1
+	for i >= root && !isSep(p[i]) {
+		i--
+	}
+	if i < root {
+		return p[:root], true
+	}
+	return p[:i], true
+}
+
+func isSep(c byte) bool { return c == '/' || c == '\\' }
+
+// maxInt is the largest int; a MaxInput this large leaves no room for the
+// one extra byte the Runner is given.
+const maxInt = int(^uint(0) >> 1)
 
 func isLetter(c byte) bool { return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') }

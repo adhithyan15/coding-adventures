@@ -12,15 +12,25 @@ package gitadapter
 // spelling serves every platform.
 const nullDevice = "/dev/null"
 
-// hardenedEnv is the whole environment git runs with. Nothing is inherited
-// from the host: the Runner must pass exactly this list.
+// hardenedEnv is the fixed part of the environment git runs with. Nothing is
+// inherited from the host: the Runner must pass exactly the adapter's list,
+// which is this plus GIT_CEILING_DIRECTORIES (see ceilingVar).
 //
-//	GIT_CONFIG_NOSYSTEM  skip /etc/gitconfig
-//	GIT_CONFIG_GLOBAL    skip ~/.gitconfig
-//	GIT_OPTIONAL_LOCKS   do not write the index while reading
-//	GIT_TERMINAL_PROMPT  never stop to ask for a password
-//	GIT_PAGER            never start a pager
-//	LC_ALL               the same output in every locale
+//	GIT_CONFIG_NOSYSTEM     skip /etc/gitconfig
+//	GIT_CONFIG_GLOBAL       skip ~/.gitconfig
+//	GIT_OPTIONAL_LOCKS      do not write the index while reading
+//	GIT_TERMINAL_PROMPT     never stop to ask for a password
+//	GIT_PAGER               never start a pager
+//	LC_ALL                  the same output in every locale
+//	GIT_NO_LAZY_FETCH       in a partial clone, never fetch a missing object:
+//	                        a fetch runs programs the repository's config
+//	                        names (remote.*.uploadpack, core.sshCommand,
+//	                        credential helpers). A missing object becomes a
+//	                        git failure, so the port falls back.
+//	GIT_ALLOW_PROTOCOL      empty: no transport is allowed at all, a second
+//	                        lock on the same door that older gits also honour
+//	                        and that repository config cannot override
+//	GIT_NO_REPLACE_OBJECTS  refs/replace/* cannot swap which trees are compared
 var hardenedEnv = []string{
 	"GIT_CONFIG_NOSYSTEM=1",
 	"GIT_CONFIG_GLOBAL=" + nullDevice,
@@ -28,7 +38,15 @@ var hardenedEnv = []string{
 	"GIT_TERMINAL_PROMPT=0",
 	"GIT_PAGER=cat",
 	"LC_ALL=C",
+	"GIT_NO_LAZY_FETCH=1",
+	"GIT_ALLOW_PROTOCOL=",
+	"GIT_NO_REPLACE_OBJECTS=1",
 }
+
+// ceilingVar stops git from walking above RepoRoot to find a repository: it
+// is set to RepoRoot's parent, so if RepoRoot is not itself a repository,
+// git fails instead of answering about some enclosing one.
+const ceilingVar = "GIT_CEILING_DIRECTORIES="
 
 // diffArgsBefore and diffArgsAfter surround the range argument. Each option
 // closes a door that the repository's own .git/config could otherwise open:

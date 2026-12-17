@@ -47,6 +47,7 @@ package sourcecontrol
 import (
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 )
 
@@ -150,6 +151,26 @@ func (l Limits) Valid() bool { return l.MaxChanges > 0 && l.MaxPathBytes > 0 && 
 //	`a\b`            ProblemBackslash
 //	"a\nb"           ProblemControlCharacter
 //	"C:x"            ProblemColon (a drive letter or stream on Windows)
+//
+// A path must also mean the same file on every operating system, because
+// a build may check the tree out on Windows or macOS. These are refused
+// with ProblemNotPortable:
+//
+//	"a./b", "a /b"   a segment ending in a dot or space (Windows drops it)
+//	"nul.txt"        a Windows device name, in any case, with any extension
+//	"a?b", "a|b"     a character Windows forbids: < > " | ? *
+//	"CODE~1/x"       ~ and a digit: could be a Windows short name for
+//	                 another directory
+//	"e\u0301"        a combining mark: the same name in another Unicode
+//	                 normal form (macOS may store either)
+//	"a\u200cb"       an invisible format character (macOS ignores some)
+//
+// Two paths that differ only in letter case are both accepted: whether
+// they alias depends on the host, so consumers that map paths to packages
+// on a case-insensitive host must compare without case (KILN19 §3).
+//
+// Refusing a path is safe: ChangesOrEverything turns the refusal into
+// "everything changed".
 func ValidatePath(p string, maxBytes int) Problem {
 	switch {
 	case p == "":
@@ -178,8 +199,38 @@ func ValidatePath(p string, maxBytes int) Problem {
 		case ".", "..":
 			return ProblemDotSegment
 		}
+		if !portableSegment(seg) {
+			return ProblemNotPortable
+		}
 	}
 	return ProblemNone
+}
+
+// portableSegment applies the rules above to one non-empty segment.
+func portableSegment(seg string) bool {
+	if last := seg[len(seg)-1]; last == '.' || last == ' ' {
+		return false
+	}
+	if strings.ContainsAny(seg, windowsIllegal) {
+		return false
+	}
+	base, _, _ := strings.Cut(seg, ".")
+	for _, name := range reservedNames {
+		if strings.EqualFold(base, name) {
+			return false
+		}
+	}
+	for i := 0; i+1 < len(seg); i++ {
+		if seg[i] == '~' && seg[i+1] >= '0' && seg[i+1] <= '9' {
+			return false
+		}
+	}
+	for _, r := range seg {
+		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+			return false
+		}
+	}
+	return true
 }
 
 // NewChangeSet validates changes and returns the canonical change set.

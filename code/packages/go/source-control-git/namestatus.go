@@ -36,17 +36,21 @@ func ParseNameStatus(out []byte, maxChanges int) ([]sc.Change, error) {
 	if out[len(out)-1] != 0 {
 		return nil, &Error{Problem: ProblemMalformedOutput, Index: -1}
 	}
-	fields := splitFields(out[:len(out)-1])
+	// The output is read one field at a time, and nothing is kept but the
+	// changes themselves, so memory stays proportional to maxChanges however
+	// large or hostile the output is.
+	r := fieldReader{out: out}
 	var changes []sc.Change
-	add := func(path string, kind sc.Kind) bool {
+	add := func(path []byte, kind sc.Kind) bool {
 		if len(changes) >= maxChanges {
 			return false
 		}
-		changes = append(changes, sc.Change{Path: path, Kind: kind})
+		changes = append(changes, sc.Change{Path: string(path), Kind: kind})
 		return true
 	}
-	for i := 0; i < len(fields); {
-		status := fields[i]
+	for !r.done() {
+		i := r.index
+		status, _ := r.next()
 		paths := 1
 		if len(status) > 0 && (status[0] == statusRenamed || status[0] == statusCopied) {
 			paths = 2
@@ -57,18 +61,17 @@ func ParseNameStatus(out []byte, maxChanges int) ([]sc.Change, error) {
 			}
 			return nil, &Error{Problem: ProblemMalformedOutput, Index: i}
 		}
-		if i+paths >= len(fields) {
+		first, ok := r.next()
+		var second []byte
+		if ok && paths == 2 {
+			second, ok = r.next()
+		}
+		if !ok {
 			return nil, &Error{Problem: ProblemMalformedOutput, Index: i}
 		}
-		first := fields[i+1]
-		var second string
-		if paths == 2 {
-			second = fields[i+2]
-		}
-		if first == "" || (paths == 2 && second == "") {
+		if len(first) == 0 || (paths == 2 && len(second) == 0) {
 			return nil, &Error{Problem: ProblemMalformedOutput, Index: i + 1}
 		}
-		ok := true
 		switch status[0] {
 		case statusAdded:
 			ok = add(first, sc.Added)
@@ -84,27 +87,37 @@ func ParseNameStatus(out []byte, maxChanges int) ([]sc.Change, error) {
 		if !ok {
 			return nil, &Error{Problem: ProblemOutputTooLarge, Index: i}
 		}
-		i += 1 + paths
 	}
 	return changes, nil
 }
 
-// splitFields splits on NUL without copying more than the field strings.
-func splitFields(b []byte) []string {
-	var out []string
-	start := 0
-	for i, c := range b {
-		if c == 0 {
-			out = append(out, string(b[start:i]))
-			start = i + 1
-		}
+// fieldReader walks NUL-terminated fields without copying them. The input
+// is known to end with a NUL, so every field has one.
+type fieldReader struct {
+	out   []byte
+	pos   int
+	index int // the 0-based number of the next field
+}
+
+func (r *fieldReader) done() bool { return r.pos >= len(r.out) }
+
+func (r *fieldReader) next() ([]byte, bool) {
+	if r.done() {
+		return nil, false
 	}
-	return append(out, string(b[start:]))
+	start := r.pos
+	for r.out[r.pos] != 0 {
+		r.pos++
+	}
+	field := r.out[start:r.pos]
+	r.pos++
+	r.index++
+	return field, true
 }
 
 // validStatus accepts A, M, D, T alone, and R or C followed by a similarity
 // score of one to three digits no greater than 100.
-func validStatus(s string) bool {
+func validStatus(s []byte) bool {
 	if len(s) == 0 {
 		return false
 	}

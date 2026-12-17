@@ -61,6 +61,7 @@ func English() Messages {
 			ProblemNotAChange:          "a change list line is not a change",
 			ProblemOutOfOrder:          "change list paths are out of order or repeated",
 			ProblemQueryMismatch:       "the change list answers a different query",
+			ProblemNotPortable:         "a path could name a different file on another operating system",
 		},
 		Outcomes: [outcomeEnd]string{
 			Answered:       "the provider's answer was used",

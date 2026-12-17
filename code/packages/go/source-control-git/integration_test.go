@@ -200,3 +200,135 @@ func TestRealGitHostileConfig(t *testing.T) {
 		t.Fatal("expired context still answered")
 	}
 }
+
+// newRepo makes a repository with two commits, base and head, that change
+// d/f. It returns the repository path, the two commit ids, and a git helper.
+func newRepo(t *testing.T, git string) (string, string, string, func(...string) string) {
+	t.Helper()
+	repo := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(filepath.Join(repo, "d"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "LC_ALL=C", "PATH=" + os.Getenv("PATH")}
+	g := func(args ...string) string {
+		return run(t, repo, env, git, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+	}
+	g("init", "-q", "-b", "main")
+	writeFile(t, filepath.Join(repo, "d", "f"), "one\n")
+	g("add", "-A")
+	g("commit", "-q", "-m", "base")
+	base := g("rev-parse", "HEAD")
+	writeFile(t, filepath.Join(repo, "d", "f"), "two\n")
+	g("add", "-A")
+	g("commit", "-q", "-m", "head")
+	return repo, base, g("rev-parse", "HEAD"), g
+}
+
+func writeFile(t *testing.T, path, body string) {
+	t.Helper()
+	if err := os.WriteFile(path, []byte(body), 0o755); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// withoutEnv returns c with the named variables removed, for negative
+// controls that show what a hardening variable prevents.
+func withoutEnv(c gitadapter.Command, names ...string) gitadapter.Command {
+	var env []string
+	for _, kv := range c.Env {
+		keep := true
+		for _, n := range names {
+			if len(kv) > len(n) && kv[:len(n)+1] == n+"=" {
+				keep = false
+			}
+		}
+		if keep {
+			env = append(env, kv)
+		}
+	}
+	c.Env = env
+	return c
+}
+
+// TestRealGitPartialCloneCannotFetch: a repository that claims to be a
+// partial clone and is missing an object makes git fetch it, and a fetch
+// runs programs named in the repository's config (here
+// remote.origin.uploadpack). The adapter must not fetch.
+func TestRealGitPartialCloneCannotFetch(t *testing.T) {
+	git := gitOrSkip(t)
+	repo, base, head, g := newRepo(t, git)
+	marker := filepath.Join(filepath.Dir(repo), "fetch-ran")
+	hook := filepath.Join(filepath.Dir(repo), "uploadpack.sh")
+	writeFile(t, hook, "#!/bin/sh\ntouch '"+marker+"'\nexit 1\n")
+	tree := g("rev-parse", head+":d")
+	g("config", "core.repositoryformatversion", "1")
+	g("config", "extensions.partialClone", "origin")
+	g("config", "remote.origin.promisor", "true")
+	g("config", "remote.origin.url", repo)
+	g("config", "remote.origin.uploadpack", hook)
+	g("config", "protocol.file.allow", "always")
+	if err := os.Remove(filepath.Join(repo, ".git", "objects", tree[:2], tree[2:])); err != nil {
+		t.Fatal(err)
+	}
+
+	adapter := gitadapter.Git{Program: git, RepoRoot: repo, Runner: execRunner{}, Limits: sc.DefaultLimits()}
+	cmd, err := adapter.Command(q(t, base, head))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Negative control: the adapter's own command, minus the two variables
+	// that stop fetching, runs the planted program.
+	if _, err := (execRunner{}).Run(context.Background(), withoutEnv(cmd, "GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(marker); err != nil {
+		t.Fatalf("negative control: the fetch trap did not fire, so this test proves nothing (%v)", err)
+	}
+	if err := os.Remove(marker); err != nil {
+		t.Fatal(err)
+	}
+	// Each variable alone is enough.
+	for _, drop := range []string{"GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL"} {
+		if _, err := (execRunner{}).Run(context.Background(), withoutEnv(cmd, drop)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := os.Stat(marker); err == nil {
+			t.Fatalf("with only %s removed, the fetch still ran", drop)
+		}
+	}
+	// The adapter: no fetch, and a failure the port turns into "everything".
+	_, err = adapter.Changes(context.Background(), q(t, base, head))
+	if problem(err) != gitadapter.ProblemNonZeroExit {
+		t.Fatalf("missing object: %v", err)
+	}
+	if _, err := os.Stat(marker); err == nil {
+		t.Fatal("the adapter's git fetched, running a program named by the repository's config")
+	}
+}
+
+// TestRealGitDoesNotClimbOutOfRepoRoot: when RepoRoot is not itself a
+// repository, git must fail rather than answer about an enclosing one.
+func TestRealGitDoesNotClimbOutOfRepoRoot(t *testing.T) {
+	git := gitOrSkip(t)
+	repo, base, head, _ := newRepo(t, git)
+	sub := filepath.Join(repo, "d")
+	adapter := gitadapter.Git{Program: git, RepoRoot: sub, Runner: execRunner{}, Limits: sc.DefaultLimits()}
+	cmd, err := adapter.Command(q(t, base, head))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Negative control: without the ceiling, git climbs to the enclosing
+	// repository and answers.
+	res, err := (execRunner{}).Run(context.Background(), withoutEnv(cmd, "GIT_CEILING_DIRECTORIES"))
+	if err != nil || res.ExitCode != 0 || len(res.Stdout) == 0 {
+		t.Fatalf("negative control: git did not climb (%v, exit %d)", err, res.ExitCode)
+	}
+	if _, err := adapter.Changes(context.Background(), q(t, base, head)); problem(err) != gitadapter.ProblemNonZeroExit {
+		t.Fatalf("climbed out of RepoRoot: %v", err)
+	}
+	// And at the repository's top, the ceiling does not get in the way.
+	adapter.RepoRoot = repo
+	if set, err := adapter.Changes(context.Background(), q(t, base, head)); err != nil || set.Len() != 1 {
+		t.Fatalf("at the top: %v", err)
+	}
+}

@@ -22,6 +22,17 @@
   `messages.go`, an English catalog.
 - `gittest`: a scripted `Runner` (output, exit code, error, hang, or
   ignoring the output limit).
+- The hardened environment also sets:
+  - `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`, so a partial
+    clone cannot make `git diff` fetch and run config-named programs;
+  - `GIT_NO_REPLACE_OBJECTS=1`;
+  - `GIT_CEILING_DIRECTORIES`, set to the parent of `RepoRoot`.
+- `MaxStdoutBytes` is `MaxInput + 1`, and output that fills it is refused,
+  so a truncating Runner cannot produce a precise but incomplete answer.
+- `ParseNameStatus` reads one field at a time and stops at the change
+  limit, so its memory is bounded by the limits rather than the input size.
+- Real-git tests, each with a negative control, for the partial-clone fetch
+  trap and the repository ceiling.
 - Tests:
   - unit tests;
   - a fuzz target;

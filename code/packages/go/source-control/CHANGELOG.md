@@ -21,6 +21,14 @@
   encoder, is bound to its query, and has the `ChangeList` provider.
 - `simulated`: a scripted `Provider` (answer, error, hang, late answer) and
   a collecting `Recorder`, for tests.
+- Portable-path rules in `ValidatePath` (`ProblemNotPortable`). Refused:
+  - trailing dots or spaces;
+  - Windows device names;
+  - the characters `< > " | ? *`;
+  - `~` followed by a digit;
+  - combining marks and invisible format characters.
+- `DecodeChangeList` reads line by line and stops at `MaxChanges`, so its
+  memory is bounded by the limits rather than the input size.
 - Tests at 100% statement coverage, plus:
   - two fuzz targets;
   - an import allowlist that keeps out `fmt` and host packages;

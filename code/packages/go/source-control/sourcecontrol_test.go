@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -113,6 +114,28 @@ func TestValidatePath(t *testing.T) {
 		"a/./b":                sc.ProblemDotSegment,
 		"../x":                 sc.ProblemDotSegment,
 		"..":                   sc.ProblemDotSegment,
+		"a./b":                 sc.ProblemNotPortable,
+		"a /b":                 sc.ProblemNotPortable,
+		"a/b.":                 sc.ProblemNotPortable,
+		"nul":                  sc.ProblemNotPortable,
+		"x/Con.txt":            sc.ProblemNotPortable,
+		"com1.tar.gz":          sc.ProblemNotPortable,
+		"LPT9":                 sc.ProblemNotPortable,
+		"a?b":                  sc.ProblemNotPortable,
+		"a|b":                  sc.ProblemNotPortable,
+		`a"b`:                  sc.ProblemNotPortable,
+		"a<b>":                 sc.ProblemNotPortable,
+		"a*":                   sc.ProblemNotPortable,
+		"CODE~1/x":             sc.ProblemNotPortable,
+		"e\u0301.md":           sc.ProblemNotPortable,
+		"a\u200cb":             sc.ProblemNotPortable,
+		"a\u202eb":             sc.ProblemNotPortable,
+		"console.log":          sc.ProblemNone,
+		"nullable/x":           sc.ProblemNone,
+		"com10":                sc.ProblemNone,
+		"a~b/c~":               sc.ProblemNone,
+		"é.md":                 sc.ProblemNone,
+		".hidden":              sc.ProblemNone,
 	}
 	for p, want := range cases {
 		limit := 4096
@@ -390,7 +413,7 @@ func TestProblemAndOutcomeNames(t *testing.T) {
 	for p := sc.Problem(0); p < 64; p++ {
 		name := p.String()
 		if name == "unknown" {
-			if p < sc.ProblemQueryMismatch {
+			if p <= sc.ProblemNotPortable {
 				t.Errorf("problem %d has no code", p)
 			}
 			continue
@@ -529,6 +552,41 @@ func sentenceLiterals(t *testing.T, f string) []string {
 }
 
 var wordSpaceWord = regexp.MustCompile(`[A-Za-z] +[A-Za-z]`)
+
+// --- Memory stays bounded on hostile input ------------------------------------------------
+
+// allocated returns the bytes f allocates.
+func allocated(f func()) uint64 {
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	f()
+	runtime.ReadMemStats(&after)
+	return after.TotalAlloc - before.TotalAlloc
+}
+
+func TestDecodeChangeListMemoryIsBounded(t *testing.T) {
+	// 16 MiB of empty lines: refused on line 1 without splitting the input.
+	blank := bytes.Repeat([]byte("\n"), 16<<20)
+	if got := allocated(func() { _, _, _ = sc.DecodeChangeList(blank, sc.DefaultLimits()) }); got > 1<<20 {
+		t.Errorf("blank input allocated %d bytes", got)
+	}
+	// Many valid change lines over a small limit: stops at the limit.
+	var b bytes.Buffer
+	b.WriteString("kiln.change-list/1\nfrom a\nto b\n")
+	for i := 0; i < 200000; i++ {
+		b.WriteString("added p" + strconv.Itoa(1000000+i) + "\n")
+	}
+	l := sc.DefaultLimits()
+	l.MaxChanges = 100
+	var err error
+	if got := allocated(func() { _, _, err = sc.DecodeChangeList(b.Bytes(), l) }); got > 1<<20 {
+		t.Errorf("long list allocated %d bytes", got)
+	}
+	if !errors.Is(err, sc.ProblemTooManyChanges) {
+		t.Errorf("long list: %v", err)
+	}
+}
 
 // --- Fuzzing ------------------------------------------------------------------------------------
 

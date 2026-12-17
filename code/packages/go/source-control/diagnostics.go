@@ -54,6 +54,7 @@ const (
 	ProblemNotAChange
 	ProblemOutOfOrder
 	ProblemQueryMismatch
+	ProblemNotPortable
 	problemEnd // one past the last; keep last
 )
 

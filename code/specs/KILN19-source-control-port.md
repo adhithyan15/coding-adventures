@@ -61,9 +61,25 @@ func ChangesOrEverything(ctx, p ChangeProvider, q Query, l Limits, rec Recorder)
   - valid UTF-8;
   - relative, with `/` separators;
   - free of empty, `.` and `..` segments, backslashes, colons and control
-    characters.
+    characters;
+  - **portable** (`ProblemNotPortable`), meaning the same file on every
+    operating system a build might check the tree out on. So no segment:
+    - ends in a dot or a space;
+    - is a Windows device name (`NUL`, `con.txt`, `COM1`, …);
+    - contains `< > " | ? *`;
+    - contains `~` followed by a digit (a possible Windows short name);
+    - contains a combining mark or an invisible format character (another
+      Unicode normal form, or characters macOS ignores).
 
-  An answer holds at most `MaxChanges` paths.
+  An answer holds at most `MaxChanges` paths. Refusing a path is safe: the
+  port turns it into "everything changed".
+- **Letter case is the consumer's job.** Two paths that differ only in case
+  are both valid. Whether they name one file depends on the host. A consumer
+  that maps changed paths to packages must therefore compare without case on
+  a case-insensitive host. Comparing without case everywhere is also
+  acceptable, since selecting extra packages is safe. Otherwise an added
+  `Code/pkg/x_test.go` could land inside `code/pkg/` on disk while selecting
+  nothing (issue #21781).
 - **Fail closed means rebuild.** `ChangesOrEverything` is the only path from
   a provider to code that skips work. It returns `EverythingChanged` when:
   - there is no provider;
@@ -152,7 +168,9 @@ run the same histories through every adapter and require identical
   - with exactly that environment, inheriting nothing;
   - and fail rather than return more than `MaxStdoutBytes`.
 
-  The adapter re-checks the output size anyway.
+  `MaxStdoutBytes` is `MaxInput + 1`. The adapter refuses output that fills
+  it, so a Runner that silently truncates instead of failing cannot yield a
+  precise but incomplete answer.
 - **The environment** contains only:
   - `GIT_CONFIG_NOSYSTEM=1`;
   - `GIT_CONFIG_GLOBAL=/dev/null` (Git for Windows maps this spelling to
@@ -160,27 +178,54 @@ run the same histories through every adapter and require identical
   - `GIT_OPTIONAL_LOCKS=0`;
   - `GIT_TERMINAL_PROMPT=0`;
   - `GIT_PAGER=cat`;
-  - `LC_ALL=C`.
+  - `LC_ALL=C`;
+  - `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`. A repository
+    that claims to be a partial clone, and is missing an object, would
+    otherwise make `git diff` fetch it. A fetch runs programs that the
+    repository's config names, such as `remote.*.uploadpack`,
+    `core.sshCommand` and credential helpers. Either variable alone stops
+    this. Repository config cannot override the empty allow-list, and older
+    gits honour it too. The missing object then becomes a git failure, and
+    the port falls back;
+  - `GIT_NO_REPLACE_OBJECTS=1`, so that `refs/replace/*` cannot swap which
+    trees are compared;
+  - `GIT_CEILING_DIRECTORIES` set to the parent of `RepoRoot`, so that git
+    fails rather than climbing to an enclosing repository. A filesystem root
+    is refused as `RepoRoot`.
 - **The arguments:**
   - global options: `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null`;
   - diff options: `--no-ext-diff --no-textconv --no-color --no-renames --no-relative --ignore-submodules=none -O/dev/null --name-status -z`;
   - then `--end-of-options FROM...TO --`.
 - **Revisions** must start with a letter or digit, use only letters,
   digits and `. _ / ~ ^ -`, contain no `..`, and be at most 255 bytes.
-  Reflog syntax (`@{…}`), paths (`a:b`) and globs are refused.
+  Reflog syntax (`@{…}`), paths (`a:b`) and globs are refused. Git resolves
+  a ref name before an abbreviated object id, so callers should pass full
+  object ids or fully qualified `refs/...` names. A tag named like a short
+  hash would otherwise be read in its place.
 - **The parser** reads `--name-status -z` strictly:
   - `A`, `M`, `D` and `T` stand alone;
   - `R` and `C` carry a score from 0 to 100 and two paths;
   - `U`, `X`, `B` and unknown letters are refused;
   - the final NUL is required.
 
-  Statuses then become the three neutral kinds (§2).
+  Statuses then become the three neutral kinds (§2). Both parsers (this one
+  and the change-list decoder) read one field or line at a time and stop at
+  `MaxChanges`. Their memory use is therefore bounded by the limits, not by
+  the input size. Tests measure this on 16 MiB of hostile input.
 - **Integration test with a negative control.** A real repository plants
   `diff.external`, `core.fsmonitor` and a textconv driver in `.git/config`,
   each pointing at a script that leaves a marker file.
   - A plain `git diff A B` must leave the marker. This proves the trap is
     live.
   - The adapter's command must then answer correctly and leave no marker.
+
+  Two more real-git tests use the same pattern:
+  - **Partial clone.** A partial clone with a missing object and a planted
+    `remote.origin.uploadpack`: the adapter's command, with the fetch
+    blockers removed, runs the program. With either blocker present, nothing
+    runs.
+  - **Ceiling.** A `RepoRoot` inside a repository: without the ceiling, git
+    climbs out and answers; with it, git fails.
 
 ## 7. Non-claims
 
