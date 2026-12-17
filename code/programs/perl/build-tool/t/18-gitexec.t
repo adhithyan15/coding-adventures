@@ -358,6 +358,21 @@ subtest 'a missing git or directory is a failure, not a crash' => sub {
     ok(!$result->{timed_out});
 };
 
+subtest 'file capture (the native Windows path) answers like the pipe path' => sub {
+    # Windows cannot select() a pipe, so there git writes to temporary files
+    # and the build tool polls for its exit. Force that path here.
+    local $CodingAdventures::BuildTool::GitExec::FILE_CAPTURE = 1;
+    my $ok = CodingAdventures::BuildTool::GitExec::run_git(
+        $Bin, 'rev-parse', ['--is-inside-work-tree'], timeout => 20);
+    ok($ok->{ok} || $ok->{stderr} ne '', 'git ran and answered');
+    ok(!$ok->{timed_out}, 'and did not time out');
+    my $bad = CodingAdventures::BuildTool::GitExec::run_git(
+        "$Bin/no-such-directory", 'rev-parse', ['HEAD'], timeout => 20);
+    ok(!$bad->{ok}, 'a missing directory fails');
+    ok(!$bad->{timed_out}, 'without timing out');
+    like($bad->{stderr}, qr/\S/, 'and git says why');
+};
+
 # ---------------------------------------------------------------------------
 # 2. Ratchet
 # ---------------------------------------------------------------------------

@@ -114,23 +114,29 @@ package CodingAdventures::BuildTool::GitExec;
 # ok is true only when git exited 0 within the deadline. Callers treat
 # anything else as "no answer" and build more, never less.
 #
-# Known gap: native Windows Perl has no fork() worth the name and no
-# select() on pipes. There git starts through IPC::Open3 (no new session,
-# inherited descriptors kept), and select() most likely reports nothing
-# ready, so each call would spin to its deadline and report timed_out: a
-# full rebuild, slowly. CI does not run the Perl build tool on Windows
-# (ci.yml skips it).
+# Native Windows Perl has no fork() worth the name and no select() on pipes
+# (select() there only understands sockets, so every call would spin to its
+# deadline and report timed_out, a full rebuild, slowly). So on Windows git
+# starts through IPC::Open3 with its output going to two temporary files
+# instead of pipes, and the build tool polls waitpid(WNOHANG) up to the
+# deadline. There is no new session and inherited descriptors are kept.
+# $FILE_CAPTURE turns this path on (it defaults to "on Windows"), so Linux
+# tests can exercise it too.
 
 use strict;
 use warnings;
 use File::Spec ();
+use File::Temp ();
 use IO::Select ();
 use IPC::Open3 qw(open3);
 use POSIX ();
-use Symbol qw(gensym);
 use Time::HiRes ();
 
 our $VERSION = '0.01';
+
+# True where git's output is captured through temporary files and a polled
+# waitpid, because pipes cannot be select()ed (native Windows).
+our $FILE_CAPTURE = ($^O eq 'MSWin32') ? 1 : 0;
 
 # The empty hooks directory. Git for Windows maps this spelling to NUL, so
 # one spelling serves every platform.
@@ -306,14 +312,6 @@ sub _spawn {
     open(my $null, '<', File::Spec->devnull())
         or die sprintf($MESSAGE{no_null_device}, $!) . "\n";
 
-    if ($^O eq 'MSWin32') {
-        my ($out, $err) = (gensym, gensym);
-        local %ENV = git_env();
-        my $pid = open3('<&' . fileno($null), $out, $err, @argv);
-        close($null);
-        return ($pid, $out, $err);
-    }
-
     pipe(my $out, my $out_w) or die sprintf($MESSAGE{no_pipe}, $!) . "\n";
     pipe(my $err, my $err_w) or die sprintf($MESSAGE{no_pipe}, $!) . "\n";
     my %env = git_env();
@@ -359,6 +357,67 @@ sub _failure {
     return { stdout => '', stderr => $reason, ok => 0, timed_out => 0 };
 }
 
+# _capture_files -- the same contract as _capture, for platforms where a
+# pipe cannot be select()ed. Git writes to two temporary files; the build
+# tool polls for its exit and reads the files once it is gone.
+#
+#   start ──► waitpid(WNOHANG) every few ms ──► exited ──► read both files
+#                  │
+#                  └── deadline passed ──► KILL, reap ──► timed_out
+sub _capture_files {
+    my ($argv, $timeout) = @_;
+    my $out = File::Temp->new();
+    my $err = File::Temp->new();
+    binmode($out);
+    binmode($err);
+    open(my $null, '<', File::Spec->devnull())
+        or return _failure(sprintf($MESSAGE{no_null_device}, $!));
+
+    my $pid = eval {
+        local %ENV = git_env();
+        open3('<&' . fileno($null), '>&' . fileno($out), '>&' . fileno($err), @{$argv});
+    };
+    my $why = $@;
+    close($null);
+    return _failure(sprintf($MESSAGE{start_failed}, $why || 'unknown error'))
+        unless $pid;
+
+    my $deadline = Time::HiRes::time() + $timeout;
+    my ($status, $timed_out) = (-1, 0);
+    my $nap = 0.001;
+    while (1) {
+        my $done = waitpid($pid, POSIX::WNOHANG());
+        if ($done == $pid || $done == -1) {
+            $status = $done == $pid ? $? : -1;
+            last;
+        }
+        if (Time::HiRes::time() >= $deadline) {
+            $timed_out = 1;
+            kill 'KILL', $pid;
+            waitpid($pid, 0);
+            last;
+        }
+        Time::HiRes::sleep($nap);
+        $nap = $nap * 2 > 0.02 ? 0.02 : $nap * 2;
+    }
+
+    my %text;
+    for my $pair ([out => $out], [err => $err]) {
+        my ($name, $fh) = @{$pair};
+        seek($fh, 0, 0);
+        local $/;
+        $text{$name} = <$fh>;
+        $text{$name} = '' unless defined $text{$name};
+        close($fh);
+    }
+    return {
+        stdout    => $text{out},
+        stderr    => $text{err},
+        ok        => (!$timed_out && $status == 0) ? 1 : 0,
+        timed_out => $timed_out,
+    };
+}
+
 # _capture -- start git with the hardening, give it the null device as
 # standard input, read both pipes as raw bytes, and kill it if the deadline
 # passes.
@@ -374,6 +433,7 @@ sub _capture {
     $timeout = $DEFAULT_TIMEOUT unless defined $timeout;
 
     my @argv = ('git', '-C', $cwd, git_args($subcommand, @{$args}));
+    return _capture_files(\@argv, $timeout) if $FILE_CAPTURE;
     my ($pid, $out, $err) = eval { _spawn(@argv) };
     return _failure(sprintf($MESSAGE{start_failed}, $@ || 'unknown error'))
         unless $pid;
