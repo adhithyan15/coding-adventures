@@ -134,6 +134,8 @@
  */
 
 import { spawnSync } from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
 
 // The empty hooks directory. Git for Windows maps this spelling to NUL, so
 // one spelling serves every platform and matches the other build tools.
@@ -213,13 +215,101 @@ export function gitArgs(subcommand: string, ...args: string[]): string[] {
  * `GIT_ALLOW_PROTOCOL=https` or `GIT_NO_LAZY_FETCH=0` loses.
  *
  * The hardening guards against a hostile *repository*, not against code in
- * this process: PATH (which finds git) and every variable not overridden
+ * this process: PATH (read by resolveGit) and every variable not overridden
  * here are read at call time. So no other module may write process.env;
- * the launch ratchet in tests/gitexec.test.ts allows only reads of a named
- * variable outside gitexec.ts and executor.ts.
+ * the launch ratchet in tests/gitexec.test.ts allows only exactly listed
+ * uses of process outside gitexec.ts and executor.ts.
  */
 export function gitEnv(): NodeJS.ProcessEnv {
   return { ...process.env, ...HARDENED_ENV };
+}
+
+/**
+ * The git program to start, as an absolute path, or undefined when no PATH
+ * entry holds a git this module trusts.
+ *
+ * Starting "git" by name runs the first git on PATH, and the repository
+ * being built can put one there: `npm run`, `npm exec` and `npx` put
+ * `node_modules/.bin` first, a checkout can ship its own
+ * `node_modules/.bin/git`, and a relative entry (`""`, `.`, `bin`) is read
+ * against the working directory. So each entry is checked, and skipped when
+ * it is
+ *
+ * ```
+ * relative                not absolute, so the repository picks it
+ * under node_modules      any segment, before or after symlinks
+ * inside the repository   the work tree holding cwd, after symlinks
+ * ```
+ *
+ * A git found in a kept entry is refused, too, when its own real path (a
+ * symlink in /usr/local/bin pointing into the repository) lands under
+ * node_modules or in the repository. The first git left is the answer.
+ *
+ * Not refused: directories this process could write to. Builds run as root
+ * in containers, and root can write everywhere, so that rule would refuse
+ * every git; a process that can replace /usr/bin/git already owns the
+ * machine. The repository is the work tree whose `.git` is nearest above
+ * cwd (cwd itself when there is none); a repository nested in another
+ * (a submodule) also refuses its parent's tree.
+ *
+ * ```
+ * resolveGit("/repo/code", "/repo/node_modules/.bin:.:/repo/bin:/usr/bin")
+ * -> "/usr/bin/git"
+ * ```
+ */
+export function resolveGit(cwd: string, searchPath: string): string | undefined {
+  const windows = process.platform === "win32";
+  const program = windows ? "git.exe" : "git";
+  const real = (file: string): string | undefined => {
+    try {
+      return fs.realpathSync(file);
+    } catch {
+      return undefined;
+    }
+  };
+  const start = real(cwd) ?? path.resolve(cwd);
+  const repositories = repositoriesAbove(start);
+  const untrusted = (dir: string): boolean =>
+    dir.split(/[\\/]/).some((segment) => segment.toLowerCase() === "node_modules") ||
+    repositories.some((top) => {
+      const relative = path.relative(top, dir);
+      return relative === "" ||
+        (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+    });
+  for (const entry of searchPath.split(path.delimiter)) {
+    if (entry === "" || !path.isAbsolute(entry)) continue;
+    const dir = real(entry);
+    if (dir === undefined || untrusted(entry) || untrusted(dir)) continue;
+    const candidate = path.join(dir, program);
+    const target = real(candidate);
+    if (target === undefined || untrusted(target) || !executableFile(target, windows)) continue;
+    return candidate;
+  }
+  return undefined;
+}
+
+/**
+ * Every work tree holding `start`: each ancestor (itself included) with a
+ * `.git` entry, or `start` alone when none has one. Nested repositories
+ * (submodules, a checkout inside another) refuse every enclosing tree.
+ */
+function repositoriesAbove(start: string): string[] {
+  const found: string[] = [];
+  for (let dir = start; ; dir = path.dirname(dir)) {
+    if (fs.existsSync(path.join(dir, ".git"))) found.push(dir);
+    if (path.dirname(dir) === dir) break;
+  }
+  return found.length === 0 ? [start] : found;
+}
+
+function executableFile(file: string, windows: boolean): boolean {
+  try {
+    if (!fs.statSync(file).isFile()) return false;
+    if (!windows) fs.accessSync(file, fs.constants.X_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -327,7 +417,9 @@ function failure(reason: string): GitResult {
 /**
  * Start git with the hardening, standard input closed (`ignore` opens the
  * null device), both pipes read, and killed if `timeoutMs` passes. Git is
- * started directly with an argument list; no shell sees any argument.
+ * started by the absolute path resolveGit chose, directly with an argument
+ * list; no shell sees any argument. With no trusted git the call fails, and
+ * every caller then builds more, never less.
  */
 function capture(
   cwd: string,
@@ -335,7 +427,11 @@ function capture(
   args: readonly string[],
   timeoutMs?: number,
 ): GitResult {
-  const result = spawnSync("git", gitArgs(subcommand, ...args), {
+  const git = resolveGit(cwd, process.env.PATH ?? "");
+  if (git === undefined) {
+    return failure("no trusted git on PATH");
+  }
+  const result = spawnSync(git, gitArgs(subcommand, ...args), {
     cwd,
     env: gitEnv(),
     stdio: ["ignore", "pipe", "pipe"],

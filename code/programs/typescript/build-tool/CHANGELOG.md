@@ -43,6 +43,18 @@ tool runs now goes through one module, `src/gitexec.ts`.
   actually ran (a git without `GIT_NO_LAZY_FETCH`: before 2.44, unless backported); before, it also skipped silently on
   2.56. The commit-graph forger makes git's read-only file writable before
   writing it, so it works as a CI runner's user, not only as root.
+- **The repository cannot choose which git runs.** Git was started by
+  name, so the first git on PATH ran, and `npm run`, `npm exec` and `npx`
+  put `node_modules/.bin` first; a checkout shipping
+  `node_modules/.bin/git`, or code that wrote one there, ran in its place.
+  `resolveGit` now walks PATH and skips relative entries, entries with a
+  `node_modules` segment and entries inside the repository (every work tree
+  above cwd), each before and after symlinks, and refuses a git whose real
+  path lands in one of them; the build tool starts the absolute path it
+  found. With none left the call fails, and callers build more. Writable
+  directories are not refused: containers build as root, who can write
+  everywhere. Tested with planted gits in each such place and a plain
+  `git` by name as the negative control (security review, round 8).
 - **Diffs are tree-to-tree only.** `diffCommits` resolves each side with
   `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes the
   merge base itself, and diffs the two object ids. A working-tree diff
@@ -102,7 +114,10 @@ tool runs now goes through one module, `src/gitexec.ts`.
   class constructor, `prototype` other than `Object.prototype`,
   `__proto__`, and own-key enumeration (`getOwnPropertyDescriptors`,
   `ownKeys` and friends) are hits, as names and as strings, since each
-  reaches the Function constructor. `graph-diff.ts` renames two locals
+  reaches the Function constructor. A relative import with a query or
+  fragment (`./executor.js?fresh`) is refused, executor is matched by the
+  file it resolves to, not its spelling, and `@ts-expect-error`,
+  `@ts-ignore` and `@ts-nocheck` are raw hits (round 8). `graph-diff.ts` renames two locals
   from `prototype` to `proto`. Known gap: a property key computed in another
   statement (`f[k]` with `k = "constr" + "uctor"`) is invisible to any text
   rule; the static check is friction, not a proof. A

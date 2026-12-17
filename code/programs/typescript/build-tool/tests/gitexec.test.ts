@@ -39,6 +39,7 @@ import {
   diffCommits,
   gitArgs,
   gitEnv,
+  resolveGit,
   runGit,
 } from "../src/gitexec.js";
 import { getChangedFiles } from "../src/gitdiff.js";
@@ -172,6 +173,102 @@ describe("arguments and environment", () => {
   });
 });
 
+describe("which git", () => {
+  // The git this machine trusts, found the same way from the runner's PATH.
+  const systemGit = () => {
+    const found = resolveGit(packageRoot, process.env.PATH ?? "");
+    expect(found, "a git outside the repository on PATH").toBeDefined();
+    return found as string;
+  };
+
+  /**
+   * A repository whose PATH entries each hold a git that leaves a marker:
+   * node_modules/.bin inside and outside it, a bin/ inside it, a relative
+   * entry, and a symlink into the repository from a directory outside it.
+   * Every one of them comes before the system git.
+   */
+  function hostilePath(h: Hostile): string {
+    const trapGit = (dir: string) => {
+      fs.mkdirSync(dir, { recursive: true });
+      fs.writeFileSync(path.join(dir, "git"), `#!/bin/sh\ntouch '${h.marker}'\nexit 0\n`, { mode: 0o755 });
+      return dir;
+    };
+    const inside = trapGit(path.join(h.dir, "node_modules", ".bin"));
+    const outside = trapGit(path.join(h.root, "elsewhere", "node_modules", ".bin"));
+    const bin = trapGit(path.join(h.dir, "bin"));
+    const linked = path.join(h.root, "linked");
+    fs.mkdirSync(linked);
+    fs.symlinkSync(path.join(bin, "git"), path.join(linked, "git"));
+    const aliased = path.join(h.root, "alias");
+    fs.symlinkSync(h.dir, aliased);
+    return [inside, outside, ".", "bin", "", linked, path.join(aliased, "bin"),
+      path.dirname(systemGit())].join(path.delimiter);
+  }
+
+  posixOnly("skips every git the repository could have placed", () => {
+    const h = new Hostile();
+    const searchPath = hostilePath(h);
+    const control = spawnSync("git", ["--version"], {
+      cwd: h.dir, env: { ...h.env, PATH: searchPath }, stdio: "ignore",
+    });
+    expect(control.status).toBe(0);
+    expect(h.tripped(), "negative control: a plain git by name ran the planted one").toBe(true);
+    expect(resolveGit(h.dir, searchPath)).toBe(systemGit());
+    expect(resolveGit(path.join(h.dir, "code"), searchPath)).toBe(systemGit());
+    const saved = process.env.PATH;
+    process.env.PATH = searchPath;
+    try {
+      const result = runGit(h.dir, "rev-parse", ["--verify", "HEAD^{commit}"]);
+      expect(result.ok, result.stderr).toBe(true);
+      expect(diffCommits(h.dir, "base", "HEAD", ["--name-only"]).ok).toBe(true);
+    } finally {
+      restore("PATH", saved);
+    }
+    expect(h.tripped(), "the build tool started a planted git").toBe(false);
+  });
+
+  posixOnly("fails, never guesses, when no git is trusted", () => {
+    const h = new Hostile();
+    const only = path.join(h.dir, "node_modules", ".bin");
+    fs.mkdirSync(only, { recursive: true });
+    fs.writeFileSync(path.join(only, "git"), `#!/bin/sh\ntouch '${h.marker}'\n`, { mode: 0o755 });
+    expect(resolveGit(h.dir, only)).toBeUndefined();
+    expect(resolveGit(h.dir, "")).toBeUndefined();
+    const saved = process.env.PATH;
+    process.env.PATH = only;
+    try {
+      const result = runGit(h.dir, "rev-parse", ["HEAD"]);
+      expect(result).toMatchObject({ ok: false, timedOut: false, stderr: "no trusted git on PATH" });
+    } finally {
+      restore("PATH", saved);
+    }
+    expect(h.tripped()).toBe(false);
+  });
+
+  posixOnly("skips a directory or file that is not an executable git", () => {
+    const root = tempDir();
+    const dirGit = path.join(root, "a");
+    fs.mkdirSync(path.join(dirGit, "git"), { recursive: true });
+    const plainFile = path.join(root, "b");
+    fs.mkdirSync(plainFile);
+    fs.writeFileSync(path.join(plainFile, "git"), "", { mode: 0o644 });
+    const missing = path.join(root, "missing");
+    expect(resolveGit(root, [dirGit, plainFile, missing, path.dirname(systemGit())].join(":")))
+      .toBe(systemGit());
+  });
+
+  (process.platform === "win32" ? it : it.skip)("looks for git.exe on Windows", () => {
+    const root = tempDir();
+    const tools = path.join(root, "tools");
+    fs.mkdirSync(tools);
+    fs.writeFileSync(path.join(tools, "git"), "");
+    expect(resolveGit(path.join(root, "repo"), tools)).toBeUndefined();
+    fs.writeFileSync(path.join(tools, "git.exe"), "");
+    expect(resolveGit(path.join(root, "repo"), `${tools};relative`))
+      .toBe(path.join(fs.realpathSync(tools), "git.exe"));
+  });
+});
+
 // -- 2. Ratchet --------------------------------------------------------------
 
 const LAUNCHERS = new Set(["gitexec.ts", "executor.ts"]);
@@ -197,7 +294,31 @@ const ALLOWED_SPECIFIERS = new Set([
 function allowedSpecifier(name: string, fromFile: string): boolean {
   if (ALLOWED_SPECIFIERS.has(name)) return true;
   if (!name.startsWith("./") && !name.startsWith("../")) return false;
+  // A query or fragment (`./executor.js?fresh`) makes Node load the file
+  // under another name, so a rule matching the name no longer sees it.
+  if (/[?#]/.test(name)) return false;
   return insideScannedRoots(path.resolve(path.dirname(fromFile), name));
+}
+
+/**
+ * Whether relative specifier `name`, loaded from `fromFile`, is executor.ts
+ * by identity: resolved, `.js` read as the `.ts` beside it, and compared
+ * after symlinks. `../src/executor.js` and `./x/../executor.js` are
+ * executor too, whatever the spelling.
+ */
+function isExecutor(name: string, fromFile: string): boolean {
+  if (!name.startsWith("./") && !name.startsWith("../")) return false;
+  const real = (file: string) => {
+    try {
+      return fs.realpathSync(file);
+    } catch {
+      return path.resolve(file);
+    }
+  };
+  const target = path.resolve(path.dirname(fromFile), name.replace(/[?#].*$/s, ""));
+  const executor = real(path.join(packageRoot, "src", "executor.ts"));
+  return [target, target.replace(/\.([cm]?)js$/, ".$1ts"), `${target}.ts`]
+    .some((candidate) => real(candidate) === executor);
 }
 
 function insideScannedRoots(target: string): boolean {
@@ -641,7 +762,8 @@ function launchSites(source: string, file = path.join(packageRoot, "src", "case.
     if (AMBIENT_NAMES.has(t.text) && !property) found.add(t.line);
     // executor.ts runs arbitrary commands in a shell, so importing it is a
     // launch too; only index.ts may (listed in TOKEN_ALLOWED).
-    if (loaded?.kind === "string" && /(?:^|\/)executor(?:\.[cm]?[jt]s)?$/.test(loaded.value)) {
+    if (loaded?.kind === "string" &&
+      (/(?:^|\/)executor(?:\.[cm]?[jt]s)?$/.test(loaded.value) || isExecutor(loaded.value, file))) {
       found.add(t.line);
     }
     // `name("plain string")` or `name("plain string",)`.
@@ -752,6 +874,12 @@ describe("ratchet", () => {
       ["({ PATH: process.env.PATH } = { PATH: value });", [1]],
       ["for (process.env.PATH of [value]) break;", [1]],
       ['import { executeBuilds } from "./executor.js";', [1]],
+      // Round-8 review: executor under another spelling, by identity.
+      ['import { executeBuilds } from "./executor.js?fresh";', [1]],
+      ['import { executeBuilds } from "./plan.js#x";', [1]],
+      ['import { executeBuilds } from "../src/executor.js";', [1]],
+      ['import { executeBuilds } from "./zz/../executor";', [1]],
+      ['import { helper } from "./executor-helpers.js";', []],
       ["const keys = Reflect.ownKeys(value);", [1]],
       ["const x = obj.process;", []],
       ['import proc from "process";', [1]],
@@ -799,8 +927,11 @@ describe("ratchet", () => {
   it("finds launches only in gitexec.ts and executor.ts", () => {
     // Every hit outside the launchers must be an exactly listed line.
     const offenders = scannedFiles().flatMap((file) => {
-      const lines = fs.readFileSync(file, "utf-8").split("\n");
-      return launchSites(lines.join("\n"), file).map(
+      // Split where the lexer counts a line, so a hit's number names the
+      // line it is on.
+      const source = fs.readFileSync(file, "utf-8");
+      const lines = source.split(/\r\n|[\n\r\u2028\u2029]/);
+      return launchSites(source, file).map(
         (line) => `${path.relative(packageRoot, file)}: ${lines[line - 1].trim()}`,
       );
     });
@@ -882,6 +1013,12 @@ describe("ratchet", () => {
       'Reflect.get(process, "x");',
       "globalThis[k];",
       "Module._load(name);",
+      // Round-8 review.
+      'import { executeBuilds } from "./executor.js?fresh";',
+      "import { executeBuilds } from '../src/x/../executor.js';",
+      "// @ts-expect-error -- the query string",
+      "/* @ts-ignore */",
+      "// @ts-nocheck",
       // Round-7 review.
       "(process.env.PATH) = value;",
       "for (process.env.PATH of [value]) break;",
@@ -999,8 +1136,12 @@ const RAW_LAUNCH_TEXT = new RegExp([
   // Object.prototype, __proto__, and own-key enumeration.
   "\\bconstructor\\b(?!\\s*\\()", "(?<!\\bObject\\.)\\bprototype\\b", "\\b__proto__\\b",
   `\\b(?:${[...ENUMERATING_NAMES].join("|")})\\b`,
-  // Importing executor, which runs arbitrary shell commands.
-  "executor(?:\\.[cm]?[jt]s)?[\"'`]",
+  // Importing executor, which runs arbitrary shell commands, under any
+  // relative spelling (`./executor.js?fresh`).
+  "executor(?:\\.[cm]?[jt]s)?[\"'`]", "[\"'`]\\.{1,2}/[^\"'`]*executor",
+  // A type-check suppression could let a spelling the lexer reads one way
+  // compile another (round-8 review); the tree has none.
+  "@ts-(?:expect-error|ignore|nocheck)\\b",
   // Launch names and reflective keys as string literals (f["constructor"]).
   `[\"'\`](?:${[...LAUNCH_NAMES, ...REFLECTIVE_KEYS].join("|")})[\"'\`]`,
   // The process object by another name, and keys built by concatenation.
