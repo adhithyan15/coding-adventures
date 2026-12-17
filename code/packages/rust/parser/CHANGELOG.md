@@ -4,6 +4,42 @@ All notable changes to the `parser` crate will be documented in this file.
 
 ## Unreleased
 
+### Security — hostile-input hardening (LP-2, #21871)
+
+- **Iterative `Drop`, `Clone`, `PartialEq` and bounded `Debug` for
+  `GrammarASTNode`.** The derived impls spent one native stack frame per tree
+  level; a hand-built 100,000-level tree overflowed a 2 MiB stack on drop
+  (measured), an uncatchable abort. `Drop` now unlinks with a heap work list,
+  `Clone` delegates to the existing iterative `clone_node_iterative`,
+  `PartialEq` uses an explicit stack, and `Debug` prints the derived format
+  down to `DEBUG_MAX_DEPTH` (192) levels, then `GrammarASTNode { .. }`.
+  **Source-compat note:** because the type now implements `Drop`, code that
+  moves fields out of an owned node (`let GrammarASTNode { children, .. } =
+  node`, `node.children` by value, `..other` struct update of non-`Copy`
+  fields) no longer compiles (E0509); use `std::mem::take`. Two in-repo
+  sites were adjusted (`grammar-wasm-support`, a `twig-ir-compiler` test).
+- **`walk_ast` is iterative** and no longer clones the whole subtree at every
+  node it enters (quadratic on a deep tree: 1e5 levels exhausted memory).
+  Same visit order, same `enter`/`leave` parent arguments, same results.
+- **Packrat memo ceiling.** The memo is bounded by `rules * tokens` but with
+  the grammar's depth as the constant. `parse()` now fails closed once it
+  holds `max(MAX_MEMO_ENTRIES_FLOOR, MAX_MEMO_ENTRIES_PER_TOKEN * (tokens+1))`
+  entries (128 per token, floor 2^20, ~6x the worst measured real grammar).
+  New: `with_max_memo_entries`, `memo_entries()`, `memo_limit_exceeded()`,
+  `MEMO_LIMIT_MESSAGE`, `MAX_MEMO_ENTRIES_PER_TOKEN`, `MAX_MEMO_ENTRIES_FLOOR`,
+  `DEBUG_MAX_DEPTH`. `GrammarParseError` is unchanged (no new field, so
+  literal constructions elsewhere still compile).
+- **Empty token stream no longer panics.** `current()` computed
+  `tokens.len() - 1` on an empty stream (constructor argument or a pre-parse
+  hook that returned nothing), as did the trace snapshot. An empty stream is
+  now read as a lone EOF.
+- The default depth cap is unchanged (unbounded; LGE-PARSER-DEPTH).
+- Tests: `tests/hostile_input.rs` (1e5 flat chains, 1e5-deep trees on a 2 MiB
+  thread, 1e6-token memo, heavy backtracking by memo work count, empty / EOF-only
+  / no-EOF streams, left recursion, empty-matching repetition) and
+  `tests/depth_cap_audit.rs` (every sibling crate that constructs a
+  `GrammarParser` must call `with_max_depth` in the same statement).
+
 ### Security — fail-closed depth exhaustion (LGE-PARSER-DEPTH)
 
 - `GrammarParser::parse` now fails the whole parse once the recursion-depth cap

@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### Security
+- `parse_tokens` now also caps the engine itself with
+  `GrammarParser::with_max_depth(MAX_RULE_DEPTH)` (150; new public constant),
+  a second guard behind the `MAX_NESTING_DEPTH` token pre-scan. Required by
+  the parser crate's workspace audit (`tests/depth_cap_audit.rs`). 48 levels
+  need about 147 rule frames, so no accepted input changes.
+
 ### Changed
 - Retired the hand-written recursive-descent parser: `parse()` now runs
   the shared `parser::grammar_parser::GrammarParser` over the checked-in

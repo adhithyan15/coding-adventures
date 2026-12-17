@@ -39,3 +39,9 @@ let program = parse("(+ 1 2)").unwrap();
 ```
 Source --> [lisp-lexer] --> tokens --> [lisp-parser] --> AST --> [lisp-compiler] --> ...
 ```
+
+## Hostile input
+
+`parse` refuses input nested deeper than `MAX_NESTING_DEPTH` (48) in a token
+pre-scan, and the engine itself is capped with `MAX_RULE_DEPTH` (150) as a
+second guard, so either returns an `Err` instead of overflowing the stack.

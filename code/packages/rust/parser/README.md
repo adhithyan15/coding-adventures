@@ -131,6 +131,25 @@ depth check. `DEFAULT_MAX_RULE_DEPTH` (128) is the recommended value for
 JS-shaped grammars, where the expression rule-chain is shallow; closurec opts in
 at that value and degrades over-deep input to WHITESPACE_ONLY.
 
+## Hostile input
+
+`GrammarParser` is a trust boundary, so it is written to return an `Err` (or a
+correct `Ok`) for any token stream, never to panic, hang or overflow:
+
+- **Depth.** The default recursion cap stays unbounded; every frontend must
+  call `with_max_depth`. `tests/depth_cap_audit.rs` fails when a crate in this
+  workspace constructs a `GrammarParser` without it.
+- **Deep trees.** `GrammarASTNode` has an iterative `Drop`, `Clone` and
+  `PartialEq`, a depth-bounded `Debug` (`DEBUG_MAX_DEPTH`), and iterative
+  `walk_ast`, `find_nodes` and `collect_tokens`. Because the type implements
+  `Drop`, move fields out with `std::mem::take`, not by destructuring.
+- **Memo.** The packrat memo has a ceiling (`MAX_MEMO_ENTRIES_PER_TOKEN` per
+  token, adjustable with `with_max_memo_entries`); exceeding it is a
+  fail-closed `Err` (`memo_limit_exceeded()`).
+- **Edge streams.** Empty and EOF-only streams, streams without EOF,
+  left-recursive grammars and repetitions of a body that can match empty all
+  terminate.
+
 ## Supported language subset
 
 The hand-written parser handles:

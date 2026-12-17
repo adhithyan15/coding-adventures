@@ -36,7 +36,9 @@
 //! `vos-link` compares them.
 
 use lexer::grammar_lexer::GrammarLexer;
-use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode, GrammarParser};
+use parser::grammar_parser::{
+    ASTNodeOrToken, GrammarASTNode, GrammarParser, DEFAULT_MAX_RULE_DEPTH,
+};
 
 use crate::caps::{DOCUMENT_MAX_BYTES, DOCUMENT_MAX_LINE};
 use crate::contract::{is_ident, Tier};
@@ -266,7 +268,12 @@ pub fn parse_layout(bytes: &[u8]) -> Result<Layout, DocError> {
         Ok(t) => t,
         Err(e) => return err(DocErrorKind::Structure, e.line, e.message),
     };
-    let root = match GrammarParser::new(tokens, document_grammar().clone()).parse() {
+    // The grammar is flat (no rule recurses; rule depth <= 3), so the
+    // engine's standard cap is far above any legitimate parse and only
+    // exists so this frontend can never reach the unbounded default.
+    let root = match GrammarParser::new(tokens, document_grammar().clone())
+        .with_max_depth(DEFAULT_MAX_RULE_DEPTH)
+        .parse() {
         Ok(r) => r,
         Err(e) => return err(DocErrorKind::Structure, e.token.line, e.message),
     };

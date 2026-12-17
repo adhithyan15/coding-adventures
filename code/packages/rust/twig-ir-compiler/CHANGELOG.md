@@ -1,5 +1,11 @@
 # Changelog — twig-ir-compiler
 
+## Unreleased — LP-2 (#21871)
+
+- `tests/cst_walk.rs`: a struct-update expression names `rule_name` explicitly,
+  because `GrammarASTNode` now implements `Drop` (no move out of its fields).
+  Test-only; no behaviour change.
+
 ## Unreleased — #18474 re-review: imported name bytes; pre-pass test
 
 - `MAX_IMPORTED_NAME_BYTES` (16 MiB) and `check_imported_name_bytes`, for

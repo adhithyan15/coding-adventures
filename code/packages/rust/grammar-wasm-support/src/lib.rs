@@ -38,11 +38,15 @@ fn token_to_json(token: Token) -> JsonToken {
     }
 }
 
-fn ast_to_json(node: GrammarASTNode) -> JsonAstNode {
+fn ast_to_json(mut node: GrammarASTNode) -> JsonAstNode {
+    // `GrammarASTNode` implements `Drop` (an iterative one, so a very deep
+    // tree cannot overflow the stack on free), which forbids moving its
+    // fields out; `take` leaves empty values behind instead.
+    let rule_name = std::mem::take(&mut node.rule_name);
+    let children = std::mem::take(&mut node.children);
     JsonAstNode {
-        rule_name: node.rule_name,
-        children: node
-            .children
+        rule_name,
+        children: children
             .into_iter()
             .map(|child| match child {
                 ASTNodeOrToken::Node(child_node) => JsonAstChild::Node(ast_to_json(child_node)),

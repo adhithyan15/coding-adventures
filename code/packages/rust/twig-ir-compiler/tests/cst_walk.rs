@@ -323,7 +323,7 @@ fn rejects_a_hand_built_tree_deeper_than_max_ast_depth() {
         expr = GrammarASTNode { rule_name: "expr".into(), children: vec![ASTNodeOrToken::Node(compound)], ..leaf.clone() };
     }
     let form = GrammarASTNode { rule_name: "form".into(), children: vec![ASTNodeOrToken::Node(expr)], ..leaf.clone() };
-    let program = GrammarASTNode { children: vec![ASTNodeOrToken::Node(form)], ..leaf.clone() };
+    let program = GrammarASTNode { rule_name: leaf.rule_name.clone(), children: vec![ASTNodeOrToken::Node(form)], ..leaf.clone() };
     let msg = assert_same_error(&program);
     assert!(msg.contains("MAX_AST_DEPTH"), "{msg}");
 }

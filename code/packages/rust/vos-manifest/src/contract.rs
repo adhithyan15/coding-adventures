@@ -42,7 +42,9 @@
 //! describe one contract, and the contract's digest is the digest of its bytes.
 
 use lexer::grammar_lexer::GrammarLexer;
-use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode, GrammarParser};
+use parser::grammar_parser::{
+    ASTNodeOrToken, GrammarASTNode, GrammarParser, DEFAULT_MAX_RULE_DEPTH,
+};
 
 use crate::caps::{
     CONTRACT_MAX_BYTES, CONTRACT_MAX_LINE, MAX_CEILING_ROWS, MAX_CONFIG_ROWS, MAX_TIER_ROWS,
@@ -342,7 +344,12 @@ pub fn parse_contract(bytes: &[u8]) -> Result<Contract, ContractError> {
         Ok(t) => t,
         Err(e) => return err(ContractErrorKind::Lexical, e.line, e.message),
     };
-    let root = match GrammarParser::new(tokens, contract_grammar().clone()).parse() {
+    // The grammar is flat (no rule recurses; rule depth <= 3), so the
+    // engine's standard cap is far above any legitimate parse and only
+    // exists so this frontend can never reach the unbounded default.
+    let root = match GrammarParser::new(tokens, contract_grammar().clone())
+        .with_max_depth(DEFAULT_MAX_RULE_DEPTH)
+        .parse() {
         Ok(r) => r,
         Err(e) => return err(ContractErrorKind::Syntax, e.token.line, e.message),
     };

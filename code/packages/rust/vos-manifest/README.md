@@ -82,3 +82,8 @@ engine facts the grammars rely on), `contract`, `parts_and_documents` (VOS02 neg
 NC17: forged, duplicated, missing and reordered markers; CR and control bytes; caps) and
 `warrant` (claim digests, trailer, `build` cone).  Line coverage is above 95% (llvm-cov,
 hand-instrumented).
+
+## Parser depth cap
+
+The contract and document grammars are flat; their `GrammarParser`s still set
+`with_max_depth(DEFAULT_MAX_RULE_DEPTH)`, as every grammar frontend must.

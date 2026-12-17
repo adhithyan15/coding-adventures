@@ -259,6 +259,18 @@ pub fn lisp_parser_grammar_spec() -> &'static ParserGrammar {
 /// stay cheap however long: siblings share one level.
 pub const MAX_NESTING_DEPTH: usize = 48;
 
+/// Engine-side rule-depth cap handed to `GrammarParser::with_max_depth`.
+///
+/// This is the second, independent guard behind the [`MAX_NESTING_DEPTH`]
+/// token pre-scan. The pre-scan counts parens and quotes; this cap counts
+/// what the engine actually recurses through, so a nesting shape the
+/// pre-scan miscounts (or a future grammar edit that deepens each level)
+/// still fails closed with an `Err` instead of a native-stack abort.
+/// One paren level costs about three rule frames (`sexpr` -> `list` ->
+/// `list_body`), so the 48 levels the pre-scan admits need about 147
+/// frames; 150 leaves exactly that and no room for an overflow band.
+pub const MAX_RULE_DEPTH: usize = 150;
+
 /// Reject over-deep token streams before invoking the engine.
 ///
 /// Counts combined paren depth plus pending quotes (`''''x` nests via
@@ -510,7 +522,8 @@ pub fn parse_tokens(tokens: Vec<Token>) -> Result<Vec<SExpr>, ParseError> {
     check_nesting_depth(&tokens)?;
     let engine_tokens = to_engine_tokens(&tokens);
     let mut parser =
-        GrammarParser::new(engine_tokens, lisp_parser_grammar().clone());
+        GrammarParser::new(engine_tokens, lisp_parser_grammar().clone())
+            .with_max_depth(MAX_RULE_DEPTH);
     let cst = parser
         .parse()
         .map_err(|e| ParseError { message: e.message })?;

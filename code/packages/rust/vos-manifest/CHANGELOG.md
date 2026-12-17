@@ -4,6 +4,13 @@ All notable changes to this package are documented here.
 
 ## [0.1.0] - Unreleased
 
+### Security (LP-2, #21871)
+
+- `parse_contract` and `parse_layout` (`document.rs`) build their
+  `GrammarParser` with `.with_max_depth(DEFAULT_MAX_RULE_DEPTH)`. Their
+  grammars are flat (rule depth <= 3), so no accepted input changes; the cap
+  satisfies the parser crate's workspace audit that every frontend sets one.
+
 ### Changed (VER04y slice 2)
 
 - `warrant::declaration_span` covers the two new `Declaration` variants (`machine`, `refines`). A `machine` or `refines` in a block is refused by the parser (W0814: the block header has no `profile machine`), so no declaration fact is ever produced for one; `tests/warrant.rs` pins it, and a unit test in `warrant.rs` reaches the two exhaustiveness arms of `declaration_span` with a hand-built declaration.

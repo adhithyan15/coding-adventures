@@ -60,7 +60,10 @@ use std::rc::Rc;
 // ===========================================================================
 
 /// A child of a grammar AST node — either a nested node or a raw token.
-#[derive(Debug, Clone, PartialEq)]
+///
+/// `Debug` is hand-written (see [`GrammarASTNode`]); `PartialEq` is derived
+/// and defers to the iterative `GrammarASTNode` comparison for nodes.
+#[derive(Clone, PartialEq)]
 pub enum ASTNodeOrToken {
     /// A nested AST node produced by matching a grammar rule.
     Node(GrammarASTNode),
@@ -73,7 +76,24 @@ pub enum ASTNodeOrToken {
 /// Each node corresponds to a successfully matched grammar rule. The
 /// `rule_name` says which rule matched, and `children` contains the
 /// sub-matches (either deeper rule matches or individual tokens).
-#[derive(Debug, Clone, PartialEq)]
+///
+/// # A tree can be arbitrarily deep, so nothing here may recurse
+///
+/// `children` is a public field, so a caller (or a frontend that builds its
+/// own tree) can hand over a tree 100,000 levels deep without ever calling
+/// the parser. Rust's derived `Drop`, `Debug` and `PartialEq` would each
+/// spend one native stack frame per level, and a stack overflow is an
+/// uncatchable abort, not an `Err`. So all three are written by hand:
+///
+/// * `Drop` unlinks the tree with a heap-allocated work list (below).
+/// * `PartialEq` compares with an explicit stack of node pairs.
+/// * `Debug` prints exactly what the derived impl would, but only down to
+///   [`DEBUG_MAX_DEPTH`] levels; deeper subtrees print as `GrammarASTNode { .. }`.
+///   (Formatting cannot be made iterative without giving up the `{:#?}`
+///   pretty form, so it is bounded instead.)
+///
+/// `Clone` (via [`clone_node_iterative`]), `find_nodes`, `collect_tokens`
+/// and `walk_ast` are likewise iterative; see their docs.
 pub struct GrammarASTNode {
     pub rule_name: String,
     pub children: Vec<ASTNodeOrToken>,
@@ -108,6 +128,137 @@ impl GrammarASTNode {
         } else {
             None
         }
+    }
+}
+
+/// Deepest nesting level [`GrammarASTNode`]'s `Debug` prints in full.
+///
+/// Measured against a 2 MiB thread stack in a debug build, `{:#?}` (the
+/// heavier form, because every level adds an indenting writer) stays well
+/// under half the stack at this depth. A tree the engine itself produced is
+/// bounded by the caller's `with_max_depth` (the in-repo frontends use 90 to
+/// 170), so real output is not truncated in practice.
+pub const DEBUG_MAX_DEPTH: usize = 192;
+
+impl Drop for GrammarASTNode {
+    /// Free the subtree with a work list instead of recursion.
+    ///
+    /// The compiler-generated drop glue for a node drops its `children`
+    /// vector, which drops each child node, which drops *its* children, one
+    /// native stack frame per level: a 100,000-level tree is a stack
+    /// overflow. Here a node first moves its children into a local `Vec`,
+    /// then repeatedly pops one child; a child that is itself a node hands
+    /// *its* children to the same `Vec` (leaving itself childless, so its
+    /// own `drop` returns at the fast path below). Stack depth is constant;
+    /// the work list lives on the heap and holds at most the nodes not yet
+    /// visited.
+    ///
+    /// ```text
+    /// pending = [n1]          pop n1, move its children in -> [n2]
+    /// pending = [n2]          pop n2, move its children in -> [n3]
+    /// ...                     (n1, n2 ... are now childless: O(1) drop)
+    /// ```
+    fn drop(&mut self) {
+        // Fast path: nothing nested, so the glue that runs after this
+        // function (dropping the tokens) cannot recurse.
+        if !self.children.iter().any(|c| matches!(c, ASTNodeOrToken::Node(_))) {
+            return;
+        }
+        let mut pending = std::mem::take(&mut self.children);
+        while let Some(child) = pending.pop() {
+            if let ASTNodeOrToken::Node(mut node) = child {
+                pending.append(&mut node.children);
+            }
+        }
+    }
+}
+
+impl Clone for GrammarASTNode {
+    /// Deep copy without native recursion; see [`clone_node_iterative`].
+    fn clone(&self) -> Self {
+        clone_node_iterative(self)
+    }
+}
+
+impl PartialEq for GrammarASTNode {
+    /// Structural equality with an explicit stack of node pairs, not
+    /// recursion. Same result as the derived impl: every field equal and
+    /// children pairwise equal in order.
+    fn eq(&self, other: &Self) -> bool {
+        let mut pairs: Vec<(&GrammarASTNode, &GrammarASTNode)> = vec![(self, other)];
+        while let Some((a, b)) = pairs.pop() {
+            if a.rule_name != b.rule_name
+                || a.start_line != b.start_line
+                || a.start_column != b.start_column
+                || a.end_line != b.end_line
+                || a.end_column != b.end_column
+                || a.children.len() != b.children.len()
+            {
+                return false;
+            }
+            for (x, y) in a.children.iter().zip(&b.children) {
+                match (x, y) {
+                    (ASTNodeOrToken::Token(s), ASTNodeOrToken::Token(t)) => {
+                        if s != t {
+                            return false;
+                        }
+                    }
+                    (ASTNodeOrToken::Node(s), ASTNodeOrToken::Node(t)) => pairs.push((s, t)),
+                    _ => return false,
+                }
+            }
+        }
+        true
+    }
+}
+
+/// `Debug` helper: a node at a known nesting level.
+struct NodeAt<'a>(&'a GrammarASTNode, usize);
+/// `Debug` helper: a child at a known nesting level.
+struct ChildAt<'a>(&'a ASTNodeOrToken, usize);
+
+impl fmt::Debug for NodeAt<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let (node, level) = (self.0, self.1);
+        if level >= DEBUG_MAX_DEPTH {
+            return f.write_str("GrammarASTNode { .. }");
+        }
+        // Field names and order match the derived impl exactly.
+        struct Children<'a>(&'a [ASTNodeOrToken], usize);
+        impl fmt::Debug for Children<'_> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_list().entries(self.0.iter().map(|c| ChildAt(c, self.1))).finish()
+            }
+        }
+        f.debug_struct("GrammarASTNode")
+            .field("rule_name", &node.rule_name)
+            .field("children", &Children(&node.children, level + 1))
+            .field("start_line", &node.start_line)
+            .field("start_column", &node.start_column)
+            .field("end_line", &node.end_line)
+            .field("end_column", &node.end_column)
+            .finish()
+    }
+}
+
+impl fmt::Debug for ChildAt<'_> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0 {
+            ASTNodeOrToken::Node(n) => f.debug_tuple("Node").field(&NodeAt(n, self.1)).finish(),
+            ASTNodeOrToken::Token(t) => f.debug_tuple("Token").field(t).finish(),
+        }
+    }
+}
+
+impl fmt::Debug for GrammarASTNode {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        NodeAt(self, 0).fmt(f)
+    }
+}
+
+impl fmt::Debug for ASTNodeOrToken {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        ChildAt(self, 0).fmt(f)
     }
 }
 
@@ -363,6 +514,20 @@ pub struct GrammarParser {
     /// fail-closed and can never be masked by a lenient alternative.
     depth_exceeded: bool,
 
+    /// Explicit memo ceiling from [`Self::with_max_memo_entries`]; `None`
+    /// means the per-token budget ([`MAX_MEMO_ENTRIES_PER_TOKEN`]).
+    memo_limit_override: Option<usize>,
+
+    /// The memo ceiling in force for the current parse (set in `parse()`).
+    memo_limit: usize,
+
+    /// Sticky flag set the first time the memo ceiling is hit; `parse()`
+    /// then fails closed with [`MEMO_LIMIT_MESSAGE`], like `depth_exceeded`.
+    memo_exceeded: bool,
+
+    /// What [`Self::current`] returns for an empty token stream.
+    empty_stream_eof: Token,
+
     /// Per-rule FIRST sets, indexed by rule index, used ONLY when the depth
     /// cap is reached (see [`Self::provable_answer_at_cap`]). `None` for a
     /// rule means "unknown: always refuse"; `Some(leaves)` is a list of
@@ -457,6 +622,46 @@ pub const DEFAULT_MAX_RULE_DEPTH: usize = 128;
 /// exponential expansion still fails at once instead of exhausting memory.
 pub const MAX_TREE_NODES_PER_TOKEN: usize = 64;
 
+/// The EOF token that stands in for an empty token stream.
+fn synthetic_eof() -> Token {
+    Token {
+        cv: None,
+        type_: TokenType::Eof,
+        value: String::new(),
+        line: 1,
+        column: 1,
+        type_name: Some("EOF".to_string()),
+        flags: None,
+    }
+}
+
+/// Stable marker text of the memo-ceiling refusal (see
+/// [`MAX_MEMO_ENTRIES_PER_TOKEN`]). Test with
+/// [`GrammarParser::memo_limit_exceeded`], not by matching this text: the
+/// error message of an ordinary syntax error echoes untrusted source text.
+pub const MEMO_LIMIT_MESSAGE: &str = "parse memo exceeds the supported limit";
+
+/// The largest packrat memo a parse may build, per input token (EOF
+/// included), unless [`GrammarParser::with_max_memo_entries`] says otherwise.
+///
+/// The memo holds one entry per `(rule, position)` pair tried, so its size
+/// is bounded by `rules * tokens` but its *constant* is the grammar's depth:
+/// a token that sits under a long precedence chain touches every rule on the
+/// chain. Measured on the ES2025 grammar: 8.5 entries per token for call
+/// chains, 11.9 for ordinary statements, 20.2 for the worst shape tried
+/// (`x = (a);` repeated, every token under the full expression chain); JSON
+/// needs 1.2. 128 is a 6x margin over the worst of those, for grammars (such
+/// as Wolfram's) that spend more rule layers per token. At that ceiling a
+/// million-token input costs at most a few GiB of table instead of the
+/// unbounded `rules * tokens`; a caller with a tighter memory budget sets
+/// its own with `with_max_memo_entries`.
+pub const MAX_MEMO_ENTRIES_PER_TOKEN: usize = 128;
+
+/// The smallest memo budget, whatever the input length: a short input
+/// against a large grammar legitimately touches many `(rule, position)`
+/// pairs per token.
+pub const MAX_MEMO_ENTRIES_FLOOR: usize = 1 << 20;
+
 /// The smallest tree budget, whatever the input length: a short input may
 /// legitimately produce a tree of a few hundred wrappers (an empty program
 /// still has its start rule and its statement-list scaffolding).
@@ -500,8 +705,7 @@ impl GrammarParser {
     /// let result = parser.parse();
     /// assert!(result.is_ok());
     /// ```
-    pub fn new_with_trace(tokens: Vec<Token>, grammar: ParserGrammar, trace: bool) -> Self {
-        let mut rules = HashMap::new();
+    pub fn new_with_trace(tokens: Vec<Token>, grammar: ParserGrammar, trace: bool) -> Self {        let mut rules = HashMap::new();
 
         for (i, rule) in grammar.rules.iter().enumerate() {
             rules.insert(
@@ -553,6 +757,10 @@ impl GrammarParser {
             // is the cap's *semantics*: once set, exhaustion is fail-closed.)
             max_depth: usize::MAX,
             depth_exceeded: false,
+            memo_limit_override: None,
+            memo_limit: usize::MAX,
+            memo_exceeded: false,
+            empty_stream_eof: synthetic_eof(),
             first_sets: None,
         }
     }
@@ -569,6 +777,45 @@ impl GrammarParser {
     }
 
     /// Whether newlines are treated as significant tokens in this grammar.
+    /// Override the packrat-memo ceiling (default: the per-token budget,
+    /// `max(MAX_MEMO_ENTRIES_FLOOR, MAX_MEMO_ENTRIES_PER_TOKEN * (tokens + 1))`).
+    ///
+    /// # Why the memo needs a ceiling
+    ///
+    /// The memo holds one entry per distinct `(rule, position)` pair the
+    /// parse tries, successes and failures alike. That is at most
+    /// `rules * (tokens + 1)` entries, so it is linear in the input, but
+    /// the constant is the grammar's size: a 1,000,000-token input against
+    /// a 100-rule grammar can legitimately try 10^8 pairs, tens of
+    /// gigabytes. Evicting entries is not an option here: a memoised
+    /// result stands in for a context-dependent computation (see the
+    /// left-recursion and depth-cap notes), so dropping and recomputing one
+    /// can change the answer and loses the linear-time guarantee. So the
+    /// engine refuses instead: once the table would grow past the ceiling
+    /// every new rule attempt fails and `parse()` returns an `Err` whose
+    /// message starts with [`MEMO_LIMIT_MESSAGE`] and for which
+    /// [`Self::memo_limit_exceeded`] is true. Fail-closed, never a partial
+    /// result, never an abort from the allocator.
+    ///
+    /// The ceiling is checked when a rule attempt starts; rules already in
+    /// progress still record their result as they finish, so the table can
+    /// pass the ceiling by at most the current rule depth.
+    pub fn with_max_memo_entries(mut self, max_entries: usize) -> Self {
+        self.memo_limit_override = Some(max_entries);
+        self
+    }
+
+    /// Number of `(rule, position)` entries currently in the packrat memo.
+    pub fn memo_entries(&self) -> usize {
+        self.memo.len()
+    }
+
+    /// True when the last [`Self::parse`] failed because the memo ceiling
+    /// was reached (see [`Self::with_max_memo_entries`]).
+    pub fn memo_limit_exceeded(&self) -> bool {
+        self.memo_exceeded
+    }
+
     pub fn is_newlines_significant(&self) -> bool {
         self.newlines_significant
     }
@@ -590,11 +837,14 @@ impl GrammarParser {
     }
 
     /// Get the current token without consuming it.
+    ///
+    /// Past the end the last token stands in (reads clamp, they never index
+    /// out of range); an *empty* stream (a constructor argument or a
+    /// pre-parse hook may produce one) is read as a lone EOF.
     fn current(&self) -> &Token {
-        if self.pos < self.tokens.len() {
-            &self.tokens[self.pos]
-        } else {
-            &self.tokens[self.tokens.len() - 1]
+        match self.tokens.get(self.pos).or_else(|| self.tokens.last()) {
+            Some(token) => token,
+            None => &self.empty_stream_eof,
         }
     }
 
@@ -630,7 +880,6 @@ impl GrammarParser {
             }
             self.tokens = tokens;
         }
-
         if self.grammar.rules.is_empty() {
             return Err(GrammarParseError {
                 message: "Grammar has no rules".to_string(),
@@ -639,8 +888,29 @@ impl GrammarParser {
             });
         }
 
+        self.memo_exceeded = false;
+        self.memo_limit = self.memo_limit_override.unwrap_or_else(|| {
+            self.tokens
+                .len()
+                .saturating_add(1)
+                .saturating_mul(MAX_MEMO_ENTRIES_PER_TOKEN)
+                .max(MAX_MEMO_ENTRIES_FLOOR)
+        });
+
         let entry_rule_name = self.grammar.rules[0].name.clone();
         let result = self.parse_rule(&entry_rule_name);
+
+        // FAIL CLOSED on memo exhaustion, for the same reason as the depth
+        // cap below: once any rule attempt was refused, a lenient later
+        // alternative may have matched a different reading, so no result
+        // from this parse can be trusted.
+        if self.memo_exceeded {
+            return Err(GrammarParseError {
+                message: format!("{MEMO_LIMIT_MESSAGE} ({} entries)", self.memo_limit),
+                token: self.current().clone(),
+                depth_exceeded: false,
+            });
+        }
 
         // FAIL CLOSED on depth exhaustion (LGE-PARSER-DEPTH).
         //
@@ -1021,6 +1291,16 @@ impl GrammarParser {
             return None;
         }
 
+        // Memo ceiling (see `with_max_memo_entries`). Checked here, where a
+        // new entry is about to be created, after the memo-hit return above
+        // so already-cached work keeps being replayed. `in_progress` has
+        // just gained `key`; take it back out before refusing.
+        if self.memo.len() >= self.memo_limit {
+            self.in_progress.remove(&key);
+            self.memo_exceeded = true;
+            return None;
+        }
+
         let start_checkpoint = self.checkpoint();
         let start_pos = start_checkpoint.pos;
 
@@ -1028,11 +1308,11 @@ impl GrammarParser {
         // We snapshot the token at start_pos so the trace line shows the
         // token the rule is attempting to match at the moment of the attempt.
         let trace_token_info = if self.trace {
-            let tok = if start_pos < self.tokens.len() {
-                &self.tokens[start_pos]
-            } else {
-                &self.tokens[self.tokens.len() - 1]
-            };
+            let tok = self
+                .tokens
+                .get(start_pos)
+                .or_else(|| self.tokens.last())
+                .unwrap_or(&self.empty_stream_eof);
             // Prefer the string type_name (grammar-driven tokens like "IDENT",
             // "NUMBER") over the enum variant name for readability.
             let type_label = if let Some(ref tn) = tok.type_name {
@@ -1893,46 +2173,120 @@ pub trait ASTVisitor {
 /// This is the generic traversal primitive. Language packages use it for
 /// cover grammar rewriting, desugaring, and semantic analysis.
 pub fn walk_ast(node: &GrammarASTNode, visitor: &mut dyn ASTVisitor) -> GrammarASTNode {
-    walk_node(node, None, visitor)
-}
+    // Iterative on purpose: `node` may be a caller-built tree of any depth
+    // (see the note on `GrammarASTNode`), and a recursive walk would spend a
+    // native stack frame per level. The explicit `stack` below holds one
+    // `Frame` per node currently being walked, i.e. the path from the root.
+    //
+    // The recursive version cloned the whole subtree at every node it
+    // entered, which is quadratic on a deep tree. Here a node the visitor
+    // does not replace is walked in place (`Cur::Orig`, a borrow of the
+    // input) and only the walked result is built.
 
-fn walk_node(
-    node: &GrammarASTNode,
-    parent: Option<&GrammarASTNode>,
-    visitor: &mut dyn ASTVisitor,
-) -> GrammarASTNode {
-    // Enter phase -- visitor may replace the node.
-    let mut current = match visitor.enter(node, parent) {
-        Some(replacement) => replacement,
-        None => node.clone(),
-    };
-
-    // Walk children recursively.
-    let mut children_changed = false;
-    let mut new_children = Vec::with_capacity(current.children.len());
-    for child in &current.children {
-        match child {
-            ASTNodeOrToken::Node(child_node) => {
-                let walked = walk_node(child_node, Some(&current), visitor);
-                if walked != *child_node {
-                    children_changed = true;
-                }
-                new_children.push(ASTNodeOrToken::Node(walked));
-            }
-            ASTNodeOrToken::Token(tok) => {
-                new_children.push(ASTNodeOrToken::Token(tok.clone()));
+    /// The node a frame is walking: borrowed from the input, or owned (a
+    /// visitor replacement, or a copy of a child of one).
+    enum Cur<'a> {
+        Orig(&'a GrammarASTNode),
+        Owned(GrammarASTNode),
+    }
+    impl Cur<'_> {
+        fn get(&self) -> &GrammarASTNode {
+            match self {
+                Cur::Orig(n) => n,
+                Cur::Owned(n) => n,
             }
         }
     }
-
-    if children_changed {
-        current.children = new_children;
+    struct Frame<'a> {
+        cur: Cur<'a>,
+        /// Index of the next child of `cur` to visit.
+        next: usize,
+        /// Walked children so far, in order.
+        walked: Vec<ASTNodeOrToken>,
     }
 
-    // Leave phase -- visitor may replace the node.
-    match visitor.leave(&current, parent) {
-        Some(replacement) => replacement,
-        None => current,
+    /// Run `enter` on `src`; a replacement wins, otherwise keep `src`.
+    fn enter<'a>(
+        src: Cur<'a>,
+        parent: Option<&GrammarASTNode>,
+        visitor: &mut dyn ASTVisitor,
+    ) -> Frame<'a> {
+        let replacement = visitor.enter(src.get(), parent);
+        let cur = match replacement {
+            Some(r) => Cur::Owned(r),
+            None => src,
+        };
+        Frame { cur, next: 0, walked: Vec::new() }
+    }
+
+    let mut stack: Vec<Frame> = vec![enter(Cur::Orig(node), None, visitor)];
+    loop {
+        let top = stack.last_mut().expect("stack is non-empty inside the loop");
+        let len = top.cur.get().children.len();
+        if top.next < len {
+            let i = top.next;
+            top.next += 1;
+            // Decide what to do with child `i` while borrowing `top`; the
+            // borrow ends before anything is pushed.
+            let child_cur: Option<Cur> = match &top.cur {
+                Cur::Orig(parent) => match &parent.children[i] {
+                    ASTNodeOrToken::Token(t) => {
+                        top.walked.push(ASTNodeOrToken::Token(t.clone()));
+                        None
+                    }
+                    // `parent` is `&'a GrammarASTNode`, so the child borrow
+                    // outlives this frame.
+                    ASTNodeOrToken::Node(child) => Some(Cur::Orig(child)),
+                },
+                Cur::Owned(parent) => match &parent.children[i] {
+                    ASTNodeOrToken::Token(t) => {
+                        top.walked.push(ASTNodeOrToken::Token(t.clone()));
+                        None
+                    }
+                    // The parent is owned by this frame, which is about to
+                    // sit under a new one on the stack: copy the child out.
+                    ASTNodeOrToken::Node(child) => {
+                        Some(Cur::Owned(clone_node_iterative(child)))
+                    }
+                },
+            };
+            if let Some(child_cur) = child_cur {
+                // Re-borrow `top` immutably for the parent argument only.
+                let frame = {
+                    let parent = stack.last().expect("non-empty").cur.get();
+                    enter(child_cur, Some(parent), visitor)
+                };
+                stack.push(frame);
+            }
+            continue;
+        }
+
+        // All children visited: assemble the walked node and run `leave`.
+        let frame = stack.pop().expect("non-empty");
+        let mut current = match frame.cur {
+            Cur::Orig(n) => GrammarASTNode {
+                rule_name: n.rule_name.clone(),
+                children: Vec::new(),
+                start_line: n.start_line,
+                start_column: n.start_column,
+                end_line: n.end_line,
+                end_column: n.end_column,
+            },
+            Cur::Owned(mut n) => {
+                n.children = Vec::new();
+                n
+            }
+        };
+        current.children = frame.walked;
+        let parent = stack.last().map(|f| f.cur.get());
+        let result = match visitor.leave(&current, parent) {
+            Some(replacement) => replacement,
+            None => current,
+        };
+        match stack.last_mut() {
+            Some(up) => up.walked.push(ASTNodeOrToken::Node(result)),
+            None => return result,
+        }
     }
 }
 
@@ -2833,10 +3187,15 @@ mod tests {
             // would clone an ever-shrinking suffix of the chain 50,000
             // times over, an O(n^2) blowup that has nothing to do with
             // what this test is actually checking).
-            let GrammarASTNode { children, start_line, start_column, end_line, end_column, .. } = inner;
+            // (`GrammarASTNode` implements `Drop`, so its fields cannot be
+            // destructured by move; take the children out instead.)
             let root = GrammarASTNode {
                 rule_name: "root_of_deep_tree".to_string(),
-                children, start_line, start_column, end_line, end_column,
+                children: std::mem::take(&mut inner.children),
+                start_line: inner.start_line,
+                start_column: inner.start_column,
+                end_line: inner.end_line,
+                end_column: inner.end_column,
             };
 
             let matches = find_nodes(&root, "target");
