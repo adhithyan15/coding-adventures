@@ -1,0 +1,15 @@
+[package]
+name = "adj109-adjrun"
+version = "0.1.0"
+edition = "2021"
+description = "ADJ109: run an Adj-Lang program read from stdin and print every answer to each query as a ground term (the Adj-Lang half of the seriousness rulebook equivalence test)."
+publish = false
+
+[dependencies]
+adj-lang = { path = "../../../../packages/rust/adj-lang" }
+logic-core = { path = "../../../../packages/rust/logic-core" }
+logic-engine = { path = "../../../../packages/rust/logic-engine" }
+
+[[bin]]
+name = "adjrun"
+path = "src/main.rs"

@@ -1,5 +1,36 @@
 # Changelog -- ADJ109 VAERS seriousness: cited facts, a regulatory rulebook, CPU
 
+## phase 1b: the rulebook in Adj-Lang, the equivalence test; phase 2 pre-registered (2026-12-17)
+
+* `rulebook/seriousness.adj` holds the section-5.2 rules as Adj-Lang Horn clauses, with
+  `source` and `trust` on each rule.
+  * A fact is rejected by the first gate it fails. That ordering is written with
+    negation as failure, and the rules are stratified.
+  * The ablation is `relate gate_off(G)`.
+* `adjrun/` is a small Rust program, following ADJ48's pattern. It compiles a program read
+  on stdin and prints every answer to each query as sorted ground terms.
+  * It fails closed on a compile error or a truncated search.
+  * It has five unit tests.
+  * It has its own BUILD (`cargo fmt --check`, clippy `-D warnings`, `cargo test --locked`),
+    README and CHANGELOG, so the build tool discovers it. CI's orphan-crate check refused a
+    Cargo.toml with no BUILD. `cargo fmt` rewrapped two lines; behaviour is unchanged.
+* `rulebook/equivalence.py` runs Python against Adj-Lang on the same cases:
+  * every fact under all 32 gate subsets;
+  * every pair of facts;
+  * 20,000 seeded triples;
+  * a negative control: a broken timing rule that the test must catch.
+  * `test_equivalence.py` covers the harness with a fake runner.
+  * Results are in README section 14.
+* Section 5.3 asked for every triple. Triples are sampled instead (64.8 M exist), with the
+  reasoning given in README 14.2.
+* Phase 2 is pre-registered in README section 15, before training: arm A's labels, the
+  grid, the selection rule and the expectations.
+* `extractor/ser_core.py` is ADJ107's tagger with a 13-label head: verified spans are
+  B/I, negative spans are O, unknown spans are ignored, and Viterbi is constrained by
+  criterion.
+* `extractor/train.py` and `extractor/run_a.py` (`tag` and `eval`) are added, with their
+  tests.
+
 ## phase 1a: builder, lexicon, cue rules, Python rulebook, A0 and K on dev (2026-12-17)
 
 * `builder/build.py` joins the 2019 outcome flags (`2019VAERSDATA.csv`, pinned by sha256)

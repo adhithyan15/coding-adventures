@@ -1,0 +1,515 @@
+"""ser_core.py -- arm A: the provenance-aware criterion tagger (README 7, 15).
+
+THE IDEA
+--------
+The model never writes anything and never decides seriousness. It reads the bytes of the
+shown narrative (the same 2,000-byte cut every arm reads) and puts one label on every byte:
+
+    O       not a criterion statement
+    B-c     a statement of criterion c begins here       (c = one of the six criteria)
+    I-c     it continues here
+
+    "... she was hospitalized for 3 days ..."
+             B I I I I I I I I I I                 (B-hospitalised, I-hospitalised)
+             [byte_start, byte_end) -> quote = shown[byte_start:byte_end]   (by construction)
+
+The tagged spans then go through the SAME deterministic steps as arm A0: the cue rules
+(facts/cues.py) give each span its polarity, subject, timing and setting, and the rulebook
+(rulebook/seriousness.py, proven equal to seriousness.adj) decides. So arm A differs
+from A0 in exactly one place: which byte ranges are criterion mentions. A0 takes every
+lexicon match; A learns, from the reporters' flags, which mentions are criterion
+statements the reporter also ticked. That is ADJ107's comparison (a learned filter
+against a hand-written one), on a different task.
+
+Training labels (README 6.2, 15.1), train split only:
+
+    a criterion mention (lexicon + cues) in a report ...                label
+    whose flag for that criterion is Y, passing every gate, no claim    B/I-c   (verified span)
+    whose flag for that criterion is N                                  O       (negative span)
+    anything else (flag Y but a gate fails, or a claim-list mention)    ignored (-1): unknown
+
+The encoder is ADJ107's (itself ADJ106's extractor-v2) unchanged in shape: byte
+embedding, learned positions, a width-5 depthwise convolution, 3 bidirectional
+transformer layers, D = 128, 4 heads, FF = 512, windows of W = 320 bytes, with a 13-label
+head. CPU only, single-threaded XLA, float32: the replayable-numerics recipe.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import sys
+import time
+
+os.environ.setdefault("JAX_PLATFORMS", "cpu")
+os.environ.setdefault("XLA_FLAGS", "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1")
+os.environ.setdefault("OMP_NUM_THREADS", "1")
+
+import jax  # noqa: E402
+import jax.numpy as jnp  # noqa: E402
+import numpy as np  # noqa: E402
+import optax  # noqa: E402
+
+jax.config.update("jax_platforms", "cpu")
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+for _sub in ("builder", "facts", "rulebook"):
+    sys.path.insert(0, os.path.join(ROOT, _sub))
+
+import cues as CU  # noqa: E402
+import extract as X  # noqa: E402
+import lexicon as LX  # noqa: E402
+import paths  # noqa: E402
+import seriousness as R  # noqa: E402
+
+# ---------------------------------------------------------------------------------------
+# Bytes and windows.
+# ---------------------------------------------------------------------------------------
+W = 320
+PAD = 256
+VOCAB = 257
+O_LABEL = 0
+KINDS = R.CRITERIA                       # the six criteria, in a fixed order
+NLAB = 1 + 2 * len(KINDS)                # O, then (B-c, I-c) for each criterion: 13
+
+
+def b_label(kind: str) -> int:
+    return 1 + 2 * KINDS.index(kind)
+
+
+def i_label(kind: str) -> int:
+    return 2 + 2 * KINDS.index(kind)
+
+
+def kind_of(label: int) -> str | None:
+    """The criterion of a B or I label; None for O."""
+    return None if label == O_LABEL else KINDS[(label - 1) // 2]
+_SENT_END = re.compile(rb"\n|(?<=[.!?;])[ \t]+(?=[A-Z0-9(\[])")
+
+
+def _char_boundary_back(raw: bytes, i: int, lo: int) -> int:
+    """Largest j <= i, j > lo, such that raw[j] is not a UTF-8 continuation byte."""
+    while i > lo + 1 and 0x80 <= raw[i] < 0xC0:
+        i -= 1
+    return i
+
+
+def segments(raw: bytes) -> list[tuple[int, int]]:
+    """Sentence-ish segments covering raw; a segment longer than W is split at the last space."""
+    cuts, pos = [], 0
+    for m in _SENT_END.finditer(raw):
+        cuts.append((pos, m.end()))
+        pos = m.end()
+    if pos < len(raw):
+        cuts.append((pos, len(raw)))
+    out: list[tuple[int, int]] = []
+    for s, e in cuts:
+        while e - s > W:
+            cut = raw.rfind(b" ", s + W // 2, s + W)
+            cut = cut + 1 if cut != -1 else _char_boundary_back(raw, s + W, s)
+            out.append((s, cut))
+            s = cut
+        if e > s:
+            out.append((s, e))
+    return out
+
+
+def windows(raw: bytes) -> list[tuple[int, int]]:
+    """Greedy packing of segments into windows of at most W bytes."""
+    out: list[tuple[int, int]] = []
+    cur_s = cur_e = None
+    for s, e in segments(raw):
+        if cur_s is None:
+            cur_s, cur_e = s, e
+        elif e - cur_s <= W:
+            cur_e = e
+        else:
+            out.append((cur_s, cur_e))
+            cur_s, cur_e = s, e
+    if cur_s is not None:
+        out.append((cur_s, cur_e))
+    return out
+
+
+def encode_window(raw: bytes, s: int, e: int) -> np.ndarray:
+    x = np.full(W, PAD, np.int32)
+    x[: e - s] = np.frombuffer(raw[s:e], np.uint8)
+    return x
+
+
+def label_window(spans: list[tuple[int, int, int]], s: int, e: int) -> np.ndarray:
+    """Per-byte labels of window [s, e) from ``spans`` = [(byte_start, byte_end, kind_or_-1)].
+
+    A kind index k labels its span B/I; -1 marks bytes to ignore (unknown status). A span
+    that straddles the window cut is ignored in this window rather than cut in two.
+    Padding is -2."""
+    y = np.full(W, -2, np.int16)
+    y[: e - s] = O_LABEL
+    for fs, fe, k in spans:
+        if fs < e and fe > s:
+            if k >= 0 and fs >= s and fe <= e:
+                y[fs - s] = 1 + 2 * k
+                y[fs - s + 1: fe - s] = 2 + 2 * k
+            else:
+                y[max(fs, s) - s: min(fe, e) - s] = -1
+    return y
+
+
+# ---------------------------------------------------------------------------------------
+# Training rows (README 15.1). Only the train split is ever passed in.
+#
+#   pool    reports                                                 target
+#   pos     at least one verified span                              B/I on verified spans
+#   neg     criterion mentions, but no verified span                O (unknown spans ignored)
+#   bg      no criterion mention at all                             all O
+#
+# A mention whose status is unknown (the flag is ticked but a gate rejects it, or it sits
+# in a legal-claim list, README 13.5) is ignored in the loss: an O there could be a wrong
+# negative and a B there a wrong positive.
+# ---------------------------------------------------------------------------------------
+
+def span_labels(r: dict) -> tuple[str, list[tuple[int, int, int]]]:
+    """(pool, [(byte_start, byte_end, kind index or -1)]) for one train report, over the
+    shown cut. Non-criterion mentions (ER, office) are plain O."""
+    out = []
+    for f in X.facts(r["text"], r["vax_year"]):
+        if f["kind"] not in KINDS:
+            continue
+        s, e = f["span"]
+        if not r["flags"][LX.FLAG_OF[f["kind"]]]:
+            continue                                            # negative span: O
+        if R.gate_of(f) is None and "claim" not in f["cues"]:
+            out.append((s, e, KINDS.index(f["kind"])))           # verified span
+        else:
+            out.append((s, e, -1))                              # unknown: ignored
+    has_mention = any(k in KINDS for k, _, _ in LX.mentions(X.shown(r["text"])))
+    pool = "pos" if any(k >= 0 for _, _, k in out) else ("neg" if has_mention else "bg")
+    return pool, out
+
+
+def build_windows(records: list[dict]) -> dict:
+    """Windows per pool: x (n, W) int32, y (n, W) int16, and ``focus``: whether the window
+    holds a verified span (pos) or a criterion mention (neg), which the batch mix samples."""
+    acc = {k: dict(x=[], y=[], focus=[]) for k in ("pos", "neg", "bg")}
+    counts = dict(verified=0, unknown=0, lost=0)
+    for r in records:
+        if r["split"] != "train":
+            raise ValueError("build_windows is for the train split only")
+        pool, spans = span_labels(r)
+        raw = X.shown(r["text"]).encode("utf-8")
+        wins = windows(raw)
+        for fs, fe, k in spans:
+            counts["verified" if k >= 0 else "unknown"] += 1
+            if k >= 0 and not any(s <= fs and fe <= e for s, e in wins):
+                counts["lost"] += 1
+        for s, e in wins:
+            y = label_window(spans, s, e)
+            if pool == "pos":
+                focus = bool(((y > 0) & (y % 2 == 1)).any())
+            elif pool == "neg":
+                seg = raw[s:e].decode("utf-8", "ignore")
+                focus = any(k in KINDS for k, _, _ in LX.mentions(seg))
+            else:
+                focus = True
+            acc[pool]["x"].append(encode_window(raw, s, e))
+            acc[pool]["y"].append(y)
+            acc[pool]["focus"].append(focus)
+    out = {}
+    for k, v in acc.items():
+        out[k] = dict(x=np.stack(v["x"]) if v["x"] else np.zeros((0, W), np.int32),
+                      y=np.stack(v["y"]) if v["y"] else np.zeros((0, W), np.int16),
+                      focus=np.array(v["focus"], bool))
+    out["counts"] = counts
+    return out
+
+
+# ---------------------------------------------------------------------------------------
+# The model.
+# ---------------------------------------------------------------------------------------
+D, NL, NH, FF, KCONV = 128, 3, 4, 512, 5
+DH = D // NH
+
+
+def init(key):
+    ks = iter(jax.random.split(key, 64))
+
+    def n(shape, s=0.02):
+        return jax.random.normal(next(ks), shape) * s
+
+    one, zero = jnp.ones(D), jnp.zeros(D)
+    p = dict(tok=n((VOCAB, D)), pos=n((W, D)), conv=n((KCONV, D), 0.1), lnf=(one, zero), layers=[],
+             head=dict(w=n((D, NLAB)), b=jnp.zeros(NLAB)))
+    for _ in range(NL):
+        p["layers"].append(dict(
+            ln1=(one, zero), qkv=n((D, 3 * D)), o=n((D, D)),
+            ln2=(one, zero), w1=n((D, FF)), b1=jnp.zeros(FF), w2=n((FF, D)), b2=zero))
+    return p
+
+
+def ln(h, g, b):
+    m = h.mean(-1, keepdims=True)
+    v = ((h - m) ** 2).mean(-1, keepdims=True)
+    return (h - m) / jnp.sqrt(v + 1e-5) * g + b
+
+
+def forward(p, x):
+    """x: (B, T) byte ids -> (B, T, 3) logits. Bidirectional; padding masked out of attention."""
+    B, T = x.shape
+    key_ok = (x != PAD)[:, None, None, :]
+    h = p["tok"][x] + p["pos"][:T]
+    hp = jnp.pad(h, ((0, 0), (KCONV // 2, KCONV // 2), (0, 0)))
+    h = h + sum(hp[:, k: k + T] * p["conv"][k] for k in range(KCONV))
+    for lp in p["layers"]:
+        a = ln(h, *lp["ln1"])
+        q, k, v = jnp.split(a @ lp["qkv"], 3, -1)
+
+        def sh(z):
+            return z.reshape(B, T, NH, DH).transpose(0, 2, 1, 3)
+        q, k, v = sh(q), sh(k), sh(v)
+        s = q @ k.transpose(0, 1, 3, 2) / np.sqrt(DH)
+        w = jax.nn.softmax(jnp.where(key_ok, s, -1e9), -1)
+        h = h + (w @ v).transpose(0, 2, 1, 3).reshape(B, T, D) @ lp["o"]
+        a = ln(h, *lp["ln2"])
+        h = h + jax.nn.gelu(a @ lp["w1"] + lp["b1"]) @ lp["w2"] + lp["b2"]
+    h = ln(h, *p["lnf"])
+    return h @ p["head"]["w"] + p["head"]["b"]
+
+
+ENTITY_WEIGHT = 3.0
+
+
+def loss_fn(p, b):
+    """Cross entropy; span bytes weigh ENTITY_WEIGHT, O bytes 1, ignore (-1) and padding (-2) 0."""
+    lg = forward(p, b["x"])
+    y = b["y"]
+    picked = jnp.take_along_axis(lg, jnp.clip(y, 0, NLAB - 1)[..., None], -1)[..., 0]
+    ce = jax.scipy.special.logsumexp(lg, -1) - picked
+    wgt = jnp.where(y > 0, ENTITY_WEIGHT, 1.0) * (y >= 0)
+    return (ce * wgt).sum() / jnp.maximum(wgt.sum(), 1.0)
+
+
+# ---------------------------------------------------------------------------------------
+# Weights and hashing.
+# ---------------------------------------------------------------------------------------
+
+def flat_params(p):
+    leaves = jax.tree_util.tree_flatten_with_path(p)[0]
+    return {jax.tree_util.keystr(k): np.asarray(v, np.float32) for k, v in leaves}
+
+
+def weights_sha256(p) -> str:
+    h = hashlib.sha256()
+    for k, v in sorted(flat_params(p).items()):
+        h.update(k.encode() + str(v.shape).encode())
+        h.update(np.ascontiguousarray(v).tobytes())
+    return h.hexdigest()
+
+
+def save_weights(p, path: str) -> None:
+    """Weights are learned from narratives (README 6.6): written through ``open_private``
+    (outside any git tree, no symlink or hard link at the path, mode 0600)."""
+    with paths.open_private(path, "checkpoint", "wb") as fh:
+        np.savez(fh, **flat_params(p))
+
+
+def load_weights(path: str):
+    tmpl = init(jax.random.PRNGKey(0))
+    z = np.load(path, allow_pickle=False)
+    leaves, treedef = jax.tree_util.tree_flatten_with_path(tmpl)
+    return jax.tree_util.tree_unflatten(treedef, [jnp.asarray(z[jax.tree_util.keystr(k)]) for k, _ in leaves])
+
+
+def param_count(p) -> int:
+    return int(sum(v.size for v in flat_params(p).values()))
+
+
+def code_sha256() -> str:
+    """sha256 of this file and the lexicon, cue rules, fact extraction and rulebook it
+    labels and decides with: a change to any of them changes the training labels."""
+    h = hashlib.sha256()
+    for path in (os.path.join(HERE, "ser_core.py"), LX.__file__, CU.__file__, X.__file__, R.__file__):
+        with open(path, "rb") as fh:
+            h.update(hashlib.sha256(fh.read()).digest())
+    return h.hexdigest()
+
+
+def numerics() -> dict:
+    return dict(dtype="float32", backend=jax.default_backend(), xla_flags=os.environ.get("XLA_FLAGS", ""),
+                jax=jax.__version__, optax=optax.__version__, numpy=np.__version__)
+
+
+# ---------------------------------------------------------------------------------------
+# Training (README 12.1).
+# ---------------------------------------------------------------------------------------
+HP = dict(lr=2e-3, wd=0.01, warmup=150, final_frac=0.05, clip=1.0, steps=3000,
+          mix=dict(pos=16, neg=10, any=6), ckpt=(1000, 2000, 3000))
+
+
+def sample_batch(rng: np.random.Generator, tw: dict, hp: dict = HP) -> dict:
+    """16 windows holding a verified span, 10 'neg' windows holding a criterion mention, 6 drawn
+    from all pools (weighted by size). Fixed composition, so every step sees all three."""
+    xs, ys = [], []
+    for pool, n in (("pos", hp["mix"]["pos"]), ("neg", hp["mix"]["neg"])):
+        idx = np.flatnonzero(tw[pool]["focus"])
+        pick = rng.choice(idx, n)
+        xs.append(tw[pool]["x"][pick])
+        ys.append(tw[pool]["y"][pick])
+    sizes = np.array([len(tw[k]["x"]) for k in ("pos", "neg", "bg")], float)
+    which = rng.choice(3, hp["mix"]["any"], p=sizes / sizes.sum())
+    for k, pool in enumerate(("pos", "neg", "bg")):
+        m = int((which == k).sum())
+        if m:
+            pick = rng.integers(0, len(tw[pool]["x"]), m)
+            xs.append(tw[pool]["x"][pick])
+            ys.append(tw[pool]["y"][pick])
+    return dict(x=np.concatenate(xs).astype(np.int32), y=np.concatenate(ys).astype(np.int32))
+
+
+def train(tw: dict, seed: int, outprefix: str, hp: dict = HP, log=None) -> dict:
+    """Train; write {outprefix}.step{N}.npz at each checkpoint; return the meta record.
+    Everything except wall time is a function of (seed, hp, code, data)."""
+    log = log or sys.stderr
+    code_at_start = code_sha256()
+    p = init(jax.random.PRNGKey(seed))
+    steps = hp["steps"]
+    sched = optax.warmup_cosine_decay_schedule(0.0, hp["lr"], hp["warmup"], steps, hp["lr"] * hp["final_frac"])
+    opt = optax.chain(optax.clip_by_global_norm(hp["clip"]), optax.adamw(sched, weight_decay=hp["wd"]))
+    st = opt.init(p)
+
+    @jax.jit
+    def step(p, st, b):
+        loss, g = jax.value_and_grad(loss_fn)(p, b)
+        u, st = opt.update(g, st, p)
+        return optax.apply_updates(p, u), st, loss
+
+    rng = np.random.default_rng(1000 + seed)
+    man = hashlib.sha256()
+    ck = {}
+    t0 = time.time()
+    loss = float("nan")
+    for i in range(steps):
+        b = sample_batch(rng, tw, hp)
+        man.update(b["x"].tobytes() + b["y"].tobytes())
+        p, st, loss = step(p, st, {k: jnp.asarray(v) for k, v in b.items()})
+        n = i + 1
+        if n % 100 == 0:
+            print(f"[s{seed}] step {n} loss {float(loss):.4f} ({time.time() - t0:.0f}s)", file=log, flush=True)
+        if n in hp["ckpt"]:
+            save_weights(p, f"{outprefix}.step{n}.npz")
+            ck[n] = dict(weights_sha256=weights_sha256(p), batches_sha256=man.copy().hexdigest())
+    return dict(seed=seed, data_seed=1000 + seed, hparams={k: (list(v) if isinstance(v, tuple) else v) for k, v in hp.items()},
+                checkpoints={str(k): v for k, v in ck.items()}, final_loss=float(loss),
+                code_sha256=code_at_start, code_sha256_at_end=code_sha256(), numerics=numerics(),
+                param_count=param_count(p), train_seconds=round(time.time() - t0, 1),
+                windows={k: int(len(tw[k]["x"])) for k in ("pos", "neg", "bg")},
+                focus_windows={k: int(tw[k]["focus"].sum()) for k in ("pos", "neg", "bg")},
+                span_counts=dict(tw["counts"]),
+                arch=dict(D=D, NL=NL, NH=NH, FF=FF, KCONV=KCONV, W=W, NLAB=NLAB))
+
+
+# ---------------------------------------------------------------------------------------
+# Inference and decoding (README 15.2).
+# ---------------------------------------------------------------------------------------
+_fwd = jax.jit(forward)
+
+
+def window_probs(p, raw: bytes, s: int, e: int) -> tuple[np.ndarray, np.ndarray]:
+    """(probabilities (e-s, 3) float64, float32 logits) of one window, run alone."""
+    lg = np.asarray(_fwd(p, jnp.asarray(encode_window(raw, s, e)[None])))[0, : e - s]
+    z = lg.astype(np.float64)
+    z = z - z.max(-1, keepdims=True)
+    pr = np.exp(z)
+    return pr / pr.sum(-1, keepdims=True), lg
+
+
+def viterbi(lp: np.ndarray) -> np.ndarray:
+    """Best label path with I-c only after B-c or I-c of the SAME criterion.
+    lp: (n, NLAB) log-probabilities. Ties go to the lower label id (np.argmax)."""
+    n = lp.shape[0]
+    NEG = -1e30
+    allowed_prev = np.ones((NLAB, NLAB), bool)          # allowed_prev[cur, prev]
+    for k in range(len(KINDS)):
+        i = 2 + 2 * k
+        allowed_prev[i, :] = False
+        allowed_prev[i, i - 1] = allowed_prev[i, i] = True
+    s = lp[0].copy()
+    s[2::2] = NEG                                       # no I at the first byte
+    bp = np.zeros((n, NLAB), np.int16)
+    for t in range(1, n):
+        cand = np.where(allowed_prev, s[None, :], NEG)  # (cur, prev)
+        bp[t] = np.argmax(cand, 1)
+        s = cand[np.arange(NLAB), bp[t]] + lp[t]
+    path = np.zeros(n, np.int16)
+    path[-1] = int(np.argmax(s))
+    for t in range(n - 1, 0, -1):
+        path[t - 1] = bp[t, path[t]]
+    return path
+
+
+def snap_and_trim(raw: bytes, s: int, e: int) -> tuple[int, int]:
+    """Trim ASCII whitespace; widen outward to UTF-8 character boundaries."""
+    while s < e and raw[s] in b" \t\r\n":
+        s += 1
+    while e > s and raw[e - 1] in b" \t\r\n":
+        e -= 1
+    if s >= e:
+        return s, s
+    while s > 0 and 0x80 <= raw[s] < 0xC0:
+        s -= 1
+    while e < len(raw) and 0x80 <= raw[e] < 0xC0:
+        e += 1
+    return s, e
+
+
+def tag(p, raw: bytes) -> tuple[list[dict], str]:
+    """All decoded spans with their criterion, byte offsets and score = mean P(B-c or I-c)
+    over the span; and the sha256 of every window's float32 logits in order (the replay
+    witness). ``raw`` is the shown cut, encoded."""
+    h = hashlib.sha256()
+    spans = []
+    for s, e in windows(raw):
+        pr, lg = window_probs(p, raw, s, e)
+        h.update(np.ascontiguousarray(lg).tobytes())
+        path = viterbi(np.log(np.maximum(pr, 1e-300))).tolist()
+        found = []                                      # [start, end, kind index]
+        for t, lab in enumerate(path):
+            if lab == O_LABEL:
+                continue
+            k = (lab - 1) // 2
+            if lab % 2 == 1 or not found or found[-1][1] != t or found[-1][2] != k:
+                found.append([t, t + 1, k])            # B, or an I not continuing a span
+            else:
+                found[-1][1] = t + 1
+        for a, b, k in found:
+            mass = pr[a:b, 1 + 2 * k] + pr[a:b, 2 + 2 * k]
+            a2, b2 = snap_and_trim(raw, s + a, s + b)
+            if b2 > a2:
+                spans.append(dict(kind=KINDS[k], byte_start=a2, byte_end=b2, score=round(float(mass.mean()), 6)))
+    return spans, h.hexdigest()
+
+
+def facts_from_spans(text: str, vax_year: int | None, spans: list[dict], tau: float) -> list[dict]:
+    """Arm A's facts: each tagged span scoring at least ``tau`` becomes a fact of its
+    criterion, with the cue rules' attributes over the shown cut (the same rules A0 uses).
+    The lexicon's non-criterion mentions (ER, observation, office) are added as A0 has
+    them, so the rulebook sees what A0 sees outside the criteria."""
+    t = X.shown(text)
+    raw = t.encode("utf-8")
+    out = []
+    for sp in spans:
+        if sp["score"] < tau:
+            continue
+        a = len(raw[: sp["byte_start"]].decode("utf-8"))
+        b = a + len(raw[sp["byte_start"]: sp["byte_end"]].decode("utf-8"))
+        f = {"kind": sp["kind"], "span": [sp["byte_start"], sp["byte_end"]], "score": sp["score"]}
+        f.update(CU.attributes(t, a, b, sp["kind"], vax_year))
+        out.append(f)
+    out += [f for f in X.facts(text, vax_year) if f["kind"] not in KINDS]
+    return sorted(out, key=lambda f: (f["span"][0], f["span"][1], f["kind"]))
+
+
+def canon(o) -> str:
+    return json.dumps(o, sort_keys=True, separators=(",", ":"), ensure_ascii=False)

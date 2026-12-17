@@ -8843,6 +8843,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot8-oracle-ledger"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "intel-8008-assembler",
+ "intel8008-encoder",
+]
+
+[[package]]
 name = "ingotg1-isa"
 version = "0.1.0"
 dependencies = [
