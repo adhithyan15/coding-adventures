@@ -708,11 +708,11 @@ closure; validation must run against this exact merged tree.
 
 ## r11 public-main reconciliation
 
-For r11, the normative workspace inputs are public main commit
+For r11, the normative workspace inputs are from public main commit
 `503285ac60789445dbf8c64e7ce5063c5f4dfe0a` (tree
-`e7cea2390542e301f6bf953f89a8d2a8a52b32c9`) merged into reviewed PR head
-`1faf723ddcd24b6cf1f4b668b861321bfb5bfd9f`. The complete mainline workspace
-manifest and lock are normative. This input adds `audio-edit-core` and
+`e7cea2390542e301f6bf953f89a8d2a8a52b32c9`), retained in the actual PR #21535
+squash commit `d7703ea778575048c377026c975648eb8b4f63cf`. The complete
+mainline workspace manifest and lock are normative. This input adds `audio-edit-core` and
 `ingot8-oracle-ledger` and the lock entries for those packages, as well as the
 two existing `logic-core` dependency edges. It preserves the previous full
 Cargo dependency union. The candidate identities are:
