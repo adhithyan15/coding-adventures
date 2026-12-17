@@ -16,6 +16,19 @@
   `++ x`. Such an edit went unread: a hunk of only `--- runs-on: x` and
   `+++ runs-on: y` read as "no toolchain changed" instead of a shared edit.
   Only the file header (from `diff --git` to the first `@@`) is skipped now.
+- The classifier split the patch with `str.splitlines()`, which also breaks
+  at `\r`, `\x0b`, `\x0c`, `\x1c`-`\x1e`, `\x85`, U+2028 and U+2029. Git
+  ends lines at `\n` only, so a `ci.yml` comment holding one of those
+  followed by `diff --git x` read as a new file header and hid every later
+  line of the hunk: a self-hosted job with write permissions read as
+  "nothing to build". The patch is now split at `\n` only (a trailing `\r`
+  from a CRLF checkout is dropped). A line holding any of the other
+  characters makes the patch unreadable, a full rebuild, because YAML may
+  break the line there even though git does not. So does a second file
+  header after a hunk, which git never writes for a one-file patch.
+- Local use: an empty diff now plans nothing, so with uncommitted edits and
+  no commits ahead of the base, a run builds nothing. Commit first, or pass
+  `--force`.
 - The grafts test made `base` and the branch's first commit each other's
   ancestors. Git walks such a cycle by commit date, so the negative control
   failed whenever a second boundary fell between the commits. The graft

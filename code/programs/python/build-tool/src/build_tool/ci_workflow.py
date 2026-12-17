@@ -216,6 +216,10 @@ def analyze_ci_workflow_changes(root: Path, diff_base: str) -> CIWorkflowChange:
     return analyze_ci_workflow_patch(patch)
 
 
+# Characters some reader of ci.yml takes as a line break, other than "\n".
+_OTHER_LINE_BREAKS = "\r\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029"
+
+
 def analyze_ci_workflow_patch(patch: str) -> CIWorkflowChange:
     toolchains: set[str] = set()
     hunk: list[str] = []
@@ -229,15 +233,40 @@ def analyze_ci_workflow_patch(patch: str) -> CIWorkflowChange:
         toolchains.update(hunk_toolchains)
         return None
 
+    # Lines end at "\n" only, as git ends them; a trailing "\r" (a CRLF
+    # checkout of ci.yml) is dropped, as splitlines() dropped it. Any other
+    # line-break character inside a line makes the patch unreadable (a full
+    # rebuild), because two readers disagree about it:
+    #
+    #   git, and this loop          one line
+    #   YAML (GitHub Actions)       "\r" is a line break, and YAML 1.1
+    #                               parsers also break at "\x85", U+2028
+    #                               and U+2029
+    #   str.splitlines()            all of those, plus "\x0b", "\x0c" and
+    #                               "\x1c"-"\x1e"
+    #
+    # So "+  # note\r  runs-on: x" is a comment to git but may be a shared
+    # runs-on edit to Actions, and with splitlines() a fragment such as
+    # "diff --git x" read as a file header and hid the lines after it.
+    #
     # A file header runs from "diff --git" to the first "@@". Only its lines
     # are skipped: inside a hunk, a removed line "-- x" reads "--- x" and an
     # added line "++ x" reads "+++ x", and those are changes to classify.
+    # The patch is for one file, so a second header after a hunk cannot be
+    # git's: that is unreadable too.
     in_header = False
-    for line in patch.splitlines():
+    seen_hunk = False
+    for raw in patch.split("\n"):
+        line = raw[:-1] if raw.endswith("\r") else raw
+        if any(char in line for char in _OTHER_LINE_BREAKS):
+            return UNREADABLE_CI_WORKFLOW_CHANGE
         if line.startswith("diff --git "):
+            if seen_hunk:
+                return UNREADABLE_CI_WORKFLOW_CHANGE
             in_header = True
             continue
         if line.startswith("@@"):
+            seen_hunk = True
             in_header = False
             result = flush()
             if result is not None:
