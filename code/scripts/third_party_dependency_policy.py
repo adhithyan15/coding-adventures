@@ -4,12 +4,15 @@
 from __future__ import annotations
 
 import argparse
+import bisect
 import json
 import os
+import posixpath
 import re
 import shlex
 import subprocess
 import sys
+import unicodedata
 from collections.abc import Iterable, Mapping
 from pathlib import Path, PurePosixPath
 from typing import Any
@@ -40,6 +43,7 @@ DEFAULT_ALLOWLISTS = {
     "elixir-tools": Path(
         "code/specs/data/third-party-dependencies/elixir-tool-allowlist.json"
     ),
+    "maven": Path("code/specs/data/third-party-dependencies/maven-allowlist.json"),
 }
 PYTHON_NAME = re.compile(
     r"([A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?)"
@@ -1988,6 +1992,1406 @@ def build_elixir_tool_inventory(
     return {name: sorted(paths) for name, paths in sorted(inventory.items())}
 
 
+# ---------------------------------------------------------------------------
+# JVM / Maven (Gradle) manifests
+#
+# THREAT MODEL, stated plainly (CLAUDE.md principle 19: capability checks are
+# defence in depth, not an absolute safety claim). A build.gradle.kts is a
+# Kotlin program and Kotlin is Turing-complete. A static reader of that text
+# can therefore NOT be a hard boundary against a deliberately hostile build
+# script (reflection, task bodies that download or run anything, ...). What
+# this section IS: a fail-closed inventory of DECLARED dependencies. It never
+# executes Gradle. Inside plugins/dependencies/repositories blocks it accepts
+# one small strict subset of the Kotlin DSL and every other spelling is a
+# PolicyError naming file and line; code outside those blocks is accepted
+# unless it hits the ban list. Gaps: plugin/DSL-implied artifacts, gradlew and
+# the wrapper jar are not inspected, local com.codingadventures names are
+# repo-global, jacoco toolVersion is a literal but not pinned. That stops accidental drift and
+# makes every addition reviewable. On top of that it carries a best-effort
+# ban list of well-known ways to add dependencies or change resolution from
+# code. The real boundary is a later, structural backstop: CI resolving
+# `--offline` against a pre-seeded, checksum-verified dependency cache (or
+# gradle/verification-metadata.xml with strict verification), so a download
+# nobody declared fails structurally. See code/specs/B06a-jvm-maven-free.md.
+#
+# Which files are read (all from the Git index, never the working tree, so
+# symlinks and untracked edits cannot matter):
+#   every tracked *.gradle.kts, libs.versions.toml, gradle-wrapper.properties
+#   and gradle.properties, anywhere.
+# Which files are refused outright:
+#   * *.gradle (Groovy). The repository has none, and Groovy's lexical rules
+#     are not worth half-modelling. Use .gradle.kts.
+#   * anything under buildSrc/ or build-logic/ (compiled build logic), and
+#     precompiled script plugins (*.gradle.kts under a src/ directory).
+#   * symlinks, unmerged entries, non-UTF-8 text, files over 1 MiB, control
+#     characters other than tab/newline/CRLF (also U+0085, U+2028, U+2029 and
+#     other format characters), and bracket nesting deeper than
+#     MAVEN_MAX_DEPTH.
+#
+# Lexing: line comments, nested block comments (Kotlin nests them), ordinary
+# strings, one-character literals and backtick identifiers (letters, digits,
+# `_` and `-` only, no newline). Raw strings (""") and any `#` outside a
+# string or comment are errors. Inside a string, `$ident` is allowed and
+# `${...}` only as `${ident(.ident)*}`; any other template body could hide
+# code.
+#
+# Forbidden anywhere in a script (searched with comments blanked but string
+# contents still visible): resolution and substitution hooks, dynamic
+# apply/pluginManager, custom version catalogs, member access to
+# `dependencies`/`plugins`/`repositories`/`configurations`, the Java-bean
+# spellings of those (getDependencies, ...), sourceControl, buildCache,
+# toolchain repositories, feature previews, reflection (javaClass, ::class,
+# Class.forName, getMethod, invoke), network and process APIs (URL, URI,
+# ProcessBuilder, Runtime, exec, javaexec), lambdas (`->`), `for` loops,
+# object/class/interface/fun/typealias, `import ... as`, and quoted or
+# backticked method names. A short list of exact, reviewed usages the
+# repository really needs is allowed (the MAVEN_REVIEWED_* constants, each
+# with its reason and path). A plugins/dependencies/repositories block must
+# sit at file top level or directly inside buildscript, pluginManagement,
+# dependencyResolutionManagement, allprojects or subprojects.
+#
+# Identifiers are never resolved: no variables, no `$ident` versions.
+# Inside `dependencies { }` EVERY top-level statement is parsed whatever the
+# configuration is called, so an unknown configuration name is recorded, not
+# ignored:
+#   NAME ( arg, ... ) [ { closure } ]       NAME is any identifier
+#   constraints { ...same statements... }
+# where each arg is one of
+#   "group:name[:version[:classifier]][@ext]"   (literal)
+#   platform(arg) | enforcedPlatform(arg) | testFixtures(arg)
+#   kotlin("module"[, "version"])  -> org.jetbrains.kotlin:kotlin-<module>
+#   group = "g", name = "n"[, version = "v"][, classifier|ext|configuration = ".."]
+#   libs.some.alias[.get()] | libs.bundles.some   (resolved via the catalog)
+#   compose.desktop.currentOs                      (one known accessor)
+#   project(...) | files(...) | fileTree(...) | gradleApi() | ...  (local)
+# Closures may only contain isTransitive/isChanging = true|false,
+# exclude(group = "..", module = ".."), and because("..").
+#
+# `plugins { }` statements: id("x"), kotlin("x"), alias(libs.plugins.x) or a
+# bare Gradle built-in, each optionally followed by `version "v"` and
+# `apply true|false`. Plugin ids are recorded as `plugin:<id>`.
+#
+# Versions are literal only; `+`, `latest.*`, ranges and `$` templates are
+# errors, because they would let the resolved artifact change without any
+# change to the repository.
+#
+# `repositories { }` (also inside pluginManagement and
+# dependencyResolutionManagement) may contain only mavenCentral(), google()
+# and gradlePluginPortal(), plus the explicitly reviewed exceptions below.
+#
+# includeBuild("path") must name a literal relative path that stays inside
+# the repository and points at a tracked directory holding a settings or
+# build script (one reviewed exception below).
+#
+# Local (in-repository) coordinates are `com.codingadventures:<name>` only
+# when some tracked settings.gradle.kts includeBuild()s a directory whose
+# build.gradle.kts declares a top-level `group = "com.codingadventures"` and
+# whose directory name, or rootProject.name in its own settings, is <name>;
+# plus the reviewed constant set below. Any other coordinate in that group is
+# external (dependency-confusion guard) and must be on the allowlist.
+#
+# gradle-wrapper.properties must point distributionUrl at
+# services.gradle.org/distributions/gradle-N-(bin|all).zip. gradle.properties
+# may not add JVM agents/bootclasspath or proxy/repo/url system properties.
+#
+# Known gaps (documented, not claimed to be covered): arbitrary code in task
+# bodies, reflection spellings the ban list misses, a name-only allowlist
+# that does not pin versions, no wrapper checksum requirement, no offline /
+# verification-metadata backstop, `maven-release-allowlist.json` and the "no
+# repositories when there are no external dependencies" rule (later slices).
+# ---------------------------------------------------------------------------
+
+MAVEN_LOCAL_GROUP = "com.codingadventures"
+MAVEN_MAX_BYTES = 1 << 20
+MAVEN_MAX_DEPTH = 48
+MAVEN_MANIFEST_PATHSPECS = (
+    ":(glob)**/*.gradle",
+    ":(glob)**/*.gradle.kts",
+    ":(glob)**/libs.versions.toml",
+    ":(glob)**/gradle-wrapper.properties",
+    ":(glob)**/gradle.properties",
+    ":(glob)**/gradle-daemon-jvm.properties",
+    ":(glob)**/buildSrc/**",
+    ":(glob)**/build-logic/**",
+)
+# Reviewed: org.mosaic.flux:mosaic-flux-compose is a real in-repository
+# composite build. code/programs/kotlin/visicalc-compose/settings.gradle.kts
+# says `includeBuild("../../../../code/packages/kotlin/mosaic-flux-compose")`,
+# and that project's build.gradle.kts declares group = "org.mosaic.flux" with
+# rootProject.name = "mosaic-flux-compose".
+MAVEN_REVIEWED_LOCAL_COORDINATES = frozenset({"org.mosaic.flux:mosaic-flux-compose"})
+MAVEN_ALLOWED_REPOSITORY_ENTRIES = frozenset(
+    {"mavenCentral()", "google()", "gradlePluginPortal()"}
+)
+# Reviewed: the Compose-for-Desktop demo needs JetBrains' dev repository for
+# the Compose Multiplatform artifacts. This exact entry, in this exact file.
+MAVEN_REVIEWED_REPOSITORY_ENTRIES = {
+    "code/programs/kotlin/visicalc-compose/build.gradle.kts": frozenset(
+        {'maven("https://maven.pkg.jetbrains.space/public/p/compose/dev")'}
+    ),
+}
+# Reviewed: Flutter's generated Android scaffolding uses allprojects /
+# subprojects to set repositories and build directories. Only this file.
+MAVEN_REVIEWED_SCOPE_BLOCKS = {
+    "code/programs/dart/visicalc-flutter/android/build.gradle.kts": frozenset(
+        {"allprojects", "subprojects"}
+    ),
+}
+# Reviewed: the exact JaCoCo extension lookups that 100+ builds use to wire
+# coverage. Removed from the text before the `extensions.` ban is applied.
+MAVEN_REVIEWED_EXTENSION_USES = re.compile(
+    r"(?:\.|(?<![\w.$]))extensions\s*\.\s*"
+    r"(?:configure\s*<\s*JacocoTaskExtension\s*>"
+    r"|getByType\s*<\s*JacocoTaskExtension\s*>\s*\(\s*\)"
+    r"|getByType\s*\(\s*(?:org\.gradle\.testing\.jacoco\.plugins\.)?"
+    r"JacocoTaskExtension\s*::\s*class\s*\.\s*java\s*\))"
+)
+# Reviewed: test-bootstrap bundles its own runtime classpath into a jar.
+MAVEN_REVIEWED_CONFIGURATION_USES = re.compile(
+    r"from\s*\(\s*configurations\s*\.\s*runtimeClasspath\s*\)"
+)
+# Reviewed: the only class literals the builds need (task types, and the
+# JaCoCo extension class whose lookups are reviewed above).
+MAVEN_REVIEWED_CLASS_LITERALS = re.compile(
+    r"(?<![\w$])(?:JavaExec|Sync)\s*::\s*class(?![\w$])"
+    r"|(?:org\s*\.\s*gradle\s*\.\s*testing\s*\.\s*jacoco\s*\.\s*plugins\s*\.\s*)?"
+    r"JacocoTaskExtension\s*::\s*class\s*\.\s*java"
+)
+# Reviewed: the JaCoCo agent version, written as a literal inside a `jacoco`
+# block (30+ builds). Any other `toolVersion` (detekt, spotless, ...) can pull
+# an artifact the inventory does not see, so it is forbidden.
+MAVEN_REVIEWED_TOOL_VERSION = re.compile(
+    r'(?<![\w$.])jacoco\s*\{\s*toolVersion\s*=\s*"(?P<version>x+)"'
+)
+# Reviewed: Flutter's generated settings includes the Flutter SDK's tooling
+# build from a path read out of local.properties, outside the repository. The
+# one `includeBuild` whose argument is not a literal in-repo path.
+MAVEN_REVIEWED_INCLUDE_BUILDS = {
+    "code/programs/dart/visicalc-flutter/android/settings.gradle.kts": frozenset(
+        {"$flutterSdkPath/packages/flutter_tools/gradle"}
+    ),
+}
+# Block kinds that must be at top level or directly inside one of these.
+MAVEN_BLOCK_PARENTS = frozenset(
+    {
+        "buildscript",
+        "pluginManagement",
+        "dependencyResolutionManagement",
+        "allprojects",
+        "subprojects",
+    }
+)
+# Plugins that ship inside the Gradle distribution and resolve nothing from a
+# repository. Adding to this table is an explicit, reviewable act.
+GRADLE_BUILTIN_PLUGINS = frozenset(
+    {
+        "application",
+        "base",
+        "distribution",
+        "eclipse",
+        "idea",
+        "java",
+        "java-library",
+        "java-platform",
+        "maven-publish",
+        "signing",
+        "war",
+    }
+)
+# Built-in plugins that nonetheless pull artifacts from a repository when
+# applied (the JaCoCo agent), so they are tracked like any other plugin.
+GRADLE_TRACKED_BUILTIN_PLUGINS = frozenset({"jacoco"})
+# Accessors injected by a plugin that stand for one external artifact. The
+# plugin providing each one is tracked separately.
+MAVEN_KNOWN_ACCESSORS = {
+    "compose.desktop.currentOs": ("org.jetbrains.compose.desktop:desktop-jvm",),
+}
+MAVEN_LOCAL_FUNCTIONS = frozenset(
+    {"project", "files", "fileTree", "gradleApi", "localGroovy", "gradleKotlinDsl"}
+)
+# `val libs = ...` would shadow the version-catalog accessor the parser
+# resolves, so declaring any of these names is an error.
+MAVEN_SHADOWED_NAMES = (
+    "libs",
+    "compose",
+    "kotlin",
+    "project",
+    "platform",
+    "enforcedPlatform",
+    "testFixtures",
+    "files",
+    "fileTree",
+)
+MAVEN_SHADOW_DECLARATION = re.compile(
+    r"(?<![\w.$])(?:val|var)\s+(?:" + "|".join(MAVEN_SHADOWED_NAMES) + r")(?![\w$])"
+)
+MAVEN_BLOCK_START = re.compile(r"(?<![\w.$])(?P<kind>plugins|dependencies)\s*\{")
+MAVEN_REPOSITORIES_START = re.compile(r"(?<![\w.$])repositories\s*\{")
+MAVEN_SEGMENT = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
+MAVEN_VERSION = re.compile(r"[A-Za-z0-9_][A-Za-z0-9_.-]*")
+MAVEN_TEMPLATE = re.compile(r"\$\{\s*[A-Za-z_]\w*(?:\s*\.\s*[A-Za-z_]\w*)*\s*\}")
+MAVEN_IDENTIFIER = re.compile(r"[A-Za-z_]\w*")
+MAVEN_LEX_SPECIAL = re.compile(r"[/\"'`#]")
+MAVEN_BACKTICK = re.compile(r"`[A-Za-z0-9_-]+`")
+MAVEN_BRACKETS = re.compile(r"[(){}\[\]]")
+MAVEN_STATEMENT_BREAK = re.compile(r"[(){}\[\];\n]")
+MAVEN_ARGUMENT_BREAK = re.compile(r"[,({\[]")
+MAVEN_CHAR_LITERAL = re.compile(r"'(?:\\.|[^'\\\n])'")
+# Searched in `code`: comments blanked, string contents still visible.
+MAVEN_FORBIDDEN_CODE = re.compile(
+    r"(?<![\w$])(?:useModule|useTarget|substitute|dependencySubstitution"
+    r"|resolutionStrategy|eachDependency|eachPlugin|pluginManager|buildFileName"
+    r"|versionCatalogs|initscript|allprojects|subprojects"
+    r"|getDependencies|getRepositories|getConfigurations|getPluginManager"
+    r"|getPlugins|getExtensions|getBuildscript|sourceControl|gitRepository"
+    r"|buildCache|HttpBuildCache|toolchainManagement|javaRepositories"
+    r"|enableFeaturePreview|javaClass|getMethod|getDeclaredMethod|javaexec"
+    r"|kotlinCompilerExtensionVersion"
+    r"|ProcessBuilder|includeFlat)(?![\w$])"
+    r"|(?<![\w$])Class\s*\.\s*forName|(?<![\w$])Runtime\s*\."
+    r"|(?<![\w$])(?:invoke|exec|URL|URI|uri|useJUnitJupiter|useJUnit|useKotlinTest"
+    r"|useSpock|useTestNG|ktlint)\s*\("
+    r"|(?<![\w$])exec\s*\{|::\s*class"
+    r"|(?<![\w$])force\s*\(|(?<![\w$])the\s*<"
+    r"|(?<![\w$])apply\s*[({]|(?<![\w$])apply\s+(?:from|plugin|to)\b"
+    r"|\.\s*apply\b|(?<![\w$])plugins\s*\.\s*apply"
+    r"|\.\s*dependencies\b|(?<![\w$])dependencies\s*\."
+    r"|(?<![\w$])configurations\s*[.{]|(?<![\w$])extensions\s*\.|\.\s*repositories\b"
+    r"|(?<![\w$.])gradle\s*\."
+    r"|(?<![\w$])includeBuild\b(?!\s*\()"
+)
+# Searched in `shape`: strings masked, so English words in descriptions cannot
+# trip them.
+MAVEN_FORBIDDEN_SHAPE = re.compile(
+    r"(?<![\w$:.])(?:object|class|interface|typealias|fun)(?![\w$])"
+    r"|(?<![\w$])import\s+[\w.]+\s+as\b"
+    r"|\"x*\"\s*[({]"  # a quoted method name: "dependencies" { ... }
+    r"|`[^`\n]+`\s*[({]"  # a backticked method name
+    r"|->|(?<![\w$])for\s*\("
+    r"|(?<![\w$])dependencies\b(?!\s*\{)"
+    r"|(?<![\w$.])plugins\b(?!\s*\{)"
+    r"|(?<![\w$])repositories\b(?!\s*\{)"
+    r"|(?<![\w$])apply\b(?!\s+(?:true|false)\b)"
+)
+# Control, format and line-separator characters. Tab, LF and CRLF are fine.
+MAVEN_CONTROL = re.compile(
+    r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f-\x9f\u2028\u2029]|\r(?!\n)"
+)
+
+
+def maven_check_characters(text: str, label: str) -> None:
+    """Refuse control, format and exotic line-separator characters.
+
+    Kotlin and Java treat some of them (a lone CR, U+0085, U+2028, ...) as
+    line terminators while a line-oriented reader does not, which is how a
+    `//` comment can be made to hide code from one reader but not the other.
+    """
+
+    found = MAVEN_CONTROL.search(text)
+    if found is None:
+        for found in re.finditer(r"[^\x00-\x7f]", text):
+            if unicodedata.category(found.group()) in ("Cf", "Cs", "Co", "Cn"):
+                break
+        else:
+            return
+    line = text.count("\n", 0, found.start()) + 1
+    raise PolicyError(
+        f"{label}:{line}: control or format character U+{ord(found.group()):04X}"
+    )
+
+
+def gradle_mask(text: str, label: str) -> tuple[str, str]:
+    """Return ``(code, shape)`` for a Kotlin-DSL script.
+
+    ``code`` is the text with comments blanked out. ``shape`` is ``code`` with
+    the *inside* of every string literal replaced by ``x``. Both keep the
+    original length and every newline, so an offset means the same thing in
+    both. Structure (braces, parentheses, keywords) is searched in ``shape``
+    so a brace or keyword inside a string or comment is never mistaken for
+    syntax; literal values are read back out of ``code``.
+    """
+
+    code: list[str] = []
+    shape: list[str] = []
+    length = len(text)
+    index = 0
+
+    def line_of(offset: int) -> int:
+        return text.count("\n", 0, offset) + 1
+
+    def blank(piece: str) -> str:
+        return re.sub(r"[^\n]", " ", piece)
+
+    while index < length:
+        pair = text[index : index + 2]
+        if pair == "//":
+            end = text.find("\n", index)
+            end = length if end == -1 else end
+            code.append(blank(text[index:end]))
+            shape.append(code[-1])
+            index = end
+        elif pair == "/*":
+            depth = 1
+            end = index + 2
+            while end < length and depth:
+                if text.startswith("/*", end):
+                    depth += 1
+                    end += 2
+                elif text.startswith("*/", end):
+                    depth -= 1
+                    end += 2
+                else:
+                    end += 1
+            if depth:
+                raise PolicyError(
+                    f"{label}:{line_of(index)}: unterminated block comment"
+                )
+            code.append(blank(text[index:end]))
+            shape.append(code[-1])
+            index = end
+        elif text.startswith('"""', index):
+            raise PolicyError(
+                f"{label}:{line_of(index)}: raw strings are not supported in Gradle scripts"
+            )
+        elif text[index] == '"':
+            end = index + 1
+            while end < length and text[end] != '"':
+                if text[end] == "\\":
+                    end += 1
+                elif text[end] == "\n":
+                    break
+                end += 1
+            if end >= length or text[end] != '"':
+                raise PolicyError(
+                    f"{label}:{line_of(index)}: unterminated string literal"
+                )
+            interior = text[index + 1 : end]
+            cursor = 0
+            while (cursor := interior.find("$", cursor)) != -1:
+                if interior.startswith("{", cursor + 1) and not MAVEN_TEMPLATE.match(
+                    interior, cursor
+                ):
+                    raise PolicyError(
+                        f"{label}:{line_of(index)}: a ${{...}} template may only "
+                        "contain an identifier path"
+                    )
+                cursor += 1
+            code.append(text[index : end + 1])
+            shape.append('"' + "x" * len(interior) + '"')
+            index = end + 1
+        elif text[index] == "`":
+            found = MAVEN_BACKTICK.match(text, index)
+            if found is None:
+                raise PolicyError(
+                    f"{label}:{line_of(index)}: backtick identifiers may contain "
+                    "only letters, digits, `_` and `-`"
+                )
+            code.append(found.group())
+            shape.append(found.group())
+            index = found.end()
+        elif text[index] == "#":
+            raise PolicyError(
+                f"{label}:{line_of(index)}: `#` outside a string or comment"
+            )
+        elif text[index] == "'":
+            match = MAVEN_CHAR_LITERAL.match(text, index)
+            if match is None:
+                raise PolicyError(
+                    f"{label}:{line_of(index)}: unsupported character literal"
+                )
+            code.append(match.group())
+            shape.append("'x'")
+            index = match.end()
+        else:
+            # Copy plain text up to the next character that can start a
+            # comment or string, instead of one character at a time.
+            found = MAVEN_LEX_SPECIAL.search(text, index + 1)
+            end = length if found is None else found.start()
+            code.append(text[index:end])
+            shape.append(text[index:end])
+            index = end
+    return "".join(code), "".join(shape)
+
+
+def gradle_bracket_table(
+    shape: str, label: str
+) -> tuple[dict[int, int], dict[int, int]]:
+    """Map each opening bracket to its closing one, and to its parent bracket.
+
+    Both maps are built in one pass; the parent of a top-level bracket is -1.
+
+    Unbalanced input and nesting deeper than ``MAVEN_MAX_DEPTH`` are errors.
+    Doing this once keeps every later lookup O(1), so adversarial nesting
+    cannot make the parser quadratic.
+    """
+
+    pairs = {"(": ")", "{": "}", "[": "]"}
+    stack: list[tuple[str, int]] = []
+    table: dict[int, int] = {}
+    parents: dict[int, int] = {}
+    for match in MAVEN_BRACKETS.finditer(shape):
+        character = match.group()
+        offset = match.start()
+        if character in pairs:
+            parents[offset] = stack[-1][1] if stack else -1
+            stack.append((pairs[character], offset))
+            if len(stack) > MAVEN_MAX_DEPTH:
+                line = shape.count("\n", 0, offset) + 1
+                raise PolicyError(
+                    f"{label}:{line}: nesting deeper than {MAVEN_MAX_DEPTH}"
+                )
+        else:
+            if not stack or stack[-1][0] != character:
+                line = shape.count("\n", 0, offset) + 1
+                raise PolicyError(f"{label}:{line}: unbalanced brackets")
+            table[stack.pop()[1]] = offset
+    if stack:
+        line = shape.count("\n", 0, stack[-1][1]) + 1
+        raise PolicyError(f"{label}:{line}: unbalanced brackets")
+    return table, parents
+
+
+def maven_version(version: str, where: str) -> None:
+    """Reject dynamic versions: only a plain literal is accepted."""
+
+    if not version:
+        raise PolicyError(f"{where}: empty version")
+    if "$" in version:
+        raise PolicyError(f"{where}: dynamic version {version!r}; use a literal")
+    if re.search(r"[+\[\](),*\s]|^latest\.", version) or not MAVEN_VERSION.fullmatch(
+        version
+    ):
+        raise PolicyError(f"{where}: dynamic or invalid version {version!r}")
+
+
+def maven_coordinate(value: str, where: str) -> str:
+    """Validate one ``group:name[:version[:classifier]][@ext]``; return its name."""
+
+    body, _, extension = value.partition("@")
+    parts = body.split(":")
+    if not 2 <= len(parts) <= 4 or not parts[0] or not parts[1]:
+        raise PolicyError(f"{where}: {value!r} is not a group:name coordinate")
+    group, name = parts[0], parts[1]
+    if "$" in group or "$" in name:
+        raise PolicyError(
+            f"{where}: dynamic coordinate {value!r}; the group and name must be literal"
+        )
+    if not MAVEN_SEGMENT.fullmatch(group) or not MAVEN_SEGMENT.fullmatch(name):
+        raise PolicyError(f"{where}: {value!r} is not a valid group:name coordinate")
+    if len(parts) >= 3:
+        maven_version(parts[2], where)
+    for extra in parts[3:] + ([extension] if extension else []):
+        if not MAVEN_SEGMENT.fullmatch(extra):
+            raise PolicyError(
+                f"{where}: {value!r} has an invalid classifier or extension"
+            )
+    return f"{group}:{name}"
+
+
+class MavenCatalog:
+    """The libraries and plugins declared by one ``libs.versions.toml``."""
+
+    def __init__(self, text: str, label: str) -> None:
+        try:
+            document = tomllib.loads(text)
+        except (tomllib.TOMLDecodeError, RecursionError) as error:
+            raise PolicyError(f"cannot parse {label}: {error!r}") from error
+        self.label = label
+        self.libraries: dict[str, str] = {}
+        self.plugins: dict[str, str] = {}
+        self.bundles: dict[str, list[str]] = {}
+        tables = {
+            key: document.get(key, {})
+            for key in ("versions", "libraries", "plugins", "bundles")
+        }
+        if not all(isinstance(table, dict) for table in tables.values()):
+            raise PolicyError(f"cannot parse {label}: malformed catalog table")
+        unknown = set(document) - set(tables)
+        if unknown:
+            raise PolicyError(f"{label}: unsupported catalog table {min(unknown)!r}")
+        self.versions: dict[str, list[str]] = {}
+        for key, value in tables["versions"].items():
+            self.versions[key] = self._version_strings(f"version {key!r}", value)
+        for alias, spec in tables["libraries"].items():
+            self._unique(self.libraries, alias)
+            self.libraries[self._accessor(alias)] = self._library(alias, spec)
+        for alias, spec in tables["plugins"].items():
+            self._unique(self.plugins, alias)
+            self.plugins[self._accessor(alias)] = self._plugin(alias, spec)
+        for alias, members in tables["bundles"].items():
+            if not isinstance(members, list) or not all(
+                isinstance(member, str) for member in members
+            ):
+                raise PolicyError(
+                    f"{label}: bundle {alias!r} must be a list of aliases"
+                )
+            self._unique(self.bundles, alias)
+            self.bundles[self._accessor(alias)] = [self._accessor(m) for m in members]
+        # Validate every bundle member once, and expand each bundle once, so a
+        # build that names a big bundle thousands of times costs nothing.
+        self.bundle_names: dict[str, frozenset[str]] = {}
+        for alias, members in self.bundles.items():
+            missing = [m for m in members if m not in self.libraries]
+            if missing:
+                raise PolicyError(
+                    f"{label}: bundle {alias!r} names unknown library {missing[0]!r}"
+                )
+            self.bundle_names[alias] = frozenset(self.libraries[m] for m in members)
+
+    @staticmethod
+    def _accessor(alias: str) -> str:
+        return alias.replace("-", ".").replace("_", ".")
+
+    def _unique(self, table: Mapping[str, Any], alias: str) -> None:
+        """`a-b`, `a_b` and `a.b` are one accessor; two of them would shadow."""
+
+        if not re.fullmatch(r"[A-Za-z][A-Za-z0-9_.-]*", alias):
+            raise PolicyError(f"{self.label}: invalid alias {alias!r}")
+        if self._accessor(alias) in table:
+            raise PolicyError(
+                f"{self.label}: alias {alias!r} collides with another alias "
+                "that normalises to the same accessor"
+            )
+
+    def _version_strings(self, where: str, value: Any) -> list[str]:
+        where = f"{self.label}: {where}"
+        if isinstance(value, str):
+            strings = [value]
+        elif isinstance(value, dict) and all(
+            isinstance(v, str) for v in value.values()
+        ):
+            strings = list(value.values())
+        else:
+            raise PolicyError(f"{where} must be a string or a table of strings")
+        for item in strings:
+            maven_version(item, where)
+        return strings
+
+    def _check_version(self, where: str, spec: Mapping[str, Any]) -> None:
+        version = spec.get("version")
+        if isinstance(version, dict) and "ref" in version:
+            ref = version["ref"]
+            if not isinstance(ref, str) or ref not in self.versions:
+                raise PolicyError(f"{self.label}: {where} references unknown version")
+        elif version is not None:
+            self._version_strings(f"{where} version", version)
+
+    def _library(self, alias: str, spec: Any) -> str:
+        where = f"{self.label}: library {alias!r}"
+        if isinstance(spec, str):
+            value = spec
+        elif isinstance(spec, dict) and isinstance(spec.get("module"), str):
+            value = spec["module"]
+            self._check_version(f"library {alias!r}", spec)
+        elif isinstance(spec, dict) and isinstance(spec.get("group"), str):
+            if not isinstance(spec.get("name"), str):
+                raise PolicyError(f"{where} needs a literal name")
+            value = f"{spec['group']}:{spec['name']}"
+            self._check_version(f"library {alias!r}", spec)
+        else:
+            raise PolicyError(f"{where} must be a literal coordinate")
+        return maven_coordinate(value, where)
+
+    def _plugin(self, alias: str, spec: Any) -> str:
+        where = f"{self.label}: plugin {alias!r}"
+        if isinstance(spec, str):
+            plugin_id = spec.split(":", 1)[0]
+        elif isinstance(spec, dict) and isinstance(spec.get("id"), str):
+            plugin_id = spec["id"]
+            self._check_version(f"plugin {alias!r}", spec)
+        else:
+            raise PolicyError(f"{where} must declare a literal id")
+        if not MAVEN_SEGMENT.fullmatch(plugin_id):
+            raise PolicyError(f"{where} has a dynamic or invalid id {plugin_id!r}")
+        return f"plugin:{plugin_id}"
+
+    def names(self) -> set[str]:
+        return set(self.libraries.values()) | set(self.plugins.values())
+
+
+class MavenScript:
+    """One parsed Kotlin-DSL script: the external names it declares."""
+
+    def __init__(self, text: str, label: str, catalog: MavenCatalog | None) -> None:
+        self.label = label
+        self.catalog = catalog
+        maven_check_characters(text, label)
+        self.code, self.shape = gradle_mask(text, label)
+        self.line_starts = [0] + [m.end() for m in re.finditer("\n", self.code)]
+        self.match, self.parents = gradle_bracket_table(self.shape, label)
+        self.names: set[str] = set()
+        self._seen_bundles: set[str] = set()
+        self._forbidden()
+        self._shadowing()
+        self._repositories()
+        self._top_level()
+        self.includes: list[tuple[str, int]] = []
+        self._include_builds()
+        for match in MAVEN_BLOCK_START.finditer(self.shape):
+            open_index = match.end() - 1
+            self._check_block_parent(open_index, match.group("kind"))
+            body = (open_index + 1, self.match[open_index])
+            if match.group("kind") == "plugins":
+                self._plugins_block(*body)
+            else:
+                self._dependency_statements(*body)
+
+    # -- helpers -----------------------------------------------------------
+
+    def line(self, offset: int) -> int:
+        return bisect.bisect_right(self.line_starts, offset)
+
+    def fail(self, offset: int, message: str) -> PolicyError:
+        return PolicyError(f"{self.label}:{self.line(offset)}: {message}")
+
+    def where(self, offset: int) -> str:
+        return f"{self.label}:{self.line(offset)}"
+
+    def _literal(self, offset: int) -> tuple[str, int]:
+        """Read the string literal starting at ``offset``; return value, end."""
+
+        end = self.shape.index('"', offset + 1) + 1
+        return self.code[offset + 1 : end - 1], end
+
+    def _trim(self, begin: int, end: int) -> tuple[int, int]:
+        while begin < end and self.shape[begin].isspace():
+            begin += 1
+        while end > begin and self.shape[end - 1].isspace():
+            end -= 1
+        return begin, end
+
+    def _split(self, start: int, end: int) -> list[tuple[int, int]]:
+        spans: list[tuple[int, int]] = []
+        begin = index = start
+        while index < end:
+            found = MAVEN_ARGUMENT_BREAK.search(self.shape, index, end)
+            if found is None:
+                break
+            if found.group() == ",":
+                spans.append((begin, found.start()))
+                begin = index = found.end()
+            else:
+                index = self.match[found.start()] + 1
+        spans.append((begin, end))
+        trimmed = [self._trim(*span) for span in spans]
+        return [span for span in trimmed if span[0] < span[1]]
+
+    def _statements(self, start: int, end: int) -> list[tuple[int, int]]:
+        spans: list[tuple[int, int]] = []
+        begin = index = start
+        while index < end:
+            found = MAVEN_STATEMENT_BREAK.search(self.shape, index, end)
+            if found is None:
+                break
+            if found.group() in "\n;":
+                spans.append((begin, found.start()))
+                begin = index = found.end()
+            elif found.group() in "({[":
+                index = self.match[found.start()] + 1
+            else:
+                raise self.fail(found.start(), "unbalanced brackets")
+        spans.append((begin, end))
+        trimmed = [self._trim(*span) for span in spans]
+        return [span for span in trimmed if span[0] < span[1]]
+
+    # -- whole-file checks -------------------------------------------------
+
+    def _forbidden(self) -> None:
+        code = MAVEN_REVIEWED_EXTENSION_USES.sub(
+            lambda found: " " * len(found.group()), self.code
+        )
+        code = MAVEN_REVIEWED_CONFIGURATION_USES.sub(
+            lambda found: " " * len(found.group()), code
+        )
+        code = MAVEN_REVIEWED_CLASS_LITERALS.sub(
+            lambda found: " " * len(found.group()), code
+        )
+        allowed_scopes = MAVEN_REVIEWED_SCOPE_BLOCKS.get(self.label, frozenset())
+        for found in MAVEN_FORBIDDEN_CODE.finditer(code):
+            if found.group() in allowed_scopes:
+                continue
+            raise self.fail(found.start(), f"forbidden construct {found.group()!r}")
+        allowed_versions: set[int] = set()
+        for found in MAVEN_REVIEWED_TOOL_VERSION.finditer(self.shape):
+            allowed_versions.add(found.start() + found.group(0).index("toolVersion"))
+            literal = self._literal(found.start("version") - 1)[0]
+            maven_version(literal, self.where(found.start()))
+        for found in re.finditer(r"(?<![\w$])toolVersion(?![\w$])", self.shape):
+            if found.start() not in allowed_versions:
+                raise self.fail(
+                    found.start(),
+                    "forbidden construct 'toolVersion' (only a literal inside a "
+                    "`jacoco { }` block is reviewed)",
+                )
+        for found in MAVEN_FORBIDDEN_SHAPE.finditer(self.shape):
+            raise self.fail(
+                found.start(),
+                f"unsupported construct {self.code[found.start() : found.end()]!r}",
+            )
+
+    def _shadowing(self) -> None:
+        found = MAVEN_SHADOW_DECLARATION.search(self.shape)
+        if found is not None:
+            raise self.fail(
+                found.start(), f"declaration shadows a reserved name: {found.group()!r}"
+            )
+
+    def _top_level(self) -> None:
+        """Read `group` and `rootProject.name` from depth-0 statements only."""
+
+        self.group: str | None = None
+        self.root_name: str | None = None
+        for begin, end in self._statements(0, len(self.shape)):
+            text = self.shape[begin:end]
+            if found := re.fullmatch(r'group\s*=\s*(?P<v>"x*")', text):
+                self.group = self._literal(begin + found.start("v"))[0]
+            elif found := re.fullmatch(
+                r'rootProject\s*\.\s*name\s*=\s*(?P<v>"x*")', text
+            ):
+                self.root_name = self._literal(begin + found.start("v"))[0]
+
+    def _check_block_parent(self, open_index: int, kind: str) -> None:
+        parent = self.parents[open_index]
+        if parent == -1:
+            return
+        if self.shape[parent] == "{":
+            head = self.shape[max(0, parent - 40) : parent].rstrip()
+            name = re.search(r"([A-Za-z]+)$", head)
+            if name and name.group(1) in MAVEN_BLOCK_PARENTS:
+                return
+        raise self.fail(
+            open_index,
+            f"a `{kind}` block must be at file top level or directly inside "
+            "buildscript/pluginManagement/dependencyResolutionManagement/"
+            "allprojects/subprojects",
+        )
+
+    def _include_builds(self) -> None:
+        """Collect `includeBuild("literal")` calls (settings scripts only)."""
+
+        reviewed = MAVEN_REVIEWED_INCLUDE_BUILDS.get(self.label, frozenset())
+        for found in re.finditer(r"(?<![\w.$])includeBuild\s*\(", self.shape):
+            open_index = found.end() - 1
+            if not self.label.endswith("settings.gradle.kts"):
+                raise self.fail(
+                    found.start(), "includeBuild is only allowed in settings scripts"
+                )
+            close = self.match[open_index]
+            args = self._split(open_index + 1, close)
+            if len(args) != 1 or not re.fullmatch(
+                r'"x*"', self.shape[args[0][0] : args[0][1]]
+            ):
+                raise self.fail(found.start(), "includeBuild needs one literal path")
+            path = self._literal(args[0][0])[0]
+            rest_begin = close + 1
+            while rest_begin < len(self.shape) and self.shape[rest_begin] in " \t":
+                rest_begin += 1
+            if self.shape.startswith("{", rest_begin):
+                for begin, end in self._statements(
+                    rest_begin + 1, self.match[rest_begin]
+                ):
+                    if not re.fullmatch(r'name\s*=\s*"x*"', self.shape[begin:end]):
+                        raise self.fail(begin, "includeBuild closure may only set name")
+            elif rest_begin < len(self.shape) and self.shape[rest_begin] not in "\n;}":
+                raise self.fail(rest_begin, "unsupported text after includeBuild(...)")
+            if path in reviewed:
+                continue
+            self.includes.append((path, found.start()))
+
+    def _repositories(self) -> None:
+        reviewed = MAVEN_REVIEWED_REPOSITORY_ENTRIES.get(self.label, frozenset())
+        for found in MAVEN_REPOSITORIES_START.finditer(self.shape):
+            open_index = found.end() - 1
+            self._check_block_parent(open_index, "repositories")
+            for begin, end in self._statements(open_index + 1, self.match[open_index]):
+                entry = self.code[begin:end].strip()
+                if (
+                    entry not in MAVEN_ALLOWED_REPOSITORY_ENTRIES
+                    and entry not in reviewed
+                ):
+                    raise self.fail(begin, f"repository entry {entry!r} is not allowed")
+
+    def _coordinate(self, value: str, offset: int) -> None:
+        self.names.add(maven_coordinate(value, self.where(offset)))
+
+    # -- plugins { ... } ---------------------------------------------------
+
+    def _add_plugin(self, plugin_id: str, offset: int) -> None:
+        if not MAVEN_SEGMENT.fullmatch(plugin_id):
+            raise self.fail(offset, f"dynamic or invalid plugin id {plugin_id!r}")
+        if plugin_id in GRADLE_BUILTIN_PLUGINS:
+            return  # id("java") is the same built-in as bare `java`
+        self.names.add(f"plugin:{plugin_id}")
+
+    def _plugin_tail(self, begin: int, end: int) -> None:
+        tail = self.shape[begin:end]
+        found = re.fullmatch(
+            r'(?:\s+version\s+(?P<version>"x*"))?(?:\s+apply\s+(?:true|false))?\s*',
+            tail,
+        )
+        if found is None:
+            raise self.fail(begin, f"unsupported plugin modifier {tail.strip()!r}")
+        if found.group("version"):
+            value, _ = self._literal(begin + found.start("version"))
+            maven_version(value, self.where(begin))
+
+    def _plugins_block(self, start: int, end: int) -> None:
+        for begin, stop in self._statements(start, end):
+            text = self.shape[begin:stop]
+            if found := re.match(r'id\s*\(\s*(?="x*"\s*\))', text):
+                value, after = self._literal(begin + found.end())
+                self._add_plugin(value, begin)
+                close = self.shape.index(")", after) + 1
+            elif found := re.match(r'kotlin\s*\(\s*(?="x*"\s*\))', text):
+                value, after = self._literal(begin + found.end())
+                if not re.fullmatch(r"[A-Za-z]\w*(?:\.[A-Za-z]\w*)*", value):
+                    raise self.fail(begin, f"unsupported kotlin() plugin {value!r}")
+                self.names.add(f"plugin:org.jetbrains.kotlin.{value}")
+                close = self.shape.index(")", after) + 1
+            elif found := re.match(r"alias\s*\(\s*libs\.plugins\.([\w.]+)\s*\)", text):
+                catalog = self._catalog(begin)
+                if found.group(1) not in catalog.plugins:
+                    raise self.fail(
+                        begin, f"libs.plugins.{found.group(1)} is not in the catalog"
+                    )
+                self.names.add(catalog.plugins[found.group(1)])
+                close = begin + found.end()
+            elif found := re.match(r"`?([A-Za-z][\w-]*)`?(?=\s|\Z)", text):
+                name = found.group(1)
+                if name in GRADLE_TRACKED_BUILTIN_PLUGINS:
+                    self.names.add(f"plugin:{name}")
+                elif name not in GRADLE_BUILTIN_PLUGINS:
+                    raise self.fail(begin, f"unknown plugin declaration {name!r}")
+                close = begin + found.end()
+            else:
+                raise self.fail(
+                    begin, f"unsupported plugin declaration {text.strip()!r}"
+                )
+            self._plugin_tail(close, stop)
+
+    def _catalog(self, offset: int) -> MavenCatalog:
+        if self.catalog is None:
+            raise self.fail(
+                offset, "uses `libs.` but no gradle/libs.versions.toml is tracked"
+            )
+        return self.catalog
+
+    # -- dependencies { ... } ----------------------------------------------
+
+    def _dependency_statements(self, start: int, end: int) -> None:
+        for begin, stop in self._statements(start, end):
+            text = self.shape[begin:stop]
+            if found := re.match(r"constraints\s*\{", text):
+                inner = begin + found.end() - 1
+                if self.match[inner] + 1 != stop:
+                    raise self.fail(begin, "unsupported text after constraints block")
+                self._dependency_statements(inner + 1, self.match[inner])
+            elif found := re.match(r"([A-Za-z_]\w*)\s*\(", text):
+                self._configuration_call(found.group(1), begin + found.end() - 1, stop)
+            else:
+                raise self.fail(
+                    begin, f"unsupported dependency statement {text.strip()!r}"
+                )
+
+    def _configuration_call(self, name: str, open_index: int, stop: int) -> None:
+        close = self.match[open_index]
+        arguments = self._split(open_index + 1, close)
+        if name == "add":
+            first = arguments[:1]
+            if not first or not re.fullmatch(
+                r'"x+"', self.shape[first[0][0] : first[0][1]]
+            ):
+                raise self.fail(open_index, "add() needs a literal configuration name")
+            if not MAVEN_IDENTIFIER.fullmatch(self._literal(first[0][0])[0]):
+                raise self.fail(open_index, "add() needs a plain configuration name")
+            arguments = arguments[1:]
+        self._arguments(arguments, open_index)
+        rest_begin, rest_end = self._trim(close + 1, stop)
+        if rest_begin == rest_end:
+            return
+        if self.shape[rest_begin] != "{" or self.match[rest_begin] + 1 != rest_end:
+            raise self.fail(rest_begin, "unsupported text after a dependency")
+        self._closure(rest_begin + 1, self.match[rest_begin])
+
+    def _closure(self, start: int, end: int) -> None:
+        for begin, stop in self._statements(start, end):
+            text = self.shape[begin:stop]
+            if re.fullmatch(r"(?:isTransitive|isChanging)\s*=\s*(?:true|false)", text):
+                continue
+            if found := re.fullmatch(r"(exclude)\s*\(", text[: text.find("(") + 1]):
+                open_index = begin + found.end() - 1
+                if self.match[open_index] + 1 != stop:
+                    raise self.fail(begin, "unsupported exclude() form")
+                for a_begin, a_end in self._split(
+                    open_index + 1, self.match[open_index]
+                ):
+                    if not re.fullmatch(
+                        r'(?:group|module)\s*=\s*"x*"', self.shape[a_begin:a_end]
+                    ):
+                        raise self.fail(
+                            a_begin, "exclude() takes literal group/module only"
+                        )
+                continue
+            if re.fullmatch(r'because\s*\(\s*"x*"\s*\)', text):
+                continue
+            raise self.fail(begin, f"unsupported dependency option {text.strip()!r}")
+
+    def _arguments(self, arguments: list[tuple[int, int]], origin: int) -> None:
+        named = [
+            re.match(r"([A-Za-z_]\w*)\s*=(?!=)\s*", self.shape[b:e])
+            for b, e in arguments
+        ]
+        if not any(named):
+            for begin, end in arguments:
+                self._expression(begin, end)
+            return
+        if not all(named):
+            raise self.fail(origin, "cannot mix named and positional arguments")
+        values: dict[str, str] = {}
+        for (begin, end), found in zip(arguments, named, strict=True):
+            key = found.group(1)
+            if key in values or key not in {
+                "group",
+                "name",
+                "version",
+                "classifier",
+                "ext",
+                "configuration",
+            }:
+                raise self.fail(begin, f"unsupported or repeated map key {key!r}")
+            value_begin = begin + found.end()
+            if (
+                not self.shape.startswith('"', value_begin)
+                or self._literal(value_begin)[1] != end
+            ):
+                raise self.fail(
+                    begin, f"map value for {key!r} must be a literal string"
+                )
+            values[key] = self._literal(value_begin)[0]
+        if "group" not in values or "name" not in values:
+            raise self.fail(origin, "a map dependency needs both group and name")
+        coordinate = f"{values['group']}:{values['name']}"
+        if "version" in values:
+            coordinate += f":{values['version']}"
+        self._coordinate(coordinate, origin)
+
+    def _expression(self, begin: int, end: int) -> None:
+        begin, end = self._trim(begin, end)
+        if begin >= end:
+            raise self.fail(begin, "empty dependency argument")
+        text = self.shape[begin:end]
+        if text[0] == '"':
+            value, after = self._literal(begin)
+            if after != end:
+                raise self.fail(
+                    begin, "string concatenation is not a literal coordinate"
+                )
+            self._coordinate(value, begin)
+            return
+        if found := re.match(r"([A-Za-z_]\w*)\s*\(", text):
+            function = found.group(1)
+            open_index = begin + found.end() - 1
+            close = self.match[open_index]
+            if close + 1 != end:
+                raise self.fail(begin, f"unsupported expression after {function}(...)")
+            inner = self._split(open_index + 1, close)
+            if function in ("platform", "enforcedPlatform", "testFixtures"):
+                if len(inner) != 1:
+                    raise self.fail(begin, f"{function}() takes one argument")
+                self._expression(*inner[0])
+            elif function == "kotlin":
+                self._kotlin_shorthand(inner, begin)
+            elif function in MAVEN_LOCAL_FUNCTIONS:
+                for a_begin, a_end in inner:
+                    if not re.fullmatch(
+                        r'(?:[A-Za-z_]\w*\s*=\s*)?"x*"', self.shape[a_begin:a_end]
+                    ):
+                        raise self.fail(
+                            a_begin, f"{function}() takes literal strings only"
+                        )
+            else:
+                raise self.fail(
+                    begin, f"unsupported dependency function {function}(...)"
+                )
+            return
+        expression = re.sub(r"\.get\(\)\Z", "", text)
+        if expression.startswith("libs."):
+            self._catalog_reference(expression, begin)
+        elif expression in MAVEN_KNOWN_ACCESSORS:
+            self.names.update(MAVEN_KNOWN_ACCESSORS[expression])
+        else:
+            raise self.fail(
+                begin,
+                f"unsupported dependency expression {expression!r} "
+                "(identifiers are never resolved)",
+            )
+
+    def _kotlin_shorthand(self, inner: list[tuple[int, int]], begin: int) -> None:
+        if not 1 <= len(inner) <= 2 or not re.fullmatch(
+            r'"x+"', self.shape[inner[0][0] : inner[0][1]]
+        ):
+            raise self.fail(begin, "kotlin() needs a literal module name")
+        module = self._literal(inner[0][0])[0]
+        if not MAVEN_IDENTIFIER.fullmatch(module.replace("-", "_")):
+            raise self.fail(begin, f"invalid kotlin() module {module!r}")
+        if len(inner) == 2:
+            if not re.fullmatch(r'"x+"', self.shape[inner[1][0] : inner[1][1]]):
+                raise self.fail(begin, "kotlin() version must be a literal")
+            maven_version(self._literal(inner[1][0])[0], self.where(begin))
+        self.names.add(f"org.jetbrains.kotlin:kotlin-{module}")
+
+    def _catalog_reference(self, expression: str, begin: int) -> None:
+        catalog = self._catalog(begin)
+        path = expression[len("libs.") :]
+        if path.startswith("bundles."):
+            bundle = path[len("bundles.") :]
+            if bundle not in catalog.bundle_names:
+                raise self.fail(begin, f"{expression} is not a bundle in the catalog")
+            if bundle not in self._seen_bundles:
+                self._seen_bundles.add(bundle)
+                self.names.update(catalog.bundle_names[bundle])
+        elif path in catalog.libraries:
+            self.names.add(catalog.libraries[path])
+        else:
+            raise self.fail(begin, f"{expression} is not a library in the catalog")
+
+
+def maven_source_error(path: str) -> str | None:
+    """Why a tracked path under the Maven scan is refused outright, if it is."""
+
+    parts = PurePosixPath(path).parts
+    if "buildSrc" in parts or "build-logic" in parts:
+        return "buildSrc/build-logic sources are not supported by the policy"
+    name = parts[-1]
+    if name.endswith(".gradle"):
+        return "Groovy build scripts are not supported by the policy; use .gradle.kts"
+    if name.endswith(".gradle.kts"):
+        if "src" in parts[:-1]:
+            return "precompiled script plugins are not supported by the policy"
+        return None
+    if name in (
+        "libs.versions.toml",
+        "gradle-wrapper.properties",
+        "gradle.properties",
+        "gradle-daemon-jvm.properties",
+    ):
+        return None
+    return "unexpected file under the Maven scan"
+
+
+def git_maven_manifests(root: Path) -> list[Path]:
+    """Return every tracked Gradle script, catalog and build-logic file."""
+
+    result = subprocess.run(
+        ["git", "ls-files", "-z", "--", *MAVEN_MANIFEST_PATHSPECS],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    )
+    return sorted(
+        root / raw_path.decode("utf-8", errors="surrogateescape")
+        for raw_path in result.stdout.split(b"\0")
+        if raw_path
+    )
+
+
+def git_index_texts(root: Path, manifests: Iterable[Path]) -> dict[Path, str]:
+    """Read tracked files from the Git index (never the working tree).
+
+    Symlinks, unmerged entries, oversized files and non-UTF-8 text are
+    PolicyErrors: the policy refuses to guess about content it cannot read
+    exactly as Git stores it.
+    """
+
+    wanted = {path.relative_to(root).as_posix(): path for path in manifests}
+    if not wanted:
+        # `git ls-files --` with no pathspec would list the whole repository.
+        return {}
+    listing = subprocess.run(
+        [
+            "git",
+            "ls-files",
+            "-s",
+            "-z",
+            "--",
+            *(f":(literal){path}" for path in wanted),
+        ],
+        cwd=root,
+        check=True,
+        capture_output=True,
+    ).stdout
+    objects: list[tuple[str, str]] = []
+    for entry in listing.split(b"\0"):
+        if not entry:
+            continue
+        meta, _, raw_path = entry.partition(b"\t")
+        mode, sha, stage = meta.decode().split()
+        display = raw_path.decode("utf-8", errors="surrogateescape")
+        if stage != "0":
+            raise PolicyError(f"{display}: unmerged index entry")
+        if mode not in ("100644", "100755"):
+            raise PolicyError(
+                f"{display}: only regular files are supported (mode {mode})"
+            )
+        objects.append((display, sha))
+    texts: dict[Path, str] = {}
+    if not objects:
+        return texts
+    output = subprocess.run(
+        ["git", "cat-file", "--batch"],
+        cwd=root,
+        check=True,
+        capture_output=True,
+        input="".join(f"{sha}\n" for _, sha in objects).encode(),
+    ).stdout
+    offset = 0
+    for display, _ in objects:
+        header_end = output.index(b"\n", offset)
+        header = output[offset:header_end].split()
+        size = int(header[2])
+        if len(header) != 3 or header[1] != b"blob" or size > MAVEN_MAX_BYTES:
+            raise PolicyError(
+                f"{display}: not a readable blob under {MAVEN_MAX_BYTES} bytes"
+            )
+        start = header_end + 1
+        try:
+            texts[wanted[display]] = output[start : start + size].decode("utf-8")
+        except UnicodeDecodeError as error:
+            raise PolicyError(f"{display}: not valid UTF-8: {error}") from error
+        offset = start + size + 1
+    return texts
+
+
+MAVEN_WRAPPER_URL = re.compile(
+    r"https\\://services\.gradle\.org/distributions/"
+    r"gradle-(?P<version>[0-9]+(?:\.[0-9]+)*)-(?:bin|all)\.zip"
+)
+MAVEN_PROPERTY_ASSIGNMENT = re.compile(r"([^\s=:]+)\s*[=:]\s*(.*)")
+
+
+def maven_properties(text: str, label: str) -> dict[str, str]:
+    """Parse a Java .properties file strictly: no continuations, no duplicates."""
+
+    values: dict[str, str] = {}
+    for number, line in enumerate(text.splitlines(), 1):
+        stripped = line.strip()
+        if not stripped or stripped[0] in "#!":
+            continue
+        if stripped.endswith("\\"):
+            raise PolicyError(f"{label}:{number}: line continuations are not supported")
+        found = MAVEN_PROPERTY_ASSIGNMENT.fullmatch(stripped)
+        if found is None or found.group(1) in values:
+            raise PolicyError(f"{label}:{number}: malformed or repeated property")
+        values[found.group(1)] = found.group(2).strip()
+    return values
+
+
+def maven_check_properties(name: str, text: str, label: str) -> str | None:
+    """Check the Gradle properties files; return a wrapper's Gradle version.
+
+    gradle-wrapper.properties: distributionUrl must point at
+    services.gradle.org/distributions/gradle-N-(bin|all).zip and
+    distributionSha256Sum (a SHA-256) is required. The returned version is
+    recorded in the inventory as `gradle-dist:<version>`, so a wrapper bump is
+    a reviewable allowlist change. The wrapper jar and gradlew themselves are
+    not inspected (documented gap).
+    gradle-daemon-jvm.properties: no `toolchainUrl.*` keys.
+    gradle.properties: no backslashes (escapes are not decoded, so a key or
+    value cannot be spelled to evade the checks), no JVM agents or boot
+    classpath, no proxy/ssl system properties, no dependency-verification or
+    java-installation switches.
+    """
+
+    values = maven_properties(text, label)
+    if name == "gradle-wrapper.properties":
+        url = values.get("distributionUrl")
+        found = MAVEN_WRAPPER_URL.fullmatch(url) if url is not None else None
+        if found is None:
+            raise PolicyError(
+                f"{label}: distributionUrl must be "
+                "https://services.gradle.org/distributions/gradle-N-(bin|all).zip"
+            )
+        digest = values.get("distributionSha256Sum")
+        if digest is None or not re.fullmatch(r"[0-9a-fA-F]{64}", digest):
+            raise PolicyError(
+                f"{label}: distributionSha256Sum (64 hex digits) is required"
+            )
+        return found.group("version")
+    for key, value in values.items():
+        if "\\" in key or "\\" in value:
+            raise PolicyError(f"{label}: backslashes are not allowed in {key!r}")
+        if name == "gradle-daemon-jvm.properties":
+            if key.startswith("toolchainUrl"):
+                raise PolicyError(f"{label}: {key} is not allowed")
+            continue
+        if (
+            key.startswith(
+                ("org.gradle.java.installations.", "systemProp.javax.net.ssl")
+            )
+            or key == "org.gradle.dependency.verification"
+        ):
+            raise PolicyError(f"{label}: {key} is not allowed")
+        if key.lower().endswith("jvmargs") and re.search(
+            r"-javaagent|-agentlib|-agentpath|-Xbootclasspath|-Xshare|-XX:\+?Flight"
+            r"|-D[^\s=]*proxy|-Djavax\.net\.ssl",
+            value,
+            re.IGNORECASE,
+        ):
+            raise PolicyError(
+                f"{label}: {key} may not load agents, the boot classpath, "
+                "proxy or TLS settings"
+            )
+        if key.startswith("systemProp.") and re.search(
+            r"proxy|repo|url", key, re.IGNORECASE
+        ):
+            raise PolicyError(f"{label}: {key} is not allowed")
+    return None
+
+
+def maven_resolve_include(display: str, path: str, tracked_dirs: set[str]) -> str:
+    """Resolve an includeBuild path to a tracked in-repository directory."""
+
+    if path.startswith("/") or "\\" in path or re.match(r"[A-Za-z]:", path):
+        raise PolicyError(f"includeBuild path {path!r} must be relative")
+    parent = PurePosixPath(display).parent.as_posix()
+    resolved = posixpath.normpath(posixpath.join(parent, path))
+    if resolved == ".." or resolved.startswith(("../", "/")):
+        raise PolicyError(f"includeBuild path {path!r} leaves the repository")
+    if resolved not in tracked_dirs:
+        raise PolicyError(f"includeBuild path {path!r} is not a tracked Gradle build")
+    return resolved
+
+
+def maven_guarded(display: str, factory: Any, *arguments: Any) -> Any:
+    """Run a parser; any unexpected failure becomes a PolicyError naming the file."""
+
+    try:
+        return factory(*arguments)
+    except PolicyError:
+        raise
+    except Exception as error:  # fail closed on parser bugs, never crash open
+        raise PolicyError(
+            f"{display}: unexpected parser failure ({type(error).__name__}: {error})"
+        ) from error
+
+
+def build_maven_inventory(
+    root: Path,
+    manifests: Iterable[Path],
+    documents: Mapping[Path, str] | None = None,
+) -> dict[str, list[str]]:
+    """Map every external Maven coordinate and plugin id to its sources.
+
+    ``documents`` carries the file contents (the CLI passes the Git index);
+    without it the files are read from disk, which the unit tests use.
+    """
+
+    manifest_list = list(manifests)
+    for manifest in manifest_list:
+        display = manifest.relative_to(root).as_posix()
+        problem = maven_source_error(display)
+        if problem is not None:
+            raise PolicyError(f"{display}: {problem}")
+    if documents is None:
+        documents = {}
+        for manifest in manifest_list:
+            try:
+                data = manifest.read_bytes()
+                if len(data) > MAVEN_MAX_BYTES:
+                    raise PolicyError(
+                        f"{manifest}: larger than {MAVEN_MAX_BYTES} bytes"
+                    )
+                documents[manifest] = data.decode("utf-8")
+            except (OSError, UnicodeDecodeError) as error:
+                raise PolicyError(f"cannot read {manifest}: {error}") from error
+    tracked = {path.relative_to(root).as_posix() for path in manifest_list}
+    tracked_dirs = {
+        PurePosixPath(path).parent.as_posix()
+        for path in tracked
+        if path.endswith(("settings.gradle.kts", "build.gradle.kts"))
+    }
+    catalogs: dict[str, MavenCatalog] = {}
+    scripts: dict[str, MavenScript] = {}
+    distributions: dict[str, str] = {}
+
+    for manifest in manifest_list:
+        display = manifest.relative_to(root).as_posix()
+        text = documents[manifest]
+        if len(text) > MAVEN_MAX_BYTES:
+            raise PolicyError(f"{display}: larger than {MAVEN_MAX_BYTES} bytes")
+        maven_check_characters(text, display)
+        if manifest.name == "libs.versions.toml":
+            catalogs[display] = maven_guarded(display, MavenCatalog, text, display)
+        elif manifest.name.endswith(".properties"):
+            version = maven_check_properties(manifest.name, text, display)
+            if version is not None:
+                distributions[display] = f"gradle-dist:{version}"
+    for manifest in manifest_list:
+        display = manifest.relative_to(root).as_posix()
+        if not manifest.name.endswith(".gradle.kts"):
+            continue
+        catalog = None
+        directory = manifest.parent.relative_to(root)
+        for parent in (directory, *directory.parents):
+            candidate = (parent / "gradle" / "libs.versions.toml").as_posix()
+            if candidate in tracked:
+                catalog = catalogs[candidate]
+                break
+        scripts[display] = maven_guarded(
+            display, MavenScript, documents[manifest], display, catalog
+        )
+
+    # Local names. A project is local only if a tracked settings script
+    # includeBuild()s its directory, its own build.gradle.kts (exact name)
+    # declares the in-repo group at top level, and the coordinate's name is the
+    # directory name or that directory's own rootProject.name.
+    local_names: set[str] = set()
+    for display, script in scripts.items():
+        if not display.endswith("settings.gradle.kts"):
+            continue
+        for path, offset in script.includes:
+            try:
+                included = maven_resolve_include(display, path, tracked_dirs)
+            except PolicyError as error:
+                raise PolicyError(
+                    f"{display}:{script.line(offset)}: {error}"
+                ) from error
+            build = scripts.get(
+                f"{included}/build.gradle.kts"
+                if included != "."
+                else "build.gradle.kts"
+            )
+            if build is None or build.group != MAVEN_LOCAL_GROUP:
+                continue
+            local_names.add(PurePosixPath(included).name)
+            settings = scripts.get(
+                f"{included}/settings.gradle.kts"
+                if included != "."
+                else "settings.gradle.kts"
+            )
+            if settings is not None and settings.root_name:
+                local_names.add(settings.root_name)
+
+    inventory: dict[str, set[str]] = {}
+
+    def record(names: Iterable[str], display_path: str) -> None:
+        for name in names:
+            group, _, artifact = name.partition(":")
+            if name in MAVEN_REVIEWED_LOCAL_COORDINATES or (
+                group == MAVEN_LOCAL_GROUP and artifact in local_names
+            ):
+                continue
+            inventory.setdefault(name, set()).add(display_path)
+
+    for display, distribution in distributions.items():
+        record([distribution], display)
+    for display, catalog in catalogs.items():
+        record(catalog.names(), display)
+    for display, script in scripts.items():
+        record(script.names, display)
+    return {name: sorted(paths) for name, paths in sorted(inventory.items())}
+
+
 def validate_allowlist(
     document: Any, label: str, ecosystem: str = "cargo"
 ) -> list[str]:
@@ -2107,6 +3511,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
             "go-tools",
             "elixir",
             "elixir-tools",
+            "maven",
         ),
         default="cargo",
     )
@@ -2172,6 +3577,18 @@ def main(argv: list[str] | None = None) -> int:
         elif args.ecosystem == "elixir":
             manifests = git_elixir_manifests(root)
             inventory = build_elixir_inventory(root, manifests)
+            input_count = len(manifests)
+            input_label = "manifests"
+        elif args.ecosystem == "maven":
+            manifests = git_maven_manifests(root)
+            for manifest in manifests:
+                relative = manifest.relative_to(root).as_posix()
+                problem = maven_source_error(relative)
+                if problem is not None:
+                    raise PolicyError(f"{relative}: {problem}")
+            inventory = build_maven_inventory(
+                root, manifests, git_index_texts(root, manifests)
+            )
             input_count = len(manifests)
             input_label = "manifests"
         else:
