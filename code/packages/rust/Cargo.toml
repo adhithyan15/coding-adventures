@@ -1632,4 +1632,5 @@ members = [
   "physics2d-kinematic",
   "game-anim-tick",
   "audio-edit-core",
+  "game-render-list",
 ]
