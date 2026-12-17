@@ -705,7 +705,8 @@ impl GrammarParser {
     /// let result = parser.parse();
     /// assert!(result.is_ok());
     /// ```
-    pub fn new_with_trace(tokens: Vec<Token>, grammar: ParserGrammar, trace: bool) -> Self {        let mut rules = HashMap::new();
+    pub fn new_with_trace(tokens: Vec<Token>, grammar: ParserGrammar, trace: bool) -> Self {
+        let mut rules = HashMap::new();
 
         for (i, rule) in grammar.rules.iter().enumerate() {
             rules.insert(
@@ -776,7 +777,6 @@ impl GrammarParser {
         self
     }
 
-    /// Whether newlines are treated as significant tokens in this grammar.
     /// Override the packrat-memo ceiling (default: the per-token budget,
     /// `max(MAX_MEMO_ENTRIES_FLOOR, MAX_MEMO_ENTRIES_PER_TOKEN * (tokens + 1))`).
     ///
@@ -816,6 +816,7 @@ impl GrammarParser {
         self.memo_exceeded
     }
 
+    /// Whether newlines are treated as significant tokens in this grammar.
     pub fn is_newlines_significant(&self) -> bool {
         self.newlines_significant
     }
