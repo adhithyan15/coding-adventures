@@ -280,7 +280,7 @@ export type Caps = { readonly publicationRoot: PublicationRoot };
 
 // src/capabilities.guard.generated.ts
 import { verify } from "@coding-adventures/capability-registry";   // read-only; cannot mint
-export function guardCapabilities(c: Caps): Caps { /* verify(c.publicationRoot, "fs:read+list") or throw */ return c; }
+export function guardCapabilities(c: Caps): Caps { /* verifyExact(c.publicationRoot, ["read","list"]) or throw */ return c; }
 ```
 
 **Resolving "types only" versus "entry shims call verify" (a contradiction in
@@ -289,7 +289,7 @@ the first draft).** There are two generated library files with a precise rule:
 `capabilities.guard.generated.ts` contains **one function per package** that
 calls the registry's *read-only* `verify`. "Holds no authority" means exactly
 this: nothing a library may import can create, widen or recover a handle.
-`verify` returns a frozen **grant record**; the guard (and any library code)
+`verify(handle, kind)` returns a frozen **grant record**; the guard then requires the record's action set to **equal** the library's declared set for that arg (`verifyExact`: neither fewer nor more; "at least" is never accepted, so a handle that also carries write or delete is rejected by a read-only library); the guard (and any library code)
 uses only that record, never properties read off the handle object itself.
 The generated *types* give a compile-time check against accidental misuse
 (writing through a read-only handle does not type-check); they are not a
@@ -308,13 +308,28 @@ program's own `required_capabilities.json` is the bound. Rules:
    `{ "library": "typescript/forme-deploy-runner-fs-adapter", "arg": "publicationRoot", "grants": [ {category, action, target}, ... ] }`.
 2. The generator **fails** if any paired program entry is missing, or if the
    library's required actions on that arg are not a subset of the paired entries
-   (a missing or wider binding is a generation error, never a warning).
+   (a missing binding is a generation error, never a warning). The program may
+   hold *more* than the library needs (a program that also writes elsewhere);
+   the bind therefore **delegates the intersection**: for each library arg,
+   `issueFsRoot` mints the program-level root and the generated bind immediately
+   calls `restrict()` to **exactly the library-declared actions** before the
+   handle leaves the bind. The library never receives the program's wider
+   actions (write, delete) it did not declare.
 3. The generated bind **embeds** those targets. It never accepts a free string
    that becomes authority. Where the concrete target is exact, no path is
    accepted at all. Where it is a glob (`./sites/*`), `main` may pass a
    selector string that is resolved against the *program package root derived
    from the generated file's own URL* and must canonicalise to a path matching
    the embedded glob, or `bindCapabilities` throws `BindingOutOfScope`.
+   **Glob semantics are defined, not left to a library:** `*` matches exactly
+   one path component (never `/`, never empty, never `.`/`..`); `**` matches
+   zero or more components and must be written explicitly; no other
+   metacharacters. The selected directory is `lstat`ed and **must be a real
+   directory, not a symlink**; its identity (`dev`,`ino`) is captured in the
+   same step it is opened (open, then fstat-equivalent compare) so the identity
+   recorded is the identity used. Hostile selectors (`..`, `.`, empty, absolute,
+   a symlink inside `sites/`, a selector naming a file) are mandatory binding
+   negative controls (§8.6).
 4. `arg:` is valid for `fs` (and later `ui`) **only** in v1. `proc`, `net` and
    `env` targets are never parameterised: the library's own manifest names the
    program, host:port or variable (§5.7), so arbitrary-program or
@@ -324,10 +339,16 @@ program's own `required_capabilities.json` is the bound. Rules:
 // src/boundary/bind.generated.ts  (PROGRAM only; the gate rejects it in libraries)
 import { issueFsRoot, programRootFrom } from "@coding-adventures/capability-host-node";
 const PROGRAM_ROOT = programRootFrom(import.meta.url);         // not caller-controlled
-const PUBLICATION_ROOT = { target: "./sites/*", actions: ["read", "list"] } as const; // embedded from the program manifest
+// Embedded from the PROGRAM manifest: the program may hold more than the library needs.
+const PROGRAM_GRANT = { target: "./sites/*", actions: ["read", "list", "write", "delete"] } as const;
+// Embedded from the LIBRARY manifest: exactly what is delegated. Never PROGRAM_GRANT's actions.
+const LIBRARY_NEEDS = ["read", "list"] as const;
+const ADAPTER_MODE = "cooperative" as const;          // explicit; there is no default (§4.4)
 
 export async function bindCapabilities(sel: { site: string }) {   // a selector, validated, never a raw root
-  return { publicationRoot: await issueFsRoot(PROGRAM_ROOT, PUBLICATION_ROOT, sel.site) } as const;
+  const root = await issueFsRoot(PROGRAM_ROOT, PROGRAM_GRANT, sel.site, { mode: ADAPTER_MODE });
+  assertHostOrigin(root);                                          // throws in production if origin !== "host"
+  return { publicationRoot: root.restrict(LIBRARY_NEEDS) } as const;   // intersection, set before delegation
 }
 ```
 
@@ -336,8 +357,11 @@ the embedded scope, canonicalises, checks containment and the glob, captures
 the root's identity (§4.4), and registers the grant (§4.3). Two independent
 checks compare declared and minted scope: the **analyzer** rejects any call to
 `capability-host-*` issue functions outside a generated bind file, and the
-generated suite's *binding conformance cell* asserts that every grant record in
-the registry is a subset of the program manifest (§8.4).
+generated suite's *binding conformance cell* asserts, **per library arg, that the
+delegated record's action set equals the library's declared set** (library need
+== handle grant) and that the record is a subset of the program manifest scope
+and reports the adapter mode (§8.4). `assertHostOrigin` is a runtime check that
+runs in production, not only in tests.
 
 ### 4.3 Sealing: what TypeScript can and cannot do
 
@@ -371,6 +395,16 @@ token do not establish authority. In TypeScript:
   load, never a forged handle. This is the only global the design touches, and
   it holds no mutable service state. The kit's tests run in a single registry
   instance by construction; a negative control loads two copies and requires the
+  throw.
+* **`defineHost` is unique per name.** It throws on a duplicate name, so a
+  second issuer cannot shadow the first. The program's bind asserts
+  `origin === "host"` at runtime in production builds. The `/host` subpath is
+  better as its own package (`capability-registry-host`) so that libraries never
+  have it in their dependency closure at all; the registry's `exports` map
+  exposes only the documented entries and blocks undeclared deep imports.
+* **Sentinel scope.** The duplicate-load sentinel is per realm (per `vm`
+  context/worker). Supported reload patterns (test watch-mode module reloads)
+  are documented and handled by resetting the realm, not by weakening the
   throw.
 * **Who may import the mint side.** `capability-registry/host` is importable
   only from `capability-host-*` and `capability-sim`. This is enforced by a
@@ -413,6 +447,12 @@ directories can be swapped between check and use. Therefore:
 | `realpath` and error oracles | `realpath` and every lookup that would resolve outside the handle, or traverse a directory the handle cannot access, report `NotFound`. `PermissionDenied` is reported only for entries *inside* the handle. Existence outside the root is not distinguishable. |
 | Recursive remove | Never follows symlinks: each entry is `lstat`ed; a symlink is unlinked itself, never descended; a mount point or device change under the tree stops the walk (`CrossDevice`). |
 | Windows | Reparse points, junctions, alternate data streams, device names and 8.3 names: rejected by `relPath` (§5.1) and by a per-component `lstat` check; remaining cases are listed in §13. |
+
+**The adapter mode is explicit.** `issueFsRoot` requires `mode:
+"cooperative" | "hostile"` from the generated bind (no default); the binding
+conformance cell reports the mode actually in force. **Host paths are scrubbed
+at the adapter boundary:** `FsError.message` and `detail` never contain native
+paths, only the `RelPath` within the handle and a native error code.
 
 **The Node adapter is therefore not a sandbox.** Confinement evidence comes
 from the sim's fault plans (they inject exactly these races, §6), from VER22 /
@@ -619,7 +659,7 @@ value and the program prints it (the 125-package number in §2 is mostly that).
 export interface ProcExecOps {            // proc:exec; the handle is pinned to ONE program AND its argument profile
   run(args: ReadonlyArray<string>, o?: {
         stdin?: Uint8Array; timeoutMs?: number; signal?: AbortSignal;
-        cwd?: FsDirHandle;                 // a validated fs handle, never a string
+        cwd?: FsDir;                 // a validated fs handle, never a string
         env?: ReadonlyMap<string, string>; // explicit overlay; default is EMPTY (not process.env)
       }): Promise<{ code: number | null; signal: string | null; stdout: Uint8Array; stderr: Uint8Array }>;
 }
@@ -646,6 +686,11 @@ export interface NetStream { read(max: number): Promise<Uint8Array | null>; writ
   **Interpreters and shells have no profile and cannot be granted** in the TS
   lane. A package that needs one stays outside the lane (with a documented
   exception), it is not given a nominal handle.
+* **Program resolution happens once, at bind time.** The profile names the
+  program; the bind resolves it to a canonical absolute path from the
+  profile's pinned location, records its identity (`dev`,`ino`, optionally a
+  content hash), and re-checks identity before each run. The adapter **never
+  searches `PATH` or the working directory at call time**.
 * **Child environment, stdio, fds, cwd.** The child's environment is empty
   unless an explicit overlay is passed; inherited fds beyond 0, 1, 2 are
   closed; stdin is the supplied bytes or closed; `cwd` is an `FsDir` handle
@@ -667,7 +712,9 @@ export interface NetStream { read(max: number): Promise<Uint8Array | null>; writ
   declared pin (and refuses private, loopback and link-local ranges unless the
   declared target is exactly that address), and connects to that address, so a
   later DNS answer cannot rebind it (a pinned literal IP is compared directly).
-  TLS verification is always on.
+  TLS verification is always on. Response size, header count and header size are
+  capped by the handle (declared limits, fail with `Io`), so a hostile server
+  cannot exhaust memory.
 
 A `ThreadOps` pair (`spawn(role)`, `post(role, msg)`) is defined in slice 5 with
 no TS consumer today.
@@ -745,6 +792,9 @@ export type Matcher =
 ```
 
 Everything is JSON-serialisable and replayable. **A plan is data, never code.**
+`BytesRef` is either `{ "b64": "<inline base64>" }` with a hard size cap, or
+`{ "sha256": "<hex>" }` resolved **only** inside the package's own
+`tests/capability-corpus/blobs/` directory by hash; never a host path or URL.
 Plans come from corpus files and fuzz-decoded bytes, so loading one must not
 execute anything: a plan is parsed by a strict loader against
 `code/specs/schemas/fault_plan.v1.schema.json` (unknown keys, functions, string
@@ -1031,10 +1081,12 @@ event handlers that throw or remove their own node.
   the runner asserts they are restored, failing the run if not. The tripwire is
   a **test aid, not a security control**: code that captured the real
   reference at import time, or that escapes the context, is not caught (§13).
-* **Binding conformance (programs).** After `bindCapabilities`, every grant
-  record in the registry is checked to be a subset of the program manifest's
-  concrete targets and to have origin `"host"`; a wider or missing grant fails
-  (§4.2).
+* **Binding conformance (programs).** After `bindCapabilities`, per library arg
+  the delegated grant record's actions must **equal** the library's declared
+  set, and be a subset of the program manifest's concrete targets, with origin
+  `"host"` and the adapter mode reported; a wider, narrower or missing grant
+  fails (§4.2). The gate also asserts that every exported library entry point
+  calls the generated guard.
 * **Determinism.** Each cell is run twice with the same seeds; outcomes and op
   logs must be identical.
 
@@ -1076,6 +1128,9 @@ each defective variant and requires the named verdict:
 | Two loaded copies of the registry | import-time `DuplicateRegistryInstance` |
 | Fault plan containing a function, `eval` string or `__proto__` key | loader rejects; nothing executes |
 | `bindCapabilities` given a path outside the embedded program target | `BindingOutOfScope` |
+| Hostile selectors: `..`, `.`, empty, absolute, a symlink inside `sites/`, a file | `BindingOutOfScope` or not-a-real-directory error |
+| Program grants `write`/`delete`; library declared read-only | delegated handle has exactly `read`+`list`; a write through it is denied; guard rejects a handle with extra actions |
+| A `proc` handle resolved from a `PATH` entry or relative cwd | rejected at bind (path must be the profile's canonical absolute path) |
 | `proc` handle asked to run `sh -c`, `git -c core.sshCommand=...` | `PermissionDenied` (profile) |
 | `net` request with `Host:` override, CRLF in a header, or a cross-origin 3xx | rejected / not followed |
 
@@ -1333,4 +1388,11 @@ profile needs reparse-point modelling beyond junction listing (slice 5).
 | 7 | LOW | Tripwires mutate process globals | Per-cell isolated context, serialised runs, restore in `finally` with assertion, labelled not a security control (§8.4) |
 | 8 | LOW | Analyzer blocklist gaps | Default-deny allowlist for imports and globals with the listed missing modules and globals; per-bypass negative-control fixtures (§10.1) |
 | 9 | LOW | `EnvWriteOps` mutates `process.env` | Dropped from v1; env is read/snapshot; child env is an explicit overlay on `proc.run`; G13 noted for review (§5.5, §5.7) |
+| R2-M1 | MED | Bind embedded the program's actions, so a read-only library could receive write/delete; `verify` semantics unspecified | Bind delegates the intersection via `restrict()` to exactly the library-declared actions; guard requires action-set **equality** (`verifyExact`); conformance cell asserts per-arg library need == handle grant; negative control with a write-granting program and read-only library; §4.2 example fixed (§4.1, §4.2, §8.4, §8.6) |
+| R2-L1 | LOW | `proc` program located at call time | Resolved once at bind to the profile's canonical absolute path with identity recorded; no `PATH`/cwd search at call time (§5.7, §8.6) |
+| R2-L2 | LOW | Issuer uniqueness, runtime origin check, closure | `defineHost` throws on duplicate name; bind asserts `origin==="host"` at runtime in production; `/host` split into its own package; `exports` map blocks deep imports (§4.3, §4.2) |
+| R2-L3 | LOW | Glob semantics, directory selection | `*` = one component, `**` explicit; selected dir `lstat`ed as a real directory with identity captured in the same step; hostile-selector negative controls (§4.2, §8.6) |
+| R2-L4 | LOW | `BytesRef` undefined | Inline base64 with size cap, or sha256 resolved only in the package's own corpus blob directory; never a path or URL (§6.1) |
+| R2-L5/L6 | LOW | Sentinel scope; adapter mode and path leakage | Sentinel per realm, reload patterns documented, throw not weakened (§4.3); adapter mode explicit with no default and reported by the conformance cell; host paths scrubbed from `FsError` (§4.4) |
+| R2-INFO | INFO | `net` limits; guard coverage; naming | Response size/header caps (§5.7); gate asserts entry points call the guard (§8.4); `FsDir` used consistently (§5.7) |
 | 10 | INFO | Overclaims | Compile-time wording softened (§4.1); string-prefix claim limited to sim/descriptors, Node adapter qualified (§4.4); `FAIL: escape` limited to sim op log with cross-reference (§8.2, §13) |
