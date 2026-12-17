@@ -22,7 +22,7 @@
  * @module e2e.test
  */
 
-import { describe, it, expect, beforeAll, afterAll } from "vitest";
+import { describe, it, expect, beforeAll, afterAll } from "@coding-adventures/test-bootstrap";
 import { mkdtemp, readFile, copyFile, mkdir, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
@@ -95,8 +95,10 @@ describe("forme-hello-world end-to-end", () => {
     // 1/1 (the orchestrator counts per-invocation, not per-stream).
     const byName = new Map(result.stages.map(s => [s.stageName, s]));
     for (const [name, summary] of byName) {
-      expect(summary.outcome, `stage ${name} outcome`).toBe("success");
-      expect(summary.errorCount, `stage ${name} errorCount`).toBe(0);
+      // test-bootstrap's expect() takes no message argument, so the stage
+      // name is folded into the compared value to keep failures attributable.
+      expect(`stage ${name} outcome: ${summary.outcome}`).toBe(`stage ${name} outcome: success`);
+      expect(`stage ${name} errorCount: ${summary.errorCount}`).toBe(`stage ${name} errorCount: 0`);
     }
     // All five stages are present, including the canonical router.
     expect(byName.has("@coding-adventures/forme-source-fs")).toBe(true);
