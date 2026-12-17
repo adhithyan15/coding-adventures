@@ -53,7 +53,9 @@ command the build tool runs now goes through one module, `src/gitexec.rs`.
   `posix_spawn`, `execvp`, `asm`, `libloading`, `extern` blocks, a `"git"`
   literal, and `include!` or `#[path]`, which pull in code it would not
   read) in any file under `src/` other than `gitexec.rs` and `executor.rs`.
-  A `#[cfg(test)]` on a field or parameter skips only that field. `tests/hardened_git_cli.rs` runs
+  A `#[cfg(test)]` on a field or parameter skips only that field, an
+  escaped quote (`'\''`, `b'\''`) never closes a literal, and a test item
+  whose end is never found is reported rather than skipped. `tests/hardened_git_cli.rs` runs
   the binary on scratch repositories and reads the plan it writes.
 
 ## Unreleased - raw change paths from git

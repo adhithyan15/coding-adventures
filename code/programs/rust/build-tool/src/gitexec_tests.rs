@@ -188,6 +188,26 @@ enum Token {
     Ident(String),
     Str(String),
     Punct(char),
+    /// A `#[cfg(test)]` item whose end the skipper never found: the scan
+    /// cannot tell what follows it, so it is reported (fail closed).
+    Unclosed,
+}
+
+/// The index just past a char or byte literal whose opening quote is at
+/// `i`: `'x'`, `'\n'`, `'\''`, `'\u{1F600}'`. An escape is the backslash
+/// and the character after it, so an escaped quote never closes the
+/// literal.
+fn skip_char_literal(chars: &[char], i: usize) -> usize {
+    let at = |k: usize| chars.get(k).copied().unwrap_or('\0');
+    if at(i + 1) == '\\' {
+        let mut j = i + 3;
+        while j < chars.len() && chars[j] != '\'' {
+            j += 1;
+        }
+        j + 1
+    } else {
+        i + 3
+    }
 }
 
 /// A small Rust lexer: identifiers, string literal contents (normal, byte,
@@ -239,15 +259,9 @@ fn lex(source: &str) -> Vec<(usize, Token)> {
             tokens.push((start_line, Token::Str(text)));
             i = next;
         } else if c == '\'' {
-            // A char literal ('x', '\n', '\u{1F600}') or a lifetime ('a).
-            if at(i + 1) == '\\' {
-                i += 2;
-                while i < chars.len() && chars[i] != '\'' {
-                    i += 1;
-                }
-                i += 1;
-            } else if at(i + 2) == '\'' {
-                i += 3;
+            // A char literal ('x', '\n', '\'', '\u{1F600}') or a lifetime ('a).
+            if at(i + 1) == '\\' || at(i + 2) == '\'' {
+                i = skip_char_literal(&chars, i);
             } else {
                 i += 1;
                 while i < chars.len() && (chars[i].is_alphanumeric() || chars[i] == '_') {
@@ -296,17 +310,8 @@ fn lex(source: &str) -> Vec<(usize, Token)> {
                 tokens.push((start_line, Token::Str(text)));
                 i = next;
             } else if word == "b" && at(i) == '\'' {
-                // A byte literal b'x' or b'\n': skip it like a char.
-                i += 1;
-                if at(i + 1) == '\\' {
-                    i += 2;
-                    while i < chars.len() && chars[i] != '\'' {
-                        i += 1;
-                    }
-                    i += 1;
-                } else {
-                    i += 3;
-                }
+                // A byte literal b'x', b'\n' or b'\'': skip it like a char.
+                i = skip_char_literal(&chars, i);
             } else {
                 tokens.push((line, Token::Ident(word)));
             }
@@ -367,27 +372,39 @@ fn without_test_items(tokens: Vec<(usize, Token)>) -> Vec<(usize, Token)> {
         // block. An attribute on a field or a match arm ends at a ',' or at
         // the closing bracket of what holds it; that bracket is not part of
         // the item and is kept, so the skip never runs past it.
+        // A skip that runs off the end of the file never found its item's
+        // end, so everything after the attribute is reported instead.
+        let attribute_line = tokens[i].0;
         i += cfg_test.len();
         let mut depth = 0;
+        let mut ended = false;
         while i < tokens.len() {
             match tokens[i].1 {
                 Token::Punct('{' | '(' | '[') => depth += 1,
-                Token::Punct('}' | ')' | ']') if depth == 0 => break,
+                Token::Punct('}' | ')' | ']') if depth == 0 => {
+                    ended = true;
+                    break;
+                }
                 Token::Punct('}') => {
                     depth -= 1;
                     if depth == 0 {
                         i += 1;
+                        ended = true;
                         break;
                     }
                 }
                 Token::Punct(')' | ']') => depth -= 1,
                 Token::Punct(';' | ',') if depth == 0 => {
                     i += 1;
+                    ended = true;
                     break;
                 }
                 _ => {}
             }
             i += 1;
+        }
+        if !ended {
+            kept.push((attribute_line, Token::Unclosed));
         }
     }
     kept
@@ -416,6 +433,7 @@ fn launch_sites(source: &str) -> Vec<usize> {
                     && tokens[index - 2].1 == Token::Punct('#')
             }
             Token::Str(text) => text == "git",
+            Token::Unclosed => true,
             _ => false,
         };
         if hit && !found.contains(line) {
@@ -451,6 +469,20 @@ fn ratchet_detects_planted_launches() {
         ("struct S { #[cfg(test)] a: u8, b: u8 }\nuse std::process::Command;", &[2]),
         ("fn f(#[cfg(test)] a: u8) {}\nuse std::process::Command;", &[2]),
         ("#[cfg(test)]\nfn t(a: u8, b: u8) { Command::new(x); }\nfn g() {}", &[]),
+        // An escaped quote does not close a char or byte literal, so the
+        // literal after it cannot open a string that swallows a launch.
+        (
+            "const Q: [char; 2] = ['\\'','\"'];\nfn prod() { let _c = std::process::Command::new(\"sh\"); }",
+            &[2],
+        ),
+        (
+            "#[cfg(test)]\nconst T: [char; 2] = ['\\'','('];\nfn prod() { std::process::Command::new(\"sh\").status().ok(); }",
+            &[3],
+        ),
+        ("const B: [u8; 2] = [b'\\'', b'\"'];\nuse std::process::Command;", &[2]),
+        ("let x = b'x';Command::new(y);", &[1]),
+        // A test item whose end is never found is reported, not skipped.
+        ("fn g() {}\n#[cfg(test)]\nfn t() {", &[2]),
         // Code from elsewhere is not scanned, so pulling it in is flagged.
         ("include!(\"other.rs\");", &[1]),
         ("#[path = \"x.rs\"]\nmod x;", &[1]),
