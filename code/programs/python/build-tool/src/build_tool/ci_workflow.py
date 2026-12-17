@@ -13,7 +13,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
-import subprocess
+
+from build_tool.gitexec import run_git
 
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 
@@ -118,8 +119,17 @@ class CIWorkflowChange:
 
 
 def analyze_ci_workflow_changes(root: Path, diff_base: str) -> CIWorkflowChange:
-    """Read the current ci.yml patch and classify it."""
-    return analyze_ci_workflow_patch(_get_file_diff(root, diff_base, CI_WORKFLOW_PATH))
+    """Read the current ci.yml patch and classify it.
+
+    When git cannot produce the patch (for example a blob is missing from a
+    partial clone, and the hardened git never fetches it), every toolchain
+    is selected: an unreadable patch must never read as "no toolchain
+    changed".
+    """
+    patch = _get_file_diff(root, diff_base, CI_WORKFLOW_PATH)
+    if patch is None:
+        return CIWorkflowChange(toolchains=frozenset(_TOOLCHAIN_MARKERS))
+    return analyze_ci_workflow_patch(patch)
 
 
 def analyze_ci_workflow_patch(patch: str) -> CIWorkflowChange:
@@ -226,18 +236,22 @@ def _is_changed_line(line: str) -> bool:
     return line.startswith(("+", "-"))
 
 
-def _get_file_diff(root: Path, diff_base: str, relative_path: str) -> str:
-    for args in (
-        ["git", "diff", "--unified=0", f"{diff_base}...HEAD", "--", relative_path],
-        ["git", "diff", "--unified=0", diff_base, "HEAD", "--", relative_path],
-    ):
-        result = subprocess.run(
-            args,
-            cwd=root,
-            capture_output=True,
-            text=True,
-            check=False,
-        )
+def _get_file_diff(root: Path, diff_base: str, relative_path: str) -> str | None:
+    """Return one file's zero-context patch since ``diff_base``, or None.
+
+    The merge base is tried first and the two tips second. ``None`` means
+    git gave no usable answer, which callers must not read as "no change".
+    run_git adds --no-ext-diff and --no-textconv: a patch-mode diff would
+    otherwise run diff.external or a textconv driver named by the
+    repository's own config (issue #21847).
+    """
+    for revisions in ((f"{diff_base}...HEAD",), (diff_base, "HEAD")):
+        try:
+            result = run_git(
+                root, "diff", "--unified=0", *revisions, "--", relative_path, text=True
+            )
+        except FileNotFoundError:
+            return None
         if result.returncode == 0:
             return result.stdout
-    return ""
+    return None

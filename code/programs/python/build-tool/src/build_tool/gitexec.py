@@ -1,0 +1,150 @@
+"""
+gitexec.py -- the build tool's one way to start git
+=====================================================
+
+Why one door
+------------
+
+A repository's own configuration file, ``.git/config``, can name programs
+for git to run while it only *reads*::
+
+    diff.external, diff.<driver>.command   an external diff program
+    diff.<driver>.textconv                  a filter run on each file's
+                                            content (also by "diff -G")
+    core.fsmonitor                          a file-system monitor program
+    remote.<name>.uploadpack, core.sshCommand, credential helpers,
+    core.alternateRefsCommand               run by a fetch; a partial clone
+                                            fetches a missing object on
+                                            demand during a diff
+
+An earlier build step with write access to the checkout could plant any of
+these, and the build tool's next ``git diff`` would run it with the build
+tool's authority (issues #21793 and #21847). This module closes those doors
+for every git command the build tool runs, so no call site can forget.
+
+How
+---
+
+Every command gets, before the subcommand::
+
+    --no-pager
+    -c core.fsmonitor=false           no file-system monitor program
+    -c core.hooksPath=/dev/null       no hooks
+    -c diff.submodule=short           a submodule diff never starts a child
+                                      "git diff" inside the submodule, which
+                                      would not inherit --no-ext-diff and
+                                      would read the submodule's own config
+    -c core.alternateRefsCommand=     blanked fetch-time programs: a second
+    -c credential.helper=             layer, should a fetch ever get through
+    -c core.askPass=
+
+Command-line ``-c`` settings take precedence over every configuration file,
+so the repository cannot turn them back on; they also reach the child
+processes git starts (through ``GIT_CONFIG_PARAMETERS``). A diff also gets::
+
+    --no-ext-diff --no-textconv --submodule=short
+
+right after ``diff``. The environment is the inherited one, overridden by::
+
+    GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
+    GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
+                               older gits; repository config cannot widen it
+    GIT_TERMINAL_PROMPT=0      never wait for a password
+    GIT_OPTIONAL_LOCKS=0       do not write the index while reading
+
+No fetch at all, not even over https. A fetch's destination is chosen by
+the repository (``remote.<name>.url``, ``url.<base>.insteadOf``), and its
+``http.*`` keys steer the https session: ``http.cookieFile`` with
+``http.saveCookies`` overwrites any file the build tool can write, and
+``http.curloptResolve`` with ``http.sslVerify=false`` sends the operator's
+own credentials to another host. A partial clone must therefore already
+hold the blobs a patch diff needs (CI's detect job fetches them first). When
+a blob is missing the diff fails, and every caller falls back to building
+more, never less.
+
+The user's own system and global configuration are still read: they belong
+to whoever runs the build tool (for example ``safe.directory``), not to the
+repository being built.
+
+Example::
+
+    git_args("diff", "--name-only", "a...b")
+    -> ["--no-pager", "-c", "core.fsmonitor=false", ..., "-c", "core.askPass=",
+        "diff", "--no-ext-diff", "--no-textconv", "--submodule=short",
+        "--name-only", "a...b"]
+"""
+
+from __future__ import annotations
+
+import os
+import subprocess
+from pathlib import Path
+
+# The empty hooks directory. Git for Windows maps this spelling to NUL, so
+# one spelling serves every platform.
+_NULL_DEVICE = "/dev/null"
+
+GLOBAL_ARGS: tuple[str, ...] = (
+    "--no-pager",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    f"core.hooksPath={_NULL_DEVICE}",
+    "-c",
+    "diff.submodule=short",
+    "-c",
+    "core.alternateRefsCommand=",
+    "-c",
+    "credential.helper=",
+    "-c",
+    "core.askPass=",
+)
+
+DIFF_ARGS: tuple[str, ...] = ("--no-ext-diff", "--no-textconv", "--submodule=short")
+
+HARDENED_ENV: dict[str, str] = {
+    "GIT_NO_LAZY_FETCH": "1",
+    "GIT_ALLOW_PROTOCOL": "",
+    "GIT_TERMINAL_PROMPT": "0",
+    "GIT_OPTIONAL_LOCKS": "0",
+}
+
+
+def git_args(subcommand: str, *args: str) -> list[str]:
+    """Return git's full argument list (without the program name)."""
+    out = [*GLOBAL_ARGS, subcommand]
+    if subcommand == "diff":
+        out.extend(DIFF_ARGS)
+    out.extend(args)
+    return out
+
+
+def git_env() -> dict[str, str]:
+    """Return the inherited environment overridden by the hardening."""
+    env = dict(os.environ)
+    env.update(HARDENED_ENV)
+    return env
+
+
+def run_git(
+    cwd: Path,
+    subcommand: str,
+    *args: str,
+    timeout: float | None = None,
+    text: bool = False,
+) -> subprocess.CompletedProcess:
+    """Run one hardened git command in ``cwd`` and capture its output.
+
+    Raises ``FileNotFoundError`` when git is not installed and
+    ``subprocess.TimeoutExpired`` when ``timeout`` passes, exactly as
+    ``subprocess.run`` does; callers decide how to fall back.
+    """
+    return subprocess.run(
+        ["git", *git_args(subcommand, *args)],
+        cwd=cwd,
+        env=git_env(),
+        capture_output=True,
+        text=text,
+        timeout=timeout,
+        check=False,
+    )

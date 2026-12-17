@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased - hardened git invocations (#21847)
+
+- Every git command now goes through the new `build_tool.gitexec.run_git`. A repository's own `.git/config` could make the change-detection diffs run programs: the `ci.yml` patch diff ran `diff.external` and textconv drivers, any command could start `core.fsmonitor`, and in a repository claiming to be a partial clone a diff lazily fetched a missing object, which runs `remote.*.uploadpack`.
+- `run_git` prepends `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null -c diff.submodule=short -c core.alternateRefsCommand= -c credential.helper= -c core.askPass=`, adds `--no-ext-diff --no-textconv --submodule=short` to every `diff`, and overrides the environment with `GIT_NO_LAZY_FETCH=1`, an empty `GIT_ALLOW_PROTOCOL`, `GIT_TERMINAL_PROMPT=0` and `GIT_OPTIONAL_LOCKS=0`. Git never fetches, not even over https: the repository picks a fetch's destination and steers its https session through `http.*` keys.
+- `analyze_ci_workflow_changes` now fails closed: when git cannot produce the `ci.yml` patch, every toolchain is selected. Before, an unreadable patch read as "no toolchain changed".
+- New `tests/test_gitexec.py`: real-git tests with planted traps and a negative control for each (`diff.external`, textconv, `core.fsmonitor`, a lazy fetch through a planted upload-pack, an https remote pointed at a local listener with a cookie file aimed at a victim, and a `diff.submodule=diff` child diff), plus fail-closed toolchain selection and a ratchet that rejects any other `["git", ...]` command list in the source.
+
 ## Unreleased - raw change paths from git
 
 - The revisions are closed with `--`, so files committed under the same names as the revisions can no longer make `git diff` refuse to answer.
