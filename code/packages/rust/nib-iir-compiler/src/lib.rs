@@ -1694,22 +1694,58 @@ fn fold_const_binary(
     let value = match (op_value, op_type) {
         ("||", _) | (_, "LOR") => bool_int(truthy(lhs) || truthy(rhs)),
         ("&&", _) | (_, "LAND") => bool_int(truthy(lhs) && truthy(rhs)),
-        ("+", _) | (_, "PLUS") | ("+%", _) | (_, "WRAP_ADD") => {
-            fold_width(lhs.wrapping_add(rhs), declared)
+        // `+`, `-` and `*` are checked on the i64.  A checked Nib program can
+        // not overflow here (E01 keeps every literal inside its type's range,
+        // so the largest intermediate is a product of two u8 values, and the
+        // narrow mask below is applied after the operation, not before), so
+        // refusing an i64 overflow changes no program a checker accepts.  An
+        // unchecked AST with huge literals gets a clean refusal instead of a
+        // debug-build panic.
+        ("+", _) | (_, "PLUS") => {
+            let sum = lhs
+                .checked_add(rhs)
+                .ok_or_else(|| overflow_refusal("`+`"))?;
+            fold_width(sum, declared)
         }
-        ("-", _) | (_, "MINUS") => fold_width(lhs.wrapping_sub(rhs), declared),
-        ("*", _) | (_, "STAR") => fold_width(lhs.wrapping_mul(rhs), declared),
+        // `+%` is the explicit wrapping add: wrapping is its meaning, so it
+        // keeps `wrapping_add` and never refuses.
+        ("+%", _) | (_, "WRAP_ADD") => fold_width(lhs.wrapping_add(rhs), declared),
+        ("-", _) | (_, "MINUS") => {
+            let difference = lhs
+                .checked_sub(rhs)
+                .ok_or_else(|| overflow_refusal("`-`"))?;
+            fold_width(difference, declared)
+        }
+        ("*", _) | (_, "STAR") => {
+            let product = lhs
+                .checked_mul(rhs)
+                .ok_or_else(|| overflow_refusal("`*`"))?;
+            fold_width(product, declared)
+        }
         ("/", _) | (_, "SLASH") => {
+            // Dividing by zero has no value, so it is refused by name.  The
+            // only other quotient that leaves the i64 range is `i64::MIN / -1`
+            // (+2^63 does not fit), which `checked_div` reports as `None` and
+            // which would otherwise panic in a debug build.
             if rhs == 0 {
                 return Err("division by zero in const-expression".to_string());
             }
-            fold_width(lhs / rhs, declared)
+            let quotient = lhs
+                .checked_div(rhs)
+                .ok_or_else(|| overflow_refusal("`/` of `i64::MIN` by `-1`"))?;
+            fold_width(quotient, declared)
         }
         ("%", _) | (_, "PERCENT") => {
+            // The same two cases as `/`: a zero divisor has no remainder, and
+            // `i64::MIN % -1` panics in a debug build even though its
+            // mathematical value is 0.  `checked_rem` refuses it cleanly.
             if rhs == 0 {
                 return Err("remainder by zero in const-expression".to_string());
             }
-            fold_width(lhs % rhs, declared)
+            let remainder = lhs
+                .checked_rem(rhs)
+                .ok_or_else(|| overflow_refusal("`%` of `i64::MIN` by `-1`"))?;
+            fold_width(remainder, declared)
         }
         ("+?", _) | (_, "SAT_ADD") => {
             let max = match declared {
@@ -1723,7 +1759,16 @@ fn fold_const_binary(
         ("&", _) | (_, "AMP") => fold_width(lhs & rhs, declared),
         ("|", _) | (_, "PIPE") => fold_width(lhs | rhs, declared),
         ("^", _) | (_, "CARET") => fold_width(lhs ^ rhs, declared),
+        // A shift amount must be in `0..64`: Rust panics in a debug build
+        // for a negative amount or one of 64 or more.  A negative amount has
+        // no meaning, so it is refused.  An amount of 64 or more shifts every
+        // bit out, so it folds to 0; that is the existing behaviour, and a
+        // checked program can write `x << 64` (E01 only limits the literal),
+        // so it must keep compiling to the same value.
         ("<<", _) | (_, "SHL") => {
+            if rhs < 0 {
+                return Err(negative_shift_refusal("<<"));
+            }
             if rhs >= 64 {
                 0
             } else {
@@ -1731,6 +1776,9 @@ fn fold_const_binary(
             }
         }
         (">>", _) | (_, "SHR") => {
+            if rhs < 0 {
+                return Err(negative_shift_refusal(">>"));
+            }
             if rhs >= 64 {
                 0
             } else {
@@ -1750,6 +1798,20 @@ fn fold_const_binary(
         }
     };
     Ok(value)
+}
+
+/// The folder's refusal for an operation whose i64 result does not fit.
+///
+/// It is the same `Err(String)` every other refusal uses (for example
+/// "division by zero in const-expression"), so the compiler reports it as a
+/// clean error and never as a panic.
+fn overflow_refusal(operation: &str) -> String {
+    format!("integer overflow in const-expression: {operation}")
+}
+
+/// The folder's refusal for a shift by a negative amount.
+fn negative_shift_refusal(operator: &str) -> String {
+    format!("negative shift amount in const-expression `{operator}`")
 }
 
 fn fold_const_unary(
@@ -2761,6 +2823,133 @@ mod tests {
         assert!(
             msg.contains("calls are not const-expressions"),
             "expected the folder's backstop refusal; got {msg}"
+        );
+    }
+
+    // Const-folder guards on an unchecked AST.
+    //
+    // Each source case is built the same way as
+    // `const_folder_still_refuses_calls_on_an_unchecked_ast`: parse, then hand
+    // `compile_typed` an empty type table so no checker has run.  Nib source
+    // has no negative literal (the folder has no unary minus) and cannot spell
+    // `i64::MIN` or an i64 overflow, so the cases that need those operands call
+    // `fold_const_binary` directly with the operands the folder would see.
+
+    /// Compile `const K: u8 = <expr>;` with an empty type table, no checker.
+    /// Returns `Ok(())` if it compiled, or the refusal's text.
+    fn compile_const_unchecked(expr: &str) -> Result<(), String> {
+        let root = parse_nib(&format!(
+            "const K: u8 = {expr}; fn main() -> u8 {{ return K; }}"
+        ))
+        .expect("parses");
+        let typed = TypedAst {
+            root,
+            types: HashMap::new(),
+        };
+        compile_typed(typed, "test")
+            .map(|_| ())
+            .map_err(|e| format!("{e:?}"))
+    }
+
+    #[test]
+    fn const_folder_refuses_division_by_zero_on_an_unchecked_ast() {
+        // A zero divisor has no quotient, so the folder refuses it cleanly.
+        let msg = compile_const_unchecked("7 / 0").unwrap_err();
+        assert!(msg.contains("division by zero"), "got {msg}");
+    }
+
+    #[test]
+    fn const_folder_refuses_remainder_by_zero_on_an_unchecked_ast() {
+        let msg = compile_const_unchecked("7 % 0").unwrap_err();
+        assert!(msg.contains("remainder by zero"), "got {msg}");
+    }
+
+    #[test]
+    fn const_folder_folds_a_shift_of_64_or_more_to_zero_on_an_unchecked_ast() {
+        // A shift of 64 or more shifts every bit out and folds to 0 (the value
+        // checked Nib gets for `x << 64`).  It must compile, not panic.
+        compile_const_unchecked("1 << 64").expect("1 << 64 compiles");
+        compile_const_unchecked("1 << 200").expect("1 << 200 compiles");
+        compile_const_unchecked("1 >> 200").expect("1 >> 200 compiles");
+        assert_eq!(fold_const_binary(1, 64, "<<", "SHL", None), Ok(0));
+        assert_eq!(fold_const_binary(1, 200, "<<", "SHL", None), Ok(0));
+        assert_eq!(fold_const_binary(1, 200, ">>", "SHR", None), Ok(0));
+    }
+
+    #[test]
+    fn const_folder_refuses_a_negative_shift_amount() {
+        // Rust panics on a negative shift amount in a debug build.  Each is
+        // refused by name for both shift operators.
+        for (op_value, op_type) in [("<<", "SHL"), (">>", "SHR")] {
+            for rhs in [-1, -64, i64::MIN] {
+                let msg = fold_const_binary(1, rhs, op_value, op_type, None).unwrap_err();
+                assert!(
+                    msg.contains("negative shift amount"),
+                    "`{op_value}` by {rhs}: got {msg}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn const_folder_refuses_i64_min_divided_or_reduced_by_minus_one() {
+        // `i64::MIN / -1` leaves the i64 range and panics in a debug build; the
+        // remainder panics too, though its mathematical value is 0.
+        let msg = fold_const_binary(i64::MIN, -1, "/", "SLASH", None).unwrap_err();
+        assert!(msg.contains("integer overflow"), "got {msg}");
+        let msg = fold_const_binary(i64::MIN, -1, "%", "PERCENT", None).unwrap_err();
+        assert!(msg.contains("integer overflow"), "got {msg}");
+        // The neighbouring quotients and remainders are ordinary and still fold.
+        assert_eq!(
+            fold_const_binary(i64::MIN, 1, "/", "SLASH", None),
+            Ok(i64::MIN)
+        );
+        assert_eq!(
+            fold_const_binary(i64::MIN, -2, "/", "SLASH", None),
+            Ok(1 << 62)
+        );
+        assert_eq!(fold_const_binary(i64::MIN, 2, "%", "PERCENT", None), Ok(0));
+    }
+
+    #[test]
+    fn const_folder_refuses_i64_add_sub_mul_overflow() {
+        // Each i64 result falls outside the i64 range, so each is refused.
+        // Called directly: a `const` literal is masked to its declared width
+        // before the operation, so no source program reaches these values.
+        for (lhs, rhs, op_value, op_type) in [
+            (i64::MAX, 1, "+", "PLUS"),
+            (i64::MIN, 1, "-", "MINUS"),
+            (i64::MAX, 2, "*", "STAR"),
+            (i64::MIN, -1, "*", "STAR"),
+        ] {
+            let msg = fold_const_binary(lhs, rhs, op_value, op_type, None).unwrap_err();
+            assert!(
+                msg.contains("integer overflow"),
+                "{lhs} {op_value} {rhs}: got {msg}"
+            );
+        }
+        // Operands a checked program produces fold exactly as before, and the
+        // narrow mask still applies after the operation.
+        assert_eq!(
+            fold_const_binary(200, 100, "+", "PLUS", Some(&NibType::U8)),
+            Ok(44)
+        );
+        assert_eq!(
+            fold_const_binary(3, 5, "-", "MINUS", Some(&NibType::U4)),
+            Ok(14)
+        );
+        assert_eq!(
+            fold_const_binary(15, 15, "*", "STAR", Some(&NibType::U8)),
+            Ok(225)
+        );
+    }
+
+    #[test]
+    fn explicit_wrapping_add_still_wraps_instead_of_refusing() {
+        // `+%` is the explicit wrapping add, so overflow is its defined result.
+        assert_eq!(
+            fold_const_binary(i64::MAX, 1, "+%", "WRAP_ADD", None),
+            Ok(i64::MIN)
         );
     }
 

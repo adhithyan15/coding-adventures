@@ -323,6 +323,19 @@ var productsDocsPaths = []string{
 	"code/specs/macsyma-runtime.md",
 	"code/specs/symbolic-computation.md",
 	"code/specs/symbolic-js-rust-port-roadmap.md",
+	// Fifth pass: the release pipeline (VER00, VER31, VER35) and the Unix
+	// history simulator (HOS) records.
+	"code/specs/VER00-verified-shipping-program.md",
+	"code/specs/VER31-tiered-release-standard.md",
+	"code/specs/VER31a-registry-publishing.md",
+	"code/specs/VER35-capability-safe-release-pilot.md",
+	"code/specs/VER35a-candidate-identity-capture.md",
+	"code/specs/VER35d-required-capability-floor.md",
+	"code/specs/HOS-BACKLOG.md",
+	"code/specs/HOS00-historical-os-simulator.md",
+	"code/specs/HOS03-modular-os-simulation.md",
+	"code/specs/HOS03e-wasm-unix-guest.md",
+	"code/specs/HOS07b1-browser-live-core-cycle-view.md",
 }
 
 // productsDocsGlobs declares the pattern inputs: the lane and forme-* package
