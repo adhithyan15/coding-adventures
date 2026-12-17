@@ -115,9 +115,9 @@ directory per rule, so that each rule can carry its own documentation and
 changelog. `load("python_library")` resolves a rule by name to
 `code/kiln/rules/<name>/<name>.rule`. This answers KILN01 §9 open question 3
 in favour of names only. The mechanism is a grammar: rule, scanner and tool
-names MUST match `^[a-z][a-z0-9_]{0,63}$`, wherever they appear (`load`,
+names MUST match `^[a-z][a-z0-9_-]{0,63}$`, wherever they appear (`load`,
 `use`, `@recipe:rule`, `defaults.json`, `tools:`). Anything else, including
-`/`, `\` or `..`, is refused with `BUILD_RULES_BAD_NAME`, so no name can
+`/`, `\`, `.` or `..`, is refused with `BUILD_RULES_BAD_NAME`, so no name can
 reach a file outside its unit. Platform overlays (KILN00 §6.2) live in the
 same directory as `<name>.<host>.rule` and belong to the unit.
 
@@ -233,11 +233,25 @@ skipping; fi` pattern. 198 of the 220 Haskell BUILD files contain it, and it
 exits 0. A missing or failed tool install that turns into a cached pass is
 exactly how an upgrade ends up testing nothing.
 
+The probe runs with the same working directory, environment and `PATH` as
+the package's steps. Per-directory version selectors could otherwise make
+the probe and the steps see different tools:
+
+- Inside a package directory, these files are refused
+  (`BUILD_RULES_VERSION_SELECTOR`): `mise.toml`, `.mise.toml`,
+  `.tool-versions`, `rust-toolchain`, `rust-toolchain.toml`,
+  `.python-version`, `.ruby-version`, `.node-version`, `.nvmrc` and
+  `global.json`. So is a `with-compiler:` field in a cabal project file.
+- A rendered word starting with `+` in tool position, such as
+  `cargo +1.80`, is refused.
+
 From phase 5, rendered fronts run with a `PATH` built for the run. It holds a
 shim directory with only the declared tools, plus a fixed, documented base
 set (the shell and its core utilities); that set is part of the renderer
-identity (§6). A tool the rule did not declare then fails to resolve,
-instead of running outside the key.
+identity (§6). The shims point at the concrete binaries that were resolved
+and probed, never at version-multiplexing proxies such as mise or rustup
+shims. A tool the rule did not declare then fails to resolve, instead of
+running outside the key.
 
 ## 5. From rule, manifest and log to a BUILD
 
@@ -321,16 +335,21 @@ words are refused with `BUILD_RULES_UNSAFE_WORD`:
 - on Windows, any word containing `%`, `!`, `"` or `^`, because `cmd.exe`
   expands or reinterprets these even inside quotes.
 
-A package directory name used as `$package` must match `[A-Za-z0-9._-]+`.
+The Windows escaper also follows `CommandLineToArgvW`'s rules for backslashes
+before a quote, so a word ending in `\` cannot merge with the next argument.
+A package directory name used as `$package` must match
+`[A-Za-z0-9_][A-Za-z0-9._-]*`, so it can start with neither `-` (option
+injection) nor `.`.
 
 **The executed bytes are the keyed bytes.** The rendered front is held in
-memory as part of the plan. Its SHA-256 is part of the package's key (§6).
-For the shell's sake the tool writes it to a per-run directory created with
-mode 0700 outside the checkout. It checks the digest immediately before and
-immediately after running it. A mismatch is `CHANGED_DURING_READ`
-(build-tool-package-inputs.md §8.1), and the result is not stored. The
-package directory stays the working directory, exactly as today. The
-rendered front is never committed and never written into the checkout.
+memory as part of the plan, and its SHA-256 is part of the package's key
+(§6). The executor runs its commands from that in-memory buffer, line by
+line, through `sh -c` or `cmd /C`, as it runs committed fronts today. No
+on-disk copy is ever executed. `render` and debug output may write a copy to
+a per-run directory created with mode 0700 outside the checkout. That copy
+is informational only. The package directory stays the working directory,
+exactly as today. The rendered front is never committed and never written
+into the checkout.
 
 `build-tool render <package> [--host linux|darwin|windows]` prints exactly
 those bytes, so reading the build logic of a package stays one command away.
@@ -343,17 +362,19 @@ only its execution is skipped, as §4.3 describes.
 
 ## 6. Selection and keys
 
-**Keys.** A package's key includes:
+**Keys.** A package's key MUST include all three of:
 
-- the SHA-256 of its exact rendered front for the host (§5.4); and
+- the SHA-256 of its exact rendered front for the host (§5.4);
+- the **rule identity** (§3.3), and with it every toolchain identity and
+  scanner identity the rule declares; and
 - the **renderer identity**: the digest of the build tool's renderer,
   escaper and base tool set. It is computed at runtime, as the profile
   identity is in build-tool-package-inputs.md §8.2, and never pinned.
 
-The rendered front already reflects the rule, its overlays, the package's
-recipe, the scanned dependencies and the declared tools. Because the
-toolchain identity sits in the rule identity and the probe in §4.3 checks it,
-the key covers what will run, and with what.
+The rendered bytes alone are not enough. A version bump in `mise.toml`
+changes no rendered byte, and the §4.3 probe never runs on a cache hit.
+Only the rule identity in the key makes a bump miss every cache path. Those
+paths include the ledger and the Go tool's `NeedsBuild` fallback.
 
 **Selection.** A package is selected as changed, with normal dependent
 propagation, if any of these changes:
@@ -361,7 +382,10 @@ propagation, if any of these changes:
 - its rule, an overlay, a rule it `use`s, one of its scanners, the defaults
   table, or the version of a tool its rule declares (in `mise.toml` or
   `toolchain-pins.json`);
-- the renderer, which selects every package whose front it renders.
+- the renderer. Diff mode computes the renderer identity at base and at
+  head; if they differ, every package whose front it renders is selected.
+  Where the base identity cannot be computed, any change under the build
+  tool's own module selects every rendered package.
 
 `build-tool rules impact <rule | tool>` lists the affected packages, so the
 blast radius of an upgrade is visible before the PR is opened. The PR check
@@ -399,9 +423,13 @@ rules, and they MUST be conformance cases that pass before phase 5:
   Nothing under a `tests/fixtures`, `testdata` or `fixtures` directory is a
   package. At least 22 tracked fixture manifests exist today, some shaped like real
   package paths.
-- **No nesting.** A manifest inside another package's directory is an error
-  (`BUILD_RULES_NESTED_PACKAGE`), not a new package. It therefore cannot
-  carve files out of its parent's inputs.
+- **No nesting.** Here a *manifest* means a file that a `detect` clause for
+  that language root recognizes. Such a manifest inside another package's
+  directory is an error (`BUILD_RULES_NESTED_PACKAGE`), not a new package,
+  so it cannot carve files out of its parent's inputs. Other languages'
+  manifests nested in a package stay ordinary inputs of that package. Native
+  extensions are the common case today, for example the Rust crate in
+  `code/packages/ruby/bitset_native/ext/bitset_native/Cargo.toml`.
 - **No ambiguity.** If more than one `detect` clause matches one directory,
   that is an error unless the package's log names its rule.
 - **No silent disappearance.** Discovery runs on base and head. A package
@@ -412,12 +440,26 @@ rules, and they MUST be conformance cases that pass before phase 5:
 **One carrier.** A BUILD front means any variant: `BUILD`, `BUILD_windows`,
 `BUILD_linux`, `BUILD_mac`, `BUILD_mac_and_linux`, and Kiln overlays.
 
-- **From phase 2, in every language:** a directory with both a BUILD front
-  and a rule binding is an error. Precedence is never in question.
-- **Once a language has migrated:** any BUILD front anywhere under that
-  language's roots is an error, tracked or untracked, on every platform's
-  validation. A front cannot survive by deleting the manifest beside it or
-  by moving into a subdirectory.
+A package is *bound* to a rule by an explicit `@recipe:rule` key, or by a
+`defaults.json` entry for its language and kind. Which of the two carriers
+actually runs depends on its language's **migration state**. Each language's
+state is recorded in `code/kiln/rules/migration.json`, a changelogged file
+covered by CODEOWNERS. A language is in exactly one of these states:
+
+- **`committed` (the default).** Committed fronts are the only carrier that
+  runs. Rule bindings, `@recipe:` keys and defaults are render-only: the
+  parity job and `render` use them, and nothing executes them. A package
+  with an explicit `@recipe:rule` key but no committed front is an error.
+- **`rendered`.** Rendered fronts are the only carrier that runs. Any BUILD
+  front anywhere under that language's roots is an error, tracked or
+  untracked, on every platform's validation. A front cannot survive by
+  deleting the manifest beside it or by moving into a subdirectory.
+
+A language moves from `committed` to `rendered` in the same change that
+deletes its committed fronts (§10 step 5). A change that moves a language
+back to `committed` is refused unless the same change restores the
+language's committed fronts. A hand-written BUILD can never come back on
+its own.
 
 **Removal.** build-tool-package-inputs.md §4.7 defines package removal by
 BUILD fronts. For a migrated language, "has a BUILD front of any variant"
@@ -446,8 +488,11 @@ keyed, and how visible a change to them is. Review must therefore treat every
 command as running with today's full authority.
 
 - **Rules, scanners, toolchain files and the defaults table are executable
-  authority.** CODEOWNERS covers `code/kiln/rules/`, `code/kiln/scanners/`,
-  `code/kiln/toolchains/` and `defaults.json`.
+  authority, and so are the version files and the renderer.** CODEOWNERS
+  covers `code/kiln/rules/` (including `defaults.json` and
+  `migration.json`), `code/kiln/scanners/`, `code/kiln/toolchains/`,
+  `mise.toml`, `code/specs/data/toolchain-pins.json`, and the renderer's
+  source in the Go build tool.
 - **Recipe changes are executable too, and must be visible as commands.** A
   reviewer should review commands, not JSON in a directory named
   `CHANGELOG.d`. So the PR check:
@@ -491,12 +536,14 @@ Each guard has a negative control that MUST trip it.
 | Rule purity | a rule file uses I/O, environment or recursion | a fixture rule that reads `$HOME` |
 | Name grammar | a rule, scanner or tool name falls outside §3.1's grammar | `@recipe:rule` naming `../x/evil` |
 | Unsafe words | a rendered word contains NUL, CR or LF, or a Windows-unsafe character | a parameter containing a newline; one containing `%PATH%` |
-| One carrier | a BUILD front coexists with a binding, or any front exists under a migrated language | commit a `BUILD` into a migrated Haskell package; add one in a subdirectory with no manifest; delete a manifest and keep its `BUILD` |
+| One carrier | a committed-state package has a `@recipe:rule` key but no front; any front exists under a `rendered` language; a state moves back without restoring fronts | commit a `BUILD` into a migrated Haskell package; add one in a subdirectory with no manifest; delete a manifest and keep its `BUILD` |
 | Discovery | a nested, ambiguous, fixture or vanished package is accepted | a manifest inside another package; a `detect` change that drops a package |
 | Undeclared tool | an expansion invokes a tool its rule does not declare | a fixture rule that runs `cabal` but declares only `ghc` |
 | Tool mismatch | the resolved tool is missing or its version differs from the toolchain identity | run with an older `ghc` on `PATH`; run with none |
 | Renderer in key | a renderer-only change leaves any package key unchanged | change only the escaper; every package's cache path must miss |
-| Executed bytes | the rendered front changes between keying and execution without `CHANGED_DURING_READ` | rewrite the per-run copy during a parallel step |
+| Executed bytes | anything other than the keyed in-memory buffer is executed | rewrite the `render` copy during a parallel step; the run must be unaffected |
+| Toolchain in key | a toolchain-only bump leaves any bound package's key unchanged | change only `python` in `mise.toml`; every Python package's cache path must miss |
+| Version selectors | a per-package selector or `+toolchain` word is accepted | add `rust-toolchain.toml` to a Rust package; use `cargo +1.80 test` in an extend |
 
 ## 10. Migration, one language at a time
 
@@ -525,7 +572,9 @@ For each language:
    Dropping a tool-missing skip clause (§4.3) is an intended fix: parity
    MUST NOT require keeping one.
 5. **Delete the committed BUILD fronts** for that language in one change,
-   once parity is green. From then on the one-carrier guard (§9) applies.
+   once parity is green. The same change moves the language to `rendered`
+   in `migration.json` (§7). From then on the one-carrier guard (§9)
+   applies.
 
 **Pilot: Haskell.** 220 packages, 24 distinct BUILD bodies, so a handful of
 rule parameters should cover them all. Then the most templated languages
@@ -543,15 +592,16 @@ fronts.
 | Phase | What lands | Acceptance evidence |
 |---|---|---|
 | **0** | This specification | Review |
-| **1: Toolchains connected** | Toolchain identities. Every package's key and selection bind every toolchain it uses (a bridge before rules exist). That means both tools of a two-tool language (ghc and cabal, python and uv), plus the extra toolchains the Go tool already reads per package (`parseExtraToolchains`). `code/kiln/toolchains/` unit and its changelog guard. | A PR that changes only `python` in `mise.toml` selects every Python package (not just Kiln's tests), and its summary lists them. |
+| **1: Toolchains connected** | Toolchain identities. Every package's key and selection bind every toolchain it uses (a bridge before rules exist). The §4.3 version probe runs for every toolchain bound this way, with `TOOL_MISMATCH` on a missing or different tool. Until a package's committed BUILD loses its skip clause, a pass from that BUILD is never cacheable. That means both tools of a two-tool language (ghc and cabal, python and uv), plus the extra toolchains the Go tool already reads per package (`parseExtraToolchains`). `code/kiln/toolchains/` unit and its changelog guard. | A PR that changes only `python` in `mise.toml` selects every Python package (not just Kiln's tests), and its summary lists them. Every bound cache path misses. A leg with the old or no Python fails rather than passing. |
 | **2: Rule units** | Rule-unit layout, identity, purity checker and changelog guard. `library-rules/*.star` migrated into units. `rules impact` and `render`. | Golden vectors for every rule; negative controls for every §9 guard. |
 | **3: Scanners** | Manifest scanners for the pilot language, with vectors. | Scanner output equals today's `# build-tool: deps=` headers for every pilot package. |
 | **4: Workflows read versions** | The composite action that reads `mise.toml`; workflows stop carrying literal versions. | `toolchain_pins.py` reports zero literals outside the deviations list. |
 | **5: Haskell pilot** | Discovery conformance cases (§7), version probe and declared-tool `PATH` (§4.3), rendered-front diff in the PR check (§8). Then the Haskell rule unit, exception generator, parity job, and deletion of Haskell's committed BUILD fronts. | Parity green on Linux, macOS and Windows; Haskell CI green after deletion; `render` output matches the deleted files. |
 | **6: Remaining languages** | One language per wave, in the order of §10. | Same evidence per language. |
 
-Phase 1 is independent of everything else and fixes the "an upgrade tests
-nothing" problem on its own, so it should land first.
+Phase 1 is independent of everything else. Together with its probe and the
+non-cacheable skip rule, it fixes the "an upgrade tests nothing" problem
+before any rule exists, so it should land first.
 
 ## 12. Non-claims and open items
 
