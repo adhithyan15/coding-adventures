@@ -24,3 +24,20 @@ python3 code/scripts/portfolio_stats.py --check && python3 code/scripts/readme_s
 ```
 
 A green `portfolio_stats.py --check` says nothing about the README.
+
+**Two more traps found while fixing it.**
+
+1. *Shallow clones undercount.* This session's clone was shallow, so
+   `git rev-list --count` saw 19,056 commits where CI's full clone
+   (`fetch-depth: 0`) saw 19,140, and `portfolio_stats.py --check` failed
+   only in CI. Check `git rev-parse --is-shallow-repository` and run
+   `git fetch --unshallow origin main` before generating stats.
+2. *The package data's release gate is more than one file.* Since #21385
+   `release_gate.py` imports its sibling `ver35_candidate`.
+   `portfolio_packages.py` snapshotted only the gate file, so under
+   `python3 -I` (how the portfolio check runner invokes it) every release
+   tier became "could not be loaded" and the check failed. Without `-I`
+   it imported the *live* sibling rather than the one at the recorded
+   commit. The loader now snapshots the gate's sibling imports from the
+   same commit, transitively. Before committing generated data, run each
+   `--check` the way the runner does: `python3 -I`.
