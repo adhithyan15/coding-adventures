@@ -360,17 +360,42 @@ package fails if:
   `runtime`, `reflect`, `unsafe`, `plugin` and `path/filepath`, whose
   behavior depends on the platform;
 - it imports a third-party module;
-- it uses cgo, assembly files, `//go:linkname` or build constraints, since
-  a `//go:build windows` file would make "pure" output platform-dependent;
+- it contains any file other than `.go` and `_test.go`: no assembly, no
+  `.syso`, no other linked objects;
+- it uses cgo, `//go:linkname`, functions declared without a body, build
+  constraint lines, or GOOS/GOARCH filename suffixes (`x_windows.go`,
+  `x_arm64.go`). Each of those can make "pure" output depend on the
+  platform;
+- it calls a host-reaching function or method of an allowed package:
+  `fmt.Print*`, `fmt.Fprint*` (which writes to Kiln's own streams), the
+  `fmt.Scan*` family, `context.Context.Deadline` and `.Value`, or the
+  `context.With*` constructors. Kiln passes pure steps a context that
+  carries cancellation only;
+- it formats with the `%p` verb, or formats a pointer, channel or function
+  value with any verb, because addresses change from run to run;
 - it starts goroutines or uses `select`, whose scheduling is
   nondeterministic;
-- it declares package-level variables that are written after
-  initialization;
+- it declares a package-level variable of reference type (map, slice,
+  pointer, channel, function or interface), or a package-level variable
+  written after initialization;
+- a step function writes to its receiver or to a variable it captured. Kiln
+  constructs a fresh plugin value for every invocation, so no state
+  survives from one invocation to the next, and the analyzer refuses the
+  writes that would try;
 - it uses floating point, which Go may compute differently on amd64 and
   arm64 because it permits fused multiply-add;
-- it ranges over a map in a function that produces output, unless the keys
-  are sorted first. This last rule is a lint, backed by the determinism
-  tests of §8.3.
+- it iterates a map in a function that produces output (by `range`, or
+  through `maps.Keys`, `maps.Values` or `maps.All`), unless the keys are
+  sorted first. This rule is a lint, backed by the determinism tests of
+  §8.3.
+
+Pure steps are supported on 64-bit targets only, so `int` width and
+`strconv.IntSize` are the same on every host that shares memo results.
+
+**Where the analyzer runs.** It runs inside the build recipe of the Kiln
+binary, and a violation fails that build. A separate CI check could be made
+optional or skipped; a failing binary build cannot. Conformance and every
+plugin's vectors also run under Go's race detector.
 
 The analyzer also checks `required_capabilities.json`: a plugin unit
 declares none, because none of its kinds may have any. That is this repo's
@@ -539,7 +564,9 @@ This document adds the frame they run in. It does not relax any of them.
 
 - **Plugins have Kiln's trust, because they are Kiln.** A plugin is
   reviewed Go compiled into the binary. Its boundary is the static check of
-  §7.3, review and CODEOWNERS, not a sandbox.
+  §7.3, review and CODEOWNERS, not a sandbox. So `code/kiln/plugins/` needs
+  the same CODEOWNERS bar as Kiln's core, and KILN00's open question on
+  core ownership now covers plugins too.
 - **Only default-branch binaries write shared state.** Under KILN00 §10.2,
   only runs on the default branch are trusted. A PR that changes a plugin
   builds a Kiln binary containing that change, and that run is untrusted.
@@ -590,10 +617,11 @@ Each guard has a negative control that MUST trip it.
 | Plugin changelog | a plugin's identity changes without a new shard | change an implementation with no shard |
 | Step name in key | two steps of one plugin share a key | two `scan` steps that differ only by name, on one input |
 | Implementation identity | a change to a plugin's Go source, its in-repo dependencies, `go.sum` or the Go version leaves the key unchanged | change one line in a dependency of a plugin |
-| Pure imports | a plugin unit's package violates §7.3 | import `os`; import `time`; use `unsafe`; add a `//go:linkname`; add a `.s` file; add a `//go:build windows` file; start a goroutine; use a `float64` |
+| Pure imports | a plugin unit's package violates §7.3 | import `os`; import `time`; use `unsafe`; add a `//go:linkname`; add a `.s` or `.syso` file; add a `//go:build windows` line; add an `x_windows.go` file; call `fmt.Println`; use `ctx.Deadline()`; format with `%p`; start a goroutine; use a `float64`; declare a package-level map |
+| Invocation state | a pure step's output depends on earlier invocations, or a data race is possible | a step that increments a receiver field; one that caches into a captured map; the race detector over the vectors |
 | Kind ownership | a plugin unit declares or implements a `source`, `toolchain` or `exec` step | a pack declaring a `toolchain` step |
 | Registration | the plugin list is hand-edited, or `Describe()` disagrees with `plugin.json` | a plugin whose `Describe()` adds an undeclared tap |
-| Determinism | a pure step's double-run, re-run or cross-host vector differs | a fixture that ranges over a map unsorted; a fixture that mixes a counter into its output |
+| Determinism | a pure step's double-run, re-run or cross-host vector differs | a fixture that ranges over a map unsorted; one using `slices.Collect(maps.Keys(m))` unsorted; one that mixes a counter into its output |
 | Error memo | a timeout, limit, decode error or recovered panic is memoized | time out a pure step on one host; the next host must re-run it |
 | PR binaries | an untrusted run writes the shared memo or ledger | a PR that changes a plugin and runs on a PR branch |
 | Tap order | a hook's result depends on load or finish order | load two plugins in both orders; finish two parallel taps in both orders |
@@ -617,7 +645,7 @@ Each guard has a negative control that MUST trip it.
 | KILN00 §14 | The planner evaluates hooks and graph fragments (§4, §5), in stages where outputs decide the graph's shape. |
 | KILN02 | A new domain tag and preimage for invocation keys, with golden vectors before code. |
 | KILN07 | Its staged pipeline is this model. Its bitset adapter becomes the first Go language pack. Its "plugin loading and scheduling" is this document. |
-| KILN00 §9.6 item 1 | The paths no action or plugin may reach include the memo, its delta and the CAS staging area. |
+| KILN00 §9.6 item 1 | The paths no action may reach include the memo, its delta and the CAS staging area. In-process plugins are bounded instead by §7.3 and review. |
 | KILN00 §11 | `toolchain` steps read the tool table: `mise.toml` and `toolchain-pins.json` until `code/kiln/TOOLS` lands, then `TOOLS`. |
 
 These amendments become normative only when the owner accepts them.
