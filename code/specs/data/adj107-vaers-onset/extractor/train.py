@@ -32,6 +32,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--meta", required=True)
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--steps", type=int, default=C.HP["steps"])
+    ap.add_argument("--neg-mask", action="store_true", help="v2 (README 14.1): ignore context-passing phrases in neg rows")
     a = ap.parse_args(argv)
     if not os.path.isdir(a.out):
         raise SystemExit(f"--out {a.out} must be an existing directory")
@@ -41,9 +42,11 @@ def main(argv: list[str] | None = None) -> int:
     # split on "\n" only: str.splitlines() also breaks at U+0085 and U+2028, which occur inside narratives
     recs = [json.loads(line) for line in blob.decode("utf-8").split("\n") if line]
     train = [r for r in recs if r["split"] == "train"]
-    tw = C.build_windows(train)
+    tw = C.build_windows(train, neg_mask=a.neg_mask)
     hp = dict(C.HP, steps=a.steps, ckpt=tuple(s for s in C.HP["ckpt"] if s <= a.steps) or (a.steps,))
-    meta = C.train(tw, a.seed, os.path.join(a.out, f"adj107_s{a.seed}"), hp)
+    tag = "adj107v2" if a.neg_mask else "adj107"
+    meta = C.train(tw, a.seed, os.path.join(a.out, f"{tag}_s{a.seed}"), hp)
+    meta["variant"] = "v2-neg-mask" if a.neg_mask else "v1"
     meta["reports_sha256"] = hashlib.sha256(blob).hexdigest()
     meta["train_rows"] = len(train)
     with open(a.meta, "w", encoding="utf-8") as fh:

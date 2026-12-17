@@ -181,3 +181,32 @@ def test_train_tag_select_end_to_end(tmp_path, monkeypatch):
     if rep["selection"]["selected"]:
         assert rep["replay"]["identical"]
         assert rep["full_dev"]["A"]["citation_validity"] in (None, 1.0)
+
+
+# -- v2: masked negatives (README 14.1) ------------------------------------------------------
+def test_neg_mask_ignores_only_context_passing_phrases():
+    t = "Rash 3 days after the vaccine. It lasted for 2 days after that."
+    recs = [_rec(t, None, 1, "none_agree")]
+    plain = C.build_windows(recs)
+    v2 = C.build_windows(recs, neg_mask=True)
+    s = t.encode().index(b"3 days after")
+    y1, y2 = plain["neg"]["y"][0], v2["neg"]["y"][0]
+    assert (y1[s:s + 12] == C.O_LABEL).all() and (y2[s:s + 12] == -1).all()
+    d = t.encode().index(b"2 days after")                  # a duration: the filter rejects it, stays O
+    assert (y2[d:d + 12] == C.O_LABEL).all()
+    assert v2["neg_masked_phrases"] == 1 and plain["neg_masked_phrases"] == 0
+    assert C.neg_mask_spans("caf\u00e9 fever 2 days after the shot.") == [(12, 24)]   # \u00e9 is 2 bytes
+
+
+def test_save_weights_refuses_a_symlink(tmp_path, monkeypatch):
+    import paths
+
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    p = C.init(C.jax.random.PRNGKey(0))
+    target = tmp_path / "t.npz"
+    target.write_bytes(b"keep")
+    (tmp_path / "l.npz").symlink_to(target)
+    with pytest.raises(SystemExit):
+        C.save_weights(p, str(tmp_path / "l.npz"))
+    C.save_weights(p, str(tmp_path / "w.npz"))
+    assert C.weights_sha256(C.load_weights(str(tmp_path / "w.npz"))) == C.weights_sha256(p)

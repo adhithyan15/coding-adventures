@@ -892,3 +892,50 @@ Claude read the wrongs: all 16 of arm A's, and the seeded 50 of A0's 122.
   any git tree, `O_NOFOLLOW`, mode 0600. CSV fields are capped at 64 KiB; the largest
   field in the pinned data is 26,639 characters.
 
+
+## 14. Arm A v2: masked negatives (pre-registered before v2 training)
+
+Written after the dev results in 13.2-13.2a and committed before the first v2 training
+step. The owner asked for the errors to be fixed and the model retrained.
+
+### 14.1 The change, and why
+
+13.2a found that 14 of arm A's 16 dev wrongs cite a sentence that plainly states the onset,
+contradicted by the coded dates. The **neg** training pool (12.1) is made of exactly such
+rows: phrases are present and none agrees with `NUMDAYS`.
+
+* In the 2,387 train neg rows, 1,069 rows hold 1,231 phrases that pass the context filter.
+  By 4.6 and 13.2a, many of these are real onset statements.
+* v1 labels their bytes O. So v1 is trained to *suppress* onset statements that look
+  exactly like its positives. That pushes scores down and coverage with them (11.2%
+  against A0's 17.0%).
+
+**v2 changes one thing:** in neg rows, the bytes of phrases that pass the context filter
+are ignored in the loss (label -1, as straddling spans already are).
+
+* Every other neg byte stays O. That includes phrases the filter rejects (durations,
+  visits, other people), so the hard negatives that removed A0's reader errors are kept.
+* Pools, batch mix, optimiser, 3,000 steps, seed 0, checkpoints, resolver, the 12.3 grid
+  and the selection rule are all unchanged.
+* `train.py --neg-mask`; weights are prefixed `adj107v2`.
+
+### 14.2 Which arm A goes to test (fixed now)
+
+v2 is selected on dev by the 12.3 rule. **v2 replaces v1 as arm A** for the single test
+run only if both hold at its selected setting:
+
+1. its dev P-all coverage is higher than v1's (11.2%);
+2. its dev raw wrong rate is at most v1's upper Wilson bound (5.8%).
+
+Otherwise v1 stays as arm A. Both are reported either way.
+
+Dev has now been used twice: once to select within v1, and once to choose between v1 and
+v2. So the chosen arm's dev numbers are optimistic. The test split is untouched and
+decides.
+
+### 14.3 Expectations (stated before training)
+
+* Coverage rises towards A0's 17%, because onset statements are no longer pushed down.
+* The raw wrong rate rises somewhat. The extra answers include more oracle disagreements,
+  which count as wrong against `NUMDAYS`. The adjudicated rate should stay low.
+* If coverage does not rise, the neg-pool explanation is wrong, and we say so.

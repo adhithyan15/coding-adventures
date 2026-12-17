@@ -59,6 +59,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(os.path.dirname(HERE), "builder"))
 
 import onset as G  # noqa: E402  (the frozen grammar; README 4.6)
+import paths  # noqa: E402
 
 # ---------------------------------------------------------------------------------------
 # Bytes and windows.
@@ -157,11 +158,30 @@ def pool_of(r: dict) -> str | None:
     return {"none_agree": "neg", "no_phrase": "bg"}.get(r["reason"])
 
 
-def build_windows(records: list[dict]) -> dict:
+def neg_mask_spans(text: str) -> list[tuple[int, int]]:
+    """v2 (README 14.1): byte spans of the phrases in a neg row that pass the context filter.
+
+    A neg row has phrases and none agrees with NUMDAYS. But 13.2a found that most phrases
+    the filter accepts are true onset statements that the coded dates contradict, so
+    labelling their bytes O teaches the tagger to suppress real onset statements. v2
+    ignores those bytes in the loss (-1) and keeps every other byte, including phrases the
+    filter rejected (durations, visits, other people), as O."""
+    ps = G.phrases(text) or []
+    out = []
+    for ph in ps:
+        if ph.context:
+            b0 = len(text[: ph.start].encode("utf-8"))
+            out.append((b0, b0 + len(text[ph.start: ph.end].encode("utf-8"))))
+    return out
+
+
+def build_windows(records: list[dict], neg_mask: bool = False) -> dict:
     """Windows per pool: x (n, W) int32, y (n, W) int16, and for pos/neg whether the window
-    holds the label / a grammar phrase (the batch mix samples those windows)."""
+    holds the label / a grammar phrase (the batch mix samples those windows).  With
+    ``neg_mask`` (v2), context-passing phrases in neg rows are ignored in the loss."""
     acc = {k: dict(x=[], y=[], focus=[]) for k in ("pos", "neg", "bg")}
     lost = 0
+    masked = 0
     for r in records:
         if r["split"] != "train":
             raise ValueError("build_windows is for the train split only")
@@ -171,10 +191,15 @@ def build_windows(records: list[dict]) -> dict:
         raw = r["text"].encode("utf-8")
         span = None if r["label"] is None else (r["label"]["byte_start"], r["label"]["byte_end"])
         wins = windows(raw)
+        mask = neg_mask_spans(r["text"]) if (neg_mask and pool == "neg") else []
+        masked += len(mask)
         if span is not None and not any(s <= span[0] and span[1] <= e for s, e in wins):
             lost += 1
         for s, e in wins:
             y = label_window(span, s, e)
+            for m0, m1 in mask:
+                if m0 < e and m1 > s:
+                    y[max(m0, s) - s: min(m1, e) - s] = -1
             if pool == "pos":
                 focus = bool((y == B_LABEL).any())
             elif pool == "neg":
@@ -190,6 +215,7 @@ def build_windows(records: list[dict]) -> dict:
                       y=np.stack(v["y"]) if v["y"] else np.zeros((0, W), np.int16),
                       focus=np.array(v["focus"], bool))
     out["lost"] = lost
+    out["neg_masked_phrases"] = masked
     return out
 
 
@@ -276,7 +302,10 @@ def weights_sha256(p) -> str:
 
 
 def save_weights(p, path: str) -> None:
-    np.savez(path, **flat_params(p))
+    """Weights are learned from narratives (README 6.6): written through ``open_private``
+    (outside any git tree, no symlink or hard link at the path, mode 0600)."""
+    with paths.open_private(path, "checkpoint", "wb") as fh:
+        np.savez(fh, **flat_params(p))
 
 
 def load_weights(path: str):
@@ -370,6 +399,7 @@ def train(tw: dict, seed: int, outprefix: str, hp: dict = HP, log=None) -> dict:
                 windows={k: int(len(tw[k]["x"])) for k in ("pos", "neg", "bg")},
                 focus_windows={k: int(tw[k]["focus"].sum()) for k in ("pos", "neg", "bg")},
                 labels_lost_to_window_cut=int(tw["lost"]),
+                neg_masked_phrases=int(tw.get("neg_masked_phrases", 0)),
                 arch=dict(D=D, NL=NL, NH=NH, FF=FF, KCONV=KCONV, W=W, NLAB=NLAB))
 
 

@@ -10,6 +10,7 @@ sentence in the README; this makes it a check.
 from __future__ import annotations
 
 import os
+import stat
 from pathlib import Path
 
 
@@ -41,11 +42,26 @@ def open_private(path: Path | str, what: str, mode: str = "w"):
     """
     p = Path(path)
     refuse_inside_repo(p.parent, what)
-    if mode not in ("w", "a"):
-        raise ValueError("mode must be 'w' or 'a'")
-    flags = os.O_WRONLY | os.O_CREAT | getattr(os, "O_NOFOLLOW", 0) | (os.O_APPEND if mode == "a" else os.O_TRUNC)
+    if mode not in ("w", "a", "wb"):
+        raise ValueError("mode must be 'w', 'a' or 'wb'")
+    # No O_TRUNC here: the file is checked first and truncated only once it is known to be
+    # ours to overwrite. O_NONBLOCK keeps a FIFO planted at the path from hanging the open.
+    flags = (os.O_WRONLY | os.O_CREAT | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
+             | (os.O_APPEND if mode == "a" else 0))
     try:
         fd = os.open(p, flags, 0o600)
     except OSError as e:
         raise SystemExit(f"{what} {p}: refusing to open ({e.strerror})") from None
+    st = os.fstat(fd)
+    # A hard link to a tracked file would pass the directory check and O_NOFOLLOW, and its
+    # truncation would write narrative text into the repository: one link only, regular file.
+    if not stat.S_ISREG(st.st_mode) or st.st_nlink != 1:
+        os.close(fd)
+        raise SystemExit(f"{what} {p}: refusing to write (not a regular file with a single link)")
+    os.set_blocking(fd, True)
+    os.fchmod(fd, 0o600)            # an existing file keeps its mode otherwise
+    if mode != "a":
+        os.ftruncate(fd, 0)
+    if mode == "wb":
+        return os.fdopen(fd, "wb")
     return os.fdopen(fd, mode, encoding="utf-8")

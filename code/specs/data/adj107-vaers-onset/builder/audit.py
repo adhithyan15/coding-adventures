@@ -31,6 +31,7 @@ import argparse
 import json
 import math
 import random
+import re
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -68,6 +69,9 @@ def allocate(sizes: dict[tuple, int], n: int) -> dict[tuple, int]:
     return {k: min(alloc[k], sizes[k]) for k in sizes}
 
 
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+
+
 def excerpt(text: str, b0: int, b1: int, width: int = 400) -> str:
     """The sentence holding byte span [b0, b1), with the span marked [[...]]."""
     raw = text.encode("utf-8")
@@ -75,7 +79,10 @@ def excerpt(text: str, b0: int, b1: int, width: int = 400) -> str:
     c1 = c0 + len(raw[b0:b1].decode("utf-8"))
     lo, hi = onset.sentence_bounds(text, c0, c1)
     lo, hi = max(lo, c0 - width), min(hi, c1 + width)
-    return (text[lo:c0] + "[[" + text[c0:c1] + "]]" + text[c1:hi]).replace("\n", " ").strip()
+    out = (text[lo:c0] + "[[" + text[c0:c1] + "]]" + text[c1:hi]).replace("\n", " ").strip()
+    # narratives are untrusted: show control characters (ESC, CSI, ...) escaped, never raw,
+    # so printing a reading sheet in a terminal cannot run escape sequences
+    return _CONTROL.sub(lambda m: f"\\x{ord(m.group()):02x}", out)
 
 
 def load(path: Path) -> list[dict]:

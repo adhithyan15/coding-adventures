@@ -433,3 +433,34 @@ def test_a_huge_digit_run_does_not_raise():
     ps = onset.phrases(text)
     assert ps is not None and ps[0].lo >= onset.BIG - 1
     assert onset._num("12") == 12 and onset._num("1234567890") == onset.BIG
+
+
+def test_open_private_refuses_a_hard_link_and_a_fifo_and_fixes_mode(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    tracked = tmp_path / "tracked.txt"
+    tracked.write_text("keep")
+    os.link(tracked, tmp_path / "hl.txt")
+    with pytest.raises(SystemExit):
+        paths.open_private(tmp_path / "hl.txt", "--out")
+    assert tracked.read_text() == "keep"
+    os.mkfifo(tmp_path / "fifo")
+    with pytest.raises(SystemExit):
+        paths.open_private(tmp_path / "fifo", "--out")
+    f = tmp_path / "old.jsonl"
+    f.write_text("old")
+    f.chmod(0o644)
+    with paths.open_private(f, "--out") as fh:
+        fh.write("new")
+    assert f.read_text() == "new" and (f.stat().st_mode & 0o777) == 0o600
+    with paths.open_private(tmp_path / "b.bin", "--out", "wb") as fh:
+        fh.write(b"\x00")
+
+
+def test_excerpt_escapes_terminal_controls():
+    t = "Fever \x1b[31m2 days after\x9b the shot."
+    raw = t.encode()
+    b0 = raw.index(b"2 days")
+    out = audit.excerpt(t, b0, b0 + 12)
+    assert "\x1b" not in out and "\\x1b" in out and "\\x9b" in out
