@@ -181,25 +181,50 @@ def tokenize(llm, segs: list[tuple[str, bool]], bos: bool) -> list[int]:
 # The runtime.
 # ---------------------------------------------------------------------------------------
 class StepRecorder:
-    """A llama.cpp logits processor that keeps each generation step's log-normaliser and the
-    raw logits, and returns the logits untouched (so decoding is unchanged)."""
+    """A llama.cpp logits processor that records, for each generation step, the raw log-prob
+    of the token that step chose, and returns the logits untouched (so decoding is unchanged).
+
+    Memory is O(1) in the number of steps. A step's logits (a float64 copy, one value per
+    vocabulary entry: about 1.2 MB for Qwen3) are kept only until the NEXT call, whose
+    ``input_ids`` ends with the token the previous step chose; that one value is recorded
+    and the array dropped. The last step has no next call, so its logits stay until
+    ``token_steps`` reads the final generated id. (The first version kept every step's
+    full logits; on the 948-row run its memory grew by about 40 MB per row on top of a 10 GB
+    baseline, and the 16 GB container ran out of memory every 20-60 rows, README 18.5.)
+
+    Numbers are unchanged from that version: ``z[t] - logsumexp(z)`` in float64, for the same
+    ``z`` and the same ``t``.
+    """
 
     def __init__(self):
-        self.steps = []
+        self.chosen = []        # [(token, raw log-prob)] for every step whose token is known
+        self._prev = None       # (logits, logsumexp) of the latest step, awaiting its token
 
-    def __call__(self, _input_ids, scores):
+    def __call__(self, input_ids, scores):
         import numpy as np
 
-        z = np.asarray(scores, dtype=np.float64)
+        z = np.array(scores, dtype=np.float64)
+        if self._prev is not None:
+            t = int(input_ids[-1])
+            zp, lse = self._prev
+            self.chosen.append((t, float(zp[t]) - lse))
         m = float(z.max())
-        self.steps.append((z.copy(), m + float(np.log(np.exp(z - m).sum()))))
+        self._prev = (z, m + float(np.log(np.exp(z - m).sum())))
         return scores
 
     def token_steps(self, llm, ids) -> list[list]:
-        """[[n_bytes, logprob], ...] for the generated ids, one per recorded step."""
+        """[[n_bytes, logprob], ...] for the generated ids, one per recorded step. Empty if the
+        recorded tokens disagree with ``ids`` (then ``steps_ok`` is false: no confidence)."""
+        vals = list(self.chosen)
+        if self._prev is not None and len(ids) > len(vals):
+            t = int(ids[len(vals)])
+            zp, lse = self._prev
+            vals.append((t, float(zp[t]) - lse))
         out = []
-        for (z, lse), t in zip(self.steps, ids):
-            out.append([len(llm.detokenize([int(t)])), float(z[int(t)]) - lse])
+        for (t, lp), i in zip(vals, ids):
+            if t != int(i):
+                return []
+            out.append([len(llm.detokenize([t])), lp])
         return out
 
 
