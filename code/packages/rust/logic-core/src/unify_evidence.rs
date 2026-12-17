@@ -33,9 +33,10 @@
 //! shims need no `Result` twin and contain no panic path.
 //!
 //! Three designated shapes sit outside the alphabet on purpose: the
-//! functor `q`, `p`/2, and `f`/1 appear only in failing pairs, so they can
-//! never reach a projection (a success binding only ever holds alphabet
-//! terms).
+//! functor `q`, `p`/2, and `f`/1. `q` and `f`/1 appear only in failing
+//! pairs; `p`/2 also appears in succeeding pairs, but no success binding
+//! ever holds a non-alphabet term, so none of the three can ever reach a
+//! projection (anything unexpected hits NON_TERM and fails visibly).
 
 use crate::{
     atom, compound, float, int, logic_list, string, unify, LogicVar, Number, Substitution, Term,
