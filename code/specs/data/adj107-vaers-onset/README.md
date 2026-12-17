@@ -863,7 +863,41 @@ Claude read the wrongs: all 16 of arm A's, and the seeded 50 of A0's 122.
   * Qwen3-8B: 18.3 s per report, answered 13 of 20.
   * Phi-4-mini: 6.8 s per report, answered 3 of 20.
   * Both are under the 60 s cut-off in 6.2a, so neither sample was reduced.
-* **Dev 400:** running; results follow in this section.
+* **Dev 400** (`results/2019/dev_llm.json`, `adjudication/dev_{qwen,phi}.json`). Every
+  completion parsed, none hit the token cap, and all carry the frozen bundle.
+
+| Model | Right / wrong / abstain | Coverage | Raw wrong rate (Wilson) | Quote verbatim | Wall time per report (mean) |
+|---|---|---:|---|---:|---:|
+| Qwen3-8B | 140 / 84 / 176 | 56.0% | 37.5% (31.4-44.0%) | 90.6% | 17.4 s |
+| Phi-4-mini | 26 / 20 / 354 | 11.5% | 43.5% (30.2-57.8%) | 91.3% | 6.4 s |
+
+  * **Adjudication (6.7).** Claude read the seeded 50 of Qwen's 84 wrongs and all 20 of
+    Phi's.
+
+| Model | Read | Oracle | Reader | Grammar (interval misread) | Uncitable | Adjudicated wrong rate |
+|---|---|---:|---:|---:|---:|---|
+| Qwen3-8B | 50 of 84 | 7 | 32 | 6 | 5 | 32.3% (27.7-34.9%) |
+| Phi-4-mini | 20 of 20 | 3 | 7 | 7 | 3 | 37.0% |
+
+  * For an LLM arm, "grammar" means the cited span holds the onset statement but the model
+    returned another number from it: almost always the duration ("lasted 2 days") in place
+    of the onset ("within 1 hour").
+  * Most reader errors cite a duration or persistence sentence ("It has been 7 days and
+    arm still hurts", "continues after 6 mos"), a visit, or the vaccination itself. Or
+    they give a day count when the text names no vaccination date.
+  * 43 of Qwen's answers were widened by the grammar benefit (6.2a); Phi's, 3.
+* **The owner's bar on the same 400 rows** (15.1; 59 rows are answerable, 53 of them
+  phrase-answerable):
+
+| Arm | Answerable: abstain | Answerable: wrong (of answered) |
+|---|---:|---:|
+| Qwen3-8B | 1.7% (1 of 59) | 12.1% (7 of 58) |
+| Phi-4-mini | 61.0% (36 of 59) | 21.7% (5 of 23) |
+| A+ round 1 (16.1) | 8.5% (5 of 59) | 1.9% (1 of 54) |
+| A0 | 13.6% (8 of 59) | 0% (0 of 51) |
+
+  Qwen almost never abstains when the data is there, but one answer in eight is then wrong.
+  Phi abstains on most rows. Neither meets the bar.
 
 ### 13.4 Phase-2 divergences and clarifications
 
@@ -1082,3 +1116,111 @@ tau 0.9) is still reported, as is v2 by the 14.2 rule.
   reported.
 * D answers a majority of the 42 date-only rows at a low wrong rate. Date roles are
   sometimes unclear ("seen on 3/5 for symptoms that began ..."), so not all of them.
+
+
+## 16. Round 1 of the owner's bar, and round 2 (pre-registered before round 2 touched dev)
+
+### 16.1 Round 1: v2 training and the 15.5 selection
+
+* **v2 training** (14.1; `results/2019/train_meta_v2.json`).
+  * 3,000 steps in 4,721 s on one core; final batch loss 0.0045.
+  * 1,231 neg-row phrases were masked, as counted in 14.1.
+  * The code digest (`b7081290...`) matched at the start and the end. Checkpoint digests
+    match the candidate files.
+* **Selection (15.5).** 48 settings: v1 and v2 x 3 checkpoints x 8 thresholds
+  (`results/2019/dev_aplus_r1.json`). The rule chose **v2, step 2,000, tau 0.1**.
+  Replay of the decisions was byte-identical.
+
+Full dev: 505 phrase-answerable rows and 91 date-answerable rows (548 answerable in all).
+
+| Arm | Phrase-ans: abstain / wrong | Date-ans: abstain / wrong | P-all coverage / wrong |
+|---|---|---|---|
+| A+ (v2:2000, tau 0.1) | **1.98%** / 2.02% | 15.4% / 7.8% | 28.0% / 21.9% |
+| A-cand alone | 1.98% / 2.02% | 26.4% / 3.0% | 25.9% / 21.1% |
+| D alone (frozen 15.4a) | 73.9% / 6.8% | 16.5% / 5.3% | 7.1% / 15.3% |
+| A0 | 5.7% / 0% | 46.2% / 0% | 17.0% / 18.3% |
+| A (12.3, v1) | 42.2% / 0.7% | 33.0% / 0% | 11.2% / 3.6% |
+
+* **Phrase-answerable rows: the abstention half of the bar is met** (10 of 505). The
+  wrong half misses by one row: 10 of 495 is 2.02%. At v1:2000 tau 0.05 both halves were
+  met (1.58% / 1.81%). 15.5 selects on abstention alone, so it took the setting with the
+  lower P-all wrong rate.
+* **Date-answerable rows fail the bar:** 15.4% abstain and 7.8% wrong. Citation validity
+  is 100% for every answer. The cost is the P-all wrong rate: 21.9% against arm A's 3.6%,
+  as 15.6 expected.
+* **v1 against v2 under the 14.2 rule:** reported with round 2 (16.4), from the same
+  checkpoints.
+
+### 16.2 What round 1 showed (Claude read dev rows; this is a dev look)
+
+Claude read all 20 date-answerable rows that A+ got wrong or abstained on. This is a
+second use of dev, and it informs round 2. So **round-2 dev numbers are optimistic. Test
+decides.**
+
+* **D's cue gaps (code faults).**
+  * "was given the Quadracel": `DRUG_RE` also matches "given", the two cues tie, and the
+    date gets no role.
+  * "injection of Shingrix" and "vaccine was delivered" are not vaccination cues.
+  * "Mother reported redness ... on 5/23" loses its symptom words, because any
+    "reported" in the sentence switched them off.
+  * "Involuntary movement" and "dark spots" are not symptom words.
+* **Clashes.** Two dev wrongs are rows where A-cand and D disagree and D was right
+  ("196 days after receiving SHINGRIX and 99 days after ..."; "the following day" in a
+  later paragraph). Under 15.5, A-cand always wins a clash.
+* **Label convention.** Of the date-answerable abstentions, several have a coded onset
+  that is a clinic visit, a positive pregnancy test or a second dose. The text does not
+  call these the onset ("visited her physician on 09/25"). D abstains there by design.
+
+### 16.3 Round 2: three changes, fixed now
+
+1. **D v2, developed on train only** (the same train-only loop as 15.4a; dev was not
+   re-read while developing).
+   * Fixed:
+     * a word both a vaccination cue and a drug cue is a vaccination cue if the sentence
+       names a vaccine (a vaccine word or a brand), else a drug cue;
+     * new vaccination cues: "injected", "injection of", "vaccine ... delivered";
+     * plural vaccine nouns and "receipt of" before a date;
+     * new symptom words;
+     * report verbs (called, reported, stated, complained) date the telling but no longer
+       switch off a sentence's symptom words; only true visit cues do;
+     * recovery dates ("felt better by ...") are their own role;
+     * manufacturer bookkeeping dates ("Update received on", "IRD:",
+       "case correction", "established as") are not events.
+   * Train, frozen D against D v2:
+
+     | | Date-ans abstain | Date-ans wrong | P-all coverage | P-all wrong |
+     |---|---:|---:|---:|---:|
+     | Frozen D | 12.9% | 2.9% | 8.3% | 14.75% |
+     | D v2 | 12.3% | 2.7% | 9.5% | 13.75% |
+
+   * **Tried and dropped:** dating the onset by the first visit with a symptom when no
+     onset date is given. On train it answered 324 rows, only 44% right. When a report
+     gives no onset date, the onset was usually before the visit, so abstaining is the
+     honest answer.
+   * Of the 109 remaining train date-answerable abstentions, the coded onset date has
+     these D roles: visit 41, onset 23, none 20, vaccination 15, drug 5, recovery 4,
+     not found 1.
+2. **A clash abstains.** On train, when A0 and D (v2) both answer and disagree, A0 is right
+   53 times, D 49 times and neither 8 times. Neither reading is the better one, so A+
+   fails closed: when A-cand and D both answer and their intervals do not meet, A+
+   abstains (`why: clash`).
+3. **Selection meets both halves of the bar when it can.** Over the same 48 settings,
+   take the following order:
+   1. settings with dev phrase-answerable abstention ≤ 2% **and** wrong ≤ 2%: the lowest
+      P-all wrong rate;
+   2. else, settings with abstention ≤ 2%: the lowest phrase-answerable wrong rate;
+   3. else, the lowest phrase-answerable abstention.
+
+   Ties as 15.5. The 15.5 rule is kept in the record (`dev_aplus_r1.json`) and reproduces
+   at commit `7cda2b8a40e`.
+
+### 16.4 Expectations (stated before round 2 runs on dev)
+
+* Date-answerable abstention falls a little: the cue fixes rescue the Quadracel,
+  "injection of" and "reported redness" kinds. It stays well above 2%, because of the
+  visit-coded labels.
+* Clash abstention moves some phrase-answerable rows to abstain. The selected tau moves
+  down to compensate, if it can.
+* The P-all wrong rate stays near 21%, the price of the bar.
+* If date-answerable abstention does not fall, the cue analysis was wrong, and we say so.
+* Test is still untouched and decides; it runs once, after the freeze (6.5).

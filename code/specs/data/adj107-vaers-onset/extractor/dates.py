@@ -28,7 +28,12 @@ For each date, look at its sentence and find the nearest cue word on either side
     vaccination cues   received, given, administered, vaccinated, immunized, got, had ... shot
     onset cues         developed, experienced, began, started, noticed, onset, ... (grammar's ONSET_RE)
 
-The nearest cue decides; a tie (or no cue at all) leaves the date without a role.  The answer
+The nearest cue decides; a tie (or no cue at all) leaves the date without a role.
+
+Version 2 (README 16.3, developed on train only) breaks the "given" tie by whether the
+sentence names a vaccine, separates *telling* ("reported", "called", "stated") from *being
+seen* (clinic, ER), gives recovery dates ("felt better by ...") their own role, and skips
+manufacturer bookkeeping dates ("Update received on ...", "IRD: ...").  The answer
 needs exactly one distinct vaccination date and one distinct onset date, onset not before
 vaccination; anything else abstains.  Both spans are cited.
 """
@@ -59,22 +64,38 @@ DATE_RE = re.compile(
 VAX_CUE = re.compile(
     r"\b(?:received|receiving|receive|given|administered|vaccinated|immuni[sz]ed|got|taken|"
     r"injection\s+(?:in|by|given)|dose\s*#?\s*\d|(?:had|got)\s+(?:the|a|her|his|my)\s+(?:\w+\s+)?(?:shot|vaccine|dose|injection)|"
-    r"(?:shot|vaccine|vaccination|injection|dose)\s+(?:was\s+)?(?:given|on|dated))\b", re.I)
+    r"injected|injection\s+of|"
+    r"(?:shot|vaccine|vaccination|injection|dose)\s+(?:was\s+)?(?:given|on|dated|delivered))\b", re.I)
 #: A symptom word with no verb ("2/19/2019 Soreness in arm") is onset evidence too.
 SYMPTOM_CUE = re.compile(
     r"\b(?:pain\w*|sore\w*|swell\w*|swollen|rash\w*|fever\w*|red(?:ness)?|itch\w*|headache\w*|nause\w*|"
     r"vomit\w*|hives|blister\w*|numb\w*|tingl\w*|fatigue\w*|chills|dizz\w*|bruis\w*|warm(?:th)?|lump|"
-    r"bleed\w*|cough\w*|weak\w*|ach(?:e|es|ing)|faint\w*|seizure\w*|tender\w*)\b", re.I)
+    r"bleed\w*|cough\w*|weak\w*|ach(?:e|es|ing)|faint\w*|seizure\w*|tender\w*|"
+    r"hive|welts?|spots?|lesions?|movements?|twitch\w*|jerk\w*|irritab\w*|letharg\w*|sweat\w*|"
+    r"diarrh\w*|cramp\w*|stiff\w*)\b", re.I)
 #: A date next to one of these is when someone was seen or called, not when symptoms began.
 VISIT_CUE = re.compile(
-    r"\b(?:present(?:ed|s|ing)|visit\w*|went\s+to|seen|was\s+seen|called|came\s+(?:in|into|to|back)|return(?:ed|s)|"
-    r"today|today's|complain(?:ed|s|ing)|"
-    r"report(?:ed|s)|ER|emergency|urgent\s+care|clinic|office|admitted|hospitali[sz]ed|follow(?:ed)?[\s\-]up)\b",
+    r"\b(?:present(?:ed|s|ing)|visit\w*|went\s+to|seen|was\s+seen|came\s+(?:in|into|to|back)|return(?:ed|s)|"
+    r"today|today's|"
+    r"ER|emergency|urgent\s+care|clinic|office|admitted|hospitali[sz]ed|follow(?:ed)?[\s\-]up)\b",
     re.I)
+#: Telling of the event, not being seen: these date the report, but do not mean that the
+#: symptom words of the sentence belong to a clinic visit.
+REPORT_CUE = re.compile(r"\b(?:called|calls|report(?:ed|s)|stat(?:ed|es|ing)|complain(?:ed|s|ing))\b", re.I)
+#: Vaccine brands seen in VAERS narratives, so that "was given the Quadracel" names a vaccine.
+VACCINE_BRAND = re.compile(
+    r"\b(?:quadracel|gardasil|shingrix|zostavax|prevnar|pneumovax|flucelvax|fluzone|flulaval|fluarix|"
+    r"flublok|afluria|fluad|flumist|menactra|menveo|menquadfi|bexsero|trumenba|boostrix|adacel|"
+    r"pediarix|pentacel|kinrix|proquad|varivax|m-?m-?r|tdap|dtap|rotarix|rotateq|havrix|vaqta|engerix|"
+    r"recombivax|heplisav|twinrix|vaxelis|hiberix|acthib|pedvaxhib|ipol|typhim|vivotif|ixiaro|imovax|"
+    r"rabavert|ppsv23|pcv13|hpv|imz)\b", re.I)
 #: Dates that are not events at all: a lot's expiry, a report's receipt.  Checked in the 40
 #: characters before the date.
 NOT_EVENT = re.compile(r"(?:expir\w*|\bexp\b\.?|expiry|best\s+before|\blot\b|report\w*\s+(?:was\s+)?received|"
-                       r"received\s+from|follow[\s\-]?up\s+report\w*)[^.;]{0,40}$", re.I)
+                       r"received\s+from|follow[\s\-]?up\s+report\w*|"
+                       # manufacturer case bookkeeping: "Update received on 26-SEP-2018",
+                       # "case correction (IRD: 26-AUG-2018)", "established as 20-NOV-2019"
+                       r"\bupdate[sd]?\b|\bIRD\b|case\s+correction|established\s+as|validated)[^.;]{0,40}$", re.I)
 #: "1 day after receiving Shingrix", "after the vaccine was taken": these vaccination words
 #: anchor an interval, they do not date the vaccination, so they are blanked before cue search.
 AFTER_VAX = re.compile(
@@ -104,18 +125,37 @@ def parse_date(m: re.Match) -> dt.date | None:
 #: A vaccine noun right before a date names the vaccination: "had Vaccine 11/27/2019",
 #: "the vaccination on 10/24/19", "Shingrix given on 9/2/2019".  Only within 25 characters.
 VAX_NOUN_BEFORE = re.compile(
-    r"\b(?:vaccin\w*|immuni[sz]ation|shot|dose\s*#?\s*\d?|injection|flu\s+shot)\b[^.;\d]{0,25}$", re.I)
+    r"\b(?:vaccin\w*|immuni[sz]ations?|shots?|doses?\s*#?\s*\d?|injections?|flu\s+shot|receipt\s+of)\b[^.;\d]{0,25}$", re.I)
 
 
 def _cues(sent: str) -> list[tuple[int, int, str]]:
     """Every cue in the sentence as (start, end, class)."""
     vax_sent = AFTER_VAX.sub(lambda m: " " * len(m.group()), sent)
     out = [(m.start(), m.end(), "vax") for m in VAX_CUE.finditer(vax_sent)]
+    # "was given the Quadracel" / "motrin given PO": DRUG_RE and VAX_CUE both match "given".
+    # The tie is broken by the sentence: if it names a vaccine (a vaccine word or a brand)
+    # the word is a vaccination cue, otherwise a drug cue.  Without this the two tie and
+    # the date gets no role.
+    names_vaccine = G.VACCINE_RE.search(sent) is not None or VACCINE_BRAND.search(sent) is not None
+    drugs = [(m.start(), m.end()) for m in G.DRUG_RE.finditer(sent)]
+
+    def overlaps(s: int, e: int, spans: list[tuple[int, int]]) -> bool:
+        return any(s < e2 and s2 < e for s2, e2 in spans)
+
+    if names_vaccine:
+        out += [(s, e, "drug") for s, e in drugs if not overlaps(s, e, [(a, b) for a, b, _ in out])]
+    else:
+        out = [(s, e, c) for s, e, c in out if not overlaps(s, e, drugs)] + [(s, e, "drug") for s, e in drugs]
     out += [(m.start(), m.end(), "visit") for m in VISIT_CUE.finditer(sent)]
-    out += [(m.start(), m.end(), "drug") for m in G.DRUG_RE.finditer(sent)]
+    # someone telling of the event: a visit-class cue (it dates the telling), but unlike
+    # being seen in clinic it does not switch off the symptom words of the sentence --
+    # "Mother reported redness, swelling ... on 5/23/19" dates the swelling.
+    out += [(m.start(), m.end(), "visit") for m in REPORT_CUE.finditer(sent)]
+    # "felt better by 15-Jan-2018": a recovery date is no onset
+    out += [(m.start(), m.end(), "recovery") for m in G.RECOVERY_RE.finditer(sent)]
     out += [(m.start(), m.end(), "onset") for m in G.ONSET_RE.finditer(sent)
             if m.group().lower() not in ("complained", "complains", "complaining")]
-    if not any(c == "visit" for _, _, c in out):
+    if not VISIT_CUE.search(sent):
         # a bare symptom word counts only when nobody is being seen in this sentence
         out += [(m.start(), m.end(), "onset") for m in SYMPTOM_CUE.finditer(sent)]
     return out
@@ -151,7 +191,7 @@ def role(sent: str, a: int, b: int, lo: int = 0, hi: int | None = None,
 def read(text: str) -> dict:
     """Arm D on one narrative: ``answer`` [d, d] or None, ``why``, and the cited byte spans."""
     ends = G.sentence_ends(text)
-    found: dict[str, dict[dt.date, tuple[int, int]]] = {"vax": {}, "onset": {}, "visit": {}, "drug": {}}
+    found: dict[str, dict[dt.date, tuple[int, int]]] = {"vax": {}, "onset": {}, "visit": {}, "drug": {}, "recovery": {}}
     ms = [m for m in DATE_RE.finditer(text) if parse_date(m) and not NOT_EVENT.search(text[max(0, m.start() - 60): m.start()])]
     cue_cache: dict[tuple[int, int], list[tuple[int, int, str]]] = {}
     for k, m in enumerate(ms):

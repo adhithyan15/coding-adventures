@@ -317,32 +317,61 @@ VARIANT_ORDER = {"v1": 0, "v2": 1}
 
 
 def combine(cand: dict, date: dict) -> tuple[dict, bool]:
-    """A+: A-cand's answer stands; D answers only when A-cand abstains.  Also returns whether
-    both answered with intervals that do not meet (counted, not acted on)."""
+    """A+ (README 15.5, as amended by 16.3): A-cand answers first; D answers when A-cand
+    abstains.  When BOTH answer and their intervals do not meet, the two readings of the
+    same report disagree, and A+ abstains (``why: clash``).
+
+    Why fail closed rather than prefer one: on train, when the phrase grammar and the date
+    reader disagree, each is right about as often as the other (16.3), so neither answer
+    can be defended to an auditor.  Returns (decision, whether there was a clash).
+
+        A-cand   D        A+
+        answer   none     A-cand
+        none     answer   D
+        answer   answer   A-cand if the intervals meet, else abstain (clash)
+        none     none     abstain
+    """
     if cand["answer"] is not None:
         clash = date["answer"] is not None and not (cand["answer"][0] <= date["answer"][1]
                                                      and date["answer"][0] <= cand["answer"][1])
-        return dict(cand, source="cand"), clash
+        if clash:
+            return dict(answer=None, why="clash", cites=[], source=None), True
+        return dict(cand, source="cand"), False
     if date["answer"] is not None:
         return dict(date, source="date"), False
     return dict(answer=None, why=f"{cand['why']}+{date['why']}", cites=[], source=None), False
 
 
-def select_plus(grid: dict) -> tuple[tuple, bool]:
-    """15.5: lowest P-all wrong rate among settings meeting the phrase-answerable abstention
-    bar; else lowest phrase abstention.  Ties: P-all wrong rate, v1 over v2, checkpoint, tau.
-    Returns (key, whether the bar was met on dev)."""
+def select_plus(grid: dict) -> tuple[tuple, str]:
+    """16.3 selection over checkpoint x tau, on dev phrase-answerable rows (the bar of 15.1).
+
+        1. settings with abstention <= 2% AND wrong <= 2%: lowest P-all wrong rate
+        2. else settings with abstention <= 2%: lowest phrase-answerable wrong rate
+        3. else lowest phrase-answerable abstention
+
+    Ties: P-all wrong rate, v1 over v2, checkpoint, tau.  Returns (key, which tier chose):
+    "both", "abstention" or "none" -- how much of the bar was met on dev."""
     def wr(m):
         return m["p_all"]["wrong_rate"] if m["p_all"]["wrong_rate"] is not None else 1.0
+
+    def pw(m):
+        w = m["bar"]["phrase"]["wrong_rate"]
+        return w if w is not None else 1.0
 
     def order(k):
         return (VARIANT_ORDER[k[0]], k[1], k[2])
 
-    ok = [k for k, m in grid.items() if m["bar"]["phrase"]["abstain_rate"] is not None
-          and m["bar"]["phrase"]["abstain_rate"] <= 0.02]
+    def abst(m):
+        a = m["bar"]["phrase"]["abstain_rate"]
+        return a if a is not None else 1.0
+
+    ok = [k for k, m in grid.items() if abst(m) <= S.BAR_ABSTAIN]
+    both = [k for k in ok if pw(grid[k]) <= S.BAR_WRONG]
+    if both:
+        return min(both, key=lambda k: (wr(grid[k]), *order(k))), "both"
     if ok:
-        return min(ok, key=lambda k: (wr(grid[k]), *order(k))), True
-    return min(grid, key=lambda k: (grid[k]["bar"]["phrase"]["abstain_rate"], wr(grid[k]), *order(k))), False
+        return min(ok, key=lambda k: (pw(grid[k]), wr(grid[k]), *order(k))), "abstention"
+    return min(grid, key=lambda k: (abst(grid[k]), wr(grid[k]), *order(k))), "none"
 
 
 def cmd_plus(a) -> None:
@@ -408,7 +437,7 @@ def cmd_plus(a) -> None:
     if a1:
         answers["A (12.3, v1)"] = lambda r: a1[r["id"]]
     rep = {"grid": {f"{v}:{c}@{t}": m for (v, c, t), m in sorted(grid.items())},
-           "selected": {"variant": var, "checkpoint": ck, "tau": tau, "bar_met_on_dev_phrase": met},
+           "selected": {"variant": var, "checkpoint": ck, "tau": tau, "phrase_bar_met_on_dev": met},
            "answerable_counts": {k: sum(k in x for x in kinds.values()) for k in ("phrase", "date")}
            | {"any": sum(bool(x) for x in kinds.values())},
            "a_plus_sources": dict(sorted(sources.items())), "cand_date_clashes": clashes,

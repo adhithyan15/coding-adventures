@@ -243,6 +243,17 @@ def test_impossible_date_is_dropped():
     ("She developed a rash on 1/2/2019.", None, "no_vax_date"),
     ("She developed a rash on 1/2/2019. She received the vaccine on 1/5/2019.", None, "onset_before_vax"),
     ("Received vaccine 4/18/2019, was seen in clinic 4/22/19 for swelling.", None, "no_onset_date"),
+    # D v2 (README 16.3): "given" with a vaccine named in the sentence is a vaccination ...
+    ("Patient was given the Quadracel in the right deltoid on 5/22/19. Mother reported redness, "
+     "swelling to the deltoid on 5/23/19.", [1, 1], "answered"),
+    # ... and without one it is a drug ("motrin given PO")
+    ("Motrin given PO on 1/8/2019. Rash started on 1/9/2019.", None, "no_vax_date"),
+    ("July 22, 2019 5:00 pm injection of Shingrix.  July 23, 2019 8:00 am Extreme headache.", [1, 1], "answered"),
+    ("Patient came to pharmacy 8/21/19 after getting immunizations 8/19/19 with a rash.", None, "no_onset_date"),
+    ("Pt stated on 3/18/19 that the soreness was immediate. Imz given on 3/15/19.", None, "no_onset_date"),
+    ("Received Shingrix 1/14/2018. She felt better by 1/15/2018.", None, "no_onset_date"),
+    ("On 08-Oct-2017 the patient was administered FLUCELVAX. Update received on 26-SEP-2018: "
+     "the patient experienced pain.", None, "no_onset_date"),
 ])
 def test_read(text, answer, why):
     d = D.read(text)
@@ -289,17 +300,24 @@ def test_decide_cand_and_combine():
     d = E.decide_cand(raw, c, 0.2)
     assert d["answer"] == [9, 9] and d["cites"][0]["quote"] == "Fever"       # tie -> earlier span
     date = dict(answer=[5, 5], why="answered", cites=[])
-    assert E.combine(d, date) == (dict(d, source="cand"), True)
+    assert E.combine(d, date) == (dict(answer=None, why="clash", cites=[], source=None), True)   # 16.3
+    assert E.combine(d, dict(date, answer=[8, 10])) == (dict(d, source="cand"), False)           # they meet
     none = dict(answer=None, why="low_score", cites=[])
     assert E.combine(none, date)[0]["source"] == "date"
     assert E.combine(none, dict(answer=None, why="no_vax_date", cites=[]))[0]["why"] == "low_score+no_vax_date"
 
 
 def test_select_plus_rule():
-    def m(wr, ab):
-        return dict(p_all=dict(wrong_rate=wr), bar=dict(phrase=dict(abstain_rate=ab)))
+    def m(wr, ab, pw=0.01):
+        return dict(p_all=dict(wrong_rate=wr), bar=dict(phrase=dict(abstain_rate=ab, wrong_rate=pw)))
 
-    g = {("v1", 1000, 0.1): m(0.10, 0.01), ("v2", 1000, 0.1): m(0.08, 0.02), ("v1", 2000, 0.5): m(0.05, 0.10)}
-    assert E.select_plus(g) == (("v2", 1000, 0.1), True)
-    g = {("v1", 1000, 0.1): m(0.10, 0.05), ("v2", 1000, 0.1): m(None, 0.04)}
-    assert E.select_plus(g) == (("v2", 1000, 0.1), False)
+    # tier 1: both halves met -> lowest P-all wrong among them
+    g = {("v1", 1000, 0.1): m(0.10, 0.01), ("v2", 1000, 0.1): m(0.08, 0.02), ("v1", 2000, 0.5): m(0.05, 0.10),
+         ("v2", 2000, 0.1): m(0.01, 0.01, pw=0.03)}
+    assert E.select_plus(g) == (("v2", 1000, 0.1), "both")
+    # tier 2: abstention met, wrong missed everywhere -> lowest phrase wrong
+    g = {("v1", 1000, 0.1): m(0.10, 0.01, pw=0.05), ("v2", 1000, 0.1): m(0.01, 0.02, pw=0.03)}
+    assert E.select_plus(g) == (("v2", 1000, 0.1), "abstention")
+    # tier 3: nothing meets abstention -> lowest abstention (None counts as worst)
+    g = {("v1", 1000, 0.1): m(0.10, 0.05), ("v2", 1000, 0.1): m(None, 0.04), ("v2", 2000, 0.1): m(0.1, None)}
+    assert E.select_plus(g) == (("v2", 1000, 0.1), "none")
