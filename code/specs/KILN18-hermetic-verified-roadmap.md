@@ -602,8 +602,11 @@ their own ways. So the `Fetch` port has two kinds of adapter:
   that leaves the root.
 - **Actions see only the copy.** Actions use the copy unpacked from the
   CAS into the read-only tool store (KILN00 §9.6 item 4). The provided
-  path never goes on an action's `PATH` or into its environment, so a later
-  change to the provided tree cannot affect the run.
+  path never goes on an action's `PATH` or into its environment. Setup
+  trees often embed their own absolute path (a baked-in `sys.prefix`, an
+  RPATH, a shebang), so a tool run from the copy could still reach back.
+  Only under H2, where that path does not exist inside the root, does a
+  later change to the provided tree provably not affect the run.
 - **Individual pinned artifacts only.** Whole caches and installed
   dependency trees (`node_modules`, a pip cache, a module cache) are
   refused. Anything unpinned in a cache is ignored.
