@@ -5,8 +5,23 @@
  * or React dependency — pure TypeScript logic.
  */
 
-import { describe, it, expect } from "vitest";
-import { createParticleSystem, type ParticleConfig } from "./particle-system.js";
+import { describe, it, expect, fn } from "@coding-adventures/test-bootstrap";
+import { createParticleSystem, type ParticleConfig, type RandomSource } from "../src/lib/particle-system.js";
+
+/**
+ * Deterministic random source (mulberry32). Every test run draws the same
+ * sequence, so no assertion depends on ambient randomness.
+ */
+function seededRandom(seed: number): RandomSource {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 /** Helper: create a default config for testing. */
 function testConfig(overrides?: Partial<ParticleConfig>): ParticleConfig {
@@ -29,7 +44,7 @@ describe("ParticleSystem", () => {
 
   it("spawns particles within the spawn region", () => {
     const config = testConfig({ spawnRate: 5 });
-    const system = createParticleSystem(config);
+    const system = createParticleSystem(config, seededRandom(42));
 
     system.tick();
     const particles = system.getParticles();
@@ -51,7 +66,7 @@ describe("ParticleSystem", () => {
 
   it("handles fractional spawnRate with accumulation", () => {
     const config = testConfig({ spawnRate: 0.5 });
-    const system = createParticleSystem(config);
+    const system = createParticleSystem(config, seededRandom(42));
 
     // After 1 tick at 0.5/tick, accumulator = 0.5 — no spawn yet
     system.tick();
@@ -64,7 +79,7 @@ describe("ParticleSystem", () => {
 
   it("does not spawn when spawnRate is 0", () => {
     const config = testConfig({ spawnRate: 0 });
-    const system = createParticleSystem(config);
+    const system = createParticleSystem(config, seededRandom(42));
 
     for (let i = 0; i < 10; i++) system.tick();
     expect(system.getParticles().length).toBe(0);
@@ -81,7 +96,7 @@ describe("ParticleSystem", () => {
       targetRegion: { x: 100, y: 100, width: 1, height: 1 },
       speed: 5,
     });
-    const system = createParticleSystem(config);
+    const system = createParticleSystem(config, seededRandom(42));
 
     system.tick(); // Spawn one particle
     const initial = system.getParticles()[0]!;
@@ -112,7 +127,7 @@ describe("ParticleSystem", () => {
 
   it("removes particles after maxAge", () => {
     const config = testConfig({ spawnRate: 1, maxParticles: 1 });
-    const system = createParticleSystem(config);
+    const system = createParticleSystem(config, seededRandom(42));
 
     system.tick(); // Spawn one
     const maxAge = system.getParticles()[0]!.maxAge;
@@ -136,7 +151,7 @@ describe("ParticleSystem", () => {
 
   it("fades particles in and out based on age", () => {
     const config = testConfig({ spawnRate: 1, maxParticles: 1 });
-    const system = createParticleSystem(config);
+    const system = createParticleSystem(config, seededRandom(42));
 
     system.tick();
     // At age 0, opacity should be near 0 (fade-in zone)
@@ -159,7 +174,7 @@ describe("ParticleSystem", () => {
 
   it("stops spawning when spawnRate is set to 0 via updateConfig", () => {
     const config = testConfig({ spawnRate: 3 });
-    const system = createParticleSystem(config);
+    const system = createParticleSystem(config, seededRandom(42));
 
     system.tick();
     const countAfterFirst = system.getParticles().length;
@@ -179,7 +194,7 @@ describe("ParticleSystem", () => {
 
   it("clears all particles on reset", () => {
     const config = testConfig({ spawnRate: 5 });
-    const system = createParticleSystem(config);
+    const system = createParticleSystem(config, seededRandom(42));
 
     for (let i = 0; i < 5; i++) system.tick();
     expect(system.getParticles().length).toBeGreaterThan(0);
@@ -194,9 +209,47 @@ describe("ParticleSystem", () => {
 
   it("does not exceed maxParticles", () => {
     const config = testConfig({ spawnRate: 10, maxParticles: 5 });
-    const system = createParticleSystem(config);
+    const system = createParticleSystem(config, seededRandom(42));
 
     for (let i = 0; i < 10; i++) system.tick();
     expect(system.getParticles().length).toBeLessThanOrEqual(5);
+  });
+
+  // -----------------------------------------------------------------------
+  // Injected randomness
+  // -----------------------------------------------------------------------
+
+  it("draws spawn position and lifetime from the injected source", () => {
+    // A constant 0 puts the particle at the region origin with the minimum
+    // lifetime (60 ticks); a constant just under 1 puts it at the far corner.
+    const low = createParticleSystem(testConfig({ spawnRate: 1 }), () => 0);
+    low.tick();
+    const lowP = low.getParticles()[0]!;
+    expect(lowP.maxAge).toBe(60);
+
+    const high = createParticleSystem(testConfig({ spawnRate: 1 }), () => 0.999999);
+    high.tick();
+    const highP = high.getParticles()[0]!;
+    expect(highP.maxAge).toBeGreaterThan(99);
+    expect(highP.maxAge).toBeLessThan(100);
+  });
+
+  it("consults the random source when spawning", () => {
+    const random = fn(() => 0.5);
+    const system = createParticleSystem(testConfig({ spawnRate: 1 }), random);
+    expect(random).toHaveBeenCalledTimes(0);
+    system.tick();
+    expect(random).toHaveBeenCalled();
+    expect(system.getParticles()).toHaveLength(1);
+  });
+
+  it("is reproducible: the same seed yields the same particles", () => {
+    const a = createParticleSystem(testConfig(), seededRandom(7));
+    const b = createParticleSystem(testConfig(), seededRandom(7));
+    for (let i = 0; i < 20; i++) {
+      a.tick();
+      b.tick();
+    }
+    expect(a.getParticles()).toEqual(b.getParticles());
   });
 });

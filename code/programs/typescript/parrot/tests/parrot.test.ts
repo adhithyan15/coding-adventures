@@ -37,7 +37,7 @@
  * 15. Error result prints "ERROR: ..." (TS loop uses "ERROR:" prefix)
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { EchoLanguage, SilentWaiting, runWithIo } from "@coding-adventures/repl";
 import { ParrotPrompt } from "../src/prompt.js";
 
