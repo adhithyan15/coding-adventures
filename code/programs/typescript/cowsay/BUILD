@@ -5,4 +5,4 @@ cd ../../../packages/typescript/state-machine && npm ci --silent
 cd ../../../packages/typescript/cli-builder && npm ci --silent
 npm ci --silent
 npx tsc --noEmit -p .
-npx vitest run
+npm test

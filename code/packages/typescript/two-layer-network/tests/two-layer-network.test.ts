@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   TwoLayerNetwork,
   createSeededParameters,
@@ -66,7 +66,7 @@ describe("two-layer network", () => {
       { source: "input[1]", value: 1, weight: 4, contribution: 4 },
     ]);
     expect(trace.layers[1]!.neurons[0]!.incoming[0]!.source).toBe("hidden[0]");
-    expect(trace.layers[1]!.neurons[0]!.delta).toBeTypeOf("number");
+    expect(typeof trace.layers[1]!.neurons[0]!.delta).toBe("number");
   });
 
   it("traces from a fitted network instance", () => {
@@ -140,9 +140,15 @@ describe("two-layer network", () => {
         0.4,
       );
 
-      expect(step.loss, item.name).toBeGreaterThanOrEqual(0);
-      expect(step.inputToHiddenWeightGradients, item.name).toHaveLength(item.inputs[0]!.length);
-      expect(step.hiddenToOutputWeightGradients, item.name).toHaveLength(item.hiddenCount);
+      // test-bootstrap's expect() takes no per-assertion message, so keep the
+      // case name in any failure by re-throwing with it as a prefix.
+      try {
+        expect(step.loss).toBeGreaterThanOrEqual(0);
+        expect(step.inputToHiddenWeightGradients).toHaveLength(item.inputs[0]!.length);
+        expect(step.hiddenToOutputWeightGradients).toHaveLength(item.hiddenCount);
+      } catch (error) {
+        throw new Error(`${item.name}: ${(error as Error).message}`);
+      }
     }
   });
 });

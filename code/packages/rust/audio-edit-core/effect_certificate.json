@@ -1,0 +1,11 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/audio-edit-core",
+  "source_digest": "d679f89f3fedbd90cc9740f24806b66afa27dfda248f05c9e93628d4e6044985",
+  "manifest_digest": "6302b5e2c0db8d347d5ca52f71adc40d27117adf923107c1ed1cacc3f94c1a3f",
+  "declared_effects": [],
+  "entry_points": [],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

@@ -1,4 +1,5 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { expectMatchObject } from "./match-object.js";
 import { Workbook } from "../src/workbook.js";
 import { DependencyGraph } from "../src/dependency-graph.js";
 import type { FormulaAdapter, CellResolver } from "../src/adapter.js";
@@ -48,13 +49,13 @@ describe("core engine — literals", () => {
     const wb = makeToy();
     wb.setCell("A1", "42");
     wb.setCell("A2", "hello");
-    expect(wb.getValue("A1")).toMatchObject({ kind: "number", value: 42 });
-    expect(wb.getValue("A2")).toMatchObject({ kind: "text", value: "hello" });
+    expectMatchObject(wb.getValue("A1"), { kind: "number", value: 42 });
+    expectMatchObject(wb.getValue("A2"), { kind: "text", value: "hello" });
   });
 
   it("reads unknown cells as empty", () => {
     const wb = makeToy();
-    expect(wb.getValue("Z9")).toMatchObject({ kind: "empty" });
+    expectMatchObject(wb.getValue("Z9"), { kind: "empty" });
   });
 
   it("getRaw returns the original source", () => {
@@ -68,7 +69,7 @@ describe("core engine — literals", () => {
     const wb = makeToy();
     wb.setCell("A1", "5");
     wb.setCell("A1", "");
-    expect(wb.getValue("A1")).toMatchObject({ kind: "empty" });
+    expectMatchObject(wb.getValue("A1"), { kind: "empty" });
   });
 });
 
@@ -79,8 +80,8 @@ describe("core engine — topological recalc over a chain", () => {
     wb.setCell("A3", ":A2"); // = A2
     wb.setCell("A2", ":A1"); // = A1
     wb.setCell("A1", "10");
-    expect(wb.getValue("A2")).toMatchObject({ value: 10 });
-    expect(wb.getValue("A3")).toMatchObject({ value: 10 });
+    expectMatchObject(wb.getValue("A2"), { value: 10 });
+    expectMatchObject(wb.getValue("A3"), { value: 10 });
   });
 
   it("a multi-input formula sums its dependencies", () => {
@@ -89,7 +90,7 @@ describe("core engine — topological recalc over a chain", () => {
     wb.setCell("A2", "2");
     wb.setCell("A3", "3");
     wb.setCell("B1", ":A1+A2+A3");
-    expect(wb.getValue("B1")).toMatchObject({ value: 6 });
+    expectMatchObject(wb.getValue("B1"), { value: 6 });
   });
 });
 
@@ -99,11 +100,11 @@ describe("core engine — incremental update on upstream edit", () => {
     wb.setCell("A1", "10");
     wb.setCell("A2", ":A1"); // 10
     wb.setCell("A3", ":A2"); // 10
-    expect(wb.getValue("A3")).toMatchObject({ value: 10 });
+    expectMatchObject(wb.getValue("A3"), { value: 10 });
 
     wb.setCell("A1", "100"); // edit the root
-    expect(wb.getValue("A2")).toMatchObject({ value: 100 });
-    expect(wb.getValue("A3")).toMatchObject({ value: 100 });
+    expectMatchObject(wb.getValue("A2"), { value: 100 });
+    expectMatchObject(wb.getValue("A3"), { value: 100 });
   });
 
   it("does not disturb unrelated cells", () => {
@@ -112,8 +113,8 @@ describe("core engine — incremental update on upstream edit", () => {
     wb.setCell("B1", "999"); // independent
     wb.setCell("A2", ":A1");
     wb.setCell("A1", "5");
-    expect(wb.getValue("A2")).toMatchObject({ value: 5 });
-    expect(wb.getValue("B1")).toMatchObject({ value: 999 });
+    expectMatchObject(wb.getValue("A2"), { value: 5 });
+    expectMatchObject(wb.getValue("B1"), { value: 999 });
   });
 });
 
@@ -122,14 +123,14 @@ describe("core engine — cycle detection → #CIRC!", () => {
     const wb = makeToy();
     wb.setCell("A1", ":A2");
     wb.setCell("A2", ":A1"); // closes the loop
-    expect(wb.getValue("A1")).toMatchObject({ code: "#CIRC!" });
-    expect(wb.getValue("A2")).toMatchObject({ code: "#CIRC!" });
+    expectMatchObject(wb.getValue("A1"), { code: "#CIRC!" });
+    expectMatchObject(wb.getValue("A2"), { code: "#CIRC!" });
   });
 
   it("marks a self-reference as #CIRC!", () => {
     const wb = makeToy();
     wb.setCell("A1", ":A1");
-    expect(wb.getValue("A1")).toMatchObject({ code: "#CIRC!" });
+    expectMatchObject(wb.getValue("A1"), { code: "#CIRC!" });
   });
 
   it("a longer cycle (A→B→C→A) flags all three", () => {
@@ -137,9 +138,9 @@ describe("core engine — cycle detection → #CIRC!", () => {
     wb.setCell("A1", ":B1");
     wb.setCell("B1", ":C1");
     wb.setCell("C1", ":A1");
-    expect(wb.getValue("A1")).toMatchObject({ code: "#CIRC!" });
-    expect(wb.getValue("B1")).toMatchObject({ code: "#CIRC!" });
-    expect(wb.getValue("C1")).toMatchObject({ code: "#CIRC!" });
+    expectMatchObject(wb.getValue("A1"), { code: "#CIRC!" });
+    expectMatchObject(wb.getValue("B1"), { code: "#CIRC!" });
+    expectMatchObject(wb.getValue("C1"), { code: "#CIRC!" });
   });
 });
 
@@ -149,9 +150,9 @@ describe("core engine — manual vs auto recalc", () => {
     wb.setCell("A1", "10");
     wb.setCell("A2", ":A1");
     // Not computed yet in manual mode.
-    expect(wb.getValue("A2")).toMatchObject({ kind: "empty" });
+    expectMatchObject(wb.getValue("A2"), { kind: "empty" });
     wb.recalcAll();
-    expect(wb.getValue("A2")).toMatchObject({ value: 10 });
+    expectMatchObject(wb.getValue("A2"), { value: 10 });
   });
 
   it("setMode toggles behaviour", () => {
@@ -160,7 +161,7 @@ describe("core engine — manual vs auto recalc", () => {
     wb.setCell("A2", ":A1");
     wb.setMode("auto");
     wb.recalcAll();
-    expect(wb.getValue("A2")).toMatchObject({ value: 3 });
+    expectMatchObject(wb.getValue("A2"), { value: 3 });
   });
 });
 
@@ -168,7 +169,7 @@ describe("core engine — bulk set + getValues snapshot", () => {
   it("setCells loads many cells then recalcs once", () => {
     const wb = makeToy();
     wb.setCells({ A1: "1", A2: "2", A3: ":A1+A2" });
-    expect(wb.getValue("A3")).toMatchObject({ value: 3 });
+    expectMatchObject(wb.getValue("A3"), { value: 3 });
   });
 
   it("getValues returns an A1-keyed snapshot", () => {
@@ -176,8 +177,8 @@ describe("core engine — bulk set + getValues snapshot", () => {
     wb.setCell("A1", "1");
     wb.setCell("B2", ":A1");
     const snap = wb.getValues();
-    expect(snap.A1).toMatchObject({ value: 1 });
-    expect(snap.B2).toMatchObject({ value: 1 });
+    expectMatchObject(snap.A1, { value: 1 });
+    expectMatchObject(snap.B2, { value: 1 });
   });
 });
 
@@ -268,8 +269,8 @@ describe("core engine — clearing a cell recalcs downstream", () => {
     const wb = makeToy();
     wb.setCell("A1", "10");
     wb.setCell("A2", ":A1");
-    expect(wb.getValue("A2")).toMatchObject({ value: 10 });
+    expectMatchObject(wb.getValue("A2"), { value: 10 });
     wb.setCell("A1", ""); // clear
-    expect(wb.getValue("A2")).toMatchObject({ value: 0 });
+    expectMatchObject(wb.getValue("A2"), { value: 0 });
   });
 });

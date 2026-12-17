@@ -33,8 +33,8 @@
  * diff against).
  */
 
-import { execFileSync } from "node:child_process";
 import * as path from "node:path";
+import { diffCommits } from "./gitexec.js";
 import {
   compilePatterns,
   matchCompiledPath,
@@ -60,8 +60,10 @@ import {
  * - The closing `--` ends the revisions. Without it, a committed file named
  *   like a revision makes git refuse to answer.
  *
- * Git is started directly with an argument list, so diffBase is never
- * interpreted by a shell.
+ * Git is started through `diffCommits` (see gitexec.ts): the repository's
+ * own `.git/config` cannot make it run a program, fetch, or read the work
+ * tree, and diffBase is resolved to a commit id before the diff runs, so it
+ * is never read as an option and never seen by a shell.
  *
  * For pushes to main, use `HEAD~1` as the base to compare against
  * the previous commit.
@@ -71,40 +73,35 @@ import {
  *
  * @param repoRoot - The repository root directory (contains .git).
  * @param diffBase - The git ref to compare against (default: "origin/main").
+ * @param timeoutMs - How long one git run may take (a FIFO include blocks
+ *   git forever); a timeout returns the empty list at once.
  * @returns List of changed file paths relative to repoRoot. Empty if diff fails.
  */
 export function getChangedFiles(
   repoRoot: string,
   diffBase: string = "origin/main",
+  timeoutMs: number = 30_000,
 ): string[] {
-  const diff = (...revisions: string[]): string[] =>
-    parseNulPaths(
-      execFileSync(
-        "git",
-        ["diff", "--no-renames", "--name-only", "-z", ...revisions, "--"],
-        {
-          cwd: repoRoot,
-          encoding: "utf-8",
-          timeout: 30000,
-          // Node's 1 MiB default would turn a very large diff into a failure.
-          maxBuffer: 64 * 1024 * 1024,
-          stdio: ["pipe", "pipe", "pipe"],
-        },
-      ),
-    );
+  const options = ["--no-renames", "--name-only", "-z"];
 
-  try {
-    // Try three-dot diff first (preferred for PR builds).
-    return diff(`${diffBase}...HEAD`);
-  } catch {
+  // Try three-dot diff first (preferred for PR builds).
+  let result = diffCommits(repoRoot, diffBase, "HEAD", options, { timeoutMs });
+  if (result.timedOut) {
+    // A git that blocks once blocks again: do not wait a second time.
+    return [];
+  }
+  if (!result.ok) {
     // Three-dot failed -- try two-dot fallback.
-    try {
-      return diff(diffBase, "HEAD");
-    } catch {
+    result = diffCommits(repoRoot, diffBase, "HEAD", options, {
+      mergeBase: false,
+      timeoutMs,
+    });
+    if (!result.ok) {
       // Both failed -- return empty list.
       return [];
     }
   }
+  return parseNulPaths(result.stdout.toString("utf-8"));
 }
 
 /**

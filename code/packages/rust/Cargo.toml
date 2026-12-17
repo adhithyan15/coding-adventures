@@ -1369,6 +1369,7 @@ members = [
     "ingotg1-isa",
     "ingotg1-netlist",
     "ingot8-isa-table-check",
+    "ingot8-oracle-ledger",
     "hnl-flat",
     "hnl-verilog",
     "hnl-aig",
@@ -1632,4 +1633,5 @@ members = [
   "sim-gba-audio-timer",
   "physics2d-kinematic",
   "game-anim-tick",
+  "audio-edit-core",
 ]

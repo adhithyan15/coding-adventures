@@ -1,0 +1,1 @@
+static a: u8 = 0; static b: u8 = 0; static c: u8 = 0; static d: u8 = 0; static e: u8 = 0; static f: u8 = 0; fn main() -> u8 { a = widen(0); b = widen(1); c = widen(9); d = widen(15); e = widen(8); f = widen(7); return d; }

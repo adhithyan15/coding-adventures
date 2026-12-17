@@ -4,6 +4,16 @@ All notable changes to this project will be documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage`; line threshold stays 80%). Test count unchanged (17).
+- `toMatchObject` and `.rejects.toThrow` are replaced by local `expectContainsEntries` / `expectRejectsWith` helpers (same assertions).
+- BUILD now builds `multi-directed-graph` and `neural-network` (their package exports resolve to `dist/`) and the test script passes `--conditions=compiled` so `matrix` resolves to its built CommonJS entry.
+- Known pre-existing issue, not fixed here: `tsc` (the `build` script) reports errors inside `node_modules/matrix/src/backends/cpu-rust-napi.ts` (missing Node types, reached through `preserveSymlinks`). The previous BUILD never ran `tsc`, so BUILD still does not run `npm run build`.
+
 ### Added
 
 - Added scalar `constant` node compilation through `LOAD_CONST`.

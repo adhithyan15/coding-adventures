@@ -1,3 +1,4 @@
+# build-tool: deps=typescript/test-bootstrap
 cd ..\transistors && npm ci --silent
 cd ..\logic-gates && npm ci --silent
 cd ..\arithmetic && npm ci --silent
@@ -14,5 +15,5 @@ cd ..\cpu-simulator && npm ci --silent
 cd ..\riscv-simulator && npm ci --silent
 cd ..\core && npm ci --silent
 cd ..\riscv-core-adapter && npm ci --silent && npm run build && npm run test:coverage
-npx vitest run --root ..\..\..\specs\fixtures\go-riscv-d05-v1\test-adapters\typescript --config "%CD%\vitest.config.ts" adapter.test.ts
-npx vitest run --root ..\..\..\specs\fixtures\rv32i-topology-v1\test-adapters\typescript --config "%CD%\vitest.config.ts" adapter.test.ts
+npm run test:fixture:d05
+npm run test:fixture:rv32i
