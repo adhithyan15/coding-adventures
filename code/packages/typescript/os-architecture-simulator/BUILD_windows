@@ -28,5 +28,5 @@ node --experimental-strip-types ../../../../code/specs/fixtures/os-architecture-
 if errorlevel 1 exit /b %errorlevel%
 node --experimental-strip-types ../../../../code/specs/fixtures/os-machine-v1/verify_boards.mjs
 if errorlevel 1 exit /b %errorlevel%
-npx vitest run --globals --root ../../../../code/specs fixtures/os-machine-v1/verify_riscv.test.ts
+node --test --experimental-transform-types --import ./tests/resolve-ts.mjs ../../../../code/specs/fixtures/os-machine-v1/verify_riscv.test.ts
 if errorlevel 1 exit /b %errorlevel%

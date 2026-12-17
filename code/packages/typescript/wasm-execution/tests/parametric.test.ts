@@ -2,7 +2,7 @@
  * Tests for parametric instruction handlers (drop, select).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { GenericVM } from "@coding-adventures/virtual-machine";
 import type { CodeObject } from "@coding-adventures/virtual-machine";
 import { makeVm, makeContext, i32, f64 } from "./helpers.js";

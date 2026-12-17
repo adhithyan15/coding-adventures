@@ -91,7 +91,12 @@ jobs:
       - name: Validate native TypeScript framework
         working-directory: code/packages/typescript/neural-framework
         run: |
-          npm --prefix ../matrix ci --omit=dev --ignore-scripts
+          # Mirrors the package BUILD: tests run on node:test with the local
+          # test-bootstrap, which must be installed and built first, and Node's
+          # native runner loads matrix's compiled entry (--conditions=compiled).
+          npm ci --prefix ../test-bootstrap --silent
+          npm run build --prefix ../test-bootstrap
+          (cd ../matrix && npm ci --ignore-scripts && npm run build)
           npm ci --ignore-scripts
           npm run build
           npm run test:coverage

@@ -218,11 +218,90 @@ impl Checker {
         }
         self.check_entry_point(root);
         self.check_static_ram(root);
+        // N17 (14b): E28 is a property of the tree's shape, so it is decided
+        // before any typing, after the program-level refusals above (the same
+        // slot nib-semantics gives it).
+        // N15: a reserved word used as a name is a *syntax* error in the
+        // oracle, decided before every other rule, so it is scanned for first.
+        self.refuse_reserved_names(root);
+        self.refuse_mixed_precedence(root);
         self.check_global_initializers(root);
         for decl in child_nodes(root) {
             if let Some(fn_decl) = fn_decl_node(decl) {
                 self.check_function(fn_decl);
             }
+        }
+    }
+
+    /// NIB00 N15: `break continue u4 u8 bcd bool` used as a name anywhere
+    /// (a declaration, a parameter, a use, a call) is `nib.E26-syntax`.  The
+    /// lexer hands them over as NAME tokens; the `type` rule's own keywords are
+    /// skipped.  Run before E28 so `let bool: u4 = lo(1 + 2 & 3);` is E26, as in
+    /// nib-semantics, where it is a parse error.
+    fn refuse_reserved_names(&mut self, root: &GrammarASTNode) {
+        let mut stack = vec![root];
+        while let Some(node) = stack.pop() {
+            if node.rule_name == "type" {
+                continue;
+            }
+            for child in &node.children {
+                if let ASTNodeOrToken::Token(t) = child {
+                    if t.effective_type_name() == "NAME" && is_reserved_name(&t.value) {
+                        self.error(format!("{E26}: `{}` is a reserved word", t.value), node);
+                        return;
+                    }
+                }
+            }
+            stack.extend(child_nodes(node).into_iter().rev());
+        }
+    }
+
+    /// NIB00 N17 (14b): `nib.E28-mixed-precedence`.
+    ///
+    /// A chain of the additive, shift or bitwise level is refused when one of
+    /// its operands is an *unparenthesised* operator of a *different* one of
+    /// the three levels.  Nib's bitwise operators bind tighter than `+`
+    /// (unlike C), so `a + b & c` is `a + (b & c)`, which most readers
+    /// misread; the refusal costs one pair of parentheses.
+    ///
+    /// ```text
+    /// a + b & c        // E28: bitwise operand of +
+    /// a << 1 + b       // E28: shift operand of +
+    /// (a + b) & c      // accepted: the operand is parenthesised
+    /// a & b | c        // accepted: one level, left-associative
+    /// ~a & b           // accepted: `~` is not a binary level
+    /// a + b < c & d    // accepted: `<` is the parent of both, not one of the three
+    /// ```
+    ///
+    /// The whole tree is walked (dead code, initialisers and `for` bounds
+    /// included), with an explicit stack so a deep tree cannot overflow it.
+    fn refuse_mixed_precedence(&mut self, root: &GrammarASTNode) {
+        let mut stack = vec![root];
+        while let Some(node) = stack.pop() {
+            // A chain node with no operator token is a pure wrapper (the
+            // grammar nests one rule per level); only a real operator counts.
+            let has_operator = node
+                .children
+                .iter()
+                .any(|c| matches!(c, ASTNodeOrToken::Token(_)));
+            if let Some(level) = mixable_level(&node.rule_name).filter(|_| has_operator) {
+                if child_nodes(node)
+                    .into_iter()
+                    .any(|operand| operand_level(operand).is_some_and(|l| l != level))
+                {
+                    self.error(
+                        format!(
+                            "{E28}: operators of the additive, shift and bitwise levels \
+                             cannot be mixed without parentheses"
+                        ),
+                        node,
+                    );
+                    return;
+                }
+            }
+            // Reverse so the first child is popped first: the first violation
+            // in source order is the one reported.
+            stack.extend(child_nodes(node).into_iter().rev());
         }
     }
 
@@ -283,6 +362,16 @@ impl Checker {
             let Some(name) = first_name(node) else {
                 continue;
             };
+            // N17 (14a): the four built-ins occupy the global function
+            // namespace, so a `fn`, `const` or `static` named like one is a
+            // duplicate of a declaration that is "already there".
+            if is_builtin_name(&name) {
+                self.error(
+                    format!("{E11}: `{name}` is a built-in function and cannot be declared"),
+                    node,
+                );
+                return true;
+            }
             if !seen.insert(name.clone()) {
                 self.error(format!("{E11}: `{name}` is declared more than once"), node);
                 return true;
@@ -592,7 +681,8 @@ impl Checker {
             self.error(format!("{E26}: `{name}` is a reserved word"), node);
             return;
         }
-        if self.fns.contains_key(name) {
+        // N17 (14a): the built-ins are functions of the same namespace.
+        if self.fns.contains_key(name) || is_builtin_name(name) {
             self.error(
                 format!("{E12}: local `{name}` shadows the function `{name}`"),
                 node,
@@ -626,7 +716,14 @@ impl Checker {
         match stmt.rule_name.as_str() {
             "let_stmt" => {
                 let name = first_name(stmt).unwrap_or_else(|| "<unknown>".to_string());
-                self.reject_function_name_local(&name, stmt);
+                // N15: a reserved word is a syntax error and wins; the clash
+                // with a function name is decided AFTER the initialiser, as
+                // nib-semantics does (the name is declared at the END of its
+                // own statement, N7), so `let hi: u4 = x >> 4;` with `x: u8`
+                // is E02 (the initialiser), not E12.
+                if is_reserved_name(&name) {
+                    self.error(format!("{E26}: `{name}` is a reserved word"), stmt);
+                }
                 let declared = child_nodes(stmt)
                     .into_iter()
                     .find(|node| node.rule_name == "type")
@@ -645,6 +742,7 @@ impl Checker {
                 }
                 // The name is visible from the END of its own statement
                 // (N7), so it is declared after the initialiser is typed.
+                self.reject_function_name_local(&name, stmt);
                 self.declare_local(&name, LocalKind::Var, stmt);
                 env.insert(name, declared);
             }
@@ -710,7 +808,12 @@ impl Checker {
                 // declared type is the context for both range bounds and is in
                 // scope for the body.
                 let var = first_name(stmt).unwrap_or_else(|| "<loopvar>".to_string());
-                self.reject_function_name_local(&var, stmt);
+                // N15 first (a reserved word is a syntax error); the clash with
+                // a function name is decided after the bounds, as in
+                // nib-semantics (the variable is declared in the body's scope).
+                if is_reserved_name(&var) {
+                    self.error(format!("{E26}: `{var}` is a reserved word"), stmt);
+                }
                 let var_ty = child_nodes(stmt)
                     .into_iter()
                     .find(|node| node.rule_name == "type")
@@ -741,6 +844,7 @@ impl Checker {
                     // its type refusal (only the first refusal is kept).
                     self.refuse_nonconst_bound(bound, &var);
                 }
+                self.reject_function_name_local(&var, stmt);
                 let mut body_env = env.clone();
                 body_env.insert(var.clone(), var_ty);
                 if let Some(body) = child_nodes(stmt)
@@ -1203,7 +1307,13 @@ impl Checker {
 
         // NIB00 N10/N13: `print` is not a Nib construct, so `print(x)` is an
         // ordinary unknown function (E10) like any other undeclared name.
-        let Some((params, ret)) = self.fns.get(&name).cloned() else {
+        //
+        // N17 (14a): `lo hi widen digit` are looked up first.  No user
+        // function can share their names (E11), so the order is not
+        // observable; they follow the ordinary call rules (arity E07,
+        // argument type E08, literal range E01) with their fixed signatures.
+        let signature = builtin_signature(&name).or_else(|| self.fns.get(&name).cloned());
+        let Some((params, ret)) = signature else {
             self.error(format!("{E10}: unknown function `{name}`"), node);
             for arg in args {
                 self.infer_expr(arg, env, Want::Any);
@@ -1314,6 +1424,74 @@ impl Checker {
             line: node.start_line.unwrap_or(1),
             column: node.start_column.unwrap_or(1),
         });
+    }
+}
+
+/// NIB00 N17 (14a): the four conversion built-ins.  They are total and pure,
+/// and are called like functions:
+///
+/// | built-in    | signature       | value                     |
+/// |-------------|-----------------|---------------------------|
+/// | `lo(x)`     | `u8 -> u4`      | `x mod 16`                |
+/// | `hi(x)`     | `u8 -> u4`      | `floor(x / 16)`           |
+/// | `widen(x)`  | `u4 -> u8`      | the same integer          |
+/// | `digit(x)`  | `bcd -> u4`     | the same integer (0 to 9) |
+///
+/// There is deliberately no `u4 -> bcd` (partial) and no `bool` conversion.
+fn builtin_signature(name: &str) -> Option<(Vec<NibType>, Option<NibType>)> {
+    match name {
+        "lo" | "hi" => Some((vec![NibType::U8], Some(NibType::U4))),
+        "widen" => Some((vec![NibType::U4], Some(NibType::U8))),
+        "digit" => Some((vec![NibType::Bcd], Some(NibType::U4))),
+        _ => None,
+    }
+}
+
+/// True for the four built-in names (case-sensitive: `Lo` is an ordinary name).
+fn is_builtin_name(name: &str) -> bool {
+    builtin_signature(name).is_some()
+}
+
+/// The precedence level of N6 for the three levels that may not be mixed
+/// without parentheses (N17, 14b), named by the grammar rule that holds the
+/// chain: 5 additive (`+ - +% +?`), 6 shift (`<< >>`), 7 bitwise (`& | ^`).
+/// `nib.grammar` gives each level its own rule, and every operator token of a
+/// chain belongs to that rule's level, so the rule name is the level.
+fn mixable_level(rule: &str) -> Option<u8> {
+    match rule {
+        "add_expr" => Some(5),
+        "shift_expr" => Some(6),
+        "bitwise_expr" => Some(7),
+        _ => None,
+    }
+}
+
+/// The level of the *unparenthesised binary operator* an operand node stands
+/// for, or `None` when the operand is not one (a literal, a name, a call, a
+/// unary operation, a parenthesised expression, or a binary operator of some
+/// other level such as `<` or `&&`).
+///
+/// The grammar tree wraps every operand in one node per precedence level, so
+/// `b` in `a + b` arrives as the nest `shift_expr`, `mul_expr`, `bitwise_expr`,
+/// `unary_expr`, `primary`.  A chain node with no operator token is such a wrapper: look
+/// through it.  The walk stops at `primary`, which is where a parenthesised
+/// expression lives (`LPAREN expr RPAREN`): that is exactly how parentheses
+/// exempt an operand, with no change to the parser or the grammar.
+fn operand_level(mut node: &GrammarASTNode) -> Option<u8> {
+    loop {
+        let has_operator = node
+            .children
+            .iter()
+            .any(|c| matches!(c, ASTNodeOrToken::Token(_)));
+        if has_operator {
+            return mixable_level(&node.rule_name);
+        }
+        match child_nodes(node).as_slice() {
+            [only] if is_chain_rule(&node.rule_name) || node.rule_name == "expr" => {
+                node = only;
+            }
+            _ => return None,
+        }
     }
 }
 
@@ -1494,6 +1672,7 @@ const E23: &str = "nib.E23-void-value";
 const E24: &str = "nib.E24-nonconst-init";
 const E26: &str = "nib.E26-syntax";
 const E27: &str = "nib.E27-limit";
+const E28: &str = "nib.E28-mixed-precedence";
 
 /// Names the lexer does not reserve but NIB00 N15 does ("also reserved in
 /// v1"): the type names and the two loop words Nib refuses.  Using one as a
