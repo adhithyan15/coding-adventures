@@ -206,8 +206,8 @@ export const LEX_ERROR = "LEX_ERROR";
 
 /**
  * Everything the next token depends on (F12): position, line and column,
- * the group stack, the skip flag, the last token (F10 transitions read it),
- * bracket depths, trivia waiting for the next token, and the counters.
+ * the group stack, the skip flag, the last token, bracket depths, trivia
+ * waiting for the next token, and the counters.
  * Immutable: restoring one never changes it.
  */
 export interface LexerSnapshot {
@@ -708,6 +708,9 @@ export class GrammarLexer {
   /** F12: whether nextToken/snapshot/restore has applied the pre-tokenize hooks. */
   private _incrementalStarted: boolean = false;
 
+  /** F12: whether tokenize() has run; the one-at-a-time API then refuses. */
+  private _wholeStreamStarted: boolean = false;
+
   /** F12: tokens returned by nextToken so far, for the `maxTokens` cap. */
   private _incrementalCount: number = 0;
 
@@ -958,6 +961,12 @@ export class GrammarLexer {
    *         reserved keyword is used, or indentation is inconsistent.
    */
   tokenize(): Token[] {
+    // One lexer, one way of lexing: tokenize() would apply the pre-tokenize
+    // hooks a second time and lex from wherever nextToken() stopped.
+    if (this._incrementalStarted) {
+      throw new Error("tokenize: this lexer is already lexing one token at a time");
+    }
+    this._wholeStreamStarted = true;
     // Stage 1: Pre-tokenize hooks transform the source text.
     if (this._preTokenizeHooks.length > 0) {
       let source = this._source;
@@ -1139,10 +1148,17 @@ export class GrammarLexer {
       );
     }
     if (this._incrementalStarted) return;
-    this._incrementalStarted = true;
-    for (const hook of this._preTokenizeHooks) {
-      this._source = hook(this._source);
+    if (this._wholeStreamStarted) {
+      throw new Error("nextToken/snapshot/restore: this lexer already ran tokenize()");
     }
+    // All hooks or none: if one throws, nothing is marked as started and
+    // the source is left as it was.
+    let source = this._source;
+    for (const hook of this._preTokenizeHooks) {
+      source = hook(source);
+    }
+    this._source = source;
+    this._incrementalStarted = true;
   }
 
   /**

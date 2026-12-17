@@ -108,6 +108,33 @@ describe("nextToken() reproduces tokenize()", () => {
     }
   }
 
+  it("refuses tokenize() once one-at-a-time lexing has started", () => {
+    const lexer = new GrammarLexer("a b", slashGrammar(false));
+    lexer.nextToken();
+    expect(() => lexer.tokenize()).toThrow(/already lexing one token at a time/);
+  });
+
+  it("refuses one-at-a-time lexing once tokenize() has run", () => {
+    const lexer = new GrammarLexer("a b", slashGrammar(false));
+    lexer.tokenize();
+    expect(() => lexer.nextToken()).toThrow(/already ran tokenize/);
+    expect(() => lexer.snapshot()).toThrow(/already ran tokenize/);
+  });
+
+  it("leaves the lexer unstarted when a pre-tokenize hook throws", () => {
+    const lexer = new GrammarLexer("a", slashGrammar(false));
+    let fail = true;
+    lexer.addPreTokenize((s) => `${s} b`);
+    lexer.addPreTokenize((s) => {
+      if (fail) throw new TypeError("hook failed");
+      return s;
+    });
+    expect(() => lexer.nextToken()).toThrow(TypeError);
+    fail = false;
+    // The first hook's output was not kept, so it applies exactly once.
+    expect(pullAll(lexer).map((t) => t.value)).toEqual(["a", "b", ""]);
+  });
+
   it("keeps returning EOF after the end", () => {
     const lexer = new GrammarLexer("a", slashGrammar(false));
     expect(lexer.nextToken().type).toBe("NAME");
