@@ -1367,6 +1367,7 @@ members = [
     "ingot4-oracles",
     "ingot4-isa",
     "ingotg1-isa",
+    "ingotg1-netlist",
     "hnl-flat",
     "hnl-verilog",
     "hnl-aig",

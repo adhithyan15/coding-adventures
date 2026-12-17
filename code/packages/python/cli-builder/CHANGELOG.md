@@ -7,6 +7,12 @@ This project adheres to [Semantic Versioning](https://semver.org/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- Port test suite off `pytest` onto `python/test-bootstrap` (`tests/run_tests.py`).
+
 ## [1.1.0] — 2026-03-22
 
 ### Added

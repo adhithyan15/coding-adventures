@@ -1,7 +1,8 @@
 # ING05 - Ingot brick kit v1: reusable, validated hardware bricks
 
 **Status:** Draft for owner review. Specification only: no implementation code
-comes with this document.
+comes with this document. The section 8 owner questions were answered on
+2026-12-15 with "Accept all defaults".
 **Depends on (read first):** [ING00](ING00-ingot-cpu-family.md) (the chip
 contract, gates G1-G7 and G-sec, section 9.3 "the kit never depends on a chip"),
 [ING01](ING01-ingot-scaling-roadmap.md) (section 4 defines what a brick is and
@@ -1524,7 +1525,8 @@ slice).
 Closed by the owner's earlier decision: the order of the two microcontrollers
 (either; Ingot-8 will also be built).
 
-**Settled with defaults** (proceed on these unless the owner objects):
+**Settled with defaults** (proceed on these unless the owner objects). Owner:
+defaults accepted (2026-12-15), items 1, 2, 3, 5, 6 and 7 below:
 
 1. **Brick id family.** `gate/brick/<name>/<slug>/<obligation>` with chip token
    `brick`. Note: this is an **ING00 section 6.1 amendment**, made in K1b (no
@@ -1544,17 +1546,19 @@ Closed by the owner's earlier decision: the order of the two microcontrollers
    the brick slices; ING04 owns the ISA, the oracle ledger, `cbus4` semantics and
    the chip; GPU00 owns G1 and the VGA numbers.
 
-**Still open for the owner:**
+**Formerly open for the owner.** Owner: default accepted (2026-12-15) for both
+items below:
 
 4. **On-die RAM cap.** Default: **1,024 bits** (the engine's `MAX_STATE_BITS`),
    so `ram-reg-chip` (320 bits) fits and Ingot-8M's 256 bytes (2,048 bits) needs
    either a macro behind the `sram-port` contract or an engine change raising the
-   limit. Decide after B3 measures real cell counts.
+   limit. Decide after B3 measures real cell counts. (Owner: default accepted,
+   2026-12-15; the B3 measurement decision still stands.)
 8. **Retiring Ingot-4's chip-scoped evidence ids.** Default: **keep them**; they
    continue as `brick-cite` rows. Retiring `gate/ingot4/regfile-16x4/*` and the
    stack ids in favour of `gate/brick/...` would change `hw-claims.json`, the
    report and `ingot4-ids.proposed.json`, and is a separate change the owner
-   approves.
+   approves. (Owner: default accepted, 2026-12-15.)
 
 ---
 

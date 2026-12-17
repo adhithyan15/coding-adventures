@@ -8836,6 +8836,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingotg1-netlist"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "ingotg1-isa",
+]
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"

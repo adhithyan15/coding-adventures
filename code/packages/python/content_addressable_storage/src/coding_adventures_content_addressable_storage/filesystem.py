@@ -23,7 +23,7 @@ from contextlib import contextmanager, suppress
 from .core import BackendError, CorruptObject, Digest, InvalidDigest, ObjectTooLarge
 
 
-class FileBackend:
+class LinuxFileBackend:
     """Bind an explicit root and byte bound; own/close its directory descriptor.
 
     Object layout is root/algorithm/hex. No environment, clock, randomness,
@@ -46,8 +46,8 @@ class FileBackend:
         self._root_fd: int | None = os.open(
             root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW | os.O_CLOEXEC
         )
-        self._max_bytes = max_object_bytes
-        self._counter = 0
+        self._max_bytes: int = max_object_bytes
+        self._counter: int = 0
 
     def close(self) -> None:
         """Release only the descriptor owned by this binding; repeat safely."""
@@ -55,7 +55,7 @@ class FileBackend:
             fd, self._root_fd = self._root_fd, None
             os.close(fd)
 
-    def __enter__(self) -> FileBackend:
+    def __enter__(self) -> LinuxFileBackend:
         self._root()
         return self
 
@@ -238,3 +238,8 @@ class FileBackend:
             except KeyError:
                 self._publish(address, data, directory)
                 return self._read_object(address, directory)
+
+
+# Backwards-compatible alias for the pre-rename import path. New code uses
+# LinuxFileBackend; MacFileBackend (macos.py) is the macOS profile.
+FileBackend = LinuxFileBackend
