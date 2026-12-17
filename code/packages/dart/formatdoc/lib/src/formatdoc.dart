@@ -289,7 +289,13 @@ Doc group(Doc content) => DocGroup(content);
 
 /// Increase indentation by [levels] for broken lines inside
 /// [content]. Pass `0` to be a no-op.
+///
+/// Throws a [RangeError] for negative [levels]: the crate's `usize`
+/// cannot express them.
 Doc indent(Doc content, int levels) {
+  if (levels < 0) {
+    throw RangeError('indent requires levels >= 0');
+  }
   if (levels == 0) {
     return content;
   }
@@ -538,13 +544,28 @@ class _MutableLine {
 /// Realise a [Doc] into a [DocLayoutTree].
 ///
 /// Throws a [RangeError] if `options.printWidth == 0` (the crate
-/// panics; both are untyped failures). All other inputs are accepted;
-/// a sufficiently-narrow width may produce a tree where individual
+/// panics; both are untyped failures). Negative `indentWidth` /
+/// `lineHeight`, and negative levels on a raw [DocIndent], also
+/// throw — the crate's `usize` cannot express them
+/// (representability-first). All other inputs are accepted; a
+/// sufficiently-narrow width may produce a tree where individual
 /// lines exceed `printWidth` (atoms that don't fit can't be broken —
 /// by design, no layout is "wrong," just over-budget).
+///
+/// Resource note for embedders: this mirrors the crate's algorithm
+/// exactly, including its costs — group fitting rescans flat
+/// content, so adversarial group counts cost quadratic time, and
+/// huge-but-valid widths allocate accordingly. Cap untrusted input
+/// size before calling.
 DocLayoutTree layoutDoc(Doc doc, LayoutOptions options) {
   if (options.printWidth <= 0) {
     throw RangeError('layoutDoc requires printWidth > 0');
+  }
+  if (options.indentWidth < 0) {
+    throw RangeError('layoutDoc requires indentWidth >= 0');
+  }
+  if (options.lineHeight < 0) {
+    throw RangeError('layoutDoc requires lineHeight >= 0');
   }
   return _Realiser(options).run(doc);
 }
@@ -595,6 +616,14 @@ class _Realiser {
             ),
           );
         case DocIndent(:final levels, :final content):
+          // The crate's `usize` levels cannot be negative; Dart's
+          // `int` can (raw constructor), which would drive column
+          // math negative and the render gap-fill unbounded — fail
+          // loud (representability-first). Huge-but-valid sizes cost
+          // what the mirrored algorithm costs (see [layoutDoc]).
+          if (levels < 0) {
+            throw RangeError('layoutDoc requires indent levels >= 0');
+          }
           stack.add(
             _Command(
               indentLevels: cmd.indentLevels + levels,
@@ -835,6 +864,12 @@ int _visibleWidth(String s) => s.runes.length;
 /// formatters that just want a `String`. Each line is
 /// `<indent spaces><spans concatenated>`; lines are joined by `\n`.
 /// No trailing newline.
+///
+/// Throws a [RangeError] on negative `indentColumns` / `column`:
+/// hand-built trees can carry them (Dart `int`), but the crate's
+/// `usize` cannot, and the gap-fill below would scale with their
+/// magnitude (representability-first). Trees from [layoutDoc] are
+/// provably non-negative.
 String renderText(DocLayoutTree layout) {
   final out = StringBuffer();
   for (var i = 0; i < layout.lines.length; i++) {
@@ -842,11 +877,17 @@ String renderText(DocLayoutTree layout) {
       out.write('\n');
     }
     final line = layout.lines[i];
+    if (line.indentColumns < 0) {
+      throw RangeError('renderText requires indentColumns >= 0');
+    }
     for (var s = 0; s < line.indentColumns; s++) {
       out.write(' ');
     }
     var col = line.indentColumns;
     for (final span in line.spans) {
+      if (span.column < 0) {
+        throw RangeError('renderText requires span column >= 0');
+      }
       while (col < span.column) {
         out.write(' ');
         col += 1;
