@@ -105,6 +105,12 @@ An override is a complete standalone recipe, not a patch applied to the
 canonical `BUILD`. It must therefore preserve every canonical repository-local
 prerequisite and install the complete closure in dependency order before
 building the package itself.
+The Go build tool reads `# build-tool: deps=...` from the selected front only;
+it does not inherit that declaration from the shared `BUILD`. A platform
+override must therefore repeat every repository dependency needed by its
+recipe. Selection tests for a package with declared sibling dependencies must
+feed the selected platform content through the dependency resolver and assert
+that the required edges remain present.
 Lua packages whose canonical recipe installs sibling rocks require a
 `BUILD_windows` recipe with the same sibling closure, Windows path and redirect
 syntax, and equivalent dependency-resolution hardening. Each BUILD line runs
@@ -139,6 +145,49 @@ The parts of a hand-off line outside its quoted payload are still `cmd`'s:
 Single quotes are not quotes to `cmd` (it still splits `bash -c 'a && b'` at
 the `&&` and redirects at a `>` inside them), so a hand-off payload must be
 double-quoted.
+
+A Python `unittest discover` command in `BUILD_windows` must use a Windows
+`PYTHONPATH` list separator (`;`) and cmd-recognized double quotes around a
+file-pattern argument. The selected command must discover at least one test;
+zero discovered tests are a build failure, never a skip or a passing result.
+The regression check must verify that platform discovery selects the
+`BUILD_windows` override and that its pattern finds the package's test files.
+
+#### Test controllers must bind the exact local revision
+
+The scalar-affine VM experiment's ordinary source-test command uses a small
+cross-platform test runner. Before importing or discovering tests, that runner
+must read the repository's actual `HEAD` with `git rev-parse --verify
+HEAD^{commit}` (without a shell), validate a 40-character lowercase object ID,
+and provide it as `NN59_LOCAL_SOURCE_REVISION` to the child test process. If a
+caller already supplied that variable, the runner must reject a mismatch; it
+must not trust a label or invent a revision. It must preserve the separate,
+explicitly selected `NN59_INSTALLED_PROFILE` input and must fail if discovery
+selects zero tests.
+
+The Git probe must be bound to the repository containing the runner. Git
+environment variables can redirect even a `git -C <root>` command to another
+repository, so the probe must remove all `GIT_*` variables case-insensitively
+from its child environment while retaining ordinary process inputs. The
+runner's own repository root comes from its resolved file path; it must not
+accept a caller-selected alternate root.
+
+The test controller's temporary Git fixtures follow the same isolation rule.
+Every Git subprocess started by the local runner tests must receive a child
+environment with all `GIT_*` names removed case-insensitively. A regression
+must select an alternate temporary caller repository through ambient
+`GIT_DIR`/`GIT_WORK_TREE`, create a second temporary fixture, and prove that
+the fixture commit is created in its own directory while the caller's HEAD,
+config and working tree remain unchanged. The test must not use the shared
+checkout as the redirected caller repository.
+
+`NN59_LOCAL_SOURCE_REVISION` identifies the checked-out commit only. It does
+not attest that a dirty working tree equals that commit. The local controller
+records hashes for its consumed source files, including changed working-tree
+bytes, and its result remains `LOCAL_DEVELOPMENT`; neither the commit ID nor
+those hashes establish a public producer, release, or source-attestation
+claim. The Unix and Windows BUILD fronts must invoke the same runner so the
+exact-revision precondition is consistent across platforms.
 
 The failure mode is quiet, which is why this is validated rather than left to
 CI. `where swift >/dev/null 2>/dev/null && swift test || echo skipping` never
@@ -370,6 +419,13 @@ plan if the consumer is missing from discovery.
 | Consumer | Selected by |
 |---|---|
 | `rust/mosaic-package-resolver` | any `mosaic-package.toml`, `.mil`, `.mll`, or `.msl` under `code/` |
+| `sites/products` | every listed `code/specs/` or `code/sites/` document referenced by product data or product prose |
+
+The products document-input list is an exact list of files the renderer may
+read. Its drift test must walk product records and prose, require each
+referenced tracked document to select the products site, and retain negative
+controls for paths the site does not read. Adding a product reference without
+adding its source document to that list can leave rendered documentation stale.
 
 #### Cargo dev-dependency test triggers
 
