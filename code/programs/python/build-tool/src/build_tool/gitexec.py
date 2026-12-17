@@ -59,6 +59,10 @@ right after ``diff``::
                                     the caller reads as "no changed lines"
     --no-relative                   diff.relative cannot cut the change
                                     list down to the current subdirectory
+    --inter-hunk-context=0          diff.interHunkContext cannot fuse nearby
+                                    hunks, which would turn the unchanged
+                                    lines between them into context a hunk
+                                    classifier reads as the hunk's toolchain
 
 The environment is the inherited one, overridden by::
 
@@ -68,6 +72,9 @@ The environment is the inherited one, overridden by::
     GIT_TERMINAL_PROMPT=0      never wait for a password
     GIT_OPTIONAL_LOCKS=0       do not write the index while reading
     GIT_NO_REPLACE_OBJECTS=1   refs/replace cannot swap what a diff sees
+    GIT_GRAFT_FILE=/dev/null   .git/info/grafts cannot rewrite ancestry,
+                               which would move the merge base forward and
+                               hide committed changes from the change list
 
 No fetch at all, not even over https. A fetch's destination is chosen by
 the repository (``remote.<name>.url``, ``url.<base>.insteadOf``), and its
@@ -99,7 +106,7 @@ Example::
     -> ["--no-pager", "--work-tree=.", "-c", "core.fsmonitor=false", ...,
         "diff", "--no-ext-diff", "--no-textconv", "--submodule=short",
         "--ignore-submodules=none", "--no-color", "--text", "--no-relative",
-        "--name-only", "a...b"]
+        "--inter-hunk-context=0", "--name-only", "a...b"]
 """
 
 from __future__ import annotations
@@ -138,6 +145,7 @@ DIFF_ARGS: tuple[str, ...] = (
     "--no-color",
     "--text",
     "--no-relative",
+    "--inter-hunk-context=0",
 )
 
 HARDENED_ENV: dict[str, str] = {
@@ -146,6 +154,7 @@ HARDENED_ENV: dict[str, str] = {
     "GIT_TERMINAL_PROMPT": "0",
     "GIT_OPTIONAL_LOCKS": "0",
     "GIT_NO_REPLACE_OBJECTS": "1",
+    "GIT_GRAFT_FILE": _NULL_DEVICE,
 }
 
 

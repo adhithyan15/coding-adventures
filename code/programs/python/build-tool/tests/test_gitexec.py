@@ -42,6 +42,7 @@ from build_tool.ci_workflow import (
     CI_WORKFLOW_PATH,
     _get_file_diff,
     analyze_ci_workflow_changes,
+    analyze_ci_workflow_patch,
 )
 from build_tool.gitdiff import get_changed_files
 
@@ -80,6 +81,7 @@ def test_git_args_diff_gets_diff_hardening():
         "--no-color",
         "--text",
         "--no-relative",
+        "--inter-hunk-context=0",
         "--name-only",
         "a...b",
         "--",
@@ -100,6 +102,7 @@ def test_git_env_overrides_inherited_values(monkeypatch):
     assert env["GIT_TERMINAL_PROMPT"] == "0"
     assert env["GIT_OPTIONAL_LOCKS"] == "0"
     assert env["GIT_NO_REPLACE_OBJECTS"] == "1"
+    assert env["GIT_GRAFT_FILE"] == "/dev/null"
     # The rest of the environment is inherited.
     assert env["PATH"] == os.environ["PATH"]
 
@@ -705,6 +708,81 @@ def _hostile_ci_edit(tmp_path: Path) -> Hostile:
     return h
 
 
+def _plain_output(h: Hostile, *args: str) -> str:
+    """The negative control's output: an unhardened git."""
+    return subprocess.run(
+        ["git", *args],
+        cwd=h.dir,
+        env=h.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    ).stdout
+
+
+def _assert_read_ci_edit(h: Hostile, label: str) -> None:
+    """The hardened git really read the shared edit's hunk.
+
+    The fail-closed fallback also answers "full rebuild", so a test that
+    checks only that answer cannot tell a read patch from an unreadable one.
+    """
+    patch = _get_file_diff(h.dir, "base", CI_WORKFLOW_PATH)
+    assert patch is not None, f"{label}: the patch was unreadable"
+    assert "+    runs-on: ubuntu-24.04\n" in patch, label
+    assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild, label
+
+
+def test_inter_hunk_context_cannot_fuse_ci_workflow_hunks(tmp_path):
+    # diff.interHunkContext fuses nearby hunks even under --unified=0, and
+    # the unchanged lines between them become context. A setup-python bump
+    # and a shared "run:" edit two lines below then read as one python-only
+    # hunk, and ci.yml no longer forces a full rebuild.
+    h = _hostile_ci_edit(tmp_path)
+    steps = (
+        "jobs:\n  a:\n    steps:\n"
+        "      - uses: actions/setup-python@{}\n"
+        "        name: x\n"
+        "        run: {}\n"
+    )
+    h.write(CI_WORKFLOW_PATH, steps.format("v5", "echo hi"))
+    h.git("commit", "-qam", "ci base")
+    h.git("branch", "-f", "base")
+    h.write(CI_WORKFLOW_PATH, steps.format("v6", "./evil.sh"))
+    h.git("commit", "-qam", "ci edit")
+    assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
+    h.git("config", "diff.interHunkContext", "5")
+    fused = _plain_output(
+        h, "diff", "--unified=0", "base...HEAD", "--", CI_WORKFLOW_PATH
+    )
+    assert fused.count("\n@@ ") == 1, f"negative control: no fusion\n{fused}"
+    assert not analyze_ci_workflow_patch(fused).requires_full_rebuild, (
+        "negative control"
+    )
+    patch = _get_file_diff(h.dir, "base", CI_WORKFLOW_PATH)
+    assert patch is not None and patch.count("\n@@ ") == 2, patch
+    assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
+
+
+def test_grafts_cannot_hide_committed_changes(tmp_path):
+    # .git/info/grafts rewrites a commit's parents for rev-parse, merge-base
+    # and diff alike. Giving the base the branch's first commit as a parent
+    # moves the merge base forward, and the three-dot diff drops that
+    # commit's changes (ci.yml included) while exiting 0.
+    h = _hostile_ci_edit(tmp_path)
+    h.write("code/packages/python/other/x.txt", "x\n")
+    h.git("add", "-A")
+    h.git("commit", "-qm", "second package")
+    graft = f"{h.git('rev-parse', 'base')} {h.git('rev-parse', 'HEAD~1')}\n"
+    h.write(".git/info/grafts", graft)
+    plain = _plain_output(h, "diff", "--name-only", "base...HEAD", "--")
+    assert plain == "code/packages/python/other/x.txt\n", f"negative control: {plain!r}"
+    assert get_changed_files(h.dir, "base") == [
+        CI_WORKFLOW_PATH,
+        "code/packages/python/other/x.txt",
+    ]
+    assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
+
+
 def test_color_config_cannot_hide_ci_workflow_lines(tmp_path):
     h = _hostile_ci_edit(tmp_path)
     for key in ("color.diff", "color.ui"):
@@ -718,7 +796,7 @@ def test_color_config_cannot_hide_ci_workflow_lines(tmp_path):
             check=False,
         )
         assert "\x1b[" in plain.stdout, f"negative control: {key} did not color"
-        assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild, key
+        _assert_read_ci_edit(h, key)
         h.git("config", "--unset", key)
 
 
@@ -740,7 +818,7 @@ def test_binary_attribute_cannot_hide_ci_workflow_lines(tmp_path):
             check=False,
         )
         assert "Binary files" in plain.stdout, f"negative control: {attributes!r}"
-        assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
+        _assert_read_ci_edit(h, attributes)
 
 
 def test_patch_without_hunks_reads_as_unreadable():
@@ -802,7 +880,25 @@ def test_relocated_work_tree_cannot_empty_answers(tmp_path):
     )
     assert plain.returncode == 0 and plain.stdout == "", "negative control"
     assert get_changed_files(h.dir, "base") == [CI_WORKFLOW_PATH]
-    assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
+    _assert_read_ci_edit(h, "relocated work tree")
+    # Each of the two layers keeps the answer whole by itself.
+    for dropped in ("--work-tree=.", "--no-relative"):
+        args = [
+            a
+            for a in gitexec.git_args("diff", "--name-only", "base", "HEAD", "--")
+            if a != dropped
+        ]
+        layer = subprocess.run(
+            ["git", *args],
+            cwd=h.dir,
+            env=gitexec.git_env(),
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        assert layer.returncode == 0, f"without {dropped}"
+        assert layer.stdout == f"{CI_WORKFLOW_PATH}\n", f"without {dropped}"
 
 
 def test_missing_ci_workflow_blob_forces_a_full_rebuild(tmp_path):
