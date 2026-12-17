@@ -1,0 +1,378 @@
+package CodingAdventures::BuildTool::GitExec;
+
+# GitExec.pm -- the build tool's one way to start git
+# ===================================================
+#
+# Why one door
+# ------------
+#
+# A repository's own configuration file, .git/config, can name programs for
+# git to run while it only *reads*:
+#
+#   diff.external, diff.<driver>.command    an external diff program
+#   diff.<driver>.textconv                  a filter run on each file's
+#                                           content
+#   core.fsmonitor                          a file-system monitor program
+#   remote.<name>.uploadpack, core.sshCommand, credential helpers,
+#   core.alternateRefsCommand               run by a fetch; a partial clone
+#                                           fetches a missing object on
+#                                           demand during a diff
+#
+# An earlier build step with write access to the checkout could plant any of
+# these, and the build tool's next `git diff` would run it with the build
+# tool's authority (issues #21793 and #21847). This module closes those
+# doors for every git command the build tool runs, so no call site can
+# forget. The Go, Python, Ruby, TypeScript and Rust build tools use the same
+# arguments and environment.
+#
+# How
+# ---
+#
+# Every command gets, before the subcommand:
+#
+#   -C <root>                         the repository root (instead of
+#                                     changing the whole process's directory)
+#   --no-pager
+#   --work-tree=.                     the root is the work tree:
+#                                     core.worktree in the repository's
+#                                     config cannot move it to a parent,
+#                                     which would make every path a
+#                                     subdirectory path and empty every
+#                                     answer
+#   -c core.fsmonitor=false           no file-system monitor program
+#   -c core.hooksPath=/dev/null       no hooks
+#   -c diff.submodule=short           a submodule diff never starts a child
+#                                     "git diff" inside the submodule, which
+#                                     would not inherit --no-ext-diff and
+#                                     would read the submodule's own config
+#   -c core.alternateRefsCommand=     blanked fetch-time programs: a second
+#   -c credential.helper=             layer, should a fetch ever get through
+#   -c core.askPass=
+#   -c core.commitGraph=false         a planted .git/objects/info/commit-graph
+#                                     cannot swap the root tree (or the
+#                                     parents) git uses for a commit
+#   -c advice.graftFileDeprecated=false
+#                                     GIT_GRAFT_FILE (below) makes git print
+#                                     a deprecation hint on every call
+#
+# Command-line -c settings take precedence over every configuration file,
+# so the repository cannot turn them back on; they also reach the child
+# processes git starts. A diff also gets, right after `diff`:
+#
+#   --no-ext-diff --no-textconv     no external diff, no content filter
+#   --submodule=short               no child diff inside a submodule
+#   --ignore-submodules=none        .gitmodules "ignore = all" cannot hide a
+#                                   changed submodule from the change list
+#   --no-color --text               color.diff=always or a binary attribute
+#                                   cannot turn a patch into text the caller
+#                                   reads as "no changed lines"
+#   --no-relative                   diff.relative cannot cut the change list
+#                                   down to the current subdirectory
+#   --inter-hunk-context=0          diff.interHunkContext cannot fuse nearby
+#                                   hunks into one the ci.yml classifier
+#                                   reads as a single toolchain's
+#
+# The environment is the inherited one, overridden by:
+#
+#   GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
+#   GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
+#                              older gits; repository config cannot widen it
+#   GIT_TERMINAL_PROMPT=0      never wait for a password
+#   GIT_OPTIONAL_LOCKS=0       do not write the index while reading
+#   GIT_NO_REPLACE_OBJECTS=1   refs/replace cannot swap what a diff sees
+#   GIT_GRAFT_FILE=/dev/null   .git/info/grafts cannot rewrite ancestry
+#   GIT_TEST_COMMIT_GRAPH=0    an inherited truthy value would turn the
+#                              commit-graph back on over core.commitGraph
+#
+# These cover what repository configuration and info files can do. They are
+# not a defence against someone who can rewrite .git outright: refs, packed
+# refs and loose objects can make any diff say less. What stays true even
+# then is that git starts no program and fetches nothing. A shallow
+# repository (.git/shallow) is not refused here yet (issue #21855).
+#
+# Diffs go only through diff_commits, never run_git: a diff against the
+# working tree or the index runs filter.<driver>.clean for files whose
+# cached stat looks stale, and no -c setting can blank every driver name.
+# diff_commits resolves each side to a commit id first (`git rev-parse
+# --verify --quiet --end-of-options <rev>^{commit}`), takes the merge base
+# itself when asked, and passes git exactly two object ids, so no spelling
+# of a revision or option can turn it into a working-tree diff. Its options
+# come from a fixed list.
+#
+# Git starts without a shell (the list form of IPC::Open3), with the null
+# device as standard input, so a configuration include of /dev/stdin cannot
+# read the build tool's input. Every call has a deadline; a git that blocks
+# (a FIFO include, say) is killed and the call reports timed_out.
+#
+# Every call returns a result hash:
+#
+#   { stdout => $bytes, stderr => $bytes, ok => 0|1, timed_out => 0|1 }
+#
+# ok is true only when git exited 0 within the deadline. Callers treat
+# anything else as "no answer" and build more, never less.
+#
+# Known gap: the deadline uses select() on pipes, which native Windows Perl
+# does not support. CI does not run the Perl build tool on Windows
+# (ci.yml skips it); there the call has no deadline.
+
+use strict;
+use warnings;
+use File::Spec ();
+use IO::Select ();
+use IPC::Open3 qw(open3);
+use POSIX qw(WNOHANG);
+use Symbol qw(gensym);
+use Time::HiRes ();
+
+our $VERSION = '0.01';
+
+# The empty hooks directory. Git for Windows maps this spelling to NUL, so
+# one spelling serves every platform.
+my $NULL_DEVICE = '/dev/null';
+
+our @GLOBAL_ARGS = (
+    '--no-pager',
+    '--work-tree=.',
+    '-c', 'core.fsmonitor=false',
+    '-c', "core.hooksPath=$NULL_DEVICE",
+    '-c', 'diff.submodule=short',
+    '-c', 'core.alternateRefsCommand=',
+    '-c', 'credential.helper=',
+    '-c', 'core.askPass=',
+    '-c', 'core.commitGraph=false',
+    '-c', 'advice.graftFileDeprecated=false',
+);
+
+our @DIFF_ARGS = qw(
+    --no-ext-diff
+    --no-textconv
+    --submodule=short
+    --ignore-submodules=none
+    --no-color
+    --text
+    --no-relative
+    --inter-hunk-context=0
+);
+
+our %HARDENED_ENV = (
+    GIT_NO_LAZY_FETCH      => '1',
+    GIT_ALLOW_PROTOCOL     => '',
+    GIT_TERMINAL_PROMPT    => '0',
+    GIT_OPTIONAL_LOCKS     => '0',
+    GIT_NO_REPLACE_OBJECTS => '1',
+    GIT_GRAFT_FILE         => $NULL_DEVICE,
+    GIT_TEST_COMMIT_GRAPH  => '0',
+);
+
+# The default deadline, in seconds, for one git command.
+our $DEFAULT_TIMEOUT = 30;
+
+# The only subcommands run_git runs: they read refs and objects, never the
+# working tree or the index, so no clean filter or fsmonitor can run.
+my %OBJECT_ONLY_SUBCOMMANDS = map { $_ => 1 } qw(rev-parse merge-base);
+
+# The only options diff_commits passes on. Anything else could take a
+# separate value (-G x, -O file, --output file) and change how git reads the
+# arguments after it.
+my %DIFF_OPTIONS = map { $_ => 1 } qw(--no-renames --name-only --name-status -z);
+my $UNIFIED      = qr/\A--unified=[0-9]{1,4}\z/;
+my $OBJECT_ID    = qr/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/;
+
+# Messages, kept together so they can be found and translated.
+my %MESSAGE = (
+    run_git_refused  => 'run_git: %s is not allowed; diffs use diff_commits',
+    option_refused   => 'diff_commits: option %s is not allowed',
+    unresolved       => 'unresolved revision',
+    no_merge_base    => 'no merge base',
+    no_null_device   => 'cannot open the null device: %s',
+    start_failed     => 'cannot start git: %s',
+);
+
+# git_args -- git's full argument list after `git -C <root>`.
+#
+#   git_args('diff', '--name-only', 'a', 'b', '--')
+#   # => ('--no-pager', '--work-tree=.', '-c', 'core.fsmonitor=false', ...,
+#   #     'diff', '--no-ext-diff', ..., '--inter-hunk-context=0',
+#   #     '--name-only', 'a', 'b', '--')
+sub git_args {
+    my ($subcommand, @args) = @_;
+    my @out = (@GLOBAL_ARGS, $subcommand);
+    push @out, @DIFF_ARGS if $subcommand eq 'diff';
+    push @out, @args;
+    return @out;
+}
+
+# git_env -- the inherited environment overridden by the hardening.
+sub git_env {
+    return (%ENV, %HARDENED_ENV);
+}
+
+# run_git -- run rev-parse or merge-base, hardened. Any other subcommand
+# dies (diffs use diff_commits).
+#
+#   run_git($root, 'rev-parse', ['--git-dir'], timeout => 5)
+sub run_git {
+    my ($cwd, $subcommand, $args, %opt) = @_;
+    die sprintf($MESSAGE{run_git_refused}, $subcommand) . "\n"
+        unless $OBJECT_ONLY_SUBCOMMANDS{$subcommand};
+    return _capture($cwd, $subcommand, $args || [], $opt{timeout});
+}
+
+# diff_commits -- diff two commits, from base (or its merge base with head).
+#
+#   diff_commits($root, 'origin/main', 'HEAD',
+#       options => ['--name-only', '-z'], merge_base => 1)
+#   # git -C $root ... diff ... --name-only -z <merge-base id> <HEAD id> --
+#
+# merge_base => 1 (the default) is `git diff base...head`; 0 is `git diff
+# base head`. Each side is resolved to a commit id first. When a side does
+# not resolve, the result is a failure and no diff runs. Options outside the
+# fixed list die.
+#
+# A step that times out ends the call at once with timed_out set, so a git
+# that blocks costs one deadline, not one per step; callers must not retry a
+# timed-out result either.
+sub diff_commits {
+    my ($cwd, $base, $head, %opt) = @_;
+    my @options = @{ $opt{options} || [] };
+    my @paths   = @{ $opt{paths}   || [] };
+    my $merge_base = exists $opt{merge_base} ? $opt{merge_base} : 1;
+    my $timeout = $opt{timeout};
+
+    for my $option (@options) {
+        next if $DIFF_OPTIONS{$option} || $option =~ $UNIFIED;
+        die sprintf($MESSAGE{option_refused}, $option) . "\n";
+    }
+
+    my $base_id = _resolve_commit($cwd, $base, $timeout);
+    return $base_id if ref $base_id;
+    my $head_id = _resolve_commit($cwd, $head, $timeout);
+    return $head_id if ref $head_id;
+
+    if ($merge_base) {
+        my $found = run_git($cwd, 'merge-base', [$base_id, $head_id], timeout => $timeout);
+        return $found if $found->{timed_out};
+        ($base_id = $found->{stdout}) =~ s/\s+\z//;
+        return _failure($MESSAGE{no_merge_base})
+            unless $found->{ok} && $base_id =~ $OBJECT_ID;
+    }
+
+    return _capture($cwd, 'diff', [@options, $base_id, $head_id, '--', @paths], $timeout);
+}
+
+# _resolve_commit -- the commit id a revision names, or a failed result
+# (timed_out set when git did not answer in time).
+#
+# The ^{commit} suffix refuses anything but a commit and, appended to every
+# revision, already keeps one spelled like an option ("-G", "--default=HEAD")
+# from matching an option. --end-of-options is a second layer for gits that
+# parse options differently.
+sub _resolve_commit {
+    my ($cwd, $revision, $timeout) = @_;
+    my $result = run_git(
+        $cwd, 'rev-parse',
+        ['--verify', '--quiet', '--end-of-options', "$revision^{commit}"],
+        timeout => $timeout,
+    );
+    return $result if $result->{timed_out};
+    (my $oid = $result->{stdout}) =~ s/\s+\z//;
+    return ($result->{ok} && $oid =~ $OBJECT_ID) ? $oid : _failure($MESSAGE{unresolved});
+}
+
+sub _failure {
+    my ($reason) = @_;
+    return { stdout => '', stderr => $reason, ok => 0, timed_out => 0 };
+}
+
+# _capture -- start git with the hardening, give it the null device as
+# standard input, read both pipes as raw bytes, and kill it if the deadline
+# passes.
+#
+#   pipes open ──► read whatever is ready ──► both closed ──► reap ──► ok?
+#        │                                          ▲
+#        └── deadline passed ──► KILL, reap ────────┘ (timed_out)
+#
+# The read stops at the deadline even if a grandchild still holds a pipe
+# open, so no process can make the build tool wait longer than that.
+sub _capture {
+    my ($cwd, $subcommand, $args, $timeout) = @_;
+    $timeout = $DEFAULT_TIMEOUT unless defined $timeout;
+
+    open(my $null, '<', File::Spec->devnull())
+        or return _failure(sprintf($MESSAGE{no_null_device}, $!));
+    my ($out, $err) = (gensym, gensym);
+    my $pid = eval {
+        local %ENV = git_env();
+        open3('<&' . fileno($null), $out, $err,
+            'git', '-C', $cwd, git_args($subcommand, @{$args}));
+    };
+    close($null);
+    return _failure(sprintf($MESSAGE{start_failed}, $@ || 'unknown error'))
+        unless $pid;
+
+    binmode($out);
+    binmode($err);
+    my %buffer = (out => '', err => '');
+    my %name_of = (fileno($out) => 'out', fileno($err) => 'err');
+    my $select = IO::Select->new($out, $err);
+    my $deadline = Time::HiRes::time() + $timeout;
+    my $timed_out = 0;
+
+    while ($select->count) {
+        my $left = $deadline - Time::HiRes::time();
+        if ($left <= 0) {
+            $timed_out = 1;
+            last;
+        }
+        for my $fh ($select->can_read($left)) {
+            my $got = sysread($fh, my $chunk, 65536);
+            if ($got) {
+                $buffer{ $name_of{ fileno($fh) } } .= $chunk;
+            } else {
+                $select->remove($fh);
+            }
+        }
+    }
+
+    if ($timed_out) {
+        kill 'KILL', $pid;
+    }
+    waitpid($pid, 0);
+    my $status = $?;
+    close($out);
+    close($err);
+
+    return {
+        stdout    => $buffer{out},
+        stderr    => $buffer{err},
+        ok        => (!$timed_out && $status == 0) ? 1 : 0,
+        timed_out => $timed_out,
+    };
+}
+
+1;
+
+__END__
+
+=head1 NAME
+
+CodingAdventures::BuildTool::GitExec - the build tool's hardened git runner
+
+=head1 SYNOPSIS
+
+  use CodingAdventures::BuildTool::GitExec ();
+
+  my $result = CodingAdventures::BuildTool::GitExec::diff_commits(
+      $root, 'origin/main', 'HEAD',
+      options => ['--no-renames', '--name-only', '-z'],
+  );
+  print $result->{stdout} if $result->{ok};
+
+=head1 DESCRIPTION
+
+Every git command the build tool runs goes through this module. It adds
+arguments and environment variables that stop a repository's own
+configuration from making git run a program, fetch, or read the working
+tree, and it puts a deadline on every call.
+
+=cut

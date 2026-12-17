@@ -2,8 +2,12 @@ package CodingAdventures::BuildTool::CIWorkflow;
 
 use strict;
 use warnings;
+use CodingAdventures::BuildTool::GitExec ();
 
 our $CI_WORKFLOW_PATH = '.github/workflows/ci.yml';
+
+# The deadline, in seconds, for each git command that reads the ci.yml patch.
+our $DIFF_TIMEOUT_SECONDS = 30;
 
 my %TOOLCHAIN_MARKERS = (
     python => [
@@ -93,9 +97,29 @@ sub ci_workflow_path {
     return $CI_WORKFLOW_PATH;
 }
 
+# analyze_changes -- Read the current ci.yml patch and classify it.
+#
+# The caller asks only when ci.yml is in the change list, so an answer with
+# no lines to classify cannot be right. When git cannot produce the patch (a
+# blob missing from a partial clone, which the hardened git never fetches; a
+# timeout; a file header with no hunk), or produces an empty one, the answer
+# is the most conservative one this module has: a full rebuild, with every
+# toolchain. An unreadable patch must never read as "no toolchain changed",
+# nor as a toolchain-only edit, since the edit it hides may change shared CI
+# behaviour.
 sub analyze_changes {
     my ($root, $diff_base) = @_;
-    return analyze_patch(_file_diff($root, $diff_base, $CI_WORKFLOW_PATH));
+    my $patch = _file_diff($root, $diff_base, $CI_WORKFLOW_PATH);
+    return unreadable_change() unless defined $patch && $patch ne q{};
+    return analyze_patch($patch);
+}
+
+# unreadable_change -- The answer when the ci.yml patch cannot be read.
+sub unreadable_change {
+    return {
+        toolchains            => { map { $_ => 1 } keys %TOOLCHAIN_MARKERS },
+        requires_full_rebuild => 1,
+    };
 }
 
 sub analyze_patch {
@@ -237,18 +261,45 @@ sub _is_changed_line {
     return index($line, '+') == 0 || index($line, '-') == 0;
 }
 
+# _file_diff -- One file's zero-context patch since diff_base, or undef.
+#
+# The merge base is tried first and the two tips second. undef means git
+# gave no usable answer, which callers must not read as "no change". A
+# timed-out step is not retried.
 sub _file_diff {
     my ($root, $diff_base, $relative_path) = @_;
 
-    for my $cmd (
-        "git -C \\Q$root\\E diff --unified=0 ${diff_base}...HEAD -- $relative_path 2>/dev/null",
-        "git -C \\Q$root\\E diff --unified=0 $diff_base HEAD -- $relative_path 2>/dev/null",
-    ) {
-        my $output = `$cmd`;
-        return $output if $? == 0 && defined $output;
+    for my $merge_base (1, 0) {
+        my $result = CodingAdventures::BuildTool::GitExec::diff_commits(
+            $root, $diff_base, 'HEAD',
+            options    => ['--unified=0'],
+            paths      => [$relative_path],
+            merge_base => $merge_base,
+            timeout    => $DIFF_TIMEOUT_SECONDS,
+        );
+        return undef if $result->{timed_out};
+        next unless $result->{ok};
+        return _is_readable_patch($result->{stdout}) ? $result->{stdout} : undef;
     }
 
-    return q{};
+    return undef;
+}
+
+# _is_readable_patch -- Whether a patch is empty or carries hunks this module
+# can read.
+#
+# A file header (`diff --git`) with no `@@` hunk means git described the
+# change some other way, for example "Binary files ... differ" or a mode
+# change. Classifying that as "no changed lines" would select no toolchain
+# for a real edit, so it counts as unreadable.
+#
+#   ""                                      -> 1  (no change)
+#   "diff --git a/x b/x\n...@@ -1 +1 @@\n"  -> 1
+#   "diff --git a/x b/x\nBinary files ..."  -> 0
+sub _is_readable_patch {
+    my ($patch) = @_;
+    return 1 if $patch eq q{};
+    return index($patch, "\n@@ ") >= 0 || index($patch, '@@ ') == 0 ? 1 : 0;
 }
 
 1;
