@@ -11,7 +11,7 @@
  * 7. Error cases
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { DFA } from "../src/dfa.js";
 import { transitionKey } from "../src/types.js";
 import type { TransitionRecord } from "../src/types.js";
@@ -521,7 +521,7 @@ describe("DFA Reset", () => {
 describe("DFA Introspection", () => {
   it("should find all reachable states", () => {
     const t = makeTurnstile();
-    expect(t.reachableStates()).toEqual(new Set(["locked", "unlocked"]));
+    expect([...t.reachableStates()].sort()).toEqual(["locked", "unlocked"]);
   });
 
   it("should exclude unreachable states", () => {
@@ -535,7 +535,7 @@ describe("DFA Introspection", () => {
       "q0",
       new Set(),
     );
-    expect(dfa.reachableStates()).toEqual(new Set(["q0", "q1"]));
+    expect([...dfa.reachableStates()].sort()).toEqual(["q0", "q1"]);
   });
 
   it("should detect complete DFA", () => {

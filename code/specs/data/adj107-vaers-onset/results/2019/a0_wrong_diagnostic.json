@@ -1,0 +1,11 @@
+{
+ "categories": {
+  "grammar_misreading_less_than_range_or_midnight": 21,
+  "reader_error_visit_call_progression_or_persistence": 17,
+  "text_plausibly_states_a_different_onset_than_the_coded_dates": 12
+ },
+ "note": "the 12 are cases where the narrative is read correctly but NUMDAYS differs; NUMDAYS is an imperfect oracle (README 4.6)",
+ "reviewer": "Claude",
+ "sample": "50 train rows where arm A0 answered and its interval excluded NUMDAYS (filter v2, grammar before G2)",
+ "seed": "adj107-audit-v1|a0wrong"
+}
