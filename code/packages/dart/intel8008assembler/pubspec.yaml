@@ -1,6 +1,7 @@
 name: coding_adventures_intel8008assembler
 description: Dart lane of the Rust intel-8008-assembler crate.
 version: 0.1.0
+publish_to: none
 
 environment:
   sdk: ^3.12.0
