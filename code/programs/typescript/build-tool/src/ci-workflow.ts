@@ -1,4 +1,4 @@
-import { execFileSync } from "node:child_process";
+import { diffCommits } from "./gitexec.js";
 
 export const CI_WORKFLOW_PATH = ".github/workflows/ci.yml";
 
@@ -88,8 +88,31 @@ const UNSAFE_MARKERS = [
   "upload-artifact",
 ];
 
-export function analyzeCIWorkflowChanges(root: string, diffBase: string): CIWorkflowChange {
-  return analyzeCIWorkflowPatch(getFileDiff(root, diffBase, CI_WORKFLOW_PATH));
+/**
+ * How long one git run may take before ci.yml counts as unreadable. A
+ * configuration include that names a FIFO blocks git forever.
+ */
+export const DIFF_TIMEOUT_MS = 30_000;
+
+/**
+ * The answer when ci.yml's patch cannot be read: every toolchain and a full
+ * rebuild. Callers ask only after git listed ci.yml as changed, so "could
+ * not read it" must never read as "nothing changed".
+ */
+export function unreadableCIWorkflowChange(): CIWorkflowChange {
+  return { toolchains: new Set(Object.keys(TOOLCHAIN_MARKERS)), requiresFullRebuild: true };
+}
+
+export function analyzeCIWorkflowChanges(
+  root: string,
+  diffBase: string,
+  timeoutMs: number = DIFF_TIMEOUT_MS,
+): CIWorkflowChange {
+  const patch = getFileDiff(root, diffBase, CI_WORKFLOW_PATH, timeoutMs);
+  if (patch === null || patch.length === 0) {
+    return unreadableCIWorkflowChange();
+  }
+  return analyzeCIWorkflowPatch(patch);
 }
 
 export function analyzeCIWorkflowPatch(patch: string): CIWorkflowChange {
@@ -250,16 +273,47 @@ function isChangedLine(line: string): boolean {
   return line.startsWith("+") || line.startsWith("-");
 }
 
-function getFileDiff(root: string, diffBase: string, relativePath: string): string {
-  for (const args of [
-    ["diff", "--unified=0", `${diffBase}...HEAD`, "--", relativePath],
-    ["diff", "--unified=0", diffBase, "HEAD", "--", relativePath],
-  ]) {
-    try {
-      return execFileSync("git", args, { cwd: root, encoding: "utf-8" });
-    } catch {
-      // Try the next diff form.
+/**
+ * ci.yml's patch against diffBase, or null when it cannot be read: git
+ * failed (a missing blob, which the hardened git never fetches), timed out,
+ * or described the change without a hunk.
+ */
+export function getFileDiff(
+  root: string,
+  diffBase: string,
+  relativePath: string,
+  timeoutMs: number = DIFF_TIMEOUT_MS,
+): string | null {
+  for (const mergeBase of [true, false]) {
+    const result = diffCommits(root, diffBase, "HEAD", ["--unified=0"], {
+      paths: [relativePath],
+      mergeBase,
+      timeoutMs,
+    });
+    if (result.timedOut) {
+      return null;
     }
+    if (!result.ok) {
+      continue; // Try the two-dot form.
+    }
+    const patch = result.stdout.toString("utf-8");
+    return isReadablePatch(patch) ? patch : null;
   }
-  return "";
+  return null;
+}
+
+/**
+ * Whether a patch is empty or carries hunks this module can classify. A
+ * file header with no "@@" hunk means git described the change some other
+ * way ("Binary files ... differ", a mode change); reading that as "no
+ * changed lines" would select no toolchain for a real edit.
+ *
+ * ```
+ * ""                                      -> true  (no change)
+ * "diff --git a/x b/x\n...@@ -1 +1 @@\n"  -> true
+ * "diff --git a/x b/x\nBinary files ..."  -> false
+ * ```
+ */
+export function isReadablePatch(patch: string): boolean {
+  return patch.length === 0 || patch.startsWith("@@ ") || patch.includes("\n@@ ");
 }
