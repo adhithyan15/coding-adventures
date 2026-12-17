@@ -14,7 +14,7 @@
 the lesson
 [Reusable code must receive host services through narrow interfaces](../../lessons.d/reusable-code-must-receive-host-services-through-narrow-interfaces.md).
 
-**Status:** Specification only. No code ships with this document. Numbers in
+**Status:** Specification only (revised after security review; see §15 for the finding-by-finding change log). No code ships with this document. Numbers in
 section 2 were measured with `grep` over `src/` trees on the commit this branch
 is based on; they are inventory estimates, not analyzer output (see §13).
 
@@ -89,9 +89,11 @@ required_capabilities.json            (one per package; shared schema)
         │
         │ imports types from
         ▼
- @coding-adventures/capability-ports  (types + read-only verify; zero host access)
+ @coding-adventures/capability-ports     (types + pure helpers; zero host access, no registry)
+ @coding-adventures/capability-registry  (the ONE owner of verify + the seal; mint is internal, see §4.3)
 
-   LIBRARY src/  ── receives handles as arguments ──►  never imports a host API
+   LIBRARY src/  ── receives handles as arguments ──►  never imports a host API,
+                    imports only `verify` (read-only) from capability-registry
 
    TEST ─────────────────────────────┐        PROGRAM main ─────────────────┐
    imports                           ▼        imports                       ▼
@@ -201,8 +203,9 @@ Output, per package (names fixed so tooling can find them):
 
 | File | Package kind | Contents |
 |---|---|---|
-| `src/capabilities.generated.ts` | library | **Types only.** One exported `type` per declared capability binding, built from `@coding-adventures/capability-ports`. No functions, no classes, no constants that carry authority. |
-| `src/boundary/bind.generated.ts` | program (entry boundary) | Constructs real handles from `capability-host-node`, scoped to the manifest's declared targets, and exposes one `bindCapabilities(env)` for `main`. |
+| `src/capabilities.generated.ts` | library | **Types only.** One exported `type` per declared capability binding, built from `@coding-adventures/capability-ports`. No functions, no classes, no constants. |
+| `src/capabilities.guard.generated.ts` | library | `guardCapabilities(args)`: calls the read-only `verify` of `capability-registry` on each handle argument and returns the checked, typed bag. Holds no authority: it cannot mint (§4.1, §4.3). |
+| `src/boundary/bind.generated.ts` | program (entry boundary) | Embeds the **concrete targets of the program's own manifest**, constructs real handles from `capability-host-node` strictly within them, and exposes one `bindCapabilities(...)` for `main` that accepts no free path string (§4.2). |
 | `tests/capabilities.generated.test.ts` | both | The generated conformance + failure + hostile-input suite (§8, §9). |
 | `capabilities.generated.json` | both | Machine-readable summary: manifest hash, operation contract version, generator version, the declared bindings, and the fault cells the suite exercises. Used by the freshness check and by the assurance report. |
 
@@ -263,85 +266,158 @@ disk, the design is wrong.
 
 ## 4. Library module versus program module; sealing and attenuation
 
-### 4.1 A library's generated module exports types only
+### 4.1 A library's generated module: types for the contract, a guard for the check
 
 Illustration for a library whose manifest declares `fs:read` and `fs:list` on a
 parameter-scoped root (the pilot shape, §5.3):
 
 ```ts
-// Generated from required_capabilities.json. Do not edit.
+// src/capabilities.generated.ts -- Generated from required_capabilities.json. Do not edit.
 // manifest sha256: 5b1e...   operation-contract: 1   generator: 1.0.0
 import type { Handle, FsReadOps, FsListOps } from "@coding-adventures/capability-ports";
-
-/** A directory the caller lets this package read and list. Nothing more. */
 export type PublicationRoot = Handle<"fs:read+list", FsReadOps & FsListOps>;
+export type Caps = { readonly publicationRoot: PublicationRoot };
+
+// src/capabilities.guard.generated.ts
+import { verify } from "@coding-adventures/capability-registry";   // read-only; cannot mint
+export function guardCapabilities(c: Caps): Caps { /* verify(c.publicationRoot, "fs:read+list") or throw */ return c; }
 ```
 
-What the library gets: **types** for what it accepts. What it does not get: any
-function it could call without being handed a value, any constructor, any
-default. Writing to the root is not expressible because `FsWriteOps` is not in
-the type. This is VER00 §8.6.1's "you cannot name what you did not declare",
-enforced at compile time; §4.3 covers runtime.
+**Resolving "types only" versus "entry shims call verify" (a contradiction in
+the first draft).** There are two generated library files with a precise rule:
+`capabilities.generated.ts` contains **only types** (no value exports at all);
+`capabilities.guard.generated.ts` contains **one function per package** that
+calls the registry's *read-only* `verify`. "Holds no authority" means exactly
+this: nothing a library may import can create, widen or recover a handle.
+`verify` returns a frozen **grant record**; the guard (and any library code)
+uses only that record, never properties read off the handle object itself.
+The generated *types* give a compile-time check against accidental misuse
+(writing through a read-only handle does not type-check); they are not a
+security boundary, since a cast defeats them (§4.3 and §13).
 
-### 4.2 A program's generated module constructs handles at `main`
+### 4.2 A program's generated module: concrete targets from the program manifest
+
+`arg:<name>` (§5.3, G0) lets a **library** say "the scope is supplied by the
+consumer". It must never let the **program** supply an arbitrary scope: the
+program's own `required_capabilities.json` is the bound. Rules:
+
+1. For every `arg:` the program binds, its own manifest carries a **concrete**
+   target (path or glob) for the same `category:action`. A small reviewed file,
+   `capability_bindings.json` (D21-reviewed, schema'd in slice 0), pairs each
+   library `arg` with the program manifest entries that bound it:
+   `{ "library": "typescript/forme-deploy-runner-fs-adapter", "arg": "publicationRoot", "grants": [ {category, action, target}, ... ] }`.
+2. The generator **fails** if any paired program entry is missing, or if the
+   library's required actions on that arg are not a subset of the paired entries
+   (a missing or wider binding is a generation error, never a warning).
+3. The generated bind **embeds** those targets. It never accepts a free string
+   that becomes authority. Where the concrete target is exact, no path is
+   accepted at all. Where it is a glob (`./sites/*`), `main` may pass a
+   selector string that is resolved against the *program package root derived
+   from the generated file's own URL* and must canonicalise to a path matching
+   the embedded glob, or `bindCapabilities` throws `BindingOutOfScope`.
+4. `arg:` is valid for `fs` (and later `ui`) **only** in v1. `proc`, `net` and
+   `env` targets are never parameterised: the library's own manifest names the
+   program, host:port or variable (§5.7), so arbitrary-program or
+   arbitrary-host binding is not expressible.
 
 ```ts
-// src/boundary/bind.generated.ts  (PROGRAM only; the gate rejects this file in libraries)
-import { mintRoot } from "@coding-adventures/capability-host-node";
+// src/boundary/bind.generated.ts  (PROGRAM only; the gate rejects it in libraries)
+import { issueFsRoot, programRootFrom } from "@coding-adventures/capability-host-node";
+const PROGRAM_ROOT = programRootFrom(import.meta.url);         // not caller-controlled
+const PUBLICATION_ROOT = { target: "./sites/*", actions: ["read", "list"] } as const; // embedded from the program manifest
 
-export function bindCapabilities(args: { publicationRoot: string }) {
-  return {
-    publicationRoot: mintRoot(args.publicationRoot, { read: true, list: true }),
-  } as const;
+export async function bindCapabilities(sel: { site: string }) {   // a selector, validated, never a raw root
+  return { publicationRoot: await issueFsRoot(PROGRAM_ROOT, PUBLICATION_ROOT, sel.site) } as const;
 }
 ```
 
-`main` calls `bindCapabilities`, passes the handles into the library, and may
-**attenuate** first (§4.4). The library never sees a native path string for the
-root, only the handle.
+`issueFsRoot` is the only function that turns a path into authority; it takes
+the embedded scope, canonicalises, checks containment and the glob, captures
+the root's identity (§4.4), and registers the grant (§4.3). Two independent
+checks compare declared and minted scope: the **analyzer** rejects any call to
+`capability-host-*` issue functions outside a generated bind file, and the
+generated suite's *binding conformance cell* asserts that every grant record in
+the registry is a subset of the program manifest (§8.4).
 
 ### 4.3 Sealing: what TypeScript can and cannot do
 
 VER00 §8.6.4 is explicit that structural typing and a constructible witness
 token do not establish authority. In TypeScript:
 
-* `Handle<...>` carries a `unique symbol` brand at the **type** level, so an
-  object literal `{ readFile() {...} }` does not satisfy it. That prevents
-  accidents, not attacks (a cast defeats it).
-* **Runtime seal.** Real and simulated handles are created only by
-  `mint()` in `@coding-adventures/capability-bind`, which records each handle
-  in a module-private `WeakMap<object, GrantRecord>`. The library-side
-  `verify(handle, kind)` (exported from `capability-ports`, read-only) consults
-  that map. A forged object is rejected at the library's entry point:
-  generated library entry shims call `verify` on every handle argument.
-* `mint` is exported from a package that libraries are **not allowed to
-  import** (gate rule, §10). In JavaScript any code can import any package it
-  can resolve, so this is enforced by the analyzer and by the dependency
-  closure check, not by the language. Frozen intrinsics (SES-style
-  `lockdown()`) are **not** assumed; therefore patching a prototype before a
-  handle is passed could intercept it. This is a stated gap (§13), not a claim.
+* `Handle<...>` carries a `unique symbol` brand at the type level. That
+  prevents accidents, not attacks (a cast defeats it).
+* **One registry owns both sides.** `@coding-adventures/capability-registry`
+  holds a module-private `WeakMap<object, GrantRecord>` and exports exactly one
+  library-visible function, `verify(handle, kind): GrantRecord` (throws on a
+  forged or wrong-kind object). The mint side is exported only from the subpath
+  `capability-registry/host` and requires an **issuer** object, created once
+  per host package with `defineHost(name, origin)` (`origin` is `"host"` or
+  `"sim"`). A handle records its origin, so the program's conformance cell can
+  assert nothing in a production process has origin `"sim"`.
+  `capability-ports` therefore does **not** import the registry (and has no
+  `verify`): the first draft's split of `verify` and the seal across two
+  packages is removed.
+* **Handles are frozen, null-prototype objects**, built by the issuer and
+  registered before being returned. Callers trust only the record returned
+  by `verify`, never fields on the handle object.
+* **Duplicate or dual loads fail closed.** If two copies of the registry load
+  (duplicate installs, mixed ESM/CJS), each would have its own `WeakMap`, so
+  handles minted by one fail `verify` in the other (fail-open would be worse).
+  To make this *detectable* instead of a confusing failure, each copy, at load,
+  looks for a version-stamped, frozen sentinel at
+  `Symbol.for("coding-adventures.capability-registry.v1")`; if one exists it
+  **throws at import time** (`DuplicateRegistryInstance`). The sentinel carries
+  no authority and no handles; forging it can cause a denial of service at
+  load, never a forged handle. This is the only global the design touches, and
+  it holds no mutable service state. The kit's tests run in a single registry
+  instance by construction; a negative control loads two copies and requires the
+  throw.
+* **Who may import the mint side.** `capability-registry/host` is importable
+  only from `capability-host-*` and `capability-sim`. This is enforced by a
+  **dependency-closure check from slice 1a** (generator `--check` and the build
+  tool fail a library whose closure contains a host/sim/registry-host import),
+  not deferred to the later gate slice. The analyzer rule of §10 is the second
+  layer.
+* **The sim does not use the real mint.** `capability-sim` calls
+  `defineHost("sim", "sim")` from the registry's host subpath. It never imports
+  `capability-host-node`, so loading the sim does not give a test a way to mint
+  real authority.
+* Frozen intrinsics (SES-style `lockdown()`) are **not** assumed; patching a
+  prototype before a handle is passed could intercept it. Stated gap (§13).
 
-### 4.4 Attenuation by descriptor, not by path prefix
+### 4.4 Attenuation, and what the real Node adapter can honestly claim
 
-An `FsDir` handle exposes `dir.sub(name)` (a child directory handle, name is a
-single validated component) and `dir.restrict({ read: true })` (drop actions).
-Both return new handles whose grant record is the intersection; a handle can
-never widen. Internally a handle is a **descriptor** (in the sim: a directory
-node; in the Node adapter: a pinned canonical directory plus the identity
-captured at mint time). There is no operation taking an absolute path or a
-`..` component, so `cache/thumbnails` can never match `cache/thumbnails_x`
-by string prefix.
+An `FsDir` handle exposes `dir.sub(name)` (a child directory handle; `name` is a
+validated single component) and `dir.restrict({ read: true })` (drop actions).
+Both return new frozen, registered handles whose grant record is the
+intersection; a handle can never widen. No operation takes an absolute path or
+a `..` component. In the **sim** a handle is a directory node, so
+`cache/thumbnails` cannot match `cache/thumbnails_x` and attenuation is exact.
+In the **Node adapter** a handle is a pinned canonical directory plus identity,
+and the claim is weaker, as follows.
 
-Honest limit of the real backend (`capability-host-node`): Node exposes no
-`openat`/`RESOLVE_BENEATH`/directory-fd-relative API. The adapter resolves
-each operation against the pinned directory by component-wise `lstat` plus
-`O_NOFOLLOW`-style checks and re-verifies directory identity before and after
-use. That narrows, but does not close, time-of-check/time-of-use races, and
-Windows adds reparse-point, alternate-data-stream, device-name and 8.3 cases
-(VER00 §8.6.1). **The real adapter is therefore not a sandbox.** Confinement
-evidence comes from the sim's fault plans (they inject exactly these races,
-§6) plus VER22 / VER08b for the real process. This spec does not claim OS
-confinement.
+**Threat model (explicit).** `capability-host-node` defends against *buggy*
+callers and against *non-concurrent* adversarial inputs (hostile names,
+pre-existing symlinks, planted `..`). It does **not** defend against a
+*concurrently mutating adversary* inside the granted tree on POSIX or Windows,
+because Node has no `openat`, `O_PATH`, `RESOLVE_BENEATH` or handle-relative
+open: `O_NOFOLLOW` applies to the final component only and intermediate
+directories can be swapped between check and use. Therefore:
+
+| Property | Node adapter behaviour |
+|---|---|
+| Concurrent-mutation adversary | **Out of scope** for the adapter. Operations that cannot be made safe without a native primitive (hardening mode `"hostile"`) **fail closed with `Unsupported`** until a backend exists that has `openat2`/`/proc/self/fd`/`O_PATH` or a native addon, or the process runs under VER22 confinement. The default mode is `"cooperative"` and says so in the grant record. |
+| Intermediate components | Every operation walks the path one component at a time, `lstat`s each, rejects symlinks unless the grant allows them, and re-compares the directory identity (`dev`, `ino`) of every ancestor it relied on **before and after** the operation; a mismatch is `Io` (`RootChanged` detail). This narrows the window; it does not close it. |
+| Root replaced after mint | The root's identity is captured at mint and re-verified before every operation; mismatch fails with `Io`. |
+| `readlink` | Returns a `RelPath` only if the target normalises to a path inside the handle; otherwise it returns `{ outside: true }` without the string, so host paths do not leak. |
+| `realpath` and error oracles | `realpath` and every lookup that would resolve outside the handle, or traverse a directory the handle cannot access, report `NotFound`. `PermissionDenied` is reported only for entries *inside* the handle. Existence outside the root is not distinguishable. |
+| Recursive remove | Never follows symlinks: each entry is `lstat`ed; a symlink is unlinked itself, never descended; a mount point or device change under the tree stops the walk (`CrossDevice`). |
+| Windows | Reparse points, junctions, alternate data streams, device names and 8.3 names: rejected by `relPath` (§5.1) and by a per-component `lstat` check; remaining cases are listed in §13. |
+
+**The Node adapter is therefore not a sandbox.** Confinement evidence comes
+from the sim's fault plans (they inject exactly these races, §6), from VER22 /
+VER08b for the real process, and from the contract suite that both backends must
+pass. This spec does not claim OS confinement.
 
 ---
 
@@ -373,12 +449,17 @@ export type FsErrorKind =
   | "NotFound" | "PermissionDenied" | "AlreadyExists" | "NoSpace" | "Busy"
   | "IsDirectory" | "NotDirectory" | "NotEmpty" | "TooManyLinks"   // ELOOP
   | "NameTooLong" | "InvalidName" | "CrossDevice" | "Interrupted"
-  | "Io" | "Unsupported" | "Aborted";
+  | "Io" | "Unsupported" | "Aborted";   // "Io" detail "RootChanged" = the handle's root identity changed
 export class FsError extends Error { readonly kind: FsErrorKind; readonly detail?: string /* native code, advisory */ }
 
-/** One validated path component or a relative multi-component path. Never absolute, never contains "..", NUL, or a drive/ADS marker. */
+/** A validated relative path. The brand is a TYPE hint only: `"../x" as RelPath` compiles.
+ *  Every backend (sim, host-node, any third party) re-runs `validateRelPath` on entry and never
+ *  trusts the brand (§5.1.1). */
 export type RelPath = string & { readonly __relpath: unique symbol };
-export function relPath(s: string): RelPath;   // throws FsError("InvalidName")
+export function relPath(s: string): RelPath;         // throws FsError("InvalidName")
+export function validateRelPath(s: string): void;    // same code, exported for adapters to call
+export type Component = string & { readonly __component: unique symbol }; // single validated component
+export function component(s: string): Component;
 
 export interface FileId { readonly dev: string; readonly ino: string }   // identity, opaque strings
 
@@ -393,13 +474,13 @@ export interface FsReadOps {                         // fs:read
   readFile(p: RelPath, o?: { maxBytes?: number; signal?: AbortSignal }): Promise<Uint8Array>;
   open(p: RelPath): Promise<FsReadFile>;             // positional reads, close()
   realpath(p: RelPath): Promise<RelPath>;            // stays inside the handle or throws NotFound
-  readlink(p: RelPath): Promise<string>;
+  readlink(p: RelPath): Promise<RelPath | { readonly outside: true }>; // never returns host paths (§4.4)
 }
 export interface FsListOps  { list(p: RelPath): Promise<ReadonlyArray<{ name: string; kind: FsStat["kind"] }>>; }  // fs:list
 export interface FsCreateOps {                       // fs:create (new things only; never overwrites)
   mkdir(p: RelPath): Promise<void>;                  // exclusive
   createFile(p: RelPath): Promise<FsWriteFile>;      // O_EXCL semantics
-  mkdtemp(prefix: string): Promise<RelPath>;
+  mkdtemp(prefix: Component): Promise<RelPath>;   // prefix is one validated component
   link(from: RelPath, to: RelPath): Promise<void>;   // hard link, same handle only
 }
 export interface FsWriteOps  {                       // fs:write (existing files and replace)
@@ -411,6 +492,28 @@ export interface FsDeleteOps { remove(p: RelPath, o?: { recursive?: boolean }): 
 export interface FsReadFile  { read(into: Uint8Array, position: bigint): Promise<number>; close(): Promise<void>; }
 export interface FsWriteFile { write(data: Uint8Array, position?: bigint): Promise<number>; sync(): Promise<void>; close(): Promise<void>; }
 ```
+
+#### 5.1.1 `RelPath` validation, and why every adapter re-validates
+
+`relPath`/`validateRelPath`/`component` reject the **union** of POSIX, Windows
+and macOS hazards, on every host, so a name valid on one CI host is not a trap
+on another:
+
+* absolute paths, drive letters (`C:`), UNC (`\\x\y`), `\\?\`, a leading `/` or `\`;
+* any backslash and any `:` (alternate data streams, macOS `:`/`/` aliasing);
+* NUL and all C0/C1 control characters; `.`/`..`/empty components;
+* trailing dot or space in any component; Windows reserved device names
+  (`CON`, `PRN`, `AUX`, `NUL`, `COM1`-`COM9`, `LPT1`-`LPT9`) **with or without**
+  an extension, case-insensitively;
+* names not in Unicode NFC, and bidi/format characters (`Cf`: RLO, ZWJ, ZWSP,
+  BOM); full confusable detection (UTS #39) is *not* claimed;
+* a component over 255 UTF-8 bytes; a path over 4,096 bytes.
+
+Because the brand is castable, **every backend re-validates on entry** with the
+same exported code; `link`, `rename` and `sub` additionally enforce their own
+constraints (same handle, single component) independently of the caller's type.
+The `mkdtemp` prefix is a validated single `Component`. Cast-forged
+`RelPath` values are a **mandatory negative control** (§8.6).
 
 Notes that matter:
 
@@ -456,7 +559,7 @@ manifest justification.
 
 | # | Gap | Where seen | Proposed handling today / proposal to review |
 |---|---|---|---|
-| G0 | **Parameter-scoped targets.** The pilot's manifest targets are prose ("the explicitly selected publication root"), not globs. VER00 §8.6.4 says a library's manifest declares what it *accepts*, but the schema has no way to say "the scope is supplied by the binding". | `forme-deploy-runner-fs-adapter` | Propose reserved target form `arg:<name>` (e.g. `arg:publicationRoot`), valid for `fs`, `net`, `proc`, `env`, `ui`. Means: the target is whatever handle the consumer binds to parameter `<name>`; the generator emits one parameter per distinct name; the program's manifest/binding supplies the real scope. Requires a schema pattern change and analyzer/runtime-conformance handling of `arg:` (it grants nothing by itself). Slice 0. |
+| G0 | **Parameter-scoped targets (`fs`/`ui` only).** The pilot's manifest targets are prose ("the explicitly selected publication root"), not globs. VER00 §8.6.4 says a library's manifest declares what it *accepts*, but the schema has no way to say "the scope is supplied by the binding". | `forme-deploy-runner-fs-adapter` | Propose reserved target form `arg:<name>` (e.g. `arg:publicationRoot`), valid for **`fs` (and later `ui`) only**; never `proc`, `net` or `env`, where a free target would mean arbitrary program, host or variable. It grants nothing by itself: the program's manifest must carry a concrete target for every `arg:` it binds, paired through `capability_bindings.json` (§4.2); a missing or wider binding is a hard generation error. Needs a schema pattern change, the bindings schema, and analyzer/runtime-conformance handling. Slice 0. |
 | G1 | `rename` (atomic replace) is neither pure `create` nor `delete` | emit-fs, deploy adapter | Today: requires `fs:write` on the handle and is documented as one operation. Propose a distinct `fs:rename` action if the review wants it separately visible in diffs. |
 | G2 | Metadata: `stat`/`lstat`/`realpath`/`readlink` | everywhere | Today: part of `fs:read`. Reasonable; record that `realpath` reveals only names inside the handle. |
 | G3 | `symlink` creation | 1 use | Not granted by any existing action; propose `fs:create` includes it only if the review accepts symlink-creation risk, else unsupported. |
@@ -469,6 +572,7 @@ manifest justification.
 | G10 | `time:read` monotonic vs wall; timers | 34 / 22 packages | Both under `time:read`/`time:sleep` as in §5.2; D21 prose should state it. |
 | G11 | Layout reads, canvas, `requestAnimationFrame` | visualizers | `ui:read` covers DOM state, not layout geometry; a separate `UiMeasure` port is deferred to the UI tier (E6). rAF is `time:sleep`-like (`FrameClock`). Deferred. |
 | G12 | `net` HTTP vs raw sockets | 11 fetch users | `net:connect` target is `host:port`; `fetch` is a use of it. The port is HTTP-shaped (§5.7); URL-path scoping is not in the taxonomy. |
+| G13 | `env:write` as a per-instance overlay; `proc` program profiles (`proc-profiles/<program>.json`) | §5.5, §5.7 | Not in the taxonomy as such. Propose profiles as a reviewed artifact next to the manifest and an overlay-valued env; no global `process.env` writes. |
 
 ### 5.4 `rand`
 
@@ -484,13 +588,18 @@ computation"); libraries should prefer taking a seed.
 ### 5.5 `env`
 
 ```ts
-export interface EnvReadOps  { get(name: string): string | undefined }            // env:read; handle is scoped to declared names
-export interface EnvWriteOps { set(name: string, value: string): void; unset(name: string): void } // env:write
+export interface EnvReadOps { get(name: string): string | undefined; snapshot(): ReadonlyMap<string, string> } // env:read; scoped to declared names
 ```
 
-Attenuation is by variable name set. A read of an undeclared name returns
-`undefined` and records a denied attempt in the sim (§6). `process.env` itself
-(a mutable bag of everything) is never exposed.
+There is **no `EnvWriteOps` in v1**: `process.env` is a process-global mutable
+bag, and a "write" handle would mutate every other component's view. No
+surveyed consumer needs `env:write` as such; what they need is to hand a child
+process a modified environment. That is an explicit **overlay value** passed to
+`proc.run({ env })` (§5.7); it never touches `process.env`. If a future consumer
+needs `env:write`, it is added with a per-instance overlay semantics, not a
+global one (open item for D21 review, G13). Attenuation is by variable-name
+set; reading an undeclared name returns `undefined` and logs a denied attempt in
+the sim.
 
 ### 5.6 `stdin` and `stdout`
 
@@ -507,24 +616,61 @@ value and the program prints it (the 125-package number in §2 is mostly that).
 ### 5.7 `proc` and `net`
 
 ```ts
-export interface ProcExecOps {            // proc:exec; the handle is pinned to ONE program (VER00 §8.6.1)
-  run(args: ReadonlyArray<string>, o?: { stdin?: Uint8Array; timeoutMs?: number; signal?: AbortSignal; cwd?: FsDirRef }):
-      Promise<{ code: number | null; signal: string | null; stdout: Uint8Array; stderr: Uint8Array }>;
+export interface ProcExecOps {            // proc:exec; the handle is pinned to ONE program AND its argument profile
+  run(args: ReadonlyArray<string>, o?: {
+        stdin?: Uint8Array; timeoutMs?: number; signal?: AbortSignal;
+        cwd?: FsDirHandle;                 // a validated fs handle, never a string
+        env?: ReadonlyMap<string, string>; // explicit overlay; default is EMPTY (not process.env)
+      }): Promise<{ code: number | null; signal: string | null; stdout: Uint8Array; stderr: Uint8Array }>;
 }
 export interface ProcSignalOps { kill(sig: "TERM" | "KILL"): Promise<void> }  // proc:signal, only for children this handle started
 
 export interface NetConnectOps {          // net:connect; the handle is pinned to one host:port
-  http(req: { method: string; path: string; headers?: Readonly<Record<string,string>>; body?: Uint8Array },
+  http(req: { method: "GET"|"HEAD"|"POST"|"PUT"|"DELETE"|"PATCH"; path: string; headers?: Readonly<Record<string,string>>; body?: Uint8Array },
        o?: { timeoutMs?: number; signal?: AbortSignal }): Promise<{ status: number; headers: Readonly<Record<string,string>>; body: AsyncIterable<Uint8Array> }>;
   connect(): Promise<NetStream>;          // raw duplex bytes when HTTP is not the shape
 }
 export interface NetStream { read(max: number): Promise<Uint8Array | null>; write(d: Uint8Array): Promise<number>; close(): Promise<void> }
 ```
 
-`proc.run` takes **argument arrays**, never a command string, and the real
-adapter never goes through a shell (CWE-78). A `ThreadOps` pair
-(`spawn(role)`, `post(role, msg)`) is defined in slice 5 with no TS consumer
-today.
+**Why "pinned program" alone is not attenuation.** A handle pinned to `node`,
+`sh`, `bash`, `python`, `ruby`, `perl`, `env`, `xargs`, `find`, `ssh`, or to
+`git`/`tar` with unconstrained flags (`git -c core.sshCommand=...`,
+`tar --to-command`, `find -exec`) is arbitrary code execution. Therefore:
+
+* **Argument profile.** The generated handle is built from a reviewed
+  **program profile** (`proc-profiles/<program>.json`, D21-reviewed): permitted
+  subcommands, permitted flags with value kinds, positional kinds, and a
+  mandatory `--` before free positionals. The adapter validates `args` against
+  the profile and refuses everything else with `PermissionDenied`.
+  **Interpreters and shells have no profile and cannot be granted** in the TS
+  lane. A package that needs one stays outside the lane (with a documented
+  exception), it is not given a nominal handle.
+* **Child environment, stdio, fds, cwd.** The child's environment is empty
+  unless an explicit overlay is passed; inherited fds beyond 0, 1, 2 are
+  closed; stdin is the supplied bytes or closed; `cwd` is an `FsDir` handle
+  resolved by the adapter (never a caller string). No shell is used; `args` is
+  an array.
+* **`proc:exec` is outside the confinement claim.** A child process holds the
+  host's ambient authority (all files the OS user can reach), which none of the
+  fs handles bound. The handle limits *which program with which arguments*, and
+  that is all. The generated escape verdict cannot observe a child's actions
+  (the sim's `SimProc` programs are scripted, not real). VER22 observation is
+  the only evidence layer for a real child (§13).
+* **`net` is pinned to one origin, strictly.** The adapter: rejects any
+  caller-supplied `Host`, `Connection`, `Content-Length`, `Transfer-Encoding`,
+  `Upgrade`, `Proxy-*` and other hop-by-hop header; rejects CR, LF and NUL in
+  the method, path and any header name or value; requires `path` to start with
+  `/` and contain no scheme or authority; **does not follow redirects** (a 3xx
+  is returned to the caller; a cross-origin follow is a new, separate grant);
+  resolves the pinned name **once**, checks the resolved address against the
+  declared pin (and refuses private, loopback and link-local ranges unless the
+  declared target is exactly that address), and connects to that address, so a
+  later DNS answer cannot rebind it (a pinned literal IP is compared directly).
+  TLS verification is always on.
+
+A `ThreadOps` pair (`spawn(role)`, `post(role, msg)`) is defined in slice 5 with
+no TS consumer today.
 
 ### 5.8 Per-category summary
 
@@ -533,7 +679,7 @@ today.
 | `fs:read/list/create/write/delete` | §5.1 | sub-directory, action subset, read-only file | `SimFs` |
 | `time:read` / `time:sleep` | §5.2 | none (not scopable) | `SimClock` |
 | `rand:read` | §5.4 | none | `SimEntropy` (seeded) |
-| `env:read/write` | §5.5 | name set | `SimEnv` |
+| `env:read` (no `env:write` in v1) | §5.5 | name set | `SimEnv` |
 | `stdin:read`, `stdout:write` | §5.6 | none | `SimStdio` |
 | `proc:exec/signal` | §5.7 | one pinned program | `SimProc` (scripted programs) |
 | `net:connect/listen/dns` | §5.7 | one `host:port` | `SimNet` (loopback graph) |
@@ -598,7 +744,14 @@ export type Matcher =
   | { cap: "env" | "rand" | "stdio"; op: string };
 ```
 
-Everything is JSON-serialisable and replayable. A failing run records
+Everything is JSON-serialisable and replayable. **A plan is data, never code.**
+Plans come from corpus files and fuzz-decoded bytes, so loading one must not
+execute anything: a plan is parsed by a strict loader against
+`code/specs/schemas/fault_plan.v1.schema.json` (unknown keys, functions, string
+"expressions", oversize arrays and unbounded `nth`/`times` are rejected; no
+`eval`, no `Function`, no dynamic `import`, no `__proto__` keys), and the sim
+interprets only the closed enums in this section. A fuzzed plan that fails
+validation is a rejected input (counted as `plan-invalid`, not a finding). A failing run records
 `(manifest hash, scenario id, plan JSON, schedule seed)`; the plan is shrunk with
 the `pbt` list shrinker (drop rules, lower `nth`, simplify faults) and stored
 in the package's regression corpus (`tests/capability-corpus/*.json`), run on
@@ -614,7 +767,7 @@ every PR. Randomness is `SplitMix64` from `pbt`/`test-bootstrap`; no
 | fs | `noSpaceAfter(bytes)` | Disk fills mid-operation; earlier writes persisted |
 | fs | `tornRename` | Rename is not atomic: after a crash, both, neither or a partial target exists (profile-dependent) |
 | fs | `crashAfter(op)` / `crashBefore(op)` | "Power loss": unsynced data is dropped, operation boundary kept; the test then re-opens the sim and runs the package's recovery path |
-| fs | `interpose(after: op, run: mutation)` | **Concurrent modification between check and use.** Deterministically runs a mutation (replace file with a symlink, swap a directory, unlink, grow a file) after the matched operation completes and before the caller's next one |
+| fs | `interpose(after: op, mutation)` | **Concurrent modification between check and use.** `mutation` is a **closed data enum** interpreted by the sim, never code: `{kind:"replaceWithSymlink", path, to}`, `{kind:"unlink", path}`, `{kind:"grow", path, bytes}`, `{kind:"shrink", path, bytes}`, `{kind:"swapDir", a, b}`, `{kind:"replaceWithFile", path, content: BytesRef}`, `{kind:"chmod", path, mode}`. It runs after the matched operation completes and before the caller's next one |
 | fs | `corruptRead(bits)` | Bit-rot on read |
 | fs | `latency(ms)` | Virtual time advances; combined with deadlines it surfaces hangs |
 | time | `jump(deltaMs)` backward or forward; `stall`; `skewMonotonic` (a buggy monotonic clock) | Expiry and ordering bugs |
@@ -642,8 +795,8 @@ Packages (all new, all under `code/packages/typescript/`):
 
 | Package | Role | Ships? |
 |---|---|---|
-| `capability-ports` | Types of §5 plus pure helpers (`statOrNull`, `randomUUID` over `fill`, `relPath`) and read-only `verify` | Yes (types and pure code; zero host access) |
-| `capability-bind` | `mint`, `attenuate`, grant records, the seal `WeakMap`, shared path/descriptor semantics | Programs and the sim only; **banned from libraries** |
+| `capability-ports` | Types of §5 plus pure helpers (`statOrNull`, `randomUUID` over `fill`, `relPath`/`validateRelPath`/`component`) | Yes (types and pure code; zero host access; does not import the registry) |
+| `capability-registry` | The seal `WeakMap`, grant records, `verify` (library-visible), and `/host` subpath: `defineHost`, issuer-only mint and attenuation | `verify` yes; `/host` subpath only from `capability-host-*` and `capability-sim`; **closure-checked from slice 1a** |
 | `capability-host-node` | Real adapters over `node:*` | Programs' `src/boundary/` only |
 | `capability-host-dom` | Real `ui` adapter | Programs' `src/boundary/` only |
 | `capability-sim` | In-memory implementations of every port, `SimScheduler`, fault-plan engine | **Never** (test-only) |
@@ -651,7 +804,7 @@ Packages (all new, all under `code/packages/typescript/`):
 | `capability-ts-generator` (+ program `required-capabilities-ts`) | §3 | Build tool only |
 
 For incrementality, slice 1 creates only what it needs and may start with
-`capability-ports`, `capability-bind`, `capability-sim` and the generator in
+`capability-ports`, `capability-registry`, `capability-sim` and the generator in
 minimal form; package names are fixed now so later slices add files, not
 renames.
 
@@ -743,24 +896,30 @@ the least settled part of the plan and is stated as such.
 
 ### 7.5 Making sure the simulated host cannot ship
 
-Defense in depth (none individually sufficient):
+Defense in depth (none individually sufficient). The first three **land with
+the sim in slice 1b**, not in the later gate slice:
 
 1. **Package metadata.** `capability-sim` and `capability-testkit` carry
    `"codingAdventures": { "testOnly": true }` in `package.json`. The
-   dependency-policy script (`third_party_dependency_policy.py`) and the build
-   tool treat a `testOnly` package listed under `dependencies` or
-   `peerDependencies` (instead of `devDependencies`) as an error.
-2. **Import gate.** The analyzer (§10) rejects any import of a `testOnly`
-   package, and of `capability-bind`/`capability-host-*`, from files that are
-   not under `tests/` (for the first) or not under `src/boundary/` (for the
-   host adapters).
-3. **Transitive closure.** The check walks the dependency closure of every
-   library: a library depending on a package whose `src/` imports
-   `capability-sim` fails.
-4. **Artifact check.** Both `capability-sim` and `capability-testkit` embed a
-   canary string (`CAPABILITY_SIM_CANARY_7f3a`) in their built output; the
-   release step greps the published tarball/bundle for it (VER08 reachability
-   check). Negative control: a deliberately leaking fixture package must fail.
+   dependency-policy script and build tool treat a `testOnly` package under
+   `dependencies` or `peerDependencies` (rather than `devDependencies`) as an
+   error.
+2. **Import-closure enforcement.** The build tool and the generator `--check`
+   fail any file outside `tests/` that imports a `testOnly` package, and any
+   file outside `src/boundary/` that imports `capability-host-*` or the
+   registry's `/host` subpath; and they walk the dependency closure so that a
+   library depending on a package whose `src/` imports the sim fails.
+3. **The sim does not depend on the real mint** (§4.3): it has its own issuer
+   with origin `"sim"`, and a program's binding conformance cell asserts no
+   production handle has that origin.
+4. **Built-artifact reachability, on both outputs.** The VER08 reachability
+   check runs on (a) published tarballs **and** (b) the *final built program
+   bundles* (the output of the program's bundler), where the unit that ships is
+   not a tarball. The canary string `CAPABILITY_SIM_CANARY_7f3a` is only a
+   **defense-in-depth tripwire**: a minifier can strip or rename it, so the
+   reachability check also inspects the bundle's module graph/source map for
+   the sim and testkit package ids. Negative controls: a deliberately leaking
+   fixture package and a minified bundle containing the sim must both fail.
 5. **No runtime switch.** There is no environment variable, global or option
    that selects the sim; it is chosen only by what a test passes in.
 
@@ -826,7 +985,7 @@ cell = (operation, matcher, fault, nth)
 | `PASS` | Outcome is a documented success, or an `expectedErrors` error; all invariants hold; no escape, leak or hang | — |
 | `FAIL: unhandled` | A non-contract error escaped (a raw `TypeError`, an `FsError` the package should have mapped) | `cap-unhandled-error` |
 | `FAIL: invariant` | A hand-written invariant is false after the run | `cap-invariant` |
-| `FAIL: escape` | The op log shows access outside the declared scope or an undeclared operation (e.g. a sibling of the granted root, a `write` through a read handle) | `cap-escape` |
+| `FAIL: escape` | **In the sim**, the op log shows access outside the declared scope or an undeclared operation (e.g. a sibling of the granted root, a `write` through a read handle). It does not observe real host effects and cannot see direct host-API calls that bypass the ports; see §13 | `cap-escape` |
 | `FAIL: hang` | No completion by the virtual deadline, or only after the abort signal | `cap-hang` |
 | `FAIL: leak` | A handle was left open or a spawned process/timer outlived the run | `cap-leak` |
 | `FAIL: silent-success` | The run reported success but a fault that must surface (short write, `NoSpace`) was swallowed; checked by the generated "success implies the observable result matches" probe where the scenario declares one | `cap-silent-success` |
@@ -864,11 +1023,18 @@ event handlers that throw or remove their own node.
 * **Scope widening.** `restrict` and `sub` attempts to widen fail; handles from
   one sim host are rejected by another.
 * **No ambient access.** Every host global the package could reach (§10's list)
-  is **replaced with a tripwire** for the duration of the run (a Proxy that
-  throws and logs), so that a library that accidentally calls `Date.now()`
-  fails the cell, independently of the static analyzer. The tripwire is
-  best-effort and is listed as a limit in §13: code that captured the real
-  reference at import time is not caught.
+  is replaced with a tripwire (a Proxy that throws and logs) so that a library
+  that accidentally calls `Date.now()` fails the cell, independently of the
+  static analyzer. Because this mutates process globals, **each cell runs in an
+  isolated context** (a `node:vm` context or a worker, with its own intrinsics)
+  and cells are otherwise serialised; globals are restored in a `finally` and
+  the runner asserts they are restored, failing the run if not. The tripwire is
+  a **test aid, not a security control**: code that captured the real
+  reference at import time, or that escapes the context, is not caught (§13).
+* **Binding conformance (programs).** After `bindCapabilities`, every grant
+  record in the registry is checked to be a subset of the program manifest's
+  concrete targets and to have origin `"host"`; a wider or missing grant fails
+  (§4.2).
 * **Determinism.** Each cell is run twice with the same seeds; outcomes and op
   logs must be identical.
 
@@ -905,6 +1071,13 @@ each defective variant and requires the named verdict:
 | Forgets to close a handle on error | `FAIL: leak` |
 | Retries forever on `Busy` | `FAIL: hang` |
 | Module-level cache of the root handle | independent-instances failure |
+| Caller passes a cast-forged `RelPath` (`"../x" as RelPath`, backslash, `:`, `CON.txt`, non-NFC) | rejected by sim **and** `capability-host-node` on entry (`InvalidName`) |
+| Forged handle object (`{ readFile(){} } as Handle`) | `verify` throws; guard fails closed |
+| Two loaded copies of the registry | import-time `DuplicateRegistryInstance` |
+| Fault plan containing a function, `eval` string or `__proto__` key | loader rejects; nothing executes |
+| `bindCapabilities` given a path outside the embedded program target | `BindingOutOfScope` |
+| `proc` handle asked to run `sh -c`, `git -c core.sshCommand=...` | `PermissionDenied` (profile) |
+| `net` request with `Host:` override, CRLF in a header, or a cross-origin 3xx | rejected / not followed |
 
 A slice is not complete unless every seeded bug for the categories it adds is
 caught, and an additional "the matrix passes on the correct reference" control
@@ -919,11 +1092,13 @@ adapter and require a red run.
 `forme-deploy-runner-fs-adapter` declares `fs:read/list/create/write/delete`
 on the publication root and its sibling transaction trees. After migration:
 
-1. Manifest targets become `arg:publicationRoot` (and `arg:transactionRoot` if
-   the sibling trees need their own handle rather than a parent: the adapter
-   today derives them from the root's parent, which the descriptor model must
-   replace with an explicit second handle; this is a design question for the
-   pilot slice, Q4).
+1. The library's manifest targets become `arg:publicationRoot` (and
+   `arg:transactionRoot` if the sibling trees need their own handle rather than
+   a parent: the adapter today derives them from the root's parent, which the
+   descriptor model must replace with an explicit second handle; Q4). The
+   **program** that composes it declares concrete fs targets for the same
+   actions in its own manifest and a `capability_bindings.json` pairing them
+   (§4.2); the generator fails if they do not cover the library's actions.
 2. The generator emits `capabilities.generated.ts` (types for those handles),
    `bind.generated.ts` for the entry point and the generated suite.
 3. `src/index.ts` stops importing `node:fs/promises` and `node:path`; it uses
@@ -931,8 +1106,9 @@ on the publication root and its sibling transaction trees. After migration:
    comparison through `stat`.
 4. The existing tests keep running; new generated cells run alongside. The hand
    written scenario file is about 40 lines.
-5. The program that composes it (`bind.generated.ts` in the program's
-   `src/boundary/`) constructs the real handle.
+5. The program's `src/boundary/bind.generated.ts` embeds those concrete
+   targets and issues the real handle within them; `main` passes only a
+   selector, never a raw root path.
 
 ---
 
@@ -942,14 +1118,21 @@ on the publication root and its sibling transaction trees. After migration:
 
 Reuse `ca-capability-analyzer` (it already detects ambient fs/net/process/env/
 time/random/ffi and CWE patterns, and has `--strict` manifest cross-check).
-Add a **host-escape** rule set, enforced for every non-boundary file:
+Add a **host-escape** rule set, enforced for every non-boundary file. The
+policy is an **allowlist with default-deny**, not a list of known-bad names,
+because the first draft's blocklist missed whole module families:
 
-| Class | Rejected constructs |
+| Class | Rule |
 |---|---|
-| Imports (static and `import()` with literal or non-literal specifier, `require`) | `node:fs`, `fs`, `fs/promises`, `node:child_process`, `node:os`, `node:net`, `node:http(s)`, `node:dgram`, `node:dns`, `node:tls`, `node:worker_threads`, `node:readline`, `node:cluster`, `node:vm`, `node:module`, and `node:crypto` members `randomBytes`, `randomUUID`, `randomInt`, `getRandomValues`, `webcrypto` (hashing members remain allowed); `capability-sim`, `capability-testkit`, `capability-bind`, `capability-host-*` |
-| Globals | `process` (any member except types), `Date.now`, `new Date()` with no args, `performance.now`, `Math.random`, `setTimeout`, `setInterval`, `setImmediate`, `fetch`, `XMLHttpRequest`, `WebSocket`, `document`, `window`, `navigator`, `localStorage`, `location`, `console` (use a stdout port or return values) |
-| Aliasing | `globalThis[...]`, `Function(...)`, `eval`, `new Function`, `import.meta.url`-based file access, destructuring of a rejected global into another name |
-| Unresolved | Dynamic specifiers the analyzer cannot resolve, computed access on `globalThis`/`process`, and any construct it cannot classify, are reported as `UNRESOLVED`, which **fails** (not a clean pass) |
+| Imports and `require`/`import()` | **Allowed:** relative imports within the package; `@coding-adventures/*` packages that are in the declared dependency closure and not on the banned list below; type-only imports; and a short reviewed allowlist of known-pure built-ins (`node:buffer`, `node:util` types, `node:assert` in tests, `node:path` only for pure string functions via `node:path/posix` or `/win32`, `node:url` without file access, `node:crypto` limited to hashing/HMAC/cipher *named* imports). **Everything else is rejected by default**, including by prefix: any `node:*`/bare built-in not on the allowlist (`fs`, `child_process`, `os`, `net`, `http(s)`, `http2`, `dgram`, `dns`, `tls`, `worker_threads`, `readline`, `cluster`, `vm`, `module` incl. `createRequire`, `process`, `timers(/promises)`, `perf_hooks`, `v8`, `inspector`, `wasi`, `async_hooks`, `diagnostics_channel`, `repl`, `tty`, `stream` consumers of fds, bare `crypto` random members `randomBytes`, `randomUUID`, `randomInt`, `getRandomValues`, `webcrypto`), and `capability-sim`, `capability-testkit`, `capability-registry/host`, `capability-host-*` |
+| Globals (default-deny for host-ish identifiers) | `process` (any member except type positions), `Date.now`, `Date()` called without `new`, `new Date()` with no args, `performance`, `Math.random`, `setTimeout`/`setInterval`/`setImmediate`/`queueMicrotask` used as clocks, `fetch`, `XMLHttpRequest`, `WebSocket`, `EventSource`, `WebAssembly`, `Worker`, `SharedWorker`, `BroadcastChannel`, `MessageChannel`, `Atomics.wait`, `indexedDB`, `localStorage`, `sessionStorage`, `caches`, `crypto`/`globalThis.crypto`, `Deno`, `Bun`, `navigator`, `location`, `document`, `window`, `self`, `console`, `process.binding`/`dlopen`, `import.meta` (any use except in the generated bind file) |
+| Aliasing | `globalThis[...]`, `Reflect.get(globalThis,...)`, `Function(...)`, `eval`, `new Function`, indirect `(0, eval)`, destructuring of a rejected global into another name, assignment of a rejected global to a variable |
+| Unresolved | Dynamic specifiers the analyzer cannot resolve, computed access on `globalThis`/`process`, and any construct it cannot classify, are `UNRESOLVED`, which **fails** (not a clean pass) |
+
+Each bypass class has a **negative-control fixture** in the analyzer's tests (a
+tiny file that commits the violation by that route); the analyzer slice is not
+done until every fixture is flagged, and the fixtures also run against the
+tripwire layer (§8.4) to show independent detection.
 
 Boundary files are `src/boundary/**` in programs and the `bin/` entry of a
 tool; a *library* has none, so a library with a boundary directory fails.
@@ -985,15 +1168,15 @@ touching the pilot, and the pilot adoption (1b) follows when it merges.
 | Slice | Delivers | Useful alone because | Depends on |
 |---|---|---|---|
 | **0** | D21 review PR: parameter-scoped target `arg:<name>` (G0); schema pattern + analyzer note; the gaps G1–G12 each get a decision or an explicit "unsupported in v1"; `capability_operations.v1.json` for `fs` and `time` only | Unblocks generation; reviewable on its own | this spec |
-| **1a** | `capability-ports` (fs + time types and pure helpers), `capability-bind` (mint/attenuate/seal, `fs` only), `capability-ts-generator` v0 (emits **fs types only**, `--check` freshness), golden tests | A reviewed, deterministic generator and ports, no consumer yet | 0 |
-| **1b** | `capability-sim`: `SimFs` (posix profile), `SimScheduler`, fault-plan engine with `error`, `shortWrite`, `noSpaceAfter`, `crashAfter`; self-tests incl. the seeded-bug reference library for these faults | A test-only in-memory fs and fault plans usable by anyone, by hand | 1a |
-| **1c** | **Pilot adoption** in `forme-deploy-runner-fs-adapter`: manifest `arg:` targets, generated types, adapter uses handles, `capability-host-node` (fs only) in the program boundary, ~10 hand-written fault tests; analyzer `--inventory` report-only | First real consumer; replaces the hand-written bridge | 1a, 1b; the fs-port branch merged |
+| **1a** | `capability-ports` (fs + time types, pure helpers, `validateRelPath`), `capability-registry` (`verify`, seal, `/host` issuer; version-stamped duplicate-load check), `capability-ts-generator` v0 (emits **fs types and guard only**, `--check` freshness **plus the dependency-closure check that libraries cannot reach `/host`, host adapters or the sim**), golden tests, negative controls for forged handles, forged `RelPath` and duplicate registry | A reviewed, deterministic generator and ports, no consumer yet | 0 |
+| **1b** | `capability-sim`: `SimFs` (posix profile), `SimScheduler`, fault-plan engine (strict schema loader, closed enums) with `error`, `shortWrite`, `noSpaceAfter`, `crashAfter`; self-tests incl. the seeded-bug reference library; **`testOnly` metadata, import-closure enforcement and the sim's own `origin:"sim"` issuer land here** | A test-only in-memory fs and fault plans usable by anyone, by hand | 1a |
+| **1c** | **Pilot adoption** in `forme-deploy-runner-fs-adapter`: manifest `arg:` targets, generated types, adapter uses handles, `capability-host-node` (fs only, `cooperative` mode, `hostile` mode `Unsupported`) with `issueFsRoot` and `capability_bindings.json` in the program boundary, ~10 hand-written fault tests, a host-node contract suite shared with the sim; analyzer `--inventory` report-only | First real consumer; replaces the hand-written bridge | 1a, 1b; the fs-port branch merged |
 | **2** | `SimClock`, `SimEntropy`, `SimEnv`, `SimStdio` plus their generated types and host-node adapters; second consumer (`forme-emit-fs` or `forme-source-fs`: `randomUUID`, atomic writes) | Closes the "rand, time, env, stdio" categories | 1a |
 | **3** | **Generated failure suite** for the pilot: scenario format, matrix runner, verdicts, `interpose` fault, leak/hang/escape checks, independent-instances test, tripwires; negative controls for slice 1–2 bugs | The headline feature; pilot gains generated cells | 1c |
 | **4** | **Fuzz and hostile inputs**: hostile corpora (§8.3), byte-driven scenario decoder on `fuzz`, pbt properties with shrinking, regression corpus replay in CI; nightly budget | Finds what hand-listed faults miss | 3 |
 | **5** | Remaining categories: `SimNet`, `SimProc`, `SimWorkers`; generated types, hosts, faults, hostile corpora for each; Windows and macOS `SimFs` profiles if not already earlier | Covers `cli`-style and network packages | 2, 3 |
 | **6** | **`ui`**: port and TS `SimUi`; `capability-host-dom`; `ui-conformance-v1.json`; one program (a visualizer) and `mosaic-flux-html` migrated off jsdom; React guidance (§7.4) | Lets DOM packages leave jsdom; no wasm needed | 2 |
-| **7** | **Gate enforcement**: host-escape rule set blocking in CI for opted-in packages; ratchet baseline enforced; `testOnly` metadata and artifact canary check | Prevents regression; turns the inventory into policy | 1c |
+| **7** | **Gate enforcement**: host-escape allowlist rule set blocking in CI for opted-in packages; ratchet baseline enforced; built-bundle reachability check on final program bundles (the tarball check and `testOnly` closure already exist from 1b) | Prevents regression; turns the inventory into policy | 1c |
 | **8…** | **Migration waves**, one PR per package, ordered by cost/benefit: (i) stdout-only packages (return values instead of printing); (ii) read-only fs consumers (`cli-builder` spec loader, grammar loaders); (iii) read/write fs and process packages; (iv) DOM packages after slice 6. Each wave also removes Vitest where the package is still on it | Per-package, reversible | relevant slice |
 | **9 (optional)** | `dom-core` over wasm as a second `ui` backend; differential test against `SimUi` | Retires the TS DOM if wasm path proves out | 6 |
 
@@ -1051,6 +1234,19 @@ that they be ordered as above if the capability lane is the driver.
 
 ## 13. What is NOT proven (coverage honesty, CLAUDE.md rule 19)
 
+* **Registry integrity rests on import discipline.** The seal is a
+  module-private `WeakMap` and handles are frozen, but any code that can
+  `import "capability-registry/host"` can call `defineHost` and mint. The
+  closure check (slice 1a), analyzer (slice 7) and review are what prevent
+  that; JavaScript cannot. The `Symbol.for` sentinel can be forged to cause a
+  denial of service at load, not to forge handles.
+* **Binding conformance compares declared to minted scope**, but a program
+  that bypasses its generated bind file and calls a host issuer directly is
+  caught only by the analyzer rule, not by the type system.
+* **`proc:exec` and `net` are weakly attenuated.** Profiles shrink the
+  argument surface; a permitted program still runs with ambient OS-user
+  authority and is not observed by the sim. Interpreters/shells are refused,
+  not confined. DNS pinning does not cover every rebinding or proxy setup.
 * **No confinement claim.** Generated types stop *accidents* at compile time;
   the runtime seal stops *forged handle objects*; neither stops code that
   imports a host module directly, patches a prototype before a handle is
@@ -1093,9 +1289,10 @@ that they be ordered as above if the capability lane is the driver.
 
 Decisions (short):
 
-1. **Q1.** Approve the `arg:<name>` parameter-target form (G0) as the way a
-   library declares what it accepts. Alternative: keep prose targets and bind
-   by a sidecar file (weaker: the manifest stops being the single source).
+1. **Q1.** Approve `arg:<name>` for `fs` (and later `ui`) only, plus the
+   `capability_bindings.json` pairing that ties each bound arg to a concrete
+   target in the *program's* manifest (§4.2). Alternative: keep prose targets and
+   bind by a sidecar file only (weaker: the manifest stops being the bound).
 2. **Q2.** Approve **TS interim `SimUi` first, dom-core-over-wasm later** (§7.3).
 3. **Q3.** Async-only ports in v1 (no synchronous `fs:read`), with sync call
    sites moving to async or to byte-taking APIs? A sync variant is cheap to add
@@ -1111,9 +1308,29 @@ Decisions (short):
    (`warrant-compiler` package or `test-bootstrap/src/warrant.ts`)?
 7. **Q7.** `fs:rename`, `fs:watch` and symlink creation as new D21 actions
    (G1, G3, G5), or keep them folded and unsupported?
+8. **Q8.** Approve default-deny (allowlist) analyzer policy for library imports
+   and globals (§10.1), and no `env:write` or interpreter/shell `proc` grants in
+   the TS lane v1 (§5.5, §5.7).
 
 Open technical questions, resolved in the named slice: fuzz target signature
 (slice 4); whether stdout `info()` belongs in the port (G9, slice 2); which
 second consumer proves the design (slice 2); how the program boundary gets a
 manifest-derived scope for `net`/`proc` (slice 5); whether the Windows `SimFs`
 profile needs reparse-point modelling beyond junction listing (slice 5).
+
+---
+
+## 15. Revision log: security-review findings and where each was addressed
+
+| # | Severity | Finding | Change (section) |
+|---|---|---|---|
+| 1 | HIGH | Seal and `verify` split across packages; global-registry fallback forgeable; dual loads; types-only contradiction; free-string mint; handles not frozen | One `capability-registry` owns `verify` and the seal; mint only via `/host` issuers (`defineHost`), origin-stamped; frozen null-prototype handles; `verify` returns the grant record; version-stamped sentinel makes duplicate loads throw at import (§4.3, §7). Two library files with a precise rule (types-only module plus guard) (§3.2, §4.1). Mint takes the embedded program scope, never a free string (§4.2). Dependency-closure check moved to slice 1a (§4.3, §11) |
+| 2 | HIGH | `arg:` removes the manifest as the bound; free runtime path | `arg:` is `fs`/`ui` only; program manifest must carry a concrete target for every bound arg, paired in `capability_bindings.json`; generator hard-fails on missing or wider; bind embeds targets and accepts only a validated selector; analyzer rule plus binding-conformance cell compare declared to minted scope; `proc`/`net`/`env` never parameterised; §4.2 example replaced (§4.2, §5.3 G0, §8.4, §9, Q1) |
+| 3 | MED | Node adapter TOCTOU/symlink claims | Explicit threat model: cooperative vs hostile modes, hostile `Unsupported`/fail-closed without `openat`-class primitive; per-component identity re-verification; root identity re-check; recursive remove never follows symlinks; `readlink` returns `RelPath` or `{outside}`; `realpath`/error kinds hide outside existence (§4.4, §5.1) |
+| 4 | MED | `RelPath` brand castable, weak validator | Union-of-OS-hazards validator, NFC and `Cf` rules, reserved names, trailing dot/space, `:` and `\`; exported `validateRelPath` re-run by every adapter; `Component` for `mkdtemp` prefix; adapters enforce `link`/`rename`/`sub` independently; cast-forged `RelPath` negative control (§5.1.1, §8.6) |
+| 5 | MED | `proc`/`net` attenuation nominal | Reviewed argument profiles, interpreters/shells ungrantable, empty child env, closed fds, `cwd` as a handle, `proc:exec` stated outside the confinement claim; `net` header/CRLF/redirect/DNS-pin rules (§5.7, §13, §8.6) |
+| 6 | MED | Fault-plan `mutation` undefined, loaded from untrusted bytes; sim-shipping controls late and strippable; sim depended on real mint | `mutation` is a closed typed enum; plans schema-validated on load, no code (§6, §6.1); `testOnly` and import-closure enforcement land with the sim in slice 1b; bundle reachability on built programs, canary demoted to tripwire; sim has its own issuer, no real mint (§7.5, §4.3, §11) |
+| 7 | LOW | Tripwires mutate process globals | Per-cell isolated context, serialised runs, restore in `finally` with assertion, labelled not a security control (§8.4) |
+| 8 | LOW | Analyzer blocklist gaps | Default-deny allowlist for imports and globals with the listed missing modules and globals; per-bypass negative-control fixtures (§10.1) |
+| 9 | LOW | `EnvWriteOps` mutates `process.env` | Dropped from v1; env is read/snapshot; child env is an explicit overlay on `proc.run`; G13 noted for review (§5.5, §5.7) |
+| 10 | INFO | Overclaims | Compile-time wording softened (§4.1); string-prefix claim limited to sim/descriptors, Node adapter qualified (§4.4); `FAIL: escape` limited to sim op log with cross-reference (§8.2, §13) |
