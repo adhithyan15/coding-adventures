@@ -67,10 +67,19 @@ tool runs now goes through one module, `src/gitexec.ts`.
   rather than a parser package: TypeScript 7 ships no parser API, and the
   repository admits a new npm dependency only after review. The lexer keeps
   comments, strings (escapes decoded, so `"child\u005fprocess"` is still
-  caught), templates and regex literals apart, and fails the test on
-  anything it cannot read with certainty (an unterminated literal or an
-  identifier spelled with escapes). `createRequire` counts only in a plain
-  `const|let|var name = createRequire(...)`; any other use is a hit.
+  caught), templates and regex literals apart. Since a wrong regex/division
+  guess would open a phantom string and hide code, it tells postfix
+  `++`/`--`, the non-null `!`, keywords used as properties and the `)` of
+  `if`/`while`/`for`/`with` apart, and refuses to guess (the test fails)
+  after a `}` and after `of`, `let`, `yield` or `await`; it also refuses an
+  unterminated literal and an identifier spelled with escapes. A requirer
+  (`require`, or a name declared by `const req = createRequire(...)`)
+  counts anywhere but its declaration and a plain `req("string")` call, so
+  `(req)(x)`, `req?.(x)` and `const r = req` are hits. `getBuiltinModule`,
+  `vm` and `inspector` are launch names too. A second check uses no lexer:
+  launch words in the raw text of every file must match an exact allowlist
+  of four lines. A third fails on any file under `src/` or `scripts/` the
+  scan does not read (`.tsx`, `.cts` and the rest are read; JSON is data).
 
 ## Unreleased - raw change paths from git
 

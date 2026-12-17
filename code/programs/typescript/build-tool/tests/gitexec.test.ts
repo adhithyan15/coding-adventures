@@ -178,11 +178,12 @@ const LAUNCHERS = new Set(["gitexec.ts", "executor.ts"]);
 // Modules whose exports start programs or run code in another process.
 const LAUNCH_MODULES = new Set([
   "child_process", "node:child_process", "worker_threads", "node:worker_threads",
-  "cluster", "node:cluster",
+  "cluster", "node:cluster", "vm", "node:vm", "inspector", "node:inspector",
 ]);
 // Names that reach a program or code by another road.
 const LAUNCH_NAMES = new Set([
-  "eval", "Function", "binding", "_linkedBinding", "dlopen", "Bun", "Deno",
+  "eval", "Function", "binding", "_linkedBinding", "dlopen", "getBuiltinModule",
+  "Bun", "Deno",
 ]);
 
 /**
@@ -192,12 +193,15 @@ const LAUNCH_NAMES = new Set([
  * "child_process" anywhere as a string     a launching module (also
  *   (import/export ... from, require,      worker_threads, cluster)
  *   import x = require)
- * require(x), import(x), req(x)            x not a plain string; req is
- *                                          any name bound by
- *                                          `const req = createRequire(...)`
+ * import(x)                                x not a plain string
+ * require or req, in any shape but         req is any name declared by
+ *   `req("plain string")`                  `const req = createRequire(...)`;
+ *                                          `(req)(x)`, `req?.(x)` and
+ *                                          `const r = req` are all hits
  * createRequire in any other shape         a loader the ratchet cannot follow
  * eval, Function, process.binding,         code or a program by
- * process.dlopen, Bun, Deno                another road
+ * process.dlopen, getBuiltinModule,        another road (vm and inspector
+ * Bun, Deno                                are launching modules too)
  * "git", `git`                             git named as a whole string
  * ```
  *
@@ -205,28 +209,92 @@ const LAUNCH_NAMES = new Set([
  * is not a hit, and `RegExp#exec` is not mistaken for child_process.exec.
  * The lexer is written here rather than taken from a parser package: the
  * repository admits a new npm dependency only after review, and TypeScript 7
- * ships no parser API. It fails loudly (the test fails) on anything it does
- * not read with certainty: an unterminated string, comment, template or
- * regex, or an identifier spelled with escapes such as `\u0065val`.
+ * ships no parser API.
  *
- * Known gap, shared with a parser-based check: a requirer copied into
- * another name (`const r = req; r(x)`) is not followed.
+ * A lexer without a parser has one hard question: is a `/` a regex literal
+ * or division? A wrong guess opens a phantom string at the next quote and
+ * hides code. So `/` is a regex only where an expression must start, and
+ * the lexer refuses to guess (it throws, and the test fails) where it cannot
+ * know: after a `}` that may close a block or an object, and after the
+ * contextual words `of`, `let`, `yield` and `await`. Postfix `++`/`--`, the
+ * non-null `!`, a keyword used as a property (`stats.in`) and the `)` of
+ * `if`/`while`/`for`/`with` are told apart. It also throws on an
+ * unterminated string, comment, template or regex, and on an identifier
+ * spelled with escapes such as `\u0065val`.
+ *
+ * Because a lexer can still be wrong, a second check that uses no lexer at
+ * all (`RAW_LAUNCH_TEXT` below) scans the raw text against an exact
+ * allowlist.
+ *
+ * Known gaps, shared with a parser-based check: computed member access
+ * (`process["bin" + "ding"]`), the Function constructor reached without its
+ * name (`(() => {}).constructor`), and module names split across template
+ * chunks (`` `child_${""}process` ``).
  */
 type Token =
   | { kind: "name"; text: string; line: number }
+  /**
+   * `afterCondition` marks the `)` that closes `if (...)`, `while (...)`,
+   * `for (...)` or `with (...)`: a statement, not an operand, follows it.
+   */
+  | { kind: "punct"; text: string; line: number; afterCondition?: boolean }
   /** A quoted string, or a template with no `${}`; `value` is cooked. */
   | { kind: "string"; value: string; line: number }
   /** A template with at least one `${}`. */
   | { kind: "template"; line: number }
-  | { kind: "punct"; text: string; line: number }
   | { kind: "number"; line: number }
   | { kind: "regex"; line: number };
 
 // After these words an expression starts, so `/` opens a regex literal.
 const KEYWORDS_BEFORE_EXPRESSION = new Set([
-  "return", "typeof", "instanceof", "in", "of", "new", "delete", "void",
-  "throw", "case", "do", "else", "yield", "await",
+  "return", "typeof", "instanceof", "in", "new", "delete", "void", "throw",
+  "case", "do", "else", "default", "extends",
 ]);
+// Words that are keywords in some places and plain names in others: the
+// lexer cannot tell which, so a `/` after one is refused.
+const CONTEXTUAL_WORDS = new Set(["of", "let", "yield", "await"]);
+const CONDITION_WORDS = new Set(["if", "while", "for", "with"]);
+
+/**
+ * Whether the token at k ends an operand (so a following `/` divides):
+ * true, false (an expression starts: `/` opens a regex), or "unknown".
+ */
+function endsOperand(tokens: Token[], k: number): boolean | "unknown" {
+  const t = tokens[k];
+  if (t === undefined) return false;
+  const before = tokens[k - 1];
+  switch (t.kind) {
+    case "name":
+      // A property name (`stats.in`, `this.#of`) is an operand whatever it spells.
+      if (before?.kind === "punct" && (before.text === "." || before.text === "#")) return true;
+      if (KEYWORDS_BEFORE_EXPRESSION.has(t.text)) return false;
+      if (CONTEXTUAL_WORDS.has(t.text)) return "unknown";
+      return true;
+    case "number":
+    case "string":
+    case "regex":
+      return true;
+    case "template":
+      return false;
+    case "punct":
+      switch (t.text) {
+        case ")":
+          return !t.afterCondition;
+        case "]":
+        case "`":
+          return true;
+        case "}":
+          return "unknown";
+        // Postfix after an operand (`n++`, `total!`), prefix otherwise.
+        case "++":
+        case "--":
+        case "!":
+          return endsOperand(tokens, k - 1);
+        default:
+          return false;
+      }
+  }
+}
 const NAME = /[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/uy;
 const NUMBER =
   /(?:0[xXoObB][\da-fA-F_]+n?|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?n?)/y;
@@ -247,13 +315,12 @@ function tokenize(source: string): Token[] {
     return c === "\n" || (c === "\r" && source[k + 1] !== "\n") || c === "\u2028" || c === "\u2029";
   };
   const regexAllowed = (): boolean => {
-    const prev = tokens[tokens.length - 1];
-    if (prev === undefined) return true;
-    if (prev.kind === "name") return KEYWORDS_BEFORE_EXPRESSION.has(prev.text);
-    // ")", "]", "}" and a template's closing "`" end an operand: "/" divides.
-    if (prev.kind === "punct") return ![")", "]", "}", "`"].includes(prev.text);
-    return false;
+    const ends = endsOperand(tokens, tokens.length - 1);
+    if (ends === "unknown") fail("cannot tell a regex from division");
+    return ends === false;
   };
+  // For each open "(", the token before it, to recognise `if (...)`.
+  const parens: Array<Token | undefined> = [];
   // Reads one escape after a backslash at i; returns the cooked text.
   const escape = (): string => {
     const c = source[i + 1];
@@ -399,14 +466,29 @@ function tokenize(source: string): Token[] {
       } else {
         if (c === "{") depth += 1;
         if (c === "}") depth -= 1;
-        const width = c.codePointAt(0)! > 0xffff ? 2 : 1;
-        tokens.push({ kind: "punct", text: source.slice(i, i + width), line: start });
+        const pair = source.slice(i, i + 2);
+        const width = pair === "++" || pair === "--" ? 2 : c.codePointAt(0)! > 0xffff ? 2 : 1;
+        const text = source.slice(i, i + width);
+        const punct: Token = { kind: "punct", text, line: start };
+        if (c === "(") parens.push(tokens[tokens.length - 1]);
+        if (c === ")") {
+          const opener = parens.pop();
+          const word = opener?.kind === "name" ? opener.text : "";
+          // `for await (...)`: the word before "(" is await, after for.
+          const forAwait = word === "await" && isNameToken(tokens[tokens.indexOf(opener!) - 1], "for");
+          punct.afterCondition = CONDITION_WORDS.has(word) || forAwait;
+        }
+        tokens.push(punct);
         i += width;
       }
     }
   }
   if (templates.length > 0) fail("unterminated template expression");
   return tokens;
+}
+
+function isNameToken(t: Token | undefined, text: string): boolean {
+  return t?.kind === "name" && t.text === text;
 }
 
 function launchSites(source: string): number[] {
@@ -438,11 +520,17 @@ function launchSites(source: string): number[] {
     }
     if (t.kind !== "name") return;
     if (LAUNCH_NAMES.has(t.text)) found.add(t.line);
-    // A load whose first argument is not a plain string.
-    if ((t.text === "import" || requirers.has(t.text)) && isPunct(at(k + 1), "(")) {
-      const first = at(k + 2);
-      const plain = first?.kind === "string" && (isPunct(at(k + 3), ")") || isPunct(at(k + 3), ","));
-      if (!plain) found.add(t.line);
+    // `name("plain string")` or `name("plain string",)`.
+    const plainCall = () => isPunct(at(k + 1), "(") && at(k + 2)?.kind === "string" &&
+      (isPunct(at(k + 3), ")") || (isPunct(at(k + 3), ",") && isPunct(at(k + 4), ")")));
+    // A dynamic import whose argument is not a plain string.
+    if (t.text === "import" && isPunct(at(k + 1), "(") && !plainCall()) found.add(t.line);
+    // A requirer anywhere but its own declaration or a plain call: wrapped
+    // in parentheses, called optionally, copied, or handed on.
+    if (requirers.has(t.text)) {
+      const declaration = ["const", "let", "var"].some((word) => isName(at(k - 1), word)) &&
+        isPunct(at(k + 1), "=") && isName(at(k + 2), "createRequire");
+      if (!declaration && !plainCall()) found.add(t.line);
     }
   });
   return Array.from(found).sort((a, b) => a - b);
@@ -490,6 +578,23 @@ describe("ratchet", () => {
       ['import { createRequire as load } from "node:module";', [1]],
       ['const req: NodeRequire = createRequire(import.meta.url);', [1]],
       ['let req;\nreq = createRequire(import.meta.url);', [2]],
+      // A wrong regex/division guess must not hide code (security review).
+      ['const half = n++ / 2; eval(code); const q = n / n;', [1]],
+      ['const r = total! / 2; eval(code); const z = r / r;', [1]],
+      ['if (a) /"/.test("x");\nrequire("child_process");\n//"', [2]],
+      ['export default /"/;\nrequire("child_process");\n//"', [2]],
+      ['for await (const x of y) /"/.test(x);\n"git";\n//"', [2]],
+      ['const r = stats.in / 2; eval(code); const z = r / r;', [1]],
+      ['const argv = [n++ / 2, "git", "diff", 3 / 4];', [1]],
+      ['const a = (b) / 2;\nconst c = "cluster";', [2]],
+      ['const a = (x) => /"/.test(x);\n"git";', [2]],
+      ['const req = createRequire(import.meta.url);\n(req)(name);', [2]],
+      ['const req = createRequire(import.meta.url);\nreq?.(name);', [2]],
+      ['const req = createRequire(import.meta.url);\nconst r = req;', [2]],
+      ['const req = createRequire(import.meta.url);\nreq(\n  "@scope/pkg",\n);', []],
+      ['const m = require.resolve(name);', [1]],
+      ['process.getBuiltinModule(name);', [1]],
+      ['import * as vm from "node:vm";', [1]],
     ];
     for (const [source, lines] of cases) {
       expect(launchSites(source), source).toEqual(lines);
@@ -505,28 +610,88 @@ describe("ratchet", () => {
       "/* never closed",
       "const re = /abc",
       "\\u0065val(x);",
+      // Places where a `/` could be a regex or division.
+      "function f() {}\n/x/.test(a);",
+      "const of = 4; const h = of / 2;",
+      "async function f() { await /x/.exec(a); }",
     ]) {
       expect(() => launchSites(source), source).toThrow(/ratchet lexer/);
     }
   });
 
   it("finds launches only in gitexec.ts and executor.ts", () => {
-    const files = [
-      ...listFiles(path.join(packageRoot, "src")),
-      ...listFiles(path.join(packageRoot, "scripts")),
-    ].filter((file) => /\.(?:ts|mts|js|mjs|cjs)$/.test(file));
-    expect(files.length).toBeGreaterThan(10);
-    const offenders = files.flatMap((file) => {
-      if (path.dirname(file) === path.join(packageRoot, "src") && LAUNCHERS.has(path.basename(file))) {
-        return [];
-      }
-      return launchSites(fs.readFileSync(file, "utf-8")).map(
+    const offenders = scannedFiles().flatMap((file) =>
+      launchSites(fs.readFileSync(file, "utf-8")).map(
         (line) => `${path.relative(packageRoot, file)}:${line}`,
-      );
-    });
+      ));
     expect(offenders, "start git through gitexec.ts").toEqual([]);
   });
+
+  it("holds only source and data files the ratchet reads", () => {
+    // A file the scan skips (.tsx, .cts, a renamed script) could hold a
+    // launch, so every file must be one it reads or plain data.
+    const unread = [
+      ...listFiles(path.join(packageRoot, "src")),
+      ...listFiles(path.join(packageRoot, "scripts")),
+    ].filter((file) => !SCANNED.test(file) && !/\.json$/.test(file));
+    expect(unread).toEqual([]);
+  });
+
+  it("finds launch words in raw text only where allowed", () => {
+    // A second check that uses no lexer: if tokenize ever misreads a file,
+    // a launch word still shows here. Each allowed line is listed exactly.
+    const found = scannedFiles().flatMap((file) =>
+      fs.readFileSync(file, "utf-8").split("\n").flatMap((text) =>
+        RAW_LAUNCH_TEXT.test(text) ? [`${path.relative(packageRoot, file)}: ${text.trim()}`] : []));
+    // readdir order is the filesystem's, so compare sorted.
+    expect([...found].sort()).toEqual([...RAW_ALLOWED].sort());
+  });
+
+  it("raw text check catches what a lexer could miss", () => {
+    for (const text of [
+      'if (a) /`/.test("x"); import * as cp from "node:child_process";',
+      "const r = total! / 2; eval(code);",
+      'const s = "git";',
+      "const x = await import(name);",
+      "const p = process.getBuiltinModule;",
+      'import("data:text/javascript,1");',
+    ]) {
+      expect(RAW_LAUNCH_TEXT.test(text), text).toBe(true);
+    }
+    expect(RAW_LAUNCH_TEXT.test("const data: string[] = []; // starlark-vm")).toBe(false);
+  });
 });
+
+// Source files the ratchet reads, under src/ and scripts/.
+const SCANNED = /\.(?:ts|mts|cts|tsx|js|mjs|cjs|jsx)$/;
+
+function scannedFiles(): string[] {
+  const files = [
+    ...listFiles(path.join(packageRoot, "src")),
+    ...listFiles(path.join(packageRoot, "scripts")),
+  ].filter((file) => SCANNED.test(file));
+  expect(files.length).toBeGreaterThan(10);
+  return files.filter((file) =>
+    !(path.dirname(file) === path.join(packageRoot, "src") && LAUNCHERS.has(path.basename(file))));
+}
+
+// Launch words as raw text: a module, a name, a load call, git as a string.
+const RAW_LAUNCH_TEXT = new RegExp([
+  "child_process", "worker_threads", "cluster", "\\beval\\b", "\\bFunction\\b",
+  "binding", "dlopen", "getBuiltinModule", "createRequire", "\\bBun\\b", "\\bDeno\\b",
+  "\\brequire\\s*\\(", "\\bimport\\s*\\(", "[\"'`]git[\"'`]",
+  "[\"'`](?:node:)?(?:vm|inspector)[\"'`]", "[\"'`]data:", "\\.constructor\\b",
+].join("|"));
+
+// Every line outside the launchers that holds a launch word, as
+// "file: trimmed line". Two are prose about Go's go.mod `require`; two are
+// the starlark evaluator's createRequire, which the token rules follow.
+const RAW_ALLOWED = [
+  "src/resolver.ts: * Handles both single-line `require` directives and `require (...)` blocks.",
+  'src/resolver.ts: if (stripped === "require (") {',
+  'src/starlark-evaluator.ts: import { createRequire } from "node:module";',
+  "src/starlark-evaluator.ts: const req = createRequire(import.meta.url);",
+];
 
 // -- Hostile repository fixture ----------------------------------------------
 
