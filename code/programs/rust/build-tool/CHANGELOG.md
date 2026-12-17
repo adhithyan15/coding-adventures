@@ -38,8 +38,10 @@ command the build tool runs now goes through one module, `src/gitexec.rs`.
     The fetch tests now prove why git failed either by a stated refusal or
     by stderr naming the dropped tree.
   - The lazy-fetch layer test skips only when the trap actually ran (a git
-    older than 2.44). Before, it also skipped silently on 2.56, so that
-    layer went unchecked there.
+    without `GIT_NO_LAZY_FETCH`: before 2.44, unless backported), and says
+    so when it does. Before, it also skipped silently on 2.56, so that
+    layer went unchecked there. A new control shows the hardened git with
+    both fetch layers off does fetch, so each layer's refusal is its own.
   - The commit-graph forgers make git's read-only file writable before
     writing it, so they work as a CI runner's user, not only as root.
 - **Diffs are tree-to-tree only.** `diff_commits` resolves each side with

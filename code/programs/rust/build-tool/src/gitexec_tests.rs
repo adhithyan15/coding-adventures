@@ -751,7 +751,7 @@ fn all_toolchains() -> std::collections::HashSet<String> {
 /// The child half of `git_never_reads_standard_input`: does nothing unless
 /// that test starts this binary with a repository to probe.
 #[test]
-#[ignore]
+#[ignore = "the child half of git_never_reads_standard_input, which runs it with --ignored"]
 fn stdin_probe_child() {
     let Ok(dir) = std::env::var("BUILD_TOOL_STDIN_PROBE_REPO") else {
         return;
@@ -967,6 +967,17 @@ fn each_fetch_layer_holds_on_its_own() {
     let h = Hostile::new();
     let tree = partial_clone_with_trapped_upload_pack(&h);
     let args = git_args("diff", &["--name-only", "base", "HEAD", "--"]);
+    // Control: with both layers off, the rest of the hardening does not stop
+    // the fetch. So a refusal below is that one layer's own.
+    hardened_layer(
+        &h.dir,
+        &args,
+        &[("GIT_NO_LAZY_FETCH", "0"), ("GIT_ALLOW_PROTOCOL", "file")],
+    );
+    assert!(
+        h.tripped(),
+        "control: the hardened git with both layers off did not fetch"
+    );
     for (kept, dropped, value, reason) in [
         (
             "GIT_NO_LAZY_FETCH",
@@ -985,7 +996,11 @@ fn each_fetch_layer_holds_on_its_own() {
         let err = String::from_utf8_lossy(&output.stderr);
         let tripped = h.tripped();
         if kept == "GIT_NO_LAZY_FETCH" && tripped && !err.contains(reason) {
-            continue; // this git predates GIT_NO_LAZY_FETCH, so it fetched
+            // A git without GIT_NO_LAZY_FETCH (before 2.44, unless
+            // backported) fetches: only the protocol layer protects it,
+            // which the next pass checks. Say so rather than pass quietly.
+            eprintln!("warning: this git ignores GIT_NO_LAZY_FETCH");
+            continue;
         }
         assert!(!output.status.success(), "{kept} alone: git succeeded");
         assert!(!tripped, "{kept} alone did not stop upload-pack");

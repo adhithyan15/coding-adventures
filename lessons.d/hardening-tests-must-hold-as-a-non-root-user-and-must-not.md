@@ -14,15 +14,17 @@ category: Testing & coverage
   fetching disabled". Git 2.56 refuses under `GIT_NO_LAZY_FETCH` without
   printing that, and reports only `unable to read tree <id>`. The layer
   test was worse. It read "no message" as "this git predates the
-  variable" and skipped, so on 2.56 the check silently never ran. On 2.43,
-  which does predate it, it had never run at all.
+  variable" and skipped, so on 2.56 the check silently never ran. (Ubuntu's
+  2.43 has the variable backported, which is why it passed locally.)
 
 **Fix.**
 - Make the file writable before forging it.
 - Prove the cause by something git cannot reword: the dropped object's id
   in stderr.
 - Skip the old-git case only on evidence that the git is old (the trap
-  actually ran), never on a missing message.
+  actually ran), never on a missing message, and say so when skipping.
+- Add a control that the hardening minus both fetch layers does fetch, so
+  each single-layer refusal is attributable to that layer.
 
 **Do differently.**
 - Run any test that writes into a repository git created as an
