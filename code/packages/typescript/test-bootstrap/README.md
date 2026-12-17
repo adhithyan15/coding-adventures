@@ -11,6 +11,62 @@ Zero-dependency TypeScript/JavaScript Level 0 bootstrap harness, TFV v1 parser, 
 5. **Drop-in Matchers:** Familiar `describe`, `it`, and `expect` assertions to retire third-party test runners cleanly.
 6. **Declarative CLI Runner:** Built with internal `@coding-adventures/cli-builder` supporting `--seed`, `--sabotage`, `--reporter`, `--filter`, and `--bail`.
 
+## Testing without module mocks or fake timers
+
+test-bootstrap provides `fn()` / `spyOn()` call recording, parameterised tests
+(`it.each`), `skipIf`/`runIf`, asymmetric matchers, `.resolves`/`.rejects` and
+the usual Vitest/Jest matchers. It deliberately does **not** provide module
+mocking (`vi.mock`/`jest.mock`), global stubbing (`stubGlobal`, `stubEnv`) or
+fake timers (`useFakeTimers`, `advanceTimersByTime`, `setSystemTime`). Those
+exist to reach around a hidden dependency; here the dependency is inverted
+instead (CLAUDE.md rules 16-19):
+
+1. The code under test depends on a narrow interface, passed in through a factory
+   or constructor. It never imports `node:fs`, `document` or `Date` directly.
+2. Tests pass a fake implementation of that interface. Each component is tested
+   in isolation.
+3. When components are composed, tests use spies to check that they call each
+   other in the right order.
+4. The real adapter is created only at the application boundary.
+
+```ts
+import { describe, it, expect, fn, expectCallOrder } from "@coding-adventures/test-bootstrap";
+
+// The narrow interfaces the consumer actually needs.
+interface Clock { now(): number }
+interface Store { save(key: string, value: string): void }
+
+// Factory: collaborators are parameters, nothing is imported from the host.
+function createRecorder(clock: Clock, store: Store) {
+  return { record: (k: string) => store.save(k, String(clock.now())) };
+}
+
+describe("recorder", () => {
+  it("stamps with the injected clock (no fake timers)", () => {
+    const clock: Clock = { now: () => 1234 };            // deterministic fake
+    const store = { save: fn<Store["save"]>() };          // recording fake
+    createRecorder(clock, store).record("a");
+    expect(store.save).toHaveBeenCalledWith("a", "1234");
+  });
+
+  it("calls components in order", () => {
+    const now = fn(() => 1);
+    const save = fn<Store["save"]>();
+    createRecorder({ now }, { save }).record("a");
+    expectCallOrder(now, save);                           // or expect(now).toHaveBeenCalledBefore(save)
+  });
+});
+```
+
+`vi` is exported as a namespace with only `fn`, `spyOn`, `isMockFunction`,
+`mocked`, `clearAllMocks`, `resetAllMocks` and `restoreAllMocks`, so a suite that
+only records calls migrates by changing its import; a suite that calls
+`vi.mock` or `vi.useFakeTimers` fails to compile and needs the refactor above.
+`spyOn` is for an object you were handed (an injected collaborator), not for
+module namespaces. Every call gets a process-wide increasing number in
+`mock.invocationCallOrder`, which is what `expectCallOrder` compares. Set and
+Map equality in `toEqual` is order-insensitive. See TF01a section 8.
+
 ## Fuzz campaign accounting
 
 `fuzzTarget` validates its bounded options and copies the initial corpus before
