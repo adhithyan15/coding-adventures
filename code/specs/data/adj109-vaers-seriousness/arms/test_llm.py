@@ -113,6 +113,9 @@ class _FakeModel:
         self.llm, self.bos = _FakeLlm(), True
         return self
 
+    def check(self):
+        pass
+
     def run(self, toks):
         return {"raw": J(serious="no", criteria=[]), "finish_reason": "stop", "prompt_tokens": len(toks),
                 "gen_tokens": 5, "prompt_s": 0.1, "wall_s": 0.2}
@@ -157,10 +160,14 @@ def test_resume_refuses_foreign_or_corrupt_records(tmp_path, monkeypatch):
     args = ["run", "--model", "qwen", "--variant", "direct", "--reports", str(rp), "--models-dir", "m", "--out", str(out)]
     good = {"id": "x", "model": L.MODELS["qwen"].tag, "variant": "direct", "bundle": L.prompt_shas("direct")["bundle"]}
     for bad, why in ((dict(good, bundle="0" * 64), "bundle"), (dict(good, model=L.MODELS["phi"].tag), "bundle"),
-                     (dict(good, variant="facts"), "bundle"), ({"id": "x"}, "not a completion"), ("[1]", "not a")):
+                     (dict(good, variant="facts"), "bundle"), ({"id": "x"}, "not a completion"), ("[1]", "not a"),
+                     (dict(good, id=["x"]), "not a completion"), ("[" * 5000, "not a completion")):
         out.write_text((bad if isinstance(bad, str) else json.dumps(bad)) + "\n")
         with pytest.raises(SystemExit, match=why):
             L.main(args, model_cls=_FakeModel)
+    out.write_bytes(b"\xff\xfe\n")
+    with pytest.raises(SystemExit, match="UTF-8"):
+        L.main(args, model_cls=_FakeModel)
     out.write_text(json.dumps(good) + "\n\n")
     L.main(args, model_cls=_FakeModel)
     assert len([x for x in out.read_text().splitlines() if x]) == 2
@@ -186,6 +193,21 @@ def test_gguf_hash_refuses_links_and_reports_identity(tmp_path):
         L.sha256_fd_checked(str(tmp_path / "link"))
     with pytest.raises(RuntimeError):
         L.sha256_fd_checked(str(tmp_path))
+    os.mkfifo(tmp_path / "fifo")
+    with pytest.raises(RuntimeError):
+        L.sha256_fd_checked(str(tmp_path / "fifo"))
+
+
+def test_local_model_refuses_a_changed_gguf(tmp_path):
+    f = tmp_path / "m.gguf"
+    f.write_bytes(b"GGUF")
+    m = L.LocalModel(L.MODELS["qwen"], str(tmp_path), "direct")
+    m.path = str(f)
+    m.identity = L.sha256_fd_checked(str(f))[1]
+    m.check()
+    f.write_bytes(b"GGUX")
+    with pytest.raises(RuntimeError, match="changed"):
+        m.check()
 
 
 def test_freeze_writes(tmp_path, monkeypatch):
@@ -215,7 +237,7 @@ def test_llm_report(tmp_path, monkeypatch):
         else:
             raw = J(facts=[dict(f, kind="death", quote="died")] if "died" in r["text"] else [])
         return {"id": r["id"], "raw": raw, "wall_s": 2.0, "finish_reason": "stop", "variant": variant,
-                "bundle": L.frozen_bundle(variant)}
+                "bundle": L.frozen_bundle(variant), "model": L.MODELS["qwen"].tag}
     for v in ("direct", "facts"):
         (tmp_path / f"{v}.jsonl").write_text("".join(json.dumps(comp(r, v)) + "\n" for r in rows))
     out = tmp_path / "o.json"
@@ -231,6 +253,14 @@ def test_llm_report(tmp_path, monkeypatch):
     (tmp_path / "stale.jsonl").write_text("".join(json.dumps(c) + "\n" for c in stale))
     with pytest.raises(SystemExit, match="frozen"):
         LR.main(["--reports", str(rp), "--run", f"qwen:direct={tmp_path / 'stale.jsonl'}", "--out", str(out)])
+    with pytest.raises(SystemExit, match="phi"):
+        LR.main(["--reports", str(rp), "--run", f"phi:direct={tmp_path / 'direct.jsonl'}", "--out", str(out)])
+    for bad in ("qwen", "qwen:../x", "gpt:direct"):
+        with pytest.raises(SystemExit, match="MODEL:VARIANT"):
+            LR.main(["--reports", str(rp), "--run", f"{bad}={tmp_path / 'direct.jsonl'}", "--out", str(out)])
+    (tmp_path / "deep.jsonl").write_text("[" * 5000 + "\n")
+    with pytest.raises(SystemExit, match="line 1"):
+        LR.main(["--reports", str(rp), "--run", f"qwen:direct={tmp_path / 'deep.jsonl'}", "--out", str(out)])
     (tmp_path / "facts.jsonl").write_text("")
     with pytest.raises(SystemExit):
         LR.main(["--reports", str(rp), "--run", f"qwen:facts={tmp_path / 'facts.jsonl'}", "--out", str(out)])

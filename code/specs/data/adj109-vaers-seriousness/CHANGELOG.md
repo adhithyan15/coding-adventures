@@ -17,12 +17,17 @@
   * a resumed `--out` is read through `open_private`'s checked descriptor (new `"a+"`
     mode), and every record already in it must carry this model, variant and frozen
     bundle, or the run refuses to resume;
-  * the scorer refuses completions that do not carry the committed frozen bundle;
+  * the scorer refuses completions that are not from the named model, variant and
+    committed frozen bundle, and it parses `MODEL:VARIANT` strictly against the runner's
+    own lists;
   * prompt files are read once, and those same bytes are both hashed and used;
-  * the GGUF is hashed through one `O_NOFOLLOW` descriptor, and after loading, the path
-    must still name the same unchanged file;
-  * `parse` caps a completion at 16 KiB and treats deep nesting as invalid JSON.
-* `arms/test_llm.py` has 23 tests and uses a fake model.
+  * the GGUF is hashed through one `O_NOFOLLOW | O_NONBLOCK` descriptor. After loading,
+    and again after every completion, the path must still name the same unchanged file
+    (device, inode, size, mtime, ctime). llama.cpp maps the file, so the weights are read
+    from it for the whole run;
+  * `parse` caps a completion at 16 KiB and treats deep nesting as invalid JSON. A corrupt
+    resume file or scorer input is refused with its line number instead of a traceback.
+* `arms/test_llm.py` has 24 tests and uses a fake model.
 
 ## phase 1b: the rulebook in Adj-Lang, the equivalence test; phase 2 pre-registered (2026-12-17)
 

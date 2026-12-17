@@ -42,20 +42,38 @@ YEAR_REPORTS = 50742
 
 
 def read_jsonl(path: str) -> list[dict]:
+    out = []
     with open(path, encoding="utf-8") as fh:
-        return [json.loads(x) for x in fh.read().split("\n") if x]
+        for n, x in enumerate(fh.read().split("\n"), 1):
+            if x:
+                try:
+                    out.append(json.loads(x))
+                except (ValueError, RecursionError):
+                    raise SystemExit(f"{path} line {n}: not JSON; refusing to score") from None
+    return out
+
+
+def run_name(name: str) -> tuple[str, str]:
+    """``MODEL:VARIANT``, both checked against the runner's own lists."""
+    model, sep, variant = name.partition(":")
+    if not sep or model not in L.MODELS or variant not in L.VARIANTS:
+        raise SystemExit(f"--run {name!r}: expected MODEL:VARIANT with MODEL in {sorted(L.MODELS)} "
+                         f"and VARIANT in {list(L.VARIANTS)}")
+    return model, variant
 
 
 def metrics(rows: list[dict], dec: dict[str, dict]) -> dict:
     return {"serious": E.confusion(rows, dec), "per_criterion": E.per_criterion(rows, dec)}
 
 
-def score_run(dev: list[dict], seeded: set[str], ans: dict, comps: list[dict], variant: str, bundle: str) -> dict:
-    """Score one finished run. Every completion must carry the committed frozen ``bundle``
-    and this ``variant``: output from prompts that were never frozen is refused, not scored."""
-    bad = sum((c.get("bundle"), c.get("variant")) != (bundle, variant) for c in comps)
+def score_run(dev: list[dict], seeded: set[str], ans: dict, comps: list[dict], tag: str, variant: str,
+              bundle: str) -> dict:
+    """Score one finished run. Every completion must carry this model ``tag``, this ``variant``
+    and the committed frozen ``bundle``: output from another model, or from prompts that were
+    never frozen, is refused rather than scored under the wrong name."""
+    bad = sum((c.get("model"), c.get("variant"), c.get("bundle")) != (tag, variant, bundle) for c in comps)
     if bad:
-        raise SystemExit(f"{bad} completions are not from the frozen {variant} bundle; refusing to score")
+        raise SystemExit(f"{bad} completions are not {tag} on the frozen {variant} bundle; refusing to score")
     by_id = {c["id"]: c for c in comps}
     need = seeded | set(ans)
     missing = sorted(need - set(by_id))
@@ -108,9 +126,10 @@ def main(argv=None) -> None:
         da = {r["id"]: run_a.arm_a(r, sp[r["id"]], a.arm_a_tau) for r in dev}
         out["ours"]["A"] = metrics(s400, da) | {"bar": E.bar(dev, da, ans), "tau": a.arm_a_tau}
     for spec in a.run:
-        name, path = spec.split("=", 1)
-        variant = name.split(":")[1]
-        out["runs"][name] = score_run(dev, seeded, ans, read_jsonl(path), variant, L.frozen_bundle(variant))
+        name, sep, path = spec.partition("=")
+        model, variant = run_name(name)
+        out["runs"][name] = score_run(dev, seeded, ans, read_jsonl(path), L.MODELS[model].tag, variant,
+                                      L.frozen_bundle(variant))
     Path(a.out).write_text(json.dumps(out, indent=1, sort_keys=True) + "\n", encoding="utf-8")
     for k, v in out["ours"].items():
         s = v["serious"]

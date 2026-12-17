@@ -70,17 +70,21 @@ def sha256_hex(b: bytes) -> str:
     return hashlib.sha256(b).hexdigest()
 
 
-def file_identity(st: os.stat_result) -> tuple[int, int, int, int]:
-    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns)
+def file_identity(st: os.stat_result) -> tuple[int, ...]:
+    """Device, inode, size, mtime and ctime. ctime cannot be set back by an unprivileged
+    user, so an in-place write that restores size and mtime still shows up."""
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns)
 
 
-def sha256_fd_checked(path: str, chunk: int = 1 << 20) -> tuple[str, tuple[int, int, int, int]]:
+def sha256_fd_checked(path: str, chunk: int = 1 << 20) -> tuple[str, tuple[int, ...]]:
     """(sha256, identity) of a regular file opened once with O_NOFOLLOW. The identity is taken
     after hashing, so a write during the hash shows up as a changed mtime at the later check."""
-    fd = os.open(path, os.O_RDONLY | getattr(os, "O_NOFOLLOW", 0))
+    # O_NONBLOCK: a FIFO at the path is refused by the S_ISREG check instead of hanging the open.
+    fd = os.open(path, os.O_RDONLY | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0))
     try:
         if not stat.S_ISREG(os.fstat(fd).st_mode):
             raise RuntimeError(f"{path}: not a regular file")
+        os.set_blocking(fd, True)
         h = hashlib.sha256()
         while b := os.read(fd, chunk):
             h.update(b)
@@ -196,16 +200,21 @@ class LocalModel:
         # Hash through one O_NOFOLLOW descriptor, then check after loading that the path still
         # names that same file, unchanged (device, inode, size, mtime): a GGUF swapped, edited
         # or relinked between the hash and llama.cpp's own open is refused, not run unverified.
-        before = sha256_fd_checked(self.path)
-        if before[0] != self.spec.sha256:
+        # llama.cpp maps the file, so weights are read from it for the whole run: ``check``
+        # repeats the identity test after every completion, before that record is written.
+        sha, self.identity = sha256_fd_checked(self.path)
+        if sha != self.spec.sha256:
             raise RuntimeError(f"sha256 mismatch for {self.spec.filename}")
         self.llm = Llama(model_path=self.path, n_ctx=N_CTX, n_threads=N_THREADS, n_threads_batch=N_THREADS,
                          n_batch=N_BATCH, seed=SEED, verbose=False)
-        if file_identity(os.stat(self.path, follow_symlinks=False)) != before[1]:
-            raise RuntimeError(f"{self.spec.filename} changed while it was loading")
+        self.check()
         self.grammar = LlamaGrammar.from_json_schema(json.dumps(S.schema(self.variant)), verbose=False)
         self.bos = bool(self.llm._model.add_bos_token())
         return self
+
+    def check(self) -> None:
+        if file_identity(os.stat(self.path, follow_symlinks=False)) != self.identity:
+            raise RuntimeError(f"{self.spec.filename} changed after it was hashed; refusing to continue")
 
     def run(self, toks: list[int]) -> dict:
         t0 = time.time()
@@ -263,6 +272,7 @@ def cmd_run(a, model_cls=LocalModel) -> None:
             if r["id"] in done:
                 continue
             res = m.run(tokenize(m.llm, segments(prompts, spec.chat, S.X.shown(r["text"])), m.bos))
+            m.check()
             res.update(id=r["id"], model=spec.tag, variant=a.variant, bundle=live)
             fh.write(json.dumps(res, sort_keys=True, ensure_ascii=False) + "\n")
             fh.flush()
@@ -274,18 +284,23 @@ def resumed_ids(fh, tag: str, variant: str, bundle: str) -> set[str]:
     """Ids already completed in a resumed ``--out``. Every record must come from this model,
     variant and frozen bundle: a file started under other prompts is refused, never mixed."""
     done = set()
-    for n, line in enumerate(fh, 1):
-        if not line.strip():
-            continue
-        try:
-            rec = json.loads(line)
-            ok = (rec["model"], rec["variant"], rec["bundle"]) == (tag, variant, bundle)
-            rid = rec["id"]
-        except (ValueError, KeyError, TypeError):
-            raise SystemExit(f"--out line {n}: not a completion record; refusing to resume") from None
-        if not ok:
-            raise SystemExit(f"--out line {n}: another model, variant or prompt bundle; refusing to resume")
-        done.add(rid)
+    try:
+        for n, line in enumerate(fh, 1):
+            if not line.strip():
+                continue
+            try:
+                rec = json.loads(line)
+                ok = (rec["model"], rec["variant"], rec["bundle"]) == (tag, variant, bundle)
+                rid = rec["id"]
+                if not isinstance(rid, str):
+                    raise TypeError("id")
+            except (ValueError, KeyError, TypeError, RecursionError):
+                raise SystemExit(f"--out line {n}: not a completion record; refusing to resume") from None
+            if not ok:
+                raise SystemExit(f"--out line {n}: another model, variant or prompt bundle; refusing to resume")
+            done.add(rid)
+    except UnicodeDecodeError:
+        raise SystemExit("--out is not UTF-8 text; refusing to resume") from None
     return done
 
 
