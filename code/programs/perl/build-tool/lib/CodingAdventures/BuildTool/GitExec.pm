@@ -120,8 +120,10 @@ package CodingAdventures::BuildTool::GitExec;
 # starts through IPC::Open3 with its output going to two temporary files
 # instead of pipes, and the build tool polls waitpid(WNOHANG) up to the
 # deadline. There is no new session and inherited descriptors are kept.
-# $FILE_CAPTURE turns this path on (it defaults to "on Windows"), so Linux
-# tests can exercise it too.
+# The `capture` option selects the path ('files' or 'pipes'; the default is
+# 'files' on Windows only), so Linux tests can exercise it too. It is an
+# option, not a package variable, so a test never has to reach into this
+# module's state to choose it (CI-S16 R4).
 
 use strict;
 use warnings;
@@ -135,9 +137,9 @@ use Time::HiRes ();
 
 our $VERSION = '0.01';
 
-# True where git's output is captured through temporary files and a polled
-# waitpid, because pipes cannot be select()ed (native Windows).
-our $FILE_CAPTURE = ($^O eq 'MSWin32') ? 1 : 0;
+# Where git's output is captured through temporary files and a polled
+# waitpid by default, because pipes cannot be select()ed (native Windows).
+my $DEFAULT_CAPTURE = ($^O eq 'MSWin32') ? 'files' : 'pipes';
 
 # The empty hooks directory. Git for Windows maps this spelling to NUL, so
 # one spelling serves every platform.
@@ -232,7 +234,7 @@ sub run_git {
     my ($cwd, $subcommand, $args, %opt) = @_;
     die sprintf($MESSAGE{run_git_refused}, $subcommand) . "\n"
         unless $OBJECT_ONLY_SUBCOMMANDS{$subcommand};
-    return _capture($cwd, $subcommand, $args || [], $opt{timeout});
+    return _capture($cwd, $subcommand, $args || [], $opt{timeout}, $opt{capture});
 }
 
 # diff_commits -- diff two commits, from base (or its merge base with head).
@@ -255,26 +257,29 @@ sub diff_commits {
     my @paths   = @{ $opt{paths}   || [] };
     my $merge_base = exists $opt{merge_base} ? $opt{merge_base} : 1;
     my $timeout = $opt{timeout};
+    my $capture = $opt{capture};
 
     for my $option (@options) {
         next if $DIFF_OPTIONS{$option} || $option =~ $UNIFIED;
         die sprintf($MESSAGE{option_refused}, $option) . "\n";
     }
 
-    my $base_id = _resolve_commit($cwd, $base, $timeout);
+    my $base_id = _resolve_commit($cwd, $base, $timeout, $capture);
     return $base_id if ref $base_id;
-    my $head_id = _resolve_commit($cwd, $head, $timeout);
+    my $head_id = _resolve_commit($cwd, $head, $timeout, $capture);
     return $head_id if ref $head_id;
 
     if ($merge_base) {
-        my $found = run_git($cwd, 'merge-base', [$base_id, $head_id], timeout => $timeout);
+        my $found = run_git($cwd, 'merge-base', [$base_id, $head_id],
+            timeout => $timeout, capture => $capture);
         return $found if $found->{timed_out};
         ($base_id = $found->{stdout}) =~ s/\s+\z//;
         return _failure($MESSAGE{no_merge_base})
             unless $found->{ok} && $base_id =~ $OBJECT_ID;
     }
 
-    return _capture($cwd, 'diff', [@options, $base_id, $head_id, '--', @paths], $timeout);
+    return _capture($cwd, 'diff', [@options, $base_id, $head_id, '--', @paths],
+        $timeout, $capture);
 }
 
 # _resolve_commit -- the commit id a revision names, or a failed result
@@ -285,11 +290,11 @@ sub diff_commits {
 # from matching an option. --end-of-options is a second layer for gits that
 # parse options differently.
 sub _resolve_commit {
-    my ($cwd, $revision, $timeout) = @_;
+    my ($cwd, $revision, $timeout, $capture) = @_;
     my $result = run_git(
         $cwd, 'rev-parse',
         ['--verify', '--quiet', '--end-of-options', "$revision^{commit}"],
-        timeout => $timeout,
+        timeout => $timeout, capture => $capture,
     );
     return $result if $result->{timed_out};
     (my $oid = $result->{stdout}) =~ s/\s+\z//;
@@ -360,13 +365,6 @@ sub _failure {
     return { stdout => '', stderr => $reason, ok => 0, timed_out => 0 };
 }
 
-# _capture_files -- the same contract as _capture, for platforms where a
-# pipe cannot be select()ed. Git writes to two temporary files; the build
-# tool polls for its exit and reads the files once it is gone.
-#
-#   start ──► waitpid(WNOHANG) every few ms ──► exited ──► read both files
-#                  │
-#                  └── deadline passed ──► KILL, reap ──► timed_out
 # _git_program -- the absolute path of git for the file-capture path.
 #
 # Windows starts a bare program name by searching the current directory
@@ -398,6 +396,13 @@ sub _git_program {
     return undef;
 }
 
+# _capture_files -- the same contract as _capture, for platforms where a
+# pipe cannot be select()ed. Git writes to two temporary files; the build
+# tool polls for its exit and reads the files once it is gone.
+#
+#   start ──► waitpid(WNOHANG) every few ms ──► exited ──► read both files
+#                  │
+#                  └── deadline passed ──► KILL, reap ──► timed_out
 sub _capture_files {
     my ($argv, $timeout) = @_;
     my $git = _git_program($argv->[2]);
@@ -482,11 +487,14 @@ sub _capture_files {
 # The read stops at the deadline even if a grandchild still holds a pipe
 # open, so no process can make the build tool wait longer than that.
 sub _capture {
-    my ($cwd, $subcommand, $args, $timeout) = @_;
+    my ($cwd, $subcommand, $args, $timeout, $capture) = @_;
     $timeout = $DEFAULT_TIMEOUT unless defined $timeout;
 
     my @argv = ('git', '-C', $cwd, git_args($subcommand, @{$args}));
-    return _capture_files(\@argv, $timeout) if $FILE_CAPTURE;
+    $capture = $DEFAULT_CAPTURE unless defined $capture;
+    die "capture must be 'files' or 'pipes'\n"
+        unless $capture eq 'files' || $capture eq 'pipes';
+    return _capture_files(\@argv, $timeout) if $capture eq 'files';
     my ($pid, $out, $err) = eval { _spawn(@argv) };
     return _failure(sprintf($MESSAGE{start_failed}, $@ || 'unknown error'))
         unless $pid;

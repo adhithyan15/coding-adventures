@@ -13,8 +13,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - `GitExec.pm` now captures git's output through temporary files and a
   polled `waitpid(WNOHANG)` on native Windows, where `select()` cannot watch
   a pipe. Before, every call there spun to its deadline and reported
-  `timed_out`, so each diff fell back to a full rebuild. `$FILE_CAPTURE`
-  selects the path (default: on Windows only) so Linux tests exercise it too.
+  `timed_out`, so each diff fell back to a full rebuild. The
+  `capture => 'files' | 'pipes'` option of `run_git` and `diff_commits`
+  selects the path (default: 'files' on Windows only), so Linux tests
+  exercise it too. It is an option, not a package variable, so tests choose
+  it without reaching into the module (CI-S16 R4).
 - `t/18-gitexec.t` gains a subtest running the file-capture path.
 
 ### Security

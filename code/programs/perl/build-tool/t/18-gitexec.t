@@ -360,14 +360,20 @@ subtest 'a missing git or directory is a failure, not a crash' => sub {
 
 subtest 'file capture (the native Windows path) answers like the pipe path' => sub {
     # Windows cannot select() a pipe, so there git writes to temporary files
-    # and the build tool polls for its exit. Force that path here.
-    local $CodingAdventures::BuildTool::GitExec::FILE_CAPTURE = 1;
+    # and the build tool polls for its exit. Choose that path here through
+    # the capture option (no package variable is touched).
     my $ok = CodingAdventures::BuildTool::GitExec::run_git(
-        $Bin, 'rev-parse', ['--is-inside-work-tree'], timeout => 20);
+        $Bin, 'rev-parse', ['--is-inside-work-tree'], timeout => 20, capture => 'files');
     ok($ok->{ok} || $ok->{stderr} ne '', 'git ran and answered');
     ok(!$ok->{timed_out}, 'and did not time out');
     my $bad = CodingAdventures::BuildTool::GitExec::run_git(
-        "$Bin/no-such-directory", 'rev-parse', ['HEAD'], timeout => 20);
+        "$Bin/no-such-directory", 'rev-parse', ['HEAD'], timeout => 20, capture => 'files');
+    my $diff = CodingAdventures::BuildTool::GitExec::diff_commits(
+        $Bin, 'HEAD', 'HEAD', options => ['--name-only'], timeout => 20, capture => 'files');
+    ok($diff->{ok} && !$diff->{timed_out}, 'diff_commits takes the option too');
+    like(dies { CodingAdventures::BuildTool::GitExec::run_git(
+        $Bin, 'rev-parse', ['HEAD'], capture => 'sockets') },
+        qr/capture must be/, 'an unknown capture strategy is refused');
     ok(!$bad->{ok}, 'a missing directory fails');
     ok(!$bad->{timed_out}, 'without timing out');
     like($bad->{stderr}, qr/\S/, 'and git says why');
