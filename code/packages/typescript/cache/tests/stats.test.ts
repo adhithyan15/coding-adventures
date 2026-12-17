@@ -5,7 +5,7 @@
  * every performance analysis built on top will be misleading.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { CacheStats } from "../src/stats.js";
 
 // ── Basic counter operations and initial state ────────────────────────
