@@ -400,3 +400,73 @@ def test_zip_size_is_checked_before_reading(tmp_path):
     out.mkdir()
     with pytest.raises(SystemExit, match="size matches no manifest entry"):
         build.main(["--zip", str(z), "--manifest", str(m), "--out", str(out)])
+
+
+# -- open_private (security review round 2: symlinks) -----------------------------------
+def test_open_private_refuses_a_symlink_and_creates_0600(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    f = tmp_path / "out.jsonl"
+    with paths.open_private(f, "--out") as fh:
+        fh.write("a\n")
+    with paths.open_private(f, "--out", "a") as fh:
+        fh.write("b\n")
+    assert f.read_text() == "a\nb\n" and (f.stat().st_mode & 0o777) == 0o600
+    target = tmp_path / "target"
+    target.write_text("keep")
+    link = tmp_path / "link"
+    link.symlink_to(target)
+    with pytest.raises(SystemExit):
+        paths.open_private(link, "--out")
+    assert target.read_text() == "keep"
+    with pytest.raises(ValueError):
+        paths.open_private(f, "--out", "r")
+
+
+def test_open_private_refuses_inside_a_repo(tmp_path):
+    (tmp_path / ".git").mkdir()
+    with pytest.raises(SystemExit):
+        paths.open_private(tmp_path / "x.jsonl", "--out")
+
+
+def test_a_huge_digit_run_does_not_raise():
+    text = "Rash " + "9" * 5000 + " days after the vaccine."
+    ps = onset.phrases(text)
+    assert ps is not None and ps[0].lo >= onset.BIG - 1
+    assert onset._num("12") == 12 and onset._num("1234567890") == onset.BIG
+
+
+def test_open_private_refuses_a_hard_link_and_a_fifo_and_fixes_mode(tmp_path, monkeypatch):
+    import os
+
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    tracked = tmp_path / "tracked.txt"
+    tracked.write_text("keep")
+    os.link(tracked, tmp_path / "hl.txt")
+    with pytest.raises(SystemExit):
+        paths.open_private(tmp_path / "hl.txt", "--out")
+    assert tracked.read_text() == "keep"
+    os.mkfifo(tmp_path / "fifo")
+    with pytest.raises(SystemExit):
+        paths.open_private(tmp_path / "fifo", "--out")
+    f = tmp_path / "old.jsonl"
+    f.write_text("old")
+    f.chmod(0o644)
+    with paths.open_private(f, "--out") as fh:
+        fh.write("new")
+    assert f.read_text() == "new" and (f.stat().st_mode & 0o777) == 0o600
+    with paths.open_private(tmp_path / "b.bin", "--out", "wb") as fh:
+        fh.write(b"\x00")
+
+
+def test_excerpt_escapes_terminal_controls():
+    t = "Fever \x1b[31m2 days after\x9b the shot."
+    raw = t.encode()
+    b0 = raw.index(b"2 days")
+    out = audit.excerpt(t, b0, b0 + 12)
+    assert "\x1b" not in out and "\\x1b" in out and "\\x9b" in out
+
+
+def test_excerpt_escapes_bidi_controls():
+    t = "Fever \u202e2 days after the shot."
+    b0 = t.encode().index(b"2 days")
+    assert "\\u202e" in audit.excerpt(t, b0, b0 + 12)

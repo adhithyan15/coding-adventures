@@ -1,12 +1,16 @@
 # ADJ107: VAERS onset evidence, with real-narrative spans checked against structured fields
 
-Status: **phase 1 done (builder, labels, audit gate passed; sections 4.5-4.7, 5.4, 11).**
-The section-3 numbers are re-derived exactly by the committed scripts (`feasibility/`,
-`results/2019/`). The pre-registered precision gate failed on round 1, passed on round 2
-after the one allowed filter revision, and the later grammar revision passed its own
-audit. No model has been trained and no LLM arm has been run. The phase-0 status, kept
-as written: no code, no labels and no model existed, and the feasibility numbers were
-provisional until phase 1 re-derived them.
+Status: **phase 2 done: arms frozen (16.6), the single test run reported (17, 17.1).**
+
+* Arm A: 13.
+* LLM arms: 13.3.
+* A+ meets the owner's bar on dev phrase-answerable rows: 16.5.
+
+Phase 1 (builder, labels, audit gate) is done:
+sections 4.5-4.7, 5.4 and 11. No test-split outcome has been computed by any arm. The
+phase-1 status, kept as written: the section-3 numbers are re-derived exactly by the
+committed scripts; the precision gate failed on round 1, passed on round 2 after the one
+allowed filter revision, and the later grammar revision passed its own audit.
 
 ## 1. Why this experiment
 
@@ -664,3 +668,736 @@ repository and are never committed (2.4).
 * **Audits are by Claude.** The spec allowed this (4.4). Every verdict is a judgement on
   a real label, never a written sentence. Verdicts are committed as counts with
   categories, not as text.
+
+## 12. Phase 2: arm A, the LLM arms and dev selection (pre-registered before any training or LLM run)
+
+Everything in this section was committed before the first training step or the first LLM
+call. What happens is reported in section 13, whatever it shows.
+
+### 12.1 Arm A: training
+
+* **Model.** `extractor/adj107_core.py` uses ADJ106's extractor-v2 encoder with the same
+  shapes: D 128, 3 layers, 4 heads, FF 512, a width-5 convolution, and byte windows of
+  W = 320. It has one head over the labels O / B-onset / I-onset.
+* **Training rows (train split only).** The trainer drops every dev and test row before
+  building a window. Three pools are used:
+  * **pos:** rows with an `onset_interval` label: B/I on the span, O on every other byte;
+  * **neg:** rows with a valid `NUMDAYS` whose phrases all disagree with it (`none_agree`):
+    every byte O;
+  * **bg:** rows with a valid `NUMDAYS` and no phrase at all: every byte O.
+
+  Rows of unknown status are not used: several agreeing phrases, a filter-rejected
+  agreeing phrase, or no valid `NUMDAYS`. The neg pool is noisy by 4.6, because some of
+  its phrases are true onset statements that the coded dates contradict. That noise is
+  accepted and not cleaned.
+* **Batch.** 32 windows per step:
+  * 16 windows that hold a pos label;
+  * 10 neg windows that hold a grammar phrase;
+  * 6 drawn from all windows in proportion to pool size.
+* **Optimisation.**
+  * Loss: cross entropy with span bytes weighted 3, as ADJ106.
+  * AdamW: learning rate 2e-3, 150 warmup steps, cosine decay to 5%, weight decay 0.01,
+    gradient clip 1.0.
+  * **3,000 steps, seed 0**, with checkpoints at 1,000, 2,000 and 3,000.
+  * Single-threaded XLA on CPU, float32.
+* **What is recorded.** `results/2019/train_meta.json` records the code digest (the core
+  plus the grammar), a digest of every batch, each checkpoint's weight digest, the
+  window counts and the timing. Weights stay outside the repository (6.6).
+
+### 12.2 Arm A: decoding and the resolver
+
+* **Decoding.** Each window is run alone. The BIO path is decoded by Viterbi. A span's
+  score is the mean of P(B) + P(I) over its bytes. Whitespace is trimmed and spans are
+  snapped to UTF-8 boundaries.
+* **Resolver** (`resolve`), at a threshold τ:
+  * spans scoring below τ are dropped;
+  * a kept span is *parseable* if the G2 grammar finds exactly one phrase in its bytes,
+    and that phrase's interval is the span's interval;
+  * no kept span gives `no_span`; kept spans that are all unparseable give `unparseable`;
+  * otherwise the answer is the intersection of the parseable intervals. An empty
+    intersection gives `conflict`, an abstention, as in ADJ106's gate.
+* **Citations.** Every answer cites the spans it used. Each quote equals the input bytes
+  by construction and is re-checked by the evaluator.
+
+So arm A cannot state an interval the grammar cannot read. What it learns is *which*
+phrase is the onset statement. That is the same job A0's hand-written filter does,
+which is what makes 6.4.5 a clean comparison.
+
+### 12.3 Arm A: selection on dev (one rule, fixed now)
+
+* **Grid:** checkpoints {1000, 2000, 3000} × τ ∈ {0.5, 0.6, 0.7, 0.8, 0.9, 0.95}.
+* **Eligibility:** a configuration must answer at least 50% of the dev P-label rows
+  (criterion 3).
+* **Choice:** among eligible configurations, the one with the lowest dev P-all raw wrong
+  rate on answered. Ties go to higher dev P-all coverage, then the earlier checkpoint,
+  then the lower τ.
+* **No eligible configuration:** choose the one with the highest P-label coverage, and
+  report that criterion 3 failed on dev.
+
+### 12.4 LLM arms (B1 Qwen3-8B, B2 Phi-4-mini)
+
+* **Models and runtime.** These are the same pinned GGUF files and llama.cpp runtime as
+  ADJ105/ADJ106: digests are checked on load, CPU, 3 threads, seed 107.
+* **Prompt.** `arms/prompts/` is written by Claude as instructions and frozen by sha256.
+  It asks for the whole calendar days from vaccination to the onset of the first
+  reported adverse event, as JSON with a verbatim quote, or `unknown` if the narrative
+  does not say.
+  * The model sees only the narrative, truncated to 2,000 bytes. It sees no structured
+    field.
+  * Control tokens are tokenised separately from narrative text, so a narrative cannot
+    inject one (ADJ106's segment rule).
+* **Decoding.** Greedy, temperature 0, constrained by a JSON-schema grammar: `answer`
+  ∈ {known, unknown}, then `quote` (at most 300 characters), then `days` (0 to 3650).
+  At most 160 tokens. Qwen3 runs in its documented non-thinking mode.
+* **Scoring** (`arms/score.py`, deterministic, from the recorded raw output):
+  * `unknown`, or output that does not parse, is an abstention.
+  * Otherwise the answer is [days, days]. If the quote is verbatim (strict byte check)
+    and the G2 grammar reads exactly one phrase in it whose interval contains `days`,
+    the answer is that interval. The LLM gets the same benefit of the grammar as arm A.
+  * An answer whose quote fails the byte check still counts as answered for the raw
+    metric. It is reported as **uncited**.
+* **Sample.** The 400-row dev subsample from 6.2a.
+* **Pilot.** 20 dev rows drawn from outside the 400 with `random.Random("adj107-llm-v1|pilot")`.
+  The pilot is used only for timing and for checking that outputs parse. Its answers are
+  not scored.
+
+### 12.5 Dev report
+
+The following are reported on the full dev split and on the shared 400:
+
+* arms A (selected), A0, M, B1 and B2;
+* right / wrong / abstain, coverage and wrong rate on answered with Wilson intervals;
+* citation validity and the per-stratum breakdown (6.2);
+* the 6.7 adjudication of each arm's wrongs (up to 50 per arm).
+
+Then the freeze is committed (6.5) and the single test run follows.
+
+### 12.6 Expectations (stated before running)
+
+* **Arm A against A0:** lower raw wrong rate on dev than A0's 18.2%, at A0's coverage or
+  higher. A learned context model should beat the hand filter on the reader-error
+  category.
+* **Criterion 2 (raw wrong rate ≤ 2%):** probably **not** met by any arm, because about a
+  quarter of A0's wrongs were oracle disagreements (4.6). The adjudicated rate (6.7) is
+  the more informative number. This is stated now so it cannot be read as an excuse
+  afterwards.
+* **LLM arms:** they answer more often than A and A0, because they can also compute from
+  dates written in the text. Their raw wrong rates will be higher. Qwen3-8B will do
+  better than Phi-4-mini.
+
+## 13. Phase 2 results on dev (no test outcome has been computed)
+
+Everything below is on the **dev** split. The numbers come from committed counts:
+`results/2019/train_meta.json`, `dev_armA.json`, `adjudication/dev_*.json`.
+
+### 13.1 Arm A: training
+
+* 3,000 steps in 4,198 s on one CPU core, seed 0. Final batch loss 0.0081.
+  668,419 parameters.
+* Windows: pos 14,268 (4,235 hold a label), neg 7,719 (2,680 hold a phrase), bg 45,729.
+  No label was lost to a window cut.
+* The code digest (core plus grammar) was identical at the start and the end of the run.
+  Checkpoint weight digests and batch digests are recorded.
+
+### 13.2 Arm A: selection (12.3) and the dev result
+
+The grid of 3 checkpoints x 6 thresholds is in `dev_armA.json`. Every setting with
+P-label coverage of at least 50% was eligible (16 of 18). The rule selected
+**checkpoint 2,000 at tau 0.9**.
+
+Full dev P-all, 3,933 rows. Every arm sees the same 2,000-byte cut.
+
+| Arm | Right | Wrong | Abstain | Coverage | Wrong rate on answered (Wilson 95%) | Citation validity |
+|---|---:|---:|---:|---:|---|---:|
+| **A** (step 2,000, tau 0.9) | 423 | 16 | 3,494 | 11.2% | **3.6%** (2.3-5.8%) | 1.0 |
+| A0 (rule) | 545 | 122 | 3,266 | 17.0% | 18.3% (15.5-21.4%) | 1.0 |
+| M (always 0 days) | 2,180 | 1,753 | 0 | 100% | 44.6% (43.0-46.1%) | - |
+
+* **P-label coverage** of A: 57.8% (criterion 3 asks for 50% or more).
+* **Spans** on P-label: exact precision 0.980, recall 0.570, F1 0.721. Overlap F1 is 0.728.
+* **Why A abstained**:
+  * no span above tau: 3,418 rows;
+  * a span the grammar cannot read: 73;
+  * two cited spans that conflict: 3.
+* **Replay.** Re-running the resolver on the recorded spans reproduces the decision
+  digest (`8d29c3b0...`).
+
+**What the grid shows, beyond the selected point.** The rule optimises the wrong rate,
+so it picked a conservative threshold. The other grid points show the trade-off; they
+are reported, not selected:
+
+* At checkpoint 2,000 and tau 0.5, A reaches A0's coverage (17.0%) with a wrong rate of
+  9.3% (Wilson 7.3-11.7%). That is half of A0's 18.3%.
+* At tau 0.95, A answers 9.1% at a wrong rate of 2.8%.
+
+**Against the 12.6 expectations:**
+
+* "Lower raw wrong rate than A0": **met**, 3.6% against 18.3%, and the intervals do not
+  overlap.
+* "At A0's coverage or higher": **not met at the selected point** (11.2% against
+  17.0%). It is met at tau 0.5, at twice A0's precision, but 12.3 fixed the rule and the
+  rule chose 0.9.
+* So criterion 6.4.5 ("A's coverage on P-all exceeds A0's") is expected to **fail** on
+  test. 6.4.2 (raw wrong rate of 2% or less) is expected to fail too, as stated in 12.6.
+
+### 13.2a The 6.7 adjudication
+
+Claude read the wrongs: all 16 of arm A's, and the seeded 50 of A0's 122.
+
+| Arm | Read | Oracle disagreement | Reader error | Grammar | Adjudicated wrong rate |
+|---|---:|---:|---:|---:|---|
+| A | 16 of 16 | 14 | 2 | 0 | **0.46%** (2 of 439 answered) |
+| A0 | 50 of 122 | 21 | 25 | 4 | 10.6% (8.1-12.9% over the Wilson range of the oracle share) |
+
+* Fourteen of A's sixteen "wrongs" cite a sentence that plainly states the onset, and the
+  coded dates contradict it. Its two real misreadings both cite a sentence about the
+  visit, not the onset ("presented two days after"; a treatment "on the same day").
+* A0's remaining errors are mostly readings of the wrong sentence: duration,
+  persistence, a follow-up visit, another person, a dosing schedule. This is the
+  category a learned context model was expected to remove (12.6), and on dev it did.
+* All of A's wrongs were read, so its adjudicated rate is an exact count on dev, not a
+  sample estimate. The tool's Wilson range (0.13-1.31%) is the sample formula and is
+  conservative here. The raw rate remains the pre-registered metric.
+
+### 13.3 LLM arms (B1 Qwen3-8B, B2 Phi-4-mini)
+
+* **Freeze.** The prompt bundle `06f39891...` (`arms/prompts/FROZEN.json`) was committed
+  before the first model call. Every recorded completion carries it.
+* **Pilot** (20 dev rows outside the 400). Both models produced output that parsed on
+  20 of 20 rows.
+  * Qwen3-8B: 18.3 s per report, answered 13 of 20.
+  * Phi-4-mini: 6.8 s per report, answered 3 of 20.
+  * Both are under the 60 s cut-off in 6.2a, so neither sample was reduced.
+* **Dev 400** (`results/2019/dev_llm.json`, `adjudication/dev_{qwen,phi}.json`). Every
+  completion parsed, none hit the token cap, and all carry the frozen bundle.
+
+| Model | Right / wrong / abstain | Coverage | Raw wrong rate (Wilson) | Quote verbatim | Wall time per report (mean) |
+|---|---|---:|---|---:|---:|
+| Qwen3-8B | 140 / 84 / 176 | 56.0% | 37.5% (31.4-44.0%) | 90.6% | 17.4 s |
+| Phi-4-mini | 26 / 20 / 354 | 11.5% | 43.5% (30.2-57.8%) | 91.3% | 6.4 s |
+
+  * **Adjudication (6.7).** Claude read the seeded 50 of Qwen's 84 wrongs and all 20 of
+    Phi's.
+
+| Model | Read | Oracle | Reader | Grammar (interval misread) | Uncitable | Adjudicated wrong rate |
+|---|---|---:|---:|---:|---:|---|
+| Qwen3-8B | 50 of 84 | 7 | 32 | 6 | 5 | 32.3% (27.7-34.9%) |
+| Phi-4-mini | 20 of 20 | 3 | 7 | 7 | 3 | 37.0% |
+
+  * For an LLM arm, "grammar" means the cited span holds the onset statement but the model
+    returned another number from it: almost always the duration ("lasted 2 days") in place
+    of the onset ("within 1 hour").
+  * Most reader errors cite a duration or persistence sentence ("It has been 7 days and
+    arm still hurts", "continues after 6 mos"), a visit, or the vaccination itself. Or
+    they give a day count when the text names no vaccination date.
+  * 43 of Qwen's answers were widened by the grammar benefit (6.2a); Phi's, 3.
+* **The owner's bar on the same 400 rows** (15.1; 59 rows are answerable, 53 of them
+  phrase-answerable):
+
+| Arm | Answerable: abstain | Answerable: wrong (of answered) |
+|---|---:|---:|
+| Qwen3-8B | 1.7% (1 of 59) | 12.1% (7 of 58) |
+| Phi-4-mini | 61.0% (36 of 59) | 21.7% (5 of 23) |
+| A+ round 1 (16.1) | 8.5% (5 of 59) | 1.9% (1 of 54) |
+| A0 | 13.6% (8 of 59) | 0% (0 of 51) |
+
+  Qwen almost never abstains when the data is there, but one answer in eight is then wrong.
+  Phi abstains on most rows. Neither meets the bar.
+
+### 13.4 Phase-2 divergences and clarifications
+
+* **The 400-row sample takes one row per group.** 6.2a says "over the sorted group keys".
+  The draw samples 400 group keys and takes each group's P-all row with the smallest row
+  id, so near-duplicate narratives (5.4) cannot take two places. The pilot draws 20 more
+  groups outside those 400.
+* **The `days` bounds are enforced by the parser, not the grammar.** This version of
+  llama.cpp's schema converter emits an unbounded integer rule. `score.parse_llm` rejects
+  anything outside 0-3650 as unparseable, which counts as an abstention.
+* **A0 rescored on the 2,000-byte cut.**
+  * Phase 1 scored A0 on the full narrative: 545 / 121 / 3,267.
+  * On the shared cut it is 545 / 122 / 3,266. 119 dev P-all rows are longer than
+    2,000 bytes.
+  * Phase-2 comparisons use the cut, as 6.2a requires.
+* **A grammar hardening applied after training.** Security review round 2 found that
+  `_num` used `int()` on any digit run. Runs longer than nine digits are now read as
+  10^9.
+  * The change was made after training ended, so training's code digest (`767e529b...`)
+    covers the old `_num`. Dev tagging and selection ran with the new one (`65d2a6fd...`).
+  * A full rebuild from the pinned zip with the new grammar is byte-identical to the
+    phase-1 build, so labels, pools and A0 are unchanged.
+* **The resolver has two copies.** `evaluate.py` holds a copy so that selection runs
+  without JAX. A test checks that both copies give identical output.
+* **Private outputs.** Every per-report file is opened with `paths.open_private`: outside
+  any git tree, `O_NOFOLLOW`, mode 0600. CSV fields are capped at 64 KiB; the largest
+  field in the pinned data is 26,639 characters.
+
+
+## 14. Arm A v2: masked negatives (pre-registered before v2 training)
+
+Written after the dev results in 13.2-13.2a and committed before the first v2 training
+step. The owner asked for the errors to be fixed and the model retrained.
+
+### 14.1 The change, and why
+
+13.2a found that 14 of arm A's 16 dev wrongs cite a sentence that plainly states the onset,
+contradicted by the coded dates. The **neg** training pool (12.1) is made of exactly such
+rows: phrases are present and none agrees with `NUMDAYS`.
+
+* In the 2,387 train neg rows, 1,069 rows hold 1,231 phrases that pass the context filter.
+  By 4.6 and 13.2a, many of these are real onset statements.
+* v1 labels their bytes O. So v1 is trained to *suppress* onset statements that look
+  exactly like its positives. That pushes scores down and coverage with them (11.2%
+  against A0's 17.0%).
+
+**v2 changes one thing:** in neg rows, the bytes of phrases that pass the context filter
+are ignored in the loss (label -1, as straddling spans already are).
+
+* Every other neg byte stays O. That includes phrases the filter rejects (durations,
+  visits, other people), so the hard negatives that removed A0's reader errors are kept.
+* Pools, batch mix, optimiser, 3,000 steps, seed 0, checkpoints, resolver, the 12.3 grid
+  and the selection rule are all unchanged.
+* `train.py --neg-mask`; weights are prefixed `adj107v2`.
+
+### 14.2 Which arm A goes to test (fixed now)
+
+v2 is selected on dev by the 12.3 rule. **v2 replaces v1 as arm A** for the single test
+run only if both hold at its selected setting:
+
+1. its dev P-all coverage is higher than v1's (11.2%);
+2. its dev raw wrong rate is at most v1's upper Wilson bound (5.8%).
+
+Otherwise v1 stays as arm A. Both are reported either way.
+
+Dev has now been used twice: once to select within v1, and once to choose between v1 and
+v2. So the chosen arm's dev numbers are optimistic. The test split is untouched and
+decides.
+
+### 14.3 Expectations (stated before training)
+
+* Coverage rises towards A0's 17%, because onset statements are no longer pushed down.
+* The raw wrong rate rises somewhat. The extra answers include more oracle disagreements,
+  which count as wrong against `NUMDAYS`. The adjudicated rate should stay low.
+* If coverage does not rise, the neg-pool explanation is wrong, and we say so.
+
+## 15. The owner's bar: no abstention when the narrative gives the full data (pre-registered)
+
+The owner's instruction, verbatim: "Abstaining is fine. But when you have situations where
+the full data is provided, it still can't abstain. That is the bar that I would hold it
+to."
+
+This section was written after the 13.2 dev results and one diagnostic of arm A's
+abstentions (below). It was committed before any number was computed with the methods it
+introduces.
+
+### 15.1 The answerable set and the bar
+
+A P-all row is **answerable** when its narrative, as shown (2,000 bytes), carries the full
+data for the onset interval. There are two kinds:
+
+* **phrase-answerable:** the row has an `onset_interval` label (4.2), with the span inside
+  the shown text. The narrative states an interval, that interval agrees with the coded
+  dates, and it passes the context filter;
+* **date-answerable:** the narrative states both the vaccination date and the onset date.
+  These are the 4.3 date labels, unambiguous mentions of `VAX_DATE` and `ONSET_DATE`, so
+  their difference is `NUMDAYS`.
+
+On dev, 505 rows are phrase-answerable and 91 are date-answerable; 42 of the
+date-answerable rows have no phrase label.
+
+**The bar, per arm, on the answerable rows:**
+
+* **abstention ≤ 2%**: it essentially never abstains;
+* **raw wrong rate on answered ≤ 2%.**
+
+Both are reported with Wilson intervals, separately for phrase-answerable and
+date-answerable rows. Away from the answerable set, abstaining is fine; the P-all wrong
+rate there is still reported.
+
+The bar becomes **success criterion 6.4.6**, evaluated on test with the others. Criteria
+6.4.1-6.4.5 are unchanged.
+
+### 15.2 The diagnostic that motivates the fix
+
+On the 505 phrase-answerable dev rows, the selected v1 arm abstains on 114 (13.2):
+
+* 60 have no decoded span;
+* 50 have a span that overlaps the stated phrase but with wrong boundaries, so the
+  grammar cannot read it;
+* 4 have two conflicting spans;
+* relative-day phrases ("the next day") are the weakest family: 43 of 94 abstained.
+
+Lowering tau below 0.5 changes nothing, because Viterbi decoding emits only spans the
+model already prefers. A0 answers 94.3% of these rows with no wrong answer.
+
+### 15.3 Fix 1: grammar-proposed, model-scored candidates (arm A-cand)
+
+This is a decoding change. The trained weights are unchanged, and it applies to v1 and v2
+alike.
+
+* **Candidates.** Every G2 phrase in the shown narrative, whether or not it passes the
+  context filter, with its exact byte span and interval. Boundaries come from the
+  grammar, so every candidate is readable by construction.
+* **Score.** The mean, over the candidate's bytes, of the tagger's P(B) + P(I).
+  Windows do not overlap, so each byte has one probability.
+* **Decision at threshold tau.** Answer the highest-scoring candidate's interval if its
+  score is at least tau, citing its span; otherwise abstain (`low_score`, or
+  `no_candidate` if the grammar finds none). Ties go to the earlier span.
+* **Grid.** Checkpoints {1,000, 2,000, 3,000} x tau {0.05, 0.1, 0.2, 0.3, 0.4, 0.5,
+  0.7, 0.9}.
+
+### 15.4 Fix 2: a date reader (arm D), developed on train only
+
+A deterministic reader of the narrative's own dates. It uses no structured field at
+inference.
+
+* **Rule.** Find the full calendar dates in the text: numeric, ISO and month-name forms,
+  with a year. Ambiguous numeric day/month forms are excluded, as in 4.3.
+  * A **vaccination date** is a date in a sentence with a vaccination cue.
+  * An **onset date** is a date in a sentence with an onset cue and no vaccination cue.
+  * If exactly one distinct vaccination date and one distinct onset date are found, and
+    onset ≥ vaccination, answer [onset − vaccination, same], citing both spans.
+    Otherwise abstain.
+* **Development.** The rule is developed and tuned on **train** rows only, against the
+  train date labels. Its precision and recall on train are reported. The frozen rule is
+  then run on dev once.
+
+**15.4a D as frozen (train only).** The rule went through four revisions on train rows.
+Each was driven by train failures:
+
+1. vaccination words inside "after receiving ..." are blanked;
+2. lot expiry and report-receipt dates are dropped;
+3. bare symptom words count only when the sentence has no visit cue, and drug starts get
+   their own role;
+4. each date owns the stretch between its neighbouring dates, a cue to its left wins,
+   and the latest vaccination before the first onset date is used.
+
+Frozen result on **train**:
+
+| Rows | Right | Wrong | Abstain | Coverage | Wrong on answered |
+|---|---:|---:|---:|---:|---:|
+| Date-answerable (883) | 747 | 22 | 114 | 87.1% | 2.9% |
+| All P-all | 2,196 | 380 | 28,352 | 8.3% | 14.8% |
+
+Many of the P-all wrongs read dates the coded fields contradict ("12 days after receiving",
+coded 10), which is the 4.6 oracle problem again. D's remaining failures are reports
+where:
+
+* the first symptom is stated without a date ("soon after", "the night after") and only a
+  later event is dated;
+* the only dated "onset" is a visit.
+
+The first kind is left to A-cand, which answers before D in A+. Dev has not been read with
+D.
+
+### 15.5 The combined arm A+ and its selection (replaces 12.3 for the final arm A)
+
+**A+ = A-cand, falling back to D.**
+
+* If A-cand answers, its answer stands.
+* Otherwise, if D answers, D's answer stands.
+* If both answer with disagreeing intervals, A-cand stands and the disagreement is
+  counted.
+
+**Selection on dev, over checkpoints x tau, for v1 and v2 weights alike:**
+
+1. The arm must meet the 15.1 bar on dev phrase-answerable rows: abstention ≤ 2%.
+   Among the settings that meet it, choose the lowest dev P-all raw wrong rate.
+2. If no setting meets it, choose the lowest phrase-answerable abstention, and the bar is
+   reported as failed on dev.
+3. Ties go to the lower P-all wrong rate, then v1 over v2, then the earlier checkpoint,
+   then the lower tau.
+
+This replaces the 14.2 rule for choosing between v1 and v2. 14.2 was written before the
+owner's bar and optimised the P-all wrong rate. The original 12.3 arm A (v1, step 2,000,
+tau 0.9) is still reported, as is v2 by the 14.2 rule.
+
+### 15.6 Expectations (stated before computing)
+
+* A-cand removes the 50 boundary failures by construction, and reaches phrase-answerable
+  abstention close to A0's 5.7% or below. Whether it gets under 2% depends on the 29 rows
+  where A0 sees two context-passing phrases; there the model has to pick one.
+* The P-all wrong rate at low tau rises towards A0's, because a low threshold answers on
+  more non-onset phrases. The P-all wrong rate is the price of the bar, and it is
+  reported.
+* D answers a majority of the 42 date-only rows at a low wrong rate. Date roles are
+  sometimes unclear ("seen on 3/5 for symptoms that began ..."), so not all of them.
+
+
+## 16. Round 1 of the owner's bar, and round 2 (pre-registered before round 2 touched dev)
+
+### 16.1 Round 1: v2 training and the 15.5 selection
+
+* **v2 training** (14.1; `results/2019/train_meta_v2.json`).
+  * 3,000 steps in 4,721 s on one core; final batch loss 0.0045.
+  * 1,231 neg-row phrases were masked, as counted in 14.1.
+  * The code digest (`b7081290...`) matched at the start and the end. Checkpoint digests
+    match the candidate files.
+* **Selection (15.5).** 48 settings: v1 and v2 x 3 checkpoints x 8 thresholds
+  (`results/2019/dev_aplus_r1.json`). The rule chose **v2, step 2,000, tau 0.1**.
+  Replay of the decisions was byte-identical.
+
+Full dev: 505 phrase-answerable rows and 91 date-answerable rows (548 answerable in all).
+
+| Arm | Phrase-ans: abstain / wrong | Date-ans: abstain / wrong | P-all coverage / wrong |
+|---|---|---|---|
+| A+ (v2:2000, tau 0.1) | **1.98%** / 2.02% | 15.4% / 7.8% | 28.0% / 21.9% |
+| A-cand alone | 1.98% / 2.02% | 26.4% / 3.0% | 25.9% / 21.1% |
+| D alone (frozen 15.4a) | 73.9% / 6.8% | 16.5% / 5.3% | 7.1% / 15.3% |
+| A0 | 5.7% / 0% | 46.2% / 0% | 17.0% / 18.3% |
+| A (12.3, v1) | 42.2% / 0.7% | 33.0% / 0% | 11.2% / 3.6% |
+
+* **Phrase-answerable rows: the abstention half of the bar is met** (10 of 505). The
+  wrong half misses by one row: 10 of 495 is 2.02%. At v1:2000 tau 0.05 both halves were
+  met (1.58% / 1.81%). 15.5 selects on abstention alone, so it took the setting with the
+  lower P-all wrong rate.
+* **Date-answerable rows fail the bar:** 15.4% abstain and 7.8% wrong. Citation validity
+  is 100% for every answer. The cost is the P-all wrong rate: 21.9% against arm A's 3.6%,
+  as 15.6 expected.
+* **v1 against v2 under the 14.2 rule:** reported with round 2 (16.4), from the same
+  checkpoints.
+
+### 16.2 What round 1 showed (Claude read dev rows; this is a dev look)
+
+Claude read all 20 date-answerable rows that A+ got wrong or abstained on. This is a
+second use of dev, and it informs round 2. So **round-2 dev numbers are optimistic. Test
+decides.**
+
+* **D's cue gaps (code faults).**
+  * "was given the Quadracel": `DRUG_RE` also matches "given", the two cues tie, and the
+    date gets no role.
+  * "injection of Shingrix" and "vaccine was delivered" are not vaccination cues.
+  * "Mother reported redness ... on 5/23" loses its symptom words, because any
+    "reported" in the sentence switched them off.
+  * "Involuntary movement" and "dark spots" are not symptom words.
+* **Clashes.** Two dev wrongs are rows where A-cand and D disagree and D was right
+  ("196 days after receiving SHINGRIX and 99 days after ..."; "the following day" in a
+  later paragraph). Under 15.5, A-cand always wins a clash.
+* **Label convention.** Of the date-answerable abstentions, several have a coded onset
+  that is a clinic visit, a positive pregnancy test or a second dose. The text does not
+  call these the onset ("visited her physician on 09/25"). D abstains there by design.
+
+### 16.3 Round 2: three changes, fixed now
+
+1. **D v2, developed on train only** (the same train-only loop as 15.4a; dev was not
+   re-read while developing).
+   * Fixed:
+     * a word both a vaccination cue and a drug cue is a vaccination cue if the sentence
+       names a vaccine (a vaccine word or a brand), else a drug cue;
+     * new vaccination cues: "injected", "injection of", "vaccine ... delivered";
+     * plural vaccine nouns and "receipt of" before a date;
+     * new symptom words;
+     * report verbs (called, reported, stated, complained) date the telling but no longer
+       switch off a sentence's symptom words; only true visit cues do;
+     * recovery dates ("felt better by ...") are their own role;
+     * manufacturer bookkeeping dates ("Update received on", "IRD:",
+       "case correction", "established as") are not events.
+   * Train, frozen D against D v2:
+
+     | | Date-ans abstain | Date-ans wrong | P-all coverage | P-all wrong |
+     |---|---:|---:|---:|---:|
+     | Frozen D | 12.9% | 2.9% | 8.3% | 14.75% |
+     | D v2 | 12.3% | 2.7% | 9.5% | 13.75% |
+
+   * **Tried and dropped:** dating the onset by the first visit with a symptom when no
+     onset date is given. On train it answered 324 rows, only 44% right. When a report
+     gives no onset date, the onset was usually before the visit, so abstaining is the
+     honest answer.
+   * Of the 109 remaining train date-answerable abstentions, the coded onset date has
+     these D roles: visit 41, onset 23, none 20, vaccination 15, drug 5, recovery 4,
+     not found 1.
+2. **A clash abstains.** On train, when A0 and D (v2) both answer and disagree, A0 is right
+   53 times, D 49 times and neither 8 times. Neither reading is the better one, so A+
+   fails closed: when A-cand and D both answer and their intervals do not meet, A+
+   abstains (`why: clash`).
+3. **Selection meets both halves of the bar when it can.** Over the same 48 settings,
+   take the following order:
+   1. settings with dev phrase-answerable abstention ≤ 2% **and** wrong ≤ 2%: the lowest
+      P-all wrong rate;
+   2. else, settings with abstention ≤ 2%: the lowest phrase-answerable wrong rate;
+   3. else, the lowest phrase-answerable abstention.
+
+   Ties as 15.5. The 15.5 rule is kept in the record (`dev_aplus_r1.json`) and reproduces
+   at commit `7cda2b8a40e`.
+
+### 16.4 Expectations (stated before round 2 runs on dev)
+
+* Date-answerable abstention falls a little: the cue fixes rescue the Quadracel,
+  "injection of" and "reported redness" kinds. It stays well above 2%, because of the
+  visit-coded labels.
+* Clash abstention moves some phrase-answerable rows to abstain. The selected tau moves
+  down to compensate, if it can.
+* The P-all wrong rate stays near 21%, the price of the bar.
+* If date-answerable abstention does not fall, the cue analysis was wrong, and we say so.
+* Test is still untouched and decides; it runs once, after the freeze (6.5).
+
+### 16.5 Round 2 results on dev (`results/2019/dev_aplus.json`, `adjudication/dev_Aplus.json`)
+
+**Selected: v1, step 1,000, tau 0.05, tier "both"** (16.3, rule 1). Replay byte-identical.
+Citation validity 100%.
+
+| Arm (full dev) | Phrase-ans (505): R / W / A | abstain / wrong | Date-ans (91): R / W / A | abstain / wrong | P-all coverage / wrong |
+|---|---|---|---|---|---|
+| **A+ round 2** | 487 / 8 / 10 | **1.98% / 1.62%** | 76 / 2 / 13 | 14.3% / 2.6% | 30.2% / 24.5% |
+| A+ round 1 | 485 / 10 / 10 | 1.98% / 2.02% | 71 / 6 / 14 | 15.4% / 7.8% | 28.0% / 21.9% |
+| A-cand (v1:1000, 0.05) | 496 / 9 / 0 | 0% / 1.78% | 65 / 3 / 23 | 25.3% / 4.4% | 28.4% / 24.8% |
+| D v2 | 150 / 11 / 344 | 68.1% / 6.8% | 77 / 3 / 11 | 12.1% / 3.75% | 8.8% / 15.9% |
+| A0 | 476 / 0 / 29 | 5.7% / 0% | 49 / 0 / 42 | 46.2% / 0% | 17.0% / 18.3% |
+| A (12.3, v1) | 290 / 2 / 213 | 42.2% / 0.7% | 61 / 0 / 30 | 33.0% / 0% | 11.2% / 3.6% |
+
+Over all 548 answerable rows, A+ abstains on 4.2% and is wrong on 1.9%. 102 answers come
+from D, and 32 rows abstain on a clash.
+
+* **Phrase-answerable rows meet the owner's bar on dev, both halves.**
+* **Date-answerable rows do not.** Wrongs fall from 6 to 2. Abstention falls only from 15.4% to
+  14.3%. 16.4 expected this: the remaining abstentions are mostly visit-dated labels
+  (16.3).
+* **The price is the P-all wrong rate: 24.5%** raw, against arm A's 3.6%. Claude read the
+  seeded 50 of A+'s 290 wrongs:
+
+  | Oracle disagreement | Reader error | Grammar | Adjudicated wrong rate |
+  |---:|---:|---:|---|
+  | 10 | 37 | 3 | **19.6%** (16.4-21.7%) |
+
+  * Most reader errors are the same kinds the LLMs make, cited verbatim: durations ("for two
+    days after"), persistence ("still visible 7 weeks later"), visits ("presented to
+    pharmacy 3 days after"), and a second event ("the next day she was lethargic" after an
+    evening reaction).
+  * A low threshold is what lets the model answer every answerable row, and it also
+    answers on these.
+  * Grammar errors (written down; not fixed for test, the grammar is frozen):
+    * the compound "six months and ten days after" is read as 10 days;
+    * "in the 72 hours following" is read as 2-4 days;
+    * D took the second date of "between 28-MAR and 01-APR".
+  * D also took "initially received from pharmacist ... on 14-Oct-2019" as an onset. The
+    "received from" guard looks only 40 characters back.
+* **v2 under the 14.2 rule** (`results/2019/dev_armA_v2.json`): the 12.3 rule selects
+  v2:2000, tau 0.95, with coverage 12.4% (v1 11.2%) and raw wrong rate 7.6%. That is above
+  v1's 5.8% bound, so v1 stays as the 12.3 arm A. It is still reported on test.
+* **Two operating points, both reported on test.** A+ is the arm that meets the owner's
+  bar. Arm A (12.3) is the arm to use when a wrong answer costs more than an abstention:
+  0.7% wrong on phrase rows, 3.6% raw (0.46% adjudicated) on P-all, at 42% phrase
+  abstention. Which one to deploy is the owner's call. The experiment reports both.
+
+### 16.6 The freeze for test (6.5, amended)
+
+Frozen at the commit that adds this section. The arms on test are:
+
+* A+ (v1:1000, tau 0.05, D v2, clash abstains);
+* A (v1:2000, tau 0.9, 12.3);
+* A0; M;
+* B1 Qwen3-8B and B2 Phi-4-mini on the test 400 (seed `adj107-llm-v1|test`, prompt bundle
+  `06f39891...`).
+
+The test outcome is computed once, after this commit is pushed. It is reported in full,
+with the bar per kind and an adjudication of up to 50 wrongs per arm. Nothing is tuned
+after it.
+
+
+## 17. Test results (the single run, after the freeze at `2cb5367f81e`)
+
+Computed once with `evaluate.py frozen --split test` (`results/2019/test_arms.json`).
+
+* **Inputs.** The weights digests of the test candidates and tags match the frozen
+  checkpoints: v1:1000 `24ecd291...`, v1:2000 `373a79d8...`. The core code digest matches
+  dev (`b7081290...`).
+* **Replay.** Byte-identical for A+ and A.
+* **Rows.** Test P-all has 3,927 rows. 606 are answerable: 553 phrase and 109 date.
+
+| Arm (full test) | Phrase-ans: R / W / A | abstain / wrong | Date-ans: R / W / A | abstain / wrong | P-all coverage / wrong (Wilson) |
+|---|---|---|---|---|---|
+| **A+** | 537 / 7 / 9 | **1.63% / 1.29%** | 87 / 4 / 18 | 16.5% / 4.4% | 31.5% / 23.75% (21.5-26.2%) |
+| A (12.3) | 312 / 4 / 237 | 42.9% / 1.27% | 64 / 1 / 44 | 40.4% / 1.5% | 11.9% / 4.27% (2.8-6.5%) |
+| A-cand | 543 / 9 / 1 | 0.18% / 1.63% | 78 / 7 / 24 | 22.0% / 8.2% | 29.9% / 24.9% |
+| D v2 | 177 / 7 / 369 | 66.7% / 3.8% | 87 / 4 / 18 | 16.5% / 4.4% | 9.9% / 13.4% |
+| A0 | 521 / 0 / 32 | 5.8% / 0% | 57 / 4 / 48 | 44.0% / 6.6% | 17.8% / 17.6% |
+| M | 265 / 288 / 0 | 0% / 52.1% | 0 / 109 / 0 | 0% / 100% | 100% / 46.3% |
+
+Citation validity: 100% for A+, A, A-cand, D and A0. Over all 606 answerable rows, A+
+abstains on 4.5% and is wrong on 1.9%. Its sources: candidates 1,137, D 101, clash
+abstentions 38.
+
+**Adjudication on test (6.7)**, Claude read the wrongs:
+
+| Arm | Read | Oracle | Reader | Grammar | Adjudicated wrong rate |
+|---|---|---:|---:|---:|---|
+| A | 20 of 20 | 8 | 12 | 0 | **2.6%** (12 of 468 answered) |
+| A+ | 50 of 294 | 11 | 39 | 0 | 18.5% (15.4-20.7%) |
+
+* **The owner's bar holds on test for phrase-answerable rows, both halves.** The
+  abstention's Wilson upper bound is 3.1%, so the bar is met as a point estimate, not with
+  95% confidence.
+* **Date-answerable rows fail on test too: 16.5% abstain, 4.4% wrong.** This is near dev's
+  14.3% / 2.6%. The date reader is the open problem.
+* **Test agrees with dev within sampling error.** The two dev looks (14.2, 16.2) did not
+  buy a result that fails to transfer.
+* **Arm A** answers 11.9% at 4.3% raw wrong, 2.6% after adjudication. Its real errors on
+  test are mostly two-span intersections: a correct onset phrase combined with a later
+  event's interval ("within 7 hours" and "48 hours after"). There are also durations
+  ("FOR 2 DAYS AFTER").
+* **A+ reader errors** are the categories seen on dev: what happened "the next day" after
+  an earlier onset, visits and calls "2 days after", and durations.
+* **LLM arms on the test 400** are reported in 17.1.
+
+### 17.1 The local LLMs on the test 400 (`results/2019/test_llm.json`)
+
+Qwen3-8B and Phi-4-mini ran once on the frozen test sample of 400 rows. They used the same
+prompt bundle as dev (`06f39891...`) and the same 2,000-byte cut. Nothing was tuned after
+the run. Our arms' columns are the `sample_400` scope of `test_arms.json`, so every row
+in this table is over the same 400 reports. Of those reports, 58 are answerable: 53 phrase
+and 9 date (4 are both).
+
+| Arm (test 400) | R / W / A | Coverage | Wrong (raw) | Citations valid | Adjudicated wrong |
+|---|---|---:|---:|---:|---|
+| **A+** | 87 / 38 / 275 | 31.3% | 30.4% | 100% | 18.5% (full test, 17) |
+| A (12.3) | 40 / 4 / 356 | 11.0% | 9.1% | 100% | 2.6% (full test, 17) |
+| A0 | 57 / 13 / 330 | 17.5% | 18.6% | 100% | not read |
+| Qwen3-8B | 132 / 92 / 176 | 56.0% | 41.1% (34.8-47.6%) | 92.9% | **34.5%** (29.4-37.7%) |
+| Phi-4-mini | 25 / 21 / 354 | 11.5% | 45.7% (32.2-59.8%) | 93.5% | **37.0%** (27.4-42.2%) |
+| M | 216 / 184 / 0 | 100% | 46.0% | n/a | n/a |
+
+**The owner's bar on the answerable rows of the 400** (abstain is the share of answerable
+rows. Wrong is the share of answered rows. Wilson 95% intervals are in the JSON):
+
+| Arm | Phrase (53): R / W / A | abstain / wrong | Date (9): R / W / A | Any (58): abstain / wrong |
+|---|---|---|---|---|
+| **A+** | 52 / 1 / 0 | **0% / 1.9%** | 8 / 0 / 1 | 1.7% / 1.7% |
+| A (12.3) | 26 / 0 / 27 | 50.9% / 0% | 7 / 0 / 2 | 50.0% / 0% |
+| A0 | 51 / 0 / 2 | 3.8% / 0% | 5 / 0 / 4 | 10.3% / 0% |
+| Qwen3-8B | 50 / 3 / 0 | 0% / 5.7% | 9 / 0 / 0 | 0% / 5.2% |
+| Phi-4-mini | 11 / 1 / 41 | 77.4% / 8.3% | 7 / 0 / 2 | 74.1% / 6.7% |
+
+**Adjudication on test (6.7).** Claude read the wrongs: a seeded 50 of Qwen's 92, and all
+21 of Phi's (`adjudication/test_{qwen,phi}.json`).
+
+| Arm | Read | Oracle | Reader | Grammar (a duration) | Uncitable (quote not in text) |
+|---|---|---:|---:|---:|---:|
+| Qwen3-8B | 50 of 92 | 8 | 19 | 16 | 7 |
+| Phi-4-mini | 21 of 21 | 4 | 12 | 3 | 2 |
+
+* **Neither LLM meets the owner's bar on test.**
+  * Qwen does not abstain when the data is in the text (0 of 58), so it meets the
+    abstention half. It fails the wrong half: 3 of 53 phrase rows are wrong (5.7%) against
+    a 2% bar.
+  * Phi abstains on 77% of phrase-answerable rows.
+  * This matches dev (13.3): Qwen 1.7% abstain / 12.1% wrong on dev's answerable rows, Phi
+    61% abstain.
+* **A+ is the only arm that meets both halves.** It does so on the full test set (17: 1.6%
+  / 1.3% on 553 phrase rows) and on this sample (0% / 1.9% on 53). On 53 rows the bar
+  comparison between A+ and Qwen (1 vs 3 wrong) is not significant by itself. The
+  full-test figure is the evidence for A+, and dev plus test together are the evidence
+  against Qwen.
+* **Over all 400 rows, every arm we built is more reliable than either LLM.**
+  * A+ answers 31% of reports. Its adjudicated wrong rate is 18.5%, against Qwen's 34.5% at
+    56% coverage and Phi's 37.0% at 11.5% coverage.
+  * Arm A answers 11% at 2.6% adjudicated.
+  * Every one of our answers cites a span that is verbatim in the narrative. About 7% of
+    the LLMs' cited quotes are not in the text.
+* **The LLMs' errors are the same kind as on dev.**
+  * Reading a later event, a recovery or a visit as the onset.
+  * Returning how long a symptom lasted ("lasted 3 days", "for past 2 weeks").
+  * Quoting text that is not in the narrative: joined fragments, or rewritten whitespace.
+  * 16% of Qwen's wrongs and 19% of Phi's are label errors in NUMDAYS (oracle), so the
+    reading is right and the label is not.
+* **Cost on 3 CPU cores.** Qwen took 16.2 s per report (mean). Phi took 7.1 s.
+* **Test matches dev for the LLMs within sampling error.** Qwen's raw wrong was 37.5% on
+  dev and 41.1% on test. Phi's was 43.5% on dev and 45.7% on test.

@@ -1,11 +1,9 @@
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import { fitStandardScaler, transformStandard, type Matrix as MatrixData } from "coding-adventures-feature-normalization/src/index";
+import { fitStandardScaler, transformStandard, type Matrix as MatrixData } from "coding-adventures-feature-normalization";
 import {
   SingleLayerNetwork,
   trainOneEpochWithMatrices,
   type MatrixTrainingStep,
-} from "coding-adventures-single-layer-network/src/index";
+} from "coding-adventures-single-layer-network";
 
 export const VERSION = "0.1.0";
 
@@ -35,12 +33,23 @@ const FEATURE_NAMES = [
 
 const TARGET_NAMES = ["heatingLoad", "coolingLoad"];
 
+/**
+ * Narrow input port: where the CSV text comes from. The program's entry
+ * point (main.ts) passes a file-backed source; tests pass an in-memory one.
+ */
+export interface CsvSource {
+  readText(): string;
+}
+
+/** Narrow output port: one line of demo output. */
+export type LineWriter = (line: string) => void;
+
 function parseCsvLine(line: string): string[] {
   return line.split(",").map(value => value.trim());
 }
 
-export function loadEnergyEfficiencyRows(csvPath = join(__dirname, "data", "energy-efficiency.csv")): EnergyEfficiencyRow[] {
-  const text = readFileSync(csvPath, "utf8").trim();
+export function loadEnergyEfficiencyRows(source: CsvSource): EnergyEfficiencyRow[] {
+  const text = source.readText().trim();
   const lines = text.split(/\r?\n/);
   const header = parseCsvLine(lines[0]);
   if (header.length !== 10 || header[0] !== "X1" || header[8] !== "Y1") {
@@ -79,12 +88,12 @@ function formatRow(row: number[], digits = 3): string {
   return `[${row.map(value => value.toFixed(digits)).join(", ")}]`;
 }
 
-function runExplicitMatrixMathDemo(data: PreparedEnergyData): void {
-  console.log("\n--- Version 1: explicit matrix math training ---");
-  console.log(`X shape: ${data.normalizedFeatures.length} x ${data.normalizedFeatures[0].length}`);
-  console.log(`Y shape: ${data.normalizedTargets.length} x ${data.normalizedTargets[0].length}`);
-  console.log(`W shape: ${data.normalizedFeatures[0].length} x ${data.normalizedTargets[0].length}`);
-  console.log(`b shape: ${data.normalizedTargets[0].length}`);
+function runExplicitMatrixMathDemo(data: PreparedEnergyData, log: LineWriter): void {
+  log("\n--- Version 1: explicit matrix math training ---");
+  log(`X shape: ${data.normalizedFeatures.length} x ${data.normalizedFeatures[0].length}`);
+  log(`Y shape: ${data.normalizedTargets.length} x ${data.normalizedTargets[0].length}`);
+  log(`W shape: ${data.normalizedFeatures[0].length} x ${data.normalizedTargets[0].length}`);
+  log(`b shape: ${data.normalizedTargets[0].length}`);
 
   let weights: MatrixData = Array.from({ length: data.normalizedFeatures[0].length }, () => (
     Array(data.normalizedTargets[0].length).fill(0)
@@ -106,7 +115,7 @@ function runExplicitMatrixMathDemo(data: PreparedEnergyData): void {
     biases = finalStep.nextBiases;
 
     if (epoch % 400 === 0) {
-      console.log(
+      log(
         `Epoch ${String(epoch).padStart(3, " ")} | normalized MSE ${finalStep.loss.toFixed(5)} | ` +
         `dW shape ${finalStep.weightGradients.length} x ${finalStep.weightGradients[0].length}`,
       );
@@ -117,31 +126,31 @@ function runExplicitMatrixMathDemo(data: PreparedEnergyData): void {
     throw new Error("training did not run");
   }
 
-  console.log("\nOne sample after explicit matrix training:");
+  log("\nOne sample after explicit matrix training:");
   const predictedLoads = inverseStandardRow(finalStep.predictions[0], data.targetScaler);
-  console.log(`  inputs: ${FEATURE_NAMES.map((name, index) => `${name}=${data.rawFeatures[0][index]}`).join(", ")}`);
-  console.log(`  actual [${TARGET_NAMES.join(", ")}]: ${formatRow(data.rawTargets[0], 2)}`);
-  console.log(`  predicted: ${formatRow(predictedLoads, 2)}`);
-  console.log(`  first-row normalized error: ${formatRow(finalStep.errors[0])}`);
+  log(`  inputs: ${FEATURE_NAMES.map((name, index) => `${name}=${data.rawFeatures[0][index]}`).join(", ")}`);
+  log(`  actual [${TARGET_NAMES.join(", ")}]: ${formatRow(data.rawTargets[0], 2)}`);
+  log(`  predicted: ${formatRow(predictedLoads, 2)}`);
+  log(`  first-row normalized error: ${formatRow(finalStep.errors[0])}`);
 }
 
-function runFitPredictDemo(data: PreparedEnergyData): void {
-  console.log("\n--- Version 2: fit/predict interface ---");
+function runFitPredictDemo(data: PreparedEnergyData, log: LineWriter): void {
+  log("\n--- Version 2: fit/predict interface ---");
 
   const model = new SingleLayerNetwork({ activation: "linear", learningRate: 0.03 });
   const history = model.fit(data.normalizedFeatures, data.normalizedTargets, {
     epochs: 2000,
     logEvery: 400,
     onEpoch(snapshot) {
-      console.log(`Epoch ${String(snapshot.epoch).padStart(3, " ")} | normalized MSE ${snapshot.loss.toFixed(5)}`);
+      log(`Epoch ${String(snapshot.epoch).padStart(3, " ")} | normalized MSE ${snapshot.loss.toFixed(5)}`);
     },
   });
 
   const predictions = model.predict(data.normalizedFeatures.slice(0, 5));
-  console.log("\nFirst five predictions in original units:");
+  log("\nFirst five predictions in original units:");
   predictions.forEach((prediction, index) => {
     const denormalizedPrediction = inverseStandardRow(prediction, data.targetScaler);
-    console.log(
+    log(
       `  sample ${index + 1}: actual=${formatRow(data.rawTargets[index], 2)} ` +
       `predicted=${formatRow(denormalizedPrediction, 2)}`,
     );
@@ -149,23 +158,19 @@ function runFitPredictDemo(data: PreparedEnergyData): void {
 
   const last = history.at(-1);
   if (last) {
-    console.log(`\nLearned W matrix shape: ${last.weights.length} x ${last.weights[0].length}`);
-    console.log(`Learned bias vector: ${formatRow(last.biases)}`);
+    log(`\nLearned W matrix shape: ${last.weights.length} x ${last.weights[0].length}`);
+    log(`Learned bias vector: ${formatRow(last.biases)}`);
   }
 }
 
-export function runEnergyEfficiencyDemo(): void {
-  const rows = loadEnergyEfficiencyRows();
+export function runEnergyEfficiencyDemo(source: CsvSource, log: LineWriter): void {
+  const rows = loadEnergyEfficiencyRows(source);
   const data = prepareEnergyData(rows);
 
-  console.log("\n=== Energy Efficiency Multi-Output Predictor ===");
-  console.log("Dataset: UCI Energy Efficiency, 768 rows, 8 inputs, 2 outputs.");
-  console.log("Outputs: heating load and cooling load.");
+  log("\n=== Energy Efficiency Multi-Output Predictor ===");
+  log("Dataset: UCI Energy Efficiency, 768 rows, 8 inputs, 2 outputs.");
+  log("Outputs: heating load and cooling load.");
 
-  runExplicitMatrixMathDemo(data);
-  runFitPredictDemo(data);
-}
-
-if (require.main === module) {
-  runEnergyEfficiencyDemo();
+  runExplicitMatrixMathDemo(data, log);
+  runFitPredictDemo(data, log);
 }
