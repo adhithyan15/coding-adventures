@@ -19,6 +19,8 @@ python3 -m unittest discover -s ../../../scripts/tests -p test_warrant_corpus_or
 python3 -m unittest discover -s ../../../scripts/tests -p test_warrant_negctl.py
 python3 -m unittest discover -s ../../../scripts/tests -p test_ver04p_domain_witnesses.py
 cargo run -q -p coding_adventures_warrant_grammar --example gen_corpus -- --check
+# VER04z G1: Rust's answers on the shared source/layout fixtures, which the Go reader (go/warrant-syntax) must match.
+cargo run -q -p coding_adventures_warrant_grammar --example dump_layout -- --check
 python3 ../../../specs/fixtures/warrant-vectors-synthetic-v1/generate.py --check
 python3 -E -s -S -m unittest discover -s ../../../scripts/tests -p test_warrant_negctl_exact.py
 python3 -E -s -S -m unittest discover -s ../../../scripts/tests -p test_warrant_prebuilt.py
