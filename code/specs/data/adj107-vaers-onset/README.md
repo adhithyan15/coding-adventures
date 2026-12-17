@@ -1401,3 +1401,66 @@ rows. Wrong is the share of answered rows. Wilson 95% intervals are in the JSON)
 * **Cost on 3 CPU cores.** Qwen took 16.2 s per report (mean). Phi took 7.1 s.
 * **Test matches dev for the LLMs within sampling error.** Qwen's raw wrong was 37.5% on
   dev and 41.1% on test. Phi's was 43.5% on dev and 45.7% on test.
+
+## 18. Phase 3: the full answerable test set and risk-coverage curves (pre-registered)
+
+Written after the single test run (17, 17.1) and before any of the runs below. Nothing
+here changes a frozen arm, a prompt or a decoding parameter. Everything in this section is
+**descriptive**: no operating point is chosen on test, and 17 and 17.1 stay the reported
+single-run results.
+
+### 18.1 The LLMs on every answerable test row
+
+17.1 compares the arms on the 58 answerable rows that fall inside the 400-row sample. 53
+phrase rows cannot separate 1 wrong from 3. So the frozen LLM arms run once more:
+
+* **Rows.** `score.extended_sample`: the 400 test rows plus every answerable test P-all row
+  (606), 948 rows in all.
+* **Settings.** The same prompt bundle (`06f39891...`), the same pinned GGUFs, greedy
+  decoding and the same 2,000-byte cut. `llm_arm.py run --which test-ext --steps`.
+* **Reported:** the 15.1 bar for Qwen3-8B and Phi-4-mini over all 606 answerable rows,
+  next to A+, A and A0 from `test_arms.json` (full scope).
+
+### 18.2 Confidence, and risk-coverage curves over the 400
+
+The owner's bar fixes one point. A regulator also asks what any arm can reach if it is
+allowed to abstain more. A risk-coverage curve answers that: sort an arm's answers by its own
+confidence, keep the top k, and plot the wrong rate of the kept answers against coverage.
+
+* **LLM confidence** (`score.llm_confidence`): the model's raw probability of the decision
+  it emitted. That is the probability of the token(s) of `"known"` times the probability of
+  the `days` digits, under the unmasked next-token distribution recorded at each greedy step
+  (`llm_arm.StepRecorder`). The recorder returns the logits unchanged, so decoding is
+  unchanged. An abstention has no confidence and is never answered.
+* **Our arms.**
+  * A+ sweeps its candidate threshold tau over every recorded candidate score, with D and
+    clash handling as frozen.
+  * A sweeps its tau over its recorded resolver scores.
+  * A0 and D have no score, so each is one point.
+* **Rows.** The 400-row test sample (P-all). Wrong is raw, against NUMDAYS.
+* **Reported per arm:**
+  * the curve;
+  * the area under it (AURC, lower is better);
+  * the coverage reachable at a raw wrong rate of at most 5%, 10% and 20%;
+  * the confidence quantiles of right and wrong answers.
+* **Ties.** Answers with equal confidence enter together. An overconfident model therefore
+  shows few points.
+
+### 18.3 LLM replay
+
+The 400 rows of 18.1 were already run in 17.1, with the same weights, prompt and decoding.
+Reported: the share of the 400 completions that are byte-identical across the two runs, per
+model. Our arms' replay is 17's (byte-identical).
+
+### 18.4 Expectations (stated before the runs)
+
+* Qwen's bar wrong rate on all phrase-answerable rows: 4-8%, so it fails the bar. Phi
+  abstains on more than 60%.
+* A+ and A dominate both LLM curves at coverage up to 30%. LLM confidence is near 1 for most
+  answers (greedy, overconfident), so the LLM curves have few distinct points.
+* LLM replay: at least 99% of completions byte-identical on the same machine.
+
+### 18.5 Compute
+
+Reported per arm: mean wall seconds per report on the cores it used, and peak resident
+memory. The LLMs use 3 cores and llama.cpp. Arm A's tagger uses 1 core and JAX.
