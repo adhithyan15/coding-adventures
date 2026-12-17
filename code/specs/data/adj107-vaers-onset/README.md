@@ -1,6 +1,6 @@
 # ADJ107: VAERS onset evidence, with real-narrative spans checked against structured fields
 
-Status: **phase 2 done on dev; arms frozen for the single test run (16.6).**
+Status: **phase 2 done: arms frozen (16.6), the single test run reported (17, 17.1).**
 
 * Arm A: 13.
 * LLM arms: 13.3.
@@ -1336,4 +1336,68 @@ abstentions 38.
   ("FOR 2 DAYS AFTER").
 * **A+ reader errors** are the categories seen on dev: what happened "the next day" after
   an earlier onset, visits and calls "2 days after", and durations.
-* **LLM arms on the test 400:** running, reported in 17.1.
+* **LLM arms on the test 400** are reported in 17.1.
+
+### 17.1 The local LLMs on the test 400 (`results/2019/test_llm.json`)
+
+Qwen3-8B and Phi-4-mini ran once on the frozen test sample of 400 rows. They used the same
+prompt bundle as dev (`06f39891...`) and the same 2,000-byte cut. Nothing was tuned after
+the run. Our arms' columns are the `sample_400` scope of `test_arms.json`, so every row
+in this table is over the same 400 reports. Of those reports, 58 are answerable: 53 phrase
+and 9 date (4 are both).
+
+| Arm (test 400) | R / W / A | Coverage | Wrong (raw) | Citations valid | Adjudicated wrong |
+|---|---|---:|---:|---:|---|
+| **A+** | 87 / 38 / 275 | 31.3% | 30.4% | 100% | 18.5% (full test, 17) |
+| A (12.3) | 40 / 4 / 356 | 11.0% | 9.1% | 100% | 2.6% (full test, 17) |
+| A0 | 57 / 13 / 330 | 17.5% | 18.6% | 100% | not read |
+| Qwen3-8B | 132 / 92 / 176 | 56.0% | 41.1% (34.8-47.6%) | 92.9% | **34.5%** (29.4-37.7%) |
+| Phi-4-mini | 25 / 21 / 354 | 11.5% | 45.7% (32.2-59.8%) | 93.5% | **37.0%** (27.4-42.2%) |
+| M | 216 / 184 / 0 | 100% | 46.0% | n/a | n/a |
+
+**The owner's bar on the answerable rows of the 400** (abstain is the share of answerable
+rows. Wrong is the share of answered rows. Wilson 95% intervals are in the JSON):
+
+| Arm | Phrase (53): R / W / A | abstain / wrong | Date (9): R / W / A | Any (58): abstain / wrong |
+|---|---|---|---|---|
+| **A+** | 52 / 1 / 0 | **0% / 1.9%** | 8 / 0 / 1 | 1.7% / 1.7% |
+| A (12.3) | 26 / 0 / 27 | 50.9% / 0% | 7 / 0 / 2 | 50.0% / 0% |
+| A0 | 51 / 0 / 2 | 3.8% / 0% | 5 / 0 / 4 | 10.3% / 0% |
+| Qwen3-8B | 50 / 3 / 0 | 0% / 5.7% | 9 / 0 / 0 | 0% / 5.2% |
+| Phi-4-mini | 11 / 1 / 41 | 77.4% / 8.3% | 7 / 0 / 2 | 74.1% / 6.7% |
+
+**Adjudication on test (6.7).** Claude read the wrongs: a seeded 50 of Qwen's 92, and all
+21 of Phi's (`adjudication/test_{qwen,phi}.json`).
+
+| Arm | Read | Oracle | Reader | Grammar (a duration) | Uncitable (quote not in text) |
+|---|---|---:|---:|---:|---:|
+| Qwen3-8B | 50 of 92 | 8 | 19 | 16 | 7 |
+| Phi-4-mini | 21 of 21 | 4 | 12 | 3 | 2 |
+
+* **Neither LLM meets the owner's bar on test.**
+  * Qwen does not abstain when the data is in the text (0 of 58), so it meets the
+    abstention half. It fails the wrong half: 3 of 53 phrase rows are wrong (5.7%) against
+    a 2% bar.
+  * Phi abstains on 77% of phrase-answerable rows.
+  * This matches dev (13.3): Qwen 1.7% abstain / 12.1% wrong on dev's answerable rows, Phi
+    61% abstain.
+* **A+ is the only arm that meets both halves.** It does so on the full test set (17: 1.6%
+  / 1.3% on 553 phrase rows) and on this sample (0% / 1.9% on 53). On 53 rows the bar
+  comparison between A+ and Qwen (1 vs 3 wrong) is not significant by itself. The
+  full-test figure is the evidence for A+, and dev plus test together are the evidence
+  against Qwen.
+* **Over all 400 rows, every arm we built is more reliable than either LLM.**
+  * A+ answers 31% of reports. Its adjudicated wrong rate is 18.5%, against Qwen's 34.5% at
+    56% coverage and Phi's 37.0% at 11.5% coverage.
+  * Arm A answers 11% at 2.6% adjudicated.
+  * Every one of our answers cites a span that is verbatim in the narrative. About 7% of
+    the LLMs' cited quotes are not in the text.
+* **The LLMs' errors are the same kind as on dev.**
+  * Reading a later event, a recovery or a visit as the onset.
+  * Returning how long a symptom lasted ("lasted 3 days", "for past 2 weeks").
+  * Quoting text that is not in the narrative: joined fragments, or rewritten whitespace.
+  * 16% of Qwen's wrongs and 19% of Phi's are label errors in NUMDAYS (oracle), so the
+    reading is right and the label is not.
+* **Cost on 3 CPU cores.** Qwen took 16.2 s per report (mean). Phi took 7.1 s.
+* **Test matches dev for the LLMs within sampling error.** Qwen's raw wrong was 37.5% on
+  dev and 41.1% on test. Phi's was 43.5% on dev and 45.7% on test.
