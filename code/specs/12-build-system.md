@@ -404,6 +404,7 @@ Git MUST NOT be able to run a program that the repository's own `.git/config` na
 
 - prepends:
   - `--no-pager`;
+  - `--work-tree=.`, run from the repository root, so `core.worktree` cannot move the work tree to a parent and turn every answer into an empty subdirectory answer;
   - `-c core.fsmonitor=false`;
   - `-c core.hooksPath=/dev/null`;
   - `-c diff.submodule=short`;
@@ -412,7 +413,7 @@ Git MUST NOT be able to run a program that the repository's own `.git/config` na
   - `-c core.askPass=`.
 
   Command-line settings outrank every configuration file and reach the child processes git starts.
-- passes `--no-ext-diff --no-textconv --submodule=short --ignore-submodules=none --no-color --text` to every `diff`, including `-G` and patch-mode diffs. The first three stop `diff.external`, textconv drivers and a child diff inside a submodule. `--ignore-submodules=none` stops `.gitmodules` or `diff.ignoreSubmodules` hiding a changed submodule. `--no-color --text` stop `color.diff=always` or a `-diff`/binary attribute turning a patch into text with no `+`/`-` lines while git still exits 0.
+- passes `--no-ext-diff --no-textconv --submodule=short --ignore-submodules=none --no-color --text --no-relative` to every `diff`, including `-G` and patch-mode diffs. The first three stop `diff.external`, textconv drivers and a child diff inside a submodule. `--ignore-submodules=none` stops `.gitmodules` or `diff.ignoreSubmodules` hiding a changed submodule. `--no-color --text` stop `color.diff=always` or a `-diff`/binary attribute turning a patch into text with no `+`/`-` lines while git still exits 0. `--no-relative` stops `diff.relative` narrowing the change list.
 - runs with standard input closed and a timeout on patch diffs: a configuration include pointed at a FIFO otherwise blocks forever.
 - sets `GIT_NO_REPLACE_OBJECTS=1`, `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`, so git never fetches, not even over https. A fetch's destination (`remote.<name>.url`, `url.<base>.insteadOf`) and its https session (`http.*`: a cookie file it overwrites, a resolver and certificate check that send the operator's credentials elsewhere) are chosen by repository config. A partial clone (CI checks out with `blob:none`) therefore fetches the blobs the build tool's patch diffs read, `ci.yml` and BUILD fronts, in a workflow step before the build tool runs.
 

@@ -24,6 +24,12 @@
 // Every command gets, before the subcommand:
 //
 //	--no-pager
+//	--work-tree=.                     the command's directory is the work
+//	                                  tree: core.worktree in the repository's
+//	                                  config cannot move it to a parent, which
+//	                                  would make every path a subdirectory
+//	                                  path and empty every answer (callers
+//	                                  always pass the repository root)
 //	-c core.fsmonitor=false           no file-system monitor program
 //	-c core.hooksPath=/dev/null       no hooks
 //	-c diff.submodule=short           a submodule diff never starts a child
@@ -49,6 +55,8 @@
 //	--no-color --text             color.diff=always or a "-diff" / binary
 //	                              attribute cannot turn a patch into text
 //	                              the caller reads as "no changed lines"
+//	--no-relative                 diff.relative cannot cut the change list
+//	                              down to the current subdirectory
 //
 // The environment is the inherited one, plus:
 //
@@ -96,6 +104,7 @@ const nullDevice = "/dev/null"
 // globalArgs go before the subcommand.
 var globalArgs = []string{
 	"--no-pager",
+	"--work-tree=.",
 	"-c", "core.fsmonitor=false",
 	"-c", "core.hooksPath=" + nullDevice,
 	"-c", "diff.submodule=short",
@@ -107,7 +116,7 @@ var globalArgs = []string{
 // diffArgs go right after "diff".
 var diffArgs = []string{
 	"--no-ext-diff", "--no-textconv", "--submodule=short",
-	"--ignore-submodules=none", "--no-color", "--text",
+	"--ignore-submodules=none", "--no-color", "--text", "--no-relative",
 }
 
 // hardenedEnv is appended to the inherited environment.
@@ -124,9 +133,10 @@ var hardenedEnv = []string{
 // exact command.
 //
 //	Args("diff", "--name-only", "a...b")
-//	  → --no-pager -c core.fsmonitor=false … -c core.askPass=
+//	  → --no-pager --work-tree=. -c core.fsmonitor=false … -c core.askPass=
 //	    diff --no-ext-diff --no-textconv --submodule=short
-//	    --ignore-submodules=none --no-color --text --name-only a...b
+//	    --ignore-submodules=none --no-color --text --no-relative
+//	    --name-only a...b
 func Args(subcommand string, args ...string) []string {
 	out := make([]string, 0, len(globalArgs)+1+len(diffArgs)+len(args))
 	out = append(out, globalArgs...)

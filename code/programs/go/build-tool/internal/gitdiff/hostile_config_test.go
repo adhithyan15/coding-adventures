@@ -525,3 +525,32 @@ func TestModeOnlyCIWorkflowChangeSelectsEveryToolchain(t *testing.T) {
 		t.Fatalf("mode-only ci.yml change = %+v, want every toolchain", change)
 	}
 }
+
+// TestRelocatedWorkTreeCannotEmptyAnswers: core.worktree aimed at the
+// checkout's parent makes git treat the checkout as a subdirectory, and
+// diff.relative then cuts every diff down to that (empty) prefix. With exit
+// code 0 and no paths, the change list, the ci.yml patch and ls-files would
+// all read as "nothing here".
+func TestRelocatedWorkTreeCannotEmptyAnswers(t *testing.T) {
+	h := ciEditRepo(t)
+	h.git("config", "core.worktree", filepath.Dir(h.dir))
+	h.git("config", "diff.relative", "true")
+	// Negative controls: a plain git now answers with nothing, and succeeds.
+	if out := plainOutput(h, "diff", "--name-only", "base...HEAD", "--"); out != "" {
+		t.Fatalf("negative control: plain diff still listed %q", out)
+	}
+	if out := plainOutput(h, "ls-files", "-z"); out != "" {
+		t.Fatalf("negative control: plain ls-files still listed %q", out)
+	}
+	files, _, err := GetChangedFilesWithStatus(h.dir, "base")
+	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
+		t.Fatalf("changed files = %q, %v; want [%s]", files, err, CIWorkflowPath)
+	}
+	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+		t.Fatal("a relocated work tree hid the shared ci.yml edit")
+	}
+	out, err := gitexec.Command(h.dir, "ls-files", "-z").Output()
+	if err != nil || !bytes.Contains(out, []byte(CIWorkflowPath)) {
+		t.Fatalf("ls-files = %q, %v", out, err)
+	}
+}

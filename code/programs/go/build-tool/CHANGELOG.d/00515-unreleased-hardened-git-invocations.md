@@ -18,6 +18,9 @@ A repository's own `.git/config` could make those commands run programs:
 
 - It prepends these global options:
   - `--no-pager`
+  - `--work-tree=.` (every caller runs git from the repository root), so
+    `core.worktree` aimed at a parent directory cannot make every answer
+    an empty subdirectory answer
   - `-c core.fsmonitor=false`
   - `-c core.hooksPath=/dev/null`
   - `-c diff.submodule=short`, so a submodule diff starts no child `git diff`
@@ -31,7 +34,8 @@ A repository's own `.git/config` could make those commands run programs:
     submodule;
   - `--no-color --text`, so `color.diff=always` or a `-diff`/binary
     attribute cannot turn the `ci.yml` patch into text with no `+`/`-`
-    lines (which read as "nothing changed").
+    lines (which read as "nothing changed");
+  - `--no-relative`, so `diff.relative` cannot narrow the change list.
 - It appends these variables to the inherited environment:
   - `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`: git never
     fetches, not even over https, because the repository chooses a fetch's
@@ -79,7 +83,9 @@ Tests:
     `GIT_NO_LAZY_FETCH` and the empty `GIT_ALLOW_PROTOCOL` refusing alone;
   - `color.diff`, `color.ui`, `-diff` and a binary diff driver that cannot
     hide a shared `ci.yml` edit; a mode-only edit; a FIFO include that
-    times out (Unix only).
+    times out (Unix only); `core.worktree` aimed at the parent plus
+    `diff.relative=true`, which empties a plain git's change list, `ci.yml`
+    patch and `ls-files`.
 - A ratchet test fails if any non-test file outside `internal/gitexec` calls
   `exec.Command("git", ...)`. A planted call confirmed it works.
 

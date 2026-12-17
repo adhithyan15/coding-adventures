@@ -55,7 +55,9 @@ as "no toolchain changed". "Exit code 0" is not "answered": repository
 config can also change *what* git prints. `color.diff=always` prefixes every
 line with an escape, and a `-diff` attribute prints "Binary files differ",
 so a parser looking for `+`/`-` lines sees none. Pass `--no-color --text`,
-and treat a file header with no hunk as unreadable.
+and treat a file header with no hunk as unreadable. `core.worktree` aimed at
+a parent directory (plus `diff.relative`) empties every answer with exit 0;
+pin `--work-tree=.` and pass `--no-relative`.
 
 A ratchet test then fails on any other `exec.Command("git", ...)`.
 

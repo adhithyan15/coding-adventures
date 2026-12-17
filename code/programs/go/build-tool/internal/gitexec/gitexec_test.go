@@ -14,7 +14,7 @@ import (
 
 func TestArgs(t *testing.T) {
 	global := []string{
-		"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+		"--no-pager", "--work-tree=.", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
 		"-c", "diff.submodule=short", "-c", "core.alternateRefsCommand=",
 		"-c", "credential.helper=", "-c", "core.askPass=",
 	}
@@ -25,7 +25,7 @@ func TestArgs(t *testing.T) {
 	}{
 		{"diff", []string{"--name-only", "a...b", "--"}, append(append([]string{}, global...),
 			"diff", "--no-ext-diff", "--no-textconv", "--submodule=short",
-			"--ignore-submodules=none", "--no-color", "--text", "--name-only", "a...b", "--",
+			"--ignore-submodules=none", "--no-color", "--text", "--no-relative", "--name-only", "a...b", "--",
 		)},
 		{"ls-files", []string{"-z"}, append(append([]string{}, global...), "ls-files", "-z")},
 	}
