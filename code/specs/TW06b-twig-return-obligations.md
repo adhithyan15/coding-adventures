@@ -52,15 +52,17 @@ identity result is accepted silently. In Off mode no return obligation runs.
 
 ## Warrant models and finite binding
 
-The return decision is represented by two checked Warrant Bool models. The
-admission model accepts exactly the explicit domain
-`{off, optout, strict, safe, unsafe, unknown}` with `optout` denoting the
-lowercase `any` annotation. The diagnostic model accepts exactly
-`{off, optout, strict, safe, unsafe, unknown, knownunsafe}`; `knownunsafe`
-records a known mismatch independently of whether the selected mode refuses
-it. Both models are evaluated for every value in their declared domains.
-Invalid Boolean encodings are outside these domains and must be rejected by
-admission, never coerced to false.
+The return decision has two Warrant Bool models, checked before evaluation.
+Their shared admitted domain is the 18 tuples in
+`{Off, Lenient, Strict} × {ordinary, lowercase-any} × {Safe, Unsafe, Unknown}`.
+Encode mode with `is_off` and `is_strict` (both false means Lenient), opt-out
+with `is_opt_out`, and outcome with `is_safe` and `is_unsafe` (both false means
+Unknown). Simultaneously Off and Strict, or simultaneously Safe and Unsafe,
+are invalid encodings: the binding rejects all 14 such inputs among the 32
+five-Boolean tuples before either model evaluates. The admission model uses
+the first four flags; the diagnostic model also uses `is_unsafe`. Evaluate
+both models for all 18 admitted tuples. Opt-out ignores the hypothetical
+outcome; it does not claim the underlying expression was proved Safe.
 
 A binding harness must obtain parser and `check_program` observations from
 actual source inputs and compare the model decision with that same immutable
@@ -69,8 +71,9 @@ known-kind cases, including Safe, Unsafe, and Unknown in all three modes and
 case-sensitive `any` handling. Model inference and source checking are
 separate observations: a generated decision that merely echoes the observed
 answer is not evidence of correct inference. Include wrong-input and constant-
-true controls while holding the recorded checker observation fixed, and require
-both controls to fail comparison. This finite binding makes no claim about all
+true Warrant-model controls while holding a refused checker observation fixed,
+and require both controls to fail comparison. A constant-true control is not a
+refutation when the real checker accepts. This finite binding makes no claim about all
 Twig expressions or all i64 values.
 
 No syntax is added. The domain is deliberately finite and does not establish a
