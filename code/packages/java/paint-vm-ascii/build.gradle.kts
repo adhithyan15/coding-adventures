@@ -16,12 +16,11 @@ repositories {
 }
 
 dependencies {
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
     // Local paint-instructions package for PaintScene, PaintInstruction, PathCommand.
     // Pulled in via composite build declared in settings.gradle.kts.
     api("com.codingadventures:paint-instructions")
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 tasks.withType<JavaCompile> {
@@ -30,6 +29,16 @@ tasks.withType<JavaCompile> {
     options.release.set(21)
 }
 
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.paintvmascii.PaintVmAsciiTest")
+    outputs.upToDateWhen { false }
+}
+
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

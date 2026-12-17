@@ -1,0 +1,1 @@
+static counter: u4 = 0; fn tick() { counter = counter +% 1; } fn main() -> u4 { for cycle: u8 in 0..255 { tick(); } return counter; }

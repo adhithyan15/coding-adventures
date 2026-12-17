@@ -1,0 +1,23 @@
+{
+ "batches_identical": true,
+ "bit_identical": true,
+ "checkpoints": {
+  "1000": true,
+  "1500": true,
+  "2000": true,
+  "2500": true,
+  "3000": true,
+  "3500": true,
+  "4000": true,
+  "4500": true,
+  "500": true
+ },
+ "code_sha256": [
+  "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a",
+  "bc0c151a6b61b030951f385032d04097570a7048a52af4660bb8b1c0cf160f9a"
+ ],
+ "final_a": "f5debf6127f006d44e4dc1e20c1d695d7f4d024c6d47b2c8b85bf20d85a7c40d",
+ "final_b": "f5debf6127f006d44e4dc1e20c1d695d7f4d024c6d47b2c8b85bf20d85a7c40d",
+ "seed": 0,
+ "steps": 4500
+}

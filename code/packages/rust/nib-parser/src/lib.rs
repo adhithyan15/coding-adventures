@@ -1,7 +1,7 @@
 // The large `Err` variant is the crate's public parse-error enum; boxing it
 // would churn the public API and all call sites for no behavior change.
 #![allow(clippy::result_large_err)]
-use coding_adventures_nib_lexer::tokenize_nib;
+use coding_adventures_nib_lexer::{tokenize_nib, try_tokenize_nib};
 use lexer::token::Token;
 use parser::grammar_parser::{GrammarASTNode, GrammarParseError, GrammarParser};
 
@@ -66,9 +66,30 @@ pub fn create_nib_parser_from_tokens(tokens: Vec<Token>) -> GrammarParser {
     GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH)
 }
 
+/// Parse Nib source text.
+///
+/// NIB00 N15: every lexical error (a stray character, a bad byte) is
+/// `nib.E26-syntax`, **never a panic**.  The lexer's own error is therefore
+/// reported as a [`GrammarParseError`] (at the lexer's line and column), so
+/// every consumer of `parse_nib` (the IIR, CLR, JVM and WASM compilers, the
+/// type checker's callers) refuses hostile text cleanly.
 pub fn parse_nib(source: &str) -> Result<GrammarASTNode, GrammarParseError> {
-    let mut parser = create_nib_parser(source);
-    parser.parse()
+    match try_tokenize_nib(source) {
+        Ok(tokens) => parse_nib_tokens(tokens),
+        Err(err) => Err(GrammarParseError {
+            message: format!("lexical error: {}", err.message),
+            token: Token {
+                type_: lexer::token::TokenType::Name,
+                value: String::new(),
+                line: err.line,
+                column: err.column,
+                type_name: None,
+                flags: None,
+                cv: None,
+            },
+            depth_exceeded: false,
+        }),
+    }
 }
 
 /// Parse pre-tokenized Nib syntax with the same grammar and depth guard as
@@ -188,4 +209,13 @@ mod tests {
         let ast = parse_nib("fn main() { let x: u8 = 1 << 2 >> 1; }").unwrap();
         assert!(has_rule(&ast, "shift_expr"));
     }
+}
+
+/// A lexical error comes back as an `Err` at the lexer's position, not a panic.
+#[test]
+fn test_lexical_error_is_an_err_not_a_panic() {
+    let err = parse_nib("fn main() { return $; }").unwrap_err();
+    assert!(err.message.starts_with("lexical error"), "{err}");
+    assert_eq!(err.token.line, 1);
+    assert!(!err.is_depth_exceeded());
 }

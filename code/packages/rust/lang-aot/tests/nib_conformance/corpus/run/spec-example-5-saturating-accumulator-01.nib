@@ -1,0 +1,10 @@
+
+static accumulator: bcd = 0;
+fn add_clamped(delta: bcd) {
+    accumulator = accumulator +? delta;  // +? clamps at 9, the bcd maximum
+}
+fn main() -> bcd {
+    add_clamped(7);       // 0 +? 7 = 7
+    add_clamped(5);       // 7 +? 5 = 12, clamped to 9
+    return accumulator;
+}

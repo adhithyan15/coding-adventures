@@ -1,0 +1,1 @@
+fn main() -> u8 { let a: u4 = 15; let b: u8 = 255; let c: bcd = 9; return b; }

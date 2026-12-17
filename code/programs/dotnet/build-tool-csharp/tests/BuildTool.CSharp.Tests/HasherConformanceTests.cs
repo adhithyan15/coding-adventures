@@ -34,10 +34,10 @@ public sealed class HasherConformanceTests
         Assert.Equal(23, checkedLanguage.RootElement.GetProperty("languages").GetArrayLength());
         Assert.Equal(47, checkedBoundary.RootElement.GetProperty("boundaries").GetArrayLength());
         Assert.Equal(
-            "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4e99",
+            "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233beab03",
             Hasher.LanguageSourceInputRegistryDigest);
         Assert.Equal(
-            "937a7d55113d463a8f021cb21b21040141c6f575d6b8f0e06e09d594e8e56adc",
+            "04d2ccc9f0003f17dcd90fe5d06dd822e3fdd65ab3d18c40c7370b35d6fa99e9",
             Hasher.RepositorySourceInputBoundaryDigest);
         Assert.Equal(
             Hasher.LanguageSourceInputRegistryDigest,

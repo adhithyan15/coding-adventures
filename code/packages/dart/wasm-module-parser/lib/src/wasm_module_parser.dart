@@ -42,12 +42,14 @@ class _BinaryReader {
       final payloadStart = offset;
       final payloadEnd = payloadStart + payloadSize;
       if (payloadEnd > data.length) {
-        throw WasmParseException('Section payload exceeds end of file.', payloadStart);
+        throw WasmParseException(
+            'Section payload exceeds end of file.', payloadStart);
       }
 
       if (sectionId != 0) {
         if (sectionId < lastSection) {
-          throw WasmParseException('Section $sectionId is out of order.', sectionOffset);
+          throw WasmParseException(
+              'Section $sectionId is out of order.', sectionOffset);
         }
         lastSection = sectionId;
       }
@@ -113,7 +115,8 @@ class _BinaryReader {
   Uint8List readBytes(int length) {
     final end = offset + length;
     if (end > data.length) {
-      throw WasmParseException('Unexpected end of input while reading bytes.', offset);
+      throw WasmParseException(
+          'Unexpected end of input while reading bytes.', offset);
     }
     final bytes = Uint8List.sublistView(data, offset, end);
     offset = end;
@@ -127,13 +130,15 @@ class _BinaryReader {
   }
 
   int readS32() {
-    final decoded = decodeSigned(data, offset: offset, maxBytes: 5, bitWidth: 32);
+    final decoded =
+        decodeSigned(data, offset: offset, maxBytes: 5, bitWidth: 32);
     offset += decoded.bytesRead;
     return decoded.value;
   }
 
   int readS64() {
-    final decoded = decodeSigned(data, offset: offset, maxBytes: 10, bitWidth: 64);
+    final decoded =
+        decodeSigned(data, offset: offset, maxBytes: 10, bitWidth: 64);
     offset += decoded.bytesRead;
     return decoded.value;
   }
@@ -151,9 +156,26 @@ class _BinaryReader {
   }
 
   GlobalType _readGlobalType() {
-    final valueType = ValueType.fromCode(readByte());
+    final valueType = _readNumericValueType();
     final mutable = readByte() == 0x01;
     return GlobalType(valueType: valueType, mutable: mutable);
+  }
+
+  /// Read one value-type byte, restricted to the four MVP numerics. The
+  /// shared type system now knows GC/reference types too, but this binary
+  /// lane only decodes MVP modules — anything wider is rejected here with
+  /// a clean parse error rather than failing confusingly downstream.
+  ValueType _readNumericValueType() {
+    final byteOffset = offset;
+    final valueType = ValueType.fromCode(readByte());
+    if (valueType != ValueType.i32 &&
+        valueType != ValueType.i64 &&
+        valueType != ValueType.f32 &&
+        valueType != ValueType.f64) {
+      throw WasmParseException(
+          'Unsupported value type in MVP binary module.', byteOffset);
+    }
+    return valueType;
   }
 
   Uint8List _readInitExpr(int sectionEnd) {
@@ -161,7 +183,8 @@ class _BinaryReader {
 
     while (true) {
       if (offset >= sectionEnd) {
-        throw WasmParseException('Constant expression is missing its end opcode.', offset);
+        throw WasmParseException(
+            'Constant expression is missing its end opcode.', offset);
       }
       final opcode = readByte();
       bytes.add(opcode);
@@ -184,7 +207,9 @@ class _BinaryReader {
           bytes.addAll(readBytes(8));
           break;
         default:
-          throw WasmParseException('Unsupported constant expression opcode 0x${opcode.toRadixString(16)}.', offset - 1);
+          throw WasmParseException(
+              'Unsupported constant expression opcode 0x${opcode.toRadixString(16)}.',
+              offset - 1);
       }
     }
   }
@@ -218,12 +243,12 @@ class _BinaryReader {
       final paramCount = readU32();
       final params = <ValueType>[];
       for (var i = 0; i < paramCount; i += 1) {
-        params.add(ValueType.fromCode(readByte()));
+        params.add(_readNumericValueType());
       }
       final resultCount = readU32();
       final results = <ValueType>[];
       for (var i = 0; i < resultCount; i += 1) {
-        results.add(ValueType.fromCode(readByte()));
+        results.add(_readNumericValueType());
       }
       module.types.add(FuncType(params: params, results: results));
     }
@@ -243,24 +268,30 @@ class _BinaryReader {
         throw WasmParseException('Unknown import kind.', kindOffset);
       }
 
-      late final Object typeInfo;
+      late final ImportTypeInfo typeInfo;
       switch (kind) {
         case ExternalKind.function:
-          typeInfo = readU32();
+          typeInfo = ImportFunction(readU32());
           break;
         case ExternalKind.table:
           final elementType = readByte();
           if (elementType != funcRef) {
             throw WasmParseException('Invalid table element type.', offset - 1);
           }
-          typeInfo = TableType(elementType: elementType, limits: _readLimits());
+          typeInfo = ImportTable(
+              TableType(elementType: elementType, limits: _readLimits()));
           break;
         case ExternalKind.memory:
-          typeInfo = MemoryType(_readLimits());
+          typeInfo = ImportMemory(MemoryType(_readLimits()));
           break;
         case ExternalKind.global:
-          typeInfo = _readGlobalType();
+          typeInfo = ImportGlobal(_readGlobalType());
           break;
+        case ExternalKind.tag:
+          // Tag imports are representable (ImportTag) but this MVP binary
+          // lane does not decode them; the text parser is their consumer.
+          throw WasmParseException(
+              'Tag imports are not supported.', kindOffset);
       }
 
       module.imports.add(
@@ -374,7 +405,7 @@ class _BinaryReader {
 
       for (var group = 0; group < localGroupCount; group += 1) {
         final localCount = readU32();
-        final type = ValueType.fromCode(readByte());
+        final type = _readNumericValueType();
         for (var i = 0; i < localCount; i += 1) {
           locals.add(type);
         }

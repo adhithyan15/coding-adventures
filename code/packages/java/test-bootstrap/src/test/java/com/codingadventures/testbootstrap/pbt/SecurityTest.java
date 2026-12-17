@@ -1,17 +1,17 @@
 package com.codingadventures.testbootstrap.pbt;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
 
 /** CWE-400 caps and bounded reports for hostile fixtures (VER05e section 6). */
-class SecurityTest {
+public class SecurityTest {
   private static Map<String, Object> intNode(String v) {
     Map<String, Object> m = new LinkedHashMap<>();
     m.put("kind", "int");
@@ -42,7 +42,6 @@ class SecurityTest {
     return Corpus.evaluate(new ArrayList<>(List.of(c)), -1).problems().stream().filter(p -> p.startsWith(c.get("id") + ":")).toList();
   }
 
-  @Test
   void generationBudgetBoundsCountTimesWidth() {
     // 10,000 x 10,000 passes the per-field caps (each <= 10,000) but not the total budget.
     List<String> p = problems(genBytes("hostile/bytes", "10000", "10000", new ArrayList<>(java.util.Collections.nCopies(10000, bytesNode("")))));
@@ -62,7 +61,6 @@ class SecurityTest {
     assertTrue(q.get(0).contains("generation budget"));
   }
 
-  @Test
   void sizesAboveTheCapAreProblemsNotHangs() {
     assertTrue(problems(genBytes("hostile/count", "1000000000", "1", new ArrayList<>())).get(0).contains("outside [0, 10000]"));
     assertTrue(problems(genBytes("hostile/neg", "-1", "1", new ArrayList<>())).get(0).contains("outside"));
@@ -81,7 +79,6 @@ class SecurityTest {
     assertTrue(problems(filter).get(0).contains("at least 1"));
   }
 
-  @Test
   void problemTextIsBoundedForHostileFixtures() {
     String huge = "A".repeat(2_000_000);
     Map<String, Object> c = new LinkedHashMap<>();
@@ -109,7 +106,6 @@ class SecurityTest {
     }
   }
 
-  @Test
   void badPropertiesAndTypesAreProblems() {
     Map<String, Object> e = new LinkedHashMap<>();
     e.put("id", "e");
@@ -213,7 +209,6 @@ class SecurityTest {
     assertFalse(problems(f).isEmpty());
   }
 
-  @Test
   void anEvaluatorThatThrowsIsAProblemForThatCase() {
     Hooks.newRng = seed -> { throw new IllegalStateException("engine exploded"); };
     try {
@@ -233,7 +228,6 @@ class SecurityTest {
     }
   }
 
-  @Test
   void deepHandBuiltTreesAreProblemsNotCrashes() {
     Object deep = new ArrayList<>();
     Object cur = deep;
@@ -250,10 +244,24 @@ class SecurityTest {
     assertTrue(p.get(0).contains("could not be evaluated"));
   }
 
-  @Test
   void hugeDocumentsAreRefusedBeforeEvaluation() {
     List<Object> many = new ArrayList<>(java.util.Collections.nCopies(10_001, "x"));
     List<String> p = Corpus.evaluate(many, -1).problems();
     assertTrue(p.stream().anyMatch(s -> s.contains("exceeds the cap")));
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code SecurityTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("SecurityTest.generationBudgetBoundsCountTimesWidth", () -> new SecurityTest().generationBudgetBoundsCountTimesWidth());
+    cases.add("SecurityTest.sizesAboveTheCapAreProblemsNotHangs", () -> new SecurityTest().sizesAboveTheCapAreProblemsNotHangs());
+    cases.add("SecurityTest.problemTextIsBoundedForHostileFixtures", () -> new SecurityTest().problemTextIsBoundedForHostileFixtures());
+    cases.add("SecurityTest.badPropertiesAndTypesAreProblems", () -> new SecurityTest().badPropertiesAndTypesAreProblems());
+    cases.add("SecurityTest.anEvaluatorThatThrowsIsAProblemForThatCase", () -> new SecurityTest().anEvaluatorThatThrowsIsAProblemForThatCase());
+    cases.add("SecurityTest.deepHandBuiltTreesAreProblemsNotCrashes", () -> new SecurityTest().deepHandBuiltTreesAreProblemsNotCrashes());
+    cases.add("SecurityTest.hugeDocumentsAreRefusedBeforeEvaluation", () -> new SecurityTest().hugeDocumentsAreRefusedBeforeEvaluation());
   }
 }

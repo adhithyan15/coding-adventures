@@ -13,7 +13,7 @@ repositories {
 }
 
 dependencies {
-    implementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
+    implementation("com.codingadventures:json-value")
 
     testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
 }

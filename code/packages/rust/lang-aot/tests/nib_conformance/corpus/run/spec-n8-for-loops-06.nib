@@ -1,0 +1,1 @@
+fn find() -> u8 { for i: u8 in 0..10 { if i == 4 { return i; } } return 99; } fn main() -> u8 { return find(); }

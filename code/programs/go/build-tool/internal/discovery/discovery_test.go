@@ -464,6 +464,24 @@ func TestGetBuildFileWindowsPreferred(t *testing.T) {
 	}
 }
 
+func TestScalarAffineProgramUsesItsWindowsBuildOverride(t *testing.T) {
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repositoryRoot := workingDirectory
+	for range 6 {
+		repositoryRoot = filepath.Dir(repositoryRoot)
+	}
+	packageDirectory := filepath.Join(
+		repositoryRoot, "code", "programs", "python", "scalar-affine-vm-experiment",
+	)
+	got := GetBuildFileForPlatform(packageDirectory, "windows")
+	if filepath.Base(got) != "BUILD_windows" {
+		t.Fatalf("Windows discovery selected %q for scalar-affine-vm-experiment; want its BUILD_windows override", got)
+	}
+}
+
 func TestGetBuildFileWindowsFallback(t *testing.T) {
 	root := makeFixture(t, map[string]string{
 		"BUILD": "echo generic",

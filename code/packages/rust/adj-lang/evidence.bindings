@@ -1,0 +1,29 @@
+# Warrant binding manifest (VER04 section 6) for code/specs/adj-lang.warrant.
+#
+# Slice 1: resolve-graph families only (see the warrant header for the stated
+# gaps). Value claims bind the bare-Bytes twins (`*_bytes`), whose input
+# domain is pinned by op refinements (out-of-domain panics are pinned by Rust
+# unit tests, not by `rejects`, which needs a Result return); error claims
+# bind the Result twins through the unit-like host error enum. Each op lists
+# only faults its claims can catch in an /exhaustive/ suite (byte faults need
+# value claims; missing-error needs an op with in-domain errors, which is why
+# star_markers lists byte faults instead: over Nat (0..=64) it never errors,
+# so missing-error would be uncatchable, while its match take-laws catch
+# flips and drops deterministically).
+package adj_lang
+revision 0.75.0
+spec code/specs/adj-lang.warrant
+output code/packages/rust/adj-lang/tests/generated/warrant_evidence.rs
+seed 0x41444A5F4C414E47
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+
+op chain_bytes export=chain_bytes args=u64 faults=drop-last-result-byte,flip-result-bit
+op chain_markers export=chain_markers args=u64 errors=adj_lang::resolve_evidence::ResolveEvidenceError/Cycle=CYCLE,DepthExceeded=DEPTH_EXCEEDED,TooManyFiles=TOO_MANY_FILES,ResolveFailed=RESOLVE_FAILED,LoadFailed=LOAD_FAILED,ParseFailed=PARSE_FAILED faults=missing-error
+op diamond_bytes export=diamond_bytes faults=drop-last-result-byte,flip-result-bit
+op cycle_markers export=cycle_markers args=u64 errors=adj_lang::resolve_evidence::ResolveEvidenceError/Cycle=CYCLE,DepthExceeded=DEPTH_EXCEEDED,TooManyFiles=TOO_MANY_FILES,ResolveFailed=RESOLVE_FAILED,LoadFailed=LOAD_FAILED,ParseFailed=PARSE_FAILED faults=missing-error
+op star_bytes export=star_bytes args=u64 faults=drop-last-result-byte,flip-result-bit
+op star_markers export=star_markers args=u64 errors=adj_lang::resolve_evidence::ResolveEvidenceError/Cycle=CYCLE,DepthExceeded=DEPTH_EXCEEDED,TooManyFiles=TOO_MANY_FILES,ResolveFailed=RESOLVE_FAILED,LoadFailed=LOAD_FAILED,ParseFailed=PARSE_FAILED faults=flip-result-bit,drop-last-result-byte
+op missing_markers export=missing_markers errors=adj_lang::resolve_evidence::ResolveEvidenceError/Cycle=CYCLE,DepthExceeded=DEPTH_EXCEEDED,TooManyFiles=TOO_MANY_FILES,ResolveFailed=RESOLVE_FAILED,LoadFailed=LOAD_FAILED,ParseFailed=PARSE_FAILED faults=missing-error
+op parse_markers export=parse_markers errors=adj_lang::resolve_evidence::ResolveEvidenceError/Cycle=CYCLE,DepthExceeded=DEPTH_EXCEEDED,TooManyFiles=TOO_MANY_FILES,ResolveFailed=RESOLVE_FAILED,LoadFailed=LOAD_FAILED,ParseFailed=PARSE_FAILED faults=missing-error

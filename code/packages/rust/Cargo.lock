@@ -69,6 +69,8 @@ dependencies = [
  "asciimath",
  "bignum-core",
  "cas-solve",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "grammar-tools",
  "latex",
  "lexer",
@@ -1439,6 +1441,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "brick-kit"
+version = "0.1.1"
+dependencies = [
+ "coding_adventures_sha256",
+ "gate-netlist-format",
+ "hnl-builder",
+ "hnl-flat",
+ "hw-proof",
+]
+
+[[package]]
 name = "brotli"
 version = "0.1.0"
 dependencies = [
@@ -1612,6 +1625,15 @@ checksum = "059cc746549898cbfd9a47754288e5a958756650ef4652bbb6c5f71a6bda4f8b"
 dependencies = [
  "libc",
  "system-deps",
+]
+
+[[package]]
+name = "camera2d-viewport"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -7219,6 +7241,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-anim-tick"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-breakout"
 version = "0.1.0"
 dependencies = [
@@ -7347,6 +7378,17 @@ dependencies = [
  "game-clock",
  "paint-batch-tiles",
  "pcm-audio",
+]
+
+[[package]]
+name = "game-replay-checkpoint"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-clock",
+ "game-input-frame",
 ]
 
 [[package]]
@@ -8791,6 +8833,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingotg1-isa"
+version = "0.1.0"
+dependencies = [
+ "hw-proof",
+]
+
+[[package]]
+name = "ingotg1-netlist"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
+ "hnl-builder",
+ "hw-proof",
+ "ingotg1-isa",
+]
+
+[[package]]
 name = "inout"
 version = "0.2.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9428,6 +9490,8 @@ dependencies = [
  "mos6502-backend",
  "mos6502-encoder",
  "nib-iir-compiler",
+ "nib-semantics",
+ "nib-type-checker",
  "oct-iir-compiler",
  "perl-iir-compiler",
  "python-iir-compiler",
@@ -11102,7 +11166,9 @@ version = "0.2.0"
 name = "nib-type-checker"
 version = "0.6.0"
 dependencies = [
+ "coding-adventures-nib-lexer",
  "coding-adventures-nib-parser",
+ "lexer",
  "parser",
  "type-checker-protocol",
 ]
@@ -11868,6 +11934,15 @@ dependencies = [
  "mosaic-app-capi",
  "mosaic-app-runtime",
  "serde_json",
+]
+
+[[package]]
+name = "physics2d-kinematic"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -18668,6 +18743,8 @@ dependencies = [
  "interpreter-ir",
  "jit-core",
  "lang-aot",
+ "nib-iir-compiler",
+ "nib-type-checker",
  "x86_64-backend",
  "x86_64-encoder",
 ]

@@ -371,7 +371,7 @@ still defined (the stale value is read), only not *useful*.
         v        v             v           v                  v               |
   +-----------------+     control lines (shared, one decoder)                    |
   |  decode (shared)|---> op, rd, rs, imm4, sel, we, out_we, cmp_eq, cmp_lt,      |
-  |  + done flop    |      mset, mnot  (all state-changing lines AND NOT done)    |
+  |  + done flop    |      mset, mnot  (all state-changing lines AND go)           |
   +-----------------+                                                             |
         |                                                                         |
         +--> lane 0 ----+                                                         |
@@ -383,7 +383,7 @@ still defined (the stale value is read), only not *useful*.
         regfile 4x8 (2R1W) --rd,rs--> ALU (add/sub/and/or/xor/shift/not/swp)      |
               ^                             |     \                               |
               |  result mux <-- RDS mux <-- X,Y,F,LANE   compare --> mask unit    |
-              +-- write enable = we AND m_eff AND NOT done                        |
+              +-- write enable = we AND m_eff AND go                              |
         colour c (6 flops, OUT)  --dload-->  display d (6 flops)                  |
                                                   |                               |
    d0 d1 d2 d3 --4:1 mux by h[3:2]--> AND active --> 8 output flops --> uo_out    |
@@ -400,6 +400,25 @@ a 4:1 mux selected by `h[3:2]`, and a gating AND with `active` produce the six
 colour bits. This is "colour shifted out as the beam passes" (ING00 section
 2.1) done with a mux instead of a shift register: it needs no shift control
 and is 18 cells for the mux against about 36 for a shifter.
+
+### 3.2a The lane ALU interface (as built in G1-04)
+
+`ig1_lane_alu` takes `a`, `b` (`W` bits) and a 4-bit op code `op`, and returns `result`
+(`W` bits) and the flags `eq`, `lt`, `cond`. The lane builds `op` from the raw instruction
+byte, `op = {h_unary, ir[6], h_unary ? ir[1] : ir[5], h_unary ? ir[0] : ir[4]}`, so no decode
+is needed:
+
+| op | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8..11 | 12 | 13 | 14 | 15 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| result | `b` | `a+b` | `a-b` | `a&b` | `a\|b` | `a^b` | `a-b` | `a-b` | = 12..15 | `a<<1` | `a>>1` | `~a` | swap halves |
+
+* The lane emits 0..7 for two-register instructions and 12 + `kk` for the unary ones
+  (`1100 dd kk`); codes 8..11 are defined (same operations as 12..15) but **unreachable from
+  the lane**.
+* For the compare ops 6 and 7 the ALU's `result` is `a - b`; this is not an ISA result (the
+  lane never writes it) but part of the ALU's own contract.
+* Flag validity: `eq` is valid for every op; `lt` is valid when `op[1] = 1` (the adder is in
+  subtract mode); `cond = op[0] ? lt : eq` is valid for ops 6 and 7 only.
 
 ### 3.3 Shared fetch, decode and program counter
 
@@ -439,7 +458,10 @@ Ingot-4)" accordingly:
   only visible effect, once.
 * The decoder is a new module built with the *recipe* of `ingot4-netlist`'s
   decoder (AND/OR/NOT networks over the byte; every output gated by "running"),
-  with the gating signal `NOT done` in place of `NOT halted`. It is generated
+  with the gating signal `go = NOT done_eff` in place of `NOT halted`. It is
+  not gated on the raw `done` flop: `END` is forgotten at slot 0 (section 2.4),
+  so gating on the raw flop would freeze slot 0 of every group after an `END`.
+  It is generated
   from the ISA table of section 2.3 (ING01 section 4.4 `isa-table`; G1 is its
   first chip whose table starts as data).
 
@@ -447,20 +469,20 @@ Ingot-4)" accordingly:
 
 "As is" means the existing function is called with no change. "Param" means
 an existing, width-generic function is called with new parameters. "New" means
-code that does not exist. Paths are on `main`.
+code that does not exist. Paths are on `main`. (The `datapath::*` functions moved out of `hnl-builder`: the combinational ones (adders, `is_zero`, `equal`, `equals_const`, `mux_tree`, decoders) are in the `hnl-bricks-comb` crate and the sequential ones (`register`, `regfile`, `up_counter`) in `hnl-bricks-mem`.)
 
 | Block | Cells (est.) | Source | Class |
 |---|---:|---|---|
-| Ripple adder `W = 8` (inside lane ALU) | 40 | `hnl-builder::datapath::ripple_adder` (`code/packages/rust/hnl-builder/src/datapath/arith.rs`; 5W cells) | Param |
-| Subtractor conditioning (invert `b`, carry-in) | 12 | `datapath::subtractor` recipe (6W + 2) | Param |
-| Equality / zero-detect for `CMPEQ` | 8 | `datapath::is_zero`, `datapath::equal` | As is |
-| Result mux per bit | 80 | `datapath::mux_tree` ((N-1)W `MUX2`) | Param |
-| Lane register file `4 x 8`, 2 read, 1 write | 118 (32 flops) | `datapath::regfile` (builder is parametric in regs, width, ports; **not** `ingot4_netlist::regfile`, whose `REGFILE_CFG` is fixed at 16 x 4) | Param |
-| Lane ALU module `ig1_lane_alu` | ~164 | recipe of `ingot4-netlist/src/alu.rs` (one shared adder with operand conditioning, one-hot op lines), but that module is hard-wired to `NIBBLE = 4` and has no logic ops, so it **cannot** be reused at 8 bits | New (recipe reused) |
-| `RDS` mux (X, Y, F, LANE) | ~24 | `datapath::mux_tree` | Param |
-| `register` with write enable (`c`, `d`, `moff`) | 2 cells per bit | `datapath::register` | As is |
-| `h`, `v`, `f` counters | 59 / 60 / 32 | `datapath::up_counter` (4W cells; load = wrap) | Param |
-| Constant compares for the sync/active decode | ~60 | `datapath::equals_const` and comparisons | Param |
+| Ripple adder `W = 8` (inside lane ALU) | 40 | `hnl_bricks_comb::ripple_adder` (`code/packages/rust/hnl-bricks-comb/src/arith.rs`; 5W cells) | Param |
+| Subtractor conditioning (invert `b`, carry-in) | 12 | `hnl_bricks_comb::subtractor` recipe (6W + 2) | Param |
+| Equality / zero-detect for `CMPEQ` | 8 | `hnl_bricks_comb::is_zero`, `hnl_bricks_comb::equal` | As is |
+| Result mux per bit | 80 | `hnl_bricks_comb::mux_tree` (`select.rs`; (N-1)W `MUX2`) | Param |
+| Lane register file `4 x 8`, 2 read, 1 write | 118 (32 flops) | `hnl_bricks_mem::regfile` (`code/packages/rust/hnl-bricks-mem/src/seq.rs`; builder is parametric in regs, width, ports; **not** `ingot4_netlist::regfile`, whose `REGFILE_CFG` is fixed at 16 x 4) | Param |
+| Lane ALU module `ig1_lane_alu` | ~164 | recipe of `ingot4-netlist/src/alu.rs` (one shared adder with operand conditioning; the G1 lane ALU takes a 4-bit op-code operand built from `ir`, not one-hot op lines, see section 3.2a), but that module is hard-wired to `NIBBLE = 4` and has no logic ops, so it **cannot** be reused at 8 bits | New (recipe reused) |
+| `RDS` mux (X, Y, F, LANE) | ~24 | `hnl_bricks_comb::mux_tree` | Param |
+| `register` with write enable (`c`, `d`, `moff`) | 2 cells per bit | `hnl_bricks_mem::register` | As is |
+| `h`, `v`, `f` counters | 59 / 60 / 32 | `hnl_bricks_mem::up_counter` (4W cells; load = wrap) | Param |
+| Constant compares for the sync/active decode | ~60 | `hnl_bricks_comb::equals_const` and comparisons | Param |
 | Output registers (8 `DFF_R`) | 8 | `NetlistBuilder::dff_r_bus_into` | As is |
 | **`vga-timing` brick** (counters, hsync, vsync, active, `line_end`, `frame_end`; canonical 640x480@60 coordinates, total next-state) | ~190 | **ING05 kit brick** (slice B14, moved early); its proofs are brick proofs, cited by the chip through `bricks.lock` | Kit brick (cited) |
 | **Lead glue** (`ig1_lead`): `rom_addr`, `start`, `dload`, `g`, `y`, `f`/`hold`, the 16-clock lead, `grp`/`frm` | ~55 (section 4.6) | chip-local in `ingotg1-netlist` | New, chip-local |
@@ -519,7 +541,7 @@ reconciliation with the ING04/ING05 naming is a one-place edit:
 | timing generator (`clk rst -> h v hsync vsync active line_end frame_end`) | `vga-timing` | ING05 kit brick (canonical coordinates; cited via `bricks.lock`) |
 | G1 timing glue (lead, strobes, `g`, `y`, `f`) | `lead-glue` | `ig1_lead`, chip-local |
 | external ROM port (registered byte, address one early) | `rom-port` | `ig1_rom_port` |
-| lane register file (4 x 8, 2R1W) | `lane-regfile` | `datapath::regfile` instance (kit name unchanged; adders keep their kit names too) |
+| lane register file (4 x 8, 2R1W) | `lane-regfile` | `hnl_bricks_mem::regfile` instance (kit name unchanged; adders keep their kit names too) |
 | lane ALU | `lane-alu` | `ig1_lane_alu` |
 | mask unit | `ig1-mask` | `ig1_mask`, chip-local (not a kit brick) |
 | shader decoder | `shader-decoder` | `ig1_decoder` |
@@ -803,6 +825,8 @@ applied to G1 as a **+10% glue allowance**.
 | Write-enable and `OUT` gating | | 4 | 0 |
 | `c` (6) and `d` (6), each `MUX2` + `DFF_R` per bit | | 24 | 12 |
 | **Lane** | | **352** | **45** |
+| **Measured (G1-04)**: `ig1_lane` as built | register file 118, ALU 167 (adds `eq`, `lt`, `cond`; 164 estimated), `RDS` 24, op build and result routing 19, mask and write-enable gating 9 + 1 `BUF`, `c` and `d` 24, `moff` 1 | **363** | **45** |
+| **Measured (G1-04)**: `ig1_lane_alu` alone | 10 `MUX2` per bit, adder 40, conditioning 8, logic 24, `NOT` 10, `eq`/`lt`/`cond` | **167** | 0 |
 
 ### 6.3 Shared estimate
 
@@ -895,7 +919,7 @@ receipts directory (`receipts/blocks.txt`, `receipts/cpu.txt`) and an
 | # | Claim | Method (VER18) | Domain / size | Sabotage control (must be rejected) | Rung reached |
 |---|---|---|---|---|---|
 | P1 | **Lane ALU** equals its spec for every `(op, a, b)` | `enumerated`, `domain: full`, plus `sat-drat` miter | 4 op bits + 8 + 8 = 2^20 inputs | change `ADD` carry-in; swap `SHL`/`SHR`; make `CMPLT` signed | `exhaustive` and `checked` |
-| P2 | **Decoder** is total and correct: every byte 0..255 yields the table row of section 2.3 (reserved bytes are `NOP`, `done` gates every state-changing line) | `enumerated`, `domain: full` + miter | 2^8 x 2 (`done`) = 512 | drop one reserved code to a real op; ignore `done` | `exhaustive` and `checked` |
+| P2 | **Decoder** is total and correct: every byte 0..255 yields the table row of section 2.3 (reserved bytes are `NOP`, `go = NOT done_eff` gates every state-changing line) | `enumerated`, `domain: full` + miter | 2^8 x 2 (`done`) = 512 | drop one reserved code to a real op; ignore `done_eff` | `exhaustive` and `checked` |
 | P3 | **Lane step** (registers, `c`, `moff`) equals the scalar spec `lane_step` for all state and inputs | `sat-drat` miter on the `ig1_lane` module with `lane_id` a *free input* | about 80 bits: SAT, not enumeration | wire `OUT` to the wrong register field | `checked` |
 | P4 | **Mask semantics**: for every lane, state and byte: (M1) a predicated op with `m_eff = 0` leaves `r0..r3` and `c` unchanged; (M2) with `m_eff = 1` the result equals the unpredicated scalar result; (M3) the mask update table of section 2.4 (forcing at `t = 0`, `CMP` as AND, `MNOT` as exact complement, `MSET`); (M4) `END` sets `done`, `done` freezes every lane write, **and `done_eff = done AND NOT start` clears it at slot 0 (a slot-0 byte that is not `END` runs)** | `sat-drat` miter of the lane (and the shared `done` logic) against the **vector machine** of 7.4 | as P3 | write `c` ignoring the mask; make `CMP` replace rather than AND; let `MNOT` read the raw `m`; make `END` not freeze `OUT`; **never clear `done` (stuck after the first `END`)**; **clear `done` one slot late** | `checked` |
 | P5 | **Lane non-interference, one step** (7.3) | **4** two-copy SAT miters: lane `i` fixed (state equal, copies share all shared state and inputs), all other lanes free to differ | flat top, about 2,000 cells, 229 flops | cross-wire lane 0's `r1` read port to lane 1's `rs` mux; feed lane 2's `moff` into lane 3's write enable | `checked` |
@@ -1229,7 +1253,7 @@ image rotation.
 
 | # | Slice | Acceptance criteria | Size | Kind |
 |---|---|---|---|---|
-| G1-00 | **This spec** (GPU00) + the ING00 pointer | merged; owner has answered the owner-marked questions of section 11 or accepted the defaults | S | done |
+| G1-00 | **This spec** (GPU00) + the ING00 pointer | merged; owner has answered the owner-marked questions of section 11 or accepted the defaults (met: defaults accepted 2026-12-15, section 11) | S | done |
 | G1-01 | **Pointer: the ING05 `vga-timing` brick slice (B14, moved early).** G1 owns no timing-brick code; it waits for the brick and cites its `brick-proofs` receipts (`gate/brick/vga-timing/...`) through `bricks.lock` | the brick exists with the generic interface (`clk rst -> h v hsync vsync active line_end frame_end`, total next-state) and its receipts; the requirement text of section 7.5 is met by it | (ING05) | D |
 | G1-02 | `ig1_mask`: **chip-local** mask unit (`moff`, forcing at slot 0, `CMP`/`MSET`/`MNOT`, `done_eff`, write-enable gating) | exhaustive over its small input space; sabotage (replace-not-AND, raw-`m` for `MNOT`, `done` never cleared). **Sequenced after G1-03**: it depends on the `m_eff`/`done_eff` semantics that G1-03's model fixes | S | H |
 | G1-03 | `ingotg1-isa`: `lane_step` on `BvDomain`, 4-lane wrapper, assembler (with the image rotation), validator (2.5), `ShaderImage`, the closed-form reference and the plain interpreter | every row of 2.3 unit-tested at 8 bits; goldens and T1, T2 assemble to the bytes of section 8; validator rejects the counterexample of 2.5; >95% line and branch | M | D |
@@ -1258,8 +1282,11 @@ skipped.
 
 Each question has a **recorded default** that the spec assumes; the column
 "Owner?" marks the ones that genuinely need the owner (money, hardware, names).
+On 2026-12-15 the owner answered these questions with "Accept all defaults";
+the last column records that per question. Accepting a default does not
+settle anything the default itself defers (for example the Yosys figure for O1).
 
-| # | Question | Recorded default | Owner? |
+| # | Question | Recorded default | Owner? | Owner decision |
 |---|---|---|---|
 | **O1** | Area: G1 or G1-2L? | **Parametric G1, decided on an early Yosys figure (G1-07, in gate-equivalents); assume 1x2 tiles.** G1-2L is the pre-registered fallback if the figure exceeds the owner's budget | **Owner** (it costs money) |
 | **O2** | 4-bit or 8-bit lanes? | 8-bit is the product; 4-bit only as a test configuration | no |

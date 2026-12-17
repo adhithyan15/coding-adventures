@@ -1,0 +1,2 @@
+fn main() -> u8 { // a ‮ b
+return 0; }

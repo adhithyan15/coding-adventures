@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/game-replay-checkpoint",
+  "capabilities": [],
+  "justification": "Pure Tier 0 deterministic replay log, binary wire codec, and SHA-256 checkpoint ring operating strictly over caller-owned buffers and pre-allocated memory. No filesystem, network, process, environment, or thread access."
+}

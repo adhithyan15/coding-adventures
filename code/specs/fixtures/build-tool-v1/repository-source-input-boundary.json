@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "language_source_input_registry_sha256": "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4e99",
+  "language_source_input_registry_sha256": "9f9038afc62ae7d5fe3bab86c7ef9967ef61dcb646376f49261519e233beab03",
   "boundaries": [
     {
       "id": "dart-hash-map-v1-corpus-input",
@@ -85,10 +85,7 @@
         "exact_roots": [
           "code/packages/python/assembler",
           "code/packages/python/ca-capability-analyzer",
-          "code/packages/python/clock",
           "code/packages/python/device-simulator",
-          "code/packages/python/gpu-core",
-          "code/packages/python/grammar-tools",
           "code/packages/python/indian-music-theory",
           "code/packages/python/indian-percussion",
           "code/packages/python/indian-plucked-drone",
@@ -96,7 +93,6 @@
           "code/packages/python/intel4004-simulator",
           "code/packages/python/intel8008-gatelevel",
           "code/packages/python/jit-compiler",
-          "code/packages/python/state-machine",
           "code/packages/python/synth-fm-wavetable",
           "code/packages/python/synth-physical-granular",
           "code/packages/python/synth-subtractive",
@@ -929,7 +925,6 @@
       "applies_to": {
         "exact_roots": [
           "code/packages/rust/adj-constraint-solver",
-          "code/packages/rust/adj-lang",
           "code/packages/rust/adjudication-adversarial",
           "code/packages/rust/adjudication-audit-trail",
           "code/packages/rust/adjudication-clarification",

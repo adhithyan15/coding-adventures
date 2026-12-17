@@ -10,15 +10,13 @@ import java.io.Writer
 import java.nio.charset.StandardCharsets
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertNotEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.testkit.assertEquals
+import com.codingadventures.testbootstrapkt.testkit.assertFailsWith
+import com.codingadventures.testbootstrapkt.testkit.assertFalse
+import com.codingadventures.testbootstrapkt.testkit.assertNotEquals
+import com.codingadventures.testbootstrapkt.testkit.assertTrue
 
 class L0ContractsTest {
-    @Test
     fun prngPrimitivesAndUtf8ShuffleOrder() {
         val rng = SplitMix64(0uL)
         assertEquals(0xe220a8397b1dcdafuL, rng.nextU64())
@@ -41,7 +39,6 @@ class L0ContractsTest {
         assertTrue(sorted1.toSet() == setOf(bmpPrivate, supplementary))
     }
 
-    @Test
     fun closed15IdVocabulary() {
         assertEquals(6, FailureIds.L0_FAILURE_IDS.size)
         assertEquals(15, FailureIds.REGISTERED_FAILURE_IDS.size)
@@ -54,7 +51,6 @@ class L0ContractsTest {
         }
     }
 
-    @Test
     fun verdictCoreMessagesUseTfvNotation() {
         assertEquals(Verdict.Pass, Verdict.deepEqual(TfvValue.of(5), TfvValue.of(5)))
         assertTrue(Verdict.pass().isPass)
@@ -74,7 +70,6 @@ class L0ContractsTest {
         )
     }
 
-    @Test
     fun cliArgumentParsing() {
         assertEquals(RunOptions.defaults(), RunOptions.parseArgs())
         assertEquals(
@@ -105,7 +100,6 @@ class L0ContractsTest {
         }
     }
 
-    @Test
     fun emptySuitePassesWithKotlinLaneAndPlanZero() {
         val suite = Harness()
         val out = StringWriter()
@@ -118,7 +112,6 @@ class L0ContractsTest {
         assertTrue(result.toString().contains("RunResult"))
     }
 
-    @Test
     fun planIsWrittenAndFlushedBeforeFirstTestExecutes() {
         val suite = Suite()
         val trace = StringBuilder()
@@ -151,7 +144,6 @@ class L0ContractsTest {
         assertEquals(1, res.summary.passed)
     }
 
-    @Test
     fun invalidAndDuplicateIdsBailOutBeforeAnyTestRuns() {
         val executed = AtomicBoolean(false)
         val badId = Suite()
@@ -179,7 +171,6 @@ class L0ContractsTest {
         assertTrue(dupOut.toString().contains("Bail out! duplicate test id"))
     }
 
-    @Test
     fun panicContainmentDoesNotLeakExceptionMessageIntoTap() {
         val suite = Suite()
         suite.add("boom") { throw IllegalStateException("SECRET_WITNESS_12345") }
@@ -196,7 +187,6 @@ class L0ContractsTest {
         assertTrue(tap.contains("  message: \"the test panicked\"\n"))
     }
 
-    @Test
     fun unregisteredFailureIdBailsOutAtSerializationBoundary() {
         val suite = Suite()
         val ran = AtomicInteger(0)
@@ -246,7 +236,6 @@ class L0ContractsTest {
         assertTrue(nullOut.toString().contains("Bail out! invalid failure id\n"))
     }
 
-    @Test
     fun yamlQuotingNeutralisesControlAndLineBreakingChars() {
         val hostile = buildString {
             for (cp in 0..0x20) {
@@ -281,7 +270,6 @@ class L0ContractsTest {
         assertTrue(mOut.toString().contains("  message: \"\"\n"))
     }
 
-    @Test
     fun subSeedIsolationAndSabotageSuppression() {
         val seedsA = mutableListOf<ULong>()
         val a = Suite()
@@ -318,7 +306,6 @@ class L0ContractsTest {
         assertEquals(0, sab.run(RunOptions(0uL, true), StringWriter()).summary.exitCode)
     }
 
-    @Test
     fun runnerExitCodesAndStreamFailures() {
         val passing = Suite()
         passing.add("p") { Verdict.Pass }

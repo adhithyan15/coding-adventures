@@ -40,7 +40,6 @@
 
 use std::collections::HashMap;
 
-use coding_adventures_nib_parser::parse_nib;
 use interpreter_ir::function::IIRFunction;
 use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
@@ -97,8 +96,20 @@ impl std::error::Error for CompileError {}
 /// The module's `entry_point` is set to `"main"` if the source contains a
 /// `fn main()` declaration; otherwise the first compiled function.
 pub fn compile_source(source: &str, module_name: &str) -> Result<IIRModule, CompileError> {
-    let ast = parse_nib(source).map_err(|e| CompileError::Parse(format!("{e}")))?;
-    compile_ast(ast, module_name)
+    // `check_source` lexes, parses and checks in one go and never panics, so
+    // the refusal of a program with a lexical error is a value here (NIB00
+    // N15, `nib.E26-syntax`), and the id of every refusal reaches the caller.
+    let result = nib_type_checker::check_source(source);
+    if !result.ok {
+        let messages: Vec<String> = result.errors.iter().map(|e| e.message.clone()).collect();
+        return Err(match messages.first() {
+            Some(first) if first.starts_with("nib.E26-syntax") => {
+                CompileError::Parse(first.clone())
+            }
+            _ => CompileError::Type(messages),
+        });
+    }
+    compile_typed(result.typed_ast, module_name)
 }
 
 /// Compile an already-parsed Nib AST, including one parsed from a
@@ -1601,22 +1612,58 @@ fn fold_const_binary(
     let value = match (op_value, op_type) {
         ("||", _) | (_, "LOR") => bool_int(truthy(lhs) || truthy(rhs)),
         ("&&", _) | (_, "LAND") => bool_int(truthy(lhs) && truthy(rhs)),
-        ("+", _) | (_, "PLUS") | ("+%", _) | (_, "WRAP_ADD") => {
-            fold_width(lhs.wrapping_add(rhs), declared)
+        // `+`, `-` and `*` are checked on the i64.  A checked Nib program can
+        // not overflow here (E01 keeps every literal inside its type's range,
+        // so the largest intermediate is a product of two u8 values, and the
+        // narrow mask below is applied after the operation, not before), so
+        // refusing an i64 overflow changes no program a checker accepts.  An
+        // unchecked AST with huge literals gets a clean refusal instead of a
+        // debug-build panic.
+        ("+", _) | (_, "PLUS") => {
+            let sum = lhs
+                .checked_add(rhs)
+                .ok_or_else(|| overflow_refusal("`+`"))?;
+            fold_width(sum, declared)
         }
-        ("-", _) | (_, "MINUS") => fold_width(lhs.wrapping_sub(rhs), declared),
-        ("*", _) | (_, "STAR") => fold_width(lhs.wrapping_mul(rhs), declared),
+        // `+%` is the explicit wrapping add: wrapping is its meaning, so it
+        // keeps `wrapping_add` and never refuses.
+        ("+%", _) | (_, "WRAP_ADD") => fold_width(lhs.wrapping_add(rhs), declared),
+        ("-", _) | (_, "MINUS") => {
+            let difference = lhs
+                .checked_sub(rhs)
+                .ok_or_else(|| overflow_refusal("`-`"))?;
+            fold_width(difference, declared)
+        }
+        ("*", _) | (_, "STAR") => {
+            let product = lhs
+                .checked_mul(rhs)
+                .ok_or_else(|| overflow_refusal("`*`"))?;
+            fold_width(product, declared)
+        }
         ("/", _) | (_, "SLASH") => {
+            // Dividing by zero has no value, so it is refused by name.  The
+            // only other quotient that leaves the i64 range is `i64::MIN / -1`
+            // (+2^63 does not fit), which `checked_div` reports as `None` and
+            // which would otherwise panic in a debug build.
             if rhs == 0 {
                 return Err("division by zero in const-expression".to_string());
             }
-            fold_width(lhs / rhs, declared)
+            let quotient = lhs
+                .checked_div(rhs)
+                .ok_or_else(|| overflow_refusal("`/` of `i64::MIN` by `-1`"))?;
+            fold_width(quotient, declared)
         }
         ("%", _) | (_, "PERCENT") => {
+            // The same two cases as `/`: a zero divisor has no remainder, and
+            // `i64::MIN % -1` panics in a debug build even though its
+            // mathematical value is 0.  `checked_rem` refuses it cleanly.
             if rhs == 0 {
                 return Err("remainder by zero in const-expression".to_string());
             }
-            fold_width(lhs % rhs, declared)
+            let remainder = lhs
+                .checked_rem(rhs)
+                .ok_or_else(|| overflow_refusal("`%` of `i64::MIN` by `-1`"))?;
+            fold_width(remainder, declared)
         }
         ("+?", _) | (_, "SAT_ADD") => {
             let max = match declared {
@@ -1630,7 +1677,16 @@ fn fold_const_binary(
         ("&", _) | (_, "AMP") => fold_width(lhs & rhs, declared),
         ("|", _) | (_, "PIPE") => fold_width(lhs | rhs, declared),
         ("^", _) | (_, "CARET") => fold_width(lhs ^ rhs, declared),
+        // A shift amount must be in `0..64`: Rust panics in a debug build
+        // for a negative amount or one of 64 or more.  A negative amount has
+        // no meaning, so it is refused.  An amount of 64 or more shifts every
+        // bit out, so it folds to 0; that is the existing behaviour, and a
+        // checked program can write `x << 64` (E01 only limits the literal),
+        // so it must keep compiling to the same value.
         ("<<", _) | (_, "SHL") => {
+            if rhs < 0 {
+                return Err(negative_shift_refusal("<<"));
+            }
             if rhs >= 64 {
                 0
             } else {
@@ -1638,6 +1694,9 @@ fn fold_const_binary(
             }
         }
         (">>", _) | (_, "SHR") => {
+            if rhs < 0 {
+                return Err(negative_shift_refusal(">>"));
+            }
             if rhs >= 64 {
                 0
             } else {
@@ -1657,6 +1716,20 @@ fn fold_const_binary(
         }
     };
     Ok(value)
+}
+
+/// The folder's refusal for an operation whose i64 result does not fit.
+///
+/// It is the same `Err(String)` every other refusal uses (for example
+/// "division by zero in const-expression"), so the compiler reports it as a
+/// clean error and never as a panic.
+fn overflow_refusal(operation: &str) -> String {
+    format!("integer overflow in const-expression: {operation}")
+}
+
+/// The folder's refusal for a shift by a negative amount.
+fn negative_shift_refusal(operator: &str) -> String {
+    format!("negative shift amount in const-expression `{operator}`")
 }
 
 fn fold_const_unary(
@@ -2011,6 +2084,53 @@ fn cir_op_for(text: &str, type_name: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use coding_adventures_nib_parser::parse_nib;
+
+    /// Lower `src` WITHOUT refusing it first: type-check for the recorded
+    /// types only and hand the tree to [`compile_typed`], ignoring the
+    /// verdict.  NIB00 v1 refuses `while`, `*`, `/`, `%` (`nib.E25-not-in-v1`)
+    /// and `print` (`nib.E10-unknown-function`), so [`compile_source`] never
+    /// reaches the lowering of these forms; the tests below that pin that
+    /// lowering call this instead, as the backstop for an AST that reaches
+    /// `compile_typed` unchecked.  Each is paired with a test that the public
+    /// entry point refuses the same program.
+    fn compile_unchecked(src: &str) -> Result<IIRModule, CompileError> {
+        compile_typed(nib_type_checker::check_source(src).typed_ast, "test")
+    }
+
+    /// The public entry point refuses `src` with the NIB00 id `id`.
+    fn assert_refused(src: &str, id: &str) {
+        match compile_source(src, "test") {
+            Err(CompileError::Type(messages)) => assert!(
+                messages.iter().any(|m| m.starts_with(&format!("nib.{id}"))),
+                "expected nib.{id} for {src}; got {messages:?}"
+            ),
+            other => panic!("expected nib.{id} for {src}; got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn v1_excluded_forms_are_refused_by_compile_source() {
+        for src in [
+            "fn main() -> u8 { return 6 * 7; }",
+            "fn main() -> u8 { return 84 / 2; }",
+            "fn main() -> u8 { return 86 % 7; }",
+            "fn main() -> u8 { return 2 + 3 * 4; }",
+            "const N: u8 = 6 * 7; fn main() -> u8 { return N; }",
+            "fn main() -> u4 { let n: u4 = 0; while n < 10 { n = n + 1; } return n; }",
+            "fn one() -> u4 { return 1; } fn main() -> u4 { let n: u4 = 0; while n < 3 { n = n + one(); } return n; }",
+        ] {
+            assert_refused(src, "E25-not-in-v1");
+        }
+        assert_refused(
+            "fn main() -> u8 { print(42); return 0; }",
+            "E10-unknown-function",
+        );
+        assert_refused(
+            "fn main() -> u8 { print(); return 0; }",
+            "E10-unknown-function",
+        );
+    }
 
     #[test]
     fn compiles_minimal_main() {
@@ -2058,7 +2178,7 @@ mod tests {
         // LANG-FULL N1: `*` lowers to the shared IIR `mul` op (not `call_builtin "*"`),
         // so it runs on every IIR-to-* backend.
         let src = "fn main() -> u8 { return 6 * 7; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter().any(|i| i.op == "mul"),
@@ -2074,7 +2194,7 @@ mod tests {
     fn compiles_division() {
         // LANG-FULL N1: `/` lowers to the shared IIR `div` op.
         let src = "fn main() -> u8 { return 84 / 2; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter().any(|i| i.op == "div"),
@@ -2089,7 +2209,7 @@ mod tests {
     #[test]
     fn compiles_remainder() {
         let src = "fn main() -> u8 { return 86 % 7; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter().any(|i| i.op == "mod"),
@@ -2529,8 +2649,8 @@ mod tests {
         // LANG-FULL N10: const initializers may be deterministic expressions.
         // The expression folds at compile time, so using N later emits a literal
         // 42 and no runtime `mul`.
-        let m = compile_source("const N: u8 = 6 * 7; fn main() -> u8 { return N; }", "test")
-            .expect("ok");
+        let m =
+            compile_unchecked("const N: u8 = 6 * 7; fn main() -> u8 { return N; }").expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter()
@@ -2560,8 +2680,11 @@ mod tests {
 
     #[test]
     fn const_expression_rejects_calls() {
-        let err =
-            compile_source("const N: u8 = f(); fn f() -> u8 { return 1; }", "test").unwrap_err();
+        let err = compile_source(
+            "const N: u8 = f(); fn f() -> u8 { return 1; } fn main() -> u8 { return N; }",
+            "test",
+        )
+        .unwrap_err();
         let msg = format!("{err:?}");
         // NIB00 N9: the type checker refuses any call in an initialiser as
         // `nib.E24-nonconst-init` before lowering is reached; the folder's own
@@ -2592,6 +2715,133 @@ mod tests {
         assert!(
             msg.contains("calls are not const-expressions"),
             "expected the folder's backstop refusal; got {msg}"
+        );
+    }
+
+    // Const-folder guards on an unchecked AST.
+    //
+    // Each source case is built the same way as
+    // `const_folder_still_refuses_calls_on_an_unchecked_ast`: parse, then hand
+    // `compile_typed` an empty type table so no checker has run.  Nib source
+    // has no negative literal (the folder has no unary minus) and cannot spell
+    // `i64::MIN` or an i64 overflow, so the cases that need those operands call
+    // `fold_const_binary` directly with the operands the folder would see.
+
+    /// Compile `const K: u8 = <expr>;` with an empty type table, no checker.
+    /// Returns `Ok(())` if it compiled, or the refusal's text.
+    fn compile_const_unchecked(expr: &str) -> Result<(), String> {
+        let root = parse_nib(&format!(
+            "const K: u8 = {expr}; fn main() -> u8 {{ return K; }}"
+        ))
+        .expect("parses");
+        let typed = TypedAst {
+            root,
+            types: HashMap::new(),
+        };
+        compile_typed(typed, "test")
+            .map(|_| ())
+            .map_err(|e| format!("{e:?}"))
+    }
+
+    #[test]
+    fn const_folder_refuses_division_by_zero_on_an_unchecked_ast() {
+        // A zero divisor has no quotient, so the folder refuses it cleanly.
+        let msg = compile_const_unchecked("7 / 0").unwrap_err();
+        assert!(msg.contains("division by zero"), "got {msg}");
+    }
+
+    #[test]
+    fn const_folder_refuses_remainder_by_zero_on_an_unchecked_ast() {
+        let msg = compile_const_unchecked("7 % 0").unwrap_err();
+        assert!(msg.contains("remainder by zero"), "got {msg}");
+    }
+
+    #[test]
+    fn const_folder_folds_a_shift_of_64_or_more_to_zero_on_an_unchecked_ast() {
+        // A shift of 64 or more shifts every bit out and folds to 0 (the value
+        // checked Nib gets for `x << 64`).  It must compile, not panic.
+        compile_const_unchecked("1 << 64").expect("1 << 64 compiles");
+        compile_const_unchecked("1 << 200").expect("1 << 200 compiles");
+        compile_const_unchecked("1 >> 200").expect("1 >> 200 compiles");
+        assert_eq!(fold_const_binary(1, 64, "<<", "SHL", None), Ok(0));
+        assert_eq!(fold_const_binary(1, 200, "<<", "SHL", None), Ok(0));
+        assert_eq!(fold_const_binary(1, 200, ">>", "SHR", None), Ok(0));
+    }
+
+    #[test]
+    fn const_folder_refuses_a_negative_shift_amount() {
+        // Rust panics on a negative shift amount in a debug build.  Each is
+        // refused by name for both shift operators.
+        for (op_value, op_type) in [("<<", "SHL"), (">>", "SHR")] {
+            for rhs in [-1, -64, i64::MIN] {
+                let msg = fold_const_binary(1, rhs, op_value, op_type, None).unwrap_err();
+                assert!(
+                    msg.contains("negative shift amount"),
+                    "`{op_value}` by {rhs}: got {msg}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn const_folder_refuses_i64_min_divided_or_reduced_by_minus_one() {
+        // `i64::MIN / -1` leaves the i64 range and panics in a debug build; the
+        // remainder panics too, though its mathematical value is 0.
+        let msg = fold_const_binary(i64::MIN, -1, "/", "SLASH", None).unwrap_err();
+        assert!(msg.contains("integer overflow"), "got {msg}");
+        let msg = fold_const_binary(i64::MIN, -1, "%", "PERCENT", None).unwrap_err();
+        assert!(msg.contains("integer overflow"), "got {msg}");
+        // The neighbouring quotients and remainders are ordinary and still fold.
+        assert_eq!(
+            fold_const_binary(i64::MIN, 1, "/", "SLASH", None),
+            Ok(i64::MIN)
+        );
+        assert_eq!(
+            fold_const_binary(i64::MIN, -2, "/", "SLASH", None),
+            Ok(1 << 62)
+        );
+        assert_eq!(fold_const_binary(i64::MIN, 2, "%", "PERCENT", None), Ok(0));
+    }
+
+    #[test]
+    fn const_folder_refuses_i64_add_sub_mul_overflow() {
+        // Each i64 result falls outside the i64 range, so each is refused.
+        // Called directly: a `const` literal is masked to its declared width
+        // before the operation, so no source program reaches these values.
+        for (lhs, rhs, op_value, op_type) in [
+            (i64::MAX, 1, "+", "PLUS"),
+            (i64::MIN, 1, "-", "MINUS"),
+            (i64::MAX, 2, "*", "STAR"),
+            (i64::MIN, -1, "*", "STAR"),
+        ] {
+            let msg = fold_const_binary(lhs, rhs, op_value, op_type, None).unwrap_err();
+            assert!(
+                msg.contains("integer overflow"),
+                "{lhs} {op_value} {rhs}: got {msg}"
+            );
+        }
+        // Operands a checked program produces fold exactly as before, and the
+        // narrow mask still applies after the operation.
+        assert_eq!(
+            fold_const_binary(200, 100, "+", "PLUS", Some(&NibType::U8)),
+            Ok(44)
+        );
+        assert_eq!(
+            fold_const_binary(3, 5, "-", "MINUS", Some(&NibType::U4)),
+            Ok(14)
+        );
+        assert_eq!(
+            fold_const_binary(15, 15, "*", "STAR", Some(&NibType::U8)),
+            Ok(225)
+        );
+    }
+
+    #[test]
+    fn explicit_wrapping_add_still_wraps_instead_of_refusing() {
+        // `+%` is the explicit wrapping add, so overflow is its defined result.
+        assert_eq!(
+            fold_const_binary(i64::MAX, 1, "+%", "WRAP_ADD", None),
+            Ok(i64::MIN)
         );
     }
 
@@ -2718,7 +2968,7 @@ mod tests {
         // `mul`, so the mul is emitted before the add reads it. The VM-checked value
         // (14, not 20) lives in lang-aot's lang_matrix battery; here we assert structure.
         let src = "fn main() -> u8 { return 2 + 3 * 4; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         let mul_idx = body.iter().position(|i| i.op == "mul").expect("a mul op");
         let add_idx = body.iter().position(|i| i.op == "add").expect("an add op");
@@ -2759,7 +3009,7 @@ mod tests {
     #[test]
     fn compiles_print_call() {
         let src = "fn main() -> u8 { print(42); return 0; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         let print_call = body.iter().find(|i| {
             i.op == "call_builtin"
@@ -2833,7 +3083,7 @@ mod tests {
     #[test]
     fn rejects_print_with_wrong_arity() {
         // V1 print() takes exactly one arg.
-        let err = compile_source("fn main() -> u8 { print(); return 0; }", "t").unwrap_err();
+        let err = compile_unchecked("fn main() -> u8 { print(); return 0; }").unwrap_err();
         match err {
             CompileError::Unsupported(_) => {}
             other => panic!("expected Unsupported for print() with 0 args, got {other:?}"),
@@ -2855,7 +3105,7 @@ mod tests {
                      while n < 10 { n = n + 1; } \
                      return n; \
                    }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         let ops: Vec<&str> = body.iter().map(|i| i.op.as_str()).collect();
         // Must have a label, a cmp via call_builtin "<", a jmp_if_false, an
@@ -2885,7 +3135,7 @@ mod tests {
                      while n < 3 { n = n + one(); } \
                      return n; \
                    }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let main_fn = m
             .functions
             .iter()

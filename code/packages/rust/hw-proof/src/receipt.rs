@@ -148,6 +148,10 @@ pub enum RowKind {
     /// A `refine` claim (VER18 5.6): one row, citing an `invariant` claim and a second-form
     /// `reset` claim.
     Refine,
+    /// The `init` row of a system with no reset pin (VER04y 6.1): for all `s` with `I.init(s)`,
+    /// `Boundary(s)` and `A.init(abs(s))` and `A.inv(abs(s))`. It cites nothing; the `refine`
+    /// row of the same system cites it.
+    Init,
 }
 
 impl RowKind {
@@ -161,6 +165,7 @@ impl RowKind {
             RowKind::StepEquiv => "step-equiv",
             RowKind::ResetSecondForm => "reset-second-form",
             RowKind::Refine => "refine",
+            RowKind::Init => "init",
         }
     }
 }
@@ -231,6 +236,9 @@ pub struct Row {
     /// The rows this row rests on (VER18 8.8); filled by `gen` once the citation closure
     /// holds, empty for a row that cites nothing.
     pub cites: Vec<String>,
+    /// The brick key and contract digest of a row of a brick claim (ING05 2.4): printed as the
+    /// last seven words of the trailer. `None` for every row of a chip.
+    pub brick: Option<crate::brick::BrickTag>,
 }
 
 /// The strongest VER31 rung a row can reach (VER18 2.4). No variant is stronger than
@@ -286,7 +294,10 @@ fn own_rung(row: &Row) -> Rung {
 /// function cannot see, so it is never above `Tested` here; [`rungs`] resolves the citations
 /// within a receipt and ranks such a row no higher than its weakest cited row.
 pub fn rung_of(row: &Row) -> Rung {
-    if row.inv.is_some() || row.reset.is_some() {
+    // A refine row that cites no inv and no reset (a system's: it rests on its sibling `init` row)
+    // reads no more than Tested alone. Every committed netlist refine row cites an inv and a reset
+    // and was already Tested here, so keying on the kind changes no Ingot-4 rung.
+    if row.inv.is_some() || row.reset.is_some() || row.kind == Some(RowKind::Refine) {
         return Rung::Tested;
     }
     own_rung(row)
@@ -343,6 +354,37 @@ pub fn rungs(rows: &[Row]) -> Vec<Rung> {
 
 /// The most rows one row may cite (a bound on the line length).
 pub(crate) const MAX_CITES: usize = 256;
+
+/// The 25 fixed fields of a `claim` row, in file order (VER18 8.2): the single table
+/// [`Row::render`] writes by and `brick::parse_row_line` reads by. (The report's reader keeps its
+/// own copy on purpose: two independent readers are the point.)
+pub(crate) const ROW_FIELDS: [&str; 25] = [
+    "netlist",
+    "module",
+    "module-sha",
+    "method",
+    "k",
+    "domain",
+    "cases",
+    "and",
+    "vars",
+    "clauses",
+    "cnf",
+    "spec",
+    "abs",
+    "iface",
+    "inv",
+    "reset",
+    "env",
+    "verdict",
+    "collapsed",
+    "control",
+    "control-index",
+    "conj-controls",
+    "witness",
+    "diff-start",
+    "label",
+];
 
 /// A domain field: `-`, `full`, or `restricted:<id>[+<id>]`, so 1 to 256 characters of
 /// `[A-Za-z0-9_./:+-]` (no space, no `=` and no `,`, so it can never forge another field).
@@ -439,8 +481,17 @@ pub(crate) fn refuse_citations(
     ))
 }
 
+/// A number as a receipt writes it: ASCII digits, no sign, no leading zero except `0` itself.
+pub(crate) fn plain_u64(t: &str) -> Option<u64> {
+    let digits = !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
+    if !digits || (t.len() > 1 && t.starts_with('0')) {
+        return None;
+    }
+    t.parse().ok()
+}
+
 /// 64 lower-case hex digits (a SHA-256).
-fn hex64(what: &str, s: &str) -> Result<(), Failure> {
+pub(crate) fn hex64(what: &str, s: &str) -> Result<(), Failure> {
     if s.len() == 64 && s.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
         Ok(())
     } else {
@@ -454,8 +505,26 @@ fn hex64(what: &str, s: &str) -> Result<(), Failure> {
     }
 }
 
+/// `warrant:` and 64 lower-case hex digits: what the `netlist` and `module-sha` fields of an
+/// `init` row or a system `refine` row say the row is about (the document of a system with no
+/// reset pin, VER04y 7.1). An `hnlf-sha256:` id is refused here on purpose: a netlist always has
+/// a reset pin, so no netlist system emits these rows, and a forged one must not pass for it.
+/// Every other row keeps the stricter [`sha_id`].
+pub(crate) fn system_id(what: &str, s: &str) -> Result<(), Failure> {
+    match s.strip_prefix("warrant:") {
+        Some(h) => hex64(what, h),
+        None => Err(Failure::finding(
+            Code::Hw10,
+            format!(
+                "{what} of a system with no reset pin must be warrant:<64 hex digits> (got {} bytes)",
+                s.len()
+            ),
+        )),
+    }
+}
+
 /// `hnlf-sha256:` and 64 lower-case hex digits (an HNLF identity).
-fn sha_id(what: &str, s: &str) -> Result<(), Failure> {
+pub(crate) fn sha_id(what: &str, s: &str) -> Result<(), Failure> {
     match s.strip_prefix("hnlf-sha256:") {
         Some(h) => hex64(what, h),
         None => Err(Failure::finding(
@@ -574,6 +643,12 @@ fn refine_iface_grammar(s: &str) -> Result<(), Failure> {
     for name in ["init", "mach"] {
         hex64("an iface digest", next(name).ok_or_else(bad)?)?;
     }
+    // `ainv` (the machine has an A.inv) and `iinit` (an init row's I.init), each optional.
+    for name in ["ainv", "iinit"] {
+        if let Some(h) = next(name) {
+            hex64("an iface digest", h)?;
+        }
+    }
     if at.get() < parts.len() {
         hex64("an iface digest", next("ext").ok_or_else(bad)?)?;
         hex64("an iface digest", next("done").ok_or_else(bad)?)?;
@@ -624,7 +699,7 @@ pub(crate) fn iface_part<'a>(iface: &'a str, name: &str) -> Option<&'a str> {
 
 /// Whether `label` is one of the exact strings a row may carry (VER18 8.6), including the
 /// `collapsed (<reason>)` forms of the SAT label.
-fn known_label(label: &str) -> bool {
+pub(crate) fn known_label(label: &str) -> bool {
     use crate::labels::*;
     [
         LABEL_ENUM_FULL,
@@ -633,6 +708,8 @@ fn known_label(label: &str) -> bool {
         LABEL_INDUCTION,
         LABEL_REFINE_OBS,
         LABEL_REFINE_NO_OBS,
+        LABEL_REFINE_SYSTEM,
+        LABEL_INIT_SYSTEM,
     ]
     .contains(&label)
         || crate::labels::bmc_label_bound(label).is_some()
@@ -764,6 +841,15 @@ impl Row {
             && reset.iter().all(|r| required_reset.contains(r))
     }
 
+    /// The `refine` row of a system with no reset pin: it states no invariant claim and no
+    /// reset claim (a system's refine row rests on its sibling `init` row, VER04y 7.1).
+    fn is_system_refine(&self) -> bool {
+        self.kind == Some(RowKind::Refine)
+            && self.inv.is_none()
+            && self.reset.is_none()
+            && self.label == crate::labels::LABEL_REFINE_SYSTEM
+    }
+
     /// The fields of a row must tell one story (VER18 8.2): the method and `k` follow from the
     /// kind, a row that cites is a stated-under-`Inv` row and the reverse, and a label of the
     /// induction family belongs to an invariant row. A row that does not is one somebody built
@@ -771,8 +857,50 @@ impl Row {
     fn consistent(&self) -> Result<(), Failure> {
         let bad = |m: &str| Err(Failure::finding(Code::Hw10, m.to_string()));
         let citing = self.inv.is_some() || self.reset.is_some();
-        if citing != !self.cites.is_empty() {
+        // The `refine` row of a system with no reset pin states no inv and no reset claim and
+        // cites its sibling `init` row, and only that (VER04y 7.1): `<claim>/refine` cites
+        // `<claim>/init`.
+        let init_cite = self.is_system_refine() && !self.cites.is_empty();
+        if init_cite {
+            let sibling = self
+                .id
+                .strip_suffix("/refine")
+                .map(|stem| format!("{stem}/init"));
+            if sibling.as_ref().map(std::slice::from_ref) != Some(self.cites.as_slice()) {
+                return bad(
+                    "the refine row of a system with no reset pin cites exactly its init row",
+                );
+            }
+        } else if citing != !self.cites.is_empty() {
             return bad("a row cites rows exactly when it states an inv or a reset");
+        }
+        // The rows of a system with no reset pin name a `warrant:` document, never a netlist
+        // (a netlist always has a reset pin).  This lives here, not only in `render`, because
+        // `rungs` audits a hand-built row through `consistent` and never renders it: a netlist
+        // refine row relabelled as a system row and paired with a forged init row for the same
+        // `hnlf-sha256:` digest would otherwise rank Checked without the netlist's Rst and Inv.
+        if self.kind == Some(RowKind::Init) || self.is_system_refine() {
+            system_id("a netlist digest", &self.netlist)?;
+            system_id("a module digest", &self.module_sha)?;
+        }
+        // The row-level mirror of what the driver refuses a system with no reset pin: its premises
+        // are Boundary and Inv only (no Env), and (d) is mandatory for every output (none ignored).
+        if self.is_system_refine() {
+            let part = |n: &str| self.iface.as_deref().and_then(|i| iface_part(i, n));
+            if self.env.is_some() || part("env").is_some() {
+                return bad("the refine row of a system with no reset pin states no Env");
+            }
+            if part("ignored").is_some_and(|l| !l.is_empty()) {
+                return bad("the refine row of a system with no reset pin ignores no output");
+            }
+        }
+        // `iinit` (the digest of I.init) belongs to the init row, and every init row has one.
+        let iinit = self
+            .iface
+            .as_deref()
+            .is_some_and(|i| iface_part(i, "iinit").is_some());
+        if iinit != (self.kind == Some(RowKind::Init)) {
+            return bad("an iface carries an iinit digest exactly when the row is an init row");
         }
         if citing && (self.inv.is_none() || self.reset.is_none()) {
             return bad("a row that cites an invariant must also cite its reset claim");
@@ -792,9 +920,10 @@ impl Row {
                     | RowKind::InvariantStep
                     | RowKind::Bmc
                     | RowKind::ResetSecondForm
+                    | RowKind::Init
             )
         );
-        if inv_part != (about_predicates || citing) {
+        if inv_part != (about_predicates || citing || init_cite) {
             return bad(
                 "a row's iface carries an inv digest exactly when it is an invariant or bmc row or it cites an invariant",
             );
@@ -843,10 +972,15 @@ impl Row {
                 }
             }
             Some(RowKind::Refine) => {
-                if method != Method::SatDrat || k.is_none() || !citing {
+                if method != Method::SatDrat || k.is_none() || !(citing || init_cite) {
                     return bad(
-                        "a refine row is a sat-drat row with a k that cites an invariant and a second-form reset",
+                        "a refine row is a sat-drat row with a k that cites an invariant and a second-form reset (or, for a system with no reset pin, its init row)",
                     );
+                }
+            }
+            Some(RowKind::Init) => {
+                if method != Method::SatDrat || k.is_some() || citing || !self.cites.is_empty() {
+                    return bad("an init row is a sat-drat row with no k and no citation");
                 }
             }
             None => {
@@ -892,9 +1026,16 @@ impl Row {
         let iface = self.iface.as_deref().unwrap_or("");
         let refine_form = iface_part(iface, "boundary").is_some();
         let has = |name: &str| iface_part(iface, name).is_some();
+        // The system labels are spoofable on no other kind of row.
+        if (label == crate::labels::LABEL_REFINE_SYSTEM && !self.is_system_refine())
+            || (label == crate::labels::LABEL_INIT_SYSTEM && self.kind != Some(RowKind::Init))
+        {
+            return bad("a system label belongs to a system refine row or an init row only");
+        }
         let parsed = |name: &str| iface_part(iface, name).and_then(|v| v.parse::<u32>().ok());
         match self.kind {
             Some(RowKind::Refine) => {
+                let system = self.is_system_refine();
                 if !refine_form || !has("ext") || !has("done") || !has("mem") {
                     return bad(
                         "a refine row carries the refine iface with its ext, done and mem parts",
@@ -904,13 +1045,21 @@ impl Row {
                     return bad("the K of a refine row's iface is the row's k");
                 }
                 let mem = parsed("mem").unwrap_or(0);
-                if !refine_label || (label == crate::labels::LABEL_REFINE_OBS) != (mem >= 1) {
+                if system {
+                    // A system with no reset pin carries its own label (slice 6a).
+                    if label != crate::labels::LABEL_REFINE_SYSTEM {
+                        return bad(
+                            "the refine row of a system with no reset pin carries the system label",
+                        );
+                    }
+                } else if !refine_label || (label == crate::labels::LABEL_REFINE_OBS) != (mem >= 1)
+                {
                     return bad(
                         "a refine row carries a refine label, and the memory-observed label exactly when it observed a memory port",
                     );
                 }
             }
-            Some(RowKind::ResetSecondForm) => {
+            Some(kind @ (RowKind::ResetSecondForm | RowKind::Init)) => {
                 if !refine_form || has("ext") || has("done") || has("mem") || has("obs") {
                     return bad("a second-form reset row carries the refine iface without its ext, done, obs and mem parts");
                 }
@@ -919,6 +1068,11 @@ impl Row {
                 }
                 if refine_label {
                     return bad("the refine labels belong to a refine row");
+                }
+                if (kind == RowKind::Init) != (label == crate::labels::LABEL_INIT_SYSTEM) {
+                    return bad(
+                        "the init label belongs to an init row, and an init row carries it",
+                    );
                 }
             }
             _ => {
@@ -956,8 +1110,14 @@ impl Row {
         domain_grammar(&self.domain)?;
         // Every other free-form field has a fixed grammar; a row that does not fit it is a row
         // somebody built by hand, and is refused rather than printed.
-        sha_id("a netlist digest", &self.netlist)?;
-        sha_id("a module digest", &self.module_sha)?;
+        // A `warrant:` id belongs to the rows of a system with no reset pin only.
+        if self.kind == Some(RowKind::Init) || self.is_system_refine() {
+            system_id("a netlist digest", &self.netlist)?;
+            system_id("a module digest", &self.module_sha)?;
+        } else {
+            sha_id("a netlist digest", &self.netlist)?;
+            sha_id("a module digest", &self.module_sha)?;
+        }
         hex64("a spec digest", &self.spec)?;
         for (what, v) in [("a cnf digest", &self.cnf), ("an abs digest", &self.abs)] {
             if let Some(v) = v {
@@ -1010,8 +1170,36 @@ impl Row {
             ));
         }
         self.consistent()?;
-        // The slice 2 fields exist only on a row of a new kind or a citing row.
-        let tail = if self.kind.is_some() {
+        // The slice 2 fields exist only on a row of a new kind or a citing row, and on every row
+        // of a brick claim (ING05 2.4), whose trailer is the trio plus the brick words. A brick
+        // row of the slice-1 kind (no `kind`) prints the kind `block`, so the trailer is never
+        // half there.
+        let tail = if let Some(tag) = &self.brick {
+            let trailer = tag.trailer()?;
+            let (kind, cites) = match self.kind {
+                Some(k) => (
+                    k.as_str(),
+                    if self.cites.is_empty() {
+                        "-".to_string()
+                    } else {
+                        self.cites.join(",")
+                    },
+                ),
+                None => {
+                    if self.bounded.is_some() || !self.cites.is_empty() {
+                        return Err(Failure::finding(
+                            Code::Hw10,
+                            "a block row of a brick has no bound and no cites",
+                        ));
+                    }
+                    ("block", "-".to_string())
+                }
+            };
+            format!(
+                " kind {kind} bounded {} cites {cites} {trailer}",
+                dash(&self.bounded)
+            )
+        } else if self.kind.is_some() {
             let kind = self
                 .kind
                 .ok_or_else(|| Failure::finding(Code::Hw10, "a row that cites needs a kind"))?;
@@ -1034,35 +1222,44 @@ impl Row {
             }
             String::new()
         };
-        Ok(format!(
-            "claim {} netlist {} module {} module-sha {} method {} k {} domain {} cases {} and {} vars {} clauses {} cnf {} spec {} abs {} iface {} inv {} reset {} env {} verdict {} collapsed {} control {} control-index {} conj-controls {} witness {} diff-start {} label {}{tail}",
-            self.id,
-            self.netlist,
-            self.module,
-            self.module_sha,
-            self.method.as_str(),
+        // The values in the order of [`ROW_FIELDS`]: the one table the writer and the brick
+        // reader (`brick::parse_row_line`) both go by, so they cannot drift apart.
+        let values: [String; 25] = [
+            self.netlist.clone(),
+            self.module.clone(),
+            self.module_sha.clone(),
+            self.method.as_str().to_string(),
             dash(&self.k),
-            self.domain,
+            self.domain.clone(),
             dash(&self.cases),
             dash(&self.ands),
             dash(&self.vars),
             dash(&self.clauses),
             dash(&self.cnf),
-            self.spec,
+            self.spec.clone(),
             dash(&self.abs),
             dash(&self.iface),
             dash(&self.inv),
             dash(&self.reset),
             dash(&self.env),
-            verdict,
-            collapsed,
-            control,
+            verdict.to_string(),
+            collapsed.to_string(),
+            control.to_string(),
             dash(&self.control_index),
             conj,
-            if self.witness { "witnessed" } else { "none" },
-            self.diff_start.unwrap_or("-"),
+            if self.witness { "witnessed" } else { "none" }.to_string(),
+            self.diff_start.unwrap_or("-").to_string(),
             label_token(&self.label),
-        ))
+        ];
+        let mut line = format!("claim {}", self.id);
+        for (name, value) in ROW_FIELDS.iter().zip(&values) {
+            line.push(' ');
+            line.push_str(name);
+            line.push(' ');
+            line.push_str(value);
+        }
+        line.push_str(&tail);
+        Ok(line)
     }
 }
 
@@ -1319,7 +1516,35 @@ fn check_job_list(chip: &str, limits: &Limits, jobs: &[Job<'_>]) -> Result<(), F
     // order of iteration never reaches the output, and no hash is involved (3.7).
     let mut claims: std::collections::BTreeMap<&str, usize> = std::collections::BTreeMap::new();
     let mut rows: std::collections::BTreeMap<String, usize> = std::collections::BTreeMap::new();
+    // The chip token `brick` is the brick id family (ING05 2.2, ING00 6.1): every claim of such
+    // a job list carries a brick tag whose prefix its id extends, and no other chip's claim
+    // carries one. So a chip row can never be mistaken for a brick row, nor the reverse.
+    let brick_chip = chip == crate::brick::BRICK_CHIP;
     for (k, job) in jobs.iter().enumerate() {
+        match (&job.claim.brick, brick_chip) {
+            (Some(tag), true) => {
+                let p = tag.claim_prefix()?;
+                let id = job.claim.id.as_str();
+                crate::brick::brick_id_grammar(id)?;
+                if id != p && !(id.starts_with(&p) && id[p.len()..].starts_with('/')) {
+                    return Err(hw10(format!(
+                        "claim id {:?} must be {p} or start with {p}/ (the id family of its brick tag)",
+                        echo(id)
+                    )));
+                }
+            }
+            (None, true) => {
+                return Err(hw10(
+                    "a claim of the chip token `brick` needs a brick tag (Claim::with_brick)",
+                ))
+            }
+            (Some(_), false) => {
+                return Err(hw10(
+                    "a brick tag belongs to a receipt of the chip token `brick`",
+                ))
+            }
+            (None, false) => {}
+        }
         if !job.claim.id.starts_with(&prefix) || job.claim.id.len() == prefix.len() {
             return Err(hw10(format!(
                 "claim id {:?} must start with {prefix} and name a claim",
@@ -1382,7 +1607,14 @@ fn run_jobs(
         }
         let r = match pre_check(jobs, k) {
             Err(e) => Err(e),
-            Ok(_) => prove(&jobs[k].claim, jobs[k].net, limits),
+            Ok(_) => prove(&jobs[k].claim, jobs[k].net, limits).map(|mut report| {
+                // The brick tag belongs to the claim, not to any one obligation: every row the
+                // claim emits carries it (ING05 2.4).
+                for row in &mut report.rows {
+                    row.brick = jobs[k].claim.brick.clone();
+                }
+                report
+            }),
         };
         stopped = strict && r.is_err();
         results.push(r);
@@ -1463,6 +1695,17 @@ fn finish(e: &Entry<'_>, rows: &[Row], cites: &[String]) -> Result<Emitted, Fail
                 "the claim {} produced a row id it did not plan, or the same row id twice",
                 echo(e.id)
             )));
+        }
+        if let Some(tag) = &r.brick {
+            // A brick row lives in `gate/brick/<name>/<slug>/...`, strictly inside its claim.
+            let prefix = format!("{}/", tag.claim_prefix()?);
+            crate::brick::brick_id_grammar(&r.id)?;
+            if !r.id.starts_with(&prefix) || r.id.len() == prefix.len() {
+                return Err(hw10(format!(
+                    "the row {} is outside the id family of its brick claim (gate/brick/<name>/<slug>/<obligation>)",
+                    echo(&r.id)
+                )));
+            }
         }
         let mut row = r.clone();
         row.cites = cites.to_vec();
@@ -1614,11 +1857,44 @@ fn audit_row(rows: &[&Row], index: &Index<'_>, k: usize) -> Result<(), &'static 
         return Err("a row id is emitted twice");
     }
     let citing = row.inv.is_some() || row.reset.is_some();
-    if citing != !row.cites.is_empty() {
+    // The refine row of a system with no reset pin cites its init row without stating an
+    // inv or a reset (VER04y 7.1): `consistent` checks that the cite is the sibling's id.
+    let system_cite = row.is_system_refine() && !row.cites.is_empty();
+    if !system_cite && citing != !row.cites.is_empty() {
         return Err("a row cites rows without stating an inv and a reset, or the reverse");
     }
     if row.consistent().is_err() {
         return Err("a row's fields do not agree with each other");
+    }
+    if system_cite {
+        // One cited row, which is the init row of the same module and netlist, and cites
+        // nothing itself.
+        let cited = match row.cites.first().and_then(|c| index.unique(c)) {
+            Some(j) if j != k => rows[j],
+            _ => return Err("a cited row is not in the emitted set"),
+        };
+        if cited.kind != Some(RowKind::Init)
+            || !cited.cites.is_empty()
+            || cited.module != row.module
+            || cited.netlist != row.netlist
+            || cited.module_sha != row.module_sha
+        {
+            return Err("the init row a refine row cites is not an init row of the same system");
+        }
+        // The two rows are about the same claim: the same abstraction map and the same
+        // boundary, abstraction, A.init, A.inv and machine digests.
+        fn of<'r>(r: &'r Row, name: &str) -> Option<&'r str> {
+            r.iface.as_deref().and_then(|i| iface_part(i, name))
+        }
+        let same_iface = |name: &str| of(cited, name) == of(row, name);
+        if cited.abs != row.abs
+            || !["boundary", "bonly", "inv", "abs", "init", "mach", "ainv"]
+                .into_iter()
+                .all(same_iface)
+        {
+            return Err("the init row a refine row cites is about another claim (abs, boundary, init, machine or invariant differ)");
+        }
+        return Ok(());
     }
     let (Some(inv), Some(reset)) = (&row.inv, &row.reset) else {
         // Not citing (a half-stated citation is not consistent).
@@ -1962,6 +2238,7 @@ mod tests {
             kind: None,
             bounded: None,
             cites: vec![],
+            brick: None,
         }
     }
 

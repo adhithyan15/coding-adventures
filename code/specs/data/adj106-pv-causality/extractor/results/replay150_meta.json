@@ -1,0 +1,91 @@
+{
+ "arch": {
+  "D": 128,
+  "FF": 512,
+  "KCONV": 5,
+  "NC": 37,
+  "NH": 4,
+  "NL": 3,
+  "NLAB_per_layer": [
+   45,
+   31
+  ],
+  "W": 320,
+  "layers": [
+   "item",
+   "other"
+  ],
+  "version": 2
+ },
+ "checkpoint_batches_sha256": {
+  "150": "7e4d080be83f3927b7c597a9ff2fc8771e186dd2cc5c1e0047917edec4c6c70d"
+ },
+ "checkpoint_weights_sha256": {
+  "150": "4c16c7ade1c587fca6edb587206a4c53c86620acd9e96f5739512657375f914a"
+ },
+ "code_sha256": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+ "code_sha256_at_end": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+ "data_manifest_files_sha256": {
+  "phee_test.jsonl.gz": "31f6dae47d7e38b2947e5e2f3f471bc4271a50c1a86c4b5f43542ba9807eb1d2",
+  "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+  "phee_validation.jsonl.gz": "faa7b962bb3830369588b15feadb218b5f537536c922e78c7836f96f88dec42f",
+  "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+  "template.jsonl.gz": "85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e"
+ },
+ "data_manifest_json_sha256": "ff775f1189cfc04b278343e180cd29d3c0ee66a6ae532d448d22785184a14827",
+ "data_seed": 1000,
+ "facts_lost_to_window_cut": {
+  "phee": 4,
+  "real_naranjo": 0,
+  "template": 186
+ },
+ "final_loss": 3.828594207763672,
+ "gold_overlap_dropped": {
+  "phee": 880,
+  "real_naranjo": 0,
+  "template": 0
+ },
+ "hparams": {
+  "bs": 32,
+  "clip": 1.0,
+  "final_frac": 0.05,
+  "lr": 0.002,
+  "mix": {
+   "phee": 11,
+   "real_naranjo": 8,
+   "template": 13
+  },
+  "real_pos_frac": 0.5,
+  "warmup": 150,
+  "wd": 0.01
+ },
+ "init_seed": 0,
+ "manifest_def": "sha256 over x bytes then y bytes of every batch, in step order",
+ "numerics": {
+  "backend": "cpu",
+  "devices": "[CpuDevice(id=0)]",
+  "dtype": "float32",
+  "jax": "0.12.1",
+  "numpy": "2.5.5",
+  "optax": "0.2.9",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+ },
+ "optimizer": "adamw+clip",
+ "param_count": 677836,
+ "schedule": "warmup_cosine_decay",
+ "steps": 4500,
+ "steps_run": 150,
+ "train_seconds": 199.57688784599304,
+ "train_windows": {
+  "phee": 2924,
+  "real_naranjo": 4891,
+  "template": 10123
+ },
+ "training_data_files_sha256": {
+  "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+  "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+  "template.jsonl.gz": "85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e"
+ },
+ "training_data_manifest_sha256": "7e4d080be83f3927b7c597a9ff2fc8771e186dd2cc5c1e0047917edec4c6c70d",
+ "weights_sha256": "4c16c7ade1c587fca6edb587206a4c53c86620acd9e96f5739512657375f914a"
+}

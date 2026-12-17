@@ -1,0 +1,1 @@
+fn g() -> u8 { return 1; } fn f(g: u8) -> u8 { return g; } fn main() -> u8 { return 0; }

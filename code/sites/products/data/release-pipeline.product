@@ -1,0 +1,152 @@
+{
+  "slug": "release-pipeline",
+  "name": "Release Pipeline (Verified Shipping)",
+  "line": "Developer Infrastructure",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/scripts/tests/test_release_gate.py",
+      "note": "77 unit tests for the release gate; the main CI workflow runs this file. Run for this page, 74 neither errored nor were skipped, 2 were skipped and 1 errored because the ssh-keygen program is not installed in the environment used here (test_defective_signoffs_close_nothing), so the file did not pass cleanly in that environment"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/scripts/tests/test_ver35_release_floor.py",
+      "note": "7 tests of gate check F13, which blocks every candidate until an independent capability qualification exists; they passed when run for this page (the spec says a test also executes only the workflow's refusal step, with no token)"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/scripts/tests/test_ver35_candidate.py",
+      "note": "19 tests of the tool that captures a release candidate's exact byte identities (VER35a); they passed when run for this page"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/scripts/tests",
+      "note": "Running all 19 test_ver35_*.py files together for this page gave 158 tests with 3 failing in the environment used (two real-git-object tests and one isolated-entry test in test_ver35_export_judge.py and test_ver35_source.py); the other 17 files passed when run one by one. The cause was not investigated, so no pass count is claimed for the whole family"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/specs/VER35-capability-safe-release-pilot.md",
+      "note": "the owner-directed pilot contract says its gates are not yet implemented as one qualified release path: the independent source-to-artifact verifier, scoped consumer and hardware artifact approval are still open as GitHub issues #21161 (bind capability evidence to the exact candidate), #21162 (a generated single-file reader) and #21163 (owner hardware approval)"
+    }
+  ],
+  "pitch": "A release gate that computes how strongly a package may be published from its generated evidence, and refuses to publish at all until every check, signer and capability qualification it requires is live.",
+  "why": "VER00 states the target policy: nothing leaves the repository unless its code has been unit tested, property tested, fuzzed and formally verified and its capability manifest audited. The first attempt, a hold on everything (P13), was unreachable and nothing was ever published, so nobody could see that the evidence existed. VER31 (approved 2026-11-23, #19879) replaced it with tiers: a package is published at exactly the level its evidence computes, with every assumption listed, and a human never types a tier. VER35 (#21166) adds a second, separate requirement for the pilot package: capability interfaces, static checks, an installed sandbox and independent observation must all agree before approval.",
+  "how": [
+    "The tier is computed, never typed. release_gate.py reads the generated assurance_report.json and code/assumptions/buckets-v1.json, re-checks the report, and assigns each claim a rung from the VER31 section 4 ladder: bounded(N), exhaustive, checked, proved, and proved with the baseline discharged. The package's claim tier is its weakest rung, and the release tier is the claim tier only if the higher-tier conditions hold, otherwise Tested.",
+    "publish.yml is a chain of jobs: parse-tag, verify-tag, gate, judge, attest, then one publish job per registry (crates.io, npm, PyPI, RubyGems). Every piece of package, test and dependency code runs in the gate job with a read-only token. The publish jobs sit in the protected release environment, need the owner's approval, and use OIDC trusted publishing. The release tag is attacker-shaped text, so it reaches the shell only through environment variables after a strict pattern check, and every python3 call runs in isolated mode.",
+    "Trust roots are signed. The signers file .github/release-signers accepts only hardware security-key (sk-*) keys, and the assumption-bucket file must verify against a detached signature from one of them, with a revision number that may never go backwards.",
+    "VER35 adds the capability-safe pilot, with rust/wasm-leb128 targeting crates.io. A required_capabilities.json declares needs, generated narrow interfaces replace ambient host access, the VER08b runtime harness runs with all rings (RCG_STRICT=1 and RCG_REQUIRE_DOCKER=1), and sixteen ver35_*.py host tools capture and project a candidate's exact bytes (source, exports, artifact identity) as data. Gate check F13 (#21208) makes the whole gate answer incomplete until an independent qualification is wired, and no flag or candidate-supplied record can bypass it.",
+    "The gate can be dry-run locally. The command below computes the verdict for the ct-compare package without building or publishing, and prints each check as pass, fail or not-run, so a missing check is never reported as passed."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "python3 code/scripts/release_gate.py check --package code/packages/rust/ct-compare --version 0.1.0 --out /tmp/gate.json --dry-run --report-only",
+      "expected": "Exit code 0 (--report-only makes the exit status diagnostic). The first line is: decision: incomplete; release tier: tested; claim tier: bounded(128). It is followed by check rows. F1, F2, F3, F4, F10a, F10b, F11c and F12 print not-run; F13 prints not-run with the text that no independently verified VER35 candidate qualification is wired; A1 prints fail: no signer has been registered yet; A2 and A3 print not-run: no valid signers file. About 1 second. It writes /tmp/gate.json."
+    },
+    {
+      "cmd": "python3 -m unittest discover -s code/scripts/tests -p test_ver35_release_floor.py",
+      "expected": "Ran 7 tests in about 2.5 seconds, then OK."
+    },
+    {
+      "cmd": "python3 -m unittest discover -s code/scripts/tests -p test_ver35_candidate.py",
+      "expected": "Ran 19 tests in under a second, then OK."
+    },
+    {
+      "cmd": "grep -v '^#' .github/release-signers | wc -l",
+      "expected": "Prints 0: the signers file holds only comments, so no key is registered and, as the file's own header says, every release is refused (dry runs still work)."
+    }
+  ],
+  "limitations": [
+    "Nothing has been published through this pipeline. VER00 says no package has been published to a registry, and .github/release-signers contains no key, so every real release is refused at the signer check (A1). The first publish of any package also needs a manual step, because crates.io and npm have no pending trusted publishers.",
+    "The gate cannot currently reach a publishable verdict. Check F13 reports not-run for every candidate, because no independent VER35 qualification of source, export, declaration, closure, interfaces, static and runtime evidence and artifact is wired, and it forces the decision to incomplete.",
+    "VER35 is a contract, not a working path. Its owner approval stage (a hardware-key signature over exact package, artifact, declaration and evidence identities) and its scoped file-reading consumer are described in the spec and tracked in open issues; no approval client was found among the ver35_*.py scripts.",
+    "The strongest computed claim for the example package is bounded(128). The VER31 ladder has higher rungs (checked, proved), but the generated report for ct-compare leaves 20 open class-(c) assumptions and 5 open class-(b) assumptions in its ASSURANCE.md, and VER31 itself notes that the exhaustive rung is unreachable until the report generator emits a domain field.",
+    "The runtime checks are Linux only. VER35 says a Linux observation is not a Windows or macOS enforcement result, and that observation shows only the exercised path. VER08a's known false negatives in the static capability analyzer stay open and are blockers to the claims they affect.",
+    "The workflow can only be exercised for real by a GitHub release event on a tagged commit. The dry run proves the gate logic, not the registry jobs; the publish jobs were read but not run for this page.",
+    "Some of the test files do not pass cleanly in every environment: one test in test_release_gate.py needs ssh-keygen, and three tests in the VER35 family failed in the environment used for this page."
+  ],
+  "timeline": [
+    {
+      "pr": 14216,
+      "date": "2026-09-03",
+      "note": "Release-path GitHub Actions pinned to commit hashes, starting with the PyPI trusted-publishing action."
+    },
+    {
+      "pr": 18356,
+      "date": "2026-10-26",
+      "note": "publish.yml stops splicing the release tag into shell scripts."
+    },
+    {
+      "pr": 19879,
+      "date": "2026-11-24",
+      "note": "VER31 tiered release standard replaces the P13 publish hold."
+    },
+    {
+      "pr": 19882,
+      "date": "2026-11-24",
+      "note": "The VER31 publish gate for crates.io and npm (LV-007a)."
+    },
+    {
+      "pr": 20010,
+      "date": "2026-11-25",
+      "note": "VER31a: per-registry publishing behind the gate."
+    },
+    {
+      "pr": 21166,
+      "date": "2026-12-12",
+      "note": "VER35 capability-safe release pilot contract."
+    },
+    {
+      "pr": 21208,
+      "date": "2026-12-12",
+      "note": "Gate check F13 blocks publication until capability qualification is verified."
+    },
+    {
+      "pr": 21238,
+      "date": "2026-12-12",
+      "note": "Capture of canonical candidate byte identities (VER35a)."
+    },
+    {
+      "pr": 21356,
+      "date": "2026-12-13",
+      "note": "VER35 tools pin regular inputs before any readable open."
+    }
+  ],
+  "paths": [
+    ".github/workflows/publish.yml",
+    ".github/release-signers",
+    "code/scripts/release_gate.py",
+    "code/scripts/ver35_candidate.py",
+    "code/scripts/ver35-release-floor.md",
+    "code/scripts/ver35-candidate.md",
+    "code/scripts/tests/test_release_gate.py",
+    "code/scripts/tests/test_ver35_release_floor.py",
+    "code/scripts/tests/test_ver35_candidate.py",
+    "code/assumptions/buckets-v1.json",
+    "code/specs/VER00-verified-shipping-program.md",
+    "code/specs/VER31-tiered-release-standard.md",
+    "code/specs/VER31a-registry-publishing.md",
+    "code/specs/VER35-capability-safe-release-pilot.md",
+    "code/specs/VER35a-candidate-identity-capture.md",
+    "code/specs/VER35d-required-capability-floor.md",
+    "code/specs/VER08b-runtime-capability-conformance.md",
+    "code/packages/rust/ct-compare",
+    "code/packages/rust/wasm-leb128"
+  ],
+  "builtFrom": [
+    "warrant",
+    "capability-security"
+  ],
+  "usedBy": [],
+  "posts": [],
+  "measuredAt": {
+    "sha": "8c0683c5d06",
+    "date": "2026-12-15"
+  }
+}

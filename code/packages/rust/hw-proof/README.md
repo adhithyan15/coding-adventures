@@ -320,6 +320,42 @@ alone. It checks that the builder really reads each conjunct and that the replay
 control that could have come out the other way is the netlist mutation (`control`,
 `control-index`); the `M-relax` necessity control is not done (see Pending).
 
+## Bricks: the claim a second chip can cite (ING05 K1b)
+
+A brick (an adder, a register file) is proved once, under the chip token `brick`, and a chip cites
+the claim. This crate carries the receipt side. `src/brick.rs` has the full account; in short:
+
+```text
+  claim gate/brick/<name>/<slug>/miter ... kind block bounded - cites - brick <name> v<N> params <p> contract -
+  brick-claim <name> v<N> params <p> module-sha <hnlf> kind <comb|seq> requires <ids> claim-sha sha256:<hex>
+  brick-cite  <name> v<N> params <p> module <M> module-sha <hnlf> claim-sha sha256:<hex> relies <ids>
+```
+
+```rust,ignore
+let tag = BrickTag::new("ripple-adder", 1, "width=4", None)?;
+let claim = Claim::comb("gate/brick/ripple-adder/width4", "", &spec)
+    .with_model_files(&[("adder_spec.rs", src_bytes)])?   // spec digest over a list of files
+    .with_brick(tag);
+let text = hw_proof::gen("brick", &limits, &[Job { claim, net: &net }])?.text;
+let rows = brick::parse_receipt(&text)?.rows;
+let line = brick::derive_claim(&rows, "ripple-adder", 1, "width=4", BrickKind::Comb)?;
+let receipt = brick::with_lines(&text, &[line.render()?])?;
+brick::verify_claims(&brick::parse_receipt(&receipt)?)?;       // what `check` recomputes
+```
+
+`claim-sha` is over `brick-claim-sha 1`, the kind and the listed rows. `gen_brick` / `check_brick`
+generate and check a brick receipt with its claim lines in one call, and `CiteLine::parse_with_verb`
+reads the citation shape under another verb (the K1a lock line). Completeness comes from the receipt's
+own rows: K1a takes the kind and the invariants from the registration.
+
+`check` refuses, as `BrickError`, a claim that lacks a required obligation, a `claim-sha` mismatch,
+a citation that relies on less than its kind needs (comb: the miter; seq: a reset, a functional step
+row, every invariant base and step), a base without its step by exact id, and any malformed line.
+It does **not** check that the chip netlist contains a module with the cited `module-sha`: that is the
+chip's own `check` (K1a and K3). The label (pinned or re-run) is the chip client's statement; the
+report prints it as `(claimed)`. `ca-assurance-report` reads the same lines with its own parser and labels each
+citation **pinned** or **re-run** (VER18 8.8.1).
+
 ## Outcomes
 
 | Outcome | Code | Where it comes from | Test |
@@ -414,6 +450,18 @@ at random or from the oracle's reachability; random reset images; bmc depths on 
 first-violation boundary; a citation scenario; each verdict cross-checked against explicit-state BFS on
 `hnl_flat::Machine`, with tallies asserted as lower bounds so that every verdict is exercised) takes
 about 3 s in release and about 26 s in debug.
+
+## Systems other than a netlist (VER04y slice 6a)
+
+The refine driver runs over a `TransitionSystem` (module `system`): a `Transition` (the AIG
+edges `i`, `s`, `d`, `o`, the ports and an optional `I.init`), an identity, a control provider
+(the sabotages the driver demands) and an optional replay engine. `NetlistSystem` is the
+netlist path and gives byte-identical receipts; `prove_system(&claim, &system, &limits)` is the
+public entry point for another system. A system with no reset pin has no `Rst`; it gets an
+`init` row (`<id>/init`, row kind `init`) and a `refine` row that cites it, and a machine may
+state its own invariant (`Machine::has_inv`, `Machine::inv`), which is obligation (e).
+`tests/system_toy.rs` is a hand-built system that comes out `checked`, with sabotages found
+as W0818-shaped counterexamples.
 
 ## Pending
 

@@ -1346,6 +1346,11 @@ jobs:
           # own currently-empty monotone inventory.
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
+          # Gradle scripts and version catalogs are parsed as data, never run.
+          # Only literal group:name coordinates and plugin ids are accepted;
+          # in-repository com.codingadventures coordinates and includeBuild
+          # edges are local. B06a: the name set may only shrink.
+          python3 code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
           # CI-S15 phase 1: no test may turn an error from the code under test
           # into a pass or skip (print-"skip"-and-return on an error path,
@@ -2471,6 +2476,17 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
+
+      # setup-chrome's install-dependencies runs its own apt index update,
+      # outside apt-install.sh, so a preinstalled vendor source that 403s
+      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
+      # libraries come from the Ubuntu archive. Prune the unused sources first
+      # with the same allowlist the wrapper uses; prune-only stops before apt.
+      - name: Prune unused apt sources before Chrome dependencies
+        if: runner.os == 'Linux'
+        timeout-minutes: 2
+        shell: bash
+        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
 
       - name: Install reviewed Chrome for Testing
         id: chrome
@@ -7264,6 +7280,18 @@ jobs:
         env:
           WARRANT_COMPILER_ENTRY: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
         run: node code/packages/python/neural-graph-vm/tests/run_nn58_warrant.mjs
+      - name: Validate NN59 lifecycle Warrant model
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node tests/validate_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test NN59 lifecycle model admission
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node --experimental-test-coverage --test-coverage-include='**/tests/warrant_admission.mjs' tests/test_warrant_admission.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Validate NN59 release descriptor Warrant model
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node tests/validate_release_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test NN59 release model admission
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node --experimental-test-coverage --test-coverage-include='**/tests/release_warrant_admission.mjs' tests/test_release_warrant_admission.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
 
   # SafeX's ignored million-scalar target is a separate full CI qualification,
   # selected through ci-gates.json and required by the existing roll-up.

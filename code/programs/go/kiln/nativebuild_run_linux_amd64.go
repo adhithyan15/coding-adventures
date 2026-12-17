@@ -18,6 +18,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/nativeaction"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/sandbox"
 )
 
@@ -253,6 +254,7 @@ func executeNativeBuildVersion(control *nativeBuildControl, root, pkg string, pi
 		}
 		if pathErr != nil {
 			runID := prepared.LayoutRunID()
+			retireNativeRequestAssertion(prepared)
 			if cleanupErr := cleanupPreparedNativeRun(prepared); cleanupErr != nil {
 				return nativeBuildFail("CLEANUP", "", 0, runID, cleanupErr)
 			}
@@ -267,10 +269,16 @@ func executeNativeBuildVersion(control *nativeBuildControl, root, pkg string, pi
 func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePreparedRun, stdout io.Writer, sink nativeOutputSink) error {
 	if (prepared.ReceiptVersion == 2 && prepared.Capture == nil) || (prepared.Capture != nil && prepared.ReceiptVersion != 2) {
 		runID := prepared.LayoutRunID()
+		retireNativeRequestAssertion(prepared)
 		if err := cleanupPreparedNativeRun(prepared); err != nil {
 			return nativeBuildFail("CLEANUP", "", 0, runID, err)
 		}
 		return nativeBuildFail("ADMISSION", "", 0, "", errors.New("native snapshot preparation is missing"))
+	}
+	// KILN15 selection is deliberately checked only after the frozen legacy
+	// capture predicate above has retained its exact precedence.
+	if failure := validateNativeRequestAuditSelection(prepared); failure != nil {
+		return rejectNativeRequestAuditSelection(prepared, failure)
 	}
 	cleanupAllowed := true // no child has been attempted yet
 	keepResidue := false
@@ -369,6 +377,12 @@ func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePre
 					break
 				}
 			}
+			if prepared.RequestAudit {
+				if err := prepared.requestAssertion.sealProducts(collected, prepared.Test); err != nil {
+					failure = nativeBuildFail("OUTPUT", "build", 0, prepared.Layout.RunID, err)
+					break
+				}
+			}
 		}
 	}
 
@@ -378,31 +392,44 @@ func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePre
 		}
 	}
 	if failure != nil {
+		retireNativeRequestAssertion(prepared)
 		if keepResidue || !cleanupAllowed {
+			retireNativeRequestAssertion(prepared)
 			_ = prepared.Close()
 			return failure
 		}
 		runID := prepared.LayoutRunID()
 		if cleanupErr := cleanupPreparedNativeRun(prepared); cleanupErr != nil {
+			retireNativeRequestAssertion(prepared)
 			var f *nativeBuildFailure
 			if errors.As(failure, &f) {
 				return nativeBuildFail("CLEANUP", f.Phase, f.Step, runID, cleanupErr)
 			}
 			return nativeBuildFail("CLEANUP", "", 0, runID, cleanupErr)
 		}
+		retireNativeRequestAssertion(prepared)
 		return failure
 	}
 
 	if !cleanupAllowed {
+		retireNativeRequestAssertion(prepared)
 		_ = prepared.Close()
 		return nativeBuildFail("RESIDUE", "", 0, prepared.Layout.RunID, errors.New("run did not reach a cleanup-safe terminal state"))
 	}
 	runID := prepared.Layout.RunID
 	if err := cleanupPreparedNativeRun(prepared); err != nil {
+		retireNativeRequestAssertion(prepared)
 		return nativeBuildFail("CLEANUP", "", 0, runID, err)
 	}
 	var receipt []byte
-	if prepared.Capture != nil {
+	if prepared.RequestAudit {
+		expected, takeErr := prepared.requestAssertion.takeExpectedForAudit()
+		prepared.requestAssertion = nil
+		if takeErr != nil {
+			return nativeBuildFail("INTERNAL", "", 0, "", takeErr)
+		}
+		receipt, err = nativeaction.MakeNativeRequestReceipt(prepared.Capture.core, prepared.Capture.products, expected)
+	} else if prepared.Capture != nil {
 		_, _, receipt, err = prepared.Capture.core.Complete(prepared.Capture.products)
 	} else {
 		receipt, err = encodeNativeReceipt(nativeReceiptFromPlan(prepared.Plan, toolRows, nativeOutputReceiptRows(collected)))
@@ -411,6 +438,7 @@ func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePre
 		if err == nil {
 			err = errors.New("receipt exceeded its admitted size")
 		}
+		retireNativeRequestAssertion(prepared)
 		return nativeBuildFail("INTERNAL", "", 0, "", err)
 	}
 	if !control.commitPublication() {
@@ -432,6 +460,35 @@ func executePreparedNativeBuild(control *nativeBuildControl, prepared *nativePre
 		return nativeBuildFail("INTERNAL", "", 0, "", err)
 	}
 	return nil
+}
+
+func retireNativeRequestAssertion(run *nativePreparedRun) {
+	if run != nil && run.requestAssertion != nil {
+		run.requestAssertion.retire()
+		run.requestAssertion = nil
+	}
+}
+
+func validateNativeRequestAuditSelection(run *nativePreparedRun) error {
+	if run == nil {
+		return errors.New("native request audit owner unavailable")
+	}
+	if !run.RequestAudit && run.requestAssertion == nil {
+		return nil
+	}
+	if run.RequestAudit && run.ReceiptVersion == 2 && run.Capture != nil && run.Capture.core != nil && run.requestAssertion != nil && run.requestAssertion.state == nativeRequestInputsSealed {
+		return nil
+	}
+	return errors.New("native request audit owner unavailable")
+}
+
+func rejectNativeRequestAuditSelection(run *nativePreparedRun, cause error) error {
+	runID := run.LayoutRunID()
+	retireNativeRequestAssertion(run)
+	if err := cleanupPreparedNativeRun(run); err != nil {
+		return nativeBuildFail("CLEANUP", "", 0, runID, err)
+	}
+	return nativeBuildFail("ADMISSION", "", 0, "", cause)
 }
 
 func runNativePlanPhaseSteps(steps []NativePlanStep, visit func(index int, step NativePlanStep) error) error {
@@ -476,8 +533,15 @@ func (p *nativePreparedRun) LayoutRunID() string {
 }
 
 func cleanupPreparedNativeRun(p *nativePreparedRun) error {
+	var retErr error
+	defer func() {
+		if retErr != nil {
+			retireNativeRequestAssertion(p)
+		}
+	}()
 	if p == nil || p.Layout == nil {
-		return errors.New("private run layout is unavailable")
+		retErr = errors.New("private run layout is unavailable")
+		return retErr
 	}
 	var closeErr error
 	if p.Build != nil {
@@ -499,7 +563,8 @@ func cleanupPreparedNativeRun(p *nativePreparedRun) error {
 		cleanupErr = errors.Join(cleanupErr, layout.CloseDescriptors())
 	}
 	p.Layout = nil
-	return errors.Join(closeErr, cleanupErrWithRunID(runID, cleanupErr))
+	retErr = errors.Join(closeErr, cleanupErrWithRunID(runID, cleanupErr))
+	return retErr
 }
 
 func cleanupErrWithRunID(runID string, err error) error {
