@@ -1,5 +1,10 @@
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 # matrix's lock materializes its shim; reference training never builds the addon.
-npm --prefix ../matrix ci --omit=dev --ignore-scripts
+# matrix's compiled entry is built (its TypeScript source entry uses __dirname).
+npm --prefix ../matrix ci --ignore-scripts
+npm run build --prefix ../matrix
 npm ci --ignore-scripts
 npm run build
 npm run test:coverage
