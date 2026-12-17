@@ -25,7 +25,7 @@ for every changed package; they should name the same sibling packages:
 # sed/awk program or word-split by the shell.
 git diff -z --name-only origin/main...HEAD | while IFS= read -r -d '' f; do
   case "$f" in */BUILD|*/BUILD_windows) ;; *) continue ;; esac
-  dir=${f%/*}
+  dir=./${f%/*}   # "./" so a name starting with "-" is never read as an option
   [ -f "$dir/BUILD" ] && [ -f "$dir/BUILD_windows" ] || continue
   comm -3 <(grep -oE '\.\./[a-z0-9-]+' "$dir/BUILD" | sort -u) \
           <(grep -oE '\.\./[a-z0-9-]+' "$dir/BUILD_windows" | sort -u) |
