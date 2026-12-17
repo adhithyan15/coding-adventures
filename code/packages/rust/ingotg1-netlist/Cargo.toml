@@ -1,0 +1,18 @@
+[package]
+name = "ingotg1-netlist"
+version = "0.1.0"
+edition = "2021"
+description = "Ingot-G1 netlist blocks (GPU00 slices G1-02 and G1-05): the chip-local mask unit ig1_mask and the ISA-table-generated shader decoder ig1_decoder with its ir and done flops, built on hnl-builder."
+license = "MIT"
+readme = "README.md"
+
+# Runtime dependencies, all in this repository:
+#   hnl-builder          the netlist builder kit
+#   ingotg1-isa          the ISA opcode table the decoder is generated from (opcodes.rs)
+[dependencies]
+hnl-builder = { path = "../hnl-builder" }
+ingotg1-isa = { path = "../ingotg1-isa" }
+
+[dev-dependencies]
+gate-netlist-format = { path = "../gate-netlist-format" }
+hardware-vm = { path = "../hardware-vm" }
