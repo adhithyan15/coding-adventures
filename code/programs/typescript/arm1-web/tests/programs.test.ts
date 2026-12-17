@@ -5,9 +5,9 @@
  * and verifies the final register state matches the expected result.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { ARM1 } from "@coding-adventures/arm1-simulator";
-import { FIBONACCI, SUM_1_TO_10, ARRAY_MAX, BARREL_SHIFTER_DEMO } from "./programs.js";
+import { FIBONACCI, SUM_1_TO_10, ARRAY_MAX, BARREL_SHIFTER_DEMO } from "../src/simulator/programs.js";
 
 function runProgram(prog: { code: number[]; data?: number[]; dataAddr?: number }): number[] {
   const cpu = new ARM1(4096);
