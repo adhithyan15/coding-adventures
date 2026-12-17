@@ -84,8 +84,14 @@ impl Repo {
     /// Run the CLI against `base` and return each planned package with the
     /// reason the plan gives for it.
     fn plan(&self) -> Vec<(String, String)> {
+        self.plan_with_env(&[])
+    }
+
+    /// `plan`, with extra variables in the environment the CLI inherits.
+    fn plan_with_env(&self, env: &[(&str, &str)]) -> Vec<(String, String)> {
         let plan_file = self.root.join("plan.json");
         let output = Command::new(env!("CARGO_BIN_EXE_build-tool"))
+            .envs(env.iter().copied())
             .args(["--root", self.dir.to_str().unwrap()])
             .args(["--diff-base", "base", "--dry-run", "--emit-plan"])
             .args(["--plan-file", plan_file.to_str().unwrap()])
@@ -208,5 +214,53 @@ fn inter_hunk_context_cannot_hide_a_shared_ci_workflow_edit() {
     assert_eq!(
         repo.plan(),
         pairs(&[("python/a", "forced"), ("python/b", "forced")])
+    );
+}
+
+/// Record `new_tree` as the root tree of the commit whose tree is `old_tree`
+/// in .git/objects/info/commit-graph. Git reads a commit's tree from the
+/// graph and does not check the file's checksum on load.
+fn forge_commit_graph_tree(repo: &Repo, old_tree: &str, new_tree: &str) {
+    let hex = |id: &str| -> Vec<u8> {
+        (0..id.len())
+            .step_by(2)
+            .map(|i| u8::from_str_radix(&id[i..i + 2], 16).unwrap())
+            .collect()
+    };
+    let graph = repo.dir.join(".git/objects/info/commit-graph");
+    let mut data = fs::read(&graph).unwrap();
+    let (old, new) = (hex(old_tree), hex(new_tree));
+    assert_eq!((old.len(), new.len()), (20, 20), "SHA-1 tree ids");
+    let at = data
+        .windows(20)
+        .position(|window| window == old.as_slice())
+        .expect("the tree is recorded in the commit-graph");
+    data[at..at + 20].copy_from_slice(&new);
+    fs::write(&graph, data).unwrap();
+}
+
+#[test]
+fn a_forged_commit_graph_cannot_hide_a_changed_package() {
+    // A planted commit-graph that records the base's tree for HEAD makes the
+    // diff between the merge base and HEAD list nothing. The CLI inherits
+    // GIT_TEST_COMMIT_GRAPH=1 too, which would turn the graph back on over
+    // core.commitGraph=false if the build tool did not override it.
+    let repo = Repo::new("commit_graph");
+    repo.write("code/packages/python/b/BUILD", "echo b\necho b2\n");
+    repo.commit("b");
+    let head_tree = repo.git(&["rev-parse", "HEAD^{tree}"]);
+    let base_tree = repo.git(&["rev-parse", "base^{tree}"]);
+    repo.git(&["commit-graph", "write", "--reachable"]);
+    forge_commit_graph_tree(&repo, &head_tree, &base_tree);
+    // Negative control: a plain git sees no change between the two commits.
+    let base_id = repo.git(&["rev-parse", "base"]);
+    let head_id = repo.git(&["rev-parse", "HEAD"]);
+    assert_eq!(
+        repo.git(&["diff", "--name-only", &base_id, &head_id, "--"]),
+        ""
+    );
+    assert_eq!(
+        repo.plan_with_env(&[("GIT_TEST_COMMIT_GRAPH", "1")]),
+        pairs(&[("python/b", "changed")])
     );
 }

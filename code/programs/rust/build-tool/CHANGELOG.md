@@ -11,21 +11,27 @@ command the build tool runs now goes through one module, `src/gitexec.rs`.
 
 - **Nothing in the repository can make git start a program.** Every call
   passes `--no-pager --work-tree=.` and turns off `core.fsmonitor`,
-  `core.hooksPath`, `core.alternateRefsCommand`, `credential.helper` and
-  `core.askPass`. Diffs add `--no-ext-diff --no-textconv --submodule=short
+  `core.hooksPath`, `core.alternateRefsCommand`, `credential.helper`,
+  `core.askPass` and `core.commitGraph` (and silences
+  `advice.graftFileDeprecated`). Diffs add `--no-ext-diff --no-textconv --submodule=short
   --ignore-submodules=none --no-color --text --no-relative
   --inter-hunk-context=0`. The environment sets `GIT_NO_LAZY_FETCH=1`, an
   empty `GIT_ALLOW_PROTOCOL`, `GIT_TERMINAL_PROMPT=0`,
-  `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1` and
-  `GIT_GRAFT_FILE=/dev/null`, and stdin is the null device. A missing
+  `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1`,
+  `GIT_GRAFT_FILE=/dev/null` and `GIT_TEST_COMMIT_GRAPH=0`, and stdin is the
+  null device. A missing
   object is never fetched, over any transport: repository config would
   choose where the fetch goes and which `http.*` settings it uses.
 - **Repository config cannot reshape what the diff says.** `color.diff`,
   a `-diff` attribute, `core.worktree` with `diff.relative`,
   `diff.interHunkContext` (which fuses a toolchain-line hunk with a nearby
-  shared `run:` edit) and `.git/info/grafts` (which moves the merge base
-  past committed changes) each made the old diffs answer "nothing shared
-  changed". Each now has a real-git test with a negative control.
+  shared `run:` edit), `.git/info/grafts` (which moves the merge base
+  past committed changes) and a forged `.git/objects/info/commit-graph`
+  (git takes a commit's tree from it without checking its checksum) each
+  made a diff answer "nothing shared changed". Each now has a real-git test
+  with a negative control. These cover repository config and info files;
+  someone who can rewrite `.git` outright can still make a diff say less,
+  though git still starts no program and fetches nothing.
 - **Diffs are tree-to-tree only.** `diff_commits` resolves each side with
   `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes the
   merge base itself, and diffs the two object ids. A working-tree diff
@@ -45,7 +51,9 @@ command the build tool runs now goes through one module, `src/gitexec.rs`.
   items skipped) rejects any other way of starting a program or loading
   foreign code (`Command`, `CommandExt`, `pre_exec`, `libc`, `nix`,
   `posix_spawn`, `execvp`, `asm`, `libloading`, `extern` blocks, a `"git"`
-  literal) outside `gitexec.rs` and `executor.rs`. `tests/hardened_git_cli.rs` runs
+  literal, and `include!` or `#[path]`, which pull in code it would not
+  read) in any file under `src/` other than `gitexec.rs` and `executor.rs`.
+  A `#[cfg(test)]` on a field or parameter skips only that field. `tests/hardened_git_cli.rs` runs
   the binary on scratch repositories and reads the plan it writes.
 
 ## Unreleased - raw change paths from git

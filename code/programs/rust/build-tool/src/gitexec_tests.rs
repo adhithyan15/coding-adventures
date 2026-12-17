@@ -62,6 +62,10 @@ const GLOBAL: &[&str] = &[
     "credential.helper=",
     "-c",
     "core.askPass=",
+    "-c",
+    "core.commitGraph=false",
+    "-c",
+    "advice.graftFileDeprecated=false",
 ];
 
 fn strings(items: &[&str]) -> Vec<String> {
@@ -111,6 +115,7 @@ fn git_env_overrides() {
             ("GIT_OPTIONAL_LOCKS", "0"),
             ("GIT_NO_REPLACE_OBJECTS", "1"),
             ("GIT_GRAFT_FILE", "/dev/null"),
+            ("GIT_TEST_COMMIT_GRAPH", "0"),
         ]
     );
 }
@@ -358,12 +363,16 @@ fn without_test_items(tokens: Vec<(usize, Token)>) -> Vec<(usize, Token)> {
             i += 1;
             continue;
         }
-        // Skip the item: to its first ';' at depth 0, or its whole block.
+        // Skip the item: to its first ';' or ',' at depth 0, or its whole
+        // block. An attribute on a field or a match arm ends at a ',' or at
+        // the closing bracket of what holds it; that bracket is not part of
+        // the item and is kept, so the skip never runs past it.
         i += cfg_test.len();
         let mut depth = 0;
         while i < tokens.len() {
             match tokens[i].1 {
-                Token::Punct('{') => depth += 1,
+                Token::Punct('{' | '(' | '[') => depth += 1,
+                Token::Punct('}' | ')' | ']') if depth == 0 => break,
                 Token::Punct('}') => {
                     depth -= 1;
                     if depth == 0 {
@@ -371,7 +380,8 @@ fn without_test_items(tokens: Vec<(usize, Token)>) -> Vec<(usize, Token)> {
                         break;
                     }
                 }
-                Token::Punct(';') if depth == 0 => {
+                Token::Punct(')' | ']') => depth -= 1,
+                Token::Punct(';' | ',') if depth == 0 => {
                     i += 1;
                     break;
                 }
@@ -386,7 +396,8 @@ fn without_test_items(tokens: Vec<(usize, Token)>) -> Vec<(usize, Token)> {
 /// Line numbers where Rust source outside test code could start a program:
 /// a launching name (Command, CommandExt, pre_exec, libc, nix, posix_spawn,
 /// execvp, asm, libloading), an `extern "..."` block or function (foreign
-/// code), or "git" as a whole string.
+/// code), "git" as a whole string, or code this scan would not read:
+/// `include!(...)` and a `#[path = ...]` module.
 fn launch_sites(source: &str) -> Vec<usize> {
     let tokens = without_test_items(lex(source));
     let mut found = Vec::new();
@@ -395,6 +406,14 @@ fn launch_sites(source: &str) -> Vec<usize> {
             Token::Ident(name) if LAUNCH_NAMES.contains(&name.as_str()) => true,
             Token::Ident(name) if name == "extern" => {
                 matches!(tokens.get(index + 1), Some((_, Token::Str(_))))
+            }
+            Token::Ident(name) if name == "include" => {
+                matches!(tokens.get(index + 1), Some((_, Token::Punct('!'))))
+            }
+            Token::Ident(name) if name == "path" => {
+                index >= 2
+                    && tokens[index - 1].1 == Token::Punct('[')
+                    && tokens[index - 2].1 == Token::Punct('#')
             }
             Token::Str(text) => text == "git",
             _ => false,
@@ -427,6 +446,15 @@ fn ratchet_detects_planted_launches() {
         ("let c = 'x'; let q = '\"'; fn l<'a>(s: &'a str) {}", &[]),
         ("let b = b'\"'; let n = b'\\n';", &[]),
         ("let id = std::process::id();", &[]),
+        // An attribute on a field ends at the field, not past the struct.
+        ("struct S { #[cfg(test)] a: u8 }\nfn run() { std::process::Command::new(x); }", &[2]),
+        ("struct S { #[cfg(test)] a: u8, b: u8 }\nuse std::process::Command;", &[2]),
+        ("fn f(#[cfg(test)] a: u8) {}\nuse std::process::Command;", &[2]),
+        ("#[cfg(test)]\nfn t(a: u8, b: u8) { Command::new(x); }\nfn g() {}", &[]),
+        // Code from elsewhere is not scanned, so pulling it in is flagged.
+        ("include!(\"other.rs\");", &[1]),
+        ("#[path = \"x.rs\"]\nmod x;", &[1]),
+        ("let path = 1; let include = 2; let p = std::path::Path::new(\"a\");", &[]),
     ];
     for (source, lines) in cases {
         assert_eq!(launch_sites(source), *lines, "{source}");
@@ -436,16 +464,28 @@ fn ratchet_detects_planted_launches() {
 #[test]
 fn only_gitexec_and_executor_start_programs() {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
-    let mut files: Vec<PathBuf> = fs::read_dir(&src)
-        .unwrap()
-        .map(|entry| entry.unwrap().path())
-        .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
-        .collect();
+    // Every .rs file under src/, in subdirectories too.
+    let mut files = Vec::new();
+    let mut dirs = vec![src.clone()];
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(&dir).unwrap() {
+            let path = entry.unwrap().path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|ext| ext == "rs") {
+                files.push(path);
+            }
+        }
+    }
     files.sort();
     assert!(files.len() > 10);
     let mut offenders = Vec::new();
     for path in files {
-        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        let name = path
+            .strip_prefix(&src)
+            .unwrap()
+            .to_string_lossy()
+            .replace('\\', "/");
         // This file is test code (main.rs declares it under #[cfg(test)]).
         if LAUNCHERS.contains(&name.as_str()) || name == "gitexec_tests.rs" {
             continue;
@@ -1112,6 +1152,77 @@ fn inter_hunk_context_cannot_fuse_ci_workflow_hunks() {
     let patch = get_file_diff(&h.dir, "base", CI, T).expect("the patch was unreadable");
     assert_eq!(patch.matches("\n@@ ").count(), 2, "{patch}");
     assert!(analyze_ci_workflow_changes(&h.dir, "base").requires_full_rebuild);
+}
+
+/// Record `new_tree` as the root tree of the commit whose tree is `old_tree`.
+/// Git takes a commit's tree from .git/objects/info/commit-graph instead of
+/// reading the commit object, and does not check the file's trailing
+/// checksum when it loads it, so swapping the 20 bytes is enough.
+fn forge_commit_graph_tree(h: &Hostile, old_tree: &str, new_tree: &str) {
+    let graph = h.dir.join(".git/objects/info/commit-graph");
+    let mut data = fs::read(&graph).unwrap();
+    let (old, new) = (sha1_bytes(old_tree), sha1_bytes(new_tree));
+    let hits: Vec<usize> = data
+        .windows(20)
+        .enumerate()
+        .filter(|(_, window)| *window == old.as_slice())
+        .map(|(at, _)| at)
+        .collect();
+    assert_eq!(hits.len(), 1, "the tree is recorded exactly once");
+    data[hits[0]..hits[0] + 20].copy_from_slice(&new);
+    fs::write(&graph, data).unwrap();
+}
+
+fn sha1_bytes(hex: &str) -> Vec<u8> {
+    assert_eq!(hex.len(), 40, "a SHA-1 id: {hex}");
+    (0..40)
+        .step_by(2)
+        .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).unwrap())
+        .collect()
+}
+
+#[test]
+fn commit_graph_cannot_swap_a_commits_tree() {
+    // A planted commit-graph that records the base's tree for HEAD makes the
+    // diff between the two commit ids (the only diff shape diff_commits
+    // runs) list nothing, while git exits 0.
+    let h = Hostile::new().ci_edit();
+    let (base_id, head_id) = (h.git(&["rev-parse", "base"]), h.git(&["rev-parse", "HEAD"]));
+    let head_tree = h.git(&["rev-parse", "HEAD^{tree}"]);
+    let base_tree = h.git(&["rev-parse", "base^{tree}"]);
+    h.git(&["commit-graph", "write", "--reachable"]);
+    forge_commit_graph_tree(&h, &head_tree, &base_tree);
+    let (out, ok) = h.plain(&["diff", "--name-only", &base_id, &head_id, "--"], &[]);
+    assert!(ok && out.is_empty(), "negative control: {out}");
+    assert_eq!(get_changed_files(&h.dir, "base"), vec![CI.to_string()]);
+    assert_read_ci_edit(&h, "forged commit-graph");
+    // Each layer is needed. Without the -c setting the graph is on by
+    // default; an inherited GIT_TEST_COMMIT_GRAPH=1 that won over the
+    // environment override would make git ignore core.commitGraph=false.
+    // (tests/hardened_git_cli.rs checks the override against an inherited
+    // value through the binary.)
+    let full = git_args("diff", &["--name-only", &base_id, &head_id, "--"]);
+    let at = full
+        .iter()
+        .position(|arg| arg == "core.commitGraph=false")
+        .expect("core.commitGraph=false is a hardened argument");
+    let without_config: Vec<String> = full[..at - 1]
+        .iter()
+        .chain(&full[at + 1..])
+        .cloned()
+        .collect();
+    let layer = hardened_layer(&h.dir, &without_config, &[]);
+    assert!(
+        layer.status.success() && layer.stdout.is_empty(),
+        "without core.commitGraph=false"
+    );
+    let layer = hardened_layer(&h.dir, &full, &[("GIT_TEST_COMMIT_GRAPH", "1")]);
+    assert!(
+        layer.status.success() && layer.stdout.is_empty(),
+        "GIT_TEST_COMMIT_GRAPH=1"
+    );
+    let layer = hardened_layer(&h.dir, &full, &[]);
+    assert_eq!(String::from_utf8_lossy(&layer.stdout), format!("{CI}\n"));
 }
 
 #[test]
