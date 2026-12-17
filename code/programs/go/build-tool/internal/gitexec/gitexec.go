@@ -38,17 +38,26 @@
 //
 // Command-line -c settings take precedence over every configuration file,
 // so the repository cannot turn them back on; they also reach the child
-// processes git starts (through GIT_CONFIG_PARAMETERS). A diff also gets
+// processes git starts (through GIT_CONFIG_PARAMETERS). A diff also gets,
+// right after "diff":
 //
-//	--no-ext-diff --no-textconv --submodule=short
+//	--no-ext-diff --no-textconv   no external diff, no content filter
+//	--submodule=short             no child diff inside a submodule
+//	--ignore-submodules=none      .gitmodules "ignore = all" or
+//	                              diff.ignoreSubmodules cannot hide a
+//	                              changed submodule from the change list
+//	--no-color --text             color.diff=always or a "-diff" / binary
+//	                              attribute cannot turn a patch into text
+//	                              the caller reads as "no changed lines"
 //
-// right after "diff". The environment is the inherited one, plus:
+// The environment is the inherited one, plus:
 //
 //	GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
 //	GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
 //	                           older gits; repository config cannot widen it
 //	GIT_TERMINAL_PROMPT=0      never wait for a password
 //	GIT_OPTIONAL_LOCKS=0       do not write the index while reading
+//	GIT_NO_REPLACE_OBJECTS=1   refs/replace cannot swap what a diff sees
 //
 // No fetch at all, not even over https. A fetch's destination is chosen by
 // the repository (remote.<name>.url, url.<base>.insteadOf), and its http.*
@@ -75,6 +84,7 @@
 package gitexec
 
 import (
+	"context"
 	"os"
 	"os/exec"
 )
@@ -95,7 +105,10 @@ var globalArgs = []string{
 }
 
 // diffArgs go right after "diff".
-var diffArgs = []string{"--no-ext-diff", "--no-textconv", "--submodule=short"}
+var diffArgs = []string{
+	"--no-ext-diff", "--no-textconv", "--submodule=short",
+	"--ignore-submodules=none", "--no-color", "--text",
+}
 
 // hardenedEnv is appended to the inherited environment.
 var hardenedEnv = []string{
@@ -103,6 +116,7 @@ var hardenedEnv = []string{
 	"GIT_ALLOW_PROTOCOL=",
 	"GIT_TERMINAL_PROMPT=0",
 	"GIT_OPTIONAL_LOCKS=0",
+	"GIT_NO_REPLACE_OBJECTS=1",
 }
 
 // Args returns the full argument list for running git in dir with the
@@ -111,7 +125,8 @@ var hardenedEnv = []string{
 //
 //	Args("diff", "--name-only", "a...b")
 //	  → --no-pager -c core.fsmonitor=false … -c core.askPass=
-//	    diff --no-ext-diff --no-textconv --submodule=short --name-only a...b
+//	    diff --no-ext-diff --no-textconv --submodule=short
+//	    --ignore-submodules=none --no-color --text --name-only a...b
 func Args(subcommand string, args ...string) []string {
 	out := make([]string, 0, len(globalArgs)+1+len(diffArgs)+len(args))
 	out = append(out, globalArgs...)
@@ -130,8 +145,17 @@ func Env() []string {
 
 // Command returns a git command that runs subcommand in dir, hardened as
 // described above. The caller sets Stdout/Stderr and runs it.
+//
+// Standard input is left nil, which Go connects to the null device, so a
+// configuration include of /dev/stdin cannot read the build tool's input.
 func Command(dir, subcommand string, args ...string) *exec.Cmd {
-	cmd := exec.Command("git", Args(subcommand, args...)...)
+	return CommandContext(context.Background(), dir, subcommand, args...)
+}
+
+// CommandContext is Command bound to ctx: git is killed when ctx ends. A
+// configuration include pointed at a FIFO otherwise blocks git forever.
+func CommandContext(ctx context.Context, dir, subcommand string, args ...string) *exec.Cmd {
+	cmd := exec.CommandContext(ctx, "git", Args(subcommand, args...)...)
 	cmd.Dir = dir
 	cmd.Env = Env()
 	return cmd

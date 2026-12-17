@@ -24,7 +24,8 @@ func TestArgs(t *testing.T) {
 		want []string
 	}{
 		{"diff", []string{"--name-only", "a...b", "--"}, append(append([]string{}, global...),
-			"diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--name-only", "a...b", "--",
+			"diff", "--no-ext-diff", "--no-textconv", "--submodule=short",
+			"--ignore-submodules=none", "--no-color", "--text", "--name-only", "a...b", "--",
 		)},
 		{"ls-files", []string{"-z"}, append(append([]string{}, global...), "ls-files", "-z")},
 	}
@@ -49,6 +50,7 @@ func TestEnvOverridesInheritedValues(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0",
+		"GIT_NO_REPLACE_OBJECTS": "1",
 	} {
 		if got, ok := last[k]; !ok || got != want {
 			t.Errorf("%s = %q, want %q", k, got, want)

@@ -389,3 +389,139 @@ func run(t *testing.T, dir string, env []string, name string, args ...string) {
 		t.Fatalf("%s %v: %v\n%s", name, args, err, out)
 	}
 }
+
+// fetchRefused are git's reasons for refusing a lazy fetch: the first from
+// GIT_NO_LAZY_FETCH, the second from an empty GIT_ALLOW_PROTOCOL.
+var fetchRefused = []string{"lazy fetching disabled", "not allowed"}
+
+// partialCloneWithTrappedUploadPack claims a partial clone with the demo
+// tree missing and upload-pack planted, and checks the trap is live.
+func partialCloneWithTrappedUploadPack(t *testing.T) hostileRepo {
+	h, trap := newHostileRepo(t)
+	tree := h.git("rev-parse", "HEAD:code/packages/go/demo")
+	h.git("config", "core.repositoryformatversion", "1")
+	h.git("config", "extensions.partialClone", "origin")
+	h.git("config", "remote.origin.promisor", "true")
+	h.git("config", "remote.origin.url", h.dir)
+	h.git("config", "remote.origin.uploadpack", trap)
+	h.git("config", "protocol.file.allow", "always")
+	h.git("config", "--unset", "diff.external")
+	if err := os.Remove(filepath.Join(h.dir, ".git", "objects", tree[:2], tree[2:])); err != nil {
+		t.Fatal(err)
+	}
+	h.plainGit("diff", "--name-only", "base...HEAD", "--")
+	if !h.tripped() {
+		t.Fatal("negative control: a plain diff did not lazy-fetch")
+	}
+	return h
+}
+
+// TestBuildToolGitFetchRefusalIsTheReason: the hardened diff fails because
+// the fetch was refused, not for some other reason, and each of the two
+// fetch-blocking variables refuses it on its own. GIT_NO_LAZY_FETCH needs
+// git 2.44 or a backport; an empty GIT_ALLOW_PROTOCOL works on every git.
+func TestBuildToolGitFetchRefusalIsTheReason(t *testing.T) {
+	h := partialCloneWithTrappedUploadPack(t)
+	diff := func(extraEnv ...string) string {
+		cmd := gitexec.Command(h.dir, "diff", "--name-only", "base...HEAD", "--")
+		cmd.Env = append(cmd.Env, extraEnv...)
+		var stderr bytes.Buffer
+		cmd.Stderr = &stderr
+		if err := cmd.Run(); err == nil {
+			t.Fatalf("diff %v succeeded without the missing tree", extraEnv)
+		}
+		if h.tripped() {
+			t.Fatalf("diff %v ran upload-pack", extraEnv)
+		}
+		return stderr.String()
+	}
+	both := diff()
+	if !strings.Contains(both, fetchRefused[0]) && !strings.Contains(both, fetchRefused[1]) {
+		t.Fatalf("hardened diff failed for another reason: %s", both)
+	}
+	// Protocol layer alone (lazy fetch re-enabled).
+	if got := diff("GIT_NO_LAZY_FETCH=0"); !strings.Contains(got, "not allowed") {
+		t.Fatalf("empty GIT_ALLOW_PROTOCOL alone: %s", got)
+	}
+	// Lazy-fetch layer alone (file transport re-allowed), where git has it.
+	if got := diff("GIT_ALLOW_PROTOCOL=file"); !strings.Contains(got, "lazy fetching disabled") {
+		t.Logf("this git predates GIT_NO_LAZY_FETCH; only the protocol layer protects it: %s", got)
+	}
+}
+
+// ciEditRepo commits a shared (non-toolchain) ci.yml edit, which a clean
+// config classifies as needing a full rebuild.
+func ciEditRepo(t *testing.T) hostileRepo {
+	h, _ := newHostileRepo(t)
+	h.git("config", "--unset", "diff.external")
+	h.git("config", "--unset", "core.fsmonitor")
+	h.git("config", "--unset", "diff.trap.textconv")
+	h.write(CIWorkflowPath, "jobs:\n  build:\n    runs-on: ubuntu-latest\n")
+	h.git("add", "-A")
+	h.git("commit", "-qm", "ci")
+	h.git("branch", "-f", "base")
+	h.write(CIWorkflowPath, "jobs:\n  build:\n    runs-on: ubuntu-24.04\n")
+	h.git("add", "-A")
+	h.git("commit", "-qm", "ci change")
+	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+		t.Fatal("a runs-on edit must force a full rebuild")
+	}
+	return h
+}
+
+func plainOutput(h hostileRepo, args ...string) string {
+	cmd := exec.Command("git", args...)
+	cmd.Dir = h.dir
+	cmd.Env = h.env
+	out, _ := cmd.Output()
+	return string(out)
+}
+
+// TestCIWorkflowPatchSurvivesHostileFormatting: color.diff=always, a
+// "-diff" attribute or a binary diff driver turn the ci.yml patch into
+// text with no "+"/"-" lines while git still exits 0. The hardened diff
+// must still see the shared edit.
+func TestCIWorkflowPatchSurvivesHostileFormatting(t *testing.T) {
+	h := ciEditRepo(t)
+	patchArgs := []string{"diff", "--unified=0", "base...HEAD", "--", CIWorkflowPath}
+	for _, key := range []string{"color.diff", "color.ui"} {
+		h.git("config", key, "always")
+		if !strings.Contains(plainOutput(h, patchArgs...), "\x1b[") {
+			t.Fatalf("negative control: %s did not color", key)
+		}
+		if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+			t.Fatalf("%s hid the shared ci.yml edit", key)
+		}
+		h.git("config", "--unset", key)
+	}
+	for _, c := range []struct{ attributes, key, value string }{
+		{CIWorkflowPath + " -diff\n", "", ""},
+		{CIWorkflowPath + " diff=bin\n", "diff.bin.binary", "true"},
+	} {
+		h.write(".git/info/attributes", c.attributes)
+		if c.key != "" {
+			h.git("config", c.key, c.value)
+		}
+		if !strings.Contains(plainOutput(h, patchArgs...), "Binary files") {
+			t.Fatalf("negative control: %q did not make the patch binary", c.attributes)
+		}
+		if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+			t.Fatalf("%q hid the shared ci.yml edit", c.attributes)
+		}
+	}
+}
+
+// TestModeOnlyCIWorkflowChangeSelectsEveryToolchain: a header with no hunk
+// has no lines to classify, and the edit is real.
+func TestModeOnlyCIWorkflowChangeSelectsEveryToolchain(t *testing.T) {
+	h := ciEditRepo(t)
+	h.git("branch", "-f", "base")
+	h.git("update-index", "--chmod=+x", CIWorkflowPath)
+	h.git("commit", "-qm", "mode only")
+	if _, err := getFileDiff(h.dir, "base", CIWorkflowPath); err == nil {
+		t.Fatal("a hunk-less patch read as a classifiable answer")
+	}
+	if change := AnalyzeCIWorkflowChanges(h.dir, "base"); len(change.Toolchains) != len(ciWorkflowToolchainMarkers) {
+		t.Fatalf("mode-only ci.yml change = %+v, want every toolchain", change)
+	}
+}

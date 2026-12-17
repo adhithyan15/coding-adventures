@@ -25,7 +25,13 @@ A repository's own `.git/config` could make those commands run programs:
   - `-c core.alternateRefsCommand=`, which a lazy fetch in a repository with
     alternates otherwise runs
   - `-c credential.helper=` and `-c core.askPass=`
-- It adds `--no-ext-diff --no-textconv --submodule=short` to every `diff`.
+- It adds `--no-ext-diff --no-textconv --submodule=short` to every `diff`,
+  plus:
+  - `--ignore-submodules=none`, so repository config cannot hide a changed
+    submodule;
+  - `--no-color --text`, so `color.diff=always` or a `-diff`/binary
+    attribute cannot turn the `ci.yml` patch into text with no `+`/`-`
+    lines (which read as "nothing changed").
 - It appends these variables to the inherited environment:
   - `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`: git never
     fetches, not even over https, because the repository chooses a fetch's
@@ -35,6 +41,7 @@ A repository's own `.git/config` could make those commands run programs:
     partial clone, now fetches the `ci.yml` and BUILD-front blobs in a
     workflow step before the build tool runs.
   - `GIT_TERMINAL_PROMPT=0`
+  - `GIT_NO_REPLACE_OBJECTS=1`
   - `GIT_OPTIONAL_LOCKS=0`
 
 Command-line `-c` settings and these variables take precedence over
@@ -43,7 +50,10 @@ git starts. The user's own system and global configuration (for example
 `safe.directory`) are still read.
 
 `AnalyzeCIWorkflowChanges` now fails closed. If git cannot produce the
-`ci.yml` patch, every toolchain is selected. Before this change an
+`ci.yml` patch, every toolchain is selected. That includes a diff that
+runs past 30 seconds (new `gitexec.CommandContext`; a config include
+pointed at a FIFO blocks forever) and a patch with a file header but no
+hunk, such as a mode-only change. Before this change an
 unreadable patch read as "no toolchain-scoped change".
 
 Tests:
@@ -64,7 +74,12 @@ Tests:
     `credential.helper` and `core.askPass`;
   - `diff.submodule=diff` with a planted `diff.external` in the submodule's
     own config;
-  - fail-closed toolchain selection when the patch cannot be read.
+  - fail-closed toolchain selection when the patch cannot be read;
+  - git's own stderr reason for each refused fetch, and each of
+    `GIT_NO_LAZY_FETCH` and the empty `GIT_ALLOW_PROTOCOL` refusing alone;
+  - `color.diff`, `color.ui`, `-diff` and a binary diff driver that cannot
+    hide a shared `ci.yml` edit; a mode-only edit; a FIFO include that
+    times out (Unix only).
 - A ratchet test fails if any non-test file outside `internal/gitexec` calls
   `exec.Command("git", ...)`. A planted call confirmed it works.
 

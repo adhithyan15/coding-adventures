@@ -51,7 +51,11 @@ the workflow fetch the needed blobs (a plain `git diff --stat` over the
 needed paths) before the build tool runs, under the workflow's authority.
 
 Also make callers fail closed when git cannot answer. The empty patch read
-as "no toolchain changed".
+as "no toolchain changed". "Exit code 0" is not "answered": repository
+config can also change *what* git prints. `color.diff=always` prefixes every
+line with an escape, and a `-diff` attribute prints "Binary files differ",
+so a parser looking for `+`/`-` lines sees none. Pass `--no-color --text`,
+and treat a file header with no hunk as unreadable.
 
 A ratchet test then fails on any other `exec.Command("git", ...)`.
 

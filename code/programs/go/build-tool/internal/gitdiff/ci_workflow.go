@@ -1,8 +1,11 @@
 package gitdiff
 
 import (
+	"context"
+	"errors"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 )
@@ -346,21 +349,54 @@ func mergeToolchainSet(dst, src map[string]bool) {
 	}
 }
 
+// fileDiffTimeout bounds each patch diff. A configuration include pointed
+// at a FIFO otherwise blocks git forever; past this the patch counts as
+// unreadable and every toolchain is selected.
+var fileDiffTimeout = 30 * time.Second
+
+// errUnreadablePatch reports a patch git produced but this file cannot
+// classify (a file header with no hunk).
+var errUnreadablePatch = errors.New("patch has a file header but no hunk")
+
 // getFileDiff returns the zero-context patch of one file since diffBase,
 // trying the merge base first and the two tips second. An error means git
 // gave no usable answer, which callers must not read as "no change".
 func getFileDiff(repoRoot, diffBase, relativePath string) (string, error) {
-	// gitexec adds --no-ext-diff and --no-textconv: a patch-mode diff would
+	// gitexec adds --no-ext-diff and --no-textconv (a patch-mode diff would
 	// otherwise run diff.external or a textconv driver named by the
-	// repository's own config (issue #21793).
-	out, err := gitexec.Command(repoRoot, "diff", "--unified=0", diffBase+"...HEAD", "--", relativePath).Output()
+	// repository's own config, issue #21793) and --no-color --text (so
+	// color.diff=always or a "-diff" attribute cannot hide the lines).
+	run := func(revisions ...string) ([]byte, error) {
+		ctx, cancel := context.WithTimeout(context.Background(), fileDiffTimeout)
+		defer cancel()
+		args := append([]string{"--unified=0"}, revisions...)
+		args = append(args, "--", relativePath)
+		return gitexec.CommandContext(ctx, repoRoot, "diff", args...).Output()
+	}
+	out, err := run(diffBase + "...HEAD")
 	if err != nil {
-		out, err = gitexec.Command(repoRoot, "diff", "--unified=0", diffBase, "HEAD", "--", relativePath).Output()
+		out, err = run(diffBase, "HEAD")
 		if err != nil {
 			return "", err
 		}
 	}
+	if !isReadablePatch(string(out)) {
+		return "", errUnreadablePatch
+	}
 	return string(out), nil
+}
+
+// isReadablePatch reports whether a patch is empty or carries hunks this
+// file can classify. A file header ("diff --git") with no "@@" hunk means
+// git described the change some other way ("Binary files ... differ", a
+// mode change); reading that as "no changed lines" would select no
+// toolchain for a real edit.
+//
+//	""                                       → true  (no change)
+//	"diff --git a/x b/x\n…\n@@ -1 +1 @@\n…" → true
+//	"diff --git a/x b/x\nBinary files …"     → false
+func isReadablePatch(patch string) bool {
+	return patch == "" || strings.HasPrefix(patch, "@@ ") || strings.Contains(patch, "\n@@ ")
 }
 
 // SortedToolchains returns the toolchain keys in a stable order for logging.
