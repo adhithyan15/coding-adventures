@@ -36,6 +36,12 @@ class TestGitExec < Minitest::Test
   CI = BuildTool::CIWorkflow::CI_WORKFLOW_PATH
   LIB = Pathname(__dir__).parent / "lib" / "build_tool"
   TOOL_DIR = Pathname(__dir__).parent
+  # Git's reasons for refusing a lazy fetch: the first from GIT_NO_LAZY_FETCH
+  # (gits 2.44 to 2.55 print it), the second from the empty
+  # GIT_ALLOW_PROTOCOL. Newer gits refuse under GIT_NO_LAZY_FETCH without a
+  # word and report only the missing object, so a test proving *why* git
+  # failed also accepts stderr naming the object it dropped
+  # (failed_on_missing?).
   FETCH_REFUSED = ["lazy fetching disabled", "not allowed"].freeze
 
   GLOBAL = [
@@ -381,6 +387,13 @@ class TestGitExec < Minitest::Test
 
   # -- 4. No fetch -----------------------------------------------------------
 
+  # Whether git failed on the dropped object: a stated refusal, or its id.
+  def failed_on_missing?(stderr, dropped)
+    FETCH_REFUSED.any? { |r| stderr.include?(r) } || stderr.include?(dropped)
+  end
+
+  # Makes h a partial clone whose upload-pack is the trap, drops one tree,
+  # and returns that tree's id.
   def partial_clone_with_trapped_upload_pack(h)
     tree = h.git("rev-parse", "HEAD:code/packages/ruby/demo")
     h.claim_partial_clone(h.dir.to_s)
@@ -389,35 +402,49 @@ class TestGitExec < Minitest::Test
     h.drop_object(tree)
     h.plain("diff", "--name-only", "base...HEAD", "--")
     assert h.tripped?, "negative control: a plain diff did not lazy-fetch"
+    tree
   end
 
   def test_no_lazy_fetch_runs_upload_pack
     hostile do |h|
-      partial_clone_with_trapped_upload_pack(h)
+      tree = partial_clone_with_trapped_upload_pack(h)
       assert_nil BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
       refute h.tripped?, "the build tool's git lazy-fetched, running upload-pack"
       result = GitExec.diff_commits(h.dir, "base", "HEAD", "--name-only")
       refute result.ok
-      assert FETCH_REFUSED.any? { |r| result.stderr.include?(r) }, result.stderr
+      assert failed_on_missing?(result.stderr, tree), result.stderr
       refute h.tripped?
     end
   end
 
   def test_each_fetch_layer_holds_on_its_own
     hostile do |h|
-      partial_clone_with_trapped_upload_pack(h)
+      tree = partial_clone_with_trapped_upload_pack(h)
+      diff = lambda do |overrides|
+        _out, err, status = Open3.capture3(GitExec.git_env.merge(overrides), "git",
+          *GitExec.git_args("diff", "--name-only", "base", "HEAD", "--"), chdir: h.dir.to_s)
+        [err, status, h.tripped?]
+      end
+      # Control: with both layers off, the rest of the hardening does not stop
+      # the fetch. So a refusal below is that one layer's own.
+      _err, _status, tripped = diff.call("GIT_NO_LAZY_FETCH" => "0", "GIT_ALLOW_PROTOCOL" => "file")
+      assert tripped, "control: the hardened git with both layers off did not fetch"
       {"GIT_NO_LAZY_FETCH" => ["GIT_ALLOW_PROTOCOL", "file", "lazy fetching disabled"],
        "GIT_ALLOW_PROTOCOL" => ["GIT_NO_LAZY_FETCH", "0", "not allowed"]}.each do |kept, (dropped, value, reason)|
-        env = GitExec.git_env.merge(dropped => value)
-        _out, err, status = Open3.capture3(env, "git",
-          *GitExec.git_args("diff", "--name-only", "base", "HEAD", "--"), chdir: h.dir.to_s)
-        if kept == "GIT_NO_LAZY_FETCH" && !err.include?(reason)
-          h.tripped? # this git predates GIT_NO_LAZY_FETCH
+        err, status, tripped = diff.call(dropped => value)
+        # A git without GIT_NO_LAZY_FETCH (before 2.44, unless backported)
+        # fetches: only the protocol layer protects it, which the next pass
+        # checks. Say so rather than pass quietly.
+        if kept == "GIT_NO_LAZY_FETCH" && tripped && !err.include?(reason)
+          warn "this git ignores GIT_NO_LAZY_FETCH"
           next
         end
-        refute status.success?
-        assert_includes err, reason, "#{kept} alone"
-        refute h.tripped?, "#{kept} alone did not stop upload-pack"
+        refute status.success?, "#{kept} alone: git succeeded"
+        refute tripped, "#{kept} alone did not stop upload-pack"
+        # Gits from 2.56 refuse under GIT_NO_LAZY_FETCH without a word and
+        # name only the missing object.
+        assert err.include?(reason) || (kept == "GIT_NO_LAZY_FETCH" && err.include?(tree)),
+          "#{kept} alone failed for another reason: #{err}"
       end
     end
   end
@@ -578,6 +605,9 @@ class TestGitExec < Minitest::Test
     new_id = [new_tree].pack("H*")
     assert_equal [20, 20], [old_id.bytesize, new_id.bytesize], "SHA-1 tree ids"
     assert_equal 1, data.scan(old_id).size, "the tree is recorded exactly once"
+    # Git writes the file read-only. Root writes over that anyway; a CI
+    # runner's user cannot, so make it writable first.
+    graph.chmod(0o600)
     graph.binwrite(data.sub(old_id, new_id))
   end
 

@@ -35,6 +35,14 @@ runs now goes through one helper, `BuildTool::GitExec`.
   though git still starts no program and fetches nothing.
   Each has a real-git test with a negative control showing an unhardened
   git is fooled.
+- **The hardening tests hold on newer gits and for non-root users.** Git
+  2.56 refuses a lazy fetch under `GIT_NO_LAZY_FETCH` without printing
+  "lazy fetching disabled" and reports only the missing object, so the
+  fetch tests prove why git failed by a stated refusal or by stderr naming
+  the dropped tree. The lazy-fetch layer test skips only when the trap
+  actually ran (a git without `GIT_NO_LAZY_FETCH`: before 2.44, unless backported); before, it also skipped silently on
+  2.56. The commit-graph forger makes git's read-only file writable before
+  writing it, so it works as a CI runner's user, not only as root.
 - **Diffs are tree-to-tree only.** `GitExec.diff_commits` resolves each side
   with `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes
   the merge base itself, and diffs the two object ids. A working-tree diff
