@@ -35,9 +35,11 @@ from dataclasses import dataclass
 # ---------------------------------------------------------------------------------------
 # 1. The interval grammar (README 4.2 step 2).
 #
-# The first three alternatives are copied unchanged from feasibility/interval_agreement.py
-# (whose digest is pinned in README 3.1), so the label counts below can be traced back to
-# the feasibility counts. Each match is turned into (days, tolerance):
+# The three alternatives are those of feasibility/interval_agreement.py (whose digest is
+# pinned in README 3.1), so the label counts can be traced back to the feasibility counts.
+# One change, from the round-1 audit (README 4.5): a number right after "<digit>." is the
+# fraction of a decimal ("3.5 hours from" is not "5 hours from"), so it does not start a
+# phrase. Each match is turned into (days, tolerance):
 #
 #     phrase                                  days        tolerance
 #     "N days after/post/following/..."       N           0
@@ -54,7 +56,7 @@ NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 
        "nine": 9, "ten": 10, "a": 1}
 
 PHRASE = re.compile(
-    r"\b(?P<n>\d+|one|two|three|four|five|six|seven|eight|nine|ten|a)\s+"
+    r"(?<!\d\.)\b(?P<n>\d+|one|two|three|four|five|six|seven|eight|nine|ten|a)\s+"
     r"(?P<u>minutes?|mins?|hours?|hrs?|days?|weeks?)\s+(?:after|post|following|later|from)\b"
     r"|\b(?:the\s+)?(?P<rel>next|following|same)\s+(?:day|morning|evening|night)\b"
     r"|\bwithin\s+(?:\d+|one|two|a\s+few|a)\s+(?P<wu>minutes?|mins?|hours?|hrs?)\b",
@@ -88,7 +90,7 @@ def stated(m: re.Match) -> tuple[int, int] | None:
 
 
 def family(m: re.Match) -> str:
-    """The phrase family, used to stratify the audit (README 4.4)."""
+    """The phrase family, used to stratify the audit (README 4.4). Unchanged in v2."""
     if m.group("rel"):
         return "relative_day"
     if m.group("wu"):
@@ -98,34 +100,61 @@ def family(m: re.Match) -> str:
 
 
 # ---------------------------------------------------------------------------------------
-# 2. The context filter (README 4.2 steps 5 and 6), as implemented.
+# 2. The context filter (README 4.2 steps 5 and 6), revision v2 (README 4.5).
 #
-# The spec names onset verbs, a vaccination anchor, recovery words and drug words. The
-# rule that combines them is the *nearest cue in the same sentence*:
+# v1 (commit ba29453) used one rule for every phrase: the cue nearest the phrase in the
+# same sentence decides (onset verb keeps; recovery or drug word drops), and with no cue a
+# vaccine word anywhere in the sentence keeps. The round-1 audit (200 labels) found 16
+# wrong and 9 partial labels, which failed the gate. The wrong ones fell into five
+# categories, and v2 adds one rule for each, in this order:
+#
+#   category (round-1 count)                      v2 rule
+#   decimal mis-parse (2)                         grammar: no phrase right after "<digit>."  (R0)
+#   a second, disagreeing interval in the         drop if another phrase in the same sentence
+#     sentence, i.e. timed from another event (1) states a different interval             (R1)
+#   timed from another event, "N minutes after    "N unit after/post/following/from" must be
+#     passing out", "N hours from onset" (2+1)    followed within 4 words by a vaccine word (R2)
+#   duration / persistence / recovery: "lasted",  more negative cues: lasted, lasting, persist*,
+#     "persisting", "went away", "better",        until, continu*, went away, gone, better;
+#     "for 15 minutes after" (5)                  and "for" right before the phrase drops it (R3)
+#   same-day co-administration, advice, other     relative-day ("next/same day") and "N unit
+#     events on that day: "also received",        later" phrases need an onset verb as the
+#     "was vaccinated with", "left the room" (7)  nearest cue; a vaccine word alone no longer
+#                                                 keeps them; "also received", "vaccinated
+#                                                 with" are drug cues                        (R4)
+#
+# The onset-verb list gains the forms that clean round-1 labels used and v1 lacked
+# (appeared, broke out, became, occurred/occurring, felt, complained). Nothing here was
+# tuned on round 2: round 2 is a fresh sample that measures v2.
+#
+# The nearest-cue rule itself is unchanged:
 #
 #     cue nearest the phrase      decision
-#     onset verb                  keep      ("... the next day she developed a rash")
-#     recovery word               drop      ("... the rash resolved the next day")
-#     drug administration         drop      ("... took ibuprofen the same day")
-#     (no cue) + vaccine word     keep      ("2 days after the vaccine, rash on arm")
-#     (no cue), no vaccine word   drop
+#     onset verb                  keep
+#     recovery/duration word      drop
+#     drug / co-administration    drop
+#     (no cue)                    keep only for "after"-type phrases (anchored by R2) and
+#                                 "within" phrases with a vaccine word in the sentence
 #
-# Distance is in characters between the phrase and the cue. A tie between a positive and
-# a negative cue goes to the negative one (the filter's job is to remove doubtful labels).
-# "started on X" / "started taking X" is a drug cue, not an onset verb. A drug word
-# followed within three words by a vaccine word ("given the vaccine") is not a drug cue.
+# Distance is in characters between the phrase and the cue; a tie goes to the negative cue.
 # ---------------------------------------------------------------------------------------
 
 ONSET_RE = re.compile(
     r"\b(?:develop(?:ed|s|ing)?|experienc(?:ed|es|ing)|began|begun|begins?|"
     r"start(?:ed|s|ing)?(?!\s+(?:on|taking)\b)|onset|present(?:ed|s|ing)|notic(?:ed|es|ing)|"
-    r"woke|awoke|awoken)\b", re.I)
-RECOVERY_RE = re.compile(r"\b(?:resolv(?:ed|es|ing)|recover(?:ed|s|ing)|improv(?:ed|es|ing)|subsid(?:ed|es|ing))\b", re.I)
-_VACCINE = r"(?:vaccin\w*|immuni[sz]\w*|injection|injected|shots?|doses?|received|receiving)"
+    r"woke|awoke|awoken|appear(?:ed|s|ing)|broke\s+out|became|occur(?:red|s|ring)|felt|complain(?:ed|s|ing))\b", re.I)
+RECOVERY_RE = re.compile(
+    r"\b(?:resolv(?:ed|es|ing)|recover(?:ed|s|ing)|improv(?:ed|es|ing)|subsid(?:ed|es|ing)|"
+    r"last(?:ed|ing)|persist(?:ed|s|ing|ent)?|until|continu(?:ed|es|ing)|went\s+away|gone|better)\b", re.I)
+_VACCINE = r"(?:vaccin\w*|immuni[sz]\w*|injection|injected|shots?|doses?|received|receiving|administration|jab)"
 DRUG_RE = re.compile(
-    r"\b(?:took|taking|given|administered|prescribed|started\s+on|started\s+taking)\b"
+    r"\b(?:also\s+received|also\s+given|(?:was|were)\s+vaccinated\s+with|"
+    r"took|taking|given|administered|prescribed|started\s+on|started\s+taking)\b"
     rf"(?!(?:\s+\S+){{0,3}}?\s+{_VACCINE}\b)", re.I)
 VACCINE_RE = re.compile(rf"\b{_VACCINE}\b", re.I)
+# R2: the words right after an "after/post/following/from" phrase must name the vaccination
+ANCHOR_AFTER_RE = re.compile(rf"^[\s\-]*(?:\S+\s+){{0,3}}?\S*?{_VACCINE}\b", re.I)
+DURATION_BEFORE_RE = re.compile(r"\bfor\s+(?:about\s+|approximately\s+|approx\.?\s+|around\s+)?$", re.I)
 
 # A sentence ends at . ! ? or ; followed by whitespace and then a capital or a digit, or at
 # a line break. "0.5 mL" and "Dr. Smith" mostly survive (no space after the dot, or a
@@ -145,28 +174,59 @@ def sentence_bounds(text: str, start: int, end: int) -> tuple[int, int]:
     return lo, hi
 
 
-def context_ok(text: str, start: int, end: int) -> bool:
-    """README 4.2 steps 5-6: does the sentence around the phrase make it an onset statement?"""
+def kind(m: re.Match) -> str:
+    """after (anchored connective), later, relative (next/same day) or within."""
+    if m.group("rel"):
+        return "relative"
+    if m.group("wu"):
+        return "within"
+    return "later" if m.group(0).lower().rstrip().endswith("later") else "after"
+
+
+def context_ok(text: str, m: re.Match) -> bool:
+    """README 4.2 steps 5-6 (v2, README 4.5): is this phrase an onset statement?"""
+    start, end = m.start(), m.end()
     lo, hi = sentence_bounds(text, start, end)
     sent = text[lo:hi]
     s0, s1 = start - lo, end - lo
+    k = kind(m)
+    me = stated(m)
 
-    def dist(m: re.Match) -> int:
-        if m.end() <= s0:
-            return s0 - m.end()
-        if m.start() >= s1:
-            return m.start() - s1
+    # R1: another phrase in the sentence that states a different interval
+    for o in PHRASE.finditer(sent):
+        if (o.start() + lo, o.end() + lo) == (start, end):
+            continue
+        so = stated(o)
+        if so is not None and me is not None and abs(so[0] - me[0]) > max(so[1], me[1]):
+            return False
+    # R3: a duration ("for 15 minutes after ...")
+    if DURATION_BEFORE_RE.search(sent[:s0]):
+        return False
+    # R2: "after/post/following/from" must be followed by the vaccination
+    if k == "after" and not ANCHOR_AFTER_RE.search(sent[s1:]):
+        return False
+
+    def dist(c: re.Match) -> int:
+        if c.end() <= s0:
+            return s0 - c.end()
+        if c.start() >= s1:
+            return c.start() - s1
         return 0                              # overlapping the phrase itself
 
     best: tuple[int, int] | None = None       # (distance, sign): sign -1 beats +1 on ties
     for rx, sign in ((ONSET_RE, +1), (RECOVERY_RE, -1), (DRUG_RE, -1)):
-        for m in rx.finditer(sent):
-            cand = (dist(m), sign)
+        for c in rx.finditer(sent):
+            cand = (dist(c), sign)
             if best is None or cand < best:
                 best = cand
     if best is not None:
         return best[1] > 0
-    return VACCINE_RE.search(sent) is not None
+    # R4: with no cue, only an anchored "after" phrase or a "within" phrase near a vaccine word
+    if k == "after":
+        return True
+    if k == "within":
+        return VACCINE_RE.search(sent) is not None
+    return False
 
 
 # ---------------------------------------------------------------------------------------
@@ -189,7 +249,7 @@ def phrases(text: str) -> list[Phrase]:
         st = stated(m)
         if st is None:                          # pragma: no cover - unreachable, see stated()
             continue
-        out.append(Phrase(m.start(), m.end(), st[0], st[1], family(m), context_ok(text, m.start(), m.end())))
+        out.append(Phrase(m.start(), m.end(), st[0], st[1], family(m), context_ok(text, m)))
     return out
 
 
