@@ -1291,3 +1291,49 @@ Frozen at the commit that adds this section. The arms on test are:
 The test outcome is computed once, after this commit is pushed. It is reported in full,
 with the bar per kind and an adjudication of up to 50 wrongs per arm. Nothing is tuned
 after it.
+
+
+## 17. Test results (the single run, after the freeze at `2cb5367f81e`)
+
+Computed once with `evaluate.py frozen --split test` (`results/2019/test_arms.json`).
+
+* **Inputs.** The weights digests of the test candidates and tags match the frozen
+  checkpoints: v1:1000 `24ecd291...`, v1:2000 `373a79d8...`. The core code digest matches
+  dev (`b7081290...`).
+* **Replay.** Byte-identical for A+ and A.
+* **Rows.** Test P-all has 3,927 rows. 606 are answerable: 553 phrase and 109 date.
+
+| Arm (full test) | Phrase-ans: R / W / A | abstain / wrong | Date-ans: R / W / A | abstain / wrong | P-all coverage / wrong (Wilson) |
+|---|---|---|---|---|---|
+| **A+** | 537 / 7 / 9 | **1.63% / 1.29%** | 87 / 4 / 18 | 16.5% / 4.4% | 31.5% / 23.75% (21.5-26.2%) |
+| A (12.3) | 312 / 4 / 237 | 42.9% / 1.27% | 64 / 1 / 44 | 40.4% / 1.5% | 11.9% / 4.27% (2.8-6.5%) |
+| A-cand | 543 / 9 / 1 | 0.18% / 1.63% | 78 / 7 / 24 | 22.0% / 8.2% | 29.9% / 24.9% |
+| D v2 | 177 / 7 / 369 | 66.7% / 3.8% | 87 / 4 / 18 | 16.5% / 4.4% | 9.9% / 13.4% |
+| A0 | 521 / 0 / 32 | 5.8% / 0% | 57 / 4 / 48 | 44.0% / 6.6% | 17.8% / 17.6% |
+| M | 265 / 288 / 0 | 0% / 52.1% | 0 / 109 / 0 | 0% / 100% | 100% / 46.3% |
+
+Citation validity: 100% for A+, A, A-cand, D and A0. Over all 606 answerable rows, A+
+abstains on 4.5% and is wrong on 1.9%. Its sources: candidates 1,137, D 101, clash
+abstentions 38.
+
+**Adjudication on test (6.7)**, Claude read the wrongs:
+
+| Arm | Read | Oracle | Reader | Grammar | Adjudicated wrong rate |
+|---|---|---:|---:|---:|---|
+| A | 20 of 20 | 8 | 12 | 0 | **2.6%** (12 of 468 answered) |
+| A+ | 50 of 294 | 11 | 39 | 0 | 18.5% (15.4-20.7%) |
+
+* **The owner's bar holds on test for phrase-answerable rows, both halves.** The
+  abstention's Wilson upper bound is 3.1%, so the bar is met as a point estimate, not with
+  95% confidence.
+* **Date-answerable rows fail on test too: 16.5% abstain, 4.4% wrong.** This is near dev's
+  14.3% / 2.6%. The date reader is the open problem.
+* **Test agrees with dev within sampling error.** The two dev looks (14.2, 16.2) did not
+  buy a result that fails to transfer.
+* **Arm A** answers 11.9% at 4.3% raw wrong, 2.6% after adjudication. Its real errors on
+  test are mostly two-span intersections: a correct onset phrase combined with a later
+  event's interval ("within 7 hours" and "48 hours after"). There are also durations
+  ("FOR 2 DAYS AFTER").
+* **A+ reader errors** are the categories seen on dev: what happened "the next day" after
+  an earlier onset, visits and calls "2 days after", and durations.
+* **LLM arms on the test 400:** running, reported in 17.1.
