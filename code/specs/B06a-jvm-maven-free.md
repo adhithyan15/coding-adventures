@@ -534,8 +534,13 @@ key id, fingerprint, owner of the name), failing on an unsigned artifact unless
 a reviewed per-name exception records why; verify Sigstore bundles where the
 publisher offers them; and, where feasible, cross-check the sha256 against a
 second independent source (a different mirror, or the publisher's own
-release page) and fail on disagreement. It records the key id in the lock. The
-generator prints a human-review summary for every lock diff: new coordinates,
+release page) and fail on disagreement. It records the key id in the lock. The signing-key file is
+itself trust on first use, so each key's fingerprint MUST be recorded from an
+out-of-band source (the publisher's own site or release notes, with the URL and
+retrieval date stored beside it), and a changed or added key fails generation
+unless the change is explicitly flagged and reviewed. Per-name unsigned
+exceptions live in `code/specs/data/third-party-dependencies/maven-unsigned-exceptions.json`
+(see Decision 13). The generator prints a human-review summary for every lock diff: new coordinates,
 new source hosts, new or changed signing keys, and artifacts with no signature.
 That summary is what a reviewer reads; a diff of 400 hash lines is not reviewable
 on its own.
@@ -561,6 +566,23 @@ backstop workflow files and the `jvm-offline-backstop` registry entry in
 `ci-gates.json`, matching the existing VER31 pattern in that file, so a PR that
 touches any of them waits for code-owner review. Reviewing those diffs is the
 control that stops a coordinated lock-plus-allowlist change; the check cannot.
+CODEOWNERS only works if the repository ruleset enforces "require review from
+code owners" for those paths with no bypass actors. That is an owner setting the
+spec cannot itself enforce; 2a adds a policy test that reads the ruleset over
+REST (`repos/<owner>/<repo>/rulesets`) and fails if the rule is missing, and
+where the token cannot read rulesets the test reports "not checked", never a
+pass. Recorded as Decision 14.
+
+**R2b. Trusted control plane.** On `pull_request` the default checkout is the PR
+merge commit, so a PR can edit the verifier, the lock, the signing keys, the
+workflow and the self-check together and pass its own checks. Therefore the
+lock reader, the seed verifier, the namespace self-check, the summary writer and
+the exemption check MUST run from a separate checkout of the PR **base** ref
+(`github.base_ref` at its current SHA). The PR head is used only as build input
+(the build files under test). Any difference between base and head in the
+control files (the R2a list) is reported as `needs owner review` in the summary
+and fails the job until a code owner approves; it is never a pass. For `push`
+to `main` the base and the head are the same commit.
 
 **R3. Populating and trusting the seed.** A `jvm-offline-seed` job builds the
 seed from the lock into a file repository (preferred) or a `GRADLE_USER_HOME`
@@ -586,7 +608,11 @@ fails closed on a mismatch, a missing file or an unlisted extra file.
   the diff for CODEOWNERS review. The seed job verifies that fetching the same
   URLs reproduces the lock's hashes (this detects non-determinism and a
   compromised mirror, not a bad first generation, which R1a addresses).
-  Nothing regenerates the lock automatically on `pull_request`.
+  Nothing regenerates the lock automatically on `pull_request`. When a PR
+  changes the lock and the cache misses, the network fetch that fills the seed
+  runs in the seed job from the base-ref tooling, before any PR build code runs,
+  and with no tokens beyond read-only `contents`. The fetch is verified against
+  the PR's lock, so it is only as trustworthy as that lock's review (R2a).
 
 **R4. The `jvm-offline-backstop` job.** On Linux, for each in-scope build:
 
@@ -619,13 +645,32 @@ the lock (R3) and the build fails if any file in it changed or if Gradle
 resolved anything from outside it.
 
 *Egress and isolation.* Denial is by a network namespace, so it holds even if a
-build ignores `--offline`. Preferred tool is a scoped one: `bwrap --unshare-net
---unshare-pid --unshare-ipc` (or `unshare --net --pid --ipc --mount-proc`
-inside an unprivileged user namespace). Flipping
+build ignores `--offline`. The step that runs PR code MUST use a tool or
+AppArmor profile scoped to that one invocation (`bwrap --unshare-net
+--unshare-pid --unshare-ipc`, or `unshare --net --pid --ipc --mount-proc` under
+a scoped profile); this is the only permitted option. Flipping
 `kernel.apparmor_restrict_unprivileged_userns=0` for the whole VM (what `KILN05`
-does) lowers hardening for PR code too, so this job MUST either use a tool or
-AppArmor profile scoped to the one invocation, or restore the sysctl in an
-`always()` step and say so in the step summary. Before every build, a
+does) lowers hardening for PR code, so it is not allowed here. If a sysctl must
+be toggled to launch the sandbox, it is toggled immediately before launch and
+restored immediately after the sandbox exits, in steps that run no PR code
+outside the sandbox, and the summary says so.
+
+*Separation from the job's control plane.* Gradle runs PR code under the
+runner's uid, so by default it could write `$GITHUB_ENV`, `$GITHUB_PATH`,
+`$GITHUB_OUTPUT`, `$GITHUB_STEP_SUMMARY`, the checkout and the tool cache, and
+so forge a pass or poison a later step. The sandbox MUST therefore get a
+read-only bind of the root filesystem, a writable *copy* of the project and a
+private tmpdir as its only writable paths, and the seed read-only. The
+`GITHUB_*` file paths, the runner's `_temp`, `_actions` and `_work` control
+areas and the tool cache are not mounted. The post-build seed re-verification
+and the summary writer run from the pristine base-ref checkout (R2b) in a
+separate step after the sandbox exits, and the sandbox's output is untrusted
+data (only an exit status and a log are read from it). Preferred shape: a
+separate job with no cache credentials and no secrets runs the sandbox and
+hands back only a result artifact, which a second, trusted job validates and
+turns into the summary and the check result. 2c may start with the single-job
+form if it meets every other sentence in this paragraph, and moves to the
+two-job form in a follow-up. Before every build, a
 self-check *inside the same namespace invocation* MUST show that only `lo` is in
 `/proc/net/dev` and that a connect to a canary address fails; the job fails if
 not. Gradle's test workers talk over loopback, so `lo` must be up; that is an
@@ -663,9 +708,15 @@ file paths: no globs and no directory prefixes. An entry needs an owner and
 either an expiry date no more than 90 days ahead or a GitHub issue; an expired
 entry fails the job. The file is under CODEOWNERS (R2a). The step summary shows
 the exemption diff against the base ref, and the check fails if the exempt count
-grows over the base unless the PR carries an explicit approval label that
-CODEOWNERS applies; this exemption check runs in `ci-gate`'s required set, not
-only inside the job. The exempt scopes are the highest-risk ones, and the spec
+grows over the base by more than a per-PR cap (default 0; raising it requires
+changing a CODEOWNERS-owned file). There is no approval label: labels are not
+bound to a commit, can be applied by triage and write users, and survive later
+pushes. Growth is approved only by a code-owner PR review on the current head
+SHA, with stale approvals dismissed on push by the ruleset (R2a). The 90-day
+horizon is validated against the date committed in the file relative to the
+base ref's commit date, never a date supplied by the PR description or a
+workflow input. This exemption check runs in `ci-gate`'s required set, not only
+inside the job. The exempt scopes are the highest-risk ones, and the spec
 says so: Android builds (AGP, R8, AAPT2, SDK downloads), Compose desktop
 packaging, and the macOS and Windows legs are exactly where unreviewed
 downloads and the least isolation remain. Initial entries, each with its reason:
@@ -699,7 +750,11 @@ control cannot pass in a different environment than the build it guards:
    fails instead of downloading one.
 6. *Redirected repositories.* Each of an `init.d` script, `-I`, `GRADLE_OPTS`
    and a proxy variable is planted in turn and the environment check fails.
-7. *Namespace self-check.* The self-check is run with the namespace deliberately
+7. *Control-plane write.* A build that tries to append to `$GITHUB_ENV` or
+   `$GITHUB_STEP_SUMMARY`, or to overwrite the verifier in the checkout, fails
+   (the path is not writable or not mounted), and a head-modified verifier is
+   not the one that runs.
+8. *Namespace self-check.* The self-check is run with the namespace deliberately
    not entered and must fail.
 
 A control that stops failing is a CI failure. Controls 1, 2, 6 and the
@@ -752,7 +807,8 @@ the security review sits in the earliest sub-slice it can be enforced in.
 **2a. Lock, trust rules and agreement check.** Adds `jvm_offline_seed.py`
 (`lock`, `check`), unit tests, the committed lock and signing-key file, the
 R1a generator rules, the R2 check (including the URL template), CODEOWNERS
-entries (R2a), and the slice-1 parser additions that ban `mavenLocal`,
+entries and the ruleset policy test (R2a), the base-ref control checkout
+(R2b), and the slice-1 parser additions that ban `mavenLocal`,
 `flatDir`, `ivy`, file repositories and dynamic or changing versions, and
 require `FAIL_ON_PROJECT_REPOS`. No new CI job. Acceptance: `check` passes on
 main; deleting an allowlist name, adding a lock line or a non-canonical URL
@@ -770,7 +826,9 @@ workflows). Acceptance: the seed builds from the lock on a clean runner; control
 Java and Kotlin packages: least-authority job, `env -i`, seed-only Gradle home,
 scoped namespace with self-check, the pinned `gradle-dist` zip run from the
 seed, buildscript-classpath locking for the sample, the exemption file and
-its diff check (R5), the summary table and controls 3 to 7. The job is in
+its diff check (R5, no labels), the sandbox separation of R4 (read-only root,
+writable project copy, no `GITHUB_*` paths, post-build verify and summary from
+the base ref), the summary table and controls 3 to 8. The job is in
 `ci-gate`'s `needs` for the sample only. Acceptance: the sample passes offline;
 every control fails as expected; an uncovered, non-exempt build fails the job;
 the measured wall time replaces the estimate above.
@@ -822,8 +880,13 @@ These are for the repo owner; this spec does not decide them.
     change (recommended), or on every PR?
 
 13. **Unsigned artifacts.** Some Maven artifacts publish no PGP signature.
-    Fail generation for them (recommended, with a reviewed per-name exception
-    recording why), or accept a second-source hash match alone?
+    Fail generation for them (recommended). Exceptions live in
+    `maven-unsigned-exceptions.json`, are keyed by name, version and sha256 (so
+    they expire when the version changes), need a recorded reason, and require a
+    second-source hash match.
+14. **Enforcing code-owner review.** Rulesets must require code-owner review
+    with no bypass for the R2a paths. The spec cannot set this; the owner must.
+    Recommended: yes, plus the REST policy test.
 
 ## What this buys, and what it does not
 
