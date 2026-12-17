@@ -6,7 +6,7 @@ use compiler_ir::IrProgram;
 use ir_optimizer::optimize_program;
 use ir_to_wasm_compiler::{FunctionSignature, IrToWasmCompiler};
 use ir_to_wasm_validator::validate as validate_ir_to_wasm;
-use nib_ir_compiler::{compile_nib, release_config, BuildConfig};
+use nib_ir_compiler::{release_config, try_compile_nib, BuildConfig};
 use nib_type_checker::{check, TypedAst};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 use wasm_module_encoder::encode_module;
@@ -87,7 +87,9 @@ impl NibWasmCompiler {
 
         let typed_ast = type_result.typed_ast;
         let config = self.build_config.unwrap_or_else(release_config);
-        let raw_ir = compile_nib(typed_ast.clone(), config).program;
+        let raw_ir = try_compile_nib(typed_ast.clone(), config)
+            .map_err(|e| PackageError::new("ir-compile", e.to_string()))?
+            .program;
         let optimized_ir = if self.optimize_ir {
             optimize_program(&raw_ir)
         } else {

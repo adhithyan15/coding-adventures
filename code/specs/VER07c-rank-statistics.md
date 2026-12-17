@@ -117,7 +117,8 @@ assertion totals, oracle/vector identities and hashes, and fixture provenance.
 Do not invent a fixed minimum count of midpoint vectors: declare the semantic
 edge classes they cover and report the actual vector count and provenance.
 
-Run the finite-binary64 campaign as eight ordinary sequential Vitest tests over
+Run the finite-binary64 campaign as eight ordinary sequential `node:test` tests (registered through
+`@coding-adventures/test-bootstrap`) over
 the contiguous array-index slices `[0, 256)`, `[256, 512)`, `[512, 768)`,
 `[768, 1024)`, `[1024, 1280)`, `[1280, 1536)`, `[1536, 1792)`, and
 `[1792, 2048)`. Generate the full seeded campaign once and share it across
@@ -156,7 +157,8 @@ zero tie behavior above is specific to this TypeScript/ECMAScript profile and
 must not be read as verified Go/Python bit-sign behavior.
 
 The package identity is `@coding-adventures/rank-statistics`, version `0.1.0`,
-using the repository's TypeScript/Vitest conventions and no production
+using the repository's TypeScript conventions (Node's built-in test runner via
+`@coding-adventures/test-bootstrap`, no Vitest) and no production
 dependency. Its source coverage must be at least 95% for lines,
 branches, functions and statements in production `src/**/*.ts`; preserve the
 raw V8 denominators and report tests, generated files and source files

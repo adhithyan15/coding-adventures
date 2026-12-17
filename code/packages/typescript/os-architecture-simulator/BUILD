@@ -16,4 +16,4 @@ npm run build
 npm test
 node --experimental-strip-types ../../../../code/specs/fixtures/os-architecture-v1/verify_profiles.mjs
 node --experimental-strip-types ../../../../code/specs/fixtures/os-machine-v1/verify_boards.mjs
-npx vitest run --globals --root ../../../../code/specs fixtures/os-machine-v1/verify_riscv.test.ts
+node --test --experimental-transform-types --import ./tests/resolve-ts.mjs ../../../../code/specs/fixtures/os-machine-v1/verify_riscv.test.ts

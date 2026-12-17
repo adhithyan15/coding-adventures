@@ -1,0 +1,1 @@
+fn main() -> u8 { for digit: u8 in 0..2 { } return 0; }
