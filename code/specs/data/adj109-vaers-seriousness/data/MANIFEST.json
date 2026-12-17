@@ -1,0 +1,17 @@
+{
+  "comment": "Digests of the local inputs ADJ109 reads. No data. The builder refuses any other file (README 2).",
+  "data_csv": {
+    "2019": {
+      "file": "2019VAERSDATA.csv",
+      "member_of": "2019VAERSData.zip (sha256 76a3690ea224a69067217e694f7a39e0e045d87e2ed86168218c0e9f7051e1dd, ADJ107 data/MANIFEST.json)",
+      "bytes": 45917834,
+      "sha256": "7278c62c0f67328f6c3d96988e984c203333b1cc4ccc1100929ed55de8e6c992"
+    }
+  },
+  "adj107_reports": {
+    "2019": {
+      "file": "reports.jsonl (ADJ107 builder output; its digest is in ADJ107 results/2019/train_meta.json)",
+      "sha256": "87468ea0858e370a9e8e6ba98695571738569de0533fcb8065530163b264b6be"
+    }
+  }
+}

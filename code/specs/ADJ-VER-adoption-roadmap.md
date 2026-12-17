@@ -76,3 +76,11 @@ evidence; a red existing test is a contract to satisfy.
 - What the 6 adj-lang-cli fuzz/property files cover (audit in S3 prep).
 - Which logic-engine claims enter S4 first (propose: SLD soundness).
 - Whether demos need the full proof tier or stop at S3 (decide at S5).
+
+## Amendments
+
+- 2026-12-16 (slice 3): logic-core enters S2 first. The baseline audit
+  omitted it, but it has zero workspace dependencies and is imported by
+  nearly every ADJ crate (ir, engine, all checkers, rulebook, demos) —
+  the trust root. S2 done = 18/18 counting logic-core. The VER-BACKLOG.d
+  ADJ shard (S0) is still missing; seed it when slice 3 merges.
