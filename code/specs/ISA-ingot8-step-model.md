@@ -329,8 +329,9 @@ fails there first. No oracle, assembler or encoder crate was edited.
 | **F8** `MOV` | `MOV d,s` is `0x40 \| d<<3 \| s` for all 64 pairs | 37 are `MOV`; the other **27** are 8 conditional jumps, 8 conditional calls, 8 `IN`, and `HLT` (`MOV M,M` = `0x76`), `JMP` (`MOV A,H` = `0x7C`), `CAL` (`MOV A,M` = `0x7E`) |
 | **F9** aliases | one byte per mnemonic | seven conditional-return mnemonics own a second byte (`0x23 0x2B 0x33 0x3B 0x27 0x2F 0x37`), and `HLT` owns `0x76` and `0xFF` (the assembler uses `0xFF`, the encoder `0x76`; both halt) |
 
-Everything else agrees: **182 of the 193 defined rows are reproduced byte for byte by the
-assembler's own mnemonic** (193 less 8 aliases less 2: `OUT 25`, `OUT 29`; `RET` joined them in I8-06a), and the
+Everything else agrees: **183 of the 193 defined rows are reproduced byte for byte by the
+assembler's own mnemonic** (193 less 8 aliases less 2: `OUT 25`, `OUT 29`; before I8-06a it was 182,
+because `RET` was also missing), and the
 encoder's `HLT`, `MVI A`, `JMP` and `CAL` constants and `encode_*` functions agree with the table
 (`encode_jmp` masks to 14 bits, like the oracles).
 
