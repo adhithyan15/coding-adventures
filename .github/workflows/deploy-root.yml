@@ -108,6 +108,16 @@ jobs:
           ! grep -R "forme-asset:" code/sites/landing-page/dist
           ! grep -q "<script" code/sites/landing-page/dist/index.html
 
+      # setup-chrome's install-dependencies runs its own apt index update,
+      # outside apt-install.sh, so a preinstalled vendor source that 403s
+      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
+      # libraries come from the Ubuntu archive. Prune the unused sources first
+      # with the same allowlist the wrapper uses; prune-only stops before apt.
+      - name: Prune unused apt sources before Chrome dependencies
+        timeout-minutes: 2
+        shell: bash
+        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
+
       - name: Install reviewed Chrome for Testing
         id: chrome
         uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0

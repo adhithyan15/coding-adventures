@@ -72,11 +72,11 @@ support; generated capability enforcement and independent analysis remain gaps.
 
 ```python
 from pathlib import Path
-from coding_adventures_content_addressable_storage import FileBackend
+from coding_adventures_content_addressable_storage import LinuxFileBackend
 
 root = Path("/absolute/path/to/my-private-objects")
 root.mkdir(mode=0o700)  # caller creates and grants this directory explicitly
-with FileBackend(root, max_object_bytes=128 << 20) as backend:
+with LinuxFileBackend(root, max_object_bytes=128 << 20) as backend:
     cas = VerifiedCAS(backend, sha256)
     address = cas.put(b"same generic object API")
     assert cas.get(address) == b"same generic object API"
@@ -106,10 +106,18 @@ backends and streaming are outside this first profile.
 corruption, I/O failure and explicit size refusal. Backend failures retain their
 cause. Errors identify addresses/failure kinds, never raw payload bytes.
 
+## macOS filesystem profile
+
+`MacFileBackend` (imported from `...content_addressable_storage.macos`,
+not the package root) is the Mac-specific backend: same
+`<root>/<algorithm>/<hex>` layout and narrow protocol, implemented over
+portable POSIX operations with honestly documented guarantee deltas (see
+its docstring). Linux consumers keep `LinuxFileBackend`.
+
 ## Import and capability boundaries
 
 `core.py` and `memory.py` import no filesystem or legacy adapter. The package
-root lazily exposes `FileBackend` and legacy names; a pure import selects no
+root lazily exposes `LinuxFileBackend` (plus the `FileBackend` alias) and legacy names; a pure import selects no
 host provider. The capability manifest's paths describe operations relative to
 an explicitly bound root, not global authority. The backend protocol is a narrow
 manual bridge: generated interfaces and runtime binding enforcement remain a
