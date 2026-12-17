@@ -1,5 +1,12 @@
 # Changelog — `coding-adventures-oct-lexer`
 
+## Unreleased (ING07 I8-07)
+
+- Add `try_tokenize_oct`, which returns the lexer's `LexerError` (with line and
+  column) instead of panicking on a character Oct has no token for.
+  `tokenize_oct` is now a thin wrapper that still panics, so existing callers
+  are unaffected. `oct-iir-compiler` uses the fallible entry point.
+
 ## 0.1.0 — 2026-05-20 (OCT02 phase 1)
 
 Initial Rust port of the Oct lexer.  Thin wrapper around the

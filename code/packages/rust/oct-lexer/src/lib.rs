@@ -25,7 +25,7 @@
 
 use grammar_tools::token_grammar::TokenGrammar;
 use lexer::grammar_lexer::GrammarLexer;
-use lexer::token::Token;
+use lexer::token::{LexerError, Token};
 
 mod _grammar;
 
@@ -40,14 +40,19 @@ pub fn create_oct_lexer(source: &str) -> GrammarLexer<'_> {
     GrammarLexer::new(source, &grammar)
 }
 
-/// Tokenize an Oct source string.  Panics on lex errors — V2 will
-/// expose a `Result`-returning variant once the type-checker is wired.
+/// Tokenize an Oct source string.  Panics on lex errors; callers that
+/// handle untrusted text should use [`try_tokenize_oct`].
 pub fn tokenize_oct(source: &str) -> Vec<Token> {
+    try_tokenize_oct(source).unwrap_or_else(|err| panic!("Oct tokenization failed: {err}"))
+}
+
+/// Tokenize an Oct source string, returning the lexer's error (with its
+/// 1-based `line` and `column`) instead of panicking.  Characters Oct has no
+/// token for (`@`, `"`, `*`, `/`, `[`, `.`, NUL, non-ASCII ...) are errors.
+pub fn try_tokenize_oct(source: &str) -> Result<Vec<Token>, LexerError> {
     let grammar = grammar();
     let mut lexer = GrammarLexer::new(source, &grammar);
-    let mut tokens = lexer
-        .tokenize()
-        .unwrap_or_else(|err| panic!("Oct tokenization failed: {err}"));
+    let mut tokens = lexer.tokenize()?;
 
     // Promote `KEYWORD` tokens so their `type_name` matches the keyword
     // value — same convention as Nib's lexer.  This lets the grammar's
@@ -58,7 +63,7 @@ pub fn tokenize_oct(source: &str) -> Vec<Token> {
         }
     }
 
-    tokens
+    Ok(tokens)
 }
 
 #[cfg(test)]
@@ -103,5 +108,23 @@ mod tests {
         let tokens = tokenize_oct("fn t() { loop { break; } }");
         assert!(tokens.iter().any(|t| t.value == "loop"));
         assert!(tokens.iter().any(|t| t.value == "break"));
+    }
+
+    #[test]
+    fn try_tokenize_reports_errors_with_position_instead_of_panicking() {
+        for bad in [
+            "@", "\"a\"", "4 * 2", "4 / 2", "a[0]", "x.y()", "\u{e9}", "\0",
+        ] {
+            let src = format!("fn main() {{\n  {bad}\n}}");
+            let err = try_tokenize_oct(&src).expect_err(bad);
+            assert_eq!(err.line, 2, "{bad:?}: {err}");
+        }
+        assert!(try_tokenize_oct("fn main() {}").is_ok());
+    }
+
+    #[test]
+    #[should_panic(expected = "Oct tokenization failed")]
+    fn tokenize_oct_still_panics_for_existing_callers() {
+        tokenize_oct("@");
     }
 }

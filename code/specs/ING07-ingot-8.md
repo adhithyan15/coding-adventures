@@ -965,7 +965,7 @@ F4/C4 pattern).
 | O5 `bitwise` | `&`, `\|`, `^`, `~` over a table of byte pairs | `ANA ORA XRA XRI`, flags | F3 regression, all four operators |
 | O6 `compare` | `==`, `!=`, `<`, `>`, `<=`, `>=` | `CMP`, `JTC JTZ JFZ JFC` | |
 | O7 `statics` | read-modify-write of several statics at `0x2000..` | `MOV M,A`, `ADD M`, `MVI H/L`, the memory cut | RAM contract exercised |
-| O8 `calls-7` | a chain of 7 nested calls and returns | `CAL`, `RFC`/`RET`, stack depth | the deepest legal nesting (F17) |
+| O8 `calls-7` | a chain of 7 nested calls and returns, counting `_start`'s `CAL main` as the first (so `main` plus 6 callees) | `CAL`, `RFC`/`RET`, stack depth | the deepest legal nesting (F17) |
 | O9 `multibyte` | 16-bit add via `adc`, `carry()` | `ADC`, `ACI`, `SBB` | needs the I8-07 intrinsics |
 | O10 `rotate-parity` | `rlc rrc ral rar`, `parity()` | rotates, `ORA A`, `JFP` | |
 | O11 `nested-loops` | `while` inside `loop` with `break` | `JMP`, `JTZ`, flag use | |
@@ -1019,7 +1019,7 @@ LANG106 removes the hybrids.
    `ral`, `rar`, `carry`, `parity` lower to IIR `call_builtin` nodes with 8008 names and the port
    as a compile-time constant (OCT02 sketched `in -> call_builtin "in_byte"`). The existing host
    behaviour (`out` is `print_i64`) stays the **default profile**; the 8008 profile is selected
-   explicitly. Recursion and call nesting beyond 7 are refused with a precise error (F17).
+   explicitly. Recursion and call nesting beyond the 7 free stack slots (counting the `_start` stub's `CAL main`) are refused with a precise error (F17).
 
    **As built (I8-07).** `OctProfile::{Host, Ingot8}` with
    `compile_source_with_profile`; `lang-aot` exposes
@@ -1031,9 +1031,27 @@ LANG106 removes the hybrids.
    `ingot8_<name>` (one arg); `carry()` is `ingot8_carry` (none, 0/1 result); `parity(a)` is
    `ingot8_parity` (one arg, 0/1 result). A port must be a bare integer literal. Typed
    refusals: `NonConstantPort`, `InPortOutOfRange`, `OutPortNotEncodable`, `RecursiveCall`
-   (every function is a root, as in `intel-8008-ir-validator`), `CallDepthExceeded` (more than 7
-   call edges on the longest chain; 7 is legal, O8), plus `SourceTooLarge` (over 64 KiB) and
-   `NestingTooDeep` (bracket and prefix-operator nesting over 64), both checked before parsing.
+   (every function is a root, as in `intel-8008-ir-validator`; calls inside top-level `static`
+   initialisers are attributed to `main`, where they run), `CallDepthExceeded`, `BodyStaticUnsupported`
+   (a `static` inside a function body, which the host silently drops), `OutUsedAsValue`,
+   `VoidOperand`, `LiteralOutOfRange` (an integer literal over 64 bits), `SourceTooLarge` (over
+   64 KiB, before lexing) and `NestingTooDeep`. A `bool` operand to `adc`/`out`/... is legal (OCT00:
+   `bool` coerces to `u8`). Both profiles return a typed `Lex` error, not a panic, for a character
+   Oct has no token for (`oct-lexer` gained `try_tokenize_oct`).
+
+   **Depth counts the stub.** The 8-level hardware stack keeps the current PC in one slot, leaving 7
+   for `CAL`s, and the backend's `_start` stub enters `main` with `CAL main; HLT` (OCT00, OCT01),
+   which is the first of them. So `main` may nest at most **6** calls below it (`main -> f1 -> ..
+   -> f6` is legal, `-> f7` is `CallDepthExceeded` with depth 8 and a chain that starts at
+   `_start`); a function not under `main` is its own root and may nest 7, which is how
+   `intel-8008-ir-validator` counts. **The backend slice must therefore enter `main` with `CAL`
+   from `_start`** (not `JMP`), or the depth rule here and the validator disagree.
+
+   **Nesting limit.** `NestingTooDeep` is not a bracket count: it is the shared grammar parser's
+   own recursion guard (200 grammar rule frames, reported through its structured
+   `is_depth_exceeded()` flag). Measured: 20 nested parentheses parse and 21 do not; 185 prefix
+   `!`/`~` parse and 186 do not; 62 nested `if` blocks parse and 63 do not. Compile time is
+   dominated by the shared parser (about 2 s in a debug build for 64 KiB of `f();`).
 2. **`intel8008-backend` grows** (F2, and ING03 H1, which owns the common part): `mov`, the ALU
    operations (including **OR, XOR and NOT**, F3), compares, branches, calls and returns, a `u8`
    register allocator that **does not keep a variable in `H` or `L` across a memory access** (F18)

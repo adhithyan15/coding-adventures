@@ -37,12 +37,45 @@ arguments are registers):
 | `carry()` | `ingot8_carry` | none | 0/1 |
 | `parity(a)` | `ingot8_parity` | `a` | 0/1 |
 
-Refused with typed errors: a non-literal port (`NonConstantPort`), `in` ports
-outside 0..=7 (`InPortOutOfRange`), `out` ports outside {17, 21}
-(`OutPortNotEncodable`, ING07 F4/Q1), direct or mutual recursion
-(`RecursiveCall`), more than 7 nested calls (`CallDepthExceeded`), sources over
-64 KiB (`SourceTooLarge`) and bracket/prefix nesting over 64
-(`NestingTooDeep`). No backend compiles the `ingot8_*` builtins yet.
+### Refusals (typed `OctError`, never a panic; most carry the source `line`)
+
+- ports: `NonConstantPort` (a port must be a bare integer literal), `in` ports
+  outside 0..=7 (`InPortOutOfRange`), `out` ports outside {17, 21}
+  (`OutPortNotEncodable`, ING07 F4/Q1).
+- `RecursiveCall`: direct or mutual, dead code included, and recursion through a
+  top-level `static` initialiser (those run at the top of `main`).
+- `CallDepthExceeded`: the 8008 stack holds the PC in one of its 8 slots, leaving
+  7 for nested calls, and the `_start` stub's `CAL main` uses the first. So `main`
+  may nest at most **6** calls below it (`main -> f1 -> .. -> f6`); any other
+  function is its own root and may nest 7. This matches `intel-8008-ir-validator`.
+- `BodyStaticUnsupported` (a `static` inside a function body, which the host
+  silently drops), `OutUsedAsValue` (`out` has no value), `VoidOperand`
+  (`out(17, v())` with void `v`), `LiteralOutOfRange` (an integer literal that
+  does not fit in 64 bits; the host lowers it as 0). A `bool` operand is legal
+  (`adc(true, false)`, `out(17, carry())`): OCT00 lets `bool` coerce to `u8`.
+
+No backend compiles the `ingot8_*` builtins yet.
+
+### Hostile input
+
+- `Lex`: a character Oct has no token for (`@ " * / [ . NUL`, non-ASCII) is a
+  typed error with line and column on **both** profiles. Before I8-07 it panicked
+  inside the lexer (`oct-lexer` gained `try_tokenize_oct`).
+- `SourceTooLarge` (Ingot-8 only): over `MAX_SOURCE_BYTES` = 64 KiB, checked before
+  lexing; exactly 64 KiB is accepted.
+- `NestingTooDeep` (Ingot-8 only): the shared grammar parser's own guard of
+  `PARSER_RULE_DEPTH_LIMIT` = 200 **grammar rule frames**, recognised through the
+  parser's structured `is_depth_exceeded()` flag. It counts frames, not brackets:
+  20 nested parentheses parse and 21 do not; 185 prefix `!`/`~` parse and 186 do
+  not; 62 nested `if` blocks parse and 63 do not. Every prefix operator costs a
+  frame, so mixing brackets and prefixes cannot slip past it. (The host keeps its
+  historical `Parse(..)` error for the same refusal.)
+- Compile time is not bounded by the 64 KiB cap alone. Measured in a debug build,
+  the cost is in the **shared parser**, not here: for 64 KiB of `f();` statements
+  (16,000) lex is about 0.5 s, parse about 2.0 s, type check 0.07 s and this
+  crate's compile plus call-graph pass 0.14 s; for 32 KiB of `1+1+...` (16,000
+  operands) lex 0.23 s, parse 0.31 s, compile 0.04 s. The call-graph pass uses
+  hash-map name lookup and iterative walks, so it is linear.
 
 ## Where it fits
 
@@ -66,7 +99,7 @@ native executable
 
 | Compiles                          | Doesn't                                   |
 |-----------------------------------|-------------------------------------------|
-| Arithmetic, bitwise, comparison   | `in` + arithmetic/rotation intrinsics (host profile; see Ingot-8 below) |
+| Arithmetic, bitwise, comparison   | `in` + arithmetic/rotation intrinsics (host profile; the Ingot-8 profile above lowers them) |
 | short-circuit `&&` / `||` and `!` | Strings (no STRING token in Oct grammar)  |
 | `if` / `while` / `loop` / `break` | Body-level `static` (static-lifetime local) |
 | User fns (i64 + void returns)     | Floating-point (8008 doesn't have FP)     |

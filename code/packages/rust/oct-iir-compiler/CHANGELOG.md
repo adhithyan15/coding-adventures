@@ -3,11 +3,25 @@
 ## Unreleased
 
 - ING07 I8-07: add `OctProfile { Host, Ingot8 }`, `compile_source_with_profile`
-  and `compile_ast_with_profile`. The host profile is unchanged byte for byte.
-  Under `Ingot8` every intrinsic lowers to an `ingot8_*` `call_builtin` (port
-  encoded in the name: `ingot8_in_<0..7>`, `ingot8_out_<17|21>`); recursion and
-  call nesting over 7 are refused (F17); non-constant or unencodable ports,
-  oversized sources and over-deep nesting are typed `OctError` variants.
+  and `compile_ast_with_profile`. The host profile is unchanged byte for byte,
+  apart from the lexical-error change below. Under `Ingot8` every intrinsic lowers
+  to an `ingot8_*` `call_builtin` (port encoded in the name: `ingot8_in_<0..7>`,
+  `ingot8_out_<17|21>`).
+- Ingot-8 refusals, all typed `OctError` variants carrying the source line where
+  known: `NonConstantPort`, `InPortOutOfRange`, `OutPortNotEncodable`,
+  `RecursiveCall` (including through top-level `static` initialisers, which run
+  in `main`), `CallDepthExceeded` (counts the `_start` stub's `CAL main`, so
+  `main` may nest 6 calls below it; other roots 7), `BodyStaticUnsupported`,
+  `OutUsedAsValue`, `VoidOperand`, `LiteralOutOfRange`, `SourceTooLarge`
+  (64 KiB) and `NestingTooDeep` (the shared parser's 200 rule-frame guard,
+  mapped from its structured `is_depth_exceeded()` flag).
+- **Host behaviour change (intended):** a source containing a character Oct has no
+  token for (`@`, `"`, `*`, `/`, `[`, `.`, NUL, non-ASCII) used to panic in the
+  lexer; both profiles now return `OctError::Lex { message, line, column }`
+  (via `oct-lexer`'s new `try_tokenize_oct`). New dependency edge on
+  `coding-adventures-oct-lexer` (in-repo path crate, no third-party addition).
+  Other host behaviour is unchanged, including `Parse(..)` for the parser's
+  depth refusal and the silent `0` for an overflowing integer literal.
 - Require all 65,536 byte input pairs for source-based addition to match a
   modulo-256 oracle on both interpreter and explicitly compiled cache paths.
 

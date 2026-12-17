@@ -7,6 +7,7 @@ description = "Oct frontend for the LANG VM AOT chain — lowers parsed and type
 [dependencies]
 lexer                        = { path = "../lexer" }
 parser                       = { path = "../parser" }
+coding-adventures-oct-lexer  = { path = "../oct-lexer" }
 coding-adventures-oct-parser = { path = "../oct-parser" }
 oct-type-checker             = { path = "../oct-type-checker" }
 interpreter-ir               = { path = "../interpreter-ir" }
