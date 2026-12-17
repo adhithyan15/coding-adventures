@@ -2,8 +2,11 @@
 
 ## Status
 
-Phase 1 is being implemented with this spec. Phases 2-4 are specified here
-and **not implemented**. The "Coverage and honest gaps" section lists what
+Phase 1 (detectors JS1-SH1, exact per-file count ratchet, CI wiring, frozen
+TypeScript test-bootstrap) is implemented in `code/scripts/monkey_patch_policy.py`,
+seeded from the tree it was written against, and wired into the "Repo-wide
+metadata contracts" job. Phases 2-4 are specified here and **not
+implemented**. The "Coverage and honest gaps" section lists what
 the gate cannot see. A check that does not exist is not a passing check.
 
 ## Why
@@ -147,7 +150,7 @@ what the file itself declares.
 | EX1 | Elixir, Erlang | `:meck`, `meck:`, `Mimic.`, `with_mock`; `System.put_env/delete_env`; `Application.put_env/delete_env`; `:code.purge/delete/load_binary`. |
 | HS1 | Haskell, OCaml | `setEnv`, `unsetEnv`, `Unix.putenv`, `Obj.magic`. |
 | CC1 | C, C++ | `RTLD_NEXT`, `__wrap_`, `--wrap=`, `#define` of a C library name (the RS1 list plus `printf`, `fprintf`, `puts`). |
-| SH1 | Shell, workflows, BUILD, Makefiles, `package.json`, `mise.toml`, `.cmd`, `.ps1` | Code injected into another program at start-up: `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `NODE_OPTIONS` carrying `--require`/`--import`/`--loader`/`--experimental-loader`, `node ... --require/--import/--loader/--experimental-loader`, `PYTHONSTARTUP`, `sitecustomize`, `usercustomize`, `RUBYOPT` carrying `-r`, `PERL5OPT`, `-javaagent`. `PYTHONPATH` and `PERL5LIB` are search paths, not findings. |
+| SH1 | Shell, workflows, BUILD, Makefiles, `package.json`, `mise.toml`, `.cmd`, `.ps1` | Code injected into another program at start-up: `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `NODE_OPTIONS` carrying `--require`/`--import`/`--loader`/`--experimental-loader`, `node ... --loader/--experimental-loader`, `PYTHONSTARTUP`, `sitecustomize`, `usercustomize`, `RUBYOPT` carrying `-r`, `PERL5OPT`, `-javaagent`. `PYTHONPATH` and `PERL5LIB` are search paths, not findings. An explicit `node --import ./file` or `--require ./file` on a command line is not a finding either: it is a visible entry-point dependency, and the file it loads is scanned by JS1-JS3. A loader is a finding because it can replace any module the program imports. |
 
 **Exclusions.** Lines that are comments in their language are skipped
 (`//`, `#`, `--`, `;`, `*` continuation, `=pod` blocks are not modelled).
@@ -174,14 +177,19 @@ reference}`.
   * `tracked-follow-up`: real patching, to be migrated to injection.
     `reference` is an issue or the literal `unfiled`.
   * `negative-control`: a test that attempts the patch to prove the owner
-    refuses it (test-bootstrap's sealed-sub and frozen-object tests). The
-    reason names the defence it proves.
-  * `pattern-data`: the text matched is data for an analyzer or a fixture
-    string (the capability analyzers' banned-API tables), never executed
-    as a patch.
-  * `host-boundary`: the file is the application boundary or the
-    capability backend that owns the host state it changes (a capability
-    cage's environment backend). The reason names the capability.
+    refuses it (Perl test-bootstrap's sealed-sub tests, Lua test-bootstrap's
+    hardened stdlib capture, TypeScript test-bootstrap's `frozen.test.ts`).
+    The reason names the defence it proves.
+  * `pattern-data`: the text matched is data, never executed as a patch:
+    the capability analyzers' banned-API tables and evasion corpora, and
+    Python 2 or tokenizer fixture files that do not parse as Python 3
+    (PY0). Analyzer files are listed by exact path after a line-by-line
+    audit, never by directory: the analyzers' own tests that really patch
+    (`monkeypatch.setattr`, `t.Setenv`, `console.log =`) are
+    `tracked-follow-up` like everyone else's.
+  * `host-boundary`: the file is the capability backend that owns the host
+    state it changes (the Go and Rust capability cages' environment
+    backends). The reason names the capability.
 * With `--base-ref REF`, the allowlist is compared with the one at `REF`:
   a new key, a higher count, a raised cap, or an entry moved out of
   `tracked-follow-up` into another category fails. Reviewers see growth as
@@ -192,6 +200,35 @@ The trade-off is stated, not hidden: a per-file count lets one patch be
 swapped for another in a file that already has one at the same count.
 Phase 3 replaces counts with per-statement keys file by file as files reach
 zero-to-few entries.
+
+**Seed.** 728 entries, 3,265 findings, scanning 50,862 tracked files in
+about 45 seconds:
+
+| Detector | Entries / findings | Detector | Entries / findings |
+|---|---|---|---|
+| JS1 | 11 / 31 | GO1 | 1 / 2 |
+| JS2 | 43 / 118 | GO2 | 44 / 225 |
+| JS3 | 51 / 223 | GO3 | 33 / 160 |
+| PY0 | 50 / 50 | RS1 | 104 / 230 |
+| PY1 | 46 / 232 | JV1 | 1 / 1 |
+| PY2 | 198 / 1,517 | CS1 | 8 / 33 |
+| PY3 | 58 / 207 | SW1 | 1 / 1 |
+| RB2 | 9 / 16 | EX1 | 5 / 28 |
+| RB3 | 10 / 43 | HS1 | 2 / 8 |
+| PL1 | 17 / 41 | CC1 | 1 / 3 |
+| PL2 | 20 / 50 | SH1 | 4 / 6 |
+| LU1 | 11 / 40 | RB1, DT1 | 0 |
+
+By category: `tracked-follow-up` 662 entries (3,166 findings, all
+`unfiled`), `pattern-data` 56 (62), `negative-control` 8 (35),
+`host-boundary` 2 (2). Python carries most of the debt (PY2 alone is 1,517
+patch calls in 198 files, 969 of them in `code/scripts/tests`).
+
+The incident's exact shape is still present and is now counted: tests that
+`Object.defineProperty(Asn1Element.prototype, ...)` (`x509-extension`,
+`der-asn1`) and `NativeEncoder.prototype` (`mermaid-diagram-image`), and
+`music-machine-node`/`-web` source that assigns `PortableScore.prototype`
+members from another module.
 
 **Runtime defence (R5), in this phase.** test-bootstrap's TypeScript
 `Expectation` class and prototype, `expect`, the asymmetric matcher
@@ -204,7 +241,7 @@ follow in phase 2.
 
 | Phase | Deliverable | Status |
 |---|---|---|
-| 1 | This spec; rule 20 in CLAUDE.md; detectors JS1-SH1 with the exact count ratchet, base-ref growth check and negative-control tests; CI wiring in the "Repo-wide metadata contracts" job; TypeScript test-bootstrap frozen. | In progress |
+| 1 | This spec; rule 20 in CLAUDE.md; detectors JS1-SH1 with the exact count ratchet, base-ref growth check and negative-control tests; CI wiring in the "Repo-wide metadata contracts" job; TypeScript test-bootstrap frozen. | Implemented |
 | 2 | Owners defend themselves in every language (R5): freeze test-bootstrap's public objects in Ruby (`freeze` on modules and classes), Python (read-only module attributes through a module subclass), Perl (sealed subs and `Internals::SvREADONLY` on exported variables), Lua (read-only metatables on module tables), and the other ports. A Ruby test helper freezes the core classes (`String`, `Array`, `Hash`, `Kernel`, ...) before the suite runs, so a reopen fails at the patch site. A Node pilot runs test-bootstrap's suite with `--frozen-intrinsics`. | Not implemented |
 | 3 | Burn-down by language wave, each migrating patch sites to injected collaborators (R2) and options (R4), lowering counts in the same PR. Order: imported-prototype writes (JS1) and module-global flags (PY1, PL2, GO2) first, because they are the incident's shape; then whole-module mocks (JS3, PY2); then process-environment writes (needs an injected environment in each language). Files that fall to a few entries switch to per-statement keys. | Not implemented |
 | 4 | Analysis beyond lexical patterns: the TypeScript compiler API for JS1/JS2 (aliases, computed members, `Reflect.set`), `go/ast` for GO2, and the capability analyzers (CA) reporting patch sites as undeclared authority. | Not implemented |
@@ -229,3 +266,14 @@ follow in phase 2.
   extensions, because they cannot change existing behaviour.
 * Toolchain instrumentation (coverage, the test runner's loader) is out of
   scope by R1's definition and is not scanned.
+* Files over 2 MiB (7 today, all generated tables) and binary files are
+  skipped and listed in the gate's output, not silently dropped. Lines over
+  4,000 characters are scanned only in their first 4,000.
+* PY1 and PY3 overlap on a few process-wide targets (`sys.stderr =`,
+  `os.environ =`), so such a line counts under both. PY1 is not
+  scope-aware: a local that shadows an imported name is counted.
+* GO2 skips names a test file redeclares (`:=` or an indented `var`) and
+  also counts `pkg.Exported =` from an external `_test` package; it does
+  not see writes through pointers or `reflect`.
+* RB1 and DT1 find nothing on today's tree; their tests prove they fire on
+  the shape, so a first occurrence will fail the gate.
