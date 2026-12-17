@@ -13,8 +13,11 @@
 - Migrate tests from Vitest module mocking to `node:test` via
   `@coding-adventures/test-bootstrap` with a data-driven fault-plan wrapper
   around the real node port (same 42 cases and assertions); drop `vitest`,
-  `@vitest/coverage-v8` and `vitest.config.ts`; add `BUILD_windows`. This also
-  removes the Vitest 5 s default timeout that Windows CI exceeded.
+  `@vitest/coverage-v8` and `vitest.config.ts`; add `BUILD_windows`. This
+  supersedes the 30 s `testTimeout`/`hookTimeout` raise from #21771: `node:test`
+  has no per-test timeout by default, so the Windows CI case that ran just over
+  Vitest's 5,000 ms default no longer has a budget to exceed. The assertions are
+  unchanged.
 
 ## 1.0.0 — 2026-10-05
 
