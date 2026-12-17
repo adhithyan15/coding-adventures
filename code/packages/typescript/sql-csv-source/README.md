@@ -33,6 +33,9 @@ import { join } from "node:path";
 const dir = "path/to/csv/dir";
 const source = new CsvDataSource({
   readTable: (name) => {
+    // The table name comes from the SQL text, so confine it to `dir`:
+    // accept plain identifiers only, never `/`, `\\` or `..`.
+    if (!/^[A-Za-z0-9_]+$/.test(name)) return undefined;
     const path = join(dir, `${name}.csv`);
     return existsSync(path) ? readFileSync(path, "utf-8") : undefined;
   },
