@@ -407,23 +407,34 @@ def test_commands_run_no_fsmonitor(tmp_path):
     assert not h.tripped()
 
 
-def test_run_git_refuses_diffs_that_read_the_working_tree(tmp_path):
+def test_no_diff_reads_the_working_tree(tmp_path):
     # A working-tree or index diff runs filter.<driver>.clean on files whose
     # cached stat looks stale; no -c setting can blank every driver name.
+    # run_git refuses every diff; diff_commits passes git two commit ids and
+    # options from a fixed list, so no argument shape reaches the work tree.
     h = Hostile(tmp_path)
+    h.git("commit", "--allow-empty", "-qm", "fix..thing")
     h.git("config", "filter.t.clean", str(h.trap))
     h.write(".git/info/attributes", "* filter=t\n")
     stale = h.dir / "code/packages/python/demo/ci.txt"
-    os.utime(stale, (1, 1))
+
+    def make_stale() -> None:
+        os.utime(stale, (1, 1))
+
+    make_stale()
     h.plain("diff", "--name-only")
     assert h.tripped(), "negative control: filter.t.clean did not run"
+    # Shapes that once slipped past an argument-counting guard: an option's
+    # value read as a revision, or one revision containing "..".
+    for shape in (("-G", "x", "HEAD", "--"), (":/fix..thing", "--")):
+        make_stale()
+        h.plain("diff", "--name-only", *shape)
+        assert h.tripped(), f"negative control: {shape} did not reach the work tree"
     for args in (
         ("--name-only",),
-        ("--name-only", "--"),
         ("--cached", "--"),
-        ("--staged", "base", "--"),
-        ("base", "--"),
-        ("--no-index", "a", "b", "--"),
+        ("base", "HEAD", "--"),
+        ("-G", "x", "HEAD", "--"),
     ):
         raised = False
         try:
@@ -431,11 +442,33 @@ def test_run_git_refuses_diffs_that_read_the_working_tree(tmp_path):
         except ValueError:
             raised = True
         assert raised, f"run_git accepted diff {args}"
-        assert not h.tripped()
-    for args in (("base...HEAD", "--"), ("base", "HEAD", "--"), ("base..HEAD", "--")):
-        assert gitexec.is_tree_to_tree_diff(args), args
-        assert gitexec.run_git(h.dir, "diff", "--name-only", *args).returncode == 0
-        assert not h.tripped(), f"a tree-to-tree diff ran the clean filter: {args}"
+    for option in ("-G", "-O", "-S", "-l", "--output", "--cached", "--no-index", "x"):
+        raised = False
+        try:
+            gitexec.diff_commits(h.dir, "base", "HEAD", option)
+        except ValueError:
+            raised = True
+        assert raised, f"diff_commits accepted option {option!r}"
+    # Revisions are resolved to commit ids: odd spellings are either a
+    # commit (diffed as one) or nothing (no diff at all).
+    for base in (
+        "base",
+        ":/fix..thing",
+        "HEAD^{/fix..thing}",
+        "-G",
+        "--cached",
+        "x..y",
+    ):
+        for merge_base in (True, False):
+            make_stale()
+            gitexec.diff_commits(
+                h.dir, base, "HEAD", "--name-only", merge_base=merge_base
+            )
+            assert not h.tripped(), f"diff_commits({base!r}) ran the clean filter"
+    result = gitexec.diff_commits(h.dir, "-G", "HEAD", "--name-only")
+    assert result.returncode != 0, "an option-like revision must not resolve"
+    result = gitexec.diff_commits(h.dir, "base", "HEAD", "--name-only", text=True)
+    assert result.returncode == 0 and "ci.txt" in result.stdout
 
 
 def test_run_git_closes_standard_input(monkeypatch):
@@ -479,9 +512,7 @@ def test_no_lazy_fetch_runs_upload_pack(tmp_path):
     assert _get_file_diff(h.dir, "base", "code/packages/python/demo/ci.txt") is None
     assert not h.tripped()
     # And it failed because the fetch was refused, not for another reason.
-    result = gitexec.run_git(
-        h.dir, "diff", "--name-only", "base...HEAD", "--", text=True
-    )
+    result = gitexec.diff_commits(h.dir, "base", "HEAD", "--name-only", text=True)
     assert result.returncode != 0
     assert any(reason in result.stderr for reason in _FETCH_REFUSED), result.stderr
     assert not h.tripped()
@@ -503,8 +534,8 @@ def test_each_fetch_layer_holds_on_its_own(tmp_path):
             for other in layers:
                 if other != kept:
                     del gitexec.HARDENED_ENV[other]
-            result = gitexec.run_git(
-                h.dir, "diff", "--name-only", "base...HEAD", "--", text=True
+            result = gitexec.diff_commits(
+                h.dir, "base", "HEAD", "--name-only", text=True
             )
             if (
                 kept == "GIT_NO_LAZY_FETCH"
@@ -577,13 +608,12 @@ def test_no_https_request(tmp_path):
                 _get_file_diff(h.dir, "base", "code/packages/python/demo/ci.txt")
                 is None
             )
-            result = gitexec.run_git(
+            result = gitexec.diff_commits(
                 h.dir,
-                "diff",
+                "base",
+                "HEAD",
                 "--unified=0",
-                "base...HEAD",
-                "--",
-                "code/packages/python/demo/ci.txt",
+                paths=("code/packages/python/demo/ci.txt",),
                 text=True,
             )
             assert any(r in result.stderr for r in _FETCH_REFUSED), result.stderr

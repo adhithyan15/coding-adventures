@@ -83,10 +83,14 @@ The user's own system and global configuration are still read: they belong
 to whoever runs the build tool (for example ``safe.directory``), not to the
 repository being built.
 
-Only a ``diff`` between two committed trees is allowed (``run_git``
-refuses any other form): a diff against the working tree or the index runs
-``filter.<driver>.clean`` for files whose cached stat looks stale, and no
-``-c`` setting can blank every driver name. Standard input is closed, so a configuration
+Diffs go only through ``diff_commits``, never ``run_git``: a diff against
+the working tree or the index runs ``filter.<driver>.clean`` for files
+whose cached stat looks stale, and no ``-c`` setting can blank every driver
+name. ``diff_commits`` resolves each side to a commit id first (``git
+rev-parse --verify --end-of-options <rev>^{commit}``), takes the merge base
+itself when asked, and passes git exactly two object ids, so no spelling of
+a revision or option can turn it into a working-tree diff. Its options come
+from a fixed list. Standard input is closed, so a configuration
 include of ``/dev/stdin`` cannot read the build tool's input.
 
 Example::
@@ -101,6 +105,7 @@ Example::
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -160,29 +165,85 @@ def git_env() -> dict[str, str]:
     return env
 
 
-def is_tree_to_tree_diff(args: tuple[str, ...]) -> bool:
-    """Whether diff arguments compare two committed trees.
+# The only options diff_commits passes on. Anything else could take a
+# separate value (-G x, -O file, --output file) and change how git reads
+# the arguments after it.
+_DIFF_OPTIONS = frozenset({"--no-renames", "--name-only", "--name-status", "-z"})
+_UNIFIED = re.compile(r"--unified=[0-9]{1,4}")
+_OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
-    Only such a diff is safe here. A diff that reads the working tree or the
-    index runs the repository's ``filter.<driver>.clean`` (and ``process``)
-    on any file whose cached stat looks stale, and no ``-c`` setting can
-    blank every driver name. The revisions must be closed with ``--``::
 
-        ("--name-only", "a...b", "--")         -> True
-        ("--unified=0", "a", "HEAD", "--", "x")  -> True
-        ("--name-only",)                         -> False (working tree)
-        ("--cached", "--")                       -> False (index)
-        ("a", "--")                              -> False (a vs working tree)
+def _resolve_commit(cwd: Path, revision: str, timeout: float | None) -> str | None:
+    """Return the commit id ``revision`` names, or None.
+
+    ``--end-of-options`` keeps a revision spelled like an option ("-G")
+    from being read as one; ``^{commit}`` refuses anything but a commit.
     """
-    if "--" not in args:
-        return False
-    before = args[: args.index("--")]
-    if any(arg in ("--cached", "--staged", "--no-index") for arg in before):
-        return False
-    revisions = [arg for arg in before if not arg.startswith("-")]
-    if len(revisions) == 2:
-        return True
-    return len(revisions) == 1 and ".." in revisions[0]
+    result = run_git(
+        cwd,
+        "rev-parse",
+        "--verify",
+        "--quiet",
+        "--end-of-options",
+        f"{revision}^{{commit}}",
+        timeout=timeout,
+        text=True,
+    )
+    oid = result.stdout.strip()
+    if result.returncode != 0 or not _OBJECT_ID.fullmatch(oid):
+        return None
+    return oid
+
+
+def diff_commits(
+    cwd: Path,
+    base: str,
+    head: str,
+    *options: str,
+    paths: tuple[str, ...] = (),
+    merge_base: bool = True,
+    timeout: float | None = None,
+    text: bool = False,
+) -> subprocess.CompletedProcess:
+    """Diff two commits, from ``base`` (or its merge base with ``head``).
+
+    ``merge_base=True`` is ``git diff base...head``; False is ``git diff
+    base head``. Each side is resolved to a commit id before the diff runs,
+    so git sees ``diff <options> <id> <id> -- <paths>`` and nothing else.
+    When a side does not resolve, the result is a failed process (exit
+    code 128) and no diff runs. Options outside the fixed list raise
+    ``ValueError``.
+
+        diff_commits(root, "origin/main", "HEAD", "--name-only", "-z")
+        -> git ... diff ... --name-only -z <merge-base id> <HEAD id> --
+    """
+    for option in options:
+        if option not in _DIFF_OPTIONS and not _UNIFIED.fullmatch(option):
+            raise ValueError(f"diff_commits: option {option!r} is not allowed")
+    base_id = _resolve_commit(cwd, base, timeout)
+    head_id = _resolve_commit(cwd, head, timeout)
+    if base_id is None or head_id is None:
+        return subprocess.CompletedProcess(
+            [], 128, "" if text else b"", "unresolved revision"
+        )
+    if merge_base:
+        found = run_git(cwd, "merge-base", base_id, head_id, timeout=timeout, text=True)
+        base_id = found.stdout.strip()
+        if found.returncode != 0 or not _OBJECT_ID.fullmatch(base_id):
+            return subprocess.CompletedProcess(
+                [], 128, "" if text else b"", "no merge base"
+            )
+    return _run(
+        cwd,
+        "diff",
+        *options,
+        base_id,
+        head_id,
+        "--",
+        *paths,
+        timeout=timeout,
+        text=text,
+    )
 
 
 def run_git(
@@ -194,14 +255,23 @@ def run_git(
 ) -> subprocess.CompletedProcess:
     """Run one hardened git command in ``cwd`` and capture its output.
 
-    ``diff`` must compare two committed trees (see is_tree_to_tree_diff);
-    any other form raises ``ValueError`` before git starts. Raises
+    ``diff`` is refused with ``ValueError``: use diff_commits. Raises
     ``FileNotFoundError`` when git is not installed and
     ``subprocess.TimeoutExpired`` when ``timeout`` passes, exactly as
     ``subprocess.run`` does; callers decide how to fall back.
     """
-    if subcommand == "diff" and not is_tree_to_tree_diff(args):
-        raise ValueError(f"run_git: diff must compare two revisions, got {args!r}")
+    if subcommand == "diff":
+        raise ValueError("run_git: use diff_commits for diffs")
+    return _run(cwd, subcommand, *args, timeout=timeout, text=text)
+
+
+def _run(
+    cwd: Path,
+    subcommand: str,
+    *args: str,
+    timeout: float | None,
+    text: bool,
+) -> subprocess.CompletedProcess:
     return subprocess.run(
         ["git", *git_args(subcommand, *args)],
         cwd=cwd,

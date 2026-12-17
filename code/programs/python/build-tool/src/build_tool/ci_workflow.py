@@ -15,7 +15,7 @@ import subprocess
 from dataclasses import dataclass
 from pathlib import Path
 
-from build_tool.gitexec import run_git
+from build_tool.gitexec import diff_commits
 
 CI_WORKFLOW_PATH = ".github/workflows/ci.yml"
 
@@ -347,19 +347,19 @@ def _get_file_diff(root: Path, diff_base: str, relative_path: str) -> str | None
 
     The merge base is tried first and the two tips second. ``None`` means
     git gave no usable answer, which callers must not read as "no change".
-    run_git adds --no-ext-diff and --no-textconv: a patch-mode diff would
+    diff_commits adds --no-ext-diff and --no-textconv: a patch-mode diff would
     otherwise run diff.external or a textconv driver named by the
     repository's own config (issue #21847).
     """
-    for revisions in ((f"{diff_base}...HEAD",), (diff_base, "HEAD")):
+    for merge_base in (True, False):
         try:
-            result = run_git(
+            result = diff_commits(
                 root,
-                "diff",
+                diff_base,
+                "HEAD",
                 "--unified=0",
-                *revisions,
-                "--",
-                relative_path,
+                paths=(relative_path,),
+                merge_base=merge_base,
                 text=True,
                 timeout=_DIFF_TIMEOUT_SECONDS,
             )
