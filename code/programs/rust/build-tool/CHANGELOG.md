@@ -32,6 +32,16 @@ command the build tool runs now goes through one module, `src/gitexec.rs`.
   with a negative control. These cover repository config and info files;
   someone who can rewrite `.git` outright can still make a diff say less,
   though git still starts no program and fetches nothing.
+- **The hardening tests hold on newer gits and for non-root users.**
+  - Git 2.56 refuses a lazy fetch under `GIT_NO_LAZY_FETCH` without
+    printing "lazy fetching disabled", and reports only the missing object.
+    The fetch tests now prove why git failed either by a stated refusal or
+    by stderr naming the dropped tree.
+  - The lazy-fetch layer test skips only when the trap actually ran (a git
+    older than 2.44). Before, it also skipped silently on 2.56, so that
+    layer went unchecked there.
+  - The commit-graph forgers make git's read-only file writable before
+    writing it, so they work as a CI runner's user, not only as root.
 - **Diffs are tree-to-tree only.** `diff_commits` resolves each side with
   `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes the
   merge base itself, and diffs the two object ids. A working-tree diff

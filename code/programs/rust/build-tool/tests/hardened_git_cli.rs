@@ -236,7 +236,25 @@ fn forge_commit_graph_tree(repo: &Repo, old_tree: &str, new_tree: &str) {
         .position(|window| window == old.as_slice())
         .expect("the tree is recorded in the commit-graph");
     data[at..at + 20].copy_from_slice(&new);
+    make_writable(&graph);
     fs::write(&graph, data).unwrap();
+}
+
+/// Git writes the commit-graph read-only. Root writes over that anyway; a
+/// CI runner's user cannot, so the forger makes it writable first.
+fn make_writable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        let mut permissions = fs::metadata(path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions).unwrap();
+    }
 }
 
 #[test]

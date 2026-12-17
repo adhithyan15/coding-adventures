@@ -38,7 +38,19 @@ use crate::gitdiff::{get_changed_files, get_changed_files_within};
 use crate::gitexec::{diff_commits, git_args, run_git, DIFF_ARGS, GLOBAL_ARGS, HARDENED_ENV};
 
 const T: Duration = Duration::from_secs(30);
+// FETCH_REFUSED are git's reasons for refusing a lazy fetch: the first from
+// GIT_NO_LAZY_FETCH (gits 2.44 to 2.55 print it), the second from the empty
+// GIT_ALLOW_PROTOCOL. Newer gits refuse under GIT_NO_LAZY_FETCH without a
+// word and report only the missing object, so a test that wants to prove
+// *why* git failed also accepts stderr naming the object it dropped
+// (`failed_on_missing`).
 const FETCH_REFUSED: &[&str] = &["lazy fetching disabled", "not allowed"];
+
+/// Whether git's stderr shows it failed on the dropped object: a stated
+/// fetch refusal, or the dropped object's id.
+fn failed_on_missing(stderr: &str, dropped: &str) -> bool {
+    FETCH_REFUSED.iter().any(|reason| stderr.contains(reason)) || stderr.contains(dropped)
+}
 const PROXY_VARIABLES: &[&str] = &[
     "HTTPS_PROXY",
     "https_proxy",
@@ -909,7 +921,9 @@ fn no_diff_reads_the_working_tree() {
 
 // -- 4. No fetch ----------------------------------------------------------------------
 
-fn partial_clone_with_trapped_upload_pack(h: &Hostile) {
+/// Makes h a partial clone whose upload-pack is the trap, drops one tree,
+/// and returns that tree's id.
+fn partial_clone_with_trapped_upload_pack(h: &Hostile) -> String {
     let tree = h.git(&["rev-parse", "HEAD:code/packages/rust/demo"]);
     h.claim_partial_clone(&h.dir.to_string_lossy());
     h.git(&[
@@ -924,13 +938,14 @@ fn partial_clone_with_trapped_upload_pack(h: &Hostile) {
         h.tripped(),
         "negative control: a plain diff did not lazy-fetch"
     );
+    tree
 }
 
 #[cfg(unix)]
 #[test]
 fn no_lazy_fetch_runs_upload_pack() {
     let h = Hostile::new();
-    partial_clone_with_trapped_upload_pack(&h);
+    let tree = partial_clone_with_trapped_upload_pack(&h);
     assert!(get_changed_files(&h.dir, "base").is_empty());
     assert!(
         !h.tripped(),
@@ -939,9 +954,7 @@ fn no_lazy_fetch_runs_upload_pack() {
     let result = diff_commits(&h.dir, "base", "HEAD", &["--name-only"], &[], true, T).unwrap();
     assert!(!result.ok);
     assert!(
-        FETCH_REFUSED
-            .iter()
-            .any(|reason| result.stderr.contains(reason)),
+        failed_on_missing(&result.stderr, &tree),
         "{}",
         result.stderr
     );
@@ -952,7 +965,7 @@ fn no_lazy_fetch_runs_upload_pack() {
 #[test]
 fn each_fetch_layer_holds_on_its_own() {
     let h = Hostile::new();
-    partial_clone_with_trapped_upload_pack(&h);
+    let tree = partial_clone_with_trapped_upload_pack(&h);
     let args = git_args("diff", &["--name-only", "base", "HEAD", "--"]);
     for (kept, dropped, value, reason) in [
         (
@@ -970,13 +983,18 @@ fn each_fetch_layer_holds_on_its_own() {
     ] {
         let output = hardened_layer(&h.dir, &args, &[(dropped, value)]);
         let err = String::from_utf8_lossy(&output.stderr);
-        if kept == "GIT_NO_LAZY_FETCH" && !err.contains(reason) {
-            h.tripped(); // this git predates GIT_NO_LAZY_FETCH
-            continue;
+        let tripped = h.tripped();
+        if kept == "GIT_NO_LAZY_FETCH" && tripped && !err.contains(reason) {
+            continue; // this git predates GIT_NO_LAZY_FETCH, so it fetched
         }
-        assert!(!output.status.success());
-        assert!(err.contains(reason), "{kept} alone: {err}");
-        assert!(!h.tripped(), "{kept} alone did not stop upload-pack");
+        assert!(!output.status.success(), "{kept} alone: git succeeded");
+        assert!(!tripped, "{kept} alone did not stop upload-pack");
+        // Gits from 2.56 refuse under GIT_NO_LAZY_FETCH without a word and
+        // name only the missing object.
+        assert!(
+            err.contains(reason) || (kept == "GIT_NO_LAZY_FETCH" && err.contains(tree.as_str())),
+            "{kept} alone failed for another reason: {err}"
+        );
     }
 }
 
@@ -1202,7 +1220,25 @@ fn forge_commit_graph_tree(h: &Hostile, old_tree: &str, new_tree: &str) {
         .collect();
     assert_eq!(hits.len(), 1, "the tree is recorded exactly once");
     data[hits[0]..hits[0] + 20].copy_from_slice(&new);
+    make_writable(&graph);
     fs::write(&graph, data).unwrap();
+}
+
+/// Git writes the commit-graph read-only. Root writes over that anyway; a
+/// CI runner's user cannot, so the forger makes it writable first.
+fn make_writable(path: &Path) {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    #[cfg(not(unix))]
+    {
+        let mut permissions = fs::metadata(path).unwrap().permissions();
+        #[allow(clippy::permissions_set_readonly_false)]
+        permissions.set_readonly(false);
+        fs::set_permissions(path, permissions).unwrap();
+    }
 }
 
 fn sha1_bytes(hex: &str) -> Vec<u8> {
