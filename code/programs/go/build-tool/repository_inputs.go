@@ -1947,6 +1947,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("adjudication-ir"),
 	warrantEvidenceRow("arithmetic"),
 	warrantEvidenceRow("audio-device-sink"),
+	warrantEvidenceRow("audio-edit-core"),
 	warrantEvidenceRow("ct-compare"),
 	warrantEvidenceRow("daw-timeline"),
 	warrantEvidenceRow("gf256"),

@@ -2,7 +2,7 @@
  * linear_memory.test.ts --- Tests for WASM linear memory.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { LinearMemory } from "../src/linear_memory.js";
 import { TrapError } from "../src/host_interface.js";
 

@@ -4,6 +4,14 @@ All notable changes to this package will be documented in this file.
 
 ## Unreleased
 
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage`; line threshold stays 80%). Test count unchanged (4).
+- BUILD now installs test-bootstrap first and runs `npm run build` (`tsc`, passes) before `npm test`; added BUILD_windows.
+
 ### Changed (transparent via dep)
 
 - **MX08 Phase 3 (verification)**: on Node, the `matrix` package's

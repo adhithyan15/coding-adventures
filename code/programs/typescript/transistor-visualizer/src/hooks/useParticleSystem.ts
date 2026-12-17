@@ -38,7 +38,7 @@ export function useParticleSystem(config: ParticleConfig) {
   // Hold the particle system in a ref so it persists across renders
   // without triggering re-renders when its internal state changes.
   // Only React state updates (setParticles) trigger renders.
-  const systemRef = useRef(createParticleSystem(config));
+  const systemRef = useRef(createParticleSystem(config, Math.random));
   const [particles, setParticles] = useState<readonly Particle[]>([]);
 
   // Drive the particle system on each animation frame.

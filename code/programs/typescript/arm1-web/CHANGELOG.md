@@ -1,5 +1,17 @@
 # Changelog — arm1-web
 
+## Unreleased
+
+### Changed
+
+- Migrated tests from Vitest (`vitest`, `@vitest/coverage-v8`, jsdom, Testing Library, `vitest.config.ts`)
+  to `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`--experimental-transform-types`, `--test-coverage-lines=80`). The pure-logic test moved to
+  `tests/` so the app's `tsc -b` (and the Pages deploy build) never type-checks it. Tests 14 -> 14,
+  `programs.ts` coverage 100%.
+- BUILD now runs `npm test` before `npm run build` (it previously ran no tests); added `BUILD_windows`.
+- Kept: Vite and `@vitejs/plugin-react` for dev server and bundling (`vite build`).
+
 ## [0.1.0] — 2026-03-23
 
 ### Added

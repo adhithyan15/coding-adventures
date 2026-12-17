@@ -4,7 +4,7 @@
 # =================================================================
 #
 # 10 test cases. Most tests mock the git output by subclassing GitDiff
-# to override changed_files().
+# to override change_list().
 
 use strict;
 use warnings;
@@ -29,7 +29,7 @@ sub new {
     $self->{_mock_files} = $args{mock_files} // [];
     return $self;
 }
-sub changed_files { return @{ $_[0]->{_mock_files} } }
+sub change_list { return [ @{ $_[0]->{_mock_files} } ] }
 
 package main;
 
