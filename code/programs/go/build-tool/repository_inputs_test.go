@@ -4796,19 +4796,22 @@ func TestPythonOpenFileDescriptionFixtureRoutesExactInputs(t *testing.T) {
 
 // TestWarrantLayoutFixtureSelectsBothFrontEnds checks that VER04z's shared
 // source/layout fixtures re-run both readers: Rust, which regenerates
-// expected.json and checks it, and Go, which compares its own answers.
+// expected.json and checks it, and Go, which compares its own answers. The
+// Rust check lives in its own program so that warrant-grammar's many
+// dependents are not re-tested for a fixture change.
 func TestWarrantLayoutFixtureSelectsBothFrontEnds(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/programs/warrant-layout-dump", Language: "rust"},
 		{Name: "go/warrant-syntax", Language: "go"},
 		{Name: "go/warrant-corpus", Language: "go"},
 	}
 	for _, changed := range []string{
 		"code/specs/fixtures/warrant-layout-v1/expected.json",
-		"code/specs/fixtures/warrant-layout-v1/inputs/edge-bom.warrant",
+		"code/specs/fixtures/warrant-layout-v1/inputs/edge-bom.wsrc",
 	} {
 		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
-		want := map[string]bool{"rust/warrant-grammar": true, "go/warrant-syntax": true}
+		want := map[string]bool{"rust/programs/warrant-layout-dump": true, "go/warrant-syntax": true}
 		if err != nil || !reflect.DeepEqual(got, want) {
 			t.Fatalf("%s selected %v, err %v; want %v", changed, got, err, want)
 		}

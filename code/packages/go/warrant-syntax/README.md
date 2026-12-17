@@ -71,10 +71,10 @@ go test -run='^$' -fuzz=FuzzAdmitAndCapture -fuzztime=60s .
 ```
 
 If Rust's behaviour changes on purpose, regenerate the expected answers from
-`code/packages/rust/warrant-grammar`:
+`code/programs/rust/warrant-layout-dump`:
 
 ```sh
-cargo run -p coding_adventures_warrant_grammar --example dump_layout
+cargo run --release
 ```
 
 Review the diff, then make this package agree.

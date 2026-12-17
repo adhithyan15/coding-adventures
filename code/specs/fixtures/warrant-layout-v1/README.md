@@ -4,14 +4,17 @@ Shared fixtures for Warrant **source admission** (VER04a) and **significant
 layout** (VER04b). Two independent readers must agree on them, as
 [VER04z](../../VER04z-warrant-go-front-end.md) §4 describes:
 
-- `rust/warrant-grammar`, the reference reader, which produced
+- `rust/warrant-grammar`, the reference reader. The program
+  `code/programs/rust/warrant-layout-dump` runs it to produce
   `expected.json`; and
 - `go/warrant-syntax`, the independent Go reader, whose conformance test
   compares itself against `expected.json`.
 
 ## Layout
 
-- `inputs/`: frozen source files.
+- `inputs/`: frozen source files, named `*.wsrc`. They are not real Warrant
+  documents, and many are deliberately broken, so they do not use the
+  `.warrant` extension that tools treat as a document.
   - `spec-*` and `profile-*` are copies of real Warrant documents.
   - `syntax-*` are the sources of the `warrant-syntax-v1` cases.
   - `edge-*` are hand-written boundary cases: CRLF, a bare CR, a BOM, NUL,
@@ -27,11 +30,11 @@ layout** (VER04b). Two independent readers must agree on them, as
 
 ## Regenerating
 
-From `code/packages/rust/warrant-grammar`:
+From `code/programs/rust/warrant-layout-dump`:
 
 ```sh
-cargo run -p coding_adventures_warrant_grammar --example dump_layout            # rewrite
-cargo run -p coding_adventures_warrant_grammar --example dump_layout -- --check # verify
+cargo run --release              # rewrite expected.json
+cargo run --release -- --check   # verify it
 ```
 
 Regenerate only on purpose: when an input is added, or when Rust's behaviour

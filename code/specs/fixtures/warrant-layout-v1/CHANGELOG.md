@@ -9,7 +9,7 @@
   - 2 profile documents;
   - 61 `warrant-syntax-v1` sources;
   - 48 hand-written edge cases.
-- Rust's answers in `expected.json`, from `dump_layout`.
+- Rust's answers in `expected.json`, from `code/programs/rust/warrant-layout-dump`.
 - Edge cases at the boundaries that planted Go-reader bugs would otherwise slip through:
   - a `--` comment ending a line;
   - a tab as the first byte of the file;

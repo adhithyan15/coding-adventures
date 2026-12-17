@@ -6,12 +6,17 @@
 //! program records what *this* crate says about each one:
 //!
 //! ```text
-//! cargo run -p coding_adventures_warrant_grammar --example dump_layout -- [--check]
+//! cargo run -q --release -- [--check]        # from code/programs/rust/warrant-layout-dump
 //! ```
 //!
 //! Without a flag it rewrites `expected.json`. With `--check` it fails if the
 //! file on disk differs, so a change in Rust's behaviour fails this crate's
-//! own build until a person regenerates and reviews the answers.
+//! build until a person regenerates and reviews the answers. This program
+//! depends on `rust/warrant-grammar`, so any change there re-runs the check.
+//!
+//! It lives in its own program, not as an example of the crate, so that adding
+//! or changing it never re-tests the many crates that depend on
+//! `warrant-grammar`.
 //!
 //! The output is hand-written JSON with sorted, fixed keys, so it needs no
 //! serializer and is byte-stable:
@@ -143,7 +148,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let check = match args.as_slice() {
         [] => false,
         [flag] if flag == "--check" => true,
-        _ => return Err("usage: dump_layout [--check]".into()),
+        _ => return Err("usage: warrant-layout-dump [--check]".into()),
     };
     let package = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
     let root = package.ancestors().nth(4).ok_or("missing repository root")?;
@@ -182,7 +187,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
             .map_err(|e| format!("cannot read {}: {e}", expected.display()))?;
         if on_disk != json {
             return Err(format!(
-                "{} is stale: run `cargo run -p coding_adventures_warrant_grammar --example dump_layout` and review the diff",
+                "{} is stale: run `cargo run --release` in code/programs/rust/warrant-layout-dump and review the diff",
                 expected.display()
             )
             .into());

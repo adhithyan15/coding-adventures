@@ -169,7 +169,6 @@ func TestWarrantGrammarProviderTreeHashFlowsThroughProtocolHashDeps(t *testing.T
 	providerPackage, protocolPackage := findPackage(t, packages, "rust/warrant-grammar"), findPackage(t, packages, "rust/board-vm-protocol")
 	if !reflect.DeepEqual(warrantGrammarTreePaths, []string{
 		"code/grammars/warrant",
-		"code/specs/fixtures/warrant-layout-v1",
 		"code/specs/fixtures/warrant-syntax-v1",
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
 		"code/specs/fixtures/warrant-vectors-synthetic-v1",

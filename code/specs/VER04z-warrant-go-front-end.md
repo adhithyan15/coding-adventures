@@ -85,19 +85,21 @@ These follow VER04a and VER04b exactly. In particular:
 
 Fixtures live in `code/specs/fixtures/warrant-layout-v1/`:
 
-- `inputs/`: frozen source files. Some are copies of real `.warrant` specs
-  from the repository. The rest are hand-written edge cases: CRLF, a bare
+- `inputs/`: frozen source files, named `*.wsrc` so that no tool mistakes
+  them for real Warrant documents (many are deliberately broken). Some are
+  copies of real `.warrant` specs from the repository. The rest are hand-written edge cases: CRLF, a bare
   CR, a BOM, NUL, invalid UTF-8, tabs, a bad dedent, brackets across
   lines, literals with suffixes, unterminated strings, and non-ASCII
   symbols.
 
   The inputs are copies, not links. Editing a real spec therefore never
   changes these fixtures, and never re-runs either front end's tests.
-- `expected.json`: Rust's answer for every input. It is produced by
-  `cargo run --example dump_layout` in `rust/warrant-grammar`, and that
-  crate's build runs the same command with `--check`. If Rust's behaviour
-  changes, its own build fails until the expected answers are regenerated
-  and reviewed.
+- `expected.json`: Rust's answer for every input. It is produced by the
+  program `code/programs/rust/warrant-layout-dump`, which depends on
+  `rust/warrant-grammar`. Its build runs with `--check`, so a change in
+  Rust's behaviour fails it until the expected answers are regenerated and
+  reviewed. It is a separate program, not an example inside the crate, so
+  adding or changing it never re-tests the crate's many dependents.
 
 For each input, `expected.json` records:
 

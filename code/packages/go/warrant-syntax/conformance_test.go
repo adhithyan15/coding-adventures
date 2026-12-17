@@ -152,7 +152,7 @@ func TestConformanceWithReferenceReader(t *testing.T) {
 			}
 			sum := sha256.Sum256(src)
 			if got := hex.EncodeToString(sum[:]); got != c.SHA256 {
-				t.Fatalf("input bytes changed (sha256 %s, expected.json has %s); regenerate with dump_layout", got, c.SHA256)
+				t.Fatalf("input bytes changed (sha256 %s, expected.json has %s); regenerate with code/programs/rust/warrant-layout-dump", got, c.SHA256)
 			}
 			gotErr, gotRows := goAnswer(src)
 			if c.Error != nil {
