@@ -17,9 +17,9 @@
 //!
 //! A *state* is built once per oracle (`prepare`) and then each of the 256 first bytes is run
 //! from a clone of it, so `STATES` states give `256 * STATES` cases.  The states are the
-//! `FUZZ_STATES` random ones (default 28) followed by the 64 forced corners of `fuzz::corners`
-//! (five stack shapes crossed with the ten reachable flag states, plus page-end and `H`-high
-//! and halted states).  The states are divided among worker threads (`std::thread::scope`, no
+//! `FUZZ_STATES` random ones (default 8) followed by the 102 forced corners of `fuzz::corners`
+//! (four stack shapes and depths 1 to 5 crossed with the reachable flag states, the four
+//! page-end PCs crossed with all ten flag states, and `H`-high and halted states).  The states are divided among worker threads (`std::thread::scope`, no
 //! dependency); the result does not depend on how many, because every state's randomness comes
 //! from its own seed, and a corner's seed does not depend on `FUZZ_STATES` either.
 //!
@@ -71,7 +71,7 @@ const NO_FLAGS: Flags = Flags {
 const SEED: u64 = 0x1D60_8008_F022_0001;
 
 /// Random states by default (on top of the 64 forced corners); `FUZZ_STATES` overrides.
-const DEFAULT_RANDOM_STATES: usize = 28;
+const DEFAULT_RANDOM_STATES: usize = 8;
 
 /// The most random states `FUZZ_STATES` may ask for (a typo must not start a day-long run).
 const MAX_RANDOM_STATES: usize = 100_000;
@@ -387,6 +387,11 @@ fn is_inr_dcr(byte: u8) -> bool {
     byte >> 6 == 0 && byte & 7 < 2
 }
 
+/// A readable name for a stack shape of `fuzz::shape`.
+fn shape_name(shape: usize) -> String {
+    format!("depth {shape}")
+}
+
 /// The input-coverage assertions of the real run (each has a negative control below).
 fn account_coverage(per_byte: &[Stats], totals: &Stats) -> Result<(), String> {
     let mut missing = Vec::new();
@@ -399,17 +404,37 @@ fn account_coverage(per_byte: &[Stats], totals: &Stats) -> Result<(), String> {
             if s.not_taken == 0 {
                 missing.push(format!("conditional {byte:#04X}: never not taken"));
             }
-            for depth in [0, 7] {
-                if s.taken_at[depth] == 0 {
+            for shape in 0..8 {
+                let name = shape_name(shape);
+                if s.taken_in[shape] == 0 {
+                    missing.push(format!("conditional {byte:#04X}: never taken at {name}"));
+                }
+                if s.not_taken_in[shape] == 0 {
                     missing.push(format!(
-                        "conditional {byte:#04X}: never taken at depth {depth}"
+                        "conditional {byte:#04X}: never not taken at {name}"
                     ));
                 }
-                if s.not_taken_at[depth] == 0 {
-                    missing.push(format!(
-                        "conditional {byte:#04X}: never not taken at depth {depth}"
-                    ));
-                }
+            }
+            // At the page end: a 3-byte jump or call must run at 0x3FFD (the last place it
+            // is not truncated, so its return address and fall-through wrap), and a return
+            // (one byte) at some page-end PC.
+            let (taken_pe, not_taken_pe) = if byte >> 6 == 1 {
+                (s.taken_pe[1], s.not_taken_pe[1])
+            } else {
+                (s.taken_pe.iter().sum(), s.not_taken_pe.iter().sum())
+            };
+            let place = if byte >> 6 == 1 {
+                "PC 0x3FFD"
+            } else {
+                "a page-end PC"
+            };
+            if taken_pe == 0 {
+                missing.push(format!("conditional {byte:#04X}: never taken at {place}"));
+            }
+            if not_taken_pe == 0 {
+                missing.push(format!(
+                    "conditional {byte:#04X}: never not taken at {place}"
+                ));
             }
         }
         if is_alu(byte) || is_inr_dcr(byte) {
@@ -471,17 +496,25 @@ fn fuzz_all_256_first_bytes_agree_on_both_oracles() {
     let min = |f: &dyn Fn(&Stats) -> usize| conditional.iter().map(|s| f(s)).min().unwrap_or(0);
     let writers = (0..=255u8).filter(|b| is_alu(*b) || is_inr_dcr(*b)).count();
     println!(
-        "I8-01b: seed {SEED:#X}: {total_states} states ({random} random + {} corners) x 256 first bytes = {} cases on {workers} thread(s) in {:?}\n  {totals:?}\n  {} conditional bytes; minimum taken / not taken: overall {} / {}, at depth 0 {} / {}, at depth 7 {} / {}; {writers} Z-writing bytes",
+        "I8-01b: seed {SEED:#X}: {total_states} states ({random} random + {} corners) x 256 first bytes = {} cases on {workers} thread(s) in {:?}\n  {totals:?}\n  {} conditional bytes; minimum taken / not taken: overall {} / {}, over every stack shape {} / {}, at PC 0x3FFD (jumps and calls) {} / {}; {writers} Z-writing bytes",
         corners().len(),
         totals.cases,
         started.elapsed(),
         conditional.len(),
         min(&|s| s.taken),
         min(&|s| s.not_taken),
-        min(&|s| s.taken_at[0]),
-        min(&|s| s.not_taken_at[0]),
-        min(&|s| s.taken_at[7]),
-        min(&|s| s.not_taken_at[7]),
+        min(&|s| *s.taken_in.iter().min().unwrap()),
+        min(&|s| *s.not_taken_in.iter().min().unwrap()),
+        (0..=255u8)
+            .filter(|b| *b >> 6 == 1 && condition_taken(*b, NO_FLAGS).is_some())
+            .map(|b| report.per_byte[b as usize].taken_pe[1])
+            .min()
+            .unwrap_or(0),
+        (0..=255u8)
+            .filter(|b| *b >> 6 == 1 && condition_taken(*b, NO_FLAGS).is_some())
+            .map(|b| report.per_byte[b as usize].not_taken_pe[1])
+            .min()
+            .unwrap_or(0),
     );
     account_coverage(&report.per_byte, &totals).unwrap_or_else(|e| panic!("{e}"));
 }
@@ -730,8 +763,10 @@ fn complete_stats() -> (Vec<Stats>, Stats) {
         if condition_taken(byte, NO_FLAGS).is_some() {
             s.taken = 8;
             s.not_taken = 8;
-            s.taken_at = [1; 8];
-            s.not_taken_at = [1; 8];
+            s.taken_in = [1; 8];
+            s.not_taken_in = [1; 8];
+            s.taken_pe = [1; 4];
+            s.not_taken_pe = [1; 4];
         }
         if is_alu(byte) || is_inr_dcr(byte) {
             s.z_set = 1;
@@ -763,7 +798,7 @@ fn coverage_control_complete_counters_pass() {
 fn coverage_control_conditional_never_taken() {
     let e = gap(|p, _| {
         p[0x4C].taken = 0;
-        p[0x4C].taken_at = [0; 8];
+        p[0x4C].taken_in = [0; 8];
     });
     assert!(
         e.contains("0x4C: never taken\n") || e.ends_with("0x4C: never taken"),
@@ -774,21 +809,21 @@ fn coverage_control_conditional_never_taken() {
 
 #[test]
 fn coverage_control_conditional_never_taken_at_depth_7_only() {
-    let e = gap(|p, _| p[0x4E].taken_at[7] = 0);
+    let e = gap(|p, _| p[0x4E].taken_in[7] = 0);
     assert_eq!(e.lines().count(), 2, "{e}");
     assert!(e.contains("0x4E: never taken at depth 7"), "{e}");
 }
 
 #[test]
 fn coverage_control_conditional_never_not_taken_at_depth_0_only() {
-    let e = gap(|p, _| p[0x0F].not_taken_at[0] = 0);
+    let e = gap(|p, _| p[0x0F].not_taken_in[0] = 0);
     assert_eq!(e.lines().count(), 2, "{e}");
     assert!(e.contains("0x0F: never not taken at depth 0"), "{e}");
 }
 
 #[test]
 fn coverage_control_alias_return_is_checked_too() {
-    let e = gap(|p, _| p[0x2F].taken_at[0] = 0);
+    let e = gap(|p, _| p[0x2F].taken_in[0] = 0);
     assert!(e.contains("0x2F: never taken at depth 0"), "{e}");
 }
 
@@ -829,4 +864,33 @@ fn coverage_control_always_zero_byte_must_not_show_nonzero() {
 fn coverage_control_page_end_and_halted() {
     assert!(gap(|_, t| t.truncated = 0).contains("truncated"));
     assert!(gap(|_, t| t.halted = 255).contains("255 Halted"));
+}
+
+#[test]
+fn coverage_control_every_stack_shape_is_required() {
+    // Every depth is required, middle depths included.
+    let e = gap(|p, _| p[0x56].not_taken_in[4] = 0);
+    assert_eq!(e.lines().count(), 2, "{e}");
+    assert!(e.contains("0x56: never not taken at depth 4"), "{e}");
+    let e = gap(|p, _| p[0x5E].taken_in[2] = 0);
+    assert!(e.contains("0x5E: never taken at depth 2"), "{e}");
+}
+
+#[test]
+fn coverage_control_page_end_is_required() {
+    // A 3-byte conditional must be seen both ways at PC 0x3FFD, not just anywhere at the end.
+    let e = gap(|p, _| p[0x46].taken_pe[1] = 0);
+    assert_eq!(e.lines().count(), 2, "{e}");
+    assert!(e.contains("0x46: never taken at PC 0x3FFD"), "{e}");
+    let e = gap(|p, _| p[0x40].not_taken_pe[1] = 0);
+    assert!(e.contains("0x40: never not taken at PC 0x3FFD"), "{e}");
+    // Other page-end PCs do not make up for it.
+    let e = gap(|p, _| p[0x4A].taken_pe = [5, 0, 5, 5]);
+    assert!(e.contains("0x4A: never taken at PC 0x3FFD"), "{e}");
+    // A return needs some page-end PC, any of the four.
+    let e = gap(|p, _| p[0x0F].not_taken_pe = [0; 4]);
+    assert!(e.contains("0x0F: never not taken at a page-end PC"), "{e}");
+    let (mut per_byte, totals) = complete_stats();
+    per_byte[0x0F].taken_pe = [0, 0, 0, 1];
+    assert_eq!(account_coverage(&per_byte, &totals), Ok(()));
 }

@@ -27,8 +27,8 @@
 //!
 //! * `k` calls and `r` returns give a stack **depth** `min(k,7) - r` (k up to 9 exercises the
 //!   overflow of F12) and stack **words** that are the call sites plus 3.  With `k = r` the
-//!   depth is 0 but the words above it are the leftovers of the shift register, the case a
-//!   naive "depth 0 means everything is zero" model gets wrong.
+//!   depth is 0 again by a different history (a return zeroes the oldest slot, F12, so the
+//!   words are zero too).
 //! * `ORI 0` after an `MVI A,v` sets `Z`, `S`, `P` from `v` and clears `CY`; `MVI A,0x80; RLC`
 //!   then sets `CY` and touches nothing else.  So the **reachable flag states** are the five
 //!   `(Z,S,P)` triples some byte produces, times `CY`: ten states, drawn uniformly
@@ -113,8 +113,9 @@ pub fn case_seed(run_seed: u64, byte: u8, index: usize) -> u64 {
 pub struct Corner {
     /// Force this stack depth (0, 6 or 7).
     pub depth: Option<usize>,
-    /// With `depth == Some(0)`: leave words above the empty stack (calls then as many returns)
-    /// instead of an all-zero stack.
+    /// With `depth == Some(0)`: reach the empty stack by calls and as many returns instead of
+    /// by doing nothing.  The state looks the same (a return zeroes the oldest slot, so no
+    /// leftover words remain); only the history differs.
     pub leftover: bool,
     /// Force the program counter (`0x3FFC..=0x3FFF`).
     pub pc: Option<u16>,
@@ -133,50 +134,67 @@ pub struct Corner {
     pub carry: Option<bool>,
 }
 
-/// The 64 forced corner states, each run for all 256 first bytes:
+/// The 102 forced corner states, each run for all 256 first bytes:
 ///
-/// * **50 stack-by-flag states**: five stack shapes (depth 0 clean, depth 0 with leftover
-///   words, depth 6, depth 7, overflowed by nine calls) times the ten reachable flag states
-///   (five `(Z,S,P)` classes times `CY`), all at a PC where 3-byte instructions are not
-///   truncated.  Every conditional byte is therefore taken and not taken at every stack shape
-///   (the four conditions are each true in some flag state and false in another);
-/// * **12 page-end states**: depth 0, 6 and 7 at PC `0x3FFC`, `0x3FFD`, `0x3FFE`, `0x3FFF`,
-///   with a flag state cycling through the classes;
+/// * **40 stack-by-flag states**: four stack shapes (depth 0, alternately reached with no
+///   history and by calls then returns; depth 6; depth 7; overflowed by nine calls) times the
+///   ten reachable flag states (five `(Z,S,P)` classes times `CY`), at a PC where 3-byte
+///   instructions are not truncated;
+/// * **20 middle-depth states**: depths 1 to 5, each with four flag states (a complementary
+///   pair, `Z=1 S=0 P=1 CY=0` and `Z=0 S=1 P=0 CY=1`, which makes every condition true in one
+///   and false in the other, plus two mixed ones), at a non-truncating PC;
+/// * **40 page-end states**: each of the PCs `0x3FFC`, `0x3FFD`, `0x3FFE`, `0x3FFF` crossed with
+///   all ten flag states (depth cycling through 0, 6, 7);
 /// * `H` with bits 7:6 set; halted.
 ///
-/// Corner seeds do not depend on the number of random states ([`corner_seed_index`]).
+/// The run *asserts* (see the test file) that every conditional byte is taken and not taken in
+/// every stack depth 0 to 7, and at page-end PCs; the
+/// states above are what make those assertions hold.  Corner seeds do not depend on the number
+/// of random states ([`corner_seed_index`]).
 pub fn corners() -> Vec<Corner> {
     let mut list = Vec::new();
+    let all_flags: Vec<(u64, bool)> = (0..5u64)
+        .flat_map(|class| [false, true].map(|carry| (class, carry)))
+        .collect();
+    let four_flags = [(0, false), (4, true), (1, true), (3, false)];
     let shapes = [
-        (Some(0), false, false),
-        (Some(0), true, false),
-        (Some(6), false, false),
-        (Some(7), false, false),
-        (None, false, true),
+        (Some(0), false),
+        (Some(6), false),
+        (Some(7), false),
+        (None, true),
     ];
-    for (depth, leftover, overflow) in shapes {
-        for class in 0..5u64 {
-            for carry in [false, true] {
-                list.push(Corner {
-                    depth,
-                    leftover,
-                    overflow,
-                    safe_pc: true,
-                    flag_class: Some(class),
-                    carry: Some(carry),
-                    ..Corner::default()
-                });
-            }
+    for (depth, overflow) in shapes {
+        for (i, (class, carry)) in all_flags.iter().enumerate() {
+            list.push(Corner {
+                depth,
+                leftover: depth == Some(0) && i % 2 == 1,
+                overflow,
+                safe_pc: true,
+                flag_class: Some(*class),
+                carry: Some(*carry),
+                ..Corner::default()
+            });
         }
     }
-    let mut n = 0u64;
-    for depth in [0usize, 6, 7] {
-        for pc in [0x3FFC, 0x3FFD, 0x3FFE, 0x3FFF] {
+    for depth in 1..=5usize {
+        for (class, carry) in four_flags {
             list.push(Corner {
                 depth: Some(depth),
+                safe_pc: true,
+                flag_class: Some(class),
+                carry: Some(carry),
+                ..Corner::default()
+            });
+        }
+    }
+    let mut n = 0;
+    for pc in [0x3FFC, 0x3FFD, 0x3FFE, 0x3FFF] {
+        for (class, carry) in &all_flags {
+            list.push(Corner {
+                depth: Some([0usize, 6, 7][n % 3]),
                 pc: Some(pc),
-                flag_class: Some(n % 5),
-                carry: Some(n & 1 == 0),
+                flag_class: Some(*class),
+                carry: Some(*carry),
                 ..Corner::default()
             });
             n += 1;
@@ -372,7 +390,7 @@ impl Plan {
         };
         let mut returns = rng.below(8 - depth as u64) as usize;
         if corner.depth == Some(0) {
-            // A forced depth 0 is clean (no returns) or has leftovers (1 to 7 returns).
+            // A forced depth 0 is reached directly (no returns) or by calls then returns.
             returns = if corner.leftover {
                 1 + rng.below(7) as usize
             } else {
@@ -441,7 +459,7 @@ impl Plan {
             carry: corner.carry.unwrap_or_else(|| rng.coin()),
             latch17: rng.byte(),
             latch21: rng.byte(),
-            inputs: std::array::from_fn(|_| rng.byte()),
+            inputs: std::array::from_fn(|_| edge(rng)),
             pc,
             halted: corner.halted,
             memory,
@@ -925,11 +943,24 @@ pub struct Stats {
     pub taken: usize,
     /// Conditional-branch cases whose condition did not hold.
     pub not_taken: usize,
-    /// `taken`, split by the stack depth (0..=7) before the step.  Only `Ok` (so not
+    /// `taken`, split by the stack depth before the step ([`shape`]).  Only `Ok` (so not
     /// truncated) cases are counted.
-    pub taken_at: [usize; 8],
+    pub taken_in: [usize; 8],
     /// `not_taken`, split by the stack depth before the step.
-    pub not_taken_at: [usize; 8],
+    pub not_taken_in: [usize; 8],
+    /// `taken`, split by page-end program counter `0x3FFC + i` (`i` in 0..4).
+    pub taken_pe: [usize; 4],
+    /// `not_taken`, split by page-end program counter `0x3FFC + i`.
+    pub not_taken_pe: [usize; 4],
+}
+
+/// The stack shape of a state, as far as a state can show it: its depth, 0 to 7.
+///
+/// (A stack that overflowed looks like a plain depth 7.  Words above the depth are always zero
+/// in states the scaffold can reach: a return zeroes the oldest slot, F12, so an empty stack
+/// cannot hold leftover words.)
+pub fn shape(state: &Intel8008State) -> usize {
+    state.stack_depth.min(7)
 }
 
 impl Stats {
@@ -949,8 +980,12 @@ impl Stats {
         self.taken += other.taken;
         self.not_taken += other.not_taken;
         for d in 0..8 {
-            self.taken_at[d] += other.taken_at[d];
-            self.not_taken_at[d] += other.not_taken_at[d];
+            self.taken_in[d] += other.taken_in[d];
+            self.not_taken_in[d] += other.not_taken_in[d];
+        }
+        for i in 0..4 {
+            self.taken_pe[i] += other.taken_pe[i];
+            self.not_taken_pe[i] += other.not_taken_pe[i];
         }
     }
 
@@ -975,15 +1010,25 @@ impl Stats {
             if before.zero != after.zero {
                 self.z_changed += 1;
             }
-            let depth = left.before.stack_depth.min(7);
+            let shape = shape(&left.before);
+            let pc = left.before.stack[0];
+            let page_end = (0x3FFC..=0x3FFF)
+                .contains(&pc)
+                .then(|| usize::from(pc - 0x3FFC));
             match condition_taken(first_byte, before) {
                 Some(true) => {
                     self.taken += 1;
-                    self.taken_at[depth] += 1;
+                    self.taken_in[shape] += 1;
+                    if let Some(i) = page_end {
+                        self.taken_pe[i] += 1;
+                    }
                 }
                 Some(false) => {
                     self.not_taken += 1;
-                    self.not_taken_at[depth] += 1;
+                    self.not_taken_in[shape] += 1;
+                    if let Some(i) = page_end {
+                        self.not_taken_pe[i] += 1;
+                    }
                 }
                 None => {}
             }
@@ -1032,9 +1077,9 @@ mod tests {
     }
 
     #[test]
-    fn there_are_sixty_four_corners_and_each_forces_something() {
+    fn there_are_102_corners_and_each_forces_something() {
         let all = corners();
-        assert_eq!(all.len(), 64);
+        assert_eq!(all.len(), 102);
         assert!(all.iter().all(|c| *c != Corner::default()));
     }
 
@@ -1278,7 +1323,7 @@ mod tests {
         // JTZ (0x4C) with Z set before: taken, at depth 7; after: Z clear.
         s.record(0x4C, &ok_outcome(zero, none, 7), &[], 0);
         assert_eq!(
-            (s.taken, s.not_taken, s.taken_at[7], s.not_taken_at[7]),
+            (s.taken, s.not_taken, s.taken_in[7], s.not_taken_in[7]),
             (1, 0, 1, 0)
         );
         assert_eq!((s.z_set, s.z_clear, s.z_changed), (0, 1, 1));
@@ -1286,7 +1331,7 @@ mod tests {
         // from the byte, only counted).
         s.record(0x4C, &ok_outcome(none, zero, 0), &[], 0);
         assert_eq!(
-            (s.taken, s.not_taken, s.taken_at[0], s.not_taken_at[0]),
+            (s.taken, s.not_taken, s.taken_in[0], s.not_taken_in[0]),
             (1, 1, 0, 1)
         );
         assert_eq!((s.z_set, s.z_clear, s.z_changed), (1, 1, 2));
@@ -1300,6 +1345,17 @@ mod tests {
         assert_eq!((s.taken, s.not_taken, s.z_set, s.halted), (1, 1, 2, 1));
         let mut t = Stats::default();
         t.add(&s);
-        assert_eq!((t.taken_at[7], t.not_taken_at[0]), (1, 1));
+        assert_eq!((t.taken_in[7], t.not_taken_in[0]), (1, 1));
+        // A page-end PC fills the page-end counters.
+        let mut o = ok_outcome(zero, zero, 0);
+        o.before.stack[0] = 0x3FFD;
+        let mut u = Stats::default();
+        u.record(0x4C, &o, &[], 0);
+        assert_eq!((u.taken_in[0], u.taken_pe[1], u.taken_pe[0]), (1, 1, 0));
+        let mut o = ok_outcome(none, none, 2);
+        o.before.stack[0] = 0x3FFF;
+        u.record(0x0F, &o, &[], 0);
+        assert_eq!((u.not_taken_in[2], u.not_taken_pe[3]), (1, 1));
+        assert_eq!(shape(&o.before), 2);
     }
 }
