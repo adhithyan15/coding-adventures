@@ -1368,6 +1368,7 @@ members = [
     "ingot4-isa",
     "ingotg1-isa",
     "ingotg1-netlist",
+    "ingot8-isa-table-check",
     "hnl-flat",
     "hnl-verilog",
     "hnl-aig",

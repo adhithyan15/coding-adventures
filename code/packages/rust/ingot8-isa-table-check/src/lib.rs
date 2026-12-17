@@ -1,0 +1,522 @@
+//! # The Ingot-8 `isa-table`, as a typed value
+//!
+//! `ING07` section 5 says that three artefacts state what each of the 256 first bytes means, and
+//! that they are written differently on purpose:
+//!
+//! 1. the step function's own `match` (slice I8-04a, not written yet),
+//! 2. **the `isa-table` data**, which will feed the decoder generator (slice I8-14), and
+//! 3. the two oracles, `intel8008-simulator` and `intel8008-gatelevel`.
+//!
+//! This crate is slice **I8-03**'s half of item 2. It does two jobs and nothing else:
+//!
+//! * the **library** parses `code/specs/data/ingot8/isa-table.tsv` into [`Row`]s, refuses a
+//!   malformed table with a typed [`TableError`], and computes the table's [`digest`], the
+//!   value `ING05` section 2.3 puts in a module name;
+//! * the **tests** (`tests/oracles.rs`, `tests/encoders.rs`) compare every row with both oracles,
+//!   the assembler and the encoder. The oracles are dev-dependencies: the library itself never
+//!   executes an instruction.
+//!
+//! ## Why a TSV file, not a Rust `const` table
+//!
+//! `ingot4-isa` and `ingotg1-isa` keep their opcode tables in Rust modules. Ingot-8's table is
+//! *generated into a decoder* (I8-14, `decode-pla`) and its digest goes into a module name, so it
+//! must be a file that a generator can read without compiling anything, and that a person can
+//! diff. Tab-separated text needs no parser dependency (the workspace is not allowed a new
+//! third-party crate for this), has one row per line, and `git diff` shows exactly which byte
+//! changed. The format is documented in the file's own header and in
+//! `code/specs/ISA-ingot8-step-model.md` section 7.
+//!
+//! ## What a row says
+//!
+//! ```text
+//! byte  defined length mnemonic  class dst src cond sense port mem cycles bus
+//! 0x86  1       1      ADD M     ALU   A   M   -    -     -    R   2      IF,MR
+//! 0x4C  1       3      JTZ       JCC   -   -   Z    T     -    -   3      IF,IF,IF
+//! 0x04  0       1      -         UNDEF -   -   -    -     -    -   1      IF
+//! ```
+//!
+//! Every field is a *fact the oracles can be asked about*: the tests derive each one by running
+//! an oracle, never by reading this file. The one exception is the bus-cycle count, which no
+//! oracle counts; it is a function of facts the oracles do show (length, memory access, port).
+
+use coding_adventures_sha256::sha256_hex;
+
+/// The committed table, embedded so that the tests and any tool built on this crate read exactly
+/// the bytes that are in the repository (no run-time file access; the crate needs no capability).
+pub const TABLE_TSV: &str = include_str!("../../../../specs/data/ingot8/isa-table.tsv");
+
+/// The column header line, exactly as it must appear in the file.
+pub const HEADER: &str =
+    "byte\tdefined\tlength\tmnemonic\tclass\tdst\tsrc\tcond\tsense\tport\tmem\tcycles\tbus";
+
+/// The register letters of the 3-bit register field, in code order (`B=0 ... M=6, A=7`).
+pub const REGISTER_LETTERS: [char; 8] = ['B', 'C', 'D', 'E', 'H', 'L', 'M', 'A'];
+
+/// The four flags a condition field can name, in `ccc` order.
+pub const FLAG_LETTERS: [char; 4] = ['C', 'Z', 'S', 'P'];
+
+/// Why a table text was refused. Every variant carries the 1-based line number where useful.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TableError {
+    /// The first non-comment line is not [`HEADER`].
+    BadHeader,
+    /// A row does not have exactly 13 tab-separated columns.
+    ColumnCount { line: usize, found: usize },
+    /// A field is not one of the values its column allows.
+    BadField {
+        line: usize,
+        column: &'static str,
+        value: String,
+    },
+    /// Rows are not exactly `0x00..=0xFF` in ascending order.
+    OutOfOrder { line: usize },
+    /// The table does not hold 256 rows.
+    RowCount { found: usize },
+    /// A row contradicts itself (for example `cycles` differs from the length of `bus`).
+    Inconsistent { line: usize, why: &'static str },
+}
+
+impl std::fmt::Display for TableError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            TableError::BadHeader => write!(f, "the column header line is wrong or missing"),
+            TableError::ColumnCount { line, found } => {
+                write!(f, "line {line}: expected 13 columns, found {found}")
+            }
+            TableError::BadField {
+                line,
+                column,
+                value,
+            } => write!(f, "line {line}: column {column} cannot be {value:?}"),
+            TableError::OutOfOrder { line } => {
+                write!(f, "line {line}: rows must be 0x00..=0xFF in order")
+            }
+            TableError::RowCount { found } => write!(f, "expected 256 rows, found {found}"),
+            TableError::Inconsistent { line, why } => write!(f, "line {line}: {why}"),
+        }
+    }
+}
+
+impl std::error::Error for TableError {}
+
+/// How an instruction touches the byte `M` at `{H[5:0], L}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MemAccess {
+    /// No data-memory access.
+    None,
+    /// One read (`MOV r,M`, `ADD M`, ...).
+    Read,
+    /// One write (`MOV M,r`, `MVI M`).
+    Write,
+    /// A read then a write (`INR M`, `DCR M`).
+    ReadWrite,
+}
+
+impl MemAccess {
+    /// Does the instruction read `M`?
+    pub fn reads(self) -> bool {
+        matches!(self, MemAccess::Read | MemAccess::ReadWrite)
+    }
+
+    /// Does the instruction write `M`?
+    pub fn writes(self) -> bool {
+        matches!(self, MemAccess::Write | MemAccess::ReadWrite)
+    }
+}
+
+/// One row of the table: everything the decoder needs to know about a first byte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Row {
+    /// The first byte this row describes.
+    pub byte: u8,
+    /// `true` if the oracles execute it; `false` if they refuse it (and the model faults).
+    pub defined: bool,
+    /// Instruction length in bytes (1 for an undefined byte).
+    pub length: usize,
+    /// The mnemonic with operand data removed (`"-"` for an undefined byte).
+    pub mnemonic: String,
+    /// The class name (`MOV`, `ALU`, `JCC`, ..., `UNDEF`).
+    pub class: String,
+    /// Register written, as a letter of [`REGISTER_LETTERS`].
+    pub dst: Option<char>,
+    /// Register read as the explicit operand.
+    pub src: Option<char>,
+    /// Flag tested, a letter of [`FLAG_LETTERS`].
+    pub cond: Option<char>,
+    /// `'T'` (taken when the flag is set) or `'F'` (taken when it is clear).
+    pub sense: Option<char>,
+    /// The port number for `IN` (0..=7) and the 5-bit field for `OUT`.
+    pub port: Option<u8>,
+    /// Access to `M`.
+    pub mem: MemAccess,
+    /// Bus cycles, three clocks each.
+    pub cycles: usize,
+    /// The bus cycle types in order: `IF`, `MR`, `MW`, `IO`.
+    pub bus: Vec<String>,
+}
+
+/// The 256 rows, indexed by first byte.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IsaTable {
+    rows: Vec<Row>,
+}
+
+impl IsaTable {
+    /// The row of a first byte.
+    pub fn row(&self, byte: u8) -> &Row {
+        &self.rows[byte as usize]
+    }
+
+    /// All 256 rows in byte order.
+    pub fn rows(&self) -> &[Row] {
+        &self.rows
+    }
+
+    /// The defined rows (193 in the committed table).
+    pub fn defined(&self) -> impl Iterator<Item = &Row> {
+        self.rows.iter().filter(|r| r.defined)
+    }
+}
+
+/// The committed table, parsed. Panics only if the committed file is broken, which the tests
+/// would report first; use [`parse`] for text that comes from anywhere else.
+pub fn committed() -> IsaTable {
+    parse(TABLE_TSV).expect("the committed isa-table.tsv must parse")
+}
+
+/// ## The digest
+///
+/// `ING05` section 2.3 wants "the blob digest prefix (12 hex digits) in the module name" of a
+/// brick built from a table, so that two different tables can never share a module. The digest
+/// is SHA-256 over
+///
+/// ```text
+/// "ingot8-isa-table 1\n"  then every non-comment, non-empty line of the file, each + "\n"
+/// ```
+///
+/// Comments are left out on purpose: re-wording a header must not change a module name, while
+/// any change to a row or to the column header does. The leading words separate this domain from
+/// every other SHA-256 in the repository.
+pub fn digest(text: &str) -> String {
+    let mut canonical = String::from("ingot8-isa-table 1\n");
+    for line in text.lines() {
+        if line.starts_with('#') || line.is_empty() {
+            continue;
+        }
+        canonical.push_str(line);
+        canonical.push('\n');
+    }
+    sha256_hex(canonical.as_bytes())
+}
+
+/// The first 12 hex digits of [`digest`], the form a module name carries.
+pub fn digest_prefix(text: &str) -> String {
+    digest(text)[..12].to_string()
+}
+
+/// A column value that is a letter from `allowed`, or `-` for "none".
+fn letter(
+    line: usize,
+    column: &'static str,
+    value: &str,
+    allowed: &[char],
+) -> Result<Option<char>, TableError> {
+    if value == "-" {
+        return Ok(None);
+    }
+    let mut chars = value.chars();
+    match (chars.next(), chars.next()) {
+        (Some(c), None) if allowed.contains(&c) => Ok(Some(c)),
+        _ => Err(TableError::BadField {
+            line,
+            column,
+            value: value.to_string(),
+        }),
+    }
+}
+
+fn bad(line: usize, column: &'static str, value: &str) -> TableError {
+    TableError::BadField {
+        line,
+        column,
+        value: value.to_string(),
+    }
+}
+
+/// Parse a table text. The text is untrusted: every field is range-checked, nothing panics.
+pub fn parse(text: &str) -> Result<IsaTable, TableError> {
+    let mut rows: Vec<Row> = Vec::with_capacity(256);
+    let mut seen_header = false;
+    for (index, raw) in text.lines().enumerate() {
+        let line = index + 1;
+        if raw.starts_with('#') || raw.is_empty() {
+            continue;
+        }
+        if !seen_header {
+            if raw != HEADER {
+                return Err(TableError::BadHeader);
+            }
+            seen_header = true;
+            continue;
+        }
+        let cols: Vec<&str> = raw.split('\t').collect();
+        if cols.len() != 13 {
+            return Err(TableError::ColumnCount {
+                line,
+                found: cols.len(),
+            });
+        }
+        let byte = cols[0]
+            .strip_prefix("0x")
+            .filter(|h| h.len() == 2)
+            .and_then(|h| u8::from_str_radix(h, 16).ok())
+            .ok_or_else(|| bad(line, "byte", cols[0]))?;
+        if byte as usize != rows.len() {
+            return Err(TableError::OutOfOrder { line });
+        }
+        let defined = match cols[1] {
+            "1" => true,
+            "0" => false,
+            other => return Err(bad(line, "defined", other)),
+        };
+        let length = match cols[2] {
+            "1" => 1,
+            "2" => 2,
+            "3" => 3,
+            other => return Err(bad(line, "length", other)),
+        };
+        let class = cols[4];
+        const CLASSES: [&str; 18] = [
+            "MOV", "MVI", "INR", "DCR", "ALU", "ALUI", "ROT", "IN", "OUT", "JMP", "JCC", "CAL",
+            "CCC", "RET", "RCC", "RST", "HLT", "UNDEF",
+        ];
+        if !CLASSES.contains(&class) {
+            return Err(bad(line, "class", class));
+        }
+        let port = match cols[9] {
+            "-" => None,
+            p => Some(
+                p.parse::<u8>()
+                    .ok()
+                    .filter(|n| *n < 32)
+                    .ok_or_else(|| bad(line, "port", p))?,
+            ),
+        };
+        let mem = match cols[10] {
+            "-" => MemAccess::None,
+            "R" => MemAccess::Read,
+            "W" => MemAccess::Write,
+            "RW" => MemAccess::ReadWrite,
+            other => return Err(bad(line, "mem", other)),
+        };
+        let cycles: usize = cols[11]
+            .parse()
+            .ok()
+            .filter(|n| (1..=3).contains(n))
+            .ok_or_else(|| bad(line, "cycles", cols[11]))?;
+        let bus: Vec<String> = cols[12].split(',').map(str::to_string).collect();
+        if bus
+            .iter()
+            .any(|b| !["IF", "MR", "MW", "IO"].contains(&b.as_str()))
+        {
+            return Err(bad(line, "bus", cols[12]));
+        }
+        let row = Row {
+            byte,
+            defined,
+            length,
+            mnemonic: cols[3].to_string(),
+            class: class.to_string(),
+            dst: letter(line, "dst", cols[5], &REGISTER_LETTERS)?,
+            src: letter(line, "src", cols[6], &REGISTER_LETTERS)?,
+            cond: letter(line, "cond", cols[7], &FLAG_LETTERS)?,
+            sense: letter(line, "sense", cols[8], &['T', 'F'])?,
+            port,
+            mem,
+            cycles,
+            bus,
+        };
+        if row.bus.len() != row.cycles {
+            return Err(TableError::Inconsistent {
+                line,
+                why: "cycles is not the number of bus cycle types",
+            });
+        }
+        if row.defined == (row.class == "UNDEF") {
+            return Err(TableError::Inconsistent {
+                line,
+                why: "defined and class UNDEF disagree",
+            });
+        }
+        if !row.defined && (row.length != 1 || row.cycles != 1 || row.mnemonic != "-") {
+            return Err(TableError::Inconsistent {
+                line,
+                why: "an undefined byte is one byte, one fetch cycle, no mnemonic",
+            });
+        }
+        if row.cond.is_some() != row.sense.is_some() {
+            return Err(TableError::Inconsistent {
+                line,
+                why: "cond and sense come together",
+            });
+        }
+        rows.push(row);
+    }
+    if !seen_header {
+        return Err(TableError::BadHeader);
+    }
+    if rows.len() != 256 {
+        return Err(TableError::RowCount { found: rows.len() });
+    }
+    Ok(IsaTable { rows })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A copy of the committed text with one line replaced, for the rejection tests.
+    fn with_line(prefix: &str, replacement: &str) -> String {
+        TABLE_TSV
+            .lines()
+            .map(|l| {
+                if l.starts_with(prefix) {
+                    replacement.to_string()
+                } else {
+                    l.to_string()
+                }
+            })
+            .collect::<Vec<_>>()
+            .join("\n")
+            + "\n"
+    }
+
+    #[test]
+    fn the_committed_table_parses_and_has_the_counts_of_ing07() {
+        let t = committed();
+        assert_eq!(t.rows().len(), 256);
+        assert_eq!(t.defined().count(), 193);
+        assert_eq!(t.rows().iter().filter(|r| !r.defined).count(), 63);
+        let count = |c: &str| t.rows().iter().filter(|r| r.class == c).count();
+        // ING07 3.6, "Implemented" table.
+        assert_eq!(count("MOV"), 37);
+        assert_eq!(count("MVI"), 8);
+        assert_eq!(count("INR") + count("DCR"), 16);
+        assert_eq!(count("ALU"), 64);
+        assert_eq!(count("ALUI"), 8);
+        assert_eq!(count("ROT"), 4);
+        assert_eq!(count("IN") + count("OUT"), 12);
+        assert_eq!(count("JMP") + count("JCC"), 9);
+        assert_eq!(count("CAL") + count("CCC"), 9);
+        assert_eq!(count("RET") + count("RCC"), 16);
+        assert_eq!(count("RST"), 8);
+        assert_eq!(count("HLT"), 2);
+    }
+
+    #[test]
+    fn the_digest_is_pinned_and_ignores_comments() {
+        // Changing any row or the column header changes this value, and with it every module
+        // name that carries the prefix. Update it only together with the table.
+        assert_eq!(
+            digest(TABLE_TSV),
+            "4f66cd787524fd3f7bc11e348682f7a7a52e8b0e15b522403ba741fc0ad86667"
+        );
+        let reworded = format!("# one more comment line\n{TABLE_TSV}");
+        assert_eq!(digest(&reworded), digest(TABLE_TSV));
+        assert_eq!(digest_prefix(TABLE_TSV), digest(TABLE_TSV)[..12]);
+        let changed = with_line("0x00\t", "0x00\t1\t1\tINR C\tINR\tC\tC\t-\t-\t-\t-\t1\tIF");
+        assert_ne!(digest(&changed), digest(TABLE_TSV));
+    }
+
+    #[test]
+    fn hostile_text_is_a_typed_error_never_a_panic() {
+        assert_eq!(parse(""), Err(TableError::BadHeader));
+        assert_eq!(parse("# only a comment\n"), Err(TableError::BadHeader));
+        assert_eq!(parse("byte\tdefined\n"), Err(TableError::BadHeader));
+        let header_only = format!("{HEADER}\n");
+        assert_eq!(parse(&header_only), Err(TableError::RowCount { found: 0 }));
+        let short = format!("{HEADER}\n0x00\t1\n");
+        assert_eq!(
+            parse(&short),
+            Err(TableError::ColumnCount { line: 2, found: 2 })
+        );
+        for (prefix, row) in [
+            ("0x01\t", "0xZZ\t1\t1\tDCR B\tDCR\tB\tB\t-\t-\t-\t-\t1\tIF"),
+            ("0x01\t", "0x01\t2\t1\tDCR B\tDCR\tB\tB\t-\t-\t-\t-\t1\tIF"),
+            ("0x01\t", "0x01\t1\t9\tDCR B\tDCR\tB\tB\t-\t-\t-\t-\t1\tIF"),
+            ("0x01\t", "0x01\t1\t1\tDCR B\tFROB\tB\tB\t-\t-\t-\t-\t1\tIF"),
+            ("0x01\t", "0x01\t1\t1\tDCR B\tDCR\tQ\tB\t-\t-\t-\t-\t1\tIF"),
+            ("0x01\t", "0x01\t1\t1\tDCR B\tDCR\tB\tB\t-\t-\t99\t-\t1\tIF"),
+            ("0x01\t", "0x01\t1\t1\tDCR B\tDCR\tB\tB\t-\t-\t-\tX\t1\tIF"),
+            ("0x01\t", "0x01\t1\t1\tDCR B\tDCR\tB\tB\t-\t-\t-\t-\t7\tIF"),
+            ("0x01\t", "0x01\t1\t1\tDCR B\tDCR\tB\tB\t-\t-\t-\t-\t1\tXX"),
+        ] {
+            assert!(
+                matches!(
+                    parse(&with_line(prefix, row)),
+                    Err(TableError::BadField { .. })
+                ),
+                "{row}"
+            );
+        }
+        // Rows out of order, self-contradicting rows.
+        assert_eq!(
+            parse(&with_line(
+                "0x01\t",
+                "0x02\t1\t1\tDCR B\tDCR\tB\tB\t-\t-\t-\t-\t1\tIF"
+            )),
+            Err(TableError::OutOfOrder {
+                line: comment_lines() + 3
+            })
+        );
+        for row in [
+            "0x01\t1\t1\tDCR B\tDCR\tB\tB\t-\t-\t-\t-\t2\tIF",
+            "0x01\t1\t1\tDCR B\tUNDEF\tB\tB\t-\t-\t-\t-\t1\tIF",
+            "0x01\t0\t2\t-\tUNDEF\t-\t-\t-\t-\t-\t-\t1\tIF",
+            "0x01\t1\t1\tDCR B\tDCR\tB\tB\tZ\t-\t-\t-\t1\tIF",
+        ] {
+            assert!(
+                matches!(
+                    parse(&with_line("0x01\t", row)),
+                    Err(TableError::Inconsistent { .. })
+                ),
+                "{row}"
+            );
+        }
+        // Dropping the last row.
+        let mut lines: Vec<&str> = TABLE_TSV.lines().collect();
+        lines.pop();
+        let missing = lines.join("\n");
+        assert_eq!(parse(&missing), Err(TableError::RowCount { found: 255 }));
+    }
+
+    fn comment_lines() -> usize {
+        TABLE_TSV.lines().take_while(|l| l.starts_with('#')).count()
+    }
+
+    #[test]
+    fn errors_have_readable_messages() {
+        for e in [
+            TableError::BadHeader,
+            TableError::ColumnCount { line: 3, found: 2 },
+            TableError::BadField {
+                line: 4,
+                column: "mem",
+                value: "X".into(),
+            },
+            TableError::OutOfOrder { line: 5 },
+            TableError::RowCount { found: 7 },
+            TableError::Inconsistent { line: 6, why: "w" },
+        ] {
+            assert!(!e.to_string().is_empty());
+        }
+    }
+
+    #[test]
+    fn mem_access_predicates() {
+        assert!(MemAccess::Read.reads() && !MemAccess::Read.writes());
+        assert!(!MemAccess::Write.reads() && MemAccess::Write.writes());
+        assert!(MemAccess::ReadWrite.reads() && MemAccess::ReadWrite.writes());
+        assert!(!MemAccess::None.reads() && !MemAccess::None.writes());
+    }
+}
