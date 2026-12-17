@@ -53,7 +53,17 @@ import {
 } from "../src/ci-workflow.js";
 
 const packageRoot = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
+// Git's reasons for refusing a lazy fetch: the first from GIT_NO_LAZY_FETCH
+// (gits 2.44 to 2.55 print it), the second from the empty GIT_ALLOW_PROTOCOL.
+// Newer gits refuse under GIT_NO_LAZY_FETCH without a word and report only
+// the missing object, so a test proving *why* git failed also accepts stderr
+// naming the object it dropped (failedOnMissing).
 const FETCH_REFUSED = ["lazy fetching disabled", "not allowed"];
+
+/** Whether git failed on the dropped object: a stated refusal, or its id. */
+function failedOnMissing(stderr: string, dropped: string): boolean {
+  return FETCH_REFUSED.some((reason) => stderr.includes(reason)) || stderr.includes(dropped);
+}
 const PROXY_VARIABLES = ["HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"];
 const posixOnly = process.platform === "win32" ? it.skip : it;
 
@@ -478,6 +488,9 @@ function forgeCommitGraphTree(h: Hostile, oldTree: string, newTree: string): voi
   expect(at, "the tree is recorded").toBeGreaterThanOrEqual(0);
   expect(data.indexOf(oldId, at + 1), "the tree is recorded once").toBe(-1);
   newId.copy(data, at);
+  // Git writes the file read-only. Root writes over that anyway; a CI
+  // runner's user cannot, so make it writable first.
+  fs.chmodSync(graph, 0o600);
   fs.writeFileSync(graph, data);
 }
 
@@ -568,7 +581,8 @@ describe("planted programs", () => {
 
 // -- 4. No fetch ---------------------------------------------------------------
 
-function partialCloneWithTrappedUploadPack(h: Hostile): void {
+/** Makes h a partial clone whose upload-pack is the trap, drops one tree, and returns its id. */
+function partialCloneWithTrappedUploadPack(h: Hostile): string {
   const tree = h.git("rev-parse", "HEAD:code/packages/typescript/demo");
   h.claimPartialClone(h.dir);
   h.git("config", "remote.origin.uploadpack", h.trap);
@@ -576,39 +590,57 @@ function partialCloneWithTrappedUploadPack(h: Hostile): void {
   h.dropObject(tree);
   h.plain(["diff", "--name-only", "base...HEAD", "--"]);
   expect(h.tripped(), "negative control: a plain diff did not lazy-fetch").toBe(true);
+  return tree;
 }
 
 describe("no fetch", () => {
   posixOnly("no lazy fetch runs upload-pack", () => {
     const h = new Hostile();
-    partialCloneWithTrappedUploadPack(h);
+    const tree = partialCloneWithTrappedUploadPack(h);
     expect(getChangedFiles(h.dir, "base")).toEqual([]);
     expect(h.tripped(), "the build tool's git lazy-fetched, running upload-pack").toBe(false);
     const result = diffCommits(h.dir, "base", "HEAD", ["--name-only"]);
     expect(result.ok).toBe(false);
-    expect(FETCH_REFUSED.some((reason) => result.stderr.includes(reason)), result.stderr).toBe(true);
+    expect(failedOnMissing(result.stderr, tree), result.stderr).toBe(true);
     expect(h.tripped()).toBe(false);
   });
 
   posixOnly("each fetch layer holds on its own", () => {
     const h = new Hostile();
-    partialCloneWithTrappedUploadPack(h);
+    const tree = partialCloneWithTrappedUploadPack(h);
+    const diff = (overrides: Record<string, string>): [ReturnType<typeof spawnSync>, boolean] => {
+      const result = spawnSync("git", gitArgs("diff", "--name-only", "base", "HEAD", "--"), {
+        cwd: h.dir, env: { ...gitEnv(), ...overrides }, encoding: "utf-8",
+        stdio: ["ignore", "pipe", "pipe"],
+      });
+      return [result, h.tripped()];
+    };
+    // Control: with both layers off, the rest of the hardening does not stop
+    // the fetch. So a refusal below is that one layer's own.
+    const [, controlTripped] = diff({ GIT_NO_LAZY_FETCH: "0", GIT_ALLOW_PROTOCOL: "file" });
+    expect(controlTripped, "control: the hardened git with both layers off did not fetch").toBe(true);
     const layers: Array<[string, string, string, string]> = [
       ["GIT_NO_LAZY_FETCH", "GIT_ALLOW_PROTOCOL", "file", "lazy fetching disabled"],
       ["GIT_ALLOW_PROTOCOL", "GIT_NO_LAZY_FETCH", "0", "not allowed"],
     ];
     for (const [kept, dropped, value, reason] of layers) {
-      const result = spawnSync("git", gitArgs("diff", "--name-only", "base", "HEAD", "--"), {
-        cwd: h.dir, env: { ...gitEnv(), [dropped]: value }, encoding: "utf-8",
-        stdio: ["ignore", "pipe", "pipe"],
-      });
-      if (kept === "GIT_NO_LAZY_FETCH" && !result.stderr.includes(reason)) {
-        h.tripped(); // this git predates GIT_NO_LAZY_FETCH
+      const [result, tripped] = diff({ [dropped]: value });
+      const stderr = String(result.stderr);
+      if (kept === "GIT_NO_LAZY_FETCH" && tripped && !stderr.includes(reason)) {
+        // A git without GIT_NO_LAZY_FETCH (before 2.44, unless backported)
+        // fetches: only the protocol layer protects it, which the next pass
+        // checks. Say so rather than pass quietly.
+        console.warn("this git ignores GIT_NO_LAZY_FETCH");
         continue;
       }
-      expect(result.status).not.toBe(0);
-      expect(result.stderr, `${kept} alone`).toContain(reason);
-      expect(h.tripped(), `${kept} alone did not stop upload-pack`).toBe(false);
+      expect(result.status, `${kept} alone: git succeeded`).not.toBe(0);
+      expect(tripped, `${kept} alone did not stop upload-pack`).toBe(false);
+      // Gits from 2.56 refuse under GIT_NO_LAZY_FETCH without a word and name
+      // only the missing object.
+      expect(
+        stderr.includes(reason) || (kept === "GIT_NO_LAZY_FETCH" && stderr.includes(tree)),
+        `${kept} alone failed for another reason: ${stderr}`,
+      ).toBe(true);
     }
   });
 
