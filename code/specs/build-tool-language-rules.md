@@ -237,13 +237,22 @@ The probe runs with the same working directory, environment and `PATH` as
 the package's steps. Per-directory version selectors could otherwise make
 the probe and the steps see different tools:
 
-- Inside a package directory, these files are refused
+- Anywhere in a package's tree, these files are refused
   (`BUILD_RULES_VERSION_SELECTOR`): `mise.toml`, `.mise.toml`,
   `.tool-versions`, `rust-toolchain`, `rust-toolchain.toml`,
   `.python-version`, `.ruby-version`, `.node-version`, `.nvmrc` and
   `global.json`. So is a `with-compiler:` field in a cabal project file.
 - A rendered word starting with `+` in tool position, such as
   `cargo +1.80`, is refused.
+- Environment variables that select a version are removed from the step
+  environment, and a rendered word that sets one is refused. These include
+  `RUSTUP_TOOLCHAIN`, `MISE_*_VERSION`, `PYENV_VERSION`, `RBENV_VERSION` and
+  `UV_PYTHON`.
+- Tools that switch versions on their own are pinned to the probed one:
+  `GOTOOLCHAIN=local`, `UV_PYTHON=<probed path>` and
+  `UV_PYTHON_DOWNLOADS=never`.
+- From phase 5 the probe also runs in every working directory a rule's
+  steps use (`in <dir>:`), not only the package root.
 
 From phase 5, rendered fronts run with a `PATH` built for the run. It holds a
 shim directory with only the declared tools, plus a fixed, documented base
@@ -457,8 +466,8 @@ covered by CODEOWNERS. A language is in exactly one of these states:
 
 A language moves from `committed` to `rendered` in the same change that
 deletes its committed fronts (§10 step 5). A change that moves a language
-back to `committed` is refused unless the same change restores the
-language's committed fronts. A hand-written BUILD can never come back on
+back to `committed` is refused unless, after the change, every discovered
+package of the language has a tracked BUILD front. A hand-written BUILD can never come back on
 its own.
 
 **Removal.** build-tool-package-inputs.md §4.7 defines package removal by
@@ -536,7 +545,7 @@ Each guard has a negative control that MUST trip it.
 | Rule purity | a rule file uses I/O, environment or recursion | a fixture rule that reads `$HOME` |
 | Name grammar | a rule, scanner or tool name falls outside §3.1's grammar | `@recipe:rule` naming `../x/evil` |
 | Unsafe words | a rendered word contains NUL, CR or LF, or a Windows-unsafe character | a parameter containing a newline; one containing `%PATH%` |
-| One carrier | a committed-state package has a `@recipe:rule` key but no front; any front exists under a `rendered` language; a state moves back without restoring fronts | commit a `BUILD` into a migrated Haskell package; add one in a subdirectory with no manifest; delete a manifest and keep its `BUILD` |
+| One carrier | a committed-state package has a `@recipe:rule` key but no front; any front exists under a `rendered` language; a state moves back without restoring fronts | commit a `BUILD` into a migrated Haskell package; add one in a subdirectory with no manifest; delete a manifest and keep its `BUILD`; add `@recipe:rule` to a `committed`-language package with no front; move a language back to `committed` without its fronts |
 | Discovery | a nested, ambiguous, fixture or vanished package is accepted | a manifest inside another package; a `detect` change that drops a package |
 | Undeclared tool | an expansion invokes a tool its rule does not declare | a fixture rule that runs `cabal` but declares only `ghc` |
 | Tool mismatch | the resolved tool is missing or its version differs from the toolchain identity | run with an older `ghc` on `PATH`; run with none |
@@ -592,7 +601,7 @@ fronts.
 | Phase | What lands | Acceptance evidence |
 |---|---|---|
 | **0** | This specification | Review |
-| **1: Toolchains connected** | Toolchain identities. Every package's key and selection bind every toolchain it uses (a bridge before rules exist). The §4.3 version probe runs for every toolchain bound this way, with `TOOL_MISMATCH` on a missing or different tool. Until a package's committed BUILD loses its skip clause, a pass from that BUILD is never cacheable. That means both tools of a two-tool language (ghc and cabal, python and uv), plus the extra toolchains the Go tool already reads per package (`parseExtraToolchains`). `code/kiln/toolchains/` unit and its changelog guard. | A PR that changes only `python` in `mise.toml` selects every Python package (not just Kiln's tests), and its summary lists them. Every bound cache path misses. A leg with the old or no Python fails rather than passing. |
+| **1: Toolchains connected** | Toolchain identities. Every package's key and selection bind every toolchain it uses (a bridge before rules exist). The §4.3 version probe runs for every toolchain bound this way, with `TOOL_MISMATCH` on a missing or different tool. Until a package's committed BUILD loses its skip clause, a pass from that BUILD is never cacheable. Skip clauses are detected by a documented pattern set with conformance cases: `command -v`, `which`, `type` and `hash` guards whose else-branch exits 0, and `|| exit 0` / `|| true` after a tool probe. That means both tools of a two-tool language (ghc and cabal, python and uv), plus the extra toolchains the Go tool already reads per package (`parseExtraToolchains`). `code/kiln/toolchains/` unit and its changelog guard. | A PR that changes only `python` in `mise.toml` selects every Python package (not just Kiln's tests), and its summary lists them. Every bound cache path misses. A leg with the old or no Python fails rather than passing. |
 | **2: Rule units** | Rule-unit layout, identity, purity checker and changelog guard. `library-rules/*.star` migrated into units. `rules impact` and `render`. | Golden vectors for every rule; negative controls for every §9 guard. |
 | **3: Scanners** | Manifest scanners for the pilot language, with vectors. | Scanner output equals today's `# build-tool: deps=` headers for every pilot package. |
 | **4: Workflows read versions** | The composite action that reads `mise.toml`; workflows stop carrying literal versions. | `toolchain_pins.py` reports zero literals outside the deviations list. |
@@ -610,6 +619,9 @@ before any rule exists, so it should land first.
   native Kiln execution.
 - Scanner confinement ("reads only its manifest") is enforced only where
   scanners run sandboxed. Elsewhere it rests on scanner code review.
+- Phase 1 runs committed BUILDs, which can set any variable or call any
+  binary. Its probe catches accidental toolchain drift, not a determined
+  BUILD.
 - The declared-tool `PATH` (§4.3) stops accidental use of undeclared tools.
   It does not stop a command from invoking a binary by absolute path; only
   a sandbox does that.
