@@ -664,3 +664,119 @@ repository and are never committed (2.4).
 * **Audits are by Claude.** The spec allowed this (4.4). Every verdict is a judgement on
   a real label, never a written sentence. Verdicts are committed as counts with
   categories, not as text.
+
+## 12. Phase 2: arm A, the LLM arms and dev selection (pre-registered before any training or LLM run)
+
+Everything in this section was committed before the first training step or the first LLM
+call. What happens is reported in section 13, whatever it shows.
+
+### 12.1 Arm A: training
+
+* **Model.** `extractor/adj107_core.py` uses ADJ106's extractor-v2 encoder with the same
+  shapes: D 128, 3 layers, 4 heads, FF 512, a width-5 convolution, and byte windows of
+  W = 320. It has one head over the labels O / B-onset / I-onset.
+* **Training rows (train split only).** The trainer drops every dev and test row before
+  building a window. Three pools are used:
+  * **pos:** rows with an `onset_interval` label: B/I on the span, O on every other byte;
+  * **neg:** rows with a valid `NUMDAYS` whose phrases all disagree with it (`none_agree`):
+    every byte O;
+  * **bg:** rows with a valid `NUMDAYS` and no phrase at all: every byte O.
+
+  Rows of unknown status are not used: several agreeing phrases, a filter-rejected
+  agreeing phrase, or no valid `NUMDAYS`. The neg pool is noisy by 4.6, because some of
+  its phrases are true onset statements that the coded dates contradict. That noise is
+  accepted and not cleaned.
+* **Batch.** 32 windows per step:
+  * 16 windows that hold a pos label;
+  * 10 neg windows that hold a grammar phrase;
+  * 6 drawn from all windows in proportion to pool size.
+* **Optimisation.**
+  * Loss: cross entropy with span bytes weighted 3, as ADJ106.
+  * AdamW: learning rate 2e-3, 150 warmup steps, cosine decay to 5%, weight decay 0.01,
+    gradient clip 1.0.
+  * **3,000 steps, seed 0**, with checkpoints at 1,000, 2,000 and 3,000.
+  * Single-threaded XLA on CPU, float32.
+* **What is recorded.** `results/2019/train_meta.json` records the code digest (the core
+  plus the grammar), a digest of every batch, each checkpoint's weight digest, the
+  window counts and the timing. Weights stay outside the repository (6.6).
+
+### 12.2 Arm A: decoding and the resolver
+
+* **Decoding.** Each window is run alone. The BIO path is decoded by Viterbi. A span's
+  score is the mean of P(B) + P(I) over its bytes. Whitespace is trimmed and spans are
+  snapped to UTF-8 boundaries.
+* **Resolver** (`resolve`), at a threshold τ:
+  * spans scoring below τ are dropped;
+  * a kept span is *parseable* if the G2 grammar finds exactly one phrase in its bytes,
+    and that phrase's interval is the span's interval;
+  * no kept span gives `no_span`; kept spans that are all unparseable give `unparseable`;
+  * otherwise the answer is the intersection of the parseable intervals. An empty
+    intersection gives `conflict`, an abstention, as in ADJ106's gate.
+* **Citations.** Every answer cites the spans it used. Each quote equals the input bytes
+  by construction and is re-checked by the evaluator.
+
+So arm A cannot state an interval the grammar cannot read. What it learns is *which*
+phrase is the onset statement. That is the same job A0's hand-written filter does,
+which is what makes 6.4.5 a clean comparison.
+
+### 12.3 Arm A: selection on dev (one rule, fixed now)
+
+* **Grid:** checkpoints {1000, 2000, 3000} × τ ∈ {0.5, 0.6, 0.7, 0.8, 0.9, 0.95}.
+* **Eligibility:** a configuration must answer at least 50% of the dev P-label rows
+  (criterion 3).
+* **Choice:** among eligible configurations, the one with the lowest dev P-all raw wrong
+  rate on answered. Ties go to higher dev P-all coverage, then the earlier checkpoint,
+  then the lower τ.
+* **No eligible configuration:** choose the one with the highest P-label coverage, and
+  report that criterion 3 failed on dev.
+
+### 12.4 LLM arms (B1 Qwen3-8B, B2 Phi-4-mini)
+
+* **Models and runtime.** These are the same pinned GGUF files and llama.cpp runtime as
+  ADJ105/ADJ106: digests are checked on load, CPU, 3 threads, seed 107.
+* **Prompt.** `arms/prompts/` is written by Claude as instructions and frozen by sha256.
+  It asks for the whole calendar days from vaccination to the onset of the first
+  reported adverse event, as JSON with a verbatim quote, or `unknown` if the narrative
+  does not say.
+  * The model sees only the narrative, truncated to 2,000 bytes. It sees no structured
+    field.
+  * Control tokens are tokenised separately from narrative text, so a narrative cannot
+    inject one (ADJ106's segment rule).
+* **Decoding.** Greedy, temperature 0, constrained by a JSON-schema grammar: `answer`
+  ∈ {known, unknown}, then `quote` (at most 300 characters), then `days` (0 to 3650).
+  At most 160 tokens. Qwen3 runs in its documented non-thinking mode.
+* **Scoring** (`arms/score.py`, deterministic, from the recorded raw output):
+  * `unknown`, or output that does not parse, is an abstention.
+  * Otherwise the answer is [days, days]. If the quote is verbatim (strict byte check)
+    and the G2 grammar reads exactly one phrase in it whose interval contains `days`,
+    the answer is that interval. The LLM gets the same benefit of the grammar as arm A.
+  * An answer whose quote fails the byte check still counts as answered for the raw
+    metric. It is reported as **uncited**.
+* **Sample.** The 400-row dev subsample from 6.2a.
+* **Pilot.** 20 dev rows drawn from outside the 400 with `random.Random("adj107-llm-v1|pilot")`.
+  The pilot is used only for timing and for checking that outputs parse. Its answers are
+  not scored.
+
+### 12.5 Dev report
+
+The following are reported on the full dev split and on the shared 400:
+
+* arms A (selected), A0, M, B1 and B2;
+* right / wrong / abstain, coverage and wrong rate on answered with Wilson intervals;
+* citation validity and the per-stratum breakdown (6.2);
+* the 6.7 adjudication of each arm's wrongs (up to 50 per arm).
+
+Then the freeze is committed (6.5) and the single test run follows.
+
+### 12.6 Expectations (stated before running)
+
+* **Arm A against A0:** lower raw wrong rate on dev than A0's 18.2%, at A0's coverage or
+  higher. A learned context model should beat the hand filter on the reader-error
+  category.
+* **Criterion 2 (raw wrong rate ≤ 2%):** probably **not** met by any arm, because about a
+  quarter of A0's wrongs were oracle disagreements (4.6). The adjudicated rate (6.7) is
+  the more informative number. This is stated now so it cannot be read as an excuse
+  afterwards.
+* **LLM arms:** they answer more often than A and A0, because they can also compute from
+  dates written in the text. Their raw wrong rates will be higher. Qwen3-8B will do
+  better than Phi-4-mini.
