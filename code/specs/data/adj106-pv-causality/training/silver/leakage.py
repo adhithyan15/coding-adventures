@@ -132,10 +132,12 @@ class BenchmarkWall:
                 raise ValueError(f"benchmark cache file is not named PMC<digits>.xml: {name!r}")
             wall.pmcids.add(stem)
             xml = read(name)
-            title, doi = xml_title_doi(xml)
-            if title is None and doi is None:
-                wall.unreadable += 1          # still excluded by PMCID; nothing else to compare
+            if xml_reject_reason(xml):
+                wall.unreadable += 1          # still excluded by PMCID; counted, and refused below
                 continue
+            # The text is shingled whether or not a title or DOI parsed: the near-duplicate test must not
+            # depend on the metadata being present.
+            title, doi = xml_title_doi(xml)
             if norm_title(title):
                 titles.add(norm_title(title))
             if norm_doi(doi):
@@ -149,6 +151,14 @@ class BenchmarkWall:
             wall.sizes.append(len(sh))
             for s in sh:
                 wall.index.setdefault(s, []).append(j)
+        # Fail closed (security review, phase 2c): a missing, mistyped or partial cache used to leave the title
+        # and near-duplicate tests comparing against nothing, with no error. Every benchmark case must have a
+        # readable cache XML that was shingled; otherwise no wall is built at all.
+        stems = {n[:-4] if n.endswith(".xml") else n for n in cache_names}
+        missing = set(pmcids) - stems
+        if missing or wall.unreadable or len(wall.sizes) != len(stems):
+            raise ValueError(f"benchmark wall incomplete: {len(missing)} manifest case(s) without a cache XML, "
+                             f"{wall.unreadable} unreadable cache file(s); refusing to build a weakened wall")
         return wall
 
     def max_overlap(self, text: str) -> float:
@@ -192,6 +202,8 @@ class BenchmarkWall:
 def dir_reader(cache_dir: str | Path) -> tuple[list[str], Callable[[str], bytes]]:
     """The CLI's reader of the benchmark XML cache: the ``*.xml`` names and a reader that refuses other names."""
     d = Path(cache_dir)
+    if not d.is_dir():                        # a mistyped path must not read as an empty cache
+        raise FileNotFoundError(f"benchmark XML cache is not a directory: {cache_dir}")
     names = sorted(p.name for p in d.glob("*.xml"))
     allowed = set(names)
 

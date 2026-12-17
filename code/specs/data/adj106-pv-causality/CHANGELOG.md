@@ -19,6 +19,9 @@
   found 5 -> 21, temporal_sequence 4 -> 4. v2 remains the extractor of record.
 * `arms/phase4_freeze.json` regenerated deliberately (`--force-new-freeze`): the only change is the hash of
   `training/common.py` (new tier name). Dev decisions re-scored byte-identical. Phase 4 stays on hold.
+* Security review (fail closed): the benchmark wall refuses a missing / partial / unreadable cache and shingles
+  documents without metadata; the verifier requires a whole recorded wall and checks the article XML's own DOI;
+  `dev_diagnostic.py` pins `arms/devset.py` (sha256) and recomputes the split. 6 new tests. Data and results unchanged.
 
 ## phase 3 security-review fixes; phase 4 on hold (2026-12-16)
 

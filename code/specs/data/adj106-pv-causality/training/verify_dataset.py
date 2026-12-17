@@ -1149,6 +1149,18 @@ def silver_stats() -> dict | None:
     return _SILVER["stats"]
 
 
+def silver_wall_complete(st: dict, keys: tuple[set[str], set[str]] | None) -> bool:
+    """The build recorded a whole benchmark wall: no unreadable cache file, one shingled text per excluded PMCID,
+    and at least every benchmark case.  A wall built from a missing or partial cache cannot verify."""
+    w = st.get("wall")
+    if not isinstance(w, dict) or keys is None:
+        return False
+    n_texts, n_pmcids, unreadable = w.get("n_texts"), w.get("n_pmcids"), w.get("unreadable")
+    if not all(isinstance(x, int) and not isinstance(x, bool) for x in (n_texts, n_pmcids, unreadable)):
+        return False
+    return unreadable == 0 and n_texts == n_pmcids and n_pmcids >= len(keys[0])
+
+
 def silver_llm_lines() -> dict[str, dict] | None:
     """``data/real_silver_llm.jsonl``: the model's raw outputs, one canonical JSON line per PMCID (pinned bytes only;
     a duplicate PMCID, a non-canonical line or a malformed line makes the whole file unusable)."""
@@ -1219,6 +1231,8 @@ def silver_record_problems(r: dict) -> list[str]:
         bad.append("silver_stats_missing_or_not_pinned")
     elif f"silver-{pm}" not in st["ids"] or pm not in st["canonical_text_sha256"]:
         bad.append("silver_pmcid_not_in_stats")
+    elif not silver_wall_complete(st, keys):
+        bad.append("silver_benchmark_wall_incomplete")
     else:
         if not (isinstance(text, str) and sha256_hex(text.encode("utf-8")) == st["canonical_text_sha256"][pm]
                 == prov.get("canonical_text_sha256")):
@@ -1278,6 +1292,16 @@ def verify_silver_source(r: dict, xml_dir: Path) -> list[str]:
         return [why]
     if sha256_hex(xml) != r["provenance"].get("xml_sha256"):
         return ["xml_sha256"]
+    # the article's own DOI, not only the search index's, must not be a benchmark case (security review, phase 2c)
+    keys = benchmark_keys()
+    if keys is None:
+        return ["silver_benchmark_manifest_unreadable"]
+    sys.path.insert(0, str(Path(__file__).resolve().parent / "silver"))
+    import leakage
+
+    xml_doi = leakage.norm_doi(leakage.xml_title_doi(xml)[1])
+    if xml_doi and xml_doi in keys[1]:
+        return ["silver_xml_doi_is_a_benchmark_case"]
     import xml.etree.ElementTree as ET
     try:
         lic = __import__("canon").license_of(xml)

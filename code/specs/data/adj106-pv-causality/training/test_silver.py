@@ -184,7 +184,8 @@ def silver(tmp_path, monkeypatch):
     (tmp_path / "index.json").write_text(json.dumps({"docs": {"PMC123": {**TE.META, "pmcid": "PMC123"}}}))
     monkeypatch.setattr(V, "_EPMC_INDEX", {})
     st = {"ids": [r["id"]], "canonical_text_sha256": {"PMC123": r["text_sha256"]},
-          "provenance_metadata": {"PMC123": {k: r["provenance"][k] for k in V.REAL_META_FIELDS}}}
+          "provenance_metadata": {"PMC123": {k: r["provenance"][k] for k in V.REAL_META_FIELDS}},
+          "wall": {"n_texts": 1, "n_pmcids": 1, "unreadable": 0}}
     monkeypatch.setattr(V, "silver_stats", lambda: st)
     lines = {"PMC123": line}
     monkeypatch.setattr(V, "silver_llm_lines", lambda: lines)
@@ -200,6 +201,23 @@ def test_silver_record_passes_offline_and_against_its_source(silver):
     r, d, _, _ = silver
     assert check(r) == ([], True)          # offline: labels re-derived, but flagged as not checked against the XML
     assert check(r, d) == ([], False)
+
+
+def test_silver_record_fails_when_the_recorded_wall_was_incomplete(silver):
+    r, d, _, st = silver
+    st["wall"]["unreadable"] = 1
+    assert "silver_benchmark_wall_incomplete" in check(r)[0]
+    st["wall"].update(unreadable=0, n_texts=0)
+    assert "silver_benchmark_wall_incomplete" in check(r)[0]
+    del st["wall"]
+    assert "silver_benchmark_wall_incomplete" in check(r)[0]
+
+
+def test_silver_source_refuses_an_article_doi_that_is_a_benchmark_case(silver, monkeypatch):
+    r, d, _, _ = silver
+    # the search index's DOI is clean, but the article's own <article-id pub-id-type="doi"> is a benchmark DOI
+    monkeypatch.setattr(L, "xml_title_doi", lambda xml: ("a title", "https://doi.org/10.9/BENCH"))
+    assert check(r, d)[0] == ["silver_xml_doi_is_a_benchmark_case"]
 
 
 def mut(r, fn):
@@ -305,10 +323,19 @@ BENCH_XML = TE.doc([], extra=" " + " ".join(f"Sentence number {i} of the benchma
                                             for i in range(40))).replace(b"A case", b"A benchmark case report")
 
 
-def wall(extra_names=()):
+OTHER_BENCH_XML = TE.doc([], extra=" " + " ".join(f"Zebra line {i} quartz {i} violet {i} lantern {i}."
+                                                  for i in range(40))).replace(b"A case", b"A second benchmark report")
+
+
+def wall_cache():
+    return {"PMC500.xml": OTHER_BENCH_XML,
+            "PMC501.xml": BENCH_XML.replace(b"<article-meta>", b'<article-meta><article-id pub-id-type="doi">10.5/D'
+                                                               b'EF</article-id>')}
+
+
+def wall(extra_names=(), cache=None):
     manifest = json.dumps({"cases": [{"pmcid": "PMC500", "doi": "10.5/ABC", "ground_truth": "never read"}]}).encode()
-    cache = {"PMC501.xml": BENCH_XML.replace(b"<article-meta>", b'<article-meta><article-id pub-id-type="doi">10.5/D'
-                                                                b'EF</article-id>')}
+    cache = wall_cache() if cache is None else cache
     return L.BenchmarkWall.from_sources(manifest, list(cache) + list(extra_names), cache.__getitem__)
 
 
@@ -329,7 +356,44 @@ def test_wall_fingerprint_holds_hashes_not_values():
     fp = wall().fingerprint()
     blob = json.dumps(fp)
     assert "PMC500" not in blob and "10.5" not in blob and "benchmark case" not in blob
-    assert fp["n_pmcids"] == 2 and fp["n_texts"] == 1
+    assert fp["n_pmcids"] == 2 and fp["n_texts"] == 2 and fp["unreadable"] == 0
+
+
+def test_wall_fails_closed_on_a_missing_partial_or_unreadable_cache(tmp_path):
+    # a benchmark case with no cache XML: the title and near-duplicate tests would compare against nothing
+    partial = {k: v for k, v in wall_cache().items() if k != "PMC500.xml"}
+    with pytest.raises(ValueError, match="wall incomplete"):
+        wall(cache=partial)
+    with pytest.raises(ValueError, match="wall incomplete"):
+        wall(cache={})
+    # an unreadable cache file is refused, not skipped
+    bad = dict(wall_cache(), **{"PMC502.xml": b'<!DOCTYPE x [<!ENTITY a "b">]><x/>'})
+    with pytest.raises(ValueError, match="wall incomplete"):
+        wall(cache=bad)
+    # a cache XML without a title or DOI is still shingled (near-duplicate test does not depend on metadata)
+    bare = BENCH_XML.replace(b"<article-title>", b"<x>").replace(b"</article-title>", b"</x>")
+    w = wall(cache=dict(wall_cache(), **{"PMC501.xml": bare}))
+    near = B.silver_text(BENCH_XML).replace("Sentence number 3 ", "Sentence no 3 ")
+    assert w.reason("PMC9", None, "other", near) == "benchmark_near_duplicate"
+    # a mistyped cache directory is an error, not an empty cache
+    with pytest.raises(FileNotFoundError):
+        L.dir_reader(tmp_path / "no-such-dir")
+    (tmp_path / "PMC500.xml").write_bytes(OTHER_BENCH_XML)
+    names, read = L.dir_reader(tmp_path)
+    assert names == ["PMC500.xml"] and read("PMC500.xml") == OTHER_BENCH_XML
+
+
+def test_verifier_requires_a_complete_wall_in_the_stats():
+    keys = ({"PMC500"}, set())
+    good = {"wall": {"n_texts": 2, "n_pmcids": 2, "unreadable": 0}}
+    assert V.silver_wall_complete(good, keys)
+    for w in ({"n_texts": 1, "n_pmcids": 2, "unreadable": 0},       # a benchmark PMCID without a shingled text
+              {"n_texts": 2, "n_pmcids": 2, "unreadable": 1},       # an unreadable cache file
+              {"n_texts": 0, "n_pmcids": 0, "unreadable": 0},       # fewer excluded PMCIDs than benchmark cases
+              {"n_texts": True, "n_pmcids": True, "unreadable": 0},  # booleans are not counts
+              None):
+        assert not V.silver_wall_complete({"wall": w}, keys)
+    assert not V.silver_wall_complete(good, None)
 
 
 def test_wall_refuses_odd_cache_names_and_bad_manifests():

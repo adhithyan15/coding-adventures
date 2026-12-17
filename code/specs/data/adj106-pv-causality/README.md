@@ -952,4 +952,12 @@ documents are not evidence.
   byte for byte, so the freeze was rewritten deliberately with `--force-new-freeze` (only that hash and
   `freeze_sha256` changed; new `freeze_sha256` d518edd9887219de07abe299ab3b1464d73ec40c4da936f3ccc9caf44365c234).
   Phase 4 stays on hold (11.14): v2 is still the extractor of record and still abstains on 51 of 52 dev cases.
+* **Security-review hardening (after the run; data unchanged).** The benchmark wall now fails closed: building it
+  raises unless every benchmark case has a readable cache XML that was shingled (a missing, mistyped or partial cache
+  used to leave the title and near-duplicate tests comparing against nothing), and a cache XML is shingled even when
+  no title or DOI parses. `verify_dataset.py` requires the recorded wall to be whole (`unreadable` 0, one text per
+  excluded PMCID, at least every benchmark case), and with `--silver-xml-dir` also refuses an article whose own XML DOI
+  is a benchmark DOI. `dev_diagnostic.py` pins `arms/devset.py` by sha256 before running it and recomputes the split
+  itself. Rebuilt from the same cache, the wall's fingerprint is identical to the committed one, and all 84 silver
+  records still re-derive from their XML.
 

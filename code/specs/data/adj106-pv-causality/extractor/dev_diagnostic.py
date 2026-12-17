@@ -4,10 +4,10 @@
         --arm v2=WEIGHTS.npz,THRESHOLDS.json --arm v2_silver=WEIGHTS.npz,THRESHOLDS.json
 
 A diagnostic, run once after selection and the held-out tests; nothing is chosen from it.  The benchmark
-is reached only through section 11's split guard, ``arms/devset.py`` (on the ``adj/106-arms`` branch, passed
-in with ``--arms-dir``): it recomputes the split from each PMCID and drops every test entry before any
-per-case file is opened, and its XML reader refuses a non-dev PMCID.  The benchmark test split is never
-touched.
+is reached only through section 11's split guard, ``arms/devset.py`` (default ``../arms``; its sha256 is pinned
+and checked before it runs, and the split is recomputed here independently of it): it recomputes the split
+from each PMCID and drops every test entry before any per-case file is opened, and its XML reader refuses a
+non-dev PMCID.  The benchmark test split is never touched.
 
 Output (committed): aggregate counts only, no case identifiers and no case text (the repository's benchmark
 content policy): right / wrong / abstain, abstention reasons, how many cases have an admitted
@@ -17,16 +17,32 @@ content policy): right / wrong / abstain, abstention reasons, how many cases hav
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import json
 import sys
+from pathlib import Path
 
 import adj106_core as C
 import pipeline as P
 
+#: sha256 of ``arms/devset.py`` as reviewed (section 11; commit ce4e76d3f95).  The split guard is code from another
+#: directory, so it is pinned before it is executed: a modified guard is refused, not trusted.
+DEVSET_SHA256 = "a6c07fab0ce861cd880a2bc63575dee027019c98afa8df68a37b94555d05e0cb"
+#: The split rule again, independently of devset.py:  dev  <=>  int(sha256(PMCID)[:8], 16) % 100 < 30
+DEV_MODULUS, DEV_BELOW = 100, 30
+
+
+def is_dev_independent(pmcid: str) -> bool:
+    return int(hashlib.sha256(pmcid.encode("ascii", "strict")).hexdigest()[:8], 16) % DEV_MODULUS < DEV_BELOW
+
 
 def load_devset(arms_dir: str):
-    spec = importlib.util.spec_from_file_location("devset", f"{arms_dir}/devset.py")
+    path = Path(arms_dir) / "devset.py"
+    code = path.read_bytes()
+    if hashlib.sha256(code).hexdigest() != DEVSET_SHA256:
+        raise SystemExit(f"split guard: {path} is not the reviewed devset.py (sha256 mismatch)")
+    spec = importlib.util.spec_from_file_location("devset", str(path))
     mod = importlib.util.module_from_spec(spec)
     sys.modules["devset"] = mod
     spec.loader.exec_module(mod)
@@ -63,7 +79,7 @@ def run_arm(cases, gold, npz: str, thr: dict) -> dict:
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--arms-dir", required=True)
+    ap.add_argument("--arms-dir", default=str(Path(__file__).resolve().parent.parent / "arms"))
     ap.add_argument("--xml-dir", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--arm", action="append", required=True)
@@ -71,9 +87,10 @@ def main() -> None:
     D = load_devset(a.arms_dir)
     cases = D.load_dev_cases(D.xml_dir_reader(a.xml_dir))
     gold = D.load_dev_gold()
-    if not all(D.is_dev(c.pmcid) for c in cases):
+    if not all(D.is_dev(c.pmcid) and is_dev_independent(c.pmcid) for c in cases):
         raise SystemExit("split guard: a non-dev case")
-    res = dict(split="dev", n_cases=len(cases), guard="arms/devset.py (section 11.1)", code_sha256=C.code_sha256(),
+    res = dict(split="dev", n_cases=len(cases), guard="arms/devset.py (section 11.1)", devset_sha256=DEVSET_SHA256,
+               code_sha256=C.code_sha256(),
                note="diagnostic, run once after selection and test; not used for any choice", arms={})
     for spec in a.arm:
         name, rest = spec.split("=", 1)
