@@ -21,10 +21,14 @@ them together. Before pushing, diff the `../<pkg>` references of the two files
 for every changed package; they should name the same sibling packages:
 
 ```sh
-for dir in $(git diff --name-only origin/main...HEAD | grep -E '/BUILD(_windows)?$' | xargs -n1 dirname | sort -u); do
-  [ -f "$dir/BUILD_windows" ] || continue
+# NUL-safe: path names are only ever passed as data, never spliced into a
+# sed/awk program or word-split by the shell.
+git diff -z --name-only origin/main...HEAD | while IFS= read -r -d '' f; do
+  case "$f" in */BUILD|*/BUILD_windows) ;; *) continue ;; esac
+  dir=${f%/*}
+  [ -f "$dir/BUILD" ] && [ -f "$dir/BUILD_windows" ] || continue
   comm -3 <(grep -oE '\.\./[a-z0-9-]+' "$dir/BUILD" | sort -u) \
-          <(grep -oE '\.\./[a-z0-9-]+' "$dir/BUILD_windows" | sort -u) \
-    | sed "s|^|$dir: |"
-done
+          <(grep -oE '\.\./[a-z0-9-]+' "$dir/BUILD_windows" | sort -u) |
+    while IFS= read -r line; do printf '%s: %s\n' "$dir" "$line"; done
+done | sort -u
 ```
