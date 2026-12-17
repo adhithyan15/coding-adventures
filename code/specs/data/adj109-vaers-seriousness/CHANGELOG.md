@@ -2,6 +2,17 @@
 
 ## phase 2: arm A training, LLM arms pre-registered and frozen (2026-12-17, in progress)
 
+* README 16: arm A on dev. It is worse than A0:
+  * the selected cell (step 3,000 @ 0.7) has sensitivity 0.514, PPV 0.834, F1 0.636,
+    against A0's 0.565, 0.917 and 0.699;
+  * it is wrong on 22.8% of the answerable reports;
+  * 3 of 4 expectations missed.
+  * A counts-only diagnosis finds that all 50 misses on answerable reports are tagger
+    recall failures, mostly hospitalisation. The likely cause is labelling flag-N mentions
+    as O. Disability is the one criterion where A beats A0.
+  * Replay: identical on all 5,209 dev reports. `results/2019/dev_armA.json` and
+    `train_meta.json` hold counts and digests only.
+
 * README 15.5 pre-registers the LLM arms before any model call:
   * B-direct: the model decides and quotes;
   * B-facts: the model only describes facts, and our rulebook decides;

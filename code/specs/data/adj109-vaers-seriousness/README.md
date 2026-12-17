@@ -631,3 +631,117 @@ variant.
 * **On the answerable reports**, neither LLM arm meets the owner's bar. That was ADJ107's
   finding on a different task.
 * **Cost.** Each LLM arm costs about 10^5 times A0 per report.
+
+## 16. Phase 2 results: arm A on dev (2019)
+
+Arm A is **worse than A0**: lower sensitivity and lower PPV, and it misses the owner's bar
+on 22.8% of the answerable reports. Three of the four expectations in 15.4 failed. The
+selection rule, the grid and the expectations were all fixed before training (15).
+
+### 16.1 Training
+
+* **3,000 steps**, seed 0, final loss 0.0043. The code hash at the end equals the hash at
+  the start (`e073cd2e…`).
+* **Time and memory:** 3,689 s of training, one core, peak RSS 1.55 GB.
+* **One resume.** The container restarted shortly after step 200. Training resumed from
+  its step-200 saved state (`resumed: 1` in the meta). That resume is bit-identical to an uninterrupted
+  run (`test_train_resume_is_bit_identical`).
+* **Windows:** pos 4,195, neg 5,248, bg 110,519. Spans: verified 1,810, unknown 452,
+  lost 2. These match 15.1.
+
+### 16.2 The 12 cells (serious against the flags, all 5,209 dev reports, 391 positive)
+
+| Cell | TP | FP | FN | Sensitivity | PPV | F1 | Bar: wrong |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| step1000 @ 0.3 | 264 | 404 | 125 | 0.675 | 0.395 | 0.499 | 5.0% |
+| step1000 @ 0.5 | 261 | 374 | 129 | 0.668 | 0.411 | 0.509 | 5.0% |
+| step1000 @ 0.7 | 210 | 190 | 180 | 0.537 | 0.525 | 0.531 | 20.6% |
+| step1000 @ 0.9 | 152 | 66 | 238 | 0.389 | 0.697 | 0.499 | 36.2% |
+| step2000 @ 0.3 | 210 | 74 | 179 | 0.537 | 0.739 | 0.622 | 18.4% |
+| step2000 @ 0.5 | 210 | 69 | 179 | 0.537 | 0.753 | 0.627 | 18.4% |
+| step2000 @ 0.7 | 191 | 41 | 200 | 0.489 | 0.823 | 0.613 | 24.7% |
+| step2000 @ 0.9 | 158 | 15 | 232 | 0.404 | 0.913 | 0.560 | 36.1% |
+| step3000 @ 0.3 | 206 | 52 | 185 | 0.527 | 0.798 | 0.635 | 20.5% |
+| step3000 @ 0.5 | 206 | 51 | 185 | 0.527 | 0.802 | 0.636 | 20.5% |
+| **step3000 @ 0.7 (selected)** | **201** | **40** | **190** | **0.514** | **0.834** | **0.636** | **22.8%** |
+| step3000 @ 0.9 | 170 | 19 | 220 | 0.435 | 0.900 | 0.586 | 31.5% |
+| *A0 (13.2), for reference* | *221* | *20* | *167* | *0.565* | *0.917* | *0.699* | *0% by construction* |
+
+The rule picked **step3000 @ 0.7**:
+
+* sensitivity 0.514 [0.465, 0.563];
+* PPV 0.834 [0.782, 0.876];
+* specificity 0.9917;
+* no abstentions.
+
+A0's PPV interval is [0.875, 0.946]. The two intervals barely overlap (0.875 to 0.876),
+so arm A's lower PPV is very unlikely to be noise. Some cells reach a higher PPV (step2000 @ 0.9 reaches 0.913), but
+always by giving up more sensitivity than A0.
+
+**Per criterion, selected cell against A0 (TP / FP):**
+
+| Criterion | Arm A | A0 |
+|---|---|---|
+| hospitalised | 168 / 20 (PPV 0.894) | 200 / 10 (PPV 0.952) |
+| death | 13 / 18 (PPV 0.419) | 18 / 6 (PPV 0.750) |
+| disability | 22 / 2 (PPV 0.917, sensitivity 0.22) | 9 / 7 (PPV 0.563, sensitivity 0.09) |
+| life-threatening | 0 / 6 | 2 / 1 |
+
+Disability is the one criterion where arm A beats A0, on both precision and recall.
+
+### 16.3 The owner's bar (219 answerable reports)
+
+Arm A gets 169 right and 50 wrong, with no abstentions. The wrong rate is 22.8%
+[17.8%, 28.8%]. By criterion:
+
+* hospitalised: 44 of 200 wrong (22.0%);
+* death: 5 of 18 wrong;
+* disability: 2 of 9 wrong;
+* life-threatening: 2 of 2 wrong.
+
+The bar is not met overall or for hospitalisation. Every answerable report has a criterion
+mention that A0 found and the reporter confirmed, so these are reports where the full data
+is in the narrative. Arm A does not abstain on them; it answers wrongly.
+
+### 16.4 Why it fails (a diagnosis, made after the scores were read)
+
+The diagnosis counts every miss on the answerable reports. It prints no text.
+
+* **All 50 misses are recall failures of the tagger.** No span of the wanted criterion
+  scored at least tau: in 45 there was no such span at all, and in 5 one scored below tau.
+  No gate rejected a tagged span. 43 of the 50 are hospitalisation.
+* **False positives double** (40 against 20). Most are death (16) and hospitalisation (17).
+  A0's rules had already removed these for A0 (13.3).
+
+The likely cause is the label design in 15.1. A criterion mention in a report whose flag is
+N is labelled O, as if it were not a mention. Reporters often leave a box unticked even
+when the narrative says "hospitalized". So the tagger is trained to predict something
+noisy: whether the reporter ticked the box, given the surrounding 320 bytes. It learns that
+by suppressing ordinary mentions (lost recall), not by learning which mentions count.
+Telling apart mentions that count is the rulebook's job, and the rulebook already does it.
+
+This is a hypothesis, not a result. Testing it needs a new pre-registered run: flag-N
+mentions ignored in the loss instead of labelled O, so the tagger learns mention detection
+only and the rules keep the decision. That run would have to be scored on test, because
+dev has now been seen.
+
+### 16.5 Against the expectations (15.4)
+
+| Expectation | Result | |
+|---|---|---|
+| PPV ≥ 0.93, sensitivity within 3 points of 0.565 | PPV 0.834, sensitivity 0.514 (−5.1 points) | missed, both |
+| Meets the bar overall and for hospitalisation | wrong 22.8% overall, 22.0% hospitalised | missed |
+| Sensitivity stays below 0.60 | 0.514 | met |
+| Tagging all of 2019 under 30 minutes, one core | 126–133 s per dev pass of 5,209 reports (24–26 ms each), about 21 minutes extrapolated | met, by extrapolation; the full-year pass was not run |
+
+### 16.6 Replay
+
+Dev was tagged twice with the step-3,000 weights. The two span files are byte-identical,
+and all 5,209 logits digests match.
+
+### 16.7 What this means for the headline comparison
+
+The CPU arm to compare with the local LLMs is **A0**: lexicon, cue rules and the rulebook,
+with every fact tied to a byte span. A learned tagger trained on these labels adds nothing
+over A0 except on disability. Arm A stays in the frozen comparison as pre-registered, and
+is reported next to A0 and the LLM arms on the same seeded 400 (15.5).
