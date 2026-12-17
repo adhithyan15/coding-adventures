@@ -424,6 +424,16 @@ parser missed. It is a section of its own because it has its own threat model,
 files, CI job and sub-slice order. Each sub-slice (2a to 2d) is a small PR that
 is useful alone and blocks nothing else; none of them pauses other JVM work.
 
+The cost of the status quo is concrete. On 2026-12-17, slice 1's own pull
+request (#21736, commit f080137) failed `build (ubuntu-latest)` for a reason
+unrelated to its diff: six Android apps (`kotlin/programs/01-hello-world`,
+`02-water-counter`, `04-persistence`, `06-notifications`, `07-wearos`,
+`visicalc-android`) failed while configuring Gradle because
+`repo.maven.apache.org` returned HTTP 429 Too Many Requests for the Kotlin
+standard library and Gradle plugin jars. The diagnosis is recorded on the pull
+request (issue comment 7792907124); a merge of main produced a fresh, green
+run. An offline build against a pinned seed cannot fail that way.
+
 Terms. The **seed** is the set of artifact files, each pinned by SHA-256, that
 the allowlisted names resolve to. The **lock** is its committed description.
 The **backstop** is the CI job that builds against the seed with no network.
