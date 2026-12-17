@@ -561,9 +561,11 @@ passes it. That is why R2a exists.
 
 **R2a. Human gate on trust inputs.** `.github/CODEOWNERS` MUST name an owner for
 `maven-seed.lock`, `maven-allowlist.json`, `maven-signing-keys.json`,
-`jvm-offline-exempt.json`, `code/scripts/jvm_offline_seed.py`, the seed and
-backstop workflow files and the `jvm-offline-backstop` registry entry in
-`ci-gates.json`, matching the existing VER31 pattern in that file, so a PR that
+`jvm-offline-exempt.json`, `maven-unsigned-exceptions.json`,
+`code/scripts/jvm_offline_seed.py`, the seed and backstop workflow files,
+`.github/workflows/ci.yml` (or at least the step that runs the R2 contracts
+check, if CODEOWNERS can name it separately) and the `jvm-offline-backstop`
+registry entry in `ci-gates.json`, matching the existing VER31 pattern in that file, so a PR that
 touches any of them waits for code-owner review. Reviewing those diffs is the
 control that stops a coordinated lock-plus-allowlist change; the check cannot.
 CODEOWNERS only works if the repository ruleset enforces "require review from
@@ -669,8 +671,9 @@ data (only an exit status and a log are read from it). Preferred shape: a
 separate job with no cache credentials and no secrets runs the sandbox and
 hands back only a result artifact, which a second, trusted job validates and
 turns into the summary and the check result. 2c may start with the single-job
-form if it meets every other sentence in this paragraph, and moves to the
-two-job form in a follow-up. Before every build, a
+form if it meets every other sentence in this paragraph and its acceptance
+test shows control 7 (a build that writes to the control plane) failing the
+job; it moves to the two-job form in a follow-up. Before every build, a
 self-check *inside the same namespace invocation* MUST show that only `lo` is in
 `/proc/net/dev` and that a connect to a canary address fails; the job fails if
 not. Gradle's test workers talk over loopback, so `lo` must be up; that is an
