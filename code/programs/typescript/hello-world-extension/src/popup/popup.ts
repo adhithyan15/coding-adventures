@@ -44,7 +44,7 @@ export interface InfoTarget {
 
 /**
  * Resolves the extension API, or throws when running outside an extension.
- * The real implementation (`getBrowserAPI` over `globalThis`) is wired in
+ * The real implementation (`selectBrowserAPI` over `globalThis`) is wired in
  * `main.ts`; tests pass fakes.
  */
 export type ApiResolver = () => BrowserAPI;
