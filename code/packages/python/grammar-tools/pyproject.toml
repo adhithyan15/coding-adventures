@@ -35,7 +35,7 @@ cli = [
     "coding-adventures-state-machine",
     "coding-adventures-cli-builder",
 ]
-dev = ["pytest>=8.0", "pytest-cov>=5.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.uv.sources]
 coding-adventures-cli-builder = { path = "../cli-builder", editable = true }
@@ -58,10 +58,6 @@ select = [
     "SIM",  # simplify
     "ANN",  # type annotation enforcement
 ]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-addopts = "--cov=grammar_tools --cov-report=term-missing --cov-fail-under=80"
 
 [tool.coverage.run]
 source = ["src/grammar_tools"]

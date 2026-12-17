@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from fp_arithmetic import FP16, FP32
 
 from gpu_core.core import GPUCore
@@ -116,7 +116,7 @@ class TestStep:
         core = GPUCore()
         core.load_program([halt()])
         core.step()
-        with pytest.raises(RuntimeError, match="halted"):
+        with raises(RuntimeError, match="halted"):
             core.step()
 
     def test_step_out_of_bounds_raises(self) -> None:
@@ -124,7 +124,7 @@ class TestStep:
         core = GPUCore()
         core.load_program([nop()])
         core.step()  # PC now 1, program has only 1 instruction
-        with pytest.raises(RuntimeError, match="PC=1 out of program range"):
+        with raises(RuntimeError, match="PC=1 out of program range"):
             core.step()
 
     def test_step_increments_cycle(self) -> None:
@@ -155,14 +155,14 @@ class TestRun:
 
         core = GPUCore()
         core.load_program([jmp(0)])  # infinite loop
-        with pytest.raises(RuntimeError, match="Execution limit"):
+        with raises(RuntimeError, match="Execution limit"):
             core.run(max_steps=100)
 
     def test_empty_program_raises(self) -> None:
         """Running an empty program raises immediately."""
         core = GPUCore()
         core.load_program([])
-        with pytest.raises(RuntimeError, match="out of program range"):
+        with raises(RuntimeError, match="out of program range"):
             core.run()
 
 
