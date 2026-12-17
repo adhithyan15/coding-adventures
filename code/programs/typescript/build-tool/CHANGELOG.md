@@ -52,11 +52,14 @@ tool runs now goes through one module, `src/gitexec.ts`.
   above cwd), each before and after symlinks, and refuses a git whose real
   path lands in one of them; the build tool starts the absolute path it
   found. With none left the call fails, and callers build more. When not
-  root, a directory or git file the process can write is skipped too, so
-  code in the process cannot plant a git in node's own toolchain directory
-  (setup-node's toolcache, nvm, volta), which precedes `/usr/bin` (round
-  9); root can write everywhere, so as root that case is left to the
-  runtime layer (#21879). The answer is the git's real path, so a symlink
+  root, a directory or git file the process controls is skipped too: one
+  it owns or can write, or below an ancestor it owns or can write (a
+  sticky ancestor like `/tmp` excepted). So code in the process cannot
+  plant a git in node's own toolchain directory (setup-node's toolcache,
+  nvm, volta), which precedes `/usr/bin`, even after clearing the write
+  bits (rounds 9 and 10). Node's own directory is skipped on every
+  platform. As root, and on Windows (no uid), the rest of that case is
+  left to the runtime layer (#21879). The answer is the git's real path, so a symlink
   cannot be repointed between check and start, and paths are compared
   after the native realpath (case, Windows 8.3 names). Tested with planted
   gits in each such place and a plain `git` by name as the negative

@@ -38,6 +38,7 @@ import {
   HARDENED_ENV,
   diffCommits,
   gitArgs,
+  controlledBy,
   gitEnv,
   resolveGit,
   runGit,
@@ -280,6 +281,41 @@ describe("which git", () => {
     else expect(found).toBeUndefined();
   });
 
+  // chown needs root, and the rule is about a user other than the runner.
+  (process.platform !== "win32" && process.getuid?.() === 0 ? it : it.skip)(
+    "counts what a user owns as theirs, whatever its write bits", () => {
+      // Security review round 10: an owner plants a git, then clears the
+      // write bits; access(2) then says "not writable", ownership does not.
+      const user = 4242;
+      const root = fs.realpathSync.native(tempDir());
+      const toolcache = path.join(root, "toolcache");
+      fs.mkdirSync(toolcache);
+      const git = path.join(toolcache, "git");
+      fs.writeFileSync(git, "#!/bin/sh\n", { mode: 0o555 });
+      fs.chownSync(toolcache, user, user);
+      fs.chownSync(git, user, user);
+      fs.chmodSync(toolcache, 0o555);
+      const notWritable = () => false;
+      expect(controlledBy(git, user, notWritable)).toBe(true);
+      expect(controlledBy(toolcache, user, notWritable)).toBe(true);
+      // Negative control: another user owns nothing on the way up.
+      expect(controlledBy(git, user + 1, notWritable)).toBe(false);
+      // A writable ancestor lets the directory be renamed and replaced...
+      const open = path.join(root, "open");
+      const inner = path.join(open, "bin");
+      fs.mkdirSync(inner, { recursive: true });
+      fs.chmodSync(open, 0o777);
+      expect(controlledBy(inner, user, (at) => at === open)).toBe(true);
+      // ...unless it is sticky (like /tmp) and the child is not theirs.
+      fs.chmodSync(open, 0o1777);
+      expect(controlledBy(inner, user, (at) => at === open)).toBe(false);
+      // The path itself writable is control, sticky or not.
+      expect(controlledBy(open, user, (at) => at === open)).toBe(true);
+      // A path that cannot be read is not trusted.
+      expect(controlledBy(path.join(root, "missing"), user, notWritable)).toBe(true);
+      fs.chmodSync(toolcache, 0o755);
+    });
+
   posixOnly("answers the real path, not the symlink on PATH", () => {
     const root = tempDir();
     const linked = path.join(root, "linked");
@@ -348,7 +384,7 @@ function isExecutor(name: string, fromFile: string): boolean {
   if (!name.startsWith("./") && !name.startsWith("../")) return false;
   const real = (file: string) => {
     try {
-      return fs.realpathSync(file);
+      return fs.realpathSync.native(file);
     } catch {
       return path.resolve(file);
     }
@@ -367,7 +403,7 @@ function isExecutor(name: string, fromFile: string): boolean {
 function insideScannedRoots(target: string): boolean {
   const real = (file: string) => {
     try {
-      return fs.realpathSync(file);
+      return fs.realpathSync.native(file);
     } catch {
       return file; // A target that does not exist yet (x.js for x.ts).
     }

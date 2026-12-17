@@ -245,13 +245,15 @@ export function gitEnv(): NodeJS.ProcessEnv {
  * symlink in /usr/local/bin pointing into the repository) lands under
  * node_modules or in the repository. The first git left is the answer.
  *
- * When the process is not root, a directory it can write, or a git file it
- * can write, is skipped as well: code running in this process could have
- * put a git there. That covers the node toolchain directory
- * (actions/setup-node's toolcache, nvm, volta, fnm), which comes before
- * /usr/bin and is writable by the build user. Root can write everywhere,
- * so that rule would refuse every git; as root, a write-then-run inside
- * this process is left to the runtime layer (#21879). A repository is a
+ * When the process is not root, a directory or git file it controls is
+ * skipped as well: one it owns, or can write, or whose ancestor it owns or
+ * can write (controlledBy). Code running in this process could have put a
+ * git there, then cleared the write bits. That covers the node toolchain
+ * directory (actions/setup-node's toolcache, nvm, volta, fnm), which comes
+ * before /usr/bin and belongs to the build user; node's own directory is
+ * skipped on every platform. Root can write everywhere, so that rule would
+ * refuse every git; as root, and on Windows (no uid), a write-then-run
+ * inside this process is left to the runtime layer (#21879). A repository is a
  * work tree with a `.git` entry at or above cwd (cwd itself when there is
  * none); a repository nested in another refuses both trees.
  *
@@ -292,26 +294,30 @@ export function resolveGit(
           (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
       });
   };
-  // Anyone but root (Windows has no uid): a directory or file this process
-  // can write is one that code in this process could have put a git into.
-  const writable = (file: string): boolean => {
-    if (uid === undefined || uid === 0) return false;
-    try {
-      fs.accessSync(file, fs.constants.W_OK);
-      return true;
-    } catch {
-      return false;
-    }
-  };
+  // Anyone but root (Windows has no uid): a path this process controls is
+  // one that code in this process could have put a git into. Control is
+  // ownership, not today's permission bits, which an owner can clear with a
+  // chmod after planting (security review round 10).
+  const controlled = (file: string): boolean =>
+    uid !== undefined && uid !== 0 && controlledBy(file, uid);
+  // Node's own directory (setup-node's toolcache, nvm, volta, fnm) comes
+  // before the system directories and belongs to the build user. On
+  // Windows, where there is no uid, this is the one such directory skipped;
+  // the rest of that case is left to the runtime layer (#21879).
+  const nodeDir = real(path.dirname(process.execPath));
+  const besideNode = (dir: string): boolean =>
+    nodeDir !== undefined && fold(dir) === fold(nodeDir);
   for (const entry of searchPath.split(path.delimiter)) {
     // On Windows `\\bin` counts as absolute: the root of the current drive,
     // which the repository does not choose.
     if (entry === "" || !path.isAbsolute(entry)) continue;
     const dir = real(entry);
-    if (dir === undefined || untrusted(entry) || untrusted(dir) || writable(dir)) continue;
+    if (dir === undefined || untrusted(entry) || untrusted(dir) || besideNode(dir) || controlled(dir)) {
+      continue;
+    }
     const target = real(path.join(dir, program));
     if (target === undefined || untrusted(target) || !executableFile(target, windows)) continue;
-    if (writable(target) || writable(path.dirname(target))) continue;
+    if (besideNode(path.dirname(target)) || controlled(target)) continue;
     // The real path, so the file checked is the file started: a symlink
     // repointed between this check and the spawn changes nothing.
     return target;
@@ -331,6 +337,48 @@ function repositoriesAbove(start: string): string[] {
     if (path.dirname(dir) === dir) break;
   }
   return found.length === 0 ? [start] : found;
+}
+
+/**
+ * Whether user `uid` controls `file`: it, or a directory above it, is
+ * owned by or writable to that user. A writable directory lets its child be
+ * renamed away and replaced, except under the sticky bit (/tmp), where only
+ * the child's owner may, and ownership is checked on the child already.
+ * A path that cannot be read counts as controlled. `writable` is the
+ * process's own write check (access(2)); tests replace it to check the
+ * ownership rule apart from it.
+ *
+ * ```
+ * /usr/bin/git                       root:root 755 all the way -> false
+ * /opt/hostedtoolcache/node/x/bin    runner owns it            -> true
+ * /tmp/x/git, /tmp/x owned by root   /tmp writable but sticky  -> false
+ * ```
+ */
+export function controlledBy(
+  file: string,
+  uid: number,
+  writable: (file: string) => boolean = writableBy,
+): boolean {
+  const STICKY = 0o1000;
+  for (let at = file; ; at = path.dirname(at)) {
+    try {
+      const stat = fs.statSync(at);
+      if (stat.uid === uid) return true;
+      if (writable(at) && (at === file || (stat.mode & STICKY) === 0)) return true;
+    } catch {
+      return true;
+    }
+    if (path.dirname(at) === at) return false;
+  }
+}
+
+function writableBy(file: string): boolean {
+  try {
+    fs.accessSync(file, fs.constants.W_OK);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function executableFile(file: string, windows: boolean): boolean {
