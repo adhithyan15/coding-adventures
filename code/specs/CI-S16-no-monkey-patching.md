@@ -152,12 +152,34 @@ what the file itself declares.
 | CC1 | C, C++ | `RTLD_NEXT`, `__wrap_`, `--wrap=`, `#define` of a C library name (the RS1 list plus `printf`, `fprintf`, `puts`). |
 | SH1 | Shell, workflows, BUILD, Makefiles, `package.json`, `mise.toml`, `.cmd`, `.ps1` | Code injected into another program at start-up: `LD_PRELOAD`, `DYLD_INSERT_LIBRARIES`, `NODE_OPTIONS` carrying `--require`/`--import`/`--loader`/`--experimental-loader`, `node ... --loader/--experimental-loader`, `PYTHONSTARTUP`, `sitecustomize`, `usercustomize`, `RUBYOPT` carrying `-r`, `PERL5OPT`, `-javaagent`. `PYTHONPATH` and `PERL5LIB` are search paths, not findings. An explicit `node --import ./file` or `--require ./file` on a command line is not a finding either: it is a visible entry-point dependency, and the file it loads is scanned by JS1-JS3. A loader is a finding because it can replace any module the program imports. |
 
-**Exclusions.** Lines that are comments in their language are skipped
-(`//`, `#`, `--`, `;`, `*` continuation, `=pod` blocks are not modelled).
-Markdown and other prose files are not scanned. Generated trees
-(`tests/generated/`, `node_modules/`, `vendor/`, `target/`, `dist/`,
-`build/`) are skipped. The gate's own script, its tests and its fixtures are
-skipped by exact path, since they must contain every shape.
+| XX0 | Any covered file | A file a detector covers that could not be scanned: larger than 16 MiB, missing, a symlink or not a regular file. It goes through the ratchet like any finding, so an unscannable file fails unless it is listed. Python files over 2 MiB are scanned lexically but not parsed, and record PY0. |
+
+**What is scanned.** Every tracked file whose name or extension a detector
+covers, matched case-insensitively. There are no directory exclusions: a
+tracked file under `build/`, `dist/`, `vendor/`, `target/` or a
+`generated/` tree is code that ships or runs, so it is scanned, and
+generated findings are listed like any other (the first review found that
+excluding those segments let any PR hide a patch in a directory named
+`build`). Only the gate's own script, its tests and its fixtures are
+skipped, by exact path, since they must contain every shape. A NUL byte
+does not make a covered file "binary": NULs are replaced and the file is
+scanned, because most interpreters accept a NUL inside a comment. Paths
+are decoded with `surrogateescape`, so a name that is not valid UTF-8 is
+still read.
+
+**Comments.** Whole-line comments in the file's language are skipped (`//`,
+`#`, `--`, `;`, `%`). Block comments (`/* */`, `(* *)`, `{- -}`) are
+tracked across lines, and a line that starts with a closed block comment
+is scanned after it, so `/* */ Array.prototype.x = 1` is a finding. A block
+opened in the middle of a line is not tracked, because a string such as
+`"src/**/*.ts"` would otherwise open one and hide the next line. Perl's
+`=pod` blocks are not modelled.
+
+**Cost.** Each line is scanned only in its first 4,000 characters, and
+every pattern is bounded so that a line costs time linear in its length,
+whatever it contains (repeats of members, items and bracketed spans are
+capped). Repository names are never compiled into a pattern: GO2 tests
+identifiers against a set.
 
 **Key and allowlist.** Volume rules out CI-S15's per-statement keys: the
 seed has well over a thousand Python patch sites alone. The key is
@@ -201,15 +223,15 @@ swapped for another in a file that already has one at the same count.
 Phase 3 replaces counts with per-statement keys file by file as files reach
 zero-to-few entries.
 
-**Seed.** 728 entries, 3,265 findings, scanning 50,862 tracked files in
-about 45 seconds:
+**Seed.** 786 entries, 3,323 findings, scanning every covered tracked file
+(about 51,000) in about 45 seconds:
 
 | Detector | Entries / findings | Detector | Entries / findings |
 |---|---|---|---|
 | JS1 | 11 / 31 | GO1 | 1 / 2 |
 | JS2 | 43 / 118 | GO2 | 44 / 225 |
 | JS3 | 51 / 223 | GO3 | 33 / 160 |
-| PY0 | 50 / 50 | RS1 | 104 / 230 |
+| PY0 | 50 / 50 | RS1 | 162 / 288 |
 | PY1 | 46 / 232 | JV1 | 1 / 1 |
 | PY2 | 198 / 1,517 | CS1 | 8 / 33 |
 | PY3 | 58 / 207 | SW1 | 1 / 1 |
@@ -217,12 +239,14 @@ about 45 seconds:
 | RB3 | 10 / 43 | HS1 | 2 / 8 |
 | PL1 | 17 / 41 | CC1 | 1 / 3 |
 | PL2 | 20 / 50 | SH1 | 4 / 6 |
-| LU1 | 11 / 40 | RB1, DT1 | 0 |
+| LU1 | 11 / 40 | RB1, DT1, XX0 | 0 |
 
-By category: `tracked-follow-up` 662 entries (3,166 findings, all
+By category: `tracked-follow-up` 720 entries (3,224 findings, all
 `unfiled`), `pattern-data` 56 (62), `negative-control` 8 (35),
 `host-boundary` 2 (2). Python carries most of the debt (PY2 alone is 1,517
-patch calls in 198 files, 969 of them in `code/scripts/tests`).
+patch calls in 198 files, 969 of them in `code/scripts/tests`). RS1
+includes 58 generated `warrant_evidence.rs` copies that install a panic
+hook; they are listed, not excluded, and are fixed once in the generator.
 
 The incident's exact shape is still present and is now counted: tests that
 `Object.defineProperty(Asn1Element.prototype, ...)` (`x509-extension`,
@@ -251,7 +275,8 @@ follow in phase 2.
 * The scanner is lexical outside Python. It sees the shapes above; it does
   not follow aliases (`const P = X.prototype; P.y = f`), computed member
   names (`obj[name] = f`), `Reflect.set`, `Object.assign(X.prototype, ...)`
-  with a non-literal receiver, Perl string-built glob names
+  with a non-literal receiver, member chains longer than eight, Perl
+  string-built glob names
   (`*{"${pkg}::$name"}`), Ruby `send` with a computed symbol, or Go writes
   through a pointer. Not seen is not clean.
 * String literals are not stripped, so analyzer tables and fixtures that
@@ -266,9 +291,8 @@ follow in phase 2.
   extensions, because they cannot change existing behaviour.
 * Toolchain instrumentation (coverage, the test runner's loader) is out of
   scope by R1's definition and is not scanned.
-* Files over 2 MiB (7 today, all generated tables) and binary files are
-  skipped and listed in the gate's output, not silently dropped. Lines over
-  4,000 characters are scanned only in their first 4,000.
+* Code past a line's 4,000th character is not scanned. A file over 16 MiB
+  is an XX0 finding rather than a silent skip; none exist today.
 * PY1 and PY3 overlap on a few process-wide targets (`sys.stderr =`,
   `os.environ =`), so such a line counts under both. PY1 is not
   scope-aware: a local that shadows an imported name is counted.

@@ -11,10 +11,12 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 from pathlib import Path
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
@@ -34,13 +36,13 @@ def lines(path: str, text: str, detector: str) -> list[int]:
 class FakeSource:
     """An in-memory ``Source``: the narrow interface the scanner depends on."""
 
-    def __init__(self, files: dict[str, bytes]) -> None:
+    def __init__(self, files: dict[str, bytes | policy.Oversize | None]) -> None:
         self.files = files
 
     def paths(self) -> list[str]:
         return sorted(self.files)
 
-    def read(self, path: str) -> bytes | None:
+    def read(self, path: str) -> bytes | policy.Oversize | None:
         return self.files.get(path)
 
 
@@ -99,8 +101,8 @@ class JavaScriptTests(unittest.TestCase):
             self.assertEqual(detectors("a.test.ts", line), [], line)
 
     def test_comment_lines_are_not_flagged(self) -> None:
-        text = "// vi.mock('x')\n/* globalThis.x = 1 */\n * Date.now = f\nvi.mock('y');\n"
-        self.assertEqual(lines("a.ts", text, "JS3"), [4])
+        text = "// vi.mock('x')\n/* globalThis.x = 1 */\n/*\n * vi.mock('z')\n */\nvi.mock('y');\n"
+        self.assertEqual(lines("a.ts", text, "JS3"), [6])
         self.assertEqual(detectors("a.ts", "// globalThis.x = 1;"), [])
 
     def test_non_js_extension_is_not_scanned(self) -> None:
@@ -393,29 +395,50 @@ class ScannerTests(unittest.TestCase):
         text = "vi.mock('x'); " + "a" * 100000 + "\n"
         self.assertEqual(detectors("a.ts", text), ["JS3"])
 
-    def test_exclusions(self) -> None:
+    def test_exclusions_are_only_the_gates_own_files(self) -> None:
         for path in ("code/scripts/monkey_patch_policy.py", "code/scripts/tests/test_monkey_patch_policy.py",
-                     "code/scripts/tests/fixtures/monkey_patch/a.py", "pkg/node_modules/x/a.js",
-                     "pkg/vendor/a.go", "pkg/target/a.rs", "pkg/dist/a.js", "pkg/build/a.js",
-                     "pkg/tests/generated/a.py"):
+                     "code/scripts/tests/fixtures/monkey_patch/a.py"):
             self.assertTrue(policy.is_excluded(path), path)
-        for path in ("pkg/tests/a.py", "pkg/build-tool/a.go", "pkg/BUILD", "pkg/generated/a.py"):
+        # M5: tracked code under vendor/build/dist/target/generated trees is still scanned.
+        for path in ("pkg/node_modules/x/a.js", "pkg/vendor/a.go", "pkg/target/a.rs", "pkg/dist/a.js",
+                     "pkg/build/a.js", "pkg/tests/generated/a.py", "pkg/tests/a.py", "pkg/BUILD"):
             self.assertFalse(policy.is_excluded(path), path)
+        files = {"pkg/vendor/a.js": b"vi.mock('x');\n", "pkg/tests/generated/b.ts": b"vi.mock('y');\n"}
+        found = [f.path for f in policy.scan_source(FakeSource(files)).findings]
+        self.assertEqual(sorted(found), sorted(files))
 
-    def test_scan_source_skips_large_binary_and_missing_with_a_note(self) -> None:
-        files = {
+    def test_scan_source_reports_unscannable_covered_files_as_xx0(self) -> None:
+        files: dict[str, bytes | policy.Oversize | None] = {
             "a/ok.ts": b"vi.mock('x');\n",
-            "a/big.ts": b"x" * (policy.MAX_FILE_BYTES + 1),
-            "a/bin.py": b"\0\1\2" + b"import os\nos.environ['A']='1'\n",
-            "a/node_modules/x.ts": b"vi.mock('x');\n",
-            "a/readme.md": b"vi.mock('x')",
+            "a/big.ts": policy.Oversize(policy.MAX_FILE_BYTES + 1),
+            "a/gone.py": None,
+            "a/readme.md": b"vi.mock('x')",  # no detector covers prose: not an XX0
         }
-        source = FakeSource(files)
-        result = policy.scan_source(source)
-        self.assertEqual([f.path for f in result.findings], ["a/ok.ts"])
+        result = policy.scan_source(FakeSource(files))
+        self.assertEqual(sorted((f.path, f.detector) for f in result.findings),
+                         [("a/big.ts", "XX0"), ("a/gone.py", "XX0"), ("a/ok.ts", "JS3")])
         self.assertEqual(result.skipped_large, ["a/big.ts"])
-        self.assertEqual(result.skipped_binary, 1)
-        self.assertTrue(any("over 2 MiB" in n for n in policy.summary_notes(result)))
+        self.assertTrue(any("not scanned" in n for n in policy.summary_notes(result)))
+        # ... and the ratchet makes it fail unless it is listed
+        verdict = policy.evaluate(result.findings, allowlist([entry("a/ok.ts::JS3")]), None)
+        self.assertIn("a/big.ts::XX0", "\n".join(verdict.problems))
+
+    def test_nul_bytes_do_not_hide_a_covered_file(self) -> None:
+        files = {"a/x.ts": b"\0" * 10 + b"\nvi.mock('x');\n", "a/y.py": b"\0\0import os\nos.environ['A'] = '1'\n"}
+        result = policy.scan_source(FakeSource(files))
+        self.assertEqual(result.nul_replaced, 2)
+        self.assertIn(("a/x.ts", "JS3"), {(f.path, f.detector) for f in result.findings})
+
+    def test_huge_python_file_is_py0_not_parsed(self) -> None:
+        text = "x = 1\n" * (policy.PY_AST_MAX_BYTES // 6 + 10)
+        self.assertEqual([f.detector for f in policy.scan_text("big.py", text)], ["PY0"])
+
+    def test_extensions_match_case_insensitively(self) -> None:
+        self.assertEqual(detectors("A.TS", "vi.mock('x');\n"), ["JS3"])
+        self.assertEqual(detectors("A.Py", "import os\nos.putenv('a', 'b')\n"), ["PY3"])
+        self.assertEqual(detectors("t/A.T", "$ENV{A} = 1;\n"), ["PL2"])
+        self.assertEqual(detectors("MAKEFILE", "LD_PRELOAD=x make\n"), ["SH1"])
+        self.assertEqual(detectors("A_TEST.GO", 'os.Setenv("A", "b")\n'), ["GO3"])
 
     def test_scan_source_invalid_utf8_is_decoded_not_fatal(self) -> None:
         result = policy.scan_source(FakeSource({"a.ts": b"vi.mock('\xff\xfe');\n"}))
@@ -685,9 +708,12 @@ class GitTests(unittest.TestCase):
         git(root, "commit", "-q", "-m", "x")
         source = policy.GitRevision(root, "HEAD")
         try:
-            self.assertEqual(source.paths(), ["real.ts"])
+            self.assertEqual(source.paths(), ["link.ts", "real.ts"])
+            self.assertIsNone(source.read("link.ts"))
+            found = {(f.path, f.detector) for f in policy.scan_source(source).findings}
         finally:
             source.close()
+        self.assertEqual(found, {("link.ts", "XX0"), ("real.ts", "JS3")})
         self.assertIsNone(policy.WorkingTree(root).read("link.ts"))
 
     def test_resolve_rev_rejects_flags_and_unknown_refs(self) -> None:
@@ -758,6 +784,242 @@ class GitTests(unittest.TestCase):
         loader = lambda: json.dumps(document)
         base = policy.parse_allowlist(loader() or "", "fake")
         self.assertEqual(base.entries, {})
+
+
+def timed(function, *args):
+    import time
+
+    start = time.perf_counter()
+    result = function(*args)
+    return result, time.perf_counter() - start
+
+
+class HardeningTests(unittest.TestCase):
+    """Review fixes M1-M5 and L1-L6; each fails on the code before the fix."""
+
+    def test_m1_js_declaration_scan_is_linear_on_long_whitespace(self) -> None:
+        for filler in (" " * 100000, "\t" * 100000, " *" * 50000):
+            text = "class" + filler + "\nFoo.prototype.x = 1;\nfunction" + filler + "\n"
+            found, elapsed = timed(detectors, "a.ts", text)
+            self.assertEqual(found, ["JS1"])
+            self.assertLess(elapsed, 5.0)
+
+    def test_m1_declarations_need_real_word_boundaries(self) -> None:
+        self.assertEqual(detectors("a.ts", "classFoo\nFoo.prototype.x = 1;\n"), ["JS1"])
+        self.assertEqual(detectors("a.ts", "function* Gen() {}\nGen.prototype.x = 1;\n"), [])
+        self.assertEqual(detectors("a.ts", "function *Gen() {}\nGen.prototype.x = 1;\n"), [])
+
+    def test_m2_go2_is_linear_and_builds_no_regex_from_names(self) -> None:
+        ctx = policy.ScanContext({"p": frozenset({"a", "b+(", "x"})})
+        for body in ("a," * 200000, "a, " * 100000 + "b", "{" * 100000 + "a,"):
+            text = f"package p\nfunc T() {{\n\t{body}\n\ta := 1\n}}\n"
+            _, elapsed = timed(policy.scan_text, "p/x_test.go", text, ctx)
+            self.assertLess(elapsed, 5.0)
+
+    def test_m2_go2_shadowing_is_per_line_and_set_based(self) -> None:
+        ctx = policy.ScanContext({"p": frozenset({"count", "limit", "other"})})
+        text = (
+            "package p\nfunc T() {\n"
+            "\tfor i, count := range xs {\n"      # shadows count
+            "\t\tcount = i\n"
+            "\t}\n"
+            "\tif v, ok := f(); ok {\n"
+            "\t\tlimit = v\n"                     # limit is still the package var
+            "\t}\n"
+            "\tvar other int\n"                    # shadows other
+            "\tother = 3\n"
+            "}\n"
+        )
+        self.assertEqual(lines_ctx("p/x_test.go", text, ctx, "GO2"), [7])
+
+    def test_m3_invalid_utf8_names_are_scanned_in_both_sources(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        git(root, "init", "-q")
+        raw = os.fsencode(root) + b"/bad\xffname.ts"
+        with open(raw, "wb") as handle:
+            handle.write(b"vi.mock('x');\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "x")
+        expected = "bad" + os.fsdecode(b"\xff") + "name.ts"
+        for source in (policy.WorkingTree(root), policy.GitRevision(root, "HEAD")):
+            try:
+                result = policy.scan_source(source)
+            finally:
+                if isinstance(source, policy.GitRevision):
+                    source.close()
+            self.assertEqual([(f.path, f.detector) for f in result.findings], [(expected, "JS3")])
+        seed = json.dumps(policy.build_seed(result.findings))  # must be encodable
+        self.assertIn("JS3", seed)
+
+    def test_m4_block_comment_does_not_hide_code_after_it(self) -> None:
+        self.assertEqual(detectors("a.ts", "/* ok */ Array.prototype.x = 1;\n"), ["JS1"])
+        self.assertEqual(detectors("a.ts", "/* a */ /* b */ vi.mock('x');\n"), ["JS3"])
+        self.assertEqual(detectors("a.ts", "/* a\n b */ vi.mock('x');\n"), ["JS3"])
+        self.assertEqual(detectors("a.ts", "/* a\n vi.mock('x');\n b */\n"), [])
+        self.assertEqual(detectors("a.ts", "/** doc\n * vi.mock('x')\n */\n"), [])
+        self.assertEqual(detectors("A.hs", '{- c -} setEnv "A" "b"\n'), ["HS1"])
+        self.assertEqual(detectors("A.hs", '{- c\n setEnv "A" "b"\n -}\n'), [])
+        self.assertEqual(detectors("a.ml", "(* c *) let x = Obj.magic y\n"), ["HS1"])
+        self.assertEqual(detectors("a.ml", "(* c\n Obj.magic\n *)\n"), [])
+        self.assertEqual(detectors("A.fs", '(* c *) Environment.SetEnvironmentVariable("A", "b")\n'), ["CS1"])
+
+    def test_m4_a_long_comment_line_cannot_hide_the_following_code(self) -> None:
+        text = "/*" + "x" * 6000 + "*/\nvi.mock('x');\n"
+        self.assertEqual(lines("a.ts", text, "JS3"), [2])
+
+    def test_m4_go_pointer_deref_line_is_not_a_comment(self) -> None:
+        self.assertEqual(detectors("a.go", '(*p).x = 1; os.Setenv("A", "b")\n'), ["GO3"])
+
+    def test_l1_git_revision_drains_oversize_objects_in_bounded_chunks(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        git(root, "init", "-q")
+        (root / "big.ts").write_bytes(b"x" * 5000)
+        (root / "small.ts").write_bytes(b"vi.mock('x');\n")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "x")
+        original = policy.MAX_FILE_BYTES
+        policy.MAX_FILE_BYTES = 1000
+        self.addCleanup(setattr, policy, "MAX_FILE_BYTES", original)
+        source = policy.GitRevision(root, "HEAD")
+        try:
+            self.assertEqual(source.read("big.ts"), policy.Oversize(5000))
+            self.assertEqual(source.read("small.ts"), b"vi.mock('x');\n")  # stream still in sync
+        finally:
+            source.close()
+
+    def test_l4_missing_allowlist_at_base_is_none_but_git_failure_is_an_error(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        git(root, "init", "-q")
+        (root / "a.txt").write_text("x")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "x")
+        load = policy.git_show_loader(root, "HEAD", "code/specs/data/monkey-patching/allowlist.json")
+        self.assertIsNone(load())
+        failed = subprocess.CompletedProcess([], 128, b"", b"fatal: boom")
+        with unittest.mock.patch.object(policy.subprocess, "run", return_value=failed), \
+                self.assertRaises(policy.UsageError):
+            load()
+
+    def test_l4_cli_exits_2_when_git_fails_reading_the_base(self) -> None:
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        root = Path(directory.name)
+        git(root, "init", "-q")
+        (root / "a.txt").write_text("x")
+        git(root, "add", "-A")
+        git(root, "commit", "-q", "-m", "x")
+        allow = root / "code/specs/data/monkey-patching/allowlist.json"
+        allow.parent.mkdir(parents=True)
+        allow.write_text(json.dumps({"schema": 1, "category_caps": {c: 0 for c in policy.CATEGORIES}, "entries": []}))
+        failed = subprocess.CompletedProcess([], 128, b"", b"fatal: boom")
+        real_run = subprocess.run
+
+        def fake(args, **kwargs):
+            if args[:2] == ["git", "ls-tree"]:
+                return failed
+            return real_run(args, **kwargs)
+
+        with unittest.mock.patch.object(policy.subprocess, "run", side_effect=fake), \
+                contextlib.redirect_stderr(io.StringIO()):
+            code = policy.main(["check", "--root", str(root), "--base-ref", "HEAD"])
+        self.assertEqual(code, 2)
+
+    def test_l5_schema_and_counts_must_be_exact_ints(self) -> None:
+        caps = {c: 5 for c in policy.CATEGORIES}
+        for schema in (True, 1.0, "1"):
+            with self.assertRaises(policy.PolicyError, msg=repr(schema)):
+                policy.validate_allowlist({"schema": schema, "category_caps": caps, "entries": []}, "t")
+        with self.assertRaises(policy.PolicyError):
+            policy.validate_allowlist({"schema": 1, "category_caps": {**caps, "pattern-data": 1.0}, "entries": []}, "t")
+        with self.assertRaises(policy.PolicyError):
+            policy.validate_allowlist({"schema": 1, "category_caps": caps, "entries": [entry("a.ts::JS1", 2.0)]}, "t")
+
+    def test_l6_pathological_json_is_a_policy_error(self) -> None:
+        for text in ("[" * 200000, '{"a": ' * 100000, "\x00", ""):
+            with self.assertRaises(policy.PolicyError, msg=text[:10]):
+                policy.parse_allowlist(text, "t")
+
+    def test_xx0_seed_category(self) -> None:
+        cases = {
+            "code/packages/dart/trig/test/generated/trig_reference_vectors.dart": "pattern-data",
+            "code/x/src/tls_vectors_big.rs": "pattern-data",
+            "code/packages/rust/chief/src/lib.rs": "tracked-follow-up",
+        }
+        for path, category in cases.items():
+            self.assertEqual(policy.classify_seed(path, "XX0")[0], category, path)
+        self.assertEqual(policy.classify_seed("code/packages/rust/chief/src/generated_x.rs", "XX0")[0], "tracked-follow-up")
+        self.assertEqual(policy.classify_seed("a/generated/x.rs", "XX0")[0], "pattern-data")
+
+
+# The repeating unit of each regex family, per file type.  Filling a 4000
+# character line with a unit is the worst case for a pattern that can start at
+# many positions and run along the line; each is also tried with near-miss
+# endings (no assignment, ``=>``) so a pattern cannot succeed early.
+ADVERSARIAL_UNITS: dict[str, tuple[str, ...]] = {
+    "a.ts": ("x.prototype", ".prototype", "a.", "Object.defineProperty(x.", "process.env[", "process.",
+             "(x.prototype as ", "(x as ", "[", "(", "a,", " ", "class ", "function ", "const x: ", "window.",
+             "require.cache[", "/**/", "/* "),
+    "a.py": ("a.", "sys.modules[", "os.environ[", "patch(", "-r", "(", "[", "a,"),
+    "a.rb": ("A::", "A.", "ENV[", "$stdout", "class ", "A.send(:", " "),
+    "a.pl": ("$Pkg::", "@a::b::", "*Pkg::", "*{", "*{'a::", "no warnings ", "local ", "$ENV{", "%a::", " "),
+    "a.lua": ("_G[", "_G.", "string.", "a, ", ";a,", "package.loaded[", "then ", " "),
+    "a_test.go": ("a,", "a, ", "{", ";", "x :=", "var ", " ", '"\\', "`", "'", "(*"),
+    "a.rs": ("#[", "# ", "env::", "fn ", "export_name = ", " "),
+    "BUILD": ("node ", "NODE_OPTIONS ", "RUBYOPT ", "--loader ", "-r", " ", "node --import "),
+    "a.java": ("System.", "mockStatic", " ", "a."),
+    "a.cs": ("CultureInfo.", "Console.", "Harmony", " "),
+    "a.swift": ("dynamic ", "setenv", " "),
+    "a.ex": ("System.", ":code.", " "),
+    "a.hs": ("{-", "setEnv ", "-- ", " "),
+    "a.ml": ("(*", "Obj.", " "),
+    "a.fs": ("(*", "Environment.", " "),
+    "a.c": ("/*", "#define ", "#", " "),
+    "package.json": ("node ", "NODE_OPTIONS ", "--import ", " "),
+}
+
+
+class AdversarialTimingTests(unittest.TestCase):
+    """No detector may be super-linear on a line it can start matching everywhere."""
+
+    LINES = 200
+    # Generous for slow CI runners: linear scans take well under 1 s here, while
+    # a quadratic regression on these inputs takes tens of seconds.
+    BUDGET_SECONDS = 5.0
+    PYTHON_BUDGET_SECONDS = 15.0  # ast.parse and the walk are linear but slow on 800 KB of nesting
+
+    def test_every_unit_scans_200_long_lines_in_budget(self) -> None:
+        ctx = policy.ScanContext({"": frozenset({"a", "x"})})
+        slow: list[str] = []
+        for name, units in ADVERSARIAL_UNITS.items():
+            for unit in units:
+                for tail in ("", "=>"):
+                    line = (unit * policy.MAX_LINE_CHARS)[: policy.MAX_LINE_CHARS - len(tail)] + tail
+                    text = (line + "\n") * self.LINES
+                    _, elapsed = timed(policy.scan_text, name, text, ctx)
+                    budget = self.PYTHON_BUDGET_SECONDS if name.endswith(".py") else self.BUDGET_SECONDS
+                    if elapsed > budget:
+                        slow.append(f"{name} unit={unit!r} tail={tail!r}: {elapsed:.2f}s")
+        self.assertEqual(slow, [])
+
+    def test_a_huge_single_line_of_block_comments_is_linear(self) -> None:
+        text = "/**/" * 1_000_000 + " vi.mock('x');\n"
+        found, elapsed = timed(lines, "a.ts", text, "JS3")
+        self.assertEqual(found, [1])
+        self.assertLess(elapsed, 5.0)
+
+    def test_sh1_flag_after_word_semantics_are_preserved(self) -> None:
+        for line in ("NODE_OPTIONS=--require ./x.js node a.js", "node --loader ./l.mjs a.js",
+                     "node a.js --experimental-loader=x", "RUBYOPT=-rfoo ruby a.rb", "RUBYOPT='-w -rfoo'"):
+            self.assertEqual(detectors("run.sh", line + "\n"), ["SH1"], line)
+        for line in ("--loader before node", "node --import ./x.js", "RUBYOPT=-w", "-r then RUBYOPT=x",
+                     "NODE_OPTIONS=--max-old-space-size=1 --loadership"):
+            self.assertEqual(detectors("run.sh", line + "\n"), [], line)
 
 
 if __name__ == "__main__":

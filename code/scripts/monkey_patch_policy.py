@@ -94,6 +94,7 @@ from __future__ import annotations
 import argparse
 import ast
 import json
+import os
 import re
 import stat
 import subprocess
@@ -102,7 +103,6 @@ import warnings
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
-from itertools import pairwise
 from pathlib import Path, PurePosixPath
 from typing import Protocol
 
@@ -113,7 +113,7 @@ CATEGORIES = ("tracked-follow-up", "negative-control", "pattern-data", "host-bou
 DETECTORS = (
     "JS1", "JS2", "JS3", "PY0", "PY1", "PY2", "PY3", "RB1", "RB2", "RB3",
     "PL1", "PL2", "LU1", "GO1", "GO2", "GO3", "RS1", "JV1", "CS1", "SW1",
-    "DT1", "EX1", "HS1", "CC1", "SH1",
+    "DT1", "EX1", "HS1", "CC1", "SH1", "XX0",
 )
 LANGUAGE_OF_DETECTOR = {
     "JS1": "typescript/javascript", "JS2": "typescript/javascript",
@@ -123,6 +123,7 @@ LANGUAGE_OF_DETECTOR = {
     "GO2": "go", "GO3": "go", "RS1": "rust", "JV1": "java/kotlin",
     "CS1": "c#/f#", "SW1": "swift", "DT1": "dart", "EX1": "elixir/erlang",
     "HS1": "haskell/ocaml", "CC1": "c/c++", "SH1": "shell/build/workflow",
+    "XX0": "unscanned (any language)",
 }
 
 # The gate quotes every shape on purpose, so its own files are skipped by
@@ -134,10 +135,15 @@ EXCLUDED_PATHS = frozenset(
     }
 )
 EXCLUDED_PREFIXES = ("code/scripts/tests/fixtures/monkey_patch/",)
-EXCLUDED_SEGMENTS = frozenset({"node_modules", "vendor", "target", "dist", "build"})
 
-MAX_FILE_BYTES = 2 * 1024 * 1024
-BINARY_SNIFF_BYTES = 8 * 1024
+# Tracked files are tracked code: vendored, generated and build-output trees
+# are scanned like any other, and their findings are allowlisted.  Excluding a
+# directory by name would let a patch hide in a directory called ``build/``.
+# The per-line cap, not a size cap, bounds the cost of scanning a big file.
+MAX_FILE_BYTES = 16 * 1024 * 1024
+# ``ast.parse`` is not bounded by the line cap, so larger Python files are
+# reported as PY0 (unanalysable) instead of being parsed.
+PY_AST_MAX_BYTES = 2 * 1024 * 1024
 MAX_LINE_CHARS = 4000
 SNIPPET_CHARS = 140
 
@@ -181,9 +187,16 @@ class ScanContext:
 class ScanResult:
     findings: list[Finding] = field(default_factory=list)
     scanned: int = 0
-    skipped_large: list[str] = field(default_factory=list)
-    skipped_binary: int = 0
-    unreadable: int = 0
+    skipped_large: list[str] = field(default_factory=list)  # each is also an XX0 finding
+    nul_replaced: int = 0  # files that contained NUL bytes and were scanned anyway
+    unreadable: int = 0  # each is also an XX0 finding
+
+
+@dataclass(frozen=True)
+class Oversize:
+    """Marker returned by ``Source.read`` for a file above MAX_FILE_BYTES."""
+
+    size: int
 
 
 # ---------------------------------------------------------------------------
@@ -194,8 +207,8 @@ class ScanResult:
 class Source(Protocol):
     def paths(self) -> list[str]: ...
 
-    def read(self, path: str) -> bytes | None:
-        """Bytes of a regular file, or None if it is missing / not a regular file."""
+    def read(self, path: str) -> bytes | Oversize | None:
+        """Bytes of a regular file; ``Oversize`` if too big; None if unreadable."""
         ...
 
 
@@ -229,22 +242,33 @@ class WorkingTree:
         self.root = root
 
     def paths(self) -> list[str]:
+        # ``--stage`` prints ``<mode> <oid> <stage>\t<path>``; mode 160000 is a
+        # submodule.  Names are decoded with surrogateescape so a name that is
+        # not valid UTF-8 survives the round trip to ``open``.
         try:
-            out = _git(self.root, "ls-files", "-z").stdout
+            out = _git(self.root, "ls-files", "-z", "--stage").stdout
         except (OSError, subprocess.CalledProcessError) as error:
             raise UsageError(f"git ls-files failed in {self.root}: {error}") from error
-        return sorted(n for n in out.decode("utf-8", "replace").split("\0") if n)
+        names: set[str] = set()
+        for record in out.split(b"\0"):
+            meta, _, name = record.partition(b"\t")
+            if name and not meta.startswith(b"160000"):
+                names.add(os.fsdecode(name))
+        return sorted(names)
 
-    def read(self, path: str) -> bytes | None:
+    def read(self, path: str) -> bytes | Oversize | None:
         full = self.root / path
         try:
             info = full.lstat()
             if not stat.S_ISREG(info.st_mode):
                 return None
+            if info.st_size > MAX_FILE_BYTES:
+                return Oversize(info.st_size)
             with full.open("rb") as handle:
-                return handle.read(MAX_FILE_BYTES + 1)
+                data = handle.read(MAX_FILE_BYTES + 1)
         except OSError:
             return None
+        return Oversize(len(data)) if len(data) > MAX_FILE_BYTES else data
 
 
 class GitRevision:
@@ -255,31 +279,34 @@ class GitRevision:
     content, then one LF.  A name git cannot find is answered with
     ``<name> SP missing LF`` and no body.  We ask by object id (taken from
     ``git ls-tree -r -z``), so a path containing a newline cannot corrupt the
-    line-based request stream.  Symlinks (mode 120000) and submodules are not
-    returned by ``read``.
+    line-based request stream.  Symlinks (mode 120000) are listed but ``read``
+    returns None for them, exactly as ``WorkingTree`` does; submodules are not
+    listed.  An object larger than MAX_FILE_BYTES is drained in bounded chunks
+    and reported as ``Oversize``.
     """
 
     def __init__(self, root: Path, rev: str) -> None:
         self.root = root
         self.commit = resolve_rev(root, rev)
-        self._entries: dict[str, str] | None = None
+        self._entries: dict[str, str | None] | None = None
         self._proc: subprocess.Popen[bytes] | None = None
 
-    def _load(self) -> dict[str, str]:
+    def _load(self) -> dict[str, str | None]:
         if self._entries is None:
             try:
                 out = _git(self.root, "ls-tree", "-r", "-z", "--full-tree", self.commit).stdout
             except (OSError, subprocess.CalledProcessError) as error:
                 raise UsageError(f"git ls-tree failed: {error}") from error
-            entries: dict[str, str] = {}
+            entries: dict[str, str | None] = {}
             for record in out.split(b"\0"):
                 if not record:
                     continue
                 meta, _, name = record.partition(b"\t")
                 fields = meta.split(b" ")
-                if len(fields) != 3 or fields[1] != b"blob" or fields[0] == b"120000":
-                    continue  # submodule (commit), symlink: nothing to scan
-                entries[name.decode("utf-8", "replace")] = fields[2].decode("ascii")
+                if len(fields) != 3 or fields[1] != b"blob":
+                    continue  # submodule (a commit object)
+                symlink = fields[0] == b"120000"
+                entries[os.fsdecode(name)] = None if symlink else fields[2].decode("ascii")
             self._entries = entries
         return self._entries
 
@@ -294,9 +321,9 @@ class GitRevision:
             )
         return self._proc
 
-    def read(self, path: str) -> bytes | None:
+    def read(self, path: str) -> bytes | Oversize | None:
         oid = self._load().get(path)
-        if oid is None:
+        if oid is None:  # unknown path or symlink
             return None
         proc = self._process()
         assert proc.stdin is not None and proc.stdout is not None
@@ -308,6 +335,9 @@ class GitRevision:
         if len(header) != 3 or not header[2].isdigit():
             raise UsageError(f"unexpected cat-file header {header!r}")
         size = int(header[2])
+        if size > MAX_FILE_BYTES:
+            _discard(proc.stdout, size + 1)  # the object and its trailing LF
+            return Oversize(size)
         body = _read_exactly(proc.stdout, size)
         proc.stdout.read(1)  # the trailing LF after every object
         return body
@@ -320,6 +350,15 @@ class GitRevision:
             if self._proc.stdout:
                 self._proc.stdout.close()
             self._proc = None
+
+
+def _discard(stream, size: int) -> None:
+    remaining = size
+    while remaining > 0:
+        chunk = stream.read(min(remaining, 1 << 20))
+        if not chunk:
+            raise UsageError("git cat-file ended mid-object")
+        remaining -= len(chunk)
 
 
 def _read_exactly(stream, size: int) -> bytes:
@@ -338,35 +377,74 @@ def _read_exactly(stream, size: int) -> bytes:
 # Line helpers
 # ---------------------------------------------------------------------------
 
-C_COMMENT = ("//", "/*", "(*")
+C_COMMENT = ("//",)
 HASH_COMMENT = ("#",)
 DASH_COMMENT = ("--",)
 PERCENT_COMMENT = ("%",)
 BAT_COMMENT = ("::", "rem ", "REM ")
 NO_COMMENT: tuple[str, ...] = ()
-_STAR_CONTINUATION = re.compile(r"^\*(\s|/|$)")
+_BLANKS = re.compile(r"\s*")
+C_BLOCK = (("/*", "*/"),)
+OCAML_BLOCK = (("(*", "*)"),)
+HASKELL_BLOCK = (("{-", "-}"),)
 
 
 def code_lines(
-    text: str, comments: tuple[str, ...], star: bool = False
+    text: str,
+    comments: tuple[str, ...],
+    star: bool = False,
+    blocks: tuple[tuple[str, str], ...] | None = None,
 ) -> Iterable[tuple[int, str]]:
-    """Yield ``(line number, line)`` for every non-comment line.
+    """Yield ``(line number, code)`` for the code on each line.
 
-    A comment line is one whose first non-blank characters are the language's
-    line-comment token (``star``: or a ``*`` block-comment continuation).  Lines
-    are cut at 4000 characters so a minified bundle cannot make a regex slow.
+    Comments are removed the way a compiler would see them, because a comment
+    marker at the start of a line proves nothing about the rest of it
+    (``/* x */ Array.prototype.y = f`` is code):
+
+    * a line comment token (``//``, ``#``, ``--``) after leading blanks makes
+      the rest of the line a comment;
+    * a block comment (``/* */``; ``star=True`` selects it, or pass ``blocks``)
+      that *starts* a line is stripped, and what follows its close is scanned;
+      a block that does not close continues over the following lines.
+
+    A block opened in the middle of a line is not tracked: string literals such
+    as ``"src/**/*.ts"`` contain the opener, and treating them as comments
+    would let a following patch hide.  Searching for the closer uses the whole
+    line, but the code handed to the detectors is cut at 4000 characters so a
+    minified bundle cannot make a regex slow.
     """
 
+    pairs = blocks if blocks is not None else (C_BLOCK if star else ())
+    closer_of = dict(pairs)
+    openers = tuple(closer_of)
+    closer: str | None = None
     for number, raw in enumerate(text.split("\n"), 1):
-        line = raw[:MAX_LINE_CHARS].rstrip("\r")
-        stripped = line.lstrip()
-        if not stripped:
+        line = raw.rstrip("\r")
+        # ``pos`` only moves forward, so a line of ``/**/`` repeated is linear.
+        pos = 0
+        begin = 0
+        while True:
+            if closer is not None:
+                end = line.find(closer, pos)
+                if end < 0:
+                    pos = begin = len(line)
+                    break
+                pos = begin = end + len(closer)
+                closer = None
+                continue
+            pos = _BLANKS.match(line, pos).end()  # type: ignore[union-attr]
+            opener = next((o for o in openers if line.startswith(o, pos)), None)
+            if opener is None:
+                break
+            end = line.find(closer_of[opener], pos + len(opener))
+            if end < 0:
+                closer = closer_of[opener]
+                pos = begin = len(line)
+                break
+            pos = begin = end + len(closer_of[opener])
+        if pos >= len(line) or (comments and line.startswith(comments, pos)):
             continue
-        if comments and stripped.startswith(comments):
-            continue
-        if star and _STAR_CONTINUATION.match(stripped):
-            continue
-        yield number, line
+        yield number, line[begin : begin + MAX_LINE_CHARS]
 
 
 def snippet(line: str) -> str:
@@ -391,6 +469,8 @@ def regex_detector(
     comments: tuple[str, ...],
     star: bool = False,
     flags: int = 0,
+    blocks: tuple[tuple[str, str], ...] | None = None,
+    line_check: Callable[[str], bool] | None = None,
 ) -> Detector:
     """A detector that flags each code line matching any of ``patterns``.
 
@@ -405,8 +485,8 @@ def regex_detector(
             return []
         hits = [
             (number, line)
-            for number, line in code_lines(text, comments, star)
-            if any(rx.search(line) for rx in compiled)
+            for number, line in code_lines(text, comments, star, blocks)
+            if any(rx.search(line) for rx in compiled) or (line_check is not None and line_check(line))
         ]
         return _findings(path, detector, hits)
 
@@ -419,26 +499,31 @@ def regex_detector(
 
 _ID = r"[A-Za-z_$][\w$]*"
 _ASSIGN = r"(?:\|\||&&|\?\?|[-+*/%|&^]|\*\*|<<|>>>?)?=(?![=>])"
-_MEMBER = r"(?:\s*\.\s*[\w$]+|\s*\[[^\]\n]*\])"
+_MEMBER = r"(?:\s*\.\s*[\w$]+|\s*\[[^\]\n]{0,256}\])"
 
-JS1_WRITE = re.compile(rf"({_ID})\.prototype\b{_MEMBER}*\s*{_ASSIGN}")
+JS1_WRITE = re.compile(rf"(?<![\w$])({_ID})\.prototype\b{_MEMBER}{{0,8}}\s*{_ASSIGN}")
 JS1_DEFINE = re.compile(
     rf"\bObject\s*\.\s*(?:defineProperty|defineProperties|setPrototypeOf)\s*\(\s*"
-    rf"(?:\(\s*)?(?:{_ID}\.)*({_ID})\.prototype\b"
+    rf"(?:\(\s*)?(?:{_ID}\.){{0,8}}({_ID})\.prototype\b"
 )
-JS1_CAST_PROTO = re.compile(rf"\(\s*({_ID})\.prototype\s+as\s+[^)\n]*\)\s*{_MEMBER}+\s*{_ASSIGN}")
-JS1_CAST_CLASS = re.compile(rf"\(\s*({_ID})\s+as\s+[^)\n]*\)\s*\.prototype\b{_MEMBER}*\s*{_ASSIGN}")
+JS1_CAST_PROTO = re.compile(rf"\(\s*({_ID})\.prototype\s+as\s+[^)\n]{{0,256}}\)\s*{_MEMBER}{{1,8}}\s*{_ASSIGN}")
+JS1_CAST_CLASS = re.compile(rf"\(\s*({_ID})\s+as\s+[^)\n]{{0,256}}\)\s*\.prototype\b{_MEMBER}{{0,8}}\s*{_ASSIGN}")
 JS1_PROTO = re.compile(rf"\.__proto__\s*{_ASSIGN}")
 JS1_DECLARATIONS = [
-    re.compile(rf"\b(?:class|function)\s*\*?\s*({_ID})"),
+    # Separators are alternatives, never adjacent optional runs of whitespace.
+    re.compile(rf"\b(?:class\s+|function(?:\s*\*\s*|\s+))({_ID})"),
     re.compile(rf"\b(?:const|let|var)\s+({_ID})\s*(?::[^=\n]{{1,120}})?=\s*(?:class\b|function\b|async\s+function\b)"),
 ]
 
 
 def js_declared_names(text: str) -> frozenset[str]:
     names: set[str] = set()
-    for rx in JS1_DECLARATIONS:
-        names.update(m.group(1) for m in rx.finditer(text))
+    for raw in text.split("\n"):
+        line = raw[:MAX_LINE_CHARS]
+        if "class" not in line and "function" not in line:
+            continue
+        for rx in JS1_DECLARATIONS:
+            names.update(m.group(1) for m in rx.finditer(line))
     return frozenset(names)
 
 
@@ -460,13 +545,13 @@ def detect_js1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
     return _findings(path, "JS1", hits)
 
 
-_JS2_GLOBALS = rf"(?<![\w$.])(?:globalThis|window|global|self)\s*(?:\.\s*[\w$]+|\[[^\]\n]*\])\s*{_ASSIGN}"
+_JS2_GLOBALS = rf"(?<![\w$.])(?:globalThis|window|global|self)\s*(?:\.\s*[\w$]+|\[[^\]\n]{{0,256}}\])\s*{_ASSIGN}"
 _JS2_BUILTINS = (
     rf"(?<![\w$.])(?:Date|Math|JSON|console|performance|Reflect|Object|Array|String|Number|Promise)"
     rf"\s*\.\s*[\w$]+\s*{_ASSIGN}"
 )
-_JS2_PROCESS = rf"(?<![\w$.])process\s*\.\s*(?!exitCode\b)[\w$]+(?:{_MEMBER})*\s*{_ASSIGN}"
-_JS2_PROCESS_ENV = rf"(?<![\w$.])process\s*\.\s*env\s*(?:\[[^\]\n]*\])\s*{_ASSIGN}"
+_JS2_PROCESS = rf"(?<![\w$.])process\s*\.\s*(?!exitCode\b)[\w$]+{_MEMBER}{{0,8}}\s*{_ASSIGN}"
+_JS2_PROCESS_ENV = rf"(?<![\w$.])process\s*\.\s*env\s*(?:\[[^\]\n]{{0,256}}\])\s*{_ASSIGN}"
 _JS2_DELETE = r"\bdelete\s+process\s*\.\s*env\b"
 _JS2_DEFINE = (
     r"\bObject\s*\.\s*(?:defineProperty|defineProperties)\s*\(\s*"
@@ -500,11 +585,11 @@ _JS3_PATTERNS = [
     r"(?<![\w$])sinon\s*\.\s*(?:stub|replace\w*)\b",
     r"(?<![\w$])mock\s*\.\s*(?:method|module|timers)\b",
     r"\bdelete\s+require\s*\.\s*cache\b",
-    rf"(?<![\w$.])require\s*\.\s*cache\s*{_MEMBER}+\s*{_ASSIGN}",
+    rf"(?<![\w$.])require\s*\.\s*cache\s*{_MEMBER}{{1,8}}\s*{_ASSIGN}",
     r"\bModule\s*\.\s*_load\b",
     r"(?<![\w$.])spyOn\s*\(",
 ]
-_JS3_BARE_SPYON_DECL = re.compile(r"\bfunction\s*\*?\s*spyOn\b")
+_JS3_BARE_SPYON_DECL = re.compile(r"\bfunction(?:\s*\*\s*|\s+)spyOn\b")
 _js3_base = regex_detector(
     "JS3", _JS3_PATTERNS,
     ("vi.", "jest", "sinon", "mock", "require.cache", "require .cache", "Module._load", "spyOn"),
@@ -544,6 +629,8 @@ def _target_attributes(target: ast.AST) -> Iterable[ast.Attribute]:
 def detect_py1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
     """PY1 (and PY0 when the file cannot be parsed)."""
 
+    if len(text) > PY_AST_MAX_BYTES:
+        return [Finding(path, "PY0", 1, "too large to parse with ast; Python patching cannot be analysed")]
     lines = text.split("\n")
     try:
         with warnings.catch_warnings():
@@ -553,8 +640,9 @@ def detect_py1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
         number = getattr(error, "lineno", None) or 1
         raw = lines[number - 1] if 0 < number <= len(lines) else ""
         return [Finding(path, "PY0", number, snippet(f"unparseable: {type(error).__name__}: {raw}"))]
+    nodes = list(ast.walk(tree))  # one traversal, used twice below
     imported: set[str] = set()
-    for node in ast.walk(tree):
+    for node in nodes:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 imported.add(alias.asname or alias.name.split(".")[0])
@@ -570,7 +658,7 @@ def detect_py1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
         number = getattr(node, "lineno", 1)
         hits.append((number, lines[number - 1] if 0 < number <= len(lines) else ""))
 
-    for node in ast.walk(tree):
+    for node in nodes:
         targets: list[ast.AST] = []
         if isinstance(node, ast.Assign):
             targets = list(node.targets)
@@ -609,12 +697,12 @@ def detect_py2(path: str, text: str, ctx: ScanContext) -> list[Finding]:
 
 
 _PY3 = [
-    r"\bsys\s*\.\s*modules\s*\[[^\]\n]*\]\s*(?:[-+|&]?=)(?!=)",
+    r"\bsys\s*\.\s*modules\s*\[[^\]\n]{0,256}\]\s*(?:[-+|&]?=)(?!=)",
     r"\bdel\s+sys\s*\.\s*modules\b",
     r"\bsys\s*\.\s*modules\s*\.\s*(?:pop|update|clear|setdefault)\b",
     r"\bbuiltins\s*\.\s*\w+\s*=(?!=)",
-    r"\b__builtins__\s*(?:\.\s*\w+|\[[^\]\n]*\])?\s*=(?!=)",
-    r"\bos\s*\.\s*environ\s*\[[^\]\n]*\]\s*(?:[-+|&]?=)(?!=)",
+    r"\b__builtins__\s*(?:\.\s*\w+|\[[^\]\n]{0,256}\])?\s*=(?!=)",
+    r"\bos\s*\.\s*environ\s*\[[^\]\n]{0,256}\]\s*(?:[-+|&]?=)(?!=)",
     r"\bdel\s+os\s*\.\s*environ\b",
     r"\bos\s*\.\s*environ\s*\.\s*(?:update|pop|clear|setdefault|popitem)\b",
     r"\bos\s*\.\s*environ\s*=(?!=)",
@@ -632,7 +720,7 @@ _RB_CORE = (
     "String|Integer|Array|Hash|Object|Symbol|NilClass|Float|Numeric|Proc|IO|File|Time|"
     "Kernel|Enumerable|Comparable"
 )
-_RB_CONST = r"\b[A-Z]\w*(?:::[A-Z]\w*)*"
+_RB_CONST = r"\b[A-Z]\w*(?:::[A-Z]\w*){0,8}"
 detect_rb1 = regex_detector(
     "RB1", [rf"^(?:class|module)\s+(?:{_RB_CORE})(?![\w:])"],
     ("class ", "module "), HASH_COMMENT,
@@ -653,7 +741,7 @@ detect_rb3 = regex_detector(
     "RB3",
     [
         r"\$(?:stdout|stderr|stdin)\s*=(?![=~])",
-        r"\bENV\s*\[[^\]\n]*\]\s*(?:\|\||&&)?=(?![=~>])",
+        r"\bENV\s*\[[^\]\n]{0,256}\]\s*(?:\|\||&&)?=(?![=~>])",
         r"\bENV\s*\.\s*(?:delete|update|replace|clear|store|merge!)\b",
     ],
     ("$std", "ENV"), HASH_COMMENT,
@@ -665,27 +753,27 @@ detect_rb3 = regex_detector(
 # ---------------------------------------------------------------------------
 
 PERL_PACKAGE_DECL = re.compile(r"^[ \t]*package\s+([A-Za-z_][\w:]*)", re.MULTILINE)
-_PL_NAME = r"[A-Za-z_]\w*(?:::\w+)*"
+_PL_NAME = r"[A-Za-z_]\w*(?:::\w+){0,8}"
 PL1_GLOB = re.compile(rf"(?<![\w$@%)\]}}])\*\s*({_PL_NAME})::\w+\s*=(?![=~>])")
-PL1_GLOB_STR = re.compile(r"\*\s*\{\s*[\"']([A-Za-z_][\w:]*)::[^\"']*[\"']\s*\}\s*=(?![=~>])")
-PL1_ALWAYS = [re.compile(r"\bCORE::GLOBAL::"), re.compile(r"\bno\s+warnings\b[^;\n]*\bredefine\b")]
+PL1_GLOB_STR = re.compile(r"\*\s*\{\s*[\"']([A-Za-z_][\w:]{0,256})::[^\"']{0,256}[\"']\s*\}\s*=(?![=~>])")
+PL1_ALWAYS = [re.compile(r"\bCORE::GLOBAL::"), re.compile(r"\bno\s+warnings\b[^;\n]{0,256}\bredefine\b")]
 _PL_ASSIGN_OP = r"(?:\|\||&&|//|\*\*|[-+*/.x|&^%])?"
 PL2_ASSIGN = re.compile(
-    rf"(?<![\w$@%\\])[\$@%]({_PL_NAME})::\w+(?:\s*(?:\{{[^}}\n]*\}}|\[[^\]\n]*\]))?\s*{_PL_ASSIGN_OP}=(?![=~>])"
+    rf"(?<![\w$@%\\])[\$@%]({_PL_NAME})::\w+(?:\s*(?:\{{[^}}\n]{{0,256}}\}}|\[[^\]\n]{{0,256}}\]))?\s*{_PL_ASSIGN_OP}=(?![=~>])"
 )
 PL2_LOCAL = re.compile(rf"\blocal\s+[\$@%]({_PL_NAME})::\w+")
 PL2_ENV = [
-    re.compile(rf"\$ENV\s*\{{[^}}\n]*\}}\s*{_PL_ASSIGN_OP}=(?![=~>])"),
+    re.compile(rf"\$ENV\s*\{{[^}}\n]{{0,256}}\}}\s*{_PL_ASSIGN_OP}=(?![=~>])"),
     re.compile(r"\blocal\s+(?:\$ENV\s*\{|%ENV\b|\$ENV\b|@ENV\s*\{)"),
     re.compile(r"\bdelete\s+(?:local\s+)?\$ENV\s*\{"),
     re.compile(r"(?<![\w$@%])%ENV\s*=(?![=~>])"),
-    re.compile(r"(?<![\w$@%])@ENV\s*\{[^}\n]*\}\s*=(?![=~>])"),
+    re.compile(r"(?<![\w$@%])@ENV\s*\{[^}\n]{0,256}\}\s*=(?![=~>])"),
 ]
 
 
 def perl_declared_packages(path: str, text: str) -> frozenset[str]:
     names = {m.group(1) for m in PERL_PACKAGE_DECL.finditer(text)}
-    if path.endswith((".t", ".pl")):
+    if path.lower().endswith((".t", ".pl")):
         names.add("main")
     return frozenset(names)
 
@@ -729,19 +817,19 @@ def detect_pl2(path: str, text: str, ctx: ScanContext) -> list[Finding]:
 # ---------------------------------------------------------------------------
 
 _LU_NAME = r"(?:string|table|math|os|io|utf8|coroutine|debug|_G)"
-_LU_HEAD = rf"(?<![\w.]){_LU_NAME}(?:\s*\.\s*[A-Za-z_]\w*|\s*\[[^\]\n]*\])+"
+_LU_HEAD = rf"(?<![\w.]){_LU_NAME}(?:\s*\.\s*[A-Za-z_]\w*|\s*\[[^\]\n]{{0,256}}\]){{1,8}}"
 # A multiple assignment (``string.sub, string.gsub = a, b``) is only an
 # assignment when its left-hand list starts a statement; ``{ sub = string.sub,
 # gsub = string.gsub }`` is a table constructor that merely reads.
 _LU_STATEMENT_START = r"(?:^\s*|;\s*|\b(?:then|do|else)\s+)"
-_LU_ITEM = r"[\w.\[\]\"']+"
-_LU_MULTI = rf"{_LU_STATEMENT_START}(?:{_LU_ITEM}\s*,\s*)*{_LU_HEAD}(?:\s*,\s*{_LU_ITEM})*\s*=(?!=)"
+_LU_ITEM = r"[\w.\[\]\"']{1,64}"
+_LU_MULTI = rf"{_LU_STATEMENT_START}(?:{_LU_ITEM}\s*,\s*){{0,8}}{_LU_HEAD}(?:\s*,\s*{_LU_ITEM}){{0,8}}\s*=(?!=)"
 detect_lu1 = regex_detector(
     "LU1",
     [
         rf"{_LU_HEAD}\s*=(?!=)",
         _LU_MULTI,
-        r"\bpackage\s*\.\s*loaded\s*(?:\[[^\]\n]*\]|\.\s*\w+)\s*=(?!=)",
+        r"\bpackage\s*\.\s*loaded\s*(?:\[[^\]\n]{0,256}\]|\.\s*\w+)\s*=(?!=)",
         r"\brawset\s*\(\s*_G\b",
         r"\bsetmetatable\s*\(\s*_G\b",
         r"\bdebug\s*\.\s*(?:setupvalue|upvaluejoin|setlocal|setmetatable)\b",
@@ -788,10 +876,10 @@ detect_go3 = regex_detector(
     C_COMMENT, star=True,
 )
 
-_GO_STRINGS = re.compile(r'"(?:\\.|[^"\\\n])*"|`[^`\n]*`|\'(?:\\.|[^\'\\\n])*\'')
-_GO_VAR_SINGLE = re.compile(r"^var\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*)*)")
+_GO_STRINGS = re.compile(r'"(?:\\.|[^"\\\n]){0,512}"|`[^`\n]{0,512}`|\'(?:\\.|[^\'\\\n]){0,512}\'')
+_GO_VAR_SINGLE = re.compile(r"^var\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*){0,32})")
 _GO_VAR_BLOCK = re.compile(r"^var\s*\(")
-_GO_BLOCK_NAME = re.compile(r"^[ \t]+([A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)\b")
+_GO_BLOCK_NAME = re.compile(r"^[ \t]+([A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*){0,32})\b")
 _GO_PACKAGE = re.compile(r"^package\s+(\w+)", re.MULTILINE)
 
 
@@ -829,50 +917,57 @@ def go_top_level_vars(text: str) -> frozenset[str]:
 
 
 _GO_LHS = re.compile(
-    r"(?:^|[{;])\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_][\w.]*)*)\s*"
+    r"(?:^|[{;])\s*([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_][\w.]*){0,32})\s*"
     r"(?:<<|>>|&\^|[-+*/%&|^])?=(?!=)"
 )
+_GO_QUALIFIED = re.compile(r"(?<![\w.])[A-Za-z_]\w*\.([A-Za-z_]\w*)\s*(?:<<|>>|&\^|[-+*/%&|^])?=(?!=)")
+_GO_LOCAL_VAR = re.compile(r"^[ \t]+var[ \t]+([A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*){0,32})")
+_GO_STATEMENT_START = re.compile(r"[;{(]")
+_IDENT = re.compile(r"[A-Za-z_]\w*")
 
 
 def detect_go2(path: str, text: str, ctx: ScanContext) -> list[Finding]:
-    if not path.endswith("_test.go"):
+    """GO2: a ``_test.go`` file assigns a package-level ``var`` of its directory.
+
+    Names come from repository files, and a pull request controls them, so no
+    regex is ever built from them: lines are tokenised into identifiers with a
+    fixed pattern and each token is tested for membership in a Python set.
+    """
+
+    if not path.lower().endswith("_test.go"):
         return []
     directory = str(PurePosixPath(path).parent)
     names = ctx.go_package_vars.get(directory, frozenset())
-    if not names:
+    if not names or names.isdisjoint(_IDENT.findall(text)):
         return []
-    names_rx = "|".join(re.escape(n) for n in sorted(names, key=len, reverse=True))
-    if not re.search(rf"\b(?:{names_rx})\b", text):
-        return []
+    entries = list(code_lines(text, C_COMMENT, star=True))
     # A name this very file redeclares locally is a closure-local, not the package var.
-    shadowed = {
-        m.group(1)
-        for m in re.finditer(rf"\b({names_rx})\b(?:\s*,\s*[\w.]+)*\s*:=", text)
-    }
-    shadowed |= {
-        m.group(1)
-        for m in re.finditer(rf"^[ \t]+var\s+({names_rx})\b", text, re.MULTILINE)
-    }
+    shadowed: set[str] = set()
+    for _, line in entries:
+        if ":=" in line:
+            for part in line.split(":=")[:-1]:
+                declared_here = _GO_STATEMENT_START.split(part)[-1]
+                shadowed.update(n for n in _IDENT.findall(declared_here) if n in names)
+        local = _GO_LOCAL_VAR.match(line)
+        if local:
+            shadowed.update(n for n in _IDENT.findall(local.group(1)) if n in names)
     live = names - shadowed
     if not live:
         return []
     package = _GO_PACKAGE.search(text)
     external = bool(package and package.group(1).endswith("_test"))
-    qualified = None
-    if external:
-        exported = [n for n in live if n[:1].isupper()]
-        if exported:
-            alt = "|".join(re.escape(n) for n in exported)
-            qualified = re.compile(rf"(?<![\w.])[A-Za-z_]\w*\.({alt})\s*(?:<<|>>|&\^|[-+*/%&|^])?=(?!=)")
+    exported = frozenset(n for n in live if n[:1].isupper()) if external else frozenset()
     hits: list[Hit] = []
-    for number, line in code_lines(text, C_COMMENT, star=True):
+    for number, line in entries:
+        if live.isdisjoint(_IDENT.findall(line)):
+            continue
         flagged = False
         for match in _GO_LHS.finditer(line):
             if any(token.strip() in live for token in match.group(1).split(",")):
                 flagged = True
                 break
-        if not flagged and qualified is not None and qualified.search(line):
-            flagged = True
+        if not flagged and exported:
+            flagged = any(m.group(1) in exported for m in _GO_QUALIFIED.finditer(line))
         if flagged:
             hits.append((number, line))
     return _findings(path, "GO2", hits)
@@ -930,9 +1025,7 @@ detect_jv1 = regex_detector(
     ("setAccessible", "System", "setDefault", "ock", "PowerMock", "ByteBuddy"),
     C_COMMENT, star=True,
 )
-detect_cs1 = regex_detector(
-    "CS1",
-    [
+_CS1_PATTERNS = [
         r"\bHarmony\w*\b",
         r"\bMonoMod\b",
         r"\bPose\.",
@@ -940,10 +1033,10 @@ detect_cs1 = regex_detector(
         r"\bEnvironment\s*\.\s*SetEnvironmentVariable\b",
         r"\bConsole\s*\.\s*Set(?:Out|Error|In)\s*\(",
         r"\bCultureInfo\s*\.\s*(?:CurrentCulture|CurrentUICulture|DefaultThreadCurrentCulture|DefaultThreadCurrentUICulture)\s*=(?!=)",
-    ],
-    ("Harmony", "MonoMod", "Pose.", "NonPublic", "SetEnvironmentVariable", "Console.Set", "CultureInfo"),
-    C_COMMENT, star=True,
-)
+]
+_CS1_NEEDLES = ("Harmony", "MonoMod", "Pose.", "NonPublic", "SetEnvironmentVariable", "Console.Set", "CultureInfo")
+detect_cs1 = regex_detector("CS1", _CS1_PATTERNS, _CS1_NEEDLES, C_COMMENT, star=True)
+detect_cs1_fsharp = regex_detector("CS1", _CS1_PATTERNS, _CS1_NEEDLES, C_COMMENT, blocks=OCAML_BLOCK)
 detect_sw1 = regex_detector(
     "SW1",
     [
@@ -974,8 +1067,8 @@ detect_ex1_elixir = regex_detector("EX1", _EX1_PATTERNS, _EX1_NEEDLES, HASH_COMM
 detect_ex1_erlang = regex_detector("EX1", _EX1_PATTERNS, _EX1_NEEDLES, PERCENT_COMMENT)
 _HS1_PATTERNS = [r"\b(?:un)?setEnv\b", r"\bUnix\s*\.\s*putenv\b", r"\bObj\s*\.\s*magic\b"]
 _HS1_NEEDLES = ("setEnv", "unsetEnv", "putenv", "Obj.magic")
-detect_hs1_haskell = regex_detector("HS1", _HS1_PATTERNS, _HS1_NEEDLES, DASH_COMMENT)
-detect_hs1_ocaml = regex_detector("HS1", _HS1_PATTERNS, _HS1_NEEDLES, ("(*",))
+detect_hs1_haskell = regex_detector("HS1", _HS1_PATTERNS, _HS1_NEEDLES, DASH_COMMENT, blocks=HASKELL_BLOCK)
+detect_hs1_ocaml = regex_detector("HS1", _HS1_PATTERNS, _HS1_NEEDLES, NO_COMMENT, blocks=OCAML_BLOCK)
 detect_cc1 = regex_detector(
     "CC1",
     [
@@ -990,24 +1083,57 @@ detect_cc1 = regex_detector(
 _SH1_PATTERNS = [
     r"\bLD_PRELOAD\b",
     r"\bDYLD_INSERT_LIBRARIES\b",
-    r"\bNODE_OPTIONS\b[^\n]*--(?:require|import|loader|experimental-loader)\b",
-    # On a node command line only a loader counts: it can replace any module
-    # the program imports. An explicit `--import ./file` / `--require ./file`
-    # is a visible entry-point dependency, and that file is scanned by JS1-JS3.
-    r"\bnode\b[^\n]*\s--(?:loader|experimental-loader)\b",
     r"\bPYTHONSTARTUP\b",
     r"\b(?:sitecustomize|usercustomize)\b",
-    r"\bRUBYOPT\b[^\n]*?(?<![\w-])-r",
     r"\bPERL5OPT\b",
     r"-javaagent\b",
 ]
+# Three shapes are "a word, then later a flag on the same line".  A regex with
+# ``word[^\n]*flag`` rescans the rest of the line from every occurrence of
+# ``word``; instead the flags are found with one linear pass and compared with
+# the *first* occurrence of the word (any occurrence before a flag is enough).
+_SH1_LOADER_FLAG = r"--(?:loader|experimental-loader)\b"
+_SH1_NODE_OPTIONS_FLAG = r"--(?:require|import|loader|experimental-loader)\b"
+_SH1_RUBYOPT_FLAG = r"(?<![\w-])-r"
+
+
+def _sh1_prefix_check(flags: int) -> Callable[[str], bool]:
+    node_options = re.compile(r"\bNODE_OPTIONS\b", flags)
+    node = re.compile(r"\bnode\b", flags)
+    rubyopt = re.compile(r"\bRUBYOPT\b", flags)
+    node_options_flag = re.compile(_SH1_NODE_OPTIONS_FLAG, flags)
+    # On a node command line only a loader counts: it can replace any module
+    # the program imports. An explicit `--import ./file` / `--require ./file`
+    # is a visible entry-point dependency, and that file is scanned by JS1-JS3.
+    loader_flag = re.compile(_SH1_LOADER_FLAG, flags)
+    rubyopt_flag = re.compile(_SH1_RUBYOPT_FLAG, flags)
+
+    def check(line: str) -> bool:
+        word = node_options.search(line)
+        if word and any(m.start() >= word.end() for m in node_options_flag.finditer(line, word.end())):
+            return True
+        word = node.search(line)
+        if word and any(
+            m.start() > word.end() and line[m.start() - 1].isspace()
+            for m in loader_flag.finditer(line, word.end())
+        ):
+            return True
+        word = rubyopt.search(line)
+        return bool(word and rubyopt_flag.search(line, word.end()))
+
+    return check
+
+
 _SH1_NEEDLES = (
     "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "node", "PYTHONSTARTUP",
     "sitecustomize", "usercustomize", "RUBYOPT", "PERL5OPT", "-javaagent",
 )
-detect_sh1_hash = regex_detector("SH1", _SH1_PATTERNS, _SH1_NEEDLES, HASH_COMMENT)
-detect_sh1_bat = regex_detector("SH1", _SH1_PATTERNS, _SH1_NEEDLES, BAT_COMMENT, flags=re.IGNORECASE)
-detect_sh1_plain = regex_detector("SH1", _SH1_PATTERNS, _SH1_NEEDLES, NO_COMMENT)
+detect_sh1_hash = regex_detector("SH1", _SH1_PATTERNS, _SH1_NEEDLES, HASH_COMMENT, line_check=_sh1_prefix_check(0))
+detect_sh1_bat = regex_detector(
+    "SH1", _SH1_PATTERNS, _SH1_NEEDLES, BAT_COMMENT, flags=re.IGNORECASE,
+    line_check=_sh1_prefix_check(re.IGNORECASE),
+)
+detect_sh1_plain = regex_detector("SH1", _SH1_PATTERNS, _SH1_NEEDLES, NO_COMMENT, line_check=_sh1_prefix_check(0))
 
 
 # ---------------------------------------------------------------------------
@@ -1026,12 +1152,13 @@ def _register(exts: tuple[str, ...], *detectors: Detector) -> None:
 _register(JS_EXTS, detect_js1, detect_js2, detect_js3)
 _register((".py",), detect_py1, detect_py2, detect_py3)
 _register((".rb", ".rake"), detect_rb1, detect_rb2, detect_rb3)
-_register((".pl", ".pm", ".t", ".PL"), detect_pl1, detect_pl2)
+_register((".pl", ".pm", ".t"), detect_pl1, detect_pl2)
 _register((".lua",), detect_lu1)
 _register((".go",), detect_go1, detect_go2, detect_go3)
 _register((".rs",), detect_rs1)
 _register((".java", ".kt", ".kts"), detect_jv1)
-_register((".cs", ".csx", ".fs", ".fsx"), detect_cs1)
+_register((".cs", ".csx"), detect_cs1)
+_register((".fs", ".fsx", ".fsi"), detect_cs1_fsharp)
 _register((".swift",), detect_sw1)
 _register((".dart",), detect_dt1)
 _register((".ex", ".exs"), detect_ex1_elixir)
@@ -1045,19 +1172,23 @@ _SH1_BAT_EXTS = (".cmd", ".bat")
 
 
 def detectors_for(path: str) -> tuple[Detector, ...]:
-    """Detectors that apply to ``path`` (by extension or well-known file name)."""
+    """Detectors that apply to ``path`` (by extension or well-known file name).
+
+    Extensions and well-known names match case-insensitively, so ``A.TS`` and
+    ``MAKEFILE`` are not a way around the gate.
+    """
 
     pure = PurePosixPath(path)
-    name = pure.name
-    found = list(_BY_EXT.get(pure.suffix, ()))
-    if name == "Rakefile":
+    name = pure.name.lower()
+    found = list(_BY_EXT.get(pure.suffix.lower(), ()))
+    if name == "rakefile":
         found += [detect_rb1, detect_rb2, detect_rb3]
     if name.endswith(_SH1_BAT_EXTS):
         found.append(detect_sh1_bat)
     elif (
         name.endswith(_SH1_HASH_EXTS)
-        or name in ("BUILD", "Makefile", "mise.toml", "Dockerfile")
-        or name.startswith(("BUILD_", "Dockerfile."))
+        or name in ("build", "makefile", "mise.toml", "dockerfile")
+        or name.startswith(("build_", "dockerfile."))
         or (path.startswith(".github/") and name.endswith((".yml", ".yaml", ".toml")))
     ):
         found.append(detect_sh1_hash)
@@ -1067,12 +1198,9 @@ def detectors_for(path: str) -> tuple[Detector, ...]:
 
 
 def is_excluded(path: str) -> bool:
-    if path in EXCLUDED_PATHS or path.startswith(EXCLUDED_PREFIXES):
-        return True
-    segments = path.split("/")
-    if any(s in EXCLUDED_SEGMENTS for s in segments[:-1]):
-        return True
-    return any(a == "tests" and b == "generated" for a, b in pairwise(segments))
+    """Only the gate's own files, by exact path or fixture prefix, are skipped."""
+
+    return path in EXCLUDED_PATHS or path.startswith(EXCLUDED_PREFIXES)
 
 
 def scan_text(path: str, text: str, ctx: ScanContext | None = None) -> list[Finding]:
@@ -1099,27 +1227,38 @@ def scan_source(source: Source) -> ScanResult:
     result = ScanResult()
     ctx = ScanContext()
     candidates = [p for p in source.paths() if not is_excluded(p) and detectors_for(p)]
-    candidates.sort(key=lambda p: (p.endswith("_test.go"), p))
+    candidates.sort(key=lambda p: (p.lower().endswith("_test.go"), p))
     go_vars: dict[str, set[str]] = defaultdict(set)
     ctx.go_package_vars = {}  # filled lazily below, before the first _test.go file
     frozen = False
     for path in candidates:
-        if path.endswith("_test.go") and not frozen:
+        if path.lower().endswith("_test.go") and not frozen:
             ctx.go_package_vars = {d: frozenset(v) for d, v in go_vars.items()}
             frozen = True
         data = source.read(path)
+        # A covered file that cannot be scanned is a finding, not a note: an
+        # unresolved analysis is not a pass, and an attacker must not be able
+        # to hide a patch by making its file unreadable or enormous.
         if data is None:
             result.unreadable += 1
+            result.findings.append(
+                Finding(path, "XX0", 1, "could not be scanned: missing, a symlink or not a regular file")
+            )
             continue
-        if len(data) > MAX_FILE_BYTES:
+        if isinstance(data, Oversize) or len(data) > MAX_FILE_BYTES:
+            size = data.size if isinstance(data, Oversize) else len(data)
             result.skipped_large.append(path)
+            result.findings.append(
+                Finding(path, "XX0", 1, f"could not be scanned: {size} bytes exceeds {MAX_FILE_BYTES}")
+            )
             continue
-        if b"\0" in data[:BINARY_SNIFF_BYTES]:
-            result.skipped_binary += 1
-            continue
+        if b"\0" in data:
+            # NUL bytes make a file look binary; the extension says it is code.
+            result.nul_replaced += 1
+            data = data.replace(b"\0", b" ")
         text = decode(data)
         result.scanned += 1
-        if path.endswith(".go") and not path.endswith("_test.go"):
+        if path.lower().endswith(".go") and not path.lower().endswith("_test.go"):
             go_vars[str(PurePosixPath(path).parent)] |= go_top_level_vars(text)
         result.findings.extend(scan_text(path, text, ctx))
     result.findings.sort(key=lambda f: (f.path, f.detector, f.line))
@@ -1149,13 +1288,17 @@ class Allowlist:
 def validate_allowlist(document: object, label: str) -> Allowlist:
     """Check structure; every entry needs a count, category, reason, reference."""
 
-    if not isinstance(document, dict) or document.get("schema") != SCHEMA_VERSION:
+    if (
+        not isinstance(document, dict)
+        or type(document.get("schema")) is not int
+        or document["schema"] != SCHEMA_VERSION
+    ):
         raise PolicyError(f"{label}: expected an object with schema {SCHEMA_VERSION}")
     caps = document.get("category_caps")
     entries = document.get("entries")
     if not isinstance(caps, dict) or set(caps) != set(CATEGORIES):
         raise PolicyError(f"{label}: category_caps must define exactly {list(CATEGORIES)}")
-    if not all(isinstance(v, int) and not isinstance(v, bool) and v >= 0 for v in caps.values()):
+    if not all(type(v) is int and v >= 0 for v in caps.values()):
         raise PolicyError(f"{label}: category caps must be non-negative integers")
     if not isinstance(entries, list):
         raise PolicyError(f"{label}: entries must be a list")
@@ -1174,7 +1317,7 @@ def validate_allowlist(document: object, label: str) -> Allowlist:
         if key in by_key:
             raise PolicyError(f"{where} repeats key {key}")
         count = entry.get("count")
-        if not isinstance(count, int) or isinstance(count, bool) or count < 1:
+        if type(count) is not int or count < 1:
             raise PolicyError(f"{where} needs a positive integer count")
         if entry.get("category") not in CATEGORIES:
             raise PolicyError(f"{where} category must be one of {list(CATEGORIES)}")
@@ -1195,8 +1338,8 @@ def validate_allowlist(document: object, label: str) -> Allowlist:
 def parse_allowlist(text: str, label: str) -> Allowlist:
     try:
         document = json.loads(text, object_pairs_hook=unique_json_object)
-    except json.JSONDecodeError as error:
-        raise PolicyError(f"cannot read {label}: {error}") from error
+    except (ValueError, RecursionError) as error:  # JSONDecodeError is a ValueError
+        raise PolicyError(f"cannot read {label}: {type(error).__name__}: {error}") from error
     return validate_allowlist(document, label)
 
 
@@ -1214,11 +1357,21 @@ def git_show_loader(root: Path, base_ref: str, relative: str) -> Callable[[], st
     sha = resolve_rev(root, base_ref)
 
     def load() -> str | None:
+        # Telling "absent at the base" (the gate predates the ref: skip the
+        # growth check) from "git failed" (exit 2) needs ls-tree first.
+        listing = subprocess.run(
+            ["git", "ls-tree", "-z", "--name-only", sha, "--", relative],
+            cwd=root, check=False, capture_output=True,
+        )
+        if listing.returncode != 0:
+            raise UsageError(f"git ls-tree failed for {base_ref!r}: {listing.stderr.decode('utf-8', 'replace').strip()}")
+        if not listing.stdout.strip(b"\0"):
+            return None
         shown = subprocess.run(
-            ["git", "show", f"{sha}:{relative}"], cwd=root, check=False, capture_output=True,
+            ["git", "cat-file", "blob", f"{sha}:{relative}"], cwd=root, check=False, capture_output=True,
         )
         if shown.returncode != 0:
-            return None
+            raise UsageError(f"cannot read {relative} at {base_ref!r}: {shown.stderr.decode('utf-8', 'replace').strip()}")
         return shown.stdout.decode("utf-8", "replace")
 
     return load
@@ -1333,6 +1486,7 @@ SEED_REASONS = {
     "HS1": "process environment mutation or Obj.magic; pass the environment explicitly (R4).",
     "CC1": "interposes a C library symbol; use an explicit dependency in the entry point (R2).",
     "SH1": "injects code into another program at start-up; use an explicit dependency in the entry point (R2).",
+    "XX0": "file could not be scanned (oversized, unreadable or a symlink); make it scannable or review it by hand.",
 }
 
 _NEGATIVE_CONTROL_REASON = (
@@ -1355,6 +1509,10 @@ _PATTERN_DATA_FILES = frozenset(
         "code/packages/rust/ca-capability-analyzer/tests/test_evasion_corpus.rs",
         "code/packages/rust/ca-capability-analyzer/tests/test_secreview_round3.rs",
     }
+)
+_GENERATED_DATA_REASON = (
+    "Generated data file (constant tables or test vectors) too large to scan; it is data, "
+    "not code that patches anything."
 )
 _FIXTURE_SOURCE_REASON = (
     "Fixture data: a deliberately non-Python-3 source file (Python 2 corpus or tokenizer "
@@ -1386,6 +1544,8 @@ _NEGATIVE_CONTROL_PERL_PREFIX = "code/packages/perl/test-bootstrap/t/"
 def classify_seed(path: str, detector: str) -> tuple[str, str]:
     """Category and reason for a seeded key."""
 
+    if detector == "XX0" and ("/generated/" in f"/{path}" or "_vectors" in path.rsplit("/", 1)[-1]):
+        return "pattern-data", _GENERATED_DATA_REASON
     if (detector == "PL1" and path.startswith(_NEGATIVE_CONTROL_PERL_PREFIX)) or (
         detector == "LU1" and path == _NEGATIVE_CONTROL_LUA
     ):
@@ -1435,11 +1595,11 @@ def summary_notes(result: ScanResult) -> list[str]:
     if result.skipped_large:
         shown = ", ".join(result.skipped_large[:3])
         notes.append(
-            f"skipped {len(result.skipped_large)} file(s) over {MAX_FILE_BYTES // (1024 * 1024)} MiB "
+            f"{len(result.skipped_large)} file(s) over {MAX_FILE_BYTES // (1024 * 1024)} MiB not scanned (XX0) "
             f"({shown}{', ...' if len(result.skipped_large) > 3 else ''})"
         )
-    if result.skipped_binary:
-        notes.append(f"skipped {result.skipped_binary} binary file(s)")
+    if result.nul_replaced:
+        notes.append(f"{result.nul_replaced} file(s) contained NUL bytes and were scanned with them replaced")
     if result.unreadable:
         notes.append(f"{result.unreadable} tracked file(s) not readable (missing or not regular)")
     return notes
@@ -1472,6 +1632,10 @@ def _scan(root: Path, rev: str | None) -> ScanResult:
 
 
 def main(argv: list[str] | None = None) -> int:
+    for stream in (sys.stdout, sys.stderr):  # paths may hold undecodable bytes (surrogateescape)
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(errors="backslashreplace")
     try:
         args = parse_args(sys.argv[1:] if argv is None else argv)
     except SystemExit as exit_:
@@ -1513,12 +1677,12 @@ def _run(args: argparse.Namespace, root: Path) -> int:
     if args.command == "inventory":
         print(json.dumps(
             [{"path": f.path, "detector": f.detector, "line": f.line, "text": f.text} for f in result.findings],
-            indent=2, ensure_ascii=False,
+            indent=2,
         ))
         return 0
     if args.command == "seed":
         seed = build_seed(result.findings)
-        print(json.dumps(seed, indent=2, ensure_ascii=False))
+        print(json.dumps(seed, indent=2))
         by_cat = Counter(e["category"] for e in seed["entries"])  # type: ignore[attr-defined]
         print("seed: " + ", ".join(f"{c}={by_cat[c]}" for c in CATEGORIES)
               + f"; entries={len(seed['entries'])}", file=sys.stderr)  # type: ignore[arg-type]

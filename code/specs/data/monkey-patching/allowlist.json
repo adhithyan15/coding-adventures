@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 662,
+    "tracked-follow-up": 720,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1513,6 +1513,20 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/rust/adj-lang/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/adjudication-ir/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/rust/aero-flight-model/tests/runtime_capability.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -1534,6 +1548,27 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/rust/arithmetic/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/audio-device-sink/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/audio-edit-core/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/rust/audio-mixer-realtime/tests/runtime_capability.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -1542,6 +1577,20 @@
     },
     {
       "key": "code/packages/rust/avm-bytecode-lifter/tests/runtime_capability.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/board-vm-ir/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/board-vm-protocol/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
@@ -1653,7 +1702,28 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/rust/ct-compare/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/rust/ct-compare/tests/runtime_capability.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/daw-timeline/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/fixed-point/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
@@ -1765,7 +1835,28 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/rust/gf256/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/rust/hamurabi/tests/runtime_capability.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/hash-functions/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/indian-music-theory/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
@@ -1786,6 +1877,13 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/rust/logic-core/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/rust/logic-gates/tests/bit_domain.rs::RS1",
       "count": 2,
       "category": "tracked-follow-up",
@@ -1800,6 +1898,13 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/rust/logic-gates/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/rust/logic-gates/tests/realizes_panics.rs::RS1",
       "count": 2,
       "category": "tracked-follow-up",
@@ -1808,6 +1913,13 @@
     },
     {
       "key": "code/packages/rust/lunar-lander/tests/runtime_capability.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/lzw/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
@@ -1835,6 +1947,13 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/rust/midi-core/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/rust/mosaic-app-bindings/tests/swift_effect_driver/main.swift::SW1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -1846,6 +1965,13 @@
       "count": 5,
       "category": "tracked-follow-up",
       "reason": "CS1 seed (CI-S16 phase 1): runtime patching or process-wide .NET state; inject the collaborator instead (R2, R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/note-frequency/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
       "reference": "unfiled"
     },
     {
@@ -1864,6 +1990,13 @@
     },
     {
       "key": "code/packages/rust/palette-indexed/tests/runtime_capability.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/pcm-audio/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
@@ -1935,6 +2068,20 @@
     {
       "key": "code/packages/rust/semantic-ir-to-rust/src/runtime.rs::RS1",
       "count": 2,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/sha1/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/sha256/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
       "reference": "unfiled"
@@ -2073,6 +2220,48 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/rust/vos-pool-any/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/vos-pool-bitmap/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/vos-probe-ready/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/vos-sched-any/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/vos-sched-fp-bitmap/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/vos-sched-rr/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/rust/warrant-grammar/src/codegen.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -2117,6 +2306,202 @@
     {
       "key": "code/packages/rust/warrant-grammar/tests/d197_single_transition_evidence.rs::RS1",
       "count": 3,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b1_bytes_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b1_cross_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b1_list_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b1_tuple_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b2_init_only_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b2_nullary_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b2_positive_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b2_post_only_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b2_roles_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b2_roles_init_absent_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b2_roles_init_fail_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/b2_roles_init_false_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/d021a_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/d171_role_driver_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/d189_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/d197_single_transition_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/v9_lemmas.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wx_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wxa_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wxf_driver_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wxf_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wxf_lengths_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wxfault2_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wxg_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wxh_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wxn_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wxo_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/warrant-grammar/tests/generated/wxv_evidence.rs::RS1",
+      "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
       "reference": "unfiled"
@@ -2206,7 +2591,28 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/rust/wasm-leb128/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/rust/window-cadence-input/tests/runtime_capability.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/x25519/tests/generated/warrant_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/rust/zeroize/tests/generated/warrant_evidence.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
