@@ -2,7 +2,7 @@
 
     python evaluate_silver.py select CKPT_PREFIX OUT.json
     python evaluate_silver.py test WEIGHTS.npz THRESHOLDS_JSON OUT.json [ARM_NAME] [base,silver]
-    python evaluate_silver.py silver-precision WEIGHTS.npz THRESHOLDS_JSON OUT.json     # 12.7 (v2's agreement)
+    python evaluate_silver.py silver-precision WEIGHTS.npz THRESHOLDS_JSON OUT.json SAMPLE.json  # 12.7 (v2's agreement)
 
 ``select`` uses the VALIDATION splits only: for every checkpoint, the item threshold is tuned on template +
 real + silver validation pooled and the other threshold on template + PHEE (``evaluate.tune``'s grid), and the
@@ -177,6 +177,7 @@ def silver_precision_v2(npz: str, thrp: str, outp: str, sample_path: str):
     recs = {r["id"]: r for split in ("train", "validation", "test") for r in C.load_split(SILVER, split)}
     cache: dict = {}
     agree = 0
+    by_b: dict = {}  # agreement split by classifier B's verdict (training/silver/precision.py) and by split
     for s in sample:
         r = recs[s["id"]]
         if r["id"] not in cache:
@@ -184,7 +185,11 @@ def silver_precision_v2(npz: str, thrp: str, outp: str, sample_path: str):
         hit = any(f["predicate"] == s["predicate"] and f.get("value") == s["value"]
                   and f["byte_start"] < s["byte_end"] and s["byte_start"] < f["byte_end"] for f in cache[r["id"]])
         agree += hit
-    json.dump(dict(n=len(sample), v2_agrees=agree, rate=agree / len(sample) if sample else None,
+        for key in ("B:" + s.get("B", "?"), "split:" + s["split"]):   # train-split facts were trained on
+            row = by_b.setdefault(key, dict(n=0, v2_agrees=0))
+            row["n"] += 1
+            row["v2_agrees"] += hit
+    json.dump(dict(n=len(sample), v2_agrees=agree, rate=agree / len(sample) if sample else None, by_verdict_and_split=by_b,
                    weights_sha256=ex.weights_sha256, thresholds=thr), open(outp, "w"), indent=1, sort_keys=True)
     print("v2 agrees with", agree, "of", len(sample))
 
