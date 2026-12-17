@@ -961,3 +961,126 @@ documents are not evidence.
   itself. Rebuilt from the same cache, the wall's fingerprint is identical to the committed one, and all 84 silver
   records still re-derive from their XML.
 
+
+## 13. Phase 2d: warm-start / low-weight silver fine-tune (`extractor/train_silver2.py`)
+
+Written and committed before any of its code or runs. Phase 2c (section 12) trained v2+silver **from scratch** with one
+pre-registered mix and was worse than v2 on every held-out tier; its FINDINGS name two untested hypotheses: (a) a warm
+start from v2, (b) a lower silver weight. This phase tests them, once, with at most three configurations fixed here.
+Everything sections 10 and 12 say still holds unless this section changes it. The numbers go to `extractor/FINDINGS.md`
+("Phase 2d") and `extractor/results/silver2/`; any divergence from this section is listed in 13.9.
+
+### 13.1 What stays fixed
+
+* `adj106_core.py` is unchanged (sha256 `5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad`), so the
+  architecture, labels, loss, decoding and record format are v2's. `train_silver.py` is unchanged too (phase 2c's trainer
+  hash stays reproducible); `train_silver2.py` imports its pools, its covered-document rule for `real_naranjo` (12.8) and
+  its sampler, and only adds the options below. No file pinned by `arms/phase4_freeze.json` changes.
+* Training data: the existing train splits of `template`, `phee`, `real_naranjo` and `real_silver`, read through
+  `C.load_tier` (sha256 of the bytes read must equal `data/manifest.json`). No new text of any kind.
+* `real_pos_frac` 0.5, `silver_pos_frac` 0.75, optimiser `clip_by_global_norm(1.0)` + AdamW (weight decay 0.01),
+  `warmup_cosine_decay` with warmup `min(150, steps // 5)` = 150 and final value 0.05 x peak, seed 0 (data stream seed
+  1000): all as section 12.8.
+
+### 13.2 The three configurations (all fixed now)
+
+Common to C1-C3:
+
+* **Warm start** from `extractor/weights/extractor_v2_step4000.npz` (file sha256
+  `62a5a139def373027507a278f98f89068d797d3400bcc294896ac1e47f1e7505`, weights sha256
+  `eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612`). Both hashes are checked before step 1 and
+  written to the training meta. The checkpoint holds no optimiser state, so AdamW starts with zero moments; the 150-step
+  warmup is what keeps its first, badly scaled updates small.
+* **Peak learning rate 2e-4**, one tenth of v2's from-scratch peak (2e-3). Why this value: v2's own schedule had decayed
+  to about 1.6e-4 by step 4000, the checkpoint we start from, so 2e-4 makes the fine-tune's largest updates about the
+  size of v2's last ones. A from-scratch peak would let the first few hundred steps undo what the warm start keeps, which
+  is the 2c failure this phase is meant to avoid; a much lower rate would barely move the model in 1,500 steps. Chosen
+  once, not tuned.
+* **1,500 steps**, checkpoints at 250, 500, 750, 1000, 1250 and 1500 (the selection candidates) plus step 150 (replay
+  only, never a candidate).
+
+| config | mix per batch of 32 (template / PHEE / real / silver) | silver layer-A `O` labels |
+|---|---|---|
+| C1 | 12 / 10 / 4 / 6 (phase 2c's mix) | trained (as 2c) |
+| C2 | 12 / 10 / 8 / 2 | trained (as 2c) |
+| C3 | 12 / 10 / 8 / 2 (C2's mix) | **masked**: ignored by the loss |
+
+**C3** tests FINDINGS hypothesis 1: a silver document's unquoted evidence sentences (quotes the model gave but that were
+not found in the text, and items it was never asked about) are trained as layer-A `O`, i.e. as "not evidence". In C3
+every layer-A label of a silver training window that is `O` is set to -1, the label `C.loss_fn` already ignores (it marks
+bytes of a fact cut by the window edge), so a silver window trains only its quoted spans' `B` / `I` labels. Layer B of a
+silver window is unannotated already. With 2 silver windows per batch and `silver_pos_frac` 0.75,
+`round(2 x 0.75)` = 2: both silver windows of every batch contain a silver fact, as in C2. Nothing else differs from C2.
+The risk is that the model fires on more prose; the real-validation guard rail below is where that would show.
+
+All three are trained (C1, then C2, then C3) before any of their validation numbers is computed; none is changed after
+another's results are seen.
+
+### 13.3 Selection, on the VALIDATION splits only
+
+* Every candidate checkpoint of every configuration goes through `evaluate_silver.py select` unchanged: thresholds are
+  tuned per checkpoint on validation over `evaluate.GRID` (item threshold on template + real + silver validation pooled,
+  other threshold on template + PHEE), giving template item F1, real item F1, PHEE other F1 and silver item F1 (all
+  micro overlap F1).
+* **v2's reference values** are v2 put through the same command (phase 2c ran it: thresholds item 0.9 / other 0.5):
+  template item F1 **0.9032** (0.903162...), real item F1 **0.7692** (0.769230...), PHEE other F1 **0.5175**
+  (0.517475...), silver item F1 **0.0000**. Phase 2d re-runs it; the re-run must reproduce these values or the phase stops.
+* **Guard rails**, each checked against the unrounded v2 values: template item F1 >= v2 - 0.02 (0.8832),
+  real item F1 >= v2 - 0.02 (0.7492), PHEE other F1 >= v2 - 0.03 (0.4875).
+* **Primary metric:** silver validation item F1. A configuration's candidate is its guard-rail-passing checkpoint with
+  the highest silver F1 (ties: the higher mean of the four numbers, then the earlier step). A configuration **passes**
+  if that candidate's silver F1 is at least v2's + 0.05 (so >= 0.05).
+* If several pass, the one with the highest candidate silver F1 is **selected** (ties: mean of four, then C1 < C2 < C3).
+  Only the selected configuration ever sees a test split.
+* The rule is applied by `extractor/select_2d.py` (a pure function of the `select` outputs, unit-tested) and its output
+  is committed.
+
+The silver validation slice is small (11 documents, 38 resolved spans), so 0.05 F1 is about two spans. A pass is a
+reason to look further, not evidence of a real-prose gain.
+
+### 13.4 Stop rule
+
+If no configuration passes, the result is **negative**: no test split is scored, no weights are committed, and the
+benchmark dev diagnostic is **skipped** (v2's dev numbers are already in sections 11 and 12 and nothing new would be
+measured). FINDINGS records "negative" and recommends that phase 4 proceed with v2 as the extractor of record.
+
+### 13.5 If a configuration passes
+
+* **Test, once**, for the selected configuration only: `evaluate_silver.py test WEIGHTS THRESHOLDS OUT arm base,silver`
+  (template, PHEE, real, real with tables deleted, silver test slice), beside v2's committed test numbers
+  (`results/test.json`, `results/silver/test_v2_silver_slice.json`; v2 is not re-scored). Also the memorisation check of
+  phase 2c (`evaluate_silver.py silver-precision` on the 150-fact sample, split by train vs held-out).
+* **Benchmark dev diagnostic, once**: `extractor/dev_diagnostic.py` with its default `--arms-dir` (it pins
+  `arms/devset.py` by sha256 and recomputes the split) for v2 and the selected configuration. Aggregates only; nothing is
+  chosen from it. The benchmark test split is never touched.
+* The selected weights are committed under `extractor/weights/silver2/`. Whether they replace v2 as the extractor of
+  record is a later decision, not this phase's.
+
+### 13.6 Training, determinism and budget
+
+* One process per run on one pinned core: `taskset -c 0 nice -n 10`, the deterministic XLA flags of `adj106_core`.
+  `adj106_core.py`, `train_silver.py` and `train_silver2.py` are hashed before step 1 and after the last; the training
+  meta records the configuration, the init hashes, the data hashes and the batch-stream hash.
+* **Replay:** a separate 150-step run of the same schedule must reproduce the full run's step-150 weights and batch
+  stream bit for bit. It is run for the selected configuration; if none passes, for the configuration ranked first by
+  13.3's cross-configuration order without the 0.05 bar (C1 if no checkpoint meets the guard rails), so the trainer's
+  determinism is shown either way.
+* Budget: at most about 5 hours of training in total (one 4,500-step run took 90 minutes, so a 1,500-step run should take
+  about 30).
+
+### 13.7 Expectations (before running)
+
+With a low learning rate the warm start should keep template, real and PHEE validation close to v2's, so the guard rails
+are probably met at the early checkpoints and become the binding constraint later. Whether silver validation F1 reaches
+0.05 is genuinely uncertain: 58 training documents is little, and phase 2c's from-scratch model reached only 0.069 while
+memorising its training documents. C3 is the configuration most likely to raise silver recall and the one most likely to
+lose real-validation precision. A negative result is the more likely outcome.
+
+### 13.8 Non-goals
+
+No change to the architecture, the rulebook, the thresholds grid, the silver data or its acceptance rules; no new tier;
+no tuning on test or dev; no fourth configuration.
+
+### 13.9 Divergences from this section
+
+(Filled in after the runs.)
