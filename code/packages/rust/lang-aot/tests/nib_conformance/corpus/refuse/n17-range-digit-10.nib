@@ -1,0 +1,1 @@
+fn main() -> u8 { let a: u4 = digit(10); return 0; }

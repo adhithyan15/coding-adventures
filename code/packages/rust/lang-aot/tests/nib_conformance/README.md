@@ -157,6 +157,21 @@ child), `dotnet` with a .NET 9 runtime (`dotnet --list-runtimes`) plus `ilasm` (
 `tests/clr_support`), `erl`, and the system linker. WASM, the VM and the JIT are
 in-process.
 
+## NIB00 N17 rows
+
+`corpus/run/n17-*.nib` and `corpus/refuse/n17-*.nib` (90 rows) cover the four
+conversion built-ins (`lo`, `hi`, `widen`, `digit`) and
+`nib.E28-mixed-precedence`.  Run rows compare `(r, S)` with the oracle like any
+other row, so no expected value is written down anywhere; refusal rows name the
+catalogue id.  Two conventions matter when adding to them:
+
+* a row that calls `hi` (lowered to `shr`) or uses `<<`/`>>` carries the `shift`
+  feature tag, so the LLVM column, which has no shifts (#21477), is attributed
+  to that issue and not reported as `NEW`;
+* a run row's helper function must not share a name with one of its statics
+  (the oracle refuses the program with E11): the rows use `conv` for the
+  helper and `a` to `f` for statics.
+
 ## Layout
 
 | Path | What |
