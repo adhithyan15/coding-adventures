@@ -42,7 +42,8 @@ class TestGitExec < Minitest::Test
     "--no-pager", "--work-tree=.",
     "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
     "-c", "diff.submodule=short", "-c", "core.alternateRefsCommand=",
-    "-c", "credential.helper=", "-c", "core.askPass="
+    "-c", "credential.helper=", "-c", "core.askPass=",
+    "-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false"
   ].freeze
 
   # -- 1. Arguments and environment ------------------------------------------
@@ -62,7 +63,7 @@ class TestGitExec < Minitest::Test
     assert_equal(
       {"GIT_NO_LAZY_FETCH" => "1", "GIT_ALLOW_PROTOCOL" => "", "GIT_TERMINAL_PROMPT" => "0",
        "GIT_OPTIONAL_LOCKS" => "0", "GIT_NO_REPLACE_OBJECTS" => "1",
-       "GIT_GRAFT_FILE" => "/dev/null"},
+       "GIT_GRAFT_FILE" => "/dev/null", "GIT_TEST_COMMIT_GRAPH" => "0"},
       GitExec.git_env
     )
   end
@@ -563,6 +564,62 @@ class TestGitExec < Minitest::Test
       assert_equal "#{other}\n", out, "negative control"
       assert_equal [CI, other], BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
       assert CIWorkflow.analyze_changes(h.dir, "base").requires_full_rebuild
+    end
+  end
+
+  # Record new_tree as the root tree of the commit whose tree is old_tree.
+  # Git takes a commit's tree from .git/objects/info/commit-graph instead of
+  # reading the commit object, and does not check the file's trailing
+  # checksum when it loads it, so swapping the 20 bytes is enough.
+  def forge_commit_graph_tree(h, old_tree, new_tree)
+    graph = h.dir / ".git" / "objects" / "info" / "commit-graph"
+    data = graph.binread
+    old_id = [old_tree].pack("H*")
+    new_id = [new_tree].pack("H*")
+    assert_equal [20, 20], [old_id.bytesize, new_id.bytesize], "SHA-1 tree ids"
+    assert_equal 1, data.scan(old_id).size, "the tree is recorded exactly once"
+    graph.binwrite(data.sub(old_id, new_id))
+  end
+
+  # One hardening layer by itself: the hardened environment plus extra_env.
+  def layer_output(h, args, extra_env = {})
+    out, err, status = Open3.capture3(GitExec.git_env.merge(extra_env), "git", *args,
+      chdir: h.dir.to_s, stdin_data: "")
+    assert status.success?, err
+    out
+  end
+
+  def test_commit_graph_cannot_swap_a_commits_tree
+    # A planted commit-graph that records the base's tree for HEAD makes the
+    # diff between the two commit ids (the only diff shape diff_commits
+    # runs) list nothing, while git exits 0.
+    hostile do |h|
+      h.ci_edit!
+      base_id, head_id = h.git("rev-parse", "base"), h.git("rev-parse", "HEAD")
+      head_tree, base_tree = h.git("rev-parse", "HEAD^{tree}"), h.git("rev-parse", "base^{tree}")
+      h.git("commit-graph", "write", "--reachable")
+      forge_commit_graph_tree(h, head_tree, base_tree)
+      out, status = h.plain("diff", "--name-only", base_id, head_id, "--")
+      assert status.success? && out.empty?, "negative control: #{out.inspect}"
+      assert_equal [CI], BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
+      assert_read_ci_edit(h, "forged commit-graph")
+      # Each layer is needed. Without the -c setting the graph is on by
+      # default; an inherited GIT_TEST_COMMIT_GRAPH=1 that won over the
+      # environment override would make git ignore core.commitGraph=false.
+      full = GitExec.git_args("diff", "--name-only", base_id, head_id, "--")
+      at = full.index("core.commitGraph=false")
+      without_config = full[0...(at - 1)] + full[(at + 1)..]
+      assert_equal "", layer_output(h, without_config), "without core.commitGraph=false"
+      assert_equal "", layer_output(h, full, "GIT_TEST_COMMIT_GRAPH" => "1"), "GIT_TEST_COMMIT_GRAPH=1"
+      assert_equal "#{CI}\n", layer_output(h, full)
+      # The build tool's own override wins over an inherited value.
+      begin
+        saved = ENV["GIT_TEST_COMMIT_GRAPH"]
+        ENV["GIT_TEST_COMMIT_GRAPH"] = "1"
+        assert_equal [CI], BuildTool::GitDiff.get_changed_files(h.dir.to_s, "base")
+      ensure
+        ENV["GIT_TEST_COMMIT_GRAPH"] = saved
+      end
     end
   end
 

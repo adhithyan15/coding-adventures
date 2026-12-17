@@ -43,6 +43,14 @@
 #   -c core.alternateRefsCommand=     blanked fetch-time programs: a second
 #   -c credential.helper=             layer, should a fetch ever get through
 #   -c core.askPass=
+#   -c core.commitGraph=false         a planted .git/objects/info/commit-graph
+#                                     cannot swap the root tree (or the
+#                                     parents) git uses for a commit, which
+#                                     would make the diff between two commit
+#                                     ids list fewer files
+#   -c advice.graftFileDeprecated=false
+#                                     GIT_GRAFT_FILE (below) makes git print
+#                                     a deprecation hint on every call
 #
 # Command-line -c settings outrank every configuration file and reach the
 # child processes git starts (through GIT_CONFIG_PARAMETERS). A diff also
@@ -69,6 +77,14 @@
 #   GIT_GRAFT_FILE=/dev/null   .git/info/grafts cannot rewrite ancestry,
 #                              which would move the merge base forward and
 #                              hide committed changes from the change list
+#   GIT_TEST_COMMIT_GRAPH=0    an inherited truthy value would turn the
+#                              commit-graph back on over core.commitGraph
+#
+# These cover what repository configuration and info files can do. They are
+# not a defence against someone who can rewrite .git outright: refs,
+# packed-refs and loose objects (git does not re-hash an object it reads)
+# can make any diff say less. What stays true even then is that git starts
+# no program and fetches nothing.
 #
 # No fetch at all, not even over https: the repository chooses a fetch's
 # destination, and its http.* keys steer the session (http.cookieFile with
@@ -115,7 +131,9 @@ module BuildTool
       "-c", "diff.submodule=short",
       "-c", "core.alternateRefsCommand=",
       "-c", "credential.helper=",
-      "-c", "core.askPass="
+      "-c", "core.askPass=",
+      "-c", "core.commitGraph=false",
+      "-c", "advice.graftFileDeprecated=false"
     ].freeze
 
     DIFF_ARGS = %w[
@@ -129,7 +147,8 @@ module BuildTool
       "GIT_TERMINAL_PROMPT" => "0",
       "GIT_OPTIONAL_LOCKS" => "0",
       "GIT_NO_REPLACE_OBJECTS" => "1",
-      "GIT_GRAFT_FILE" => NULL_DEVICE
+      "GIT_GRAFT_FILE" => NULL_DEVICE,
+      "GIT_TEST_COMMIT_GRAPH" => "0"
     }.freeze
 
     # The only subcommands run_git runs: they read refs and objects, never
