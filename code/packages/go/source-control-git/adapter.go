@@ -10,15 +10,17 @@
 //
 // # How it asks git
 //
-//	git --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null diff
+//	git --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null
+//	    -c core.commitGraph=false -c advice.graftFileDeprecated=false diff
 //	    --no-ext-diff --no-textconv --no-color --no-renames --no-relative
 //	    --ignore-submodules=none -O/dev/null --name-status -z
 //	    --end-of-options FROM...TO --
 //
-// with an environment that names no global or system config. A repository's
-// own .git/config can point git at programs to run (diff.external,
-// core.fsmonitor, textconv drivers, hooks); every one of those is switched
-// off above. tokens.go explains each option.
+// with an environment that names no global or system config and no grafts
+// file. A repository's own .git/config can point git at programs to run
+// (diff.external, core.fsmonitor, textconv drivers, hooks), and its info
+// files can rewrite ancestry (info/grafts, objects/info/commit-graph); every
+// one of those is switched off above. tokens.go explains each option.
 //
 // # It starts no process itself
 //

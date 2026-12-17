@@ -31,6 +31,18 @@ const nullDevice = "/dev/null"
 //	                        lock on the same door that older gits also honour
 //	                        and that repository config cannot override
 //	GIT_NO_REPLACE_OBJECTS  refs/replace/* cannot swap which trees are compared
+//	GIT_GRAFT_FILE          /dev/null: .git/info/grafts cannot rewrite a
+//	                        commit's parents, which would move the merge
+//	                        base forward and drop committed changes
+//
+// GIT_TEST_COMMIT_GRAPH, which the other hardened gits pin to 0 so an
+// inherited value cannot re-enable the commit-graph, is not needed here:
+// nothing is inherited.
+//
+// These cover what repository configuration and info files can do. A .git
+// rewritten outright (refs, loose objects, pack indexes, alternates) can
+// still make the answer say less; what holds even then is that git starts
+// no program and fetches nothing.
 var hardenedEnv = []string{
 	"GIT_CONFIG_NOSYSTEM=1",
 	"GIT_CONFIG_GLOBAL=" + nullDevice,
@@ -41,6 +53,7 @@ var hardenedEnv = []string{
 	"GIT_NO_LAZY_FETCH=1",
 	"GIT_ALLOW_PROTOCOL=",
 	"GIT_NO_REPLACE_OBJECTS=1",
+	"GIT_GRAFT_FILE=" + nullDevice,
 }
 
 // ceilingVar stops git from walking above RepoRoot to find a repository: it
@@ -53,6 +66,15 @@ const ceilingVar = "GIT_CEILING_DIRECTORIES="
 //
 //	-c core.fsmonitor=false     do not run a file-system monitor program
 //	-c core.hooksPath=…         no hooks
+//	-c core.commitGraph=false   ignore .git/objects/info/commit-graph: git
+//	                            takes the parents of commits it walks from
+//	                            it without checking its checksum, so a
+//	                            forged one moves the merge base and drops
+//	                            committed changes
+//	-c advice.graftFileDeprecated=false
+//	                            GIT_GRAFT_FILE makes git print a hint on
+//	                            every call otherwise
+//	--no-color                  no escape codes around the paths
 //	--no-ext-diff               do not run diff.external or a diff driver
 //	--no-textconv               do not run a textconv filter
 //	--no-renames                report renames as a deletion and an addition
@@ -65,6 +87,8 @@ var diffArgsBefore = []string{
 	"--no-pager",
 	"-c", "core.fsmonitor=false",
 	"-c", "core.hooksPath=" + nullDevice,
+	"-c", "core.commitGraph=false",
+	"-c", "advice.graftFileDeprecated=false",
 	"diff",
 	"--no-ext-diff", "--no-textconv", "--no-color", "--no-renames", "--no-relative",
 	"--ignore-submodules=none",

@@ -1,5 +1,34 @@
 # Changelog
 
+## [Unreleased]
+
+### Security
+
+- `.git/info/grafts` can no longer rewrite the parents git sees.
+  - Grafts could make a branch commit look like an ancestor of the base.
+    The merge base then moved past it, its changes dropped out of
+    `FROM...TO`, and git still exited 0.
+  - The environment now sets `GIT_GRAFT_FILE` to the null device.
+  - `-c advice.graftFileDeprecated=false` keeps the hint git prints about
+    that setting off stderr.
+- `-c core.commitGraph=false` stops `.git/objects/info/commit-graph` from
+  doing the same.
+  - Git trusts the parents recorded in that file for commits it reaches by
+    walking, without checking the file's checksum. Twenty forged bytes hide
+    a commit.
+  - `GIT_TEST_COMMIT_GRAPH` is not needed: the adapter's environment is
+    built from nothing, so it cannot inherit a value that turns the graph
+    back on.
+- Two real-git tests (`ancestry_test.go`) cover the grafts and the forged
+  commit-graph. Each first shows that the adapter's own command, minus the
+  one setting, answers only `y.txt` and exits 0 (the negative control).
+  Each then shows that the adapter answers both files.
+- The package docs now state the threat-model limit: these settings cover
+  repository config and info files. A `.git` that is rewritten outright
+  (refs, packed-refs, loose objects, pack indexes, `multi-pack-index`,
+  alternates) can still make an answer say less. What holds even then is
+  that no program runs and nothing is fetched.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added

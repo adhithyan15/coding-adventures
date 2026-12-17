@@ -196,6 +196,10 @@ run the same histories through every adapter and require identical
     the port falls back;
   - `GIT_NO_REPLACE_OBJECTS=1`, so that `refs/replace/*` cannot swap which
     trees are compared;
+  - `GIT_GRAFT_FILE=/dev/null`, so that `.git/info/grafts` cannot give a
+    commit new parents. A graft can make a commit on the branch look like
+    an ancestor of the base. The merge base then moves past it, and its
+    changes drop out of `FROM...TO` while git still exits 0;
   - `GIT_CEILING_DIRECTORIES` set to the parent of `RepoRoot`, so that git
     fails rather than climbing to an enclosing repository. Git ignores a
     ceiling that is not a true ancestor, so `RepoRoot` must already be
@@ -205,9 +209,24 @@ run the same histories through every adapter and require identical
     - has an empty, `.` or `..` segment;
     - contains `:` or `;` after the drive (both separate ceiling lists).
 - **The arguments:**
-  - global options: `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null`;
+  - global options: `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null -c core.commitGraph=false -c advice.graftFileDeprecated=false`.
+    - `core.commitGraph=false` ignores `.git/objects/info/commit-graph`
+      (and split graph chains). Git reads the parents of commits it reaches
+      by walking from that file, without checking its checksum. A forged
+      graph therefore moves the merge base exactly as a graft does.
+    - `advice.graftFileDeprecated=false` keeps the hint that
+      `GIT_GRAFT_FILE` would otherwise print off stderr.
+    - The environment is built from nothing, so an inherited
+      `GIT_TEST_COMMIT_GRAPH` cannot turn the graph back on;
   - diff options: `--no-ext-diff --no-textconv --no-color --no-renames --no-relative --ignore-submodules=none -O/dev/null --name-status -z`;
   - then `--end-of-options FROM...TO --`.
+- **What these settings cover.** They cover what repository configuration
+  and info files can do. A `.git` rewritten outright can still make an
+  answer say less: refs, packed-refs, loose objects, pack `.idx` files,
+  `multi-pack-index` and alternates. What holds even then is that git
+  starts no program and fetches nothing. A caller that must trust the
+  answer against such a repository needs the objects verified some other
+  way.
 - **Revisions** must start with a letter or digit, use only letters,
   digits and `. _ / ~ ^ -`, contain no `..`, and be at most 255 bytes.
   Reflog syntax (`@{…}`), paths (`a:b`) and globs are refused. Git resolves
