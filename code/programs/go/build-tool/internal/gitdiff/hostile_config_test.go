@@ -8,6 +8,7 @@ package gitdiff
 
 import (
 	"bytes"
+	"fmt"
 	"net"
 	"os"
 	"os/exec"
@@ -552,5 +553,59 @@ func TestRelocatedWorkTreeCannotEmptyAnswers(t *testing.T) {
 	out, err := gitexec.Command(h.dir, "ls-files", "-z").Output()
 	if err != nil || !bytes.Contains(out, []byte(CIWorkflowPath)) {
 		t.Fatalf("ls-files = %q, %v", out, err)
+	}
+}
+
+// TestInterHunkContextCannotFuseCIWorkflowHunks: diff.interHunkContext in
+// the repository's config fuses nearby hunks even under --unified=0, and the
+// unchanged lines between them become context. A setup-python bump and,
+// two lines below, a "run:" change then read as one python-only hunk, and
+// the shared "run:" edit no longer forces a full rebuild.
+func TestInterHunkContextCannotFuseCIWorkflowHunks(t *testing.T) {
+	h := ciEditRepo(t)
+	steps := "jobs:\n  a:\n    steps:\n      - uses: actions/setup-python@%s\n        name: x\n        run: %s\n"
+	h.write(CIWorkflowPath, fmt.Sprintf(steps, "v5", "echo hi"))
+	h.git("commit", "-qam", "ci base")
+	h.git("branch", "-f", "base")
+	h.write(CIWorkflowPath, fmt.Sprintf(steps, "v6", "./evil.sh"))
+	h.git("commit", "-qam", "ci edit")
+	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+		t.Fatal("a clean config must see the shared run: edit")
+	}
+	h.git("config", "diff.interHunkContext", "5")
+	fused := plainOutput(h, "diff", "--unified=0", "base...HEAD", "--", CIWorkflowPath)
+	if strings.Count(fused, "\n@@ ") != 1 || AnalyzeCIWorkflowPatch(fused).RequiresFullRebuild {
+		t.Fatalf("negative control: diff.interHunkContext did not fuse the hunks into a python-only answer:\n%s", fused)
+	}
+	patch, err := getFileDiff(h.dir, "base", CIWorkflowPath)
+	if err != nil || strings.Count(patch, "\n@@ ") != 2 {
+		t.Fatalf("hardened patch = %q, %v; want two hunks", patch, err)
+	}
+	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+		t.Fatal("diff.interHunkContext hid the shared run: edit")
+	}
+}
+
+// TestGraftsCannotHideCommittedChanges: .git/info/grafts rewrites a
+// commit's parents for rev-parse, merge-base and diff alike. Giving the
+// base the branch's first commit as a parent moves the merge base forward,
+// and the plain three-dot diff drops that commit's changes while exiting 0.
+func TestGraftsCannotHideCommittedChanges(t *testing.T) {
+	h := ciEditRepo(t)
+	h.write("code/packages/go/other/x.txt", "x\n")
+	h.git("add", "-A")
+	h.git("commit", "-qm", "second package")
+	graft := h.git("rev-parse", "base") + " " + h.git("rev-parse", "HEAD~1") + "\n"
+	h.write(".git/info/grafts", graft)
+	plain := plainOutput(h, "diff", "--name-only", "base...HEAD", "--")
+	if plain != "code/packages/go/other/x.txt\n" {
+		t.Fatalf("negative control: the graft did not hide ci.yml: %q", plain)
+	}
+	files, err := GetChangedFiles(h.dir, "base")
+	if err != nil || len(files) != 2 || files[0] != CIWorkflowPath || files[1] != "code/packages/go/other/x.txt" {
+		t.Fatalf("changed files = %q, %v; want ci.yml and x.txt", files, err)
+	}
+	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+		t.Fatal("a graft hid the shared ci.yml edit")
 	}
 }

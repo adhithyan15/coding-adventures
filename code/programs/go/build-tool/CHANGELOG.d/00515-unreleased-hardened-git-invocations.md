@@ -35,7 +35,10 @@ A repository's own `.git/config` could make those commands run programs:
   - `--no-color --text`, so `color.diff=always` or a `-diff`/binary
     attribute cannot turn the `ci.yml` patch into text with no `+`/`-`
     lines (which read as "nothing changed");
-  - `--no-relative`, so `diff.relative` cannot narrow the change list.
+  - `--no-relative`, so `diff.relative` cannot narrow the change list;
+  - `--inter-hunk-context=0`, so `diff.interHunkContext` cannot fuse two
+    nearby `ci.yml` hunks into one whose toolchain line vouches for a
+    shared `run:` edit.
 - It appends these variables to the inherited environment:
   - `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`: git never
     fetches, not even over https, because the repository chooses a fetch's
@@ -46,6 +49,8 @@ A repository's own `.git/config` could make those commands run programs:
     workflow step before the build tool runs.
   - `GIT_TERMINAL_PROMPT=0`
   - `GIT_NO_REPLACE_OBJECTS=1`
+  - `GIT_GRAFT_FILE=/dev/null`, so `.git/info/grafts` cannot rewrite
+    ancestry and move the merge base past committed changes
   - `GIT_OPTIONAL_LOCKS=0`
 
 Command-line `-c` settings and these variables take precedence over

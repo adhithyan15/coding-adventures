@@ -57,7 +57,14 @@ line with an escape, and a `-diff` attribute prints "Binary files differ",
 so a parser looking for `+`/`-` lines sees none. Pass `--no-color --text`,
 and treat a file header with no hunk as unreadable. `core.worktree` aimed at
 a parent directory (plus `diff.relative`) empties every answer with exit 0;
-pin `--work-tree=.` and pass `--no-relative`.
+pin `--work-tree=.` and pass `--no-relative`. `diff.interHunkContext` fuses
+nearby hunks even under `--unified=0`, so a toolchain line in one hunk
+vouches for a shared edit in the next; pass `--inter-hunk-context=0`. And
+`.git/info/grafts` rewrites ancestry, so the merge base moves past committed
+changes and the diff drops them; set `GIT_GRAFT_FILE=/dev/null` next to
+`GIT_NO_REPLACE_OBJECTS=1`. A test that only checks "full rebuild" cannot
+see these when the fallback also answers "full rebuild": check that the
+patch was really read.
 
 A ratchet test then fails on any other `exec.Command("git", ...)`.
 
