@@ -419,8 +419,8 @@ dependency" rule.
 Slice 1 reads what build files *declare*. It never runs Gradle, and it pins no
 version or hash (see its known gaps above). Slice 2 changes the question from
 "does the text look allowed?" to "does the build succeed with the network
-unplugged?". A download nobody declared then fails structurally, whatever the
-parser missed. It is a section of its own because it has its own threat model,
+unplugged?". A download nobody declared then fails the build, which backs up the
+parser without replacing it (see "What the backstop does not prove"). It is a section of its own because it has its own threat model,
 files, CI job and sub-slice order. Each sub-slice (2a to 2d) is a small PR that
 is useful alone and blocks nothing else; none of them pauses other JVM work.
 
@@ -492,111 +492,239 @@ took 8 to 20 s (median 9 s) over 7 runs. From this:
   builds (the detect job already computes `needs_java` and `needs_kotlin`).
   Kotlin packages cost about three times a Java package.
 
+### Threat model
+
+The backstop is a defence-in-depth layer (CLAUDE.md principle 19), not a
+sandbox. Three actors matter. A **pull-request author** controls
+`build.gradle.kts`, `settings.gradle.kts`, `gradle.properties`, wrapper
+properties and any script Gradle loads, and so controls code that runs inside
+the backstop job. A **dependency or mirror** may serve different bytes than
+yesterday. A **same-repo branch** can write GitHub Actions cache entries that
+other refs may restore. Trust therefore flows only from the checked-out
+*trusted* ref (main, or the base of a PR) and from published upstream
+checksums and signatures; it never flows from a cache, from a manifest inside a
+cache, or from the PR's own build files. Each requirement below names the layer
+it adds, and the "does not prove" list says what remains.
+
 ### Requirements
 
 **R1. The lock.** `code/specs/data/third-party-dependencies/maven-seed.lock`
 MUST list every file a backstopped build may resolve, one entry per file:
-`group:name:version`, classifier, extension, `sha256`, source URL, and the
-allowlist name in `maven-allowlist.json` that roots it (`via`). Plugins appear
-as their marker artifact (`<id>:<id>.gradle.plugin:<version>`) plus transitive
-closure. Each `gradle-dist:<version>` allowlist entry appears with the
-`distributionSha256Sum` that slice 1 already requires in the tracked wrapper
+`group:name:version`, classifier, extension, `sha256`, canonical source URL, the
+allowlist name in `maven-allowlist.json` that roots it (`via`), and the
+provenance recorded at generation: which published checksum files matched
+(`.sha256`, `.sha1`, `.md5` as available), the `.module` metadata hash, and the
+PGP key id (and Sigstore bundle id where published) that verified the artifact.
+Plugins appear as their marker artifact (`<id>:<id>.gradle.plugin:<version>`)
+plus transitive closure. Each `gradle-dist:<version>` allowlist entry appears
+with the `distributionSha256Sum` slice 1 already requires in the tracked wrapper
 properties. The file is sorted and line-oriented. It is generated, never
-hand-edited, by `code/scripts/jvm_offline_seed.py lock`; the generator is the
-only code path allowed to contact Maven hosts, and only when run by a
-maintainer or the seed job (R3), never from a fork PR.
+hand-edited, by `code/scripts/jvm_offline_seed.py lock`.
+
+**R1a. Generator trust rules** (a hash taken at generation is trust on first
+use, so the generator must verify what it can before it records anything). The
+generator is the only code path allowed to contact Maven hosts, and only when
+run by a maintainer or by the seed job, never from a fork PR. It MUST: use HTTPS
+only; fetch only from a host allowlist (`repo.maven.apache.org`,
+`plugins.gradle.org`, `dl.google.com`/`maven.google.com`, `services.gradle.org`),
+refusing any redirect to another host; fetch each artifact's published
+checksums and its `.asc` signature and verify the signature against a pinned
+key set (`code/specs/data/third-party-dependencies/maven-signing-keys.json`,
+key id, fingerprint, owner of the name), failing on an unsigned artifact unless
+a reviewed per-name exception records why; verify Sigstore bundles where the
+publisher offers them; and, where feasible, cross-check the sha256 against a
+second independent source (a different mirror, or the publisher's own
+release page) and fail on disagreement. It records the key id in the lock. The
+generator prints a human-review summary for every lock diff: new coordinates,
+new source hosts, new or changed signing keys, and artifacts with no signature.
+That summary is what a reviewer reads; a diff of 400 hash lines is not reviewable
+on its own.
 
 **R2. Lock and allowlist agree.** `jvm_offline_seed.py check` MUST fail, naming
-the entry and the regeneration command, if (a) a lock entry has no `via` that is
-in `maven-allowlist.json`, (b) an allowlist name that resolves from a Maven
+the entry and the regeneration command, if (a) a lock entry has no `via` in
+`maven-allowlist.json`, (b) an allowlist name that resolves from a Maven
 repository (not a `gradle-dist:` name, not exempt) has no lock entry, (c) the
-lock is unsorted or has a duplicate key, or (d) a `sha256` is not 64 lowercase
-hex digits. The check is offline and runs in `ci.yml` job `contracts`, step
-`Verify repo-wide metadata contracts`, right after
-`third_party_dependency_policy.py check --ecosystem maven`. Removing a name from
-the allowlist therefore forces regenerating the lock in the same change, as B06
-requires of stale entries.
+lock is unsorted or has a duplicate key, (d) a `sha256` is not 64 lowercase hex
+digits, or (e) a source URL is not exactly the canonical template for an
+allowlisted repository and the coordinate-derived path
+(`https://<allowed host>/<repo path>/<group as path>/<name>/<version>/<name>-<version>[-classifier].<ext>`),
+or carries userinfo, a query string or a fragment. The check is offline and
+runs in `ci.yml` job `contracts`, step `Verify repo-wide metadata contracts`,
+right after `third_party_dependency_policy.py check --ecosystem maven`. R2 shows
+only that lock and allowlist are *consistent*: a PR that changes both together
+passes it. That is why R2a exists.
 
-**R3. Populating the seed.** A `jvm-offline-seed` job MUST build the seed from
-the lock into a file repository (preferred) or a `GRADLE_USER_HOME` layout,
-verifying every file against its lock `sha256` before writing it, and MUST fail
-closed on a mismatch, a missing file or an unlisted extra file. The cache is
-keyed on the SHA-256 of the lock file, never on a version string, and MUST be
-re-verified after every restore (a restored cache is not trusted, the same
-rule this spec applies to toolchain archives). The job MUST NOT write the cache
-on `pull_request` events from forks. Backstop jobs read the seed read-only.
+**R2a. Human gate on trust inputs.** `.github/CODEOWNERS` MUST name an owner for
+`maven-seed.lock`, `maven-allowlist.json`, `maven-signing-keys.json`,
+`jvm-offline-exempt.json`, `code/scripts/jvm_offline_seed.py`, the seed and
+backstop workflow files and the `jvm-offline-backstop` registry entry in
+`ci-gates.json`, matching the existing VER31 pattern in that file, so a PR that
+touches any of them waits for code-owner review. Reviewing those diffs is the
+control that stops a coordinated lock-plus-allowlist change; the check cannot.
 
-**R4. The `jvm-offline-backstop` job.** On Linux it MUST run each in-scope
-build with `gradle --offline --no-daemon --no-build-cache --max-workers=1 test
-check` (the flags of the package `BUILD` lines, plus `--offline`), with
-`org.gradle.daemon=false`, `GRADLE_USER_HOME` pointing at the verified seed, and
-`gradle --stop` afterwards so a daemon started earlier cannot carry state. It
-runs the Gradle line directly, not the `BUILD` file, so the shared
-`.build-locks` lock is not needed. Egress to Maven hosts MUST be denied by a
-network namespace (`unshare --net` inside an unprivileged user namespace, the
-prerequisite `KILN05` already documents, including setting
-`kernel.apparmor_restrict_unprivileged_userns=0` on Ubuntu runners), so the
-denial holds even if a build ignores `--offline`. If the runner cannot create
-the namespace the job MUST fail, not fall back to `--offline` alone. Gradle's
-test workers talk over loopback, so the namespace needs `lo` brought up; that
-is an assumption to be proven in 2c, not something verified here. The job runs
-only when JVM files, the lock, the allowlist or the job itself change (detect
-outputs `needs_java`, `needs_kotlin`), is registered in
-`code/specs/data/ci-gates.json` and listed in `ci-gate`'s `needs`, and writes a
-table to `$GITHUB_STEP_SUMMARY` with one row per build and exactly three
-states: `passed`, `failed`, `not checked (exempt)`. The tracked-build set is
-derived, not listed: every `build.gradle.kts` the slice-1 parser reads is either
-run or named in the exemption file, and a build that is neither fails the job.
-A build that cannot be run is never counted as passed.
+**R3. Populating and trusting the seed.** A `jvm-offline-seed` job builds the
+seed from the lock into a file repository (preferred) or a `GRADLE_USER_HOME`
+layout. It verifies every file against its lock `sha256` before writing it and
+fails closed on a mismatch, a missing file or an unlisted extra file.
+
+- *Who may write.* The seed is written to the Actions cache only by a run on
+  `push` to `main` or a protected `workflow_dispatch` that requires an
+  environment approval. Pull-request jobs, including same-repo branches, are
+  restore-only: they use `actions/cache/restore` with an exact key (the SHA-256
+  of the lock file) and no `restore-keys`, so a prefix match cannot select
+  another entry. `pull_request_target` is forbidden for every job in this
+  design, and the seed job never executes PR-controlled build files and holds
+  no write-capable token while PR code runs anywhere.
+- *What is trusted.* After every restore, and again before every build,
+  a verifier compares each file in the seed to the lock read from the
+  checked-out trusted ref. It never reads a manifest stored inside the cache.
+  A restored cache is not trusted (the rule this spec already applies to
+  toolchain archives). Where the seed is small enough (the plan: tens of MB),
+  the job SHOULD skip the cache and rebuild the seed from the lock on every run
+  instead; the cache is an optimisation to adopt only after measuring it.
+- *Who regenerates.* Authors run `jvm_offline_seed.py lock` locally and commit
+  the diff for CODEOWNERS review. The seed job verifies that fetching the same
+  URLs reproduces the lock's hashes (this detects non-determinism and a
+  compromised mirror, not a bad first generation, which R1a addresses).
+  Nothing regenerates the lock automatically on `pull_request`.
+
+**R4. The `jvm-offline-backstop` job.** On Linux, for each in-scope build:
+
+*Command.* `gradle --offline --no-daemon --no-build-cache --max-workers=1 test
+check` (the flags of the package `BUILD` lines plus `--offline`),
+`org.gradle.daemon=false`, and `gradle --stop` afterwards. The job runs the
+Gradle line directly, not the `BUILD` file, so the shared `.build-locks` lock is
+not needed.
+
+*Job authority (PR build code runs here).* `permissions: contents: read` and
+nothing else: no `id-token`, no `packages`, no secrets. The `setup-gradle` step is
+configured `cache-read-only: true` (or replaced by a plain install of the pinned
+distribution), and `actions/*` and `gradle/actions` are pinned by full commit
+SHA, as `ci.yml` already does. The Gradle step runs with `GITHUB_TOKEN`,
+`ACTIONS_RUNTIME_TOKEN`, `ACTIONS_CACHE_URL` and `ACTIONS_ID_TOKEN_REQUEST_*`
+unset. Nothing in the job saves a cache; any cache write happens in a separate
+job that never executes PR code (R3).
+
+*Environment and Gradle home.* The build starts from `env -i` plus an explicit
+allowlist (`PATH`, `HOME`, `JAVA_HOME`, `GRADLE_USER_HOME`, `LANG`, `TMPDIR`).
+`GRADLE_USER_HOME` is a fresh directory holding only the seed, plus a
+repo-controlled `gradle.properties` and one repo-controlled init script that pin
+every repository to the file repository. The job fails if that directory
+contains anything else (`init.d`, an extra `gradle.properties` key, proxy keys
+`systemProp.http*`/`https*`, `~/.m2/settings.xml`), if `GRADLE_OPTS`,
+`JAVA_TOOL_OPTIONS`, `JDK_JAVA_OPTIONS` or proxy variables are set, or if the
+command line carries `-I`/`--init-script`. No `docker.sock` or `ssh-agent`
+socket is mounted or exported. After the build the seed is re-verified against
+the lock (R3) and the build fails if any file in it changed or if Gradle
+resolved anything from outside it.
+
+*Egress and isolation.* Denial is by a network namespace, so it holds even if a
+build ignores `--offline`. Preferred tool is a scoped one: `bwrap --unshare-net
+--unshare-pid --unshare-ipc` (or `unshare --net --pid --ipc --mount-proc`
+inside an unprivileged user namespace). Flipping
+`kernel.apparmor_restrict_unprivileged_userns=0` for the whole VM (what `KILN05`
+does) lowers hardening for PR code too, so this job MUST either use a tool or
+AppArmor profile scoped to the one invocation, or restore the sysctl in an
+`always()` step and say so in the step summary. Before every build, a
+self-check *inside the same namespace invocation* MUST show that only `lo` is in
+`/proc/net/dev` and that a connect to a canary address fails; the job fails if
+not. Gradle's test workers talk over loopback, so `lo` must be up; that is an
+assumption to be proven in 2c. A namespace does not isolate abstract or
+filesystem unix sockets that are mounted into it, which is why none are
+exported and the mount namespace is separate where available. If the runner
+cannot create the namespace the job fails; it never falls back to `--offline`
+alone.
+
+*Repositories.* Every settings file MUST resolve only from the seed: slice 1's
+parser (2a) rejects `mavenLocal()`, `flatDir`, `ivy {}` and arbitrary file
+repositories, rejects dynamic or changing versions (`+`, `latest.*`, `SNAPSHOT`,
+version ranges), and requires `pluginManagement` and
+`dependencyResolutionManagement` with `repositoriesMode =
+RepositoriesMode.FAIL_ON_PROJECT_REPOS`; the repo-controlled init script sets
+the file repository with `exclusiveContent` for the seed's groups. Composite or
+included builds may not pull from outside the repository (slice 1 already
+checks `includeBuild` paths). Toolchain auto-provisioning
+(`org.gradle.java.installations.auto-download`, the foojay resolver plugin) is
+off in the job and its use is a failure.
+
+*Reporting.* The job runs only when JVM files, the lock, the allowlist, the
+exemption file or the job itself change (detect outputs `needs_java`,
+`needs_kotlin`); it is registered in `code/specs/data/ci-gates.json` and listed
+in `ci-gate`'s `needs`. It writes a table to `$GITHUB_STEP_SUMMARY` with one row
+per build and exactly three states: `passed (offline, namespace-isolated)`,
+`failed`, `not checked (exempt)`. The tracked-build set is derived: every
+`build.gradle.kts` the slice-1 parser reads is run or named in the exemption
+file, and a build that is neither fails the job. A build that cannot be run is
+never counted as passed.
 
 **R5. The exemption file.** `code/specs/data/third-party-dependencies/jvm-offline-exempt.json`
-holds entries `{path, reason, owner, expires | issue}`. An entry without an owner
-and either an expiry date or a GitHub issue is invalid; an expired entry fails
-the job. Initial exemptions, each with its reason in the file:
+holds entries `{path, reason, owner, expires | issue}`. Paths are exact build
+file paths: no globs and no directory prefixes. An entry needs an owner and
+either an expiry date no more than 90 days ahead or a GitHub issue; an expired
+entry fails the job. The file is under CODEOWNERS (R2a). The step summary shows
+the exemption diff against the base ref, and the check fails if the exempt count
+grows over the base unless the PR carries an explicit approval label that
+CODEOWNERS applies; this exemption check runs in `ci-gate`'s required set, not
+only inside the job. The exempt scopes are the highest-risk ones, and the spec
+says so: Android builds (AGP, R8, AAPT2, SDK downloads), Compose desktop
+packaging, and the macOS and Windows legs are exactly where unreviewed
+downloads and the least isolation remain. Initial entries, each with its reason:
 
 - Android apps (anything applying `plugin:com.android.application`, plus
-  `build-kotlin.yml`): AGP, R8, AAPT2 and the Android SDK need downloads the lock
-  does not describe. They are Tier 3. One tracking issue, removed in a later
-  slice when the Android closure is locked.
+  `build-kotlin.yml`): Tier 3, one tracking issue, removed when the Android
+  closure is locked.
 - Compose builds in `mosaic-linux-runtime`: they need the JetBrains dev
-  repository, sit inside a Rust job this backstop does not run, and are outside
-  the tracked-build set in any case (they build emitted projects).
+  repository, sit inside a Rust job, and build emitted projects outside the
+  tracked-build set.
 - The build-tool programs in `consumer-validation`, until 2d.
-- macOS and Windows legs: no unprivileged network namespace, so egress cannot be
-  denied; `--offline` alone is reported only as a note, never as a pass.
+- macOS and Windows legs: no unprivileged namespace, so egress cannot be denied;
+  `--offline` alone is reported only as a note, never as a pass.
 
 **R6. Negative controls.** Each is a test that fails if the bad input is
-accepted:
+accepted, and each runs in the same namespace invocation as real builds, so a
+control cannot pass in a different environment than the build it guards:
 
 1. *Unlisted artifact.* `check` rejects a lock entry whose `via` is not
-   allowlisted (unit test, offline, no Gradle). Under the backstop, a temporary
-   project declaring a coordinate absent from the lock fails with a
-   network-denied or offline-resolution error.
-2. *Tampered hash.* Flip one nibble of one lock `sha256`; seed population (R3)
-   fails with the entry named.
-3. *Network under `--offline`.* A build whose task opens a socket to a Maven
-   host fails inside the namespace even though Gradle was started `--offline`:
-   the namespace, not the flag, is the boundary. Run once per backstop run.
+   allowlisted; under the backstop a temporary project declaring a coordinate
+   absent from the lock fails with a network-denied or offline-resolution error.
+2. *Tampered hash.* Flip one nibble of one lock `sha256`; seed population fails
+   with the entry named.
+3. *Network under `--offline`.* A task opens a socket to a Maven host and fails
+   inside the namespace though Gradle was started `--offline`.
+4. *Wrapper URL.* A project whose `gradle-wrapper.properties` points
+   `distributionUrl` at a different host or version fails; a distribution
+   already present in `~/.gradle` must not satisfy it (the cache is empty by
+   construction).
+5. *Toolchain provisioning.* A project requesting a toolchain the seed lacks
+   fails instead of downloading one.
+6. *Redirected repositories.* Each of an `init.d` script, `-I`, `GRADLE_OPTS`
+   and a proxy variable is planted in turn and the environment check fails.
+7. *Namespace self-check.* The self-check is run with the namespace deliberately
+   not entered and must fail.
 
-A control that stops failing is a CI failure.
+A control that stops failing is a CI failure. Controls 1, 2, 6 and the
+2a/2b-visible halves are unit tests that need no Gradle.
 
-**R7. Honesty about coverage.** Docs and the step summary MUST state covered
-and exempt counts. Anything not run is "not checked". No line may say the JVM
-lane is offline-clean while exemptions exist.
+**R7. Honesty about coverage.** Docs and the step summary MUST state covered and
+exempt counts. Anything not run is "not checked". No line may say the JVM lane
+is offline-clean while exemptions exist.
 
 ### What the backstop does not prove
 
-- Offline success shows the build did not need the network *in that run*. It
-  does not show the build is correct, reproducible or free of hostile code; a
-  task can still read the seed, write files or run anything the namespace allows.
-- It proves nothing about builds in exempt scopes, which stay exposed to Maven
-  outages, nor about macOS and Windows, which run `build` unprotected.
-- Hashes in the lock attest that bytes are unchanged since generation. A
-  poisoned upstream at generation time is locked in; mitigation is review of
-  the lock diff and regenerating only through R3's reproduce-from-source check.
-- The system `gradle` from `setup-gradle` is not hash-pinned by us; only the
-  wrapper distributions are. 2c adds the pinned `gradle-dist` zip run from the
-  seed for the sample, and until 2d the rest keep the unpinned binary.
+- Offline success shows a build did not need the network *in that run*. It does
+  not show the build is correct, reproducible, or free of hostile code. A
+  hostile build script can still read the seed, the checkout and anything the
+  namespace leaves reachable; the namespace and the removed tokens limit damage,
+  they do not make PR code safe.
+- Locked hashes do not protect against a malicious-but-approved allowlist entry
+  or a poisoned first generation that also carries a valid signature from a
+  compromised key. R1a (signatures, a second source) and R2a (human review) make
+  that expensive, not impossible.
+- Nothing is proved about exempt builds, which stay exposed to Maven outages and
+  are the riskiest; nor about macOS and Windows, which run `build` unprotected.
+- The system `gradle` from `setup-gradle` is not pinned by us until 2c pins the
+  `gradle-dist` zip by sha256 and runs it from the seed; until 2d the rest keep
+  the unpinned binary.
 - JDK provisioning (`setup-java`) is out of scope.
 - A green backstop on a PR that does not touch JVM paths is "not run", not
   "passed".
@@ -604,34 +732,48 @@ lane is offline-clean while exemptions exist.
 ### Deferred: Gradle dependency verification metadata
 
 `gradle/verification-metadata.xml` under strict verification is not part of
-slice 2. It checks every resolved artifact (and optionally its signature) inside
-Gradle, which is stronger and more granular than our lock. It is deferred
-because it must be generated and kept in step per build tree (about 320 trees),
-producing a very large, merge-conflict-prone file set; it changes build
-behaviour that slice 1 deliberately bans from `gradle.properties`
+slice 2 in general. It checks every resolved artifact (and optionally its
+signature) inside Gradle, which is stronger and more granular than our lock. It
+is deferred for the whole tree because it must be generated and kept in step per
+build tree (about 320 trees), producing a very large, merge-conflict-prone file
+set; it changes build behaviour that slice 1 bans from `gradle.properties`
 (`org.gradle.dependency.verification` is rejected today); and it duplicates, at
-higher maintenance cost, the hash check R3 already performs once, centrally.
-Revisit once the lock exists and shows a gap it could close.
+higher maintenance cost, the hash check R3 performs once. One narrow use is
+pulled forward: dependency locking or strict verification for the **buildscript
+classpath** (the plugins that execute inside Gradle) of the sampled builds in
+2c, because that classpath is code that runs with the build's authority.
+Revisit the rest once the lock shows a gap it could close.
 
 ### Sub-slices
 
-Each merges alone, leaves CI green, and no other work waits on it.
+Each merges alone, leaves CI green, and no other work waits on it. Work added by
+the security review sits in the earliest sub-slice it can be enforced in.
 
-**2a. Lock and agreement check.** Adds `jvm_offline_seed.py` (`lock`, `check`),
-unit tests, the committed lock and the R2 check in `contracts`. No new CI job.
-Acceptance: `check` passes on main; deleting an allowlist name or adding a lock
-line fails with the regeneration hint; control 1 (lock half) fails as expected.
+**2a. Lock, trust rules and agreement check.** Adds `jvm_offline_seed.py`
+(`lock`, `check`), unit tests, the committed lock and signing-key file, the
+R1a generator rules, the R2 check (including the URL template), CODEOWNERS
+entries (R2a), and the slice-1 parser additions that ban `mavenLocal`,
+`flatDir`, `ivy`, file repositories and dynamic or changing versions, and
+require `FAIL_ON_PROJECT_REPOS`. No new CI job. Acceptance: `check` passes on
+main; deleting an allowlist name, adding a lock line or a non-canonical URL
+fails with the regeneration hint; the lock diff prints the review summary;
+control 1 (lock half) fails as expected; a build file with a dynamic version
+fails the policy check.
 
-**2b. Seed population.** Adds `populate` and the `jvm-offline-seed` job (R3).
-Acceptance: the seed builds from the lock on a clean runner; control 2 fails as
-expected; the cache key is the lock hash and a re-verify step follows restore.
-Nothing depends on the job yet.
+**2b. Seed population.** Adds `populate` and the `jvm-offline-seed` job (R3):
+main-only cache writes, restore-only PR jobs with an exact key, verification
+against the trusted lock, `pull_request_target` banned (a policy test greps the
+workflows). Acceptance: the seed builds from the lock on a clean runner; control
+2 fails; a PR-branch run cannot write the cache; nothing depends on the job yet.
 
 **2c. Backstop on a sample.** Adds `jvm-offline-backstop` (R4) on 10 to 15 pure
-Java and Kotlin packages, the exemption file (R5), the summary table and
-control 3. The job is in `ci-gate`'s `needs` for the sample only. Acceptance:
-the sample passes offline; control 3 fails as expected; an uncovered, non-exempt
-build fails the job; the measured wall time replaces the estimate above.
+Java and Kotlin packages: least-authority job, `env -i`, seed-only Gradle home,
+scoped namespace with self-check, the pinned `gradle-dist` zip run from the
+seed, buildscript-classpath locking for the sample, the exemption file and
+its diff check (R5), the summary table and controls 3 to 7. The job is in
+`ci-gate`'s `needs` for the sample only. Acceptance: the sample passes offline;
+every control fails as expected; an uncovered, non-exempt build fails the job;
+the measured wall time replaces the estimate above.
 
 **2d. Full coverage.** Expand to every non-exempt build in waves, sharded and
 affected-only, shrinking exemptions by issue. Acceptance: covered plus exempt
@@ -668,15 +810,20 @@ These are for the repo owner; this spec does not decide them.
    unavailable), or accept `--offline` alone where namespaces are blocked?
    Recommended: require the namespace; `--offline` cannot catch a task that
    opens its own socket.
-10. **Who may regenerate the lock.** Only the seed job on a protected branch, or
-    any PR author? Recommended: authors run the script locally and commit the
-    diff; the seed job verifies it reproduces the same hashes from the source
-    URLs and never writes from forks.
+10. **Who may regenerate the lock.** Default: authors run the script locally
+    and commit the diff, which needs CODEOWNERS review; nothing regenerates the
+    lock automatically on `pull_request`; the only seed-writing job runs on
+    `push` to `main` or a protected `workflow_dispatch` with environment
+    approval. Alternative: allow the seed job to open the regeneration PR.
 11. **Gate timing.** Make `jvm-offline-backstop` required at 2c on the sample, or
     report-only for a week of measured runs first? Recommended: required from
     2c, since the sample is small and a flaky required check is a finding.
 12. **Backstop scope per PR.** Run only when JVM paths, the lock or the allowlist
     change (recommended), or on every PR?
+
+13. **Unsigned artifacts.** Some Maven artifacts publish no PGP signature.
+    Fail generation for them (recommended, with a reviewed per-name exception
+    recording why), or accept a second-source hash match alone?
 
 ## What this buys, and what it does not
 
