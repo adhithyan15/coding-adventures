@@ -1,5 +1,70 @@
 # Changelog
 
+## [Unreleased]
+
+### Security
+
+- `.git/info/grafts` can no longer rewrite the parents git sees.
+  - Grafts could make a branch commit look like an ancestor of the base.
+    The merge base then moved past it, its changes dropped out of
+    `FROM...TO`, and git still exited 0.
+  - The environment now sets `GIT_GRAFT_FILE` to the null device.
+  - `-c advice.graftFileDeprecated=false` keeps the hint git prints about
+    that setting off stderr.
+- `-c core.commitGraph=false` stops `.git/objects/info/commit-graph` from
+  doing the same.
+  - Git trusts the parents recorded in that file for commits it reaches by
+    walking, without checking the file's checksum. Twenty forged bytes hide
+    a commit.
+  - `GIT_TEST_COMMIT_GRAPH` is not needed: the adapter's environment is
+    built from nothing, so it cannot inherit a value that turns the graph
+    back on.
+- The adapter refuses to answer for a shallow repository, with the new
+  `ProblemShallowRepository`.
+  - `.git/shallow` makes the commits it lists parentless, and no setting
+    turns it off. A cut can move the merge base back, so committed changes
+    vanish from `FROM...TO` while git exits 0. An honest shallow CI clone
+    can do this by accident.
+  - Before the diff, `Changes` now runs `rev-parse
+    --is-shallow-repository`, with the same global options and environment.
+    Only the exact answer `false\n` lets the diff run.
+  - New API for this:
+    - `Git.ShallowCheck`, the exact check command;
+    - `Command.Step` with `StepShallowCheck` and `StepDiff`;
+    - `gittest.Runner.Shallow` and `ShallowExitCode`, with
+      `gittest.FullRepository` as the default answer.
+  - The global options moved into their own list, so the check and the diff
+    share them.
+- Real-git tests (`ancestry_test.go`) cover the grafts, the forged
+  commit-graph and `.git/shallow` (forged, and an honest `--depth 1` clone).
+  - Each first runs a negative control that must be fooled: the adapter's
+    own command minus the one setting (for `.git/shallow`, the bare diff)
+    answers less and exits 0.
+  - Each then shows that the adapter answers every change or, for a
+    shallow repository, refuses.
+  - The commit-graph forger (`forgeGraphParents`) now changes only the
+    parents and keeps the rest of the file consistent with them. It
+    recomputes every commit's topological level, its corrected commit
+    date (the `GDA2` chunk, or `GDAT` in gits before 2.36) and the
+    trailing checksum. On CI's git 2.56.1 the plain git exited 128 on the
+    earlier, parents-only forgery, which proved nothing.
+  - The test first forges with no changes and requires the file to come
+    back byte for byte as git wrote it. That checks the recomputation
+    against git's own values.
+  - The forger fails the test on any chunk it would leave stale (such as
+    Bloom filters or a split chain), on a corrected date that needs the
+    overflow chunk, and on a truncated file.
+  - The forger also makes git's read-only file writable first, so the
+    test runs as a non-root user.
+  - A negative control that fails now shows git's stderr. The grafts test
+    creates `.git/info` itself, for a git installed without templates.
+- The package docs now state the threat-model limit. With the shallow
+  check, these settings cover repository config and info files. A `.git`
+  that is rewritten outright (refs, packed-refs, loose objects, pack
+  indexes, `multi-pack-index`, alternates) can still make an answer say
+  less. What holds even then is that no program runs and nothing is
+  fetched.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added
