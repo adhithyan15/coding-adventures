@@ -170,6 +170,10 @@ export function spyOn<O extends object, K extends keyof O & string>(
     return (original as AnyFunction).apply(this, args);
   };
   const spy = build(passthrough as AnyFunction, () => {
+    // Only undo our own installation. If another spy has since replaced this
+    // one, restoring here would remove that newer spy or, worse, re-install a
+    // stale wrapper over the original.
+    if ((object as Record<string, unknown>)[method] !== spy) return;
     if (own) Object.defineProperty(object, method, own);
     else delete (object as Record<string, unknown>)[method];
   });
@@ -199,7 +203,11 @@ export function resetAllMocks(): void {
 }
 /** Restores every `spyOn` spy (plain `fn()` mocks have nothing to restore). */
 export function restoreAllMocks(): void {
-  each(spies, (m) => m.mockRestore());
+  // Newest first: a method spied twice is unwound spy-by-spy back to the
+  // original, like popping a stack.
+  const stack: Mock[] = [];
+  each(spies, (m) => stack.push(m));
+  for (let i = stack.length - 1; i >= 0; i--) stack[i].mockRestore();
   spies.clear();
 }
 

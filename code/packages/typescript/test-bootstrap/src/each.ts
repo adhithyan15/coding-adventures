@@ -42,10 +42,13 @@ export function formatTitle(template: string, row: unknown, index: number): stri
       case "s":
         return typeof v === "string" ? v : formatValue(v);
       case "d":
+        if (typeof v === "symbol") return formatValue(v);
         return typeof v === "bigint" ? `${v}` : String(Number(v));
       case "i":
+        if (typeof v === "symbol") return formatValue(v);
         return typeof v === "bigint" ? `${v}` : String(Math.trunc(Number(v)));
       case "f":
+        if (typeof v === "symbol") return formatValue(v);
         return String(parseFloat(String(v)));
       case "j":
         return formatValue(v);

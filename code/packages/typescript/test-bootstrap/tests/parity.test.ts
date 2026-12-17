@@ -408,3 +408,41 @@ describe("parameterised registration actually ran", () => {
     expect(ran).toContain("runIfTrue");
   });
 });
+
+// Regression tests for the security review of this change.
+describe("review regressions", () => {
+  it("toEqual compares own keys only, so an inherited key cannot stand in", () => {
+    fails(() => expect({ x: 1 }).toEqual({ constructor: expect.anything() }));
+    fails(() => expect({ x: 1 }).toEqual({ toString: expect.any(Function) }));
+    expect({ constructor: 1 }).toEqual({ constructor: expect.anything() });
+  });
+
+  it("restoreAllMocks unwinds a twice-spied method back to the original", () => {
+    const original = () => "real";
+    const target = { run: original };
+    spyOn(target, "run").mockReturnValue("first");
+    spyOn(target, "run").mockReturnValue("second");
+    expect(target.run()).toBe("second");
+    vi.restoreAllMocks();
+    expect(target.run).toBe(original);
+    expect(target.run()).toBe("real");
+  });
+
+  it("a stale spy's mockRestore does not remove a newer spy", () => {
+    const target = { run: () => "real" };
+    const first = spyOn(target, "run");
+    first.mockRestore();
+    const second = spyOn(target, "run").mockReturnValue("second");
+    first.mockRestore();
+    expect(target.run()).toBe("second");
+    second.mockRestore();
+    expect(target.run()).toBe("real");
+  });
+
+  it("%d, %i and %f format a Symbol without throwing", () => {
+    const s = Symbol("k");
+    for (const spec of ["%d", "%i", "%f"]) {
+      expect(typeof formatTitle(`v ${spec}`, [s], 0)).toBe("string");
+    }
+  });
+});

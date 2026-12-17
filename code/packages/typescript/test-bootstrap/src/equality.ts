@@ -61,6 +61,8 @@ class ObjectContaining extends AsymmetricMatcher {
   }
   asymmetricMatch(actual: unknown): boolean {
     if (typeof actual !== "object" || actual === null) return false;
+    // Like Jest, a containing-match accepts inherited properties (`k in`), so
+    // a class instance matches on its getters. Exact `toEqual` uses own keys.
     return Object.keys(this.sample).every(
       (k) => k in (actual as object) && equalsDeep((actual as Record<string, unknown>)[k], this.sample[k], false),
     );
@@ -191,7 +193,10 @@ function walk(
     if (subset) return eKeys.every((k) => k in rec && walk(rec[k], e[k], subset, inProgress));
     const aKeys = Object.keys(rec);
     if (aKeys.length !== eKeys.length) return false;
-    return eKeys.every((k) => k in rec && walk(rec[k], e[k], subset, inProgress));
+    // Exact equality compares own keys only. `k in rec` would also accept an
+    // inherited key such as `constructor`, so `{x: 1}` would equal
+    // `{constructor: expect.anything()}` (same own-key count, inherited match).
+    return eKeys.every((k) => Object.hasOwn(rec, k) && walk(rec[k], e[k], subset, inProgress));
   }
   return valuesEqual(toValue(a), toValue(e));
 }
