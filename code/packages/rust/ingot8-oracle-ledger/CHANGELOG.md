@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Changed (I8-01b review round 1)
+
+- Fuzz inputs: the flag state is drawn uniformly over the five reachable `(Z,S,P)` triples
+  (before, `Z` was set only when a random byte was 0, so no state had `Z = 1`); registers,
+  `M` and operands are biased to boundary values and to values related to `A`. Two oracle
+  mutants (`condition_met` Z column always false; `INR` not setting `Z` on `0xFF` to `0x00`)
+  passed the first version and are now caught (324 and 68 differing fields over 8 bytes each),
+  checked in a scratch copy of the simulator crate.
+- The run asserts input coverage: all 31 conditional bytes taken and not taken, every flag
+  writer seen with `Z = 1` and `Z = 0` (`Stats` gains `z_set`, `z_clear`, `z_changed`, `taken`,
+  `not_taken`, `allowed`; `fuzz::condition_taken` restates the branch rules).
+- Mutation controls: trace-content faults (`TraceAAfter`, `TraceMnemonic`), and
+  `planted_fault_*` tests that send a fault through the real runner and accounting (runner now
+  takes a fault injector and an allow-list). The allow-list matches `(byte, field)` exactly and
+  is counted separately.
+- `FUZZ_STATES` must be a number and at most 100 000; failure messages print the state count and
+  the instruction bytes; doc fixes (five triples, reproduce recipe, "test" not "prove").
+
 ### Added (I8-01b)
 
 - **Oracle differential fuzz** (slice I8-01b, #21798): `tests/differential_fuzz.rs` and the new

@@ -43,18 +43,25 @@ latches. Evidence: **exhaustive over the first byte, sampled over the state** (a
 * **States.** Neither oracle has setters, so each state is built by a scaffold of real
   instructions (`JMP`, `CAL` x k, `RET` x r, `OUT 17`/`OUT 21`, `ORI`, `RLC`, `MVI`, `JMP P`)
   run on both machines, then verified against the plan before anything is compared. Random:
-  registers, flags (the reachable `Z S P` triples times `CY`), stack depth 0..7 and words
+  registers, flags (uniform over the five reachable `Z S P` triples times `CY`, so `Z = 1` is one state in five), stack depth 0..7 and words
   (k up to 9 so the shift register overflows; k = r leaves words above depth 0), `H:L`,
   48 scattered memory bytes plus the byte `M` reads, 8 input latches, output latches 17 and 21
   (the only writable ones, F4/F10), the PC, and two random operand bytes per case.
 * **Forced corners (18 states, each run for all 256 bytes).** Depth 0, 6, 7 each at a random
   PC and at `0x3FFC`, `0x3FFD`, `0x3FFE`, `0x3FFF`; `H` with bits 7:6 set; halted; nine calls.
 * **Size.** 43 random + 18 corner states = 61 states x 256 bytes = **15 616 cases**, about
-  38 s on four cores in a debug build (about 95 s of CPU). `FUZZ_STATES=n` runs `n` random
+  20-40 s on four threads in a debug build (about 90 s of CPU). `FUZZ_STATES=n` runs `n` random
   states instead.
 * **Deterministic and replayable.** SplitMix64 (`fuzz::SplitMix64`, checked against its
   published outputs), fixed run seed `0x1D60_8008_F022_0001`, one derived seed per state and
   per case. A failure prints the seed, state index, byte, plan and both states.
+* **Inputs are checked too.** Register, memory-at-`H:L` and immediate draws are biased to
+  `0x00 0x01 0x7F 0x80 0xFF` and to values related to `A` (`A`, `-A`, `A+-1`), and the run
+  asserts that all 31 conditional jump/call/return bytes (aliases included) are seen both taken
+  and not taken, and that every flag-writing byte is seen with `Z = 1` and `Z = 0` (three
+  `x op x` bytes are excused, listed with the reason). Two simulator mutants that an earlier,
+  unbiased version missed (`condition_met` Z column forced false; `INR` never setting `Z` on the
+  `0xFF` wrap) are caught by this version.
 * **Tagged, not hidden.** Differences are classed `Disagreement` or `ErrorPayloadOnly` and
   counted; today both counts are 0. The 63 undefined bytes show up as `UnknownOpcode` with
   state unchanged; the halted corner shows `Halted` for every byte.
