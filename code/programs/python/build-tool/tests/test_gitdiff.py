@@ -396,9 +396,23 @@ class TestRawGitPaths:
                 _ODD_PACKAGES
             )
 
-    def test_unknown_base_returns_empty(self):
+    def test_unknown_base_is_no_answer(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             _make_odd_paths_repo(root)
 
-            assert get_changed_files(root, "no-such-ref") == []
+            assert get_changed_files(root, "no-such-ref") is None
+
+    def test_truncated_output_is_no_answer(self):
+        from build_tool.gitdiff import _parse_nul_paths
+
+        assert _parse_nul_paths(b"a/x.py\0b/y") is None
+        assert _parse_nul_paths(b"") == []
+        assert _parse_nul_paths(b"a/x.py\0") == ["a/x.py"]
+
+    def test_no_difference_is_an_empty_list(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            _make_odd_paths_repo(root)
+
+            assert get_changed_files(root, "HEAD") == []

@@ -17,8 +17,8 @@ import * as fs from "fs";
 import * as os from "os";
 import * as path from "path";
 import * as url from "url";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { isSafeCowName, resolveCowPath } from "./cow-path.js";
+import { afterEach, beforeEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
+import { isSafeCowName, resolveCowPath } from "../cow-path.js";
 
 const here = path.dirname(url.fileURLToPath(import.meta.url));
 
@@ -123,7 +123,7 @@ describe("resolveCowPath", () => {
   );
 
   it("loads the repository's real cows", () => {
-    const repoCows = path.join(here, "..", "..", "..", "specs", "cows");
+    const repoCows = path.join(here, "..", "..", "..", "..", "specs", "cows");
     expect(drawn("tux", repoCows)).not.toEqual(drawn("default", repoCows));
   });
 });

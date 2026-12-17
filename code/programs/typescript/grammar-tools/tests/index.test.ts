@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { existsSync, readFileSync, mkdirSync } from "fs";
 import { join, resolve, dirname } from "path";
 import { fileURLToPath } from "url";
@@ -11,7 +11,7 @@ import {
   validateGrammarOnly,
   compileTokensCommand,
   compileGrammarCommand,
-} from "./index.js";
+} from "../index.js";
 
 const __dirname = dirname(fileURLToPath(import.meta.url));
 
