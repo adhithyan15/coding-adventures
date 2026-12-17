@@ -504,9 +504,21 @@ fn shifts_validate_and_lower_with_count_guard_and_mask() {
 }
 
 #[test]
-fn shift_on_an_unsupported_type_is_refused_not_guessed() {
-    let m = module_with(shift_fn("shl", "f64"));
-    assert!(lower_iir_to_llvm(&m, &IIRLlvmConfig::default()).is_err());
+fn shift_on_a_signed_or_unsupported_type_is_refused_not_guessed() {
+    // NIB00 N4 defines shifts for unsigned widths only; backends disagree on
+    // signed shifts, so `i64` (and anything else) must be refused for both ops.
+    for op in ["shl", "shr"] {
+        for ty in ["i64", "f64", "bool"] {
+            let m = module_with(shift_fn(op, ty));
+            let err = lower_iir_to_llvm(&m, &IIRLlvmConfig::default())
+                .expect_err(&format!("{op} {ty} must be refused"));
+            let msg = err.to_string();
+            assert!(msg.contains("signed shift semantics differ"), "{op} {ty}: {msg}");
+        }
+        // `u64` is unsigned and shifts at N = 64 with no mask.
+        let ll = lower(&module_with(shift_fn(op, "u64")));
+        assert!(ll.contains("icmp uge i64 %n, 64"), "{op} u64; got:\n{ll}");
+    }
 }
 
 /// End-to-end on real `clang`: every row is `(op, type, a, n, expected)`, run as

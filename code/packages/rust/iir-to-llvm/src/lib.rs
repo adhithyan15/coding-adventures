@@ -4474,10 +4474,12 @@ fn lower_bitwise(
 /// Worked examples: `u8: 255 << 4` -> `4080 & 255 = 240`; `u4: 9 << 1` -> `18 & 15 = 2`;
 /// `u8: 0xF0 >> 4 = 15`; `u4: x << 4`, `u8: x << 8`, `u8: x >> 200` -> 0.
 ///
-/// Supported widths are the narrow unsigned types (`u4`/`u8`/`u16`/`u32`) and the full
-/// 64-bit word (`i64`/`u64`, N = 64, no mask). Right shift of a signed `i64` stays
-/// logical here, matching the other backends' unsigned reading of NIB00; other
-/// hints are refused rather than guessed.
+/// Supported widths are the **unsigned** types only: `u4`/`u8`/`u16`/`u32` (masked to
+/// their width) and `u64` (N = 64, no mask). NIB00 N4 defines shifts for unsigned
+/// widths and nothing else, and the backends disagree about signed shifts (WASM uses
+/// the arithmetic `shr_s` for a signed hint; the JVM's `LSHR`/`ISHR` are arithmetic
+/// and reduce the count modulo the width), so `i64` and every other hint are
+/// refused rather than guessed.
 fn lower_shift(
     iir_op: &str,
     instr: &IIRInstr,
@@ -4490,11 +4492,15 @@ fn lower_shift(
         "u8" => (8, Some(0xFF)),
         "u16" => (16, Some(0xFFFF)),
         "u32" => (32, Some(0xFFFF_FFFF)),
-        "i64" | "u64" => (64, None),
+        "u64" => (64, None),
         other => {
             return Err(IIRLlvmError::InvalidOperand {
                 function: state.fn_name.into(),
-                detail: format!("{iir_op} is not supported for type {other:?}"),
+                detail: format!(
+                    "{iir_op} on type {other:?} is not supported: signed shift semantics \
+                     differ across backends and are not defined by NIB00 N4 \
+                     (only u4, u8, u16, u32 and u64 shift)"
+                ),
             })
         }
     };
