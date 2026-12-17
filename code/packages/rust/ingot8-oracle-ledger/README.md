@@ -43,27 +43,29 @@ latches. Evidence: **exhaustive over the first byte, sampled over the state** (a
 * **States.** Neither oracle has setters, so each state is built by a scaffold of real
   instructions (`JMP`, `CAL` x k, `RET` x r, `OUT 17`/`OUT 21`, `ORI`, `RLC`, `MVI`, `JMP P`)
   run on both machines, then verified against the plan before anything is compared. Random:
-  registers, flags (uniform over the five reachable `Z S P` triples times `CY`, so `Z = 1` is one state in five), stack depth 0..7 and words
-  (k up to 9 so the shift register overflows; k = r leaves words above depth 0), `H:L`,
+  registers, flags (uniform over the five reachable `Z S P` triples times `CY`, so `Z = 1` is one state in five), a drawn stack depth and words
+  (k up to 9 so the shift register overflows), `H:L`,
   48 scattered memory bytes plus the byte `M` reads, 8 input latches, output latches 17 and 21
   (the only writable ones, F4/F10), the PC, and two operand bytes per case (biased towards
   the boundary values and the accumulator, like the registers).
-* **Forced corners (64 states, each run for all 256 bytes, seeds independent of `FUZZ_STATES`).**
-  Five stack shapes (depth 0 clean, depth 0 with leftover words, depth 6, depth 7, overflowed
-  by nine calls) crossed with the ten reachable flag states, at a PC where 3-byte instructions
-  are not truncated (50 states); depth 0, 6, 7 at PC `0x3FFC`, `0x3FFD`, `0x3FFE`, `0x3FFF`
-  (12 states); `H` with bits 7:6 set; halted.
-* **Size.** 28 random + 64 corner states = 92 states x 256 bytes = **23 552 cases**, about
-  25-60 s on four threads in a debug build (about 2 minutes of CPU). `FUZZ_STATES=n` runs `n`
-  random states instead; `0` is allowed (the corners alone satisfy every coverage assertion),
-  a non-number or more than 100 000 is an error.
+* **Forced corners (102 states, each run for all 256 bytes, seeds independent of
+  `FUZZ_STATES`).** Random draws cover the state space only by chance; coverage is *asserted*
+  and comes from the corners: depth 0, depth 6, depth 7 and overflowed-by-nine-calls, each
+  crossed with the ten reachable flag states at a PC where 3-byte instructions are not
+  truncated (40); depths 1 to 5 with four flag states each (20); each page-end PC
+  `0x3FFC..=0x3FFF` times all ten flag states (40); `H` with bits 7:6 set; halted.
+* **Size.** 8 random + 102 corner states = 110 states x 256 bytes = **28 160 cases**, see the
+  timing in the CHANGELOG. `FUZZ_STATES=n` runs `n` random states instead; `0` is allowed (the
+  corners alone satisfy every coverage assertion), a non-number or more than 100 000 is an error.
 * **Deterministic and replayable.** SplitMix64 (`fuzz::SplitMix64`, checked against its
   published outputs), fixed run seed `0x1D60_8008_F022_0001`, one derived seed per state and
   per case. A failure prints the seed, state index, byte, plan and both states.
 * **Inputs are checked too.** Register, memory-at-`H:L` and immediate draws are biased to
   `0x00 0x01 0x7F 0x80 0xFF` and to values related to `A` (`A`, `-A`, `A+-1`). The run asserts
   that all 31 conditional jump/call/return bytes (aliases included) are seen both taken and
-  not taken, **at stack depth 0 and at stack depth 7**, in cases that executed, and that every
+  not taken **at every stack depth 0 to 7**,
+  in cases that executed, and at the page end (3-byte jumps and calls at PC `0x3FFD`, returns at
+  any page-end PC), and that every
   one of the 88 flag-writing bytes (ALU, `INR`, `DCR`) is seen with `Z = 1` and `Z = 0`
   (`SUB A`, `XRA A`, `CMP A` always give zero and are asserted to show only `Z = 1`). Each
   assertion has a negative control with exactly one gap. Four simulator mutants that earlier

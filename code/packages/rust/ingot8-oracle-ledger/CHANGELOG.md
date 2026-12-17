@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Changed (I8-01b review round 3)
+
+- **More corners, crossed properly.** 102 forced corners (was 64): depth 0, 6, 7 and
+  overflowed-by-nine-calls each crossed with all ten reachable flag states (40); depths 1 to 5
+  with four flag states each, a complementary pair plus two mixed (20); each page-end PC
+  `0x3FFC..=0x3FFF` crossed with all ten flag states instead of a PC/carry-coupled cycle (40);
+  `H` high; halted. Random states default to 8 (110 states, 28 160 cases, about 45 s on four
+  threads, about 3 minutes of CPU).
+- Coverage assertions now require every conditional byte taken and not taken at **every stack
+  depth 0 to 7** (counters `Stats::taken_in` / `not_taken_in`), at **PC 0x3FFD** for the 3-byte
+  jumps and calls, and at some page-end PC for the returns (`taken_pe` / `not_taken_pe`), with
+  negative controls for each.
+- Input latches are drawn with the `edge()` bias, so `0x00` and `0xFF` appear often (`IN`).
+- Finding about the harness, not the oracles: an empty stack never has leftover words (a
+  return zeroes the oldest slot, F12), so the earlier "depth 0 with leftover words" shape does
+  not exist; the corner is kept as a different *history* (calls then returns), and the docs no
+  longer claim otherwise.
+- Five simulator mutants that survived round 2 are caught (scratch copy): CTC taken at
+  `0x3FFD` pushing an unwrapped address, JFC not taken at `0x3FFD` leaving PC at `0x4000`,
+  RTZ taken at depth 1 not popping, RST at depth 4 not pushing, a conditional call taken at
+  depth 2 not pushing; N15, N16 and the older two are still caught.
+
 ### Changed (I8-01b review round 2)
 
 - **Corners crossed with flags.** The 18 corners become 64: five stack shapes (depth 0 clean,
