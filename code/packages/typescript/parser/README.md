@@ -79,6 +79,31 @@ const ast = parser.parse();
 // ast.ruleName === "program"
 ```
 
+### Re-reading tokens the lexer guessed wrong (F12)
+
+Some tokens depend on where the parser is: in ECMAScript `/` starts a
+regular expression where an expression may begin and is division
+elsewhere. Build the parser from the lexer instead of a token array, and
+the grammar's `relex:` rules correct the lexer's first guess:
+
+```typescript
+import { GrammarLexer } from "@coding-adventures/lexer";
+import { GrammarParser } from "@coding-adventures/parser";
+
+// grammar has:  relex:
+//                 SLASH from REGEX in mode div
+const ast = GrammarParser.withLexer(new GrammarLexer(source, tokenGrammar), grammar).parse();
+```
+
+The parser pulls tokens one at a time through a `LexerTokenSource`. When
+it expects `SLASH` and finds a `REGEX`, it re-reads that token in mode
+`div`; the rest of the file is re-read as the parser reaches it. If the
+path that needed the re-read fails, the re-read is undone and memoized
+results computed from the original tokens come back, so other alternatives
+see the original tokens and nothing is recomputed. Attempts are capped at
+`4 x relexable tokens + 64`; past that the parse fails rather than guess.
+A grammar without relex rules parses exactly as it does from a token array.
+
 ## AST Node Types
 
 ### Hand-written parser

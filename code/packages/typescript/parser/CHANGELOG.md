@@ -4,6 +4,33 @@ All notable changes to the `@coding-adventures/parser` package will be documente
 
 ## [Unreleased]
 
+### Added
+
+- **F12 phase 2: parser-driven lexical goals** (#21879).
+  `GrammarParser.withLexer(lexer, grammar)` parses from a lexer instead of a
+  token array, through a lazy `LexerTokenSource`. When the grammar expects
+  token T and finds U, and a `relex:` rule says `T from U in mode M`, the
+  parser re-reads that token in mode M; on success it goes on, and later
+  tokens are re-read lazily.
+  - The token stream is a pure function of an override map (token index to
+    mode), so an undo record holds only override entries and undoing
+    re-lexes instead of storing tokens. Lexer snapshots are kept only for
+    tokens a rule may re-read.
+  - Re-reads made while matching an element that fails, inside a positive
+    or negative lookahead, or in a left-recursion growth attempt that does
+    not grow, are undone newest first.
+  - Each memo entry records the highest token index its computation looked
+    at (`maxExamined`, lookahead included). Accepting a re-read of token p
+    moves the entries that looked at p or later into the undo record;
+    undoing it drops the entries computed from the new tokens and puts
+    those back. Left-recursion guards are never moved.
+  - Attempts are capped at `RELEX_CAP_FACTOR x relexable tokens +
+    RELEX_CAP_BASE` (4 and 64); past it the parse fails closed.
+  - `LEX_ERROR` tokens never match a token reference or a literal.
+  - Pre-parse hooks are refused with `withLexer`.
+  - Parsers built from token arrays behave exactly as before; their token
+    reads now go through one helper, `tokenAt()`.
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to

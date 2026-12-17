@@ -1,0 +1,331 @@
+/**
+ * Tests for F12 parser-driven lexical goals in GrammarParser.
+ *
+ * The toy language has the classic ambiguity: `/` may start a regular
+ * expression or be division. The toy lexer has no F10 transitions, so its
+ * first guess is always "regular expression" where one fits; the grammar's
+ * `relex:` rules correct it. Each property is tested with a negative
+ * control: the same input without the rule, or without the lazy source,
+ * fails.
+ */
+
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+
+import { parseParserGrammar, parseTokenGrammar, type ParserGrammar } from "@coding-adventures/grammar-tools";
+import { GrammarLexer, LEX_ERROR, type Token } from "@coding-adventures/lexer";
+
+import {
+  GrammarParser,
+  GrammarParseError,
+  LexerTokenSource,
+  RELEX_CAP_BASE,
+  RELEX_CAP_FACTOR,
+  collectTokens,
+  type ASTNode,
+  type ResumableLexer,
+} from "../src/index.js";
+
+const TOKENS = parseTokenGrammar([
+  "NAME = /[a-z]+/",
+  "NUMBER = /[0-9]+/",
+  "REGEX = /\\/[^\\/\\n]+\\//",
+  "SLASH = /\\//",
+  "LPAREN = /\\(/",
+  "RPAREN = /\\)/",
+  "SEMI = /;/",
+  "skip:",
+  "  WS = /[ \\t]+/",
+  "group div:",
+  "  SLASH = /\\//",
+].join("\n"));
+
+const RULES = [
+  "program = { stmt } ;",
+  "stmt = expr SEMI ;",
+  "expr = term { SLASH term } ;",
+  "term = NAME | NUMBER | REGEX | LPAREN expr RPAREN ;",
+].join("\n");
+
+const WITH_RELEX = parseParserGrammar(`relex:\n  SLASH from REGEX in mode div\n${RULES}`);
+const WITHOUT_RELEX = parseParserGrammar(RULES);
+
+function parseLazily(source: string, grammar: ParserGrammar = WITH_RELEX): ASTNode {
+  return GrammarParser.withLexer(new GrammarLexer(source, TOKENS), grammar).parse();
+}
+
+function leaves(ast: ASTNode): string[] {
+  return collectTokens(ast).map((t) => `${t.type}:${t.value}`);
+}
+
+describe("relex on mismatch", () => {
+  it("re-reads a regex guess as division where the grammar needs SLASH", () => {
+    expect(leaves(parseLazily("a / b / c;"))).toEqual([
+      "NAME:a", "SLASH:/", "NAME:b", "SLASH:/", "NAME:c", "SEMI:;",
+    ]);
+  });
+
+  it("keeps the regex where the grammar wants one", () => {
+    expect(leaves(parseLazily("/re/; a / b;"))).toEqual([
+      "REGEX:/re/", "SEMI:;", "NAME:a", "SLASH:/", "NAME:b", "SEMI:;",
+    ]);
+  });
+
+  it("negative control: the same input fails without the relex rule", () => {
+    expect(() => parseLazily("a / b / c;", WITHOUT_RELEX)).toThrow(GrammarParseError);
+  });
+
+  it("negative control: the same input fails from a token array", () => {
+    // The rule is there, but a token array cannot be re-read.
+    const tokens = new GrammarLexer("a / b / c;", TOKENS).tokenize();
+    expect(() => new GrammarParser(tokens, WITH_RELEX).parse()).toThrow(GrammarParseError);
+  });
+
+  it("parses like the token-array parser when nothing needs re-reading", () => {
+    // Same grammar without relex rules, both ways: same tree, same errors.
+    const outcome = (run: () => ASTNode): string[] | string => {
+      try {
+        return leaves(run());
+      } catch (e) {
+        return `error: ${(e as Error).message}`;
+      }
+    };
+    for (const source of ["a;", "(a);", "/re/; 1;", "(a) /re/;", "a b"]) {
+      const tokens = new GrammarLexer(source, TOKENS).tokenize();
+      expect(outcome(() => parseLazily(source, WITHOUT_RELEX)))
+        .toEqual(outcome(() => new GrammarParser(tokens, WITHOUT_RELEX).parse()));
+    }
+  });
+
+  it("refuses pre-parse hooks, which need the whole token list", () => {
+    const parser = GrammarParser.withLexer(new GrammarLexer("a;", TOKENS), WITH_RELEX);
+    parser.addPreParse((tokens) => tokens);
+    expect(() => parser.parse()).toThrow(/Pre-parse hooks need the whole token list/);
+  });
+});
+
+describe("undo on backtrack", () => {
+  it("restores the original tokens for the next alternative", () => {
+    // Alternative 1 re-reads `/b/` as SLASH NAME SLASH, then fails at `;`.
+    // Alternative 2 needs the original REGEX; without undo it would see a
+    // SLASH and fail.
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  SLASH from REGEX in mode div",
+      "program = NAME SLASH NAME SLASH NAME SEMI | NAME REGEX SEMI ;",
+    ].join("\n"));
+    expect(leaves(parseLazily("a /b/ ;", grammar))).toEqual(["NAME:a", "REGEX:/b/", "SEMI:;"]);
+  });
+
+  it("undoes re-reads made inside a lookahead", () => {
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  SLASH from REGEX in mode div",
+      "program = NAME & ( SLASH NAME ) REGEX SEMI ;",
+    ].join("\n"));
+    expect(leaves(parseLazily("a /b/ ;", grammar))).toEqual(["NAME:a", "REGEX:/b/", "SEMI:;"]);
+  });
+
+  it("undoes re-reads made inside a negative lookahead", () => {
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  SLASH from REGEX in mode div",
+      "program = NAME ! ( SLASH NUMBER ) REGEX SEMI ;",
+    ].join("\n"));
+    expect(leaves(parseLazily("a /b/ ;", grammar))).toEqual(["NAME:a", "REGEX:/b/", "SEMI:;"]);
+  });
+
+  it("keeps a left-recursive rule's tokens consistent when growth stops", () => {
+    // `e` grows `e SLASH NAME`; the last growth attempt re-reads `/x/` and
+    // then fails, so its re-read must be undone before the result is kept.
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  SLASH from REGEX in mode div",
+      "program = e REGEX SEMI ;",
+      "e = e SLASH NUMBER | NAME ;",
+    ].join("\n"));
+    expect(leaves(parseLazily("a / 1 /x/ ;", grammar))).toEqual([
+      "NAME:a", "SLASH:/", "NUMBER:1", "REGEX:/x/", "SEMI:;",
+    ]);
+  });
+});
+
+describe("memo invalidation", () => {
+  it("does not reuse a result computed from the tokens a re-read replaced", () => {
+    // Alternative 1 memoizes `w` at token 2 as NAME c (first guess:
+    // NAME a, REGEX /b/, NAME c). Alternative 2 re-reads token 1, which
+    // makes token 2 NAME b. A stale memo entry would put `c` there.
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  SLASH from REGEX in mode div",
+      "program = NAME REGEX w NUMBER | NAME SLASH w SLASH w ;",
+      "w = NAME ;",
+    ].join("\n"));
+    expect(leaves(parseLazily("a /b/ c", grammar))).toEqual([
+      "NAME:a", "SLASH:/", "NAME:b", "SLASH:/", "NAME:c",
+    ]);
+  });
+
+  it("puts back what an undone re-read made stale, so nothing is re-read twice", () => {
+    // Each alternative re-reads token 0 and fails. Its failure, memoized
+    // for the original tokens, must survive the next alternative's re-read
+    // and undo; otherwise the program rule's left-recursion check (which
+    // re-runs the body) would repeat every attempt.
+    const alternatives = Array.from({ length: 30 }, (_, i) => `r${i}`);
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  SLASH from REGEX in mode div",
+      `program = ${alternatives.join(" | ")} | REGEX ;`,
+      ...alternatives.map((name) => `${name} = SLASH NUMBER ;`),
+    ].join("\n"));
+    let attempts = 0;
+    const lexer = new GrammarLexer("/b/", TOKENS);
+    const counting: ResumableLexer<ReturnType<GrammarLexer["snapshot"]>> = {
+      snapshot: () => lexer.snapshot(),
+      restore: (state) => lexer.restore(state),
+      nextToken: (mode) => {
+        if (mode === "div") attempts += 1;
+        return lexer.nextToken(mode);
+      },
+    };
+    expect(leaves(GrammarParser.withLexer(counting, grammar).parse())).toEqual(["REGEX:/b/"]);
+    expect(attempts).toBe(30);
+  });
+});
+
+describe("deferred lexing errors", () => {
+  it("never matches a LEX_ERROR token, by type or by literal", () => {
+    const grammar = parseParserGrammar('program = NAME "@" NAME ;');
+    expect(() => parseLazily("a @ b", grammar)).toThrow(GrammarParseError);
+    const lexError = parseParserGrammar(`program = NAME ${LEX_ERROR} NAME ;`);
+    expect(() => parseLazily("a @ b", lexError)).toThrow(GrammarParseError);
+  });
+
+  it("recovers from text that only lexes under the right reading", () => {
+    const tokens = parseTokenGrammar([
+      "NAME = /[a-z]+/",
+      "REGEX = /\\/[^\\/\\n]+\\//",
+      "SLASH = /\\//",
+      "STRING = /'[^'\\n]*'/",
+      "skip:",
+      "  WS = /[ \\t]+/",
+      "group div:",
+      "  SLASH = /\\//",
+    ].join("\n"));
+    // First guess: NAME a, REGEX "/'/", then `b '` cannot close a STRING:
+    // LEX_ERROR. Re-read as division: SLASH, STRING "'/ b '", fine.
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  SLASH from REGEX in mode div",
+      "program = NAME SLASH STRING ;",
+    ].join("\n"));
+    const ast = GrammarParser.withLexer(new GrammarLexer("a /'/ b '", tokens), grammar).parse();
+    expect(leaves(ast)).toEqual(["NAME:a", "SLASH:/", "STRING:/ b "]);
+  });
+});
+
+describe("the re-lex cap", () => {
+  it("fails closed once attempts exceed 4 x relexable + 64", () => {
+    // Each of 80 alternatives re-reads the same REGEX as SLASH, then fails
+    // and undoes it. One relexable token gives a cap of 68.
+    const alternatives = Array.from({ length: 80 }, (_, i) => `r${i}`);
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  SLASH from REGEX in mode div",
+      `program = ${alternatives.join(" | ")} | REGEX ;`,
+      ...alternatives.map((name) => `${name} = SLASH NUMBER ;`),
+    ].join("\n"));
+    expect(RELEX_CAP_FACTOR * 1 + RELEX_CAP_BASE).toBe(68);
+    expect(() => parseLazily("/b/", grammar)).toThrow(/Re-lex limit exceeded \(68 attempts\)/);
+
+    // Negative control: 60 alternatives stay under the cap and parse.
+    const fewer = alternatives.slice(0, 60);
+    const ok = parseParserGrammar([
+      "relex:",
+      "  SLASH from REGEX in mode div",
+      `program = ${fewer.join(" | ")} | REGEX ;`,
+      ...fewer.map((name) => `${name} = SLASH NUMBER ;`),
+    ].join("\n"));
+    expect(leaves(parseLazily("/b/", ok))).toEqual(["REGEX:/b/"]);
+  });
+});
+
+describe("LexerTokenSource", () => {
+  function source(text: string): LexerTokenSource<unknown> {
+    return new LexerTokenSource(new GrammarLexer(text, TOKENS), ["REGEX"]);
+  }
+  const all = (s: LexerTokenSource<unknown>): string[] => {
+    const out: string[] = [];
+    for (let i = 0; ; i++) {
+      const t = s.tokenAt(i);
+      out.push(`${t.type}:${t.value}`);
+      if (t.type === "EOF") return out;
+    }
+  };
+
+  it("answers EOF past the end", () => {
+    const s = source("a");
+    expect(s.tokenAt(5).type).toBe("EOF");
+    expect(s.tokenAt(1).type).toBe("EOF");
+  });
+
+  it("re-reads and undoes deterministically", () => {
+    const s = source("a /b/ c");
+    const before = all(s);
+    const { token, undo } = s.relexAt(1, "div");
+    expect(token).toMatchObject({ type: "SLASH", value: "/" });
+    expect(all(s)).toEqual(["NAME:a", "SLASH:/", "NAME:b", "SLASH:/", "NAME:c", "EOF:"]);
+    s.undo(undo);
+    expect(all(s)).toEqual(before);
+  });
+
+  it("restores later re-reads when an earlier one is undone", () => {
+    // Re-read token 3, then token 1 (which drops the override at 3), then
+    // undo token 1: the override at 3 must come back.
+    const s = source("a /b/ c /d/ e");
+    expect(all(s)).toEqual(["NAME:a", "REGEX:/b/", "NAME:c", "REGEX:/d/", "NAME:e", "EOF:"]);
+    s.relexAt(3, "div");
+    const afterLater = all(s);
+    expect(afterLater).toEqual([
+      "NAME:a", "REGEX:/b/", "NAME:c", "SLASH:/", "NAME:d", "SLASH:/", "NAME:e", "EOF:",
+    ]);
+    const early = s.relexAt(1, "div");
+    s.undo(early.undo);
+    expect(all(s)).toEqual(afterLater);
+  });
+
+  it("refuses to re-read a token it kept no state for", () => {
+    const s = source("a /b/");
+    expect(() => s.relexAt(0, "div")).toThrow(/cannot be re-read/);
+    expect(() => s.relexAt(9, "div")).toThrow(/cannot be re-read/);
+  });
+
+  it("counts relexable tokens once, however often they are re-lexed", () => {
+    const s = source("/a/ /b/");
+    all(s);
+    expect(s.relexableCount()).toBe(2);
+    const { undo } = s.relexAt(0, "div");
+    all(s);
+    s.undo(undo);
+    all(s);
+    expect(s.relexableCount()).toBe(2);
+  });
+
+  it("drives any lexer with snapshot, restore and nextToken", () => {
+    // A scripted lexer: proves the source depends only on the interface.
+    const script: Token[] = [
+      { type: "A", value: "a", line: 1, column: 1 },
+      { type: "EOF", value: "", line: 1, column: 2 },
+    ];
+    let at = 0;
+    const lexer: ResumableLexer<number> = {
+      snapshot: () => at,
+      restore: (state) => {
+        at = state;
+      },
+      nextToken: () => script[Math.min(at++, script.length - 1)],
+    };
+    const s = new LexerTokenSource(lexer, []);
+    expect(s.tokenAt(0).type).toBe("A");
+    expect(s.tokenAt(1).type).toBe("EOF");
+  });
+});

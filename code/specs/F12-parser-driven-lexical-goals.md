@@ -147,13 +147,28 @@ is no longer trusted. The parser is the authority.
 - Snapshots are stored only for tokens of a relex `from` kind (`SLASH`,
   `SLASH_EQUALS`, `REGEX`, `RBRACE`), which keeps memory bounded by those
   tokens.
-- **Undo.** `split_undo_log` becomes a general `token_undo_log` that also
-  holds `Relex { pos, previous_mode }`. `restore_to` undoes an entry by
-  re-lexing at `pos` in the previous mode. Lexing is deterministic, so the old
-  suffix never has to be stored.
-- **Memo.** Use `memo.retain(|_, e| e.end_pos < pos)`, the same rule as
-  `set_token_and_invalidate_memo`. `furthest_pos` and the expected set are
-  reset when they lie at or past `pos`.
+- **Undo.** The token stream is a pure function of the source and an
+  **override map** from token index to mode. A re-read at `pos` sets
+  `override[pos]`, drops the overrides after `pos` (they named tokens of the
+  old stream), rewinds the lexer and truncates the buffer. Its undo record
+  holds only the override entries at or after `pos`; undoing puts them back,
+  rewinds and truncates again. Lexing is deterministic, so the old suffix
+  never has to be stored. (Storing only `previous_mode`, as first planned,
+  is not enough: a left-recursion growth attempt can re-read an earlier
+  token while a later override is still live, and the undo must restore
+  that later override too.) Re-reads are undone newest first when the
+  element that made them fails, after every lookahead, and when a growth
+  attempt does not grow.
+- **Memo.** Each entry records the highest token index its computation
+  looked at, lookahead included (`maxExamined`). Accepting a re-read of
+  token `pos` moves the entries with `maxExamined >= pos` into the undo
+  record; undoing it drops the entries with `maxExamined >= pos` (they were
+  computed from the new tokens) and puts the moved ones back. Left-recursion
+  guards are never moved. (`end_pos < pos`, as first planned, misses results
+  whose lookahead passed their end, and dropping entries on undo instead of
+  restoring them made backtracking repeat every re-read: in the TS tests,
+  30 failing alternatives cost 60 re-reads instead of 30.) `furthest_pos` and
+  the expected set are reset when they lie at or past `pos`.
 - Positions stay token indices. AST positions come from token line and column
   as today.
 
@@ -373,7 +388,8 @@ the repository's TypeScript grammar. That needs F12 in the TypeScript
 reads real modules. One PR each:
 
 - **T1, lexer (TypeScript):**
-  - `snapshot()`/`restore()` and `nextTokenInMode(mode | null)`;
+  - `snapshot()`/`restore()` and `nextToken(mode | null)` (named
+    `nextToken`, not `nextTokenInMode`: the mode is optional);
   - deferred error tokens.
 
   No behaviour change for any existing grammar.
