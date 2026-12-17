@@ -2,7 +2,7 @@
  * Tests for AMDComputeUnit -- AMD CU (GCN/RDNA) simulator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { limm, fmul, fadd, load, halt } from "@coding-adventures/gpu-core";
 
 import {

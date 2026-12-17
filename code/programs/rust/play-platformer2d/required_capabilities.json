@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/play-platformer2d",
+  "capabilities": [
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "bounded interactive ASCII-mode input script lines from standard input",
+      "justification": "Reads bounded input-script command lines in interactive --mode ascii sessions with hard byte, line, and retry limits."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "process stdout and stderr",
+      "justification": "Writes bounded ASCII viewports, deterministic run summaries and checksums, help text, and sanitized typed error diagnostics while handling BrokenPipe cleanly."
+    },
+    {
+      "category": "ui",
+      "action": "write",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Optionally creates a platform presentation host window and updates its title HUD when --mode window is selected on Windows or macOS."
+    },
+    {
+      "category": "ui",
+      "action": "event",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Polls keyboard events from the platform host window when --mode window is selected on Windows or macOS."
+    }
+  ],
+  "justification": "Playable 2D precision platformer host composing pure deterministic 2D engine bricks with a bounded CLI, ASCII renderer, RGBA software framebuffer, and optional native window input host."
+}
