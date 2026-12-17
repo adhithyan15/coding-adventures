@@ -2,7 +2,7 @@
  * table.test.ts --- Tests for WASM function reference table.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Table } from "../src/table.js";
 import { TrapError } from "../src/host_interface.js";
 

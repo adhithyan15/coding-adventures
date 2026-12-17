@@ -2,7 +2,7 @@
  * Tests for f32 numeric instruction handlers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { makeVm, runUnary, runBinary, runInstructions, f32, i32 } from "./helpers.js";
 import { registerNumericF32 } from "../src/instructions/numeric_f32.js";
 
