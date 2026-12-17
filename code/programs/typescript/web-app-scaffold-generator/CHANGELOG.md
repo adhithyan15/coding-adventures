@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Migrated off Vitest onto Node's built-in test runner plus
+  `@coding-adventures/test-bootstrap` (spec B06 Phase 1). `vitest.config.ts`
+  removed, `tests/resolve-ts.mjs` added; all 9 tests kept (real temp dirs, no
+  mocks), line coverage 97% against an 80% gate. BUILD installs and builds
+  test-bootstrap, then runs `npm test`; `BUILD_windows` added.
+
 - Pin the generated deploy workflow's `peaceiris/actions-gh-pages` to a SHA.
   The template emitted `@v4`, so every scaffolded app re-introduced an unpinned
   third-party action holding `contents: write` -- pinning the tree without
