@@ -1948,6 +1948,76 @@ const PROGRAMS: &[Prog] = &[
         release: None,
         case: None,
     },
+    // Nib — `a << b` on u8 (#21477 reproducer): 255 << 4 is 4080 truncated to u8 = 240, compared at full width. The LLVM column refused `shl` at compile time ("not in the whitelist").
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8, b: u8) -> u8 { return a << b; } fn main() -> u8 { if f(255, 4) == 240 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — `a << b` on u4 masks to 4 bits (#21477): 9 << 1 is 18, truncated to u4 = 2.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u4, b: u4) -> u4 { return a << b; } fn main() -> u8 { if f(9, 1) == 2 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — `a >> b` on u8 is a logical right shift (#21477): 0xF0 >> 4 = 15.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8, b: u8) -> u8 { return a >> b; } fn main() -> u8 { if f(240, 4) == 15 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — `a >> b` on u4 (#21477): 12 >> 2 = 3.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u4, b: u4) -> u4 { return a >> b; } fn main() -> u8 { if f(12, 2) == 3 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — NIB00 N4: a shift count of N (the width) or more gives 0, not a wrapped count. `1 << 8` as u8 is 0 (not `1 << 0` = 1).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8, b: u8) -> u8 { return a << b; } fn main() -> u8 { if f(1, 8) == 0 { return 7; } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — NIB00 N4: `a << 4` as u4 is 0 (count == width), and 15 is the largest writable u4 count.
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u4, b: u4) -> u4 { return a << b; } fn main() -> u8 { if f(9, 4) == 0 { if f(9, 15) == 0 { return 7; } } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
+    // Nib — NIB00 N4: `>>` by the width or more is 0 as well (u8 by 8 and by 200; u4 by 4).
+    Prog {
+        lang: Language::Nib,
+        ext: "nib",
+        src: "fn f(a: u8, b: u8) -> u8 { return a >> b; } fn g(a: u4, b: u4) -> u4 { return a >> b; } fn main() -> u8 { if f(255, 8) == 0 { if f(255, 200) == 0 { if g(15, 4) == 0 { return 7; } } } return 9; }",
+        expect: Expect::Exit(7),
+        backends: &[NativeAot, Llvm, Wasm, Jvm, Clr, Vm, Jit, Beam],
+        release: None,
+        case: None,
+    },
     // Nib — `0 - 1` bound to a u8 is 255.
     Prog {
         lang: Language::Nib,

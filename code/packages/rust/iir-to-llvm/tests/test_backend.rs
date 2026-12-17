@@ -461,6 +461,107 @@ fn not_i64_is_plain_xor_no_mask() {
         "full-width i64 not gets no mask; got:\n{ll}");
 }
 
+// ---------------------------------------------------------------------------
+// Logical shifts — `shl` / `shr` with the NIB00 N4 count rule (#21477)
+// ---------------------------------------------------------------------------
+//
+//   a << n  = (a * 2^n) mod 2^N   when n < N,  0 when n >= N
+//   a >> n  = floor(a / 2^n)      when n < N,  0 when n >= N
+//
+// N is the type's width (u4 -> 4, u8 -> 8); the count is never reduced mod N.
+
+fn shift_fn(op: &str, ty: &str) -> IIRFunction {
+    IIRFunction::new(
+        "f",
+        vec![("a".into(), "i64".into()), ("n".into(), "i64".into())],
+        "i64",
+        vec![
+            IIRInstr::new(op, Some("v".into()),
+                vec![Operand::Var("a".into()), Operand::Var("n".into())], ty),
+            IIRInstr::new("ret", None, vec![Operand::Var("v".into())], "i64"),
+        ],
+    )
+}
+
+#[test]
+fn shifts_validate_and_lower_with_count_guard_and_mask() {
+    for (op, ty, width, mask, llvm_op) in [
+        ("shl", "u8", 8, 255, "shl"),
+        ("shr", "u8", 8, 255, "lshr"),
+        ("shl", "u4", 4, 15, "shl"),
+        ("shr", "u4", 4, 15, "lshr"),
+    ] {
+        let m = module_with(shift_fn(op, ty));
+        assert!(validate_for_llvm(&m).is_empty(), "{op} {ty} must validate");
+        let ll = lower(&m);
+        assert!(ll.contains(&format!("icmp uge i64 %n, {width}")),
+            "{op} {ty}: count >= {width} must be detected; got:\n{ll}");
+        assert!(ll.contains(&format!("{llvm_op} i64 %a,")), "{op} {ty}: {llvm_op}; got:\n{ll}");
+        assert!(ll.contains(&format!(", {mask}")),
+            "{op} {ty}: result masked to {mask}; got:\n{ll}");
+        assert!(ll.contains("select i1"), "{op} {ty}: out-of-range count selects 0; got:\n{ll}");
+    }
+}
+
+#[test]
+fn shift_on_an_unsupported_type_is_refused_not_guessed() {
+    let m = module_with(shift_fn("shl", "f64"));
+    assert!(lower_iir_to_llvm(&m, &IIRLlvmConfig::default()).is_err());
+}
+
+/// End-to-end on real `clang`: every row is `(op, type, a, n, expected)`, run as
+/// a `main` over constants, the exit status being the result (all fit in 8 bits).
+/// Covers the issue's reproducer (`255u8 << 4 = 240`), u4 masking
+/// (`9u4 << 1 = 2`), `>>`, and the count-at-or-above-width rule (N4).
+/// Skipped if `clang` is absent.
+#[test]
+fn shifts_run_on_real_clang_with_nib00_semantics() {
+    use std::process::Command;
+    if Command::new("clang").arg("--version").output().map(|o| !o.status.success()).unwrap_or(true) {
+        eprintln!("clang not available — skipping shifts_run_on_real_clang_with_nib00_semantics");
+        return;
+    }
+    let rows: &[(&str, &str, i64, i64, i32)] = &[
+        ("shl", "u8", 255, 4, 240),  // issue #21477 reproducer
+        ("shl", "u8", 1, 7, 128),
+        ("shl", "u8", 1, 8, 0),      // count == width: 0, not 1 << 0
+        ("shl", "u8", 1, 200, 0),    // far past the width
+        ("shl", "u8", 255, 0, 255),
+        ("shl", "u4", 9, 1, 2),      // 18 mod 16: masking
+        ("shl", "u4", 9, 4, 0),      // count == width
+        ("shl", "u4", 9, 15, 0),     // largest writable u4 count
+        ("shr", "u8", 0xF0, 4, 15),
+        ("shr", "u8", 255, 7, 1),
+        ("shr", "u8", 255, 8, 0),    // count == width
+        ("shr", "u8", 255, 200, 0),
+        ("shr", "u4", 12, 2, 3),
+        ("shr", "u4", 15, 4, 0),     // count == width
+        ("shr", "u4", 15, 15, 0),
+    ];
+    let dir = std::env::temp_dir().join(format!("shift_llvm_{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("mkdir");
+    for (i, (op, ty, a, n, want)) in rows.iter().enumerate() {
+        let main = IIRFunction::new("main", vec![], "i64", vec![
+            IIRInstr::new("const", Some("a".into()), vec![Operand::Int(*a)], "i64"),
+            IIRInstr::new("const", Some("n".into()), vec![Operand::Int(*n)], "i64"),
+            IIRInstr::new(*op, Some("v".into()),
+                vec![Operand::Var("a".into()), Operand::Var("n".into())], *ty),
+            IIRInstr::new("ret", None, vec![Operand::Var("v".into())], "i64"),
+        ]);
+        let ll = lower(&module_with(main));
+        let ll_path = dir.join(format!("p{i}.ll"));
+        let exe = dir.join(format!("p{i}"));
+        std::fs::write(&ll_path, &ll).expect("write .ll");
+        let built = Command::new("clang").arg("-x").arg("ir").arg(&ll_path)
+            .arg("-o").arg(&exe).output().expect("run clang");
+        assert!(built.status.success(), "clang failed for {op} {ty} {a} {n}:\n{}\n{ll}",
+            String::from_utf8_lossy(&built.stderr));
+        let code = Command::new(&exe).status().expect("run exe").code();
+        assert_eq!(code, Some(*want), "{ty}: {a} {op} {n}\n{ll}");
+    }
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn e2_u8_add_computes_at_i64_then_masks() {
     // `200u8 + 100u8 = 44`: add at i64 (operands are i64 slots), then `and` to
