@@ -256,3 +256,50 @@ def test_read(text, answer, why):
 def test_role_tie_and_no_cue():
     assert D.role("on 1/2/2019 nothing", 3, 11) is None
     assert D.role("noted 1/2/2019", 6, 14) is None
+
+
+def test_cands_and_plus_end_to_end(tmp_path, monkeypatch):
+    import paths
+
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    recs = _corpus()
+    recs.append(_rec("Received vaccine on 03/04/2019. On 03/09/2019 she developed a rash.", None, 5, "no_phrase",
+                     split="dev", rid="999#1"))
+    rp = tmp_path / "reports.jsonl"
+    rp.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    tw = C.build_windows([r for r in recs if r["split"] == "train"])
+    C.train(tw, 0, str(tmp_path / "w"), dict(C.HP, steps=2, warmup=1, ckpt=(2,), mix=dict(pos=2, neg=0, any=2)))
+    E.main(["cands", "--reports", str(rp), "--weights", str(tmp_path / "w.step2.npz"), "--out", str(tmp_path / "c.jsonl")])
+    first = json.loads((tmp_path / "c.jsonl").read_text().splitlines()[0])
+    assert all({"byte_start", "byte_end", "lo", "hi", "score"} <= set(c) for c in first["cands"])
+    out = tmp_path / "plus.json"
+    E.main(["plus", "--reports", str(rp), "--cands", f"v1:2={tmp_path / 'c.jsonl'}", "--out", str(out),
+            "--decisions", str(tmp_path / "d.jsonl")])
+    rep = json.loads(out.read_text())
+    assert rep["replay"]["identical"] and rep["selected"]["variant"] == "v1"
+    assert {"A+", "A-cand", "D", "A0", "M"} <= set(rep["arms"])
+    assert rep["arms"]["D"]["full_dev"]["p_all"]["right"] == 1      # the date-only row
+
+
+def test_decide_cand_and_combine():
+    raw = b"Fever 2 days after vaccine."
+    c = [dict(byte_start=6, byte_end=18, lo=2, hi=2, score=0.3), dict(byte_start=0, byte_end=5, lo=9, hi=9, score=0.3)]
+    assert E.decide_cand(raw, [], 0.1)["why"] == "no_candidate"
+    assert E.decide_cand(raw, c, 0.5)["why"] == "low_score"
+    d = E.decide_cand(raw, c, 0.2)
+    assert d["answer"] == [9, 9] and d["cites"][0]["quote"] == "Fever"       # tie -> earlier span
+    date = dict(answer=[5, 5], why="answered", cites=[])
+    assert E.combine(d, date) == (dict(d, source="cand"), True)
+    none = dict(answer=None, why="low_score", cites=[])
+    assert E.combine(none, date)[0]["source"] == "date"
+    assert E.combine(none, dict(answer=None, why="no_vax_date", cites=[]))[0]["why"] == "low_score+no_vax_date"
+
+
+def test_select_plus_rule():
+    def m(wr, ab):
+        return dict(p_all=dict(wrong_rate=wr), bar=dict(phrase=dict(abstain_rate=ab)))
+
+    g = {("v1", 1000, 0.1): m(0.10, 0.01), ("v2", 1000, 0.1): m(0.08, 0.02), ("v1", 2000, 0.5): m(0.05, 0.10)}
+    assert E.select_plus(g) == (("v2", 1000, 0.1), True)
+    g = {("v1", 1000, 0.1): m(0.10, 0.05), ("v2", 1000, 0.1): m(None, 0.04)}
+    assert E.select_plus(g) == (("v2", 1000, 0.1), False)

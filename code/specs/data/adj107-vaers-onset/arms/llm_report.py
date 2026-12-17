@@ -59,7 +59,7 @@ def cost(runs: list[dict]) -> dict:
 
 
 def score_run(rows: list[dict], runs: dict[str, dict], terciles) -> tuple[dict, dict]:
-    outs, why, by = [], Counter(), {}
+    outs, why, by, pairs = [], Counter(), {}, []
     cited = widened = answered = 0
     decisions = {}
     for r in rows:
@@ -68,6 +68,7 @@ def score_run(rows: list[dict], runs: dict[str, dict], terciles) -> tuple[dict, 
         decisions[r["id"]] = d
         o = G.score(tuple(d["answer"]) if d["answer"] else None, r["numdays"])
         outs.append(o)
+        pairs.append((S.answerable(r, len(shown.encode("utf-8"))), o))
         why[d["why"]] += 1
         if d["answer"] is not None:
             answered += 1
@@ -78,7 +79,7 @@ def score_run(rows: list[dict], runs: dict[str, dict], terciles) -> tuple[dict, 
     t = S.tally(outs)
     t.update(citation_validity=round(cited / answered, 4) if answered else None, uncited=answered - cited,
               widened_by_grammar=widened, why=dict(sorted(why.items())),
-              strata={k: S.tally(v) for k, v in sorted(by.items())})
+              strata={k: S.tally(v) for k, v in sorted(by.items())}, bar=S.bar(pairs))
     return t, decisions
 
 

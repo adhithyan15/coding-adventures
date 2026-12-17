@@ -309,6 +309,142 @@ def cmd_select(a) -> None:
                                                                for k, v in rep["full_dev"].items()}))
 
 
+# ---------------------------------------------------------------------------------------
+# plus (README 15.5): A-cand with the date reader D as fallback, selected by the owner's bar
+# ---------------------------------------------------------------------------------------
+TAUS15 = (0.05, 0.1, 0.2, 0.3, 0.4, 0.5, 0.7, 0.9)
+VARIANT_ORDER = {"v1": 0, "v2": 1}
+
+
+def combine(cand: dict, date: dict) -> tuple[dict, bool]:
+    """A+: A-cand's answer stands; D answers only when A-cand abstains.  Also returns whether
+    both answered with intervals that do not meet (counted, not acted on)."""
+    if cand["answer"] is not None:
+        clash = date["answer"] is not None and not (cand["answer"][0] <= date["answer"][1]
+                                                     and date["answer"][0] <= cand["answer"][1])
+        return dict(cand, source="cand"), clash
+    if date["answer"] is not None:
+        return dict(date, source="date"), False
+    return dict(answer=None, why=f"{cand['why']}+{date['why']}", cites=[], source=None), False
+
+
+def select_plus(grid: dict) -> tuple[tuple, bool]:
+    """15.5: lowest P-all wrong rate among settings meeting the phrase-answerable abstention
+    bar; else lowest phrase abstention.  Ties: P-all wrong rate, v1 over v2, checkpoint, tau.
+    Returns (key, whether the bar was met on dev)."""
+    def wr(m):
+        return m["p_all"]["wrong_rate"] if m["p_all"]["wrong_rate"] is not None else 1.0
+
+    def order(k):
+        return (VARIANT_ORDER[k[0]], k[1], k[2])
+
+    ok = [k for k, m in grid.items() if m["bar"]["phrase"]["abstain_rate"] is not None
+          and m["bar"]["phrase"]["abstain_rate"] <= 0.02]
+    if ok:
+        return min(ok, key=lambda k: (wr(grid[k]), *order(k))), True
+    return min(grid, key=lambda k: (grid[k]["bar"]["phrase"]["abstain_rate"], wr(grid[k]), *order(k))), False
+
+
+def cmd_plus(a) -> None:
+    import dates as D
+
+    dec_out = Path(a.decisions)
+    paths.refuse_inside_repo(dec_out.parent, "--decisions directory")
+    recs = read_reports(a.reports)
+    dev = [r for r in recs if r["split"] == "dev"]
+    pall = [r for r in dev if r["numdays"] is not None]
+    shown = {r["id"]: S.truncate(r["text"])[0] for r in dev}
+    views = {k: v.encode("utf-8") for k, v in shown.items()}
+    kinds = {r["id"]: S.answerable(r, len(views[r["id"]])) for r in pall}
+    dread = {r["id"]: D.read(shown[r["id"]]) for r in pall}
+    cands = {}
+    for item in a.cands:
+        key, path = item.split("=", 1)
+        var, ck = key.split(":")
+        with open(path, encoding="utf-8") as fh:
+            cands[(var, int(ck))] = {o["id"]: o["cands"] for o in map(json.loads, fh.read().split("\n")[:-1])}
+
+    def outcome(ans, r):
+        return G.score(tuple(ans) if ans else None, r["numdays"])
+
+    grid = {}
+    for (var, ck), cc in sorted(cands.items()):
+        for tau in TAUS15:
+            outs, pairs = [], []
+            for r in pall:
+                d, _ = combine(decide_cand(views[r["id"]], cc[r["id"]], tau), dread[r["id"]])
+                o = outcome(d["answer"], r)
+                outs.append(o)
+                pairs.append((kinds[r["id"]], o))
+            grid[(var, ck, tau)] = dict(p_all=S.tally(outs), bar=S.bar(pairs))
+    key, met = select_plus(grid)
+    var, ck, tau = key
+    lens = sorted(len(views[r["id"]]) for r in pall)
+    terciles = (lens[len(lens) // 3], lens[2 * len(lens) // 3])
+    sample_ids = {r["id"] for r in S.dev_sample(recs)}
+
+    final, clashes, sources = {}, 0, Counter()
+    for r in dev:
+        dr = dread.get(r["id"]) or D.read(shown[r["id"]])
+        d, clash = combine(decide_cand(views[r["id"]], cands[key[:2]][r["id"]], tau), dr)
+        final[r["id"]] = d
+        if r["numdays"] is not None:
+            clashes += clash
+            sources[d["source"] or "abstain"] += 1
+
+    a0 = {r["id"]: G.a0_answer(shown[r["id"]]) for r in pall}
+    a1 = {}
+    if a.armA_decisions:
+        with open(a.armA_decisions, encoding="utf-8") as fh:
+            a1 = {o["id"]: o["answer"] for o in map(json.loads, fh.read().split("\n")[:-1])}
+    mode = Counter(r["numdays"] for r in recs if r["split"] == "train" and r["numdays"] is not None).most_common(1)[0][0]
+    answers = {
+        "A+": lambda r: final[r["id"]]["answer"],
+        "A-cand": lambda r: decide_cand(views[r["id"]], cands[key[:2]][r["id"]], tau)["answer"],
+        "D": lambda r: dread[r["id"]]["answer"],
+        "A0": lambda r: None if a0[r["id"]] is None else list(a0[r["id"]][:2]),
+        "M": lambda r: [mode, mode],
+    }
+    if a1:
+        answers["A (12.3, v1)"] = lambda r: a1[r["id"]]
+    rep = {"grid": {f"{v}:{c}@{t}": m for (v, c, t), m in sorted(grid.items())},
+           "selected": {"variant": var, "checkpoint": ck, "tau": tau, "bar_met_on_dev_phrase": met},
+           "answerable_counts": {k: sum(k in x for x in kinds.values()) for k in ("phrase", "date")}
+           | {"any": sum(bool(x) for x in kinds.values())},
+           "a_plus_sources": dict(sorted(sources.items())), "cand_date_clashes": clashes,
+           "arms": {}}
+    for name, f in answers.items():
+        for scope, rows in (("full_dev", pall), ("sample_400", [r for r in pall if r["id"] in sample_ids])):
+            outs = [outcome(f(r), r) for r in rows]
+            rep["arms"].setdefault(name, {})[scope] = dict(
+                p_all=S.tally(outs), bar=S.bar([(kinds[r["id"]], o) for r, o in zip(rows, outs)]))
+    by = {}
+    for r in pall:
+        o = outcome(final[r["id"]]["answer"], r)
+        for k, v in strata(r, views[r["id"]], terciles).items():
+            by.setdefault(f"{k}={v}", []).append(o)
+    rep["arms"]["A+"]["strata"] = {k: S.tally(v) for k, v in sorted(by.items())}
+    answered = [r for r in pall if final[r["id"]]["answer"] is not None]
+    rep["arms"]["A+"]["citation_validity"] = round(sum(cites_valid(views[r["id"]], final[r["id"]]["cites"])
+                                                       and bool(final[r["id"]]["cites"]) for r in answered)
+                                                   / len(answered), 4) if answered else None
+    d1 = hashlib.sha256(canon([final[r["id"]] for r in dev]).encode()).hexdigest()
+    d2 = hashlib.sha256(canon([combine(decide_cand(views[r["id"]], cands[key[:2]][r["id"]], tau),
+                                       D.read(shown[r["id"]]))[0] for r in dev]).encode()).hexdigest()
+    rep["replay"] = {"decisions_sha256": d1, "replayed_sha256": d2, "identical": d1 == d2}
+    with paths.open_private(dec_out, "--decisions") as fh:
+        for rid in sorted(final, key=S._row_key):
+            fh.write(canon(dict(id=rid, **final[rid])) + "\n")
+    with open(a.out, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(rep, indent=1, sort_keys=True) + "\n")
+    print(json.dumps(rep["selected"]))
+    for name, v in rep["arms"].items():
+        m, b = v["full_dev"]["p_all"], v["full_dev"]["bar"]
+        print(f"{name:14s} cov {m['coverage']:.3f} wrong {m['wrong_rate']} | phrase abstain "
+              f"{b['phrase']['abstain_rate']} wrong {b['phrase']['wrong_rate']} | date abstain "
+              f"{b['date']['abstain_rate']} wrong {b['date']['wrong_rate']}")
+
+
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="cmd", required=True)
@@ -325,8 +461,14 @@ def main(argv=None) -> None:
     c.add_argument("--reports", required=True)
     c.add_argument("--weights", required=True)
     c.add_argument("--out", required=True)
+    q = sub.add_parser("plus")
+    q.add_argument("--reports", required=True)
+    q.add_argument("--cands", nargs="+", required=True, help="VARIANT:CHECKPOINT=path, e.g. v1:2000=c2000.jsonl")
+    q.add_argument("--armA-decisions", dest="armA_decisions", default="")
+    q.add_argument("--out", required=True)
+    q.add_argument("--decisions", required=True)
     a = ap.parse_args(argv)
-    {"tag": cmd_tag, "select": cmd_select, "cands": cmd_cands}[a.cmd](a)
+    {"tag": cmd_tag, "select": cmd_select, "cands": cmd_cands, "plus": cmd_plus}[a.cmd](a)
 
 
 if __name__ == "__main__":

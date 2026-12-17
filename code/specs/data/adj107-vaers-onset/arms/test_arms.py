@@ -323,3 +323,15 @@ def test_freeze_writes_the_live_bundle(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(L, "FROZEN", str(f))
     L.main(["freeze"])
     assert L.frozen_bundle(str(f)) == L.prompt_shas()["bundle"] == capsys.readouterr().out.strip()
+
+
+# -- the owner's bar (README 15.1) ----------------------------------------------------------
+def test_answerable_and_bar():
+    r = dict(label=dict(byte_start=0, byte_end=5), vax_date_span=[0, 3], onset_date_span=[10, 20])
+    assert S.answerable(r, 30) == {"phrase", "date"}
+    assert S.answerable(r, 12) == {"phrase"}
+    assert S.answerable(dict(label=None, vax_date_span=None, onset_date_span=None), 9) == set()
+    b = S.bar([({"phrase"}, "right")] * 98 + [({"phrase"}, "abstain")] * 2 + [({"date"}, "abstain")] + [(set(), "wrong")])
+    assert b["phrase"]["meets_bar"] and b["phrase"]["abstain_rate"] == 0.02
+    assert not b["date"]["meets_bar"] and b["any"]["n"] == 101
+    assert S.bar([])["any"]["abstain_rate"] is None

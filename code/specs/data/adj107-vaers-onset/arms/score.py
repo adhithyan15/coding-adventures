@@ -195,6 +195,37 @@ def wilson(k: int, n: int, z: float = 1.96) -> tuple[float, float]:
     return (c - h, c + h)
 
 
+def answerable(r: dict, shown_len: int) -> set[str]:
+    """README 15.1: which kinds of full data the shown narrative (``shown_len`` bytes) carries.
+    "phrase": an onset_interval label inside the shown text; "date": both date labels inside it."""
+    kinds = set()
+    if r.get("label") and r["label"]["byte_end"] <= shown_len:
+        kinds.add("phrase")
+    v, o = r.get("vax_date_span"), r.get("onset_date_span")
+    if v and o and v[1] <= shown_len and o[1] <= shown_len:
+        kinds.add("date")
+    return kinds
+
+
+BAR_ABSTAIN = 0.02
+BAR_WRONG = 0.02
+
+
+def bar(rows_outcomes: list[tuple[set[str], str]]) -> dict:
+    """The 15.1 bar: abstention and wrong rate on answerable rows, per kind and overall."""
+    out = {}
+    for kind in ("phrase", "date", "any"):
+        o = [x for k, x in rows_outcomes if (k if kind == "any" else kind in k)]
+        t = tally(o)
+        n = t["n"]
+        lo, hi = wilson(t["abstain"], n)
+        t["abstain_rate"] = round(t["abstain"] / n, 4) if n else None
+        t["abstain_rate_wilson"] = [round(lo, 4), round(hi, 4)]
+        t["meets_bar"] = bool(n) and t["abstain"] / n <= BAR_ABSTAIN and (t["wrong_rate"] or 0.0) <= BAR_WRONG
+        out[kind] = t
+    return out
+
+
 def tally(outcomes: list[str]) -> dict:
     """right / wrong / abstain counts -> the 6.2 summary (rates rounded to 4 places)."""
     r, w, a = (outcomes.count(x) for x in ("right", "wrong", "abstain"))
