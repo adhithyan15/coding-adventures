@@ -31,6 +31,47 @@
   hostile-input tests. Library line coverage 99% under `cargo tarpaulin`.
 - `ingotg1-isa` is now a runtime dependency (the decoder is generated from its table).
 
+- Slice **G1-04**, the lane datapath: `ig1_lane_alu` (width-parametric, one shared adder with
+  `sub = op[1]`, ten `MUX2` per result bit; 167 cells at `W = 8`, 84 at `W = 4`) and `ig1_lane`
+  (`lane`, `lane_module`, `LaneCfg`, `LaneCtl`, `LaneInputs`; register file via
+  `hnl_bricks_mem::regfile`, the `RDS` mux, compare to `cond`, `c` and `d`, and the G1-02
+  `lane_mask`; 363 cells and 45 flip-flops at `W = 8`). `lane_id` is a free input port;
+  `lane_id_const` ties it for one lane. Dependencies added: `hnl-bricks-comb`, `hnl-bricks-mem`
+  (the spec's `datapath` blocks moved there).
+- `AluFault` (`AddCarryIn`, `SwapShifts`, `SignedLt`) and `LaneFault` (`OutReadsRd`,
+  `DisplayLoadsOldC`, `RdsSwapsXy`, `CondInverted`, plus ALU and mask faults) as sabotage
+  controls.
+- Tests: P1 exhaustive over all 2^20 `(op, a, b)` against the ISA model (count asserted, and
+  every point visited exactly once via a bitset); lane step tested against `ingotg1_isa::lane_step`
+  run directly on `hw_proof::Concrete` (dev-dependency, oracle only) on 154,880 vectors
+  (108,800 random with a fixed seed, plus directed vectors for every byte x go x mask state and
+  every byte x edge-operand pair), with `x` and `lane_id` drawn independently over all 8 bits;
+  each sabotage asserted to fail on the stated fields and bytes; a 166-mutant ALU sweep (no
+  survivor) and a 365-mutant lane-plus-front sweep whose 10 survivors are asserted equal to
+  its 10 dead cells (backward cone, decoder cells of the unconsumed lines); locked cell and
+  flip-flop counts; hostile-input tests.
+- The `cell_counts` example prints the ALU and lane counts.
+
+### Fixed in review (G1-04 round 1)
+
+- `lane_id` is now driven as a free input: the lane vectors run `lane_step` directly with `x`
+  and `lane_id` independent (the earlier `array_step` vectors tied `lane = k`, `x = 4g + k`, and
+  a lane wired to `x[1:0]` passed). New sabotage controls `LaneIdFromX` and `LaneIdHighZero`,
+  rejected on the four `RDS LANE` bytes and the registers only.
+- The unary ALU codes are documented correctly: the lane emits 12..15 (`op = {h_unary, ir[6],
+  ...}`), never 8..11. New `LaneOut::op` tap and a test asserting the exact code for all 256
+  bytes. `the_alu_op_codes_are_what_the_lane_builds` now asserts it.
+- The 365-mutant sweep asserts `total == 365`, `dead == 10`, survivors == dead set, and that
+  every dead cell feeds only the unconsumed decoder lines; `dead_cells` documents its backward
+  cone exactly.
+- Evidence words: simulation is "tested"; "checked" is the SAT/DRAT rung and is not claimed.
+- New tests: the lane at `W = 4` and `W = 6` with the real decoder and `done_gate`, a
+  multi-cycle program from reset, reset of all flops, P1 distinctness bitset, `cond` at
+  `W = 4/6`, `lanes` in {2, 4} only (also in `lane_id_const` and `lane_module`), module name
+  carrying the lane count, budget bounds against the real counts, `ForcingMissing` exact failing
+  fields. The control-line contract of `lane` is documented. GPU00 sections 3.2a, 3.4 and 6.2
+  updated (op encoding, brick crate paths, measured counts).
+
 ### Fixed in review
 
 - The legal/illegal split of the mask check is 192 / 832 (not 768 / 256); docs and test names

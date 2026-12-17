@@ -379,6 +379,28 @@
       ]
     },
     {
+      "id": "test-frameworks",
+      "title": "Moving tests off third-party frameworks",
+      "blocks": [
+        {
+          "t": "p",
+          "text": "A second dependency-reduction track runs alongside the Rust ladder: packages move their tests from JUnit (Java, Kotlin) and pytest (Python) onto the repository's own `test-bootstrap` runners, so the test stack stops being a third-party fetch. This is migration in progress, not a finished state."
+        },
+        {
+          "t": "ul",
+          "items": [
+            "JVM: Java and Kotlin packages have been ported from JUnit to `test-bootstrap` in numbered waves, for example [#21692](https://github.com/adhithyan15/coding-adventures/pull/21692) (32 Kotlin lexer and parser packages), [#21699](https://github.com/adhithyan15/coding-adventures/pull/21699), [#21712](https://github.com/adhithyan15/coding-adventures/pull/21712) and [#21713](https://github.com/adhithyan15/coding-adventures/pull/21713). The runner tests itself: [#21716](https://github.com/adhithyan15/coding-adventures/pull/21716) moved `test-bootstrap`'s own 263 unit tests onto its own runner, with a canary suite guarding against a runner that cannot fail.",
+            "Jackson: shipped code in `cli-builder` and `microbenchmark` (Java and Kotlin) now reads JSON with the in-repo `json-value` instead of `jackson-databind` ([#21687](https://github.com/adhithyan15/coding-adventures/pull/21687)), and test fixtures in many packages moved the same way ([#21683](https://github.com/adhithyan15/coding-adventures/pull/21683), [#21684](https://github.com/adhithyan15/coding-adventures/pull/21684)). [#21738](https://github.com/adhithyan15/coding-adventures/pull/21738) moved `java/microbenchmark`, which its commit message calls the last Java manifest still declaring Jackson.",
+            "Python: packages are being ported off pytest onto `python/test-bootstrap` ten at a time, for example Wave 42 ([#20769](https://github.com/adhithyan15/coding-adventures/pull/20769)). A `git grep -l pytest -- 'code/packages/python/*/pyproject.toml'` on origin/main at 2026-12-17 still lists 83 files that mention pytest, so the Python migration is well short of done."
+          ]
+        },
+        {
+          "t": "p",
+          "text": "What remains: the Kotlin Android apps under `code/programs/kotlin` still declare JUnit 4 and AndroidX instrumentation test libraries (for example `04-persistence` and `06-notifications`). Kotlin builds still fetch the Kotlin Gradle plugin and standard library from Maven, as `kotlin/test-bootstrap/build.gradle.kts` shows with its `kotlin(\"jvm\")` plugin and `mavenCentral()` repository."
+        }
+      ]
+    },
+    {
       "id": "limits",
       "title": "Honest limits",
       "blocks": [

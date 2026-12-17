@@ -1,5 +1,21 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## phase 2d: warm-start / low-weight silver fine-tune (2026-12-17)
+
+* README section 13 (committed before any code or run; outcome and divergences in 13.9). Three pre-registered
+  configurations, each a warm start from v2 with peak LR 2e-4, 1,500 steps and seed 0: C1 (2c's mix 12/10/4/6), C2
+  (12/10/8/2) and C3 (C2 with silver layer-A `O` labels masked).
+* `extractor/train_silver2.py`: imports `train_silver.py` and `adj106_core.py`, both unchanged. It adds the warm start
+  (pinned v2 file and weights sha256, recorded), the configurations, `--init` / `--mix` / `--lr` / `--steps` overrides
+  (recorded as not pre-registered), the C3 mask and a replay check. `extractor/select_2d.py` applies the
+  pre-registered selection and stop rule. `extractor/reproduce_silver2.sh`. `extractor/test_silver2.py`: 20 tests.
+* **Negative result.** No checkpoint of any configuration meets every validation guard rail; real item F1 is the one
+  that fails (17 of 18 checkpoints). The best silver validation F1 is 0.070, against v2's 0.000. Under the stop rule:
+  no test split scored, dev diagnostic skipped, no weights committed. The warm start keeps template and PHEE near v2,
+  unlike 2c. v2 stays the extractor of record; recommendation: phase 4 proceeds with v2.
+* 95 min of training on one pinned core; the 150-step replay of C1 is bit-identical. Results: `extractor/results/silver2/`.
+  `arms/phase4_freeze.json` is untouched and verifies.
+
 ## phase 2c: real-narrative silver span labels (2026-12-17)
 
 * README section 12 (spec committed first; divergences in 12.12). New tier `real_silver`: 84 CC BY Europe PMC case

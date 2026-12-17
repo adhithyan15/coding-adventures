@@ -3,8 +3,8 @@
 
 use hnl_builder::{NetlistBuilder, Sig};
 use ingotg1_netlist::{
-    decode, done_gate, done_next, front, lane_mask, mask, mask_inputs_from, product_terms,
-    MaskInputs, MASK_INPUTS,
+    decode, done_gate, done_next, front, lane, lane_alu, lane_mask, mask, mask_inputs_from,
+    product_terms, DoneGate, LaneCfg, LaneCtl, LaneInputs, MaskInputs, MASK_INPUTS,
 };
 
 fn count(name: &str, nl: &gate_netlist_format::Netlist) {
@@ -91,6 +91,67 @@ fn main() {
         b.output_sig(&format!("l{k}"), *s);
     }
     count("ig1_front", &b.finish().expect("front"));
+
+    // the lane ALU
+    let mut b = NetlistBuilder::new("t");
+    let op = b.input("op", 4);
+    let a = b.input("a", 8);
+    let x = b.input("b", 8);
+    let o = lane_alu(&mut b, &op, &a, &x, None);
+    b.output_bus("result", &o.result);
+    b.output_sig("eq", o.eq);
+    b.output_sig("lt", o.lt);
+    b.output_sig("cond", o.cond);
+    count("ig1_lane_alu (W=8)", &b.finish().expect("alu"));
+
+    // one lane, every input a port (no decoder, no strobes)
+    let cfg = LaneCfg::G1;
+    let mut b = NetlistBuilder::new("t");
+    let ir = b.input("ir", 8);
+    let rd = b.input("rd", 2);
+    let s: Vec<Sig> = (0..9).map(|k| b.input_bit(&format!("s{k}"))).collect();
+    let (x, y, f, lid) = (
+        b.input("x", 8),
+        b.input("y", 8),
+        b.input("f", 8),
+        b.input("l", 8),
+    );
+    let (clk, rst) = (b.input_bit("clk"), b.input_bit("rst"));
+    let o = lane(
+        &mut b,
+        &cfg,
+        &LaneInputs {
+            ir,
+            ctl: LaneCtl {
+                rd,
+                h_unary: s[0],
+                h_ldi: s[1],
+                h_rds: s[2],
+                we: s[3],
+                out: s[4],
+                cmp: s[5],
+                mset: s[6],
+                mnot: s[7],
+            },
+            gate: DoneGate {
+                nstart: s[8],
+                done_eff: s[8],
+                go: s[8],
+            },
+            dload: s[8],
+            x,
+            y,
+            f,
+            lane_id: lid,
+            clk,
+            rst,
+        },
+        None,
+    );
+    b.output_sig("moff", o.moff);
+    b.output_bus("c", &o.c);
+    b.output_bus("d", &o.d);
+    count("ig1_lane (W=8)", &b.finish().expect("lane"));
 
     let table: [bool; 256] = std::array::from_fn(|x| x < 0x60);
     println!(
