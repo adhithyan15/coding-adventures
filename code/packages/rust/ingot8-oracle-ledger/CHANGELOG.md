@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Changed (I8-01b review round 2)
+
+- **Corners crossed with flags.** The 18 corners become 64: five stack shapes (depth 0 clean,
+  depth 0 with leftovers, 6, 7, overflowed) x the ten reachable flag states at a non-truncating
+  PC, 12 page-end states, `H` high, halted. Two mutants that survived round 1 (a Z-true
+  conditional return not shifting the stack at depth 0, `CTZ` taken at depth 7 not pushing) are
+  caught (10 and 28 differing fields); the round-1 mutants are still caught (600 and 124).
+  Random states default to 28 (92 states, 23 552 cases, about 25-60 s on four threads).
+- Corner seeds no longer depend on `FUZZ_STATES` (`corner_seed_index`); `FUZZ_STATES=0` passes
+  on the corners alone; replaying with a wrong count reports "wrong FUZZ_STATES".
+- Per-(byte, depth) taken/not-taken counters; the coverage assertions require both at depth 0
+  and depth 7 and use a static list of the 88 Z-writing bytes (INR/DCR no longer depend on
+  observing a Z change); the three always-zero bytes must show only `Z = 1`.
+- Targeted negative controls for every coverage assertion, a unit test of the counters in
+  `Stats::record`, and a test that the allow-list guard fires with its own error.
+- Allow-list entries must match byte, field and both values and must fire at least once.
+- Doc and README fixes (`related`, header, seed in error messages, operand bias).
+
 ### Changed (I8-01b review round 1)
 
 - Fuzz inputs: the flag state is drawn uniformly over the five reachable `(Z,S,P)` triples

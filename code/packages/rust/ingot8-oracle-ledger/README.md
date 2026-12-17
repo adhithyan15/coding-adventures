@@ -46,29 +46,40 @@ latches. Evidence: **exhaustive over the first byte, sampled over the state** (a
   registers, flags (uniform over the five reachable `Z S P` triples times `CY`, so `Z = 1` is one state in five), stack depth 0..7 and words
   (k up to 9 so the shift register overflows; k = r leaves words above depth 0), `H:L`,
   48 scattered memory bytes plus the byte `M` reads, 8 input latches, output latches 17 and 21
-  (the only writable ones, F4/F10), the PC, and two random operand bytes per case.
-* **Forced corners (18 states, each run for all 256 bytes).** Depth 0, 6, 7 each at a random
-  PC and at `0x3FFC`, `0x3FFD`, `0x3FFE`, `0x3FFF`; `H` with bits 7:6 set; halted; nine calls.
-* **Size.** 43 random + 18 corner states = 61 states x 256 bytes = **15 616 cases**, about
-  20-40 s on four threads in a debug build (about 90 s of CPU). `FUZZ_STATES=n` runs `n` random
-  states instead.
+  (the only writable ones, F4/F10), the PC, and two operand bytes per case (biased towards
+  the boundary values and the accumulator, like the registers).
+* **Forced corners (64 states, each run for all 256 bytes, seeds independent of `FUZZ_STATES`).**
+  Five stack shapes (depth 0 clean, depth 0 with leftover words, depth 6, depth 7, overflowed
+  by nine calls) crossed with the ten reachable flag states, at a PC where 3-byte instructions
+  are not truncated (50 states); depth 0, 6, 7 at PC `0x3FFC`, `0x3FFD`, `0x3FFE`, `0x3FFF`
+  (12 states); `H` with bits 7:6 set; halted.
+* **Size.** 28 random + 64 corner states = 92 states x 256 bytes = **23 552 cases**, about
+  25-60 s on four threads in a debug build (about 2 minutes of CPU). `FUZZ_STATES=n` runs `n`
+  random states instead; `0` is allowed (the corners alone satisfy every coverage assertion),
+  a non-number or more than 100 000 is an error.
 * **Deterministic and replayable.** SplitMix64 (`fuzz::SplitMix64`, checked against its
   published outputs), fixed run seed `0x1D60_8008_F022_0001`, one derived seed per state and
   per case. A failure prints the seed, state index, byte, plan and both states.
 * **Inputs are checked too.** Register, memory-at-`H:L` and immediate draws are biased to
-  `0x00 0x01 0x7F 0x80 0xFF` and to values related to `A` (`A`, `-A`, `A+-1`), and the run
-  asserts that all 31 conditional jump/call/return bytes (aliases included) are seen both taken
-  and not taken, and that every flag-writing byte is seen with `Z = 1` and `Z = 0` (three
-  `x op x` bytes are excused, listed with the reason). Two simulator mutants that an earlier,
-  unbiased version missed (`condition_met` Z column forced false; `INR` never setting `Z` on the
-  `0xFF` wrap) are caught by this version.
+  `0x00 0x01 0x7F 0x80 0xFF` and to values related to `A` (`A`, `-A`, `A+-1`). The run asserts
+  that all 31 conditional jump/call/return bytes (aliases included) are seen both taken and
+  not taken, **at stack depth 0 and at stack depth 7**, in cases that executed, and that every
+  one of the 88 flag-writing bytes (ALU, `INR`, `DCR`) is seen with `Z = 1` and `Z = 0`
+  (`SUB A`, `XRA A`, `CMP A` always give zero and are asserted to show only `Z = 1`). Each
+  assertion has a negative control with exactly one gap. Four simulator mutants that earlier
+  versions missed are caught (scratch copy, not committed): the zero column of `condition_met`
+  forced false, `INR` not setting `Z` on the `0xFF` wrap, a Z-true conditional return that does
+  not shift the stack at depth 0, and `CTZ` taken at depth 7 that does not push.
 * **Tagged, not hidden.** Differences are classed `Disagreement` or `ErrorPayloadOnly` and
   counted; today both counts are 0. The 63 undefined bytes show up as `UnknownOpcode` with
   state unchanged; the halted corner shows `Halted` for every byte.
 * **Test of the test.** `mutation_controls_*` plant a flipped register bit, each of the four
   flags, a stack word (PC and slot 7), the depth, a memory byte, an output and an input latch,
-  `halted` and the result kind into either side of a real agreeing pair; every one must be
-  reported.
+  `halted`, the result kind and two trace-content faults (`a_after`, mnemonic) into either side
+  of a real agreeing pair; every one must be reported. `planted_fault_*` and the allow-list
+  tests send a fault through the same runner and accounting as the real run. A known
+  disagreement may only be allow-listed with byte, field and both values, and an entry that
+  never fires fails the run.
 
 Where the two oracles disagreed the tests would branch on `oracle.label()` and say so in the file
 header. At the time of writing they agree on every pinned point.
