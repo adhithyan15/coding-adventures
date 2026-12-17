@@ -178,6 +178,9 @@ var productsDocsPaths = []string{
 	"code/specs/barcode-symbologies-v1.md",
 	"code/specs/barcodes.md",
 	"code/specs/berkeley-spice-v1-release-readiness.md",
+	// CAS02 object store product page: the CAS spec and its address vectors.
+	"code/specs/cas.md",
+	"code/specs/fixtures/cas-addresses-v1/vectors.json",
 	"code/specs/code39.md",
 	"code/specs/fixtures/barcode-symbologies-v1/cases.json",
 	"code/specs/fixtures/barcode-symbologies-v1/generate_cases.py",
