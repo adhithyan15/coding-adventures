@@ -5,9 +5,16 @@
   "type": "module",
   "scripts": {
     "start": "tsx src/cli.ts",
-    "test": "vitest run"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=30000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --test-timeout=30000 --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
-  "keywords": ["forme", "demo", "blog", "pipeline", "static-site"],
+  "keywords": [
+    "forme",
+    "demo",
+    "blog",
+    "pipeline",
+    "static-site"
+  ],
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
   "dependencies": {
@@ -24,8 +31,8 @@
     "@coding-adventures/forme-emit-fs": "file:../../../packages/typescript/forme-emit-fs"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
     "@types/node": "^22.0.0",
-    "typescript": "^5.5.0",
-    "vitest": "^4.1.11"
+    "typescript": "^5.5.0"
   }
 }

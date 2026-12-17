@@ -147,8 +147,9 @@ pub fn attribute_refusal(row_id: &str, expected_id: &str, class: &Class, src: &s
             "E17" | "E18" | "E25" => "#21486",
             // Syntax rows the frontend accepts: break/continue, reserved names, bidi/zero-width comments.
             "E26" => "#21508",
-            // NIB00 0.3.0 N17 (14b): the production frontend does not refuse mixed precedence (S22).
-            "E28" => "#21520",
+            // E28 (NIB00 0.3.0 N17, 14b) is enforced since #21520: a row of it
+            // that stops being refused is a regression with no known issue,
+            // so it falls through to `NEW`.
             _ => "NEW",
         }
     };

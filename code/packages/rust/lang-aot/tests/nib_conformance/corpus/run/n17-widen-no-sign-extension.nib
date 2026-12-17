@@ -1,0 +1,1 @@
+static a: u8 = 0; static b: u8 = 0; fn main() -> u8 { let x: u4 = 15; a = widen(x); b = widen(x +% 1); return a +% b; }

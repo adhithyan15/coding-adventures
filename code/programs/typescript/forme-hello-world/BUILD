@@ -91,4 +91,4 @@ cd ../../../packages/typescript/forme-render-static && npm ci --silent
 cd ../../../packages/typescript/forme-theme-classless && npm ci --silent
 cd ../../../packages/typescript/forme-emit-fs && npm ci --silent
 npm ci --silent
-npx vitest run
+npm test
