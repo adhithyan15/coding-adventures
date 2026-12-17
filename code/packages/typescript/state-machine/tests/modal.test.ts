@@ -2,7 +2,7 @@
  * Tests for the Modal State Machine implementation.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { DFA } from "../src/dfa.js";
 import { ModalStateMachine } from "../src/modal.js";
 import { transitionKey } from "../src/types.js";

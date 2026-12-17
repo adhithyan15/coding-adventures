@@ -11,7 +11,7 @@
  * 7. Classic examples
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { EPSILON, NFA } from "../src/nfa.js";
 import { transitionKey } from "../src/types.js";
 
@@ -222,7 +222,7 @@ describe("Epsilon Closure", () => {
   it("should compute closure for multiple states", () => {
     const nfa = makeEpsilonChain();
     const result = nfa.epsilonClosure(new Set(["q0", "q3"]));
-    expect(result).toEqual(new Set(["q0", "q1", "q2", "q3"]));
+    expect([...result].sort()).toEqual(["q0", "q1", "q2", "q3"]);
   });
 
   it("should return empty set for empty input", () => {
