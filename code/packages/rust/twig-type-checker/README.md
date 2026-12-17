@@ -19,6 +19,13 @@ unsafe; calls and unsupported expressions are unknown. Strict mode refuses
 unsafe and unknown outcomes, lenient mode diagnoses only known unsafe results,
 and `any` opts out.
 
+`tests/return_warrant_binding.rs` checks both Warrant policy models, all 18
+admitted mode/opt-out/outcome encodings, and refusal of the other 14 encodings.
+It binds finite literal, parameter-range, membership, opaque and kind-mismatch
+cases to real parser/checker records in all three modes. Same-record wrong-input
+and parsed constant-true model controls test the binding. This evaluator-based
+contract does not generate an implementation or prove arbitrary Twig programs.
+
 ## Checks performed
 
 | Check | Example error |

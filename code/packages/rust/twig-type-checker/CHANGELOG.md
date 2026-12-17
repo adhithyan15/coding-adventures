@@ -13,6 +13,10 @@
 
 ### Tests
 
+- Added checked Warrant policy evaluation over all 18 valid Boolean encodings,
+  explicit rejection of 14 invalid encodings, and actual parsed-source checker
+  binding for finite literal/range/member/kind cases in every mode. Wrong-input
+  and parsed constant-true model controls preserve the same refused record.
 - Added parsed-source coverage for return annotation retention, mode behavior,
   range and membership boundaries, parameter identity, duplicate names,
   opaque annotations, and known wrong-kind values.
