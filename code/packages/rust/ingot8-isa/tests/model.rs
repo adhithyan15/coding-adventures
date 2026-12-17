@@ -1,14 +1,22 @@
 //! # The model on its own: the isa-table cross-check and the rules, from the contract
 //!
-//! Everything here runs without an oracle (the oracles are in `tests/oracles.rs`):
+//! Everything here runs without an oracle (the oracles are in `tests/oracles.rs` and
+//! `tests/directed.rs`):
 //!
 //! * the model's decoder against the isa-table data, byte by byte (**exhaustive over the 256
 //!   first bytes**: class, mnemonic, length, access to `M`, bus cycles, defined or not);
-//! * the ALU, `INR`/`DCR`, the rotates and the conditions against an independently written
-//!   reference formulation, over every operand pair (**exhaustive over the 8-bit operand
-//!   space** for each operation);
+//! * the canonical effect record of every first byte, derived from the table row and the
+//!   pre-state (`common::expected_fx`), from many random pre-states;
+//! * the ALU (immediate form, and all eight register/`M` source forms), `INR`/`DCR` of every
+//!   destination, the rotates and the conditions against independently written references
+//!   (16-bit signed arithmetic, a bit loop for parity, bit-by-bit rotates), **exhaustive over the
+//!   operand axes named in each test**; conditions are enumerated over all 16 flag combinations
+//!   and stack depths 0 to 7 (not only depth 1);
 //! * hand-computed examples, one per class, so a failure names the rule it breaks;
 //! * the state and machine API, including every typed error.
+
+mod common;
+use common::expected_fx;
 
 use ingot8_isa::opcodes::{self, defined_count, info};
 use ingot8_isa::state::{StateError, A, H, L, M};
@@ -107,7 +115,7 @@ fn the_table_cycles_are_the_documented_cpi_function() {
     let mut halted = State::reset();
     halted.halted = true;
     let r = step(&halted, &ext(0x7C, 0, 0));
-    assert_eq!((r.fx.cycles, r.fx.clocks()), (0, 1));
+    assert_eq!((r.fx.cycles, r.fx.clocks()), (0, 1u16));
     // Max 3 bus cycles = 9 clocks, min 1 = 3 clocks.
     let max = (0..=255u8).map(|b| info(b).cycles).max().unwrap();
     assert_eq!(max, 3);
@@ -180,6 +188,51 @@ fn alu_exhaustive_over_all_operands_and_carries() {
 }
 
 #[test]
+fn alu_every_register_and_memory_form_exhaustive_against_the_reference() {
+    // All 8 operations x all 8 source codes (6 = M) x every A x every second operand x CY.
+    for op in 0..8u8 {
+        let aop = [
+            AluOp::Add,
+            AluOp::Adc,
+            AluOp::Sub,
+            AluOp::Sbb,
+            AluOp::Ana,
+            AluOp::Xra,
+            AluOp::Ora,
+            AluOp::Cmp,
+        ][op as usize];
+        for src in 0..8u8 {
+            for a in 0..=255u8 {
+                for b in 0..=255u8 {
+                    for cy in [false, true] {
+                        let mut s = st(0x10, a, flags(cy, false, false, false));
+                        let mut e = ext(0x80 | op << 3 | src, 0, 0);
+                        let bb = if src == A { a } else { b };
+                        if src == M {
+                            e.mval = b;
+                        } else if src != A {
+                            s.set_reg(src, b);
+                        }
+                        let (r, carry, writes) = reference(aop, a, bb, cy);
+                        let got = step(&s, &e).next;
+                        assert_eq!(
+                            got.a(),
+                            if writes { r } else { a },
+                            "op {op} src {src} {a:#x} {b:#x} {cy}"
+                        );
+                        assert_eq!(
+                            got.flags,
+                            flags(carry, r == 0, r & 0x80 != 0, parity_even(r)),
+                            "op {op} src {src} {a:#x} {b:#x} {cy}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn alu_register_and_memory_forms_read_the_right_source() {
     // ADD x for every source code: the register's value, or `mval` for M (code 6).
     for src in 0..8u8 {
@@ -230,18 +283,34 @@ fn cmp_leaves_a_alone_and_sets_flags_of_a_minus_b() {
 // ------------------------------------------------------------- INR / DCR / rotates --
 
 #[test]
-fn inr_dcr_exhaustive_leave_carry_alone() {
-    for v in 0..=255u8 {
-        for cy in [false, true] {
-            for (byte, delta) in [(0x08u8, 1u8), (0x09, 0xFF)] {
-                // INR C / DCR C
-                let mut s = st(0x20, 0, flags(cy, true, true, true));
-                s.set_reg(1, v);
-                let got = step(&s, &ext(byte, 0, 0)).next;
-                let r = v.wrapping_add(delta);
-                assert_eq!(got.reg(1), Some(r));
-                assert_eq!(got.flags, flags(cy, r == 0, r & 0x80 != 0, parity_even(r)));
-                assert_eq!(got.pc(), 0x21);
+fn inr_dcr_every_destination_and_value_leave_carry_alone() {
+    for dest in 0..8u8 {
+        for v in 0..=255u8 {
+            for cy in [false, true] {
+                for (byte, delta) in [(dest << 3, 1u8), (dest << 3 | 1, 0xFF)] {
+                    let mut s = st(0x20, 0x55, flags(cy, true, true, true));
+                    s.set_reg(H, 0x12);
+                    s.set_reg(L, 0x34);
+                    if dest != M {
+                        s.set_reg(dest, v);
+                    }
+                    let mut e = ext(byte, 0, 0);
+                    e.mval = v;
+                    let r = step(&s, &e);
+                    let want = v.wrapping_add(delta);
+                    if dest == M {
+                        assert!(r.fx.mem_we);
+                        assert_eq!((r.fx.mem_addr, r.fx.mem_wdata), (0x1234, want));
+                    } else {
+                        assert_eq!(r.next.reg(dest), Some(want), "{byte:#04x} v={v:#x}");
+                        assert!(!r.fx.mem_we);
+                    }
+                    assert_eq!(
+                        r.next.flags,
+                        flags(cy, want == 0, want & 0x80 != 0, parity_even(want))
+                    );
+                    assert_eq!(r.next.pc(), 0x21);
+                }
             }
         }
     }
@@ -267,17 +336,61 @@ fn inr_and_dcr_on_memory_are_read_modify_write() {
     assert_eq!((r.fx.mem_wdata, r.next.flags.s), (0xFF, true));
 }
 
+/// The bits of a byte, least significant first.
+fn bits(v: u8) -> [bool; 8] {
+    std::array::from_fn(|i| v >> i & 1 == 1)
+}
+
+fn from_bits(b: [bool; 8]) -> u8 {
+    b.iter()
+        .enumerate()
+        .fold(0, |acc, (i, &x)| acc | u8::from(x) << i)
+}
+
+/// A rotate written bit by bit, from the picture of the 9-bit ring `CY A7 A6 .. A0`:
+/// `RLC` and `RRC` rotate the 8-bit ring and copy the bit that wrapped into `CY`;
+/// `RAL` and `RAR` rotate the 9-bit ring that includes `CY`.
+fn rotate_reference(kind: u8, a: u8, cy: bool) -> (u8, bool) {
+    let old = bits(a);
+    let mut new = [false; 8];
+    match kind {
+        0 => {
+            // RLC: new[i+1] = old[i], new[0] = old[7], CY = old[7]
+            for i in 0..8 {
+                new[(i + 1) % 8] = old[i];
+            }
+            (from_bits(new), old[7])
+        }
+        1 => {
+            // RRC: new[i] = old[i+1], new[7] = old[0], CY = old[0]
+            for i in 0..8 {
+                new[i] = old[(i + 1) % 8];
+            }
+            (from_bits(new), old[0])
+        }
+        2 => {
+            // RAL: new[i+1] = old[i], new[0] = CY, CY = old[7]
+            new[1..8].copy_from_slice(&old[..7]);
+            new[0] = cy;
+            (from_bits(new), old[7])
+        }
+        _ => {
+            // RAR: new[i] = old[i+1], new[7] = CY, CY = old[0]
+            new[..7].copy_from_slice(&old[1..8]);
+            new[7] = cy;
+            (from_bits(new), old[0])
+        }
+    }
+}
+
 #[test]
-fn rotates_exhaustive() {
+fn rotates_exhaustive_against_a_bit_by_bit_reference() {
     for a in 0..=255u8 {
         for cy in [false, true] {
             let before = flags(cy, true, true, false);
-            for (byte, want_a, want_cy) in [
-                (0x02u8, a.rotate_left(1), a & 0x80 != 0),
-                (0x0A, a.rotate_right(1), a & 1 != 0),
-                (0x12, (a << 1) | u8::from(cy), a & 0x80 != 0),
-                (0x1A, (a >> 1) | (u8::from(cy) << 7), a & 1 != 0),
-            ] {
+            for kind in 0..4u8 {
+                let byte = kind << 3 | 0x02; // 0x02 0x0A 0x12 0x1A
+                let (want_a, want_cy) = rotate_reference(kind, a, cy);
                 let got = step(&st(0, a, before), &ext(byte, 0, 0)).next;
                 assert_eq!(got.a(), want_a, "{byte:#04x} a={a:#x} cy={cy}");
                 // CY only: z s p are untouched.
@@ -377,46 +490,50 @@ fn jump_target_ignores_the_top_two_bits_of_the_high_byte() {
 }
 
 #[test]
-fn conditions_over_every_flag_combination() {
-    for bits in 0..16u8 {
-        let f = flags(bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
-        let flag_of = |ccc: u8| [f.cy, f.z, f.s, f.p][ccc as usize];
-        for ccc in 0..4u8 {
-            for sense in [false, true] {
-                let taken = flag_of(ccc) == sense;
-                let t = u8::from(sense);
-                // JMP-if: 01 CCC T00; CAL-if: 01 CCC T10; RET-if: 00 CCC 0T1 -> 011 / 111
-                let jcc = 0x40 | ccc << 3 | t << 2;
-                let ccc_byte = 0x42 | ccc << 3 | t << 2;
-                let rcc = 0x03 | ccc << 3 | t << 2;
-                let mut s = st(0x100, 0, f);
-                s.stack[1] = 0x0777;
-                s.depth = 1;
-                let j = step(&s, &ext(jcc, 0x34, 0x12));
-                assert_eq!(
-                    j.next.pc(),
-                    if taken { 0x1234 } else { 0x103 },
-                    "J {ccc} {sense} {f:?}"
-                );
-                assert_eq!(j.next.depth, 1);
-                let c = step(&s, &ext(ccc_byte, 0x34, 0x12));
-                if taken {
-                    assert_eq!(
-                        (c.next.pc(), c.next.stack[1], c.next.depth),
-                        (0x1234, 0x103, 2)
-                    );
-                    assert_eq!(c.next.stack[2], 0x0777);
-                } else {
-                    assert_eq!((c.next.pc(), c.next.depth), (0x103, 1));
+fn conditions_over_every_flag_combination_and_depth() {
+    for depth in 0..=7u8 {
+        for bits in 0..16u8 {
+            let f = flags(bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0);
+            let flag_of = |ccc: u8| [f.cy, f.z, f.s, f.p][ccc as usize];
+            for ccc in 0..4u8 {
+                for sense in [false, true] {
+                    let taken = flag_of(ccc) == sense;
+                    let t = u8::from(sense);
+                    // J-if: 01 CCC T00; C-if: 01 CCC T10; R-if: 00 CCC 0T1 -> 011 / 111
+                    let jcc = 0x40 | ccc << 3 | t << 2;
+                    let ccc_byte = 0x42 | ccc << 3 | t << 2;
+                    let rcc = 0x03 | ccc << 3 | t << 2;
+                    let mut s = st(0x100, 0, f);
+                    s.stack = [
+                        0x100, 0x0777, 0x0666, 0x0555, 0x0444, 0x0333, 0x0222, 0x0111,
+                    ];
+                    s.depth = depth;
+                    let j = step(&s, &ext(jcc, 0x34, 0x12));
+                    let mut want = s;
+                    want.stack[0] = if taken { 0x1234 } else { 0x103 };
+                    assert_eq!(j.next, want, "J {ccc} {sense} {f:?} depth {depth}");
+                    let c = step(&s, &ext(ccc_byte, 0x34, 0x12));
+                    let mut want = s;
+                    if taken {
+                        want.stack = [
+                            0x1234, 0x103, 0x0777, 0x0666, 0x0555, 0x0444, 0x0333, 0x0222,
+                        ];
+                        want.depth = (depth + 1).min(7);
+                    } else {
+                        want.stack[0] = 0x103;
+                    }
+                    assert_eq!(c.next, want, "C {ccc} {sense} {f:?} depth {depth}");
+                    let r = step(&s, &ext(rcc, 0, 0));
+                    let mut want = s;
+                    if taken {
+                        want.stack = [0x0777, 0x0666, 0x0555, 0x0444, 0x0333, 0x0222, 0x0111, 0];
+                        want.depth = depth.saturating_sub(1);
+                    } else {
+                        want.stack[0] = 0x101;
+                    }
+                    assert_eq!(r.next, want, "R {ccc} {sense} {f:?} depth {depth}");
+                    assert_eq!((r.fx.cycles, j.fx.cycles, c.fx.cycles), (1, 3, 3));
                 }
-                let r = step(&s, &ext(rcc, 0, 0));
-                if taken {
-                    assert_eq!((r.next.pc(), r.next.depth), (0x0777, 0));
-                } else {
-                    assert_eq!((r.next.pc(), r.next.depth), (0x101, 1));
-                }
-                assert_eq!(r.fx.cycles, 1);
-                assert_eq!((j.fx.cycles, c.fx.cycles), (3, 3));
             }
         }
     }
@@ -728,4 +845,75 @@ fn op_naming_is_complete() {
     assert_eq!(decode(0xFF), Op::Hlt);
     assert_eq!(decode(0x04), Op::Undefined);
     assert_eq!(decode(0x04).mnemonic(), "-");
+}
+
+/// The canonical effect record, for every first byte, from many random running pre-states,
+/// against a derivation from the isa-table row and the pre-state alone. Also: a running state
+/// stays inside the invariants (this is what catches a `fault` set without `halted`).
+#[test]
+fn effect_record_of_every_byte_is_the_table_derived_canonical_form() {
+    let mut x = 0x9E37_79B9_7F4A_7C15u64;
+    let mut next = move || {
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    };
+    for _ in 0..300 {
+        let mut s = State::reset();
+        for code in [0u8, 1, 2, 3, 4, 5, 7] {
+            s.set_reg(code, (next() >> 32) as u8);
+        }
+        let n = next();
+        s.flags = flags(n & 1 != 0, n & 2 != 0, n & 4 != 0, n & 8 != 0);
+        for w in s.stack.iter_mut() {
+            *w = (next() >> 40) as u16 & 0x3FFF;
+        }
+        s.depth = (next() % 8) as u8;
+        assert_eq!(s.check(), Ok(()));
+        let e = Ext {
+            b0: 0,
+            b1: (next() >> 24) as u8,
+            b2: (next() >> 32) as u8,
+            mval: (next() >> 16) as u8,
+            pin: (next() >> 8) as u8,
+        };
+        for b in 0..=255u8 {
+            let e = Ext { b0: b, ..e };
+            let r = step(&s, &e);
+            assert_eq!(r.fx, expected_fx(b, &s, &e), "{b:#04x}");
+            assert_eq!(r.next.check(), Ok(()), "{b:#04x}: invariants");
+            assert_eq!(
+                r.next.fault,
+                !decode(b).is_defined(),
+                "{b:#04x}: fault only for undefined"
+            );
+        }
+    }
+}
+
+#[test]
+fn clocks_cannot_overflow() {
+    for cycles in 0..=255u8 {
+        let fx = Fx {
+            cycles,
+            ..Fx::default()
+        };
+        assert_eq!(
+            fx.clocks(),
+            if cycles == 0 {
+                1
+            } else {
+                3 * u16::from(cycles)
+            }
+        );
+    }
+    assert_eq!(
+        Fx {
+            cycles: 255,
+            ..Fx::default()
+        }
+        .clocks(),
+        765
+    );
 }

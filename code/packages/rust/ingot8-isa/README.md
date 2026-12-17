@@ -74,12 +74,20 @@ assert_eq!(r.fx.cycles, 2); // two bus cycles: two instruction fetches
 
 ## What is checked, and at which rung (VER18: `tested < bounded < exhaustive < checked`)
 
+"Exhaustive" below always means exhaustive over the axes the row names, and no more.
+
 | Claim | Rung | Where |
 |---|---|---|
-| model equals **both oracles** on all 193 defined bytes: registers, flags, PC and the 8 stack words, depth, halted, the whole memory, the input and output latches | **tested** (randomised reachable states: 4 campaigns x 120 states x 256 bytes, each state on the model and the simulator, and on the gate-level model at every state of two campaigns and every second state of the other two) | `tests/oracles.rs` |
-| the 63 undefined bytes: oracles refuse atomically, model faults atomically | tested, same states | `tests/oracles.rs`, `tests/model.rs` |
+| model equals **both oracles** on all 256 first bytes from randomised reachable states: registers, flags, PC and the 8 stack words, depth, halted, the whole memory, the input and output latches; plus the effect record against the isa-table-derived canonical form and the oracle trace (`M` address and value written) | **tested**: 4 campaigns x 144 states, each state run on the model, the simulator and the gate-level model; **only 56 to 67 distinct (registers, flags, depth) contexts per campaign**, because each walk is tested at one to three program counters | `tests/oracles.rs` |
+| the same, from every (stack depth `0..=7` x one of the 10 flag combinations an ALU instruction can leave) state, all 256 bytes, simulator on all 80 states and gate-level on every fourth | **exhaustive over those 80 states**, with random registers and operands | `lockstep_grid_depth_by_flags` |
+| every `JMP`, `Jcc`, `CAL`, `Ccc`, `RET`, `Rcc`, `RST` byte (42) and all 63 undefined bytes, from 10 flag combinations x depths `0..=9` x 5 program counters (mid-memory and `0x3FFC..=0x3FFF`), operand pair rotating over 6 pairs; every conditional byte taken and not taken at every depth `0..=7` | **exhaustive** over bytes x flags x depths x program counters; the operand pair is sampled (one of 6 per case); gate-level on every third state | `control_flow_every_byte_flags_depths_and_page_end` |
+| every `IN` port and `OUT` byte (incl. `0x32`, `0x3A`) x 10 flag combinations x 5 (input latch, output latch, `A`) value combinations from `{0x00, 0xFF, random}` | **exhaustive** over those axes, both oracles | `io_every_port_byte_flags_and_values` |
+| ALU: 8 operations x every `A` x every second operand x `CY` x 9 source forms (immediate, `B C D E H L`, `A`, `M` with `H[7:6]` set) | **exhaustive** against the simulator; the six boundary values `00 01 7F 80 FE FF` against the gate-level model | `tests/directed.rs` |
+| `INR`/`DCR`: 8 destinations (`M` incl.) x all 256 values x 10 flag states (5 flag sources x `CY`) | **exhaustive** against the simulator (and the byte in memory for `M`); boundary values against the gate-level model | `tests/directed.rs` |
+| rotates: 4 x all 256 `A` x `CY` | **exhaustive** against both oracles | `tests/directed.rs` |
 | model decoder equals the isa-table on class, mnemonic, length, `M` access, bus cycles, defined | **exhaustive** over the 256 first bytes | `tests/model.rs` |
-| ALU, `INR`/`DCR`, rotates against an independently written reference | **exhaustive** over every operand (and carry) | `tests/model.rs` |
+| canonical effect record of every first byte from 300 random pre-states, derived from the table row and the pre-state only; running states keep the invariants | **tested** | `tests/model.rs` |
+| ALU (immediate and all 8 source forms), `INR`/`DCR` of every destination, rotates (bit-by-bit reference), conditions (16 flag combinations x depths `0..=7`) against independent references, no oracle | **exhaustive** over the operand axes | `tests/model.rs` |
 
 Nothing here is claimed at `checked`: that needs the symbolic form and the miter against the netlist
 (I8-04b, I8-20).
@@ -108,5 +116,5 @@ The oracle-ledger facts F4, F7 to F13 of ING07 are each pinned by a named test.
 ## Running
 
 ```bash
-cargo test --release -p ingot8-isa     # the gate-level oracle makes the lock-step campaigns take about 30 s
+cargo test --release -p ingot8-isa     # about 45 s; the gate-level oracle dominates
 ```

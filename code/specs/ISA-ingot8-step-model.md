@@ -381,9 +381,9 @@ from the text above, each recorded here because the contract is amended in the s
    otherwise; `mem_wdata` is 0 unless `mem_we`; `io_port` is set for `IN` and `OUT` only; `io_wdata`
    is `A` for `OUT` only; a halted state has an all-zero `fx`. Section 3 said "`mem_addr` is
    `{H[5:0], L}`" for rows that write; the don't-care fields are fixed to 0 so two `fx` are equal
-   exactly when the observable effect is.
+   exactly when the observable effect is. `Fx::clocks` returns 16 bits (3 x a public byte cannot overflow); `tests/common::expected_fx` states the canonical form independently, from the table row and the pre-state, and every byte is checked against it.
 4. **`opcodes` wraps `ingot8-isa-table-check`** (which `include_str!`s the committed
-   `isa-table.tsv`), so there is one source of the data. `step` never reads it; `tests/model.rs`
+   `isa-table.tsv`), so there is one source of the data, and `OpInfo` carries every table column (`dst`, `src`, `cond`, `sense`, `port`, `bus` included). `step` never reads it; `tests/model.rs`
    compares the two byte by byte (exhaustive over the 256 first bytes).
 5. **The lock-step runs over reachable states only.** The oracles have no setters, so a state is
    reached by running code from reset: random 16 KiB images (uniform, call-heavy, return-heavy,
@@ -393,10 +393,15 @@ from the text above, each recorded here because the contract is amended in the s
    and a push shifts, so garbage above `depth` is not reachable from reset. The model's push and pop
    on such unreachable states follow section 4.1 and are pinned by a unit test against the
    formulas, **not** against an oracle.
-6. **Rung.** Equality with both oracles is **tested** (a large randomised sample, not an
-   enumeration); the model decoder against the table is **exhaustive over the 256 first bytes**; the
-   ALU, `INR`/`DCR` and rotates against an independent reference are **exhaustive over the operand
-   space**. Nothing is claimed at `checked`.
+6. **Rung.** Equality with both oracles over the randomised campaigns is **tested** (4 campaigns of
+   144 states, 56 to 67 distinct (registers, flags, depth) contexts each: a sample, not an
+   enumeration). The following are **exhaustive over the axes they name** and no more: the model
+   decoder against the table over the 256 first bytes; the ALU (8 operations x every `A` x every
+   second operand x `CY` x 9 source forms) against the simulator, and `INR`/`DCR` of every
+   destination and the rotates, with the six boundary values against the gate-level model; every
+   control-transfer byte and all 63 undefined bytes x 10 flag combinations x depths `0..=9` x the
+   page-end program counters (operand pair sampled); a depth x flags grid of 80 states x 256 bytes;
+   every `IN`/`OUT` byte x flags x latch/pin/`A` values. Nothing is claimed at `checked`.
 7. **Disagreements found with the oracles: none unplanned.** The by-design differences (section 4
    "Undefined", "Halted"; section 6, F13) are tagged and counted by the harness, not hidden. No oracle
    crate was edited.

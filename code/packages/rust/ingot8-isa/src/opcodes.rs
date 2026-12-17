@@ -127,8 +127,20 @@ pub struct OpInfo {
     pub mnemonic: String,
     /// Its class.
     pub class: Class,
+    /// Register written (a letter of `B C D E H L M A`), if any.
+    pub dst: Option<char>,
+    /// Register read as the explicit operand, if any.
+    pub src: Option<char>,
+    /// The flag tested by a conditional transfer (`C Z S P`), if any.
+    pub cond: Option<char>,
+    /// `T` (taken when the flag is set) or `F` (taken when clear), if conditional.
+    pub sense: Option<char>,
+    /// The port of `IN` (0..=7) or the 5-bit field of `OUT`, if any.
+    pub port: Option<u8>,
     /// How it touches `M`.
     pub mem: MemAccess,
+    /// The bus-cycle types in order (`IF`, `MR`, `MW`, `IO`).
+    pub bus: Vec<String>,
     /// Bus cycles (three clocks each) for a running core, 1..=3 (the model's own count is
     /// [`crate::step::cycles_of`]).
     pub cycles: u8,
@@ -153,7 +165,13 @@ pub fn table() -> &'static [OpInfo; 256] {
                 length: r.length as u8,
                 mnemonic: r.mnemonic.clone(),
                 class: Class::from_name(&r.class).expect("the committed table names a known class"),
+                dst: r.dst,
+                src: r.src,
+                cond: r.cond,
+                sense: r.sense,
+                port: r.port,
                 mem: r.mem,
+                bus: r.bus.clone(),
                 cycles: r.cycles as u8,
             })
             .collect();

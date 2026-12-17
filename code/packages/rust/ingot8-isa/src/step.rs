@@ -105,11 +105,14 @@ pub struct Fx {
 impl Fx {
     /// The clocks the netlist spends on the step, READY high: 3 per bus cycle, and one clock
     /// for the halted stutter (contract section 5).
-    pub fn clocks(&self) -> u8 {
+    ///
+    /// The result is 16 bits wide because `cycles` is a public byte: any value of it has a
+    /// defined clock count, with no overflow.
+    pub fn clocks(&self) -> u16 {
         if self.cycles == 0 {
             1
         } else {
-            3 * self.cycles
+            3 * u16::from(self.cycles)
         }
     }
 }

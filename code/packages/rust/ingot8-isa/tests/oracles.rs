@@ -45,6 +45,10 @@ use coding_adventures_intel8008_simulator::{
 };
 use ingot8_isa::{decode, Class, Machine, Op, State};
 
+mod common;
+use common::{expected_fx, flag_program, flags_of};
+use std::collections::{BTreeMap, HashSet};
+
 // ------------------------------------------------------------------ random numbers --
 
 /// xorshift64*: deterministic, so a failure reproduces from its seed.
@@ -164,6 +168,53 @@ impl Trio {
         }
     }
 
+    /// Execute machine code at the program counter, on all three, comparing the model with the
+    /// simulator after each instruction.
+    fn exec(&mut self, code: &[u8], steps: usize) {
+        let pc = self.m.state.pc();
+        assert!(usize::from(pc) + code.len() <= 0x4000, "code must fit");
+        for (i, &v) in code.iter().enumerate() {
+            self.poke(pc + i as u16, v);
+        }
+        for _ in 0..steps {
+            self.m.step();
+            self.sim.step().expect("exec");
+            self.gate.step().expect("exec");
+            assert_eq!(
+                diff(&self.m, &self.sim.snapshot()),
+                None,
+                "exec: model vs simulator"
+            );
+        }
+    }
+
+    /// Leave flag combination `idx` (`0..10`: the ten an ALU instruction can produce), by
+    /// running `MVI A,r ; ORA A` and, for `CY`, `MVI A,0x80 ; RLC`.
+    fn force_flags(&mut self, idx: usize) {
+        let code = flag_program(idx);
+        // 2 instructions for the flag source, 2 more when CY is also set.
+        self.exec(&code, if code.len() > 3 { 4 } else { 2 });
+        let (cy, z, s, p) = flags_of(idx);
+        assert_eq!(
+            (
+                self.m.state.flags.cy,
+                self.m.state.flags.z,
+                self.m.state.flags.s,
+                self.m.state.flags.p
+            ),
+            (cy, z, s, p)
+        );
+    }
+
+    /// Give all eight input latches the given values, on all three machines.
+    fn set_ports(&mut self, ports: [u8; 8]) {
+        for (p, &v) in ports.iter().enumerate() {
+            self.m.input[p] = v;
+            self.sim.set_input_port(p, v).unwrap();
+            self.gate.set_input_port(p, v).unwrap();
+        }
+    }
+
     /// Execute `n` plain `CAL`s to random addresses: the depth becomes `min(n, 7)` and the
     /// stack words are the (random) return addresses.
     fn force_calls(&mut self, n: usize, rng: &mut Rng) {
@@ -172,7 +223,7 @@ impl Trio {
             if u32::from(pc) + 3 > 0x4000 {
                 return;
             }
-            let target = (rng.next() & 0x3FF8) as u16 + 0x0004;
+            let target = 0x0100 + (rng.next() % 0x3E00) as u16;
             for (i, v) in [0x7E, (target & 0xFF) as u8, (target >> 8) as u8]
                 .into_iter()
                 .enumerate()
@@ -284,8 +335,50 @@ struct Counts {
     garbage_beyond_depth: usize,
     h_high_bits: usize,
     pc_end: usize,
-    taken_and_not: usize,
     states: usize,
+    /// Conditional instructions executed, by `(byte, starting depth, taken)`.
+    cond: BTreeMap<(u8, u8, bool), usize>,
+    /// States seen, by `(depth, flags as cy z s p bits)`.
+    flag_depth: BTreeMap<(u8, u8), usize>,
+    /// Distinct starting contexts `(registers, flags, depth)`.
+    contexts: HashSet<([u8; 7], u8, u8)>,
+}
+
+fn flag_bits(f: &ingot8_isa::Flags) -> u8 {
+    u8::from(f.cy) << 3 | u8::from(f.z) << 2 | u8::from(f.s) << 1 | u8::from(f.p)
+}
+
+/// Record what kind of state a test starts from.
+fn note_state(c: &mut Counts, s: &State) {
+    c.states += 1;
+    c.depth[usize::from(s.depth)] += 1;
+    *c.flag_depth
+        .entry((s.depth, flag_bits(&s.flags)))
+        .or_default() += 1;
+    c.contexts.insert((*s.regs(), flag_bits(&s.flags), s.depth));
+    if s.stack[usize::from(s.depth) + 1..].iter().any(|&w| w != 0) {
+        c.garbage_beyond_depth += 1;
+    }
+    if s.reg(4).unwrap() & 0xC0 != 0 {
+        c.h_high_bits += 1;
+    }
+    if s.pc() >= 0x3FFC {
+        c.pc_end += 1;
+    }
+}
+
+/// Was a conditional instruction taken from `pre`? Written from the table's `cond` and `sense`
+/// columns, not from the model's decoder.
+fn taken_from_table(byte: u8, pre: &State) -> Option<bool> {
+    let row = ingot8_isa::opcodes::info(byte);
+    let (cond, sense) = (row.cond?, row.sense?);
+    let flag = match cond {
+        'C' => pre.flags.cy,
+        'Z' => pre.flags.z,
+        'S' => pre.flags.s,
+        _ => pre.flags.p,
+    };
+    Some(flag == (sense == 'T'))
 }
 
 // -------------------------------------------------------------------- one first byte --
@@ -315,6 +408,9 @@ fn one_case(t: &Trio, byte: u8, b1: u8, b2: u8, with_gate: bool, c: &mut Counts)
     let avail = 0x4000 - pc as usize;
     let pre_sim = sim.snapshot();
 
+    let pre_state = m.state;
+    let pre_ext = m.ext();
+    let want_fx = expected_fx(byte, &pre_state, &pre_ext);
     let sim_result = sim.step();
     let gate_result = gate.as_mut().map(|g| g.step());
 
@@ -346,6 +442,7 @@ fn one_case(t: &Trio, byte: u8, b1: u8, b2: u8, with_gate: bool, c: &mut Counts)
         let before = m.state;
         let r = m.step();
         assert!(r.fx.fault && r.fx.cycles == 1 && r.next.halted && r.next.fault);
+        assert_eq!(r.fx, want_fx, "{byte:#04x}: undefined byte effect record");
         // Atomic: only halted and fault differ, and the program counter did not advance.
         let mut expect = before;
         expect.halted = true;
@@ -384,14 +481,26 @@ fn one_case(t: &Trio, byte: u8, b1: u8, b2: u8, with_gate: bool, c: &mut Counts)
                 "{byte:#04x} gate-level state"
             );
         }
-        wrap_check(&t.m.state, &m, byte, pc, len);
+        wrap_check(&t.m.state, &m, byte, pc, len, &want_fx);
         return;
     }
 
     // The ordinary case: all three run it and must agree on everything.
     let trace = sim_result.expect("simulator runs a defined byte that fits");
     let r = m.step();
-    assert!(!r.fx.fault);
+    assert!(
+        !r.fx.fault && !r.next.fault,
+        "{byte:#04x}: a defined byte cannot fault"
+    );
+    assert_eq!(
+        r.next.check(),
+        Ok(()),
+        "{byte:#04x}: the state invariants hold"
+    );
+    assert_eq!(
+        r.fx, want_fx,
+        "{byte:#04x}: the effect record is the canonical one"
+    );
     assert_eq!(
         diff(&m, &sim.snapshot()),
         None,
@@ -441,31 +550,28 @@ fn one_case(t: &Trio, byte: u8, b1: u8, b2: u8, with_gate: bool, c: &mut Counts)
         );
         c.defined_gate += 1;
     }
-    // A conditional instruction should be seen both ways over the run.
-    if matches!(op.class(), Class::Jcc | Class::Ccc | Class::Rcc) {
-        c.taken_and_not += 1;
+    // Conditional instructions are counted by direction and starting depth.
+    if let Some(taken) = taken_from_table(byte, &pre_state) {
+        *c.cond.entry((byte, pre_state.depth, taken)).or_default() += 1;
     }
 }
 
-/// F13 (recorded difference): the oracles refused, so check the model's wrap against the model
-/// itself run at an unwrapped program counter. Everything except the program-counter words must
-/// be identical to the unwrapped run, and the program-counter words must be what a 14-bit wrap
-/// gives.
-fn wrap_check(pre: &State, m: &Machine, byte: u8, pc: u16, len: usize) {
+/// F13 (recorded difference): the oracles refused, so check the model's wrap two ways. The
+/// model is run at an unwrapped program counter (everything except the program-counter words
+/// must be identical, and those must be what a 14-bit wrap gives); and the environment's own
+/// path, `Machine::ext` then `step`, must give the same result as the hand-built bytes, which
+/// is what exercises the wrapping fetch of `b1` and `b2` at `0x3FFC..=0x3FFF`.
+fn wrap_check(pre: &State, m: &Machine, byte: u8, pc: u16, len: usize, want_fx: &ingot8_isa::Fx) {
     use ingot8_isa::{step, Ext};
     let ext = Ext {
         b0: byte,
         b1: m.peek(pc.wrapping_add(1)),
         b2: m.peek(pc.wrapping_add(2)),
         mval: m.peek(pre.m_address()),
-        pin: 0,
-    };
-    // `IN` takes its byte from the port, which the machine knows.
-    let ext = Ext {
         pin: m.ext().pin,
-        ..ext
     };
-    let wrapped = step(pre, &ext).next;
+    let by_hand = step(pre, &ext);
+    let wrapped = by_hand.next;
     let mut relocated = *pre;
     relocated.stack[0] = 0x1000;
     let plain = step(&relocated, &ext).next;
@@ -478,11 +584,23 @@ fn wrap_check(pre: &State, m: &Machine, byte: u8, pc: u16, len: usize) {
         want.stack[1] = pc_next; // a call pushed the wrapped return address
     }
     assert_eq!(wrapped, want, "wrapped step of {byte:#04x} at {pc:#06x}");
+    assert_eq!(by_hand.fx, *want_fx, "{byte:#04x}: wrapped effect record");
+    // The same step through the environment (Machine::ext reads the bytes itself).
+    let mut through_machine = m.clone();
+    assert_eq!(
+        through_machine.ext(),
+        ext,
+        "{byte:#04x} at {pc:#06x}: Machine::ext"
+    );
+    let got = through_machine.step();
+    assert_eq!(got.next, wrapped, "{byte:#04x} at {pc:#06x}: Machine::step");
+    assert_eq!(got.fx, by_hand.fx);
 }
 
 // ------------------------------------------------------------------ image generation --
 
-/// A random 16 KiB image in one of four mixes.
+/// A random 16 KiB image in one of six mixes (uniform, call-heavy, return-heavy, ALU-heavy,
+/// `MVI`-heavy, `M`/port-heavy).
 fn image(rng: &mut Rng, kind: usize) -> Vec<u8> {
     let call_like = [
         0x7E, 0x42, 0x4A, 0x52, 0x5A, 0x46, 0x4E, 0x56, 0x5E, 0x05, 0x0D, 0x15, 0x1D,
@@ -515,16 +633,14 @@ fn image(rng: &mut Rng, kind: usize) -> Vec<u8> {
 
 /// The program-counter positions each state is tested at.
 fn pcs(rng: &mut Rng, round: usize) -> Vec<Option<u16>> {
-    let mut v = vec![None]; // wherever the walk ended
-    v.push(Some((rng.next() & 0x3FFF) as u16));
-    match round % 4 {
-        0 => v.push(Some(0x3FFC)),
-        1 => v.push(Some(0x3FFD)),
-        2 => v.push(Some(0x3FFE)),
-        _ => v.push(Some(0x3FFF)),
+    // Wherever the walk ended; usually also one page-end PC (the page-end rules are enumerated
+    // in `control_flow_every_byte_flags_depths_and_page_end`); sometimes a random PC.
+    let mut v = vec![None];
+    if !round.is_multiple_of(3) {
+        v.push(Some(0x3FFC + (round % 4) as u16));
     }
-    if round.is_multiple_of(5) {
-        v.push(Some(0));
+    if round.is_multiple_of(4) {
+        v.push(Some((rng.next() & 0x3FFF) as u16));
     }
     v
 }
@@ -554,8 +670,9 @@ fn campaign(seed: u64, images: usize, walks: usize, gate_every: usize) -> Counts
             let mut pure_forced = false;
             if !walk_no.is_multiple_of(3) {
                 forced_no += 1;
-                t.force_regs(&mut rng);
                 t.force_calls((forced_no / 2) % 9, &mut rng);
+                t.force_flags(rng.below(10) as usize);
+                t.force_regs(&mut rng);
                 pure_forced = forced_no.is_multiple_of(2); // no random walk after it: the depth is exact
             }
             let steps = if pure_forced {
@@ -574,20 +691,7 @@ fn campaign(seed: u64, images: usize, walks: usize, gate_every: usize) -> Counts
                 if let Some(p) = pc {
                     at.jump_to(p);
                 }
-                c.states += 1;
-                c.depth[usize::from(at.m.state.depth)] += 1;
-                if at.m.state.stack[usize::from(at.m.state.depth) + 1..]
-                    .iter()
-                    .any(|&w| w != 0)
-                {
-                    c.garbage_beyond_depth += 1;
-                }
-                if at.m.state.reg(4).unwrap() & 0xC0 != 0 {
-                    c.h_high_bits += 1;
-                }
-                if at.m.state.pc() >= 0x3FFC {
-                    c.pc_end += 1;
-                }
+                note_state(&mut c, &at.m.state);
                 let with_gate = round.is_multiple_of(gate_every);
                 for byte in 0..=255u8 {
                     one_case(&at, byte, rng.byte(), rng.byte(), with_gate, &mut c);
@@ -600,13 +704,34 @@ fn campaign(seed: u64, images: usize, walks: usize, gate_every: usize) -> Counts
 }
 
 fn report(name: &str, c: &Counts) {
-    eprintln!("{name}: {c:?}");
+    eprintln!(
+        "{name}: states {} distinct contexts {} flag combinations {} depths {:?} \
+         defined sim {} gate {} undefined {} truncated {} H[7:6] {} pc-end {}",
+        c.states,
+        c.contexts.len(),
+        c.flag_depth
+            .keys()
+            .map(|k| k.1)
+            .collect::<HashSet<_>>()
+            .len(),
+        c.depth,
+        c.defined_sim,
+        c.defined_gate,
+        c.undefined,
+        c.truncated,
+        c.h_high_bits,
+        c.pc_end
+    );
 }
 
-/// What every campaign must have covered, or the campaign proves less than it says.
+/// What every campaign must have covered, or its result says less than it appears to.
 fn require_coverage(c: &Counts) {
     // 193 defined bytes, each at every state, on both oracles.
     assert_eq!(c.defined_sim + c.truncated, 193 * c.states);
+    assert_eq!(
+        c.defined_gate, c.defined_sim,
+        "the gate-level model ran every case too"
+    );
     assert!(c.states >= 100, "states: {}", c.states);
     for (d, n) in c.depth.iter().enumerate() {
         assert!(*n > 0, "stack depth {d} was never the starting depth");
@@ -615,39 +740,61 @@ fn require_coverage(c: &Counts) {
     assert!(c.pc_end >= 20, "too few states with PC in 0x3FFC..=0x3FFF");
     assert!(c.undefined.is_multiple_of(63) && c.undefined >= 63 * c.states);
     assert!(c.truncated > 0, "the F13 crossing case was never exercised");
-    assert!(c.taken_and_not > 0);
+    // The stack above `depth` is zero in every reachable state (spec section 11.5 relies on it).
+    assert_eq!(c.garbage_beyond_depth, 0);
+    // Flag diversity: random states must not sit near the reset flags.
+    let combos: HashSet<u8> = c.flag_depth.keys().map(|k| k.1).collect();
+    assert!(
+        combos.len() >= 10,
+        "only {} flag combinations",
+        combos.len()
+    );
+    assert!(c.contexts.len() >= 50, "contexts: {}", c.contexts.len());
+}
+
+/// Every conditional byte (8 `Jcc`, 8 `Ccc`, 15 `Rcc`) executed both taken and not taken at
+/// every depth in `depths`.
+fn require_cond_both_ways(c: &Counts, depths: std::ops::RangeInclusive<u8>) {
+    let conds: Vec<u8> = (0..=255u8)
+        .filter(|&b| matches!(decode(b).class(), Class::Jcc | Class::Ccc | Class::Rcc))
+        .collect();
+    assert_eq!(conds.len(), 31);
+    for b in conds {
+        for d in depths.clone() {
+            for taken in [false, true] {
+                assert!(
+                    c.cond.get(&(b, d, taken)).copied().unwrap_or(0) > 0,
+                    "{b:#04x} at depth {d} taken={taken} never executed"
+                );
+            }
+        }
+    }
 }
 
 #[test]
 fn lockstep_campaign_a() {
-    let c = campaign(0x1111_2222_3333_4444, 6, 6, 1);
+    let c = campaign(0x1111_2222_3333_4444, 6, 12, 1);
     report("a", &c);
     require_coverage(&c);
-    assert_eq!(
-        c.defined_gate, c.defined_sim,
-        "the gate-level model ran every case too"
-    );
 }
 
 #[test]
 fn lockstep_campaign_b() {
-    let c = campaign(0x0BAD_CAFE_F00D_0002, 6, 6, 1);
+    let c = campaign(0x0BAD_CAFE_F00D_0002, 6, 12, 1);
     report("b", &c);
     require_coverage(&c);
 }
 
-/// Campaigns c and d run the gate-level model on every second state only (it is slow, and
-/// much slower under coverage instrumentation); the simulator sees every state.
 #[test]
 fn lockstep_campaign_c() {
-    let c = campaign(0xDEAD_BEEF_0000_0003, 6, 6, 2);
+    let c = campaign(0xDEAD_BEEF_0000_0003, 6, 12, 1);
     report("c", &c);
     require_coverage(&c);
 }
 
 #[test]
 fn lockstep_campaign_d() {
-    let c = campaign(0x7777_8888_9999_0004, 6, 6, 2);
+    let c = campaign(0x7777_8888_9999_0004, 6, 12, 1);
     report("d", &c);
     require_coverage(&c);
 }
@@ -951,4 +1098,171 @@ fn bits_7_6_of_h_are_ignored() {
         assert_eq!(t.m.peek(0x2534), 0x99, "H = {h:#04x}");
         assert_eq!(t.m.state.a(), 0x99);
     }
+}
+
+// ------------------------------------------------------- enumerated state differentials --
+
+/// Reset, then reach exactly `depth` nested calls (depth saturates at 7; 8 and 9 calls differ
+/// from 7 only in which return addresses were lost), flag combination `flags` (`0..10`), and
+/// random registers.
+fn prep(t: &mut Trio, rng: &mut Rng, depth: usize, flags: usize) {
+    t.reset(rng);
+    t.force_calls(depth, rng);
+    t.force_flags(flags);
+    t.force_regs(rng);
+}
+
+/// The operand pairs `(b1, b2)` the control-flow runs rotate through: a mid-memory target; bit 13
+/// of the target set with a zero low byte; the top bits of `b2` set; zeros.
+const OPERANDS: [(u8, u8); 6] = [
+    (0x34, 0xD2),
+    (0x00, 0x20),
+    (0xFF, 0x3F),
+    (0x00, 0xFF),
+    (0x00, 0x00),
+    (0x00, 0x3F),
+];
+
+/// Every `JMP`, `Jcc`, `CAL`, `Ccc`, `RET`, `Rcc` and `RST` byte (42 of them), from every one of
+/// the 10 flag combinations an ALU instruction can leave, at stack depths `0..=9` (8 and 9 are
+/// nested calls that lose return addresses), mid-memory and at `0x3FFC..=0x3FFF` (where an
+/// instruction fits only if it is short enough: the oracles refuse the rest and the model
+/// wraps), with the operand pair rotating through [`OPERANDS`]. Full state compared with the
+/// simulator everywhere, and with the gate-level model on every third state. Also all 63
+/// undefined bytes from every one of those states.
+#[test]
+fn control_flow_every_byte_flags_depths_and_page_end() {
+    let bytes: Vec<u8> = (0..=255u8)
+        .filter(|&b| {
+            matches!(
+                decode(b).class(),
+                Class::Jmp
+                    | Class::Jcc
+                    | Class::Cal
+                    | Class::Ccc
+                    | Class::Ret
+                    | Class::Rcc
+                    | Class::Rst
+            )
+        })
+        .collect();
+    assert_eq!(bytes.len(), 1 + 8 + 1 + 8 + 1 + 15 + 8);
+    let undefined: Vec<u8> = (0..=255u8).filter(|&b| !decode(b).is_defined()).collect();
+    let pcs = [0x1234u16, 0x3FFD, 0x3FFE, 0x3FFF, 0x3FFC];
+    let mut rng = Rng(0xC0DE_0000_0001);
+    let mut t = Trio::new();
+    let mut c = Counts::default();
+    for depth in 0..=9usize {
+        for fi in 0..10usize {
+            prep(&mut t, &mut rng, depth, fi);
+            for (pi, &p) in pcs.iter().enumerate() {
+                let mut at = t.clone();
+                at.jump_to(p);
+                note_state(&mut c, &at.m.state);
+                let gate = (depth + fi + pi) % 3 == 0;
+                for &byte in &bytes {
+                    let (b1, b2) = OPERANDS[(depth + fi + pi + usize::from(byte)) % OPERANDS.len()];
+                    one_case(&at, byte, b1, b2, gate, &mut c);
+                }
+                if pi == 0 {
+                    for &byte in &undefined {
+                        one_case(&at, byte, 0xFF, 0xFF, gate, &mut c);
+                    }
+                }
+            }
+        }
+    }
+    // Every conditional byte, both ways, at every depth 0..=9 (depths 8 and 9 saturate at 7).
+    require_cond_both_ways(&c, 0..=7);
+    assert!(c.truncated >= 100, "the page-end refusals were exercised");
+    assert!(c.defined_sim > 0 && c.undefined == 63 * 100);
+    // All 10 flag combinations at every depth 0..=7, CY included at depths 6 and 7.
+    for d in 0..=7u8 {
+        let n = c.flag_depth.keys().filter(|k| k.0 == d).count();
+        assert_eq!(n, 10, "depth {d}: {n} flag combinations");
+        assert!(
+            c.flag_depth.keys().any(|k| k.0 == d && k.1 & 8 != 0),
+            "CY at depth {d}"
+        );
+    }
+    report("control", &c);
+}
+
+/// The grid: all 256 first bytes from every (depth `0..=7` x flag combination) state, 80 states,
+/// random registers and operands; the simulator everywhere and the gate-level model on every
+/// fourth state. This is what makes every flag combination occur at every depth, `CY` included at
+/// depths 6 and 7, and every conditional byte be taken and not taken at every depth.
+#[test]
+fn lockstep_grid_depth_by_flags() {
+    let mut rng = Rng(0x6A1D_0000_0002);
+    let mut t = Trio::new();
+    let mut c = Counts::default();
+    let mut k = 0usize;
+    for depth in 0..=7usize {
+        for fi in 0..10usize {
+            prep(&mut t, &mut rng, depth, fi);
+            note_state(&mut c, &t.m.state);
+            let gate = k.is_multiple_of(4);
+            k += 1;
+            for byte in 0..=255u8 {
+                one_case(&t, byte, rng.byte(), rng.byte(), gate, &mut c);
+            }
+        }
+    }
+    assert_eq!(c.states, 80);
+    for d in 0..=7u8 {
+        for fi in 0..10 {
+            let (cy, z, s, p) = flags_of(fi);
+            let bits = u8::from(cy) << 3 | u8::from(z) << 2 | u8::from(s) << 1 | u8::from(p);
+            assert!(
+                c.flag_depth.contains_key(&(d, bits)),
+                "depth {d} flags {bits:04b}"
+            );
+        }
+    }
+    require_cond_both_ways(&c, 0..=7);
+    assert_eq!(c.defined_sim + c.truncated, 193 * 80);
+    assert_eq!(c.garbage_beyond_depth, 0);
+}
+
+/// Every `IN` port and every `OUT` byte (including `0x32` and `0x3A`, which decode and write
+/// nothing: F4), from all 10 flag combinations, with the input latches, an existing output-latch
+/// value and `A` each taking `0x00`, `0xFF` or random values; the full state, the latches and the
+/// effect record are checked against both oracles.
+#[test]
+fn io_every_port_byte_flags_and_values() {
+    let io_bytes: Vec<u8> = (0..=255u8)
+        .filter(|&b| matches!(decode(b).class(), Class::In | Class::Out))
+        .collect();
+    assert_eq!(io_bytes.len(), 12);
+    let mut rng = Rng(0x10_0000_0003);
+    let mut t = Trio::new();
+    let mut c = Counts::default();
+    // (pins, latch, A): all-0, all-FF, random, and two mixes.
+    for kind in 0..5usize {
+        for fi in 0..10usize {
+            t.reset(&mut rng);
+            let (pins, latch, a): ([u8; 8], u8, u8) = match kind {
+                0 => ([0; 8], 0, 0),
+                1 => ([0xFF; 8], 0xFF, 0xFF),
+                2 => (std::array::from_fn(|_| rng.byte()), rng.byte(), rng.byte()),
+                3 => ([0; 8], 0xFF, rng.byte()),
+                _ => ([0xFF; 8], rng.byte(), 0),
+            };
+            t.set_ports(pins);
+            // MVI A,latch ; OUT 17 ; OUT 21 : two latches hold a known value first.
+            t.exec(&[0x3E, latch, 0x22, 0x2A], 3);
+            t.force_flags(fi);
+            t.force_regs(&mut rng);
+            let pc = t.m.state.pc();
+            t.exec(&[0x3E, a], 1); // A last
+            assert_eq!(t.m.state.pc(), pc + 2);
+            note_state(&mut c, &t.m.state);
+            for &byte in &io_bytes {
+                one_case(&t, byte, rng.byte(), rng.byte(), true, &mut c);
+            }
+        }
+    }
+    assert_eq!(c.defined_sim, 12 * 50);
+    assert_eq!(c.defined_gate, c.defined_sim);
 }

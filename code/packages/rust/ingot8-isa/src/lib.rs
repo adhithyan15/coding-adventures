@@ -36,8 +36,8 @@
 //! * F13: an instruction that crosses `0x3FFF`: the oracles refuse, the model wraps;
 //! * the halted stutter and the cycle counts: no oracle models clocks.
 //!
-//! [`concrete::Machine`] and [`step::step`] are pure functions of their arguments: no I/O, no
-//! `unsafe`.
+//! [`step::step`] is a pure function of its arguments; [`concrete::Machine`] is a plain mutable
+//! value (memory and latches around the model). Neither does I/O, and there is no `unsafe`.
 
 #![forbid(unsafe_code)]
 
