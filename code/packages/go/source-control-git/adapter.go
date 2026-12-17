@@ -180,14 +180,19 @@ func isAbsolute(p string) bool {
 }
 
 // parentDir returns the directory above an absolute RepoRoot, for
-// GIT_CEILING_DIRECTORIES. A filesystem root has no parent and is refused:
-// a repository is never the root of a disk in a build.
+// GIT_CEILING_DIRECTORIES. Git ignores a ceiling that is not a true
+// ancestor of where it starts, so RepoRoot must already be clean, or the
+// ceiling would silently do nothing:
 //
 //	/work/repo      /work
 //	/repo           /
 //	C:\work\repo    C:\work
 //	C:\repo         C:\
-//	/work/repo/     /work  (one trailing separator is ignored)
+//	/work/repo/     refused: a trailing separator
+//	/work//repo     refused: an empty segment
+//	/work/./repo    refused: a . or .. segment
+//	/a:b/repo       refused: ":" and ";" separate ceiling lists
+//	/               refused: a filesystem root has no parent
 func parentDir(p string) (string, bool) {
 	if !isAbsolute(p) {
 		return "", false
@@ -196,14 +201,24 @@ func parentDir(p string) (string, bool) {
 	if p[0] != '/' {
 		root = 3
 	}
-	if len(p) > root && isSep(p[len(p)-1]) {
-		p = p[:len(p)-1]
-	}
 	if len(p) <= root {
 		return "", false
 	}
+	start := root
+	for i := root; i <= len(p); i++ {
+		if i < len(p) && !isSep(p[i]) {
+			if p[i] == ':' || p[i] == ';' {
+				return "", false
+			}
+			continue
+		}
+		if seg := p[start:i]; seg == "" || seg == "." || seg == ".." {
+			return "", false
+		}
+		start = i + 1
+	}
 	i := len(p) - 1
-	for i >= root && !isSep(p[i]) {
+	for !isSep(p[i]) {
 		i--
 	}
 	if i < root {

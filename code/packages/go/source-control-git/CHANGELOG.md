@@ -33,6 +33,9 @@
   limit, so its memory is bounded by the limits rather than the input size.
 - Real-git tests, each with a negative control, for the partial-clone fetch
   trap and the repository ceiling.
+- A `RepoRoot` that is not clean is refused, so the ceiling cannot be
+  silently ignored by git. Not clean means a trailing separator, an empty,
+  `.` or `..` segment, or a `:` or `;` after the drive.
 - Tests:
   - unit tests;
   - a fuzz target;

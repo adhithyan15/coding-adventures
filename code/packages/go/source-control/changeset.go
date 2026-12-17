@@ -161,8 +161,12 @@ func (l Limits) Valid() bool { return l.MaxChanges > 0 && l.MaxPathBytes > 0 && 
 //	"a?b", "a|b"     a character Windows forbids: < > " | ? *
 //	"CODE~1/x"       ~ and a digit: could be a Windows short name for
 //	                 another directory
-//	"e\u0301"        a combining mark: the same name in another Unicode
-//	                 normal form (macOS may store either)
+//	"e\u0301"        a combining mark, Hangul jamo, or a character whose
+//	                 normal form is another character (OHM SIGN, CJK
+//	                 compatibility ideographs): signs that the name is not
+//	                 in NFC, so macOS may treat it as another name. This is
+//	                 a cheap table, not full normalization: consumers on a
+//	                 normalizing host still compare normalized (KILN19 §3).
 //	"a\u200cb"       an invisible format character (macOS ignores some)
 //
 // Two paths that differ only in letter case are both accepted: whether
@@ -215,6 +219,7 @@ func portableSegment(seg string) bool {
 		return false
 	}
 	base, _, _ := strings.Cut(seg, ".")
+	base = strings.TrimRight(base, " ")
 	for _, name := range reservedNames {
 		if strings.EqualFold(base, name) {
 			return false
@@ -226,11 +231,29 @@ func portableSegment(seg string) bool {
 		}
 	}
 	for _, r := range seg {
-		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) {
+		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Cf) || notNFC(r) {
 			return false
 		}
 	}
 	return true
+}
+
+// notNFC reports characters that never appear in NFC text, or that
+// combine into a precomposed character, without needing normalization
+// tables: Hangul conjoining jamo, and the compatibility singletons that
+// normalize to a different character.
+func notNFC(r rune) bool {
+	switch {
+	case r >= 0x1100 && r <= 0x11FF, // Hangul jamo
+		r >= 0xA960 && r <= 0xA97F,            // Hangul jamo extended-A
+		r >= 0xD7B0 && r <= 0xD7FF,            // Hangul jamo extended-B
+		r == 0x2126, r == 0x212A, r == 0x212B, // OHM, KELVIN, ANGSTROM signs
+		r == 0x0340, r == 0x0341, r == 0x0343, r == 0x0374, r == 0x037E, r == 0x0387,
+		r >= 0xF900 && r <= 0xFAFF,   // CJK compatibility ideographs
+		r >= 0x2F800 && r <= 0x2FA1F: // CJK compatibility ideographs supplement
+		return true
+	}
+	return false
 }
 
 // NewChangeSet validates changes and returns the canonical change set.

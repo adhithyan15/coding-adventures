@@ -29,6 +29,10 @@
   - combining marks and invisible format characters.
 - `DecodeChangeList` reads line by line and stops at `MaxChanges`, so its
   memory is bounded by the limits rather than the input size.
+- More Windows device names (`CONIN$`, `CONOUT$`, `CLOCK$`, superscript
+  `COM`/`LPT` digits), with trailing spaces before the extension ignored.
+  Hangul jamo and compatibility characters that normalize to another
+  character are refused too.
 - Tests at 100% statement coverage, plus:
   - two fuzz targets;
   - an import allowlist that keeps out `fmt` and host packages;

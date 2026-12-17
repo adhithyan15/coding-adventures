@@ -68,12 +68,19 @@ func ChangesOrEverything(ctx, p ChangeProvider, q Query, l Limits, rec Recorder)
     - is a Windows device name (`NUL`, `con.txt`, `COM1`, …);
     - contains `< > " | ? *`;
     - contains `~` followed by a digit (a possible Windows short name);
-    - contains a combining mark or an invisible format character (another
-      Unicode normal form, or characters macOS ignores).
+    - contains a combining mark, an invisible format character, Hangul
+      jamo, or a compatibility character that normalizes to a different
+      character (OHM SIGN, CJK compatibility ideographs). These are signs
+      that a name is not in NFC, or that macOS would ignore part of it.
+
+    Windows device names include `CONIN$`, `CONOUT$`, `CLOCK$` and the
+    superscript forms `COM¹`–`COM³` and `LPT¹`–`LPT³`. Trailing spaces
+    before the extension are ignored when matching them.
 
   An answer holds at most `MaxChanges` paths. Refusing a path is safe: the
   port turns it into "everything changed".
-- **Letter case is the consumer's job.** Two paths that differ only in case
+- **Letter case, and full Unicode normalization, are the consumer's job.**
+  The portability table is a cheap screen, not a normalizer. Two paths that differ only in case
   are both valid. Whether they name one file depends on the host. A consumer
   that maps changed paths to packages must therefore compare without case on
   a case-insensitive host. Comparing without case everywhere is also
@@ -190,8 +197,13 @@ run the same histories through every adapter and require identical
   - `GIT_NO_REPLACE_OBJECTS=1`, so that `refs/replace/*` cannot swap which
     trees are compared;
   - `GIT_CEILING_DIRECTORIES` set to the parent of `RepoRoot`, so that git
-    fails rather than climbing to an enclosing repository. A filesystem root
-    is refused as `RepoRoot`.
+    fails rather than climbing to an enclosing repository. Git ignores a
+    ceiling that is not a true ancestor, so `RepoRoot` must already be
+    clean. The adapter refuses as configuration any `RepoRoot` that:
+    - is a filesystem root;
+    - ends in a separator;
+    - has an empty, `.` or `..` segment;
+    - contains `:` or `;` after the drive (both separate ceiling lists).
 - **The arguments:**
   - global options: `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null`;
   - diff options: `--no-ext-diff --no-textconv --no-color --no-renames --no-relative --ignore-submodules=none -O/dev/null --name-status -z`;

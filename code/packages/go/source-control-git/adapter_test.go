@@ -122,12 +122,11 @@ func TestConfigRefusals(t *testing.T) {
 func TestCeilingIsTheParentOfRepoRoot(t *testing.T) {
 	cases := map[string]string{
 		"/work/repo":   "/work",
-		"/work/repo/":  "/work",
 		"/repo":        "/",
 		`C:\work\repo`: `C:\work`,
 		`C:\repo`:      `C:\`,
 		"c:/a/b":       "c:/a",
-		`D:\repo\`:     `D:\`,
+		"/a/.b/c..d":   "/a/.b",
 	}
 	for root, want := range cases {
 		g := adapter(&gittest.Runner{})
@@ -138,6 +137,20 @@ func TestCeilingIsTheParentOfRepoRoot(t *testing.T) {
 		}
 		if got := c.Env[len(c.Env)-1]; got != "GIT_CEILING_DIRECTORIES="+want {
 			t.Errorf("%s: %s", root, got)
+		}
+	}
+}
+
+func TestUncleanRepoRootRefused(t *testing.T) {
+	for _, root := range []string{
+		"/work/repo/", "/work/repo//", "/work//repo", "/work/repo/.", "/work/repo/..",
+		"/work/./repo", "/work/../repo", `C:\w\r\`, `C:\w\..\r`, `C:\w\\r`,
+		"/a:b/repo", "/a;b/repo", "/repo:x", "/", `C:\`, "C:/",
+	} {
+		g := adapter(&gittest.Runner{})
+		g.RepoRoot = root
+		if _, err := g.Command(q(t, "a", "b")); problem(err) != gitadapter.ProblemInvalidConfig {
+			t.Errorf("%q accepted: %v", root, err)
 		}
 	}
 }
