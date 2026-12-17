@@ -1102,3 +1102,10 @@ Divergences, all procedural; no pre-registered value changed:
   requires.
 * **Replay target.** No checkpoint met the guard rails, so by 13.6 the replay was of C1. It was bit-identical.
 * **Committed paths.** Scratch paths in the committed `select_*.json` and meta files were replaced with `WORKDIR`.
+* **Known limitation (security review, LOW; left unfixed on purpose).** `train_silver2.py`'s `pre_registered` flag
+  looks only at `--mix` / `--lr` / `--steps`. A run started with `--init` from weights other than the pinned v2 file
+  would still say `pre_registered: true`, although its meta does record
+  `init.pinned_v2: false`, the init path and both sha256 values, so the difference is detectable. The committed runs all start from the pinned v2 file, so they are
+  unaffected. The fix was written and then reverted: the committed `train_meta_C*.json` pin the trainer's sha256
+  (`5b30aab0…`), and changing the trainer after the runs would make the committed results fail their own replay check.
+  A later phase that edits this trainer should make a non-v2 `--init` an override.
