@@ -38,7 +38,8 @@ def main(argv: list[str] | None = None) -> int:
     paths.refuse_inside_repo(Path(a.out), "--out")         # weights are not committed (README 6.6)
     with open(a.reports, "rb") as fh:
         blob = fh.read()
-    recs = [json.loads(line) for line in blob.decode("utf-8").splitlines()]
+    # split on "\n" only: str.splitlines() also breaks at U+0085 and U+2028, which occur inside narratives
+    recs = [json.loads(line) for line in blob.decode("utf-8").split("\n") if line]
     train = [r for r in recs if r["split"] == "train"]
     tw = C.build_windows(train)
     hp = dict(C.HP, steps=a.steps, ckpt=tuple(s for s in C.HP["ckpt"] if s <= a.steps) or (a.steps,))
