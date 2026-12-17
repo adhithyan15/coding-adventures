@@ -1,5 +1,24 @@
 # Changelog — `grammar-lsp-bridge`
 
+## Unreleased — LP-3 hostile-input hardening (#21872)
+
+### Added
+
+- `GrammarLanguageBridge::try_new(spec) -> Result<Self, String>`: like `new`
+  but returns the failure, including a token regex the lexer engine cannot
+  compile, instead of panicking. `new` is `try_new` plus a panic and now also
+  fails fast on an uncompilable token regex (it used to panic on first parse).
+- `tests/hostile_input.rs`: prefixes, unbalanced/deep/odd text, hostile hover
+  positions, uncompilable-regex spec.
+
+### Fixed
+
+- `hover` at `Position { line: i32::MAX, .. }` overflowed `pos.line + 1`
+  (panic in debug builds), and a negative line wrapped to a huge `usize`.
+  The line is now widened to `i64` and out-of-range values return no hover.
+- `lex_raw` uses `GrammarLexer::try_new`, so a bad token pattern is reported
+  as a "Lexer error" diagnostic from `parse` instead of a panic.
+
 ## Unreleased — 2026-08-18
 
 Brought under CI: the crate had no `BUILD` file, so nothing ever ran its tests

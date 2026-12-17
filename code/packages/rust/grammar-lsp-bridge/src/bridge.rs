@@ -124,19 +124,41 @@ impl GrammarLanguageBridge {
     /// constants and any parse failure is a programming error, not a runtime
     /// error.
     pub fn new(spec: &'static LanguageSpec) -> Self {
-        let token_grammar = parse_token_grammar(spec.tokens_source).unwrap_or_else(|e| {
-            panic!(
+        match Self::try_new(spec) {
+            Ok(bridge) => bridge,
+            Err(message) => panic!("{message}"),
+        }
+    }
+
+    /// Fallible twin of [`GrammarLanguageBridge::new`] (LP-3, issue #21872).
+    ///
+    /// Returns `Err(message)` instead of panicking when either grammar file
+    /// is malformed, **including** a token regex the lexer's `regex` engine
+    /// cannot compile (a look-ahead, an unclosed `[`, ...).  Such a regex is
+    /// accepted by `parse_token_grammar` (the `.tokens` format is shared with
+    /// engines that do support it), so the lexer is trial-built here once:
+    /// the failure surfaces at construction, and `parse`/`tokenize` can then
+    /// rely on `GrammarLexer::try_new` succeeding.
+    pub fn try_new(spec: &'static LanguageSpec) -> Result<Self, String> {
+        let token_grammar = parse_token_grammar(spec.tokens_source).map_err(|e| {
+            format!(
                 "grammar-lsp-bridge: invalid tokens_source for '{}': {}",
                 spec.name, e
             )
-        });
-        let parser_grammar = parse_parser_grammar(spec.grammar_source).unwrap_or_else(|e| {
-            panic!(
+        })?;
+        let parser_grammar = parse_parser_grammar(spec.grammar_source).map_err(|e| {
+            format!(
                 "grammar-lsp-bridge: invalid grammar_source for '{}': {}",
                 spec.name, e
             )
-        });
-        GrammarLanguageBridge { spec, token_grammar, parser_grammar }
+        })?;
+        GrammarLexer::try_new("", &token_grammar).map_err(|e| {
+            format!(
+                "grammar-lsp-bridge: invalid tokens_source for '{}': {}",
+                spec.name, e
+            )
+        })?;
+        Ok(GrammarLanguageBridge { spec, token_grammar, parser_grammar })
     }
 
     // -----------------------------------------------------------------------
@@ -149,7 +171,11 @@ impl GrammarLanguageBridge {
     /// section of the `.tokens` file), so the returned list contains only
     /// meaningful tokens plus a final EOF sentinel.
     fn lex_raw(&self, source: &str) -> Result<Vec<lexer::token::Token>, String> {
-        let mut lex = GrammarLexer::new(source, &self.token_grammar);
+        // `try_new` (not `new`): an uncompilable token pattern is an `Err`
+        // that `parse` turns into a diagnostic, never a panic that would take
+        // the whole language server down.
+        let mut lex = GrammarLexer::try_new(source, &self.token_grammar)
+            .map_err(|e| e.to_string())?;
         lex.tokenize().map_err(|e| e.to_string())
     }
 
@@ -168,7 +194,10 @@ impl GrammarLanguageBridge {
     /// Find the innermost `GrammarASTNode` that contains `pos` (0-based LSP).
     fn node_at_pos<'a>(node: &'a GrammarASTNode, pos: &Position) -> Option<&'a GrammarASTNode> {
         // pos.line is 0-based; AST lines are 1-based.
-        let target_line = (pos.line + 1) as usize;
+        // `pos.line` comes straight from the LSP client.  `pos.line + 1` would
+        // overflow for i32::MAX and `as usize` would wrap a negative line to
+        // a huge one, so widen first and refuse out-of-range values.
+        let target_line = usize::try_from(i64::from(pos.line) + 1).ok()?;
         let start = node.start_line.unwrap_or(0);
         let end   = node.end_line.unwrap_or(0);
 

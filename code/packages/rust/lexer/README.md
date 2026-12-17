@@ -103,6 +103,13 @@ assert!(GrammarLexer::new("a /b", &g).tokenize().is_err()); // refused
 
 A lexer ported in slices uses this to fail closed on what a later slice owns.
 
+### Invalid token regexes
+
+`GrammarLexer::new` panics if a token pattern cannot be compiled by the
+`regex` crate. For grammars that come from text (not compile-time constants)
+use `GrammarLexer::try_new`, which returns a `LexerError` whose `line` is the
+definition's line in the `.tokens` file.
+
 ## Token types
 
 The lexer recognizes these token types:

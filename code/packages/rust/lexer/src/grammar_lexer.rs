@@ -390,34 +390,51 @@ struct CompiledPattern {
     guard: TokenGuard,
 }
 
+/// Compile one definition into its anchored regex.
+///
+/// The string compiled is `^(?:PATTERN)` for a regex token and
+/// `^<escaped literal>` for a literal token.  Returns the regex crate's
+/// error text on failure so callers can choose between a typed `Err`
+/// ([`GrammarLexer::try_new`]) and the historical panic
+/// ([`GrammarLexer::new`]).
+fn compile_definition(
+    defn: &TokenDefinition,
+    case_sensitive: bool,
+) -> Result<CompiledPattern, LexerError> {
+    let regex_str = if defn.is_regex {
+        format!("^(?:{})", defn.pattern)
+    } else {
+        format!("^{}", regex::escape(&defn.pattern))
+    };
+
+    let compiled = RegexBuilder::new(&regex_str)
+        .case_insensitive(!case_sensitive)
+        .build()
+        .map_err(|e| LexerError {
+            message: format!("Failed to compile pattern for token {}: {}", defn.name, e),
+            // The grammar line of the definition: the position that matters
+            // for an invalid pattern is in the `.tokens` file, not in any
+            // source text (there is none yet).
+            line: defn.line_number.max(1),
+            column: 1,
+        })?;
+
+    Ok(CompiledPattern {
+        name: defn.name.clone(),
+        pattern: compiled,
+        alias: defn.alias.clone(),
+        guard: defn.guard,
+    })
+}
+
 /// Compile a list of token definitions into anchored regex patterns.
-fn compile_patterns(definitions: &[TokenDefinition], case_sensitive: bool) -> Vec<CompiledPattern> {
+fn compile_patterns(
+    definitions: &[TokenDefinition],
+    case_sensitive: bool,
+) -> Result<Vec<CompiledPattern>, LexerError> {
     definitions
         .iter()
-        .map(|defn| {
-            let regex_str = if defn.is_regex {
-                format!("^(?:{})", defn.pattern)
-            } else {
-                format!("^{}", regex::escape(&defn.pattern))
-            };
-
-            let compiled = RegexBuilder::new(&regex_str)
-                .case_insensitive(!case_sensitive)
-                .build()
-                .unwrap_or_else(|e| {
-                panic!(
-                    "Failed to compile pattern for token {}: {}",
-                    defn.name, e
-                )
-            });
-
-            CompiledPattern {
-                name: defn.name.clone(),
-                pattern: compiled,
-                alias: defn.alias.clone(),
-                guard: defn.guard,
-            }
-        })
+        .map(|defn| compile_definition(defn, case_sensitive))
         .collect()
 }
 
@@ -724,7 +741,31 @@ impl<'a> GrammarLexer<'a> {
     /// Compiles all token definitions (including group definitions) into
     /// anchored regex patterns. The "default" group contains the top-level
     /// definitions; named groups come from `group NAME:` sections.
+    ///
+    /// # Panics
+    ///
+    /// Panics if a token pattern is not a valid regex.  Grammars parsed
+    /// from untrusted text should use [`GrammarLexer::try_new`], which
+    /// reports the same failure as a [`LexerError`] instead.
     pub fn new(source: &'a str, grammar: &TokenGrammar) -> Self {
+        match Self::try_new(source, grammar) {
+            Ok(lexer) => lexer,
+            Err(e) => panic!("{}", e.message),
+        }
+    }
+
+    /// Fallible twin of [`GrammarLexer::new`] (LP-3, issue #21872).
+    ///
+    /// Compiles every token, skip and group pattern exactly as `new` does,
+    /// but returns a [`LexerError`] when a pattern the `regex` crate cannot
+    /// compile is found (an unbalanced `[`, a look-ahead, an over-large
+    /// repetition, ...).  The error's `line` is the 1-based line of the
+    /// offending definition in the `.tokens` file and `message` names the
+    /// token and quotes the regex engine's complaint.
+    ///
+    /// Editor-facing code (the LSP bridge) uses this so that a bad grammar
+    /// becomes a diagnostic rather than a crashed language server.
+    pub fn try_new(source: &'a str, grammar: &TokenGrammar) -> Result<Self, LexerError> {
         let case_sensitive = grammar.case_sensitive;
         let case_insensitive = grammar.case_insensitive;
 
@@ -741,8 +782,8 @@ impl<'a> GrammarLexer<'a> {
         } else {
             grammar.reserved_keywords.iter().cloned().collect()
         };
-        let patterns = compile_patterns(&grammar.definitions, case_sensitive);
-        let skip_patterns = compile_patterns(&grammar.skip_definitions, case_sensitive);
+        let patterns = compile_patterns(&grammar.definitions, case_sensitive)?;
+        let skip_patterns = compile_patterns(&grammar.skip_definitions, case_sensitive)?;
         let indent_mode = grammar.mode.as_deref() == Some("indentation");
         let layout_mode = grammar.mode.as_deref() == Some("layout");
         let escape_mode = grammar.escapes.clone();
@@ -753,30 +794,11 @@ impl<'a> GrammarLexer<'a> {
         let mut group_patterns: HashMap<String, Vec<CompiledPattern>> = HashMap::new();
 
         // Clone the default patterns for the "default" group entry.
-        let default_compiled: Vec<CompiledPattern> = grammar
-            .definitions
-            .iter()
-            .map(|defn| {
-            let regex_str = if defn.is_regex {
-                format!("^(?:{})", defn.pattern)
-            } else {
-                format!("^{}", regex::escape(&defn.pattern))
-            };
-                CompiledPattern {
-                    name: defn.name.clone(),
-                    pattern: RegexBuilder::new(&regex_str)
-                        .case_insensitive(!case_sensitive)
-                        .build()
-                        .unwrap(),
-                    alias: defn.alias.clone(),
-                    guard: defn.guard,
-                }
-            })
-            .collect();
+        let default_compiled = compile_patterns(&grammar.definitions, case_sensitive)?;
         group_patterns.insert("default".to_string(), default_compiled);
 
         for (group_name, group) in &grammar.groups {
-            let compiled = compile_patterns(&group.definitions, case_sensitive);
+            let compiled = compile_patterns(&group.definitions, case_sensitive)?;
             group_patterns.insert(group_name.clone(), compiled);
         }
 
@@ -829,7 +851,7 @@ impl<'a> GrammarLexer<'a> {
             .filter(|m| m != "default" && !push_targets.contains(m))
             .collect();
 
-        GrammarLexer {
+        Ok(GrammarLexer {
             chars: source.chars().collect(),
             range_recorder: None,
             has_tokenized: false,
@@ -863,7 +885,7 @@ impl<'a> GrammarLexer<'a> {
             transitions: grammar.transitions.clone(),
             start_mode,
             inheriting_modes,
-        }
+        })
     }
 
     /// Register a callback that fires on every token match.

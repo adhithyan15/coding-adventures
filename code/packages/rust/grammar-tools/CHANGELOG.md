@@ -2,6 +2,34 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased — LP-3 hostile-input hardening (#21872)
+
+### Fixed
+
+- **EBNF recursion overflowed the native stack.** `parse_parser_grammar` on
+  `a = (((( ... b ... )))) ;` (also `[`, `{`, and `&&&&`/`!!!!` prefix chains)
+  nested 1e5 deep aborted the process with a stack overflow. `parse_element`
+  now tracks its depth and returns a `ParserGrammarError` ("Grammar elements
+  nested more than 128 levels deep", with the line) past the new limit.
+
+### Added
+
+- `parser_grammar::MAX_ELEMENT_DEPTH` (128): the nesting limit above. Real
+  grammars nest fewer than 20 levels.
+- `tests/hostile_input.rs`: every shipped grammar parsed whole; a
+  representative set truncated at every char boundary (stride-sampled for
+  large files); unbalanced delimiters; 1e5-deep nesting; 1e5-way alternation;
+  duplicate names; CRLF/BOM/NUL/multibyte text; invalid token regexes.
+
+### Notes
+
+- `parse_token_grammar` still accepts a token regex the Rust `regex` crate
+  cannot compile. Shipped grammars shared with other languages (prolog, toml,
+  ...) use look-around and are parsed by tools that patch them afterwards, so
+  rejecting at parse time would break them. `validate_token_grammar` reports
+  such patterns as "Invalid regex" with a line number, and the lexer's new
+  `GrammarLexer::try_new` returns them as an `Err`.
+
 ## [Unreleased] - LANG84 E6 automatic insertion (`@asi`)
 
 ### Added

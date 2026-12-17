@@ -116,6 +116,16 @@ transitions:
 - **`parser_grammar`** — Parse `.grammar` files (EBNF) into `ParserGrammar` structs using a hand-written recursive descent parser. Includes validation for undefined references, duplicates, and unreachable rules.
 - **`cross_validator`** — Check that `.tokens` and `.grammar` files reference each other consistently.
 
+## Hostile input
+
+Grammar text is untrusted. Every parser entry point returns `Ok` or an `Err`
+with a line number, never a panic or stack overflow (`tests/hostile_input.rs`).
+EBNF nesting deeper than `parser_grammar::MAX_ELEMENT_DEPTH` (128) is a
+`ParserGrammarError`. `parse_token_grammar` does not compile token regexes
+(shared grammars may use look-around that the Rust `regex` crate lacks); use
+`validate_token_grammar` or `lexer::GrammarLexer::try_new` to learn whether a
+pattern is usable.
+
 ## Running tests
 
 ```bash

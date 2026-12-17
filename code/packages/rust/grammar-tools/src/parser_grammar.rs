@@ -925,11 +925,25 @@ fn tokenize_grammar(source: &str) -> Result<Vec<Token>, ParserGrammarError> {
 struct Parser {
     tokens: Vec<Token>,
     pos: usize,
+    /// How many `parse_element` calls are currently on the Rust call stack.
+    depth: usize,
 }
+
+/// Deepest element nesting the EBNF parser accepts (LP-3, issue #21872).
+///
+/// `( ( ( ... ) ) )`, `{ { ... } }` and `& & & ... x` each recurse once per
+/// level through `parse_element`, so an adversarial `.grammar` file with
+/// 100,000 open parentheses would otherwise overflow the native stack --
+/// an uncatchable abort, not an `Err`.  Real grammars nest a handful of
+/// levels (the deepest shipped one is well under 20), so 128 leaves a wide
+/// margin while keeping the worst-case frame stack, in a debug build, far
+/// below the 2 MiB default test-thread stack.  Exceeding it is a normal
+/// `ParserGrammarError` with the offending line.
+pub const MAX_ELEMENT_DEPTH: usize = 128;
 
 impl Parser {
     fn new(tokens: Vec<Token>) -> Self {
-        Parser { tokens, pos: 0 }
+        Parser { tokens, pos: 0, depth: 0 }
     }
 
     /// Look at the current token without consuming it.
@@ -1051,6 +1065,24 @@ impl Parser {
     /// This is where the recursive descent happens: braces, brackets,
     /// and parentheses cause us to recurse back into parse_body.
     fn parse_element(&mut self) -> Result<GrammarElement, ParserGrammarError> {
+        if self.depth >= MAX_ELEMENT_DEPTH {
+            return Err(ParserGrammarError {
+                message: format!(
+                    "Grammar elements nested more than {} levels deep",
+                    MAX_ELEMENT_DEPTH
+                ),
+                line_number: self.peek().line,
+            });
+        }
+        self.depth += 1;
+        let result = self.parse_element_inner();
+        self.depth -= 1;
+        result
+    }
+
+    /// The body of [`Parser::parse_element`], split out so the depth counter
+    /// is restored on every exit path (including each `?`).
+    fn parse_element_inner(&mut self) -> Result<GrammarElement, ParserGrammarError> {
         let tok = self.peek().clone();
 
         match tok.kind {

@@ -59,6 +59,13 @@ fn main() {
 }
 ```
 
+## Hostile input
+
+`GrammarLanguageBridge::try_new` returns `Err` (instead of panicking like
+`new`) for a malformed spec, including an uncompilable token regex. Editor
+text and LSP positions never panic the bridge (`tests/hostile_input.rs`).
+
+
 ## Status — SKELETON (LS02 PR A)
 
 The `LanguageSpec` type and all module stubs are defined and compile cleanly.

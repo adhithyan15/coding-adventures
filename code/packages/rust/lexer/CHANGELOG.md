@@ -2,6 +2,23 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — LP-3 invalid token regex is an Err (#21872)
+
+### Added
+
+- `GrammarLexer::try_new(source, &grammar) -> Result<GrammarLexer, LexerError>`:
+  fallible twin of `new`. A token, skip or group pattern the `regex` crate
+  cannot compile (unclosed `[`, look-around, oversized repetition, ...) is a
+  `LexerError` whose `line` is the definition's line in the `.tokens` file.
+- `tests/invalid_token_regex.rs`.
+
+### Changed
+
+- `GrammarLexer::new` is now `try_new` plus a `panic!` with the same message
+  as before; behaviour and signature are unchanged. The default group's
+  patterns are compiled once instead of twice, and the second compile's bare
+  `unwrap()` is gone.
+
 ## Unreleased — indentation progress
 
 ### Fixed
