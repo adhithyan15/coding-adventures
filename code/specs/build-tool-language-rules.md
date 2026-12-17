@@ -16,6 +16,12 @@ of every action that uses it"), [`KILN01-language.md`](KILN01-language.md)
 toolchain pin policy in `mise.toml`, `code/specs/data/toolchain-pins.json` and
 `code/scripts/toolchain_pins.py`.
 
+**Runs inside:** [`KILN17-plugin-pipeline.md`](KILN17-plugin-pipeline.md).
+Rule units, scanners, toolchains, discovery and the legacy-front renderer
+described here are plugins in that model: steps that tap its hooks
+(KILN17 §9). This document fixes what those plugins must do. KILN17 fixes
+how plugins are loaded, keyed, cached and composed.
+
 The key words MUST, MUST NOT, SHOULD and MAY are used as in RFC 2119.
 
 ---

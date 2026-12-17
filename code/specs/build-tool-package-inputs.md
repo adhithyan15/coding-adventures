@@ -37,6 +37,12 @@ describes the end state this is the first slice of: every build fact in
 per-package logs, and BUILD files generated at build time rather than
 committed.
 
+**Runs inside:** [`KILN17-plugin-pipeline.md`](KILN17-plugin-pipeline.md).
+The change log described here is one plugin in that model, `changelog-log`,
+which taps the `declare` hook. The derivations of §6 are `derive` steps.
+Their outputs are hashed, cached and pipelined like any other step
+(KILN17 §9).
+
 The key words MUST, MUST NOT, SHOULD, SHOULD NOT and MAY are used as in
 RFC 2119.
 
