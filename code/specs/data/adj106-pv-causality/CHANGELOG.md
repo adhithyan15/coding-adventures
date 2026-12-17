@@ -17,6 +17,8 @@
   PHEE ae_mention from 0.550 to 0.411 and real item F1 from 0.815 to 0.667. Category answers did not improve: 0 of 17
   on real narrative-only and 0 of 15 on the silver slice. Dev diagnostic (once): abstentions 51 -> 50 of 52, dechallenge
   found 5 -> 21, temporal_sequence 4 -> 4. v2 remains the extractor of record.
+* `arms/phase4_freeze.json` regenerated deliberately (`--force-new-freeze`): the only change is the hash of
+  `training/common.py` (new tier name). Dev decisions re-scored byte-identical. Phase 4 stays on hold.
 
 ## phase 3 security-review fixes; phase 4 on hold (2026-12-16)
 

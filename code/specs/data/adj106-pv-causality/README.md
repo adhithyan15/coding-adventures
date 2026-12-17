@@ -946,4 +946,10 @@ documents are not evidence.
 * **The documents are mostly the real tier's.** 82 of the 84 admitted documents are also `real_naranjo` documents
   (same split by construction); 2 are new. The silver tier is a second, narrative-only view of the same reports, not
   a larger corpus.
+* **The phase-4 freeze was regenerated.** Adding `real_silver` to `training/common.py`'s `TIERS` changes a file
+  that `arms/phase4_freeze.json` pins, and `freeze.py verify` reported exactly that one mismatch after the merge with
+  section 11. Re-scoring dev on the merged tree reproduced `phase3_dev_decisions.jsonl` and `phase3_dev_raw.jsonl`
+  byte for byte, so the freeze was rewritten deliberately with `--force-new-freeze` (only that hash and
+  `freeze_sha256` changed; new `freeze_sha256` d518edd9887219de07abe299ab3b1464d73ec40c4da936f3ccc9caf44365c234).
+  Phase 4 stays on hold (11.14): v2 is still the extractor of record and still abstains on 51 of 52 dev cases.
 
