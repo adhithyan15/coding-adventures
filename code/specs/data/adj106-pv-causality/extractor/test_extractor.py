@@ -563,5 +563,52 @@ class VerifierTests(unittest.TestCase):
             V.read_capped("/dev/zero", 1000)
 
 
+class SilverTraining(unittest.TestCase):
+    """README 12.8 / 12.9: the four-pool sampler and the silver gold, on hand-built records (no data files)."""
+
+    def rec(self, pm, text, facts, tier="real_naranjo"):
+        return dict(id=f"x-{pm}", tier=tier, split="train", text=text, facts=facts, provenance=dict(pmcid=pm),
+                    meta=dict(item_answers={"2": dict(answer="yes", method="word"), "3": dict(answer=None, method="x"),
+                                            "5": dict(answer="no", method="word")}, stated_total=4))
+
+    def test_real_windows_of_a_silver_covered_document_keep_only_table_facts(self):
+        import train_silver as TS
+
+        long = ("The patient was well. " * 40 + "\n") * 3 + "Q2 | Yes | 2\n"
+        row = long.rindex("Q2 | Yes | 2")
+        f = dict(predicate="temporal_sequence", polarity="present", value="compatible", quote="Q2 | Yes | 2",
+                 byte_start=len(long[:row].encode()), byte_end=len(long[:row].encode()) + 12)
+        a, b = self.rec("PMC1", long, [f]), self.rec("PMC2", long, [dict(f)])
+        n = len(C.windows(long.encode()))
+        self.assertGreater(n, 2)
+        w = TS.real_windows([a, b], {"PMC1"})
+        self.assertEqual(len(w["x"]), n + 1)                 # PMC2 whole, PMC1 only its table-fact window
+        self.assertEqual(w["narrative_windows_removed"], n - 1)
+        self.assertTrue(w["has_fact"][0])
+        self.assertEqual(TS.real_windows([a, b], set())["narrative_windows_removed"], 0)
+
+    def test_sampler_mix_and_silver_shares_the_real_annotation(self):
+        import train_silver as TS
+
+        self.assertEqual(sum(TS.HP["mix"].values()), 32)
+        self.assertEqual(TS.HP["mix"]["real_silver"], 6)
+        self.assertEqual(int(round(6 * TS.HP["silver_pos_frac"])), 4)
+        self.assertEqual(C.ANNOTATES["real_naranjo"], (True, False))
+
+    def test_silver_gold_uses_the_table_answers_not_only_the_quoted_items(self):
+        import evaluate_silver as ES
+
+        text = "It began two days after the drug. Other causes were excluded."
+        f = dict(id="f0", predicate="temporal_sequence", polarity="present", value="compatible",
+                 quote="It began two days after the drug.", byte_start=0, byte_end=33)
+        g = ES.silver_gold(self.rec("PMC1", text, [f], tier="real_silver"))
+        self.assertEqual(len(g["kept"]), 1)
+        self.assertEqual(g["answers"][2], "yes")
+        self.assertEqual(g["answers"][5], "no")          # from the table, though no quote was accepted for it
+        self.assertIsNone(g["answers"][3])               # ambiguous in the table: unknown, skipped
+        self.assertEqual(g["score"], 4)
+        self.assertEqual(g["stated_category"], "possible")
+
+
 if __name__ == "__main__":
     unittest.main()

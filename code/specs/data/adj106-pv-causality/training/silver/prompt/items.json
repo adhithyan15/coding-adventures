@@ -1,0 +1,56 @@
+{
+ "alternative_causes": {
+  "absent": "NO: the report says other causes of the event were looked for and excluded, or were judged unlikely (for example negative tests for infection or autoimmune disease, no other new drugs, no other explanation).",
+  "present": "YES: the report names another cause (a disease, another drug, another exposure) that could on its own explain the event."
+ },
+ "dechallenge": {
+  "negative": "NO: the suspected drug was stopped (or its dose reduced) and the event did not improve.",
+  "not_done": "DON'T KNOW: the report says the suspected drug was not stopped or that withdrawal was not attempted.",
+  "positive": "YES: the event improved or resolved after the suspected drug was stopped, its dose was reduced, or a specific antagonist was given."
+ },
+ "dose_response": {
+  "no": "NO: changing the dose of the suspected drug did not change the severity of the event.",
+  "yes": "YES: the event became more severe when the dose was increased, or less severe when the dose was decreased."
+ },
+ "drug_level_toxic": {
+  "not_toxic": "NO: the drug was measured in blood or another fluid and the concentration was not in the toxic range.",
+  "toxic": "YES: the drug was measured in blood or another fluid at a toxic concentration."
+ },
+ "objective_evidence": {
+  "no": "NO: the report says there was no objective confirmation of the event.",
+  "yes": "YES: the event was confirmed by objective evidence, such as a laboratory value, a biopsy, imaging, an ECG or another test."
+ },
+ "placebo_given": {
+  "no_reaction": "NO: a placebo was given and the event did not reappear.",
+  "reaction_recurred": "YES: a placebo was given and the event reappeared."
+ },
+ "previous_similar_reaction": {
+  "no": "NO: the patient had no similar reaction to the same or a similar drug before (for example no history of drug allergy or earlier uneventful use).",
+  "yes": "YES: the patient had a similar reaction to the same or a similar drug on an earlier exposure."
+ },
+ "prior_literature_reports": {
+  "no": "NO: the report says this reaction to this drug has not been reported before.",
+  "yes": "YES: the report says this reaction to this drug has been reported or described before in the literature."
+ },
+ "questions": {
+  "alternative_causes": "Are there alternative causes (other than the drug) that could on their own have caused the reaction?",
+  "dechallenge": "Did the adverse event improve when the drug was discontinued or a specific antagonist was administered?",
+  "dose_response": "Was the reaction more severe when the dose was increased, or less severe when the dose was decreased?",
+  "drug_level_toxic": "Was the drug detected in the blood (or other fluids) in concentrations known to be toxic?",
+  "objective_evidence": "Was the adverse event confirmed by any objective evidence?",
+  "placebo_given": "Did the reaction reappear when a placebo was given?",
+  "previous_similar_reaction": "Did the patient have a similar reaction to the same or similar drugs in any previous exposure?",
+  "prior_literature_reports": "Are there previous conclusive reports on this reaction?",
+  "rechallenge": "Did the adverse event reappear when the drug was readministered?",
+  "temporal_sequence": "Did the adverse event appear after the suspected drug was administered?"
+ },
+ "rechallenge": {
+  "negative": "NO: the suspected drug was given again and the event did not reappear.",
+  "not_done": "DON'T KNOW: the report says the suspected drug was not given again (no rechallenge), for example because it was permanently stopped or avoided.",
+  "positive": "YES: the event reappeared when the suspected drug was given again."
+ },
+ "temporal_sequence": {
+  "compatible": "YES: the report says when the event began relative to the start of the suspected drug, and it began after the drug was started (for example 'three days after starting X, the patient developed Y').",
+  "incompatible": "NO: the event began before the suspected drug was started, or without exposure to it."
+ }
+}

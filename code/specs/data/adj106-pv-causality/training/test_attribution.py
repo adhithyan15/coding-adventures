@@ -1106,6 +1106,10 @@ def tree(tmp_path):
     ign = shutil.ignore_patterns("__pycache__", ".pytest_cache", "raw")
     shutil.copytree(ADJ106 / "training", dst / "training", ignore=ign)
     shutil.copytree(ADJ106 / "rulebook", dst / "rulebook", ignore=ign)
+    # The silver tier's verifier reads the benchmark manifest (PMCIDs and DOIs only) to prove no silver record
+    # is a benchmark case; without it every silver record fails closed (``silver_benchmark_manifest_unreadable``).
+    (dst / "benchmark").mkdir()
+    shutil.copy2(ADJ106 / "benchmark" / "MANIFEST.json", dst / "benchmark" / "MANIFEST.json")
     t = dst / "training"
     keep = "".join(gzip.open(DATA / "template.jsonl.gz", "rt", encoding="utf-8").readlines()[:3])
     _write_pinned(t, "template.jsonl.gz", keep)
@@ -1127,7 +1131,8 @@ def _full_command(t: Path, *extra: str) -> tuple[int, str]:
     import sys
 
     files = sorted(str(p) for p in (t / "data").glob("*.jsonl.gz"))
-    r = subprocess.run([sys.executable, "verify_dataset.py", *files, "--allow-unchecked-real", "--allow-unchecked-phee", *extra],
+    r = subprocess.run([sys.executable, "verify_dataset.py", *files, "--allow-unchecked-real", "--allow-unchecked-phee",
+                        "--allow-unchecked-silver", *extra],
                        cwd=t, capture_output=True, text=True, timeout=600)
     return r.returncode, r.stdout + r.stderr
 
@@ -1183,7 +1188,8 @@ def test_round3_pocI_a_pinned_file_left_off_the_command_line_fails(tree):
     import sys
 
     files = sorted(str(p) for p in (tree / "data").glob("*.jsonl.gz") if "phee_test" not in p.name)
-    args = [sys.executable, "verify_dataset.py", *files, "--allow-unchecked-real", "--allow-unchecked-phee"]
+    args = [sys.executable, "verify_dataset.py", *files, "--allow-unchecked-real", "--allow-unchecked-phee",
+            "--allow-unchecked-silver"]
     r = subprocess.run(args, cwd=tree, capture_output=True, text=True, timeout=600)
     assert r.returncode == 1 and "FAIL: pinned file(s) not checked: ['phee_test.jsonl.gz']" in r.stdout
     r = subprocess.run([*args, "--allow-subset"], cwd=tree, capture_output=True, text=True, timeout=600)

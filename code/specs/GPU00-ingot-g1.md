@@ -371,7 +371,7 @@ still defined (the stale value is read), only not *useful*.
         v        v             v           v                  v               |
   +-----------------+     control lines (shared, one decoder)                    |
   |  decode (shared)|---> op, rd, rs, imm4, sel, we, out_we, cmp_eq, cmp_lt,      |
-  |  + done flop    |      mset, mnot  (all state-changing lines AND NOT done)    |
+  |  + done flop    |      mset, mnot  (all state-changing lines AND go)           |
   +-----------------+                                                             |
         |                                                                         |
         +--> lane 0 ----+                                                         |
@@ -383,7 +383,7 @@ still defined (the stale value is read), only not *useful*.
         regfile 4x8 (2R1W) --rd,rs--> ALU (add/sub/and/or/xor/shift/not/swp)      |
               ^                             |     \                               |
               |  result mux <-- RDS mux <-- X,Y,F,LANE   compare --> mask unit    |
-              +-- write enable = we AND m_eff AND NOT done                        |
+              +-- write enable = we AND m_eff AND go                              |
         colour c (6 flops, OUT)  --dload-->  display d (6 flops)                  |
                                                   |                               |
    d0 d1 d2 d3 --4:1 mux by h[3:2]--> AND active --> 8 output flops --> uo_out    |
@@ -439,7 +439,10 @@ Ingot-4)" accordingly:
   only visible effect, once.
 * The decoder is a new module built with the *recipe* of `ingot4-netlist`'s
   decoder (AND/OR/NOT networks over the byte; every output gated by "running"),
-  with the gating signal `NOT done` in place of `NOT halted`. It is generated
+  with the gating signal `go = NOT done_eff` in place of `NOT halted`. It is
+  not gated on the raw `done` flop: `END` is forgotten at slot 0 (section 2.4),
+  so gating on the raw flop would freeze slot 0 of every group after an `END`.
+  It is generated
   from the ISA table of section 2.3 (ING01 section 4.4 `isa-table`; G1 is its
   first chip whose table starts as data).
 
@@ -895,7 +898,7 @@ receipts directory (`receipts/blocks.txt`, `receipts/cpu.txt`) and an
 | # | Claim | Method (VER18) | Domain / size | Sabotage control (must be rejected) | Rung reached |
 |---|---|---|---|---|---|
 | P1 | **Lane ALU** equals its spec for every `(op, a, b)` | `enumerated`, `domain: full`, plus `sat-drat` miter | 4 op bits + 8 + 8 = 2^20 inputs | change `ADD` carry-in; swap `SHL`/`SHR`; make `CMPLT` signed | `exhaustive` and `checked` |
-| P2 | **Decoder** is total and correct: every byte 0..255 yields the table row of section 2.3 (reserved bytes are `NOP`, `done` gates every state-changing line) | `enumerated`, `domain: full` + miter | 2^8 x 2 (`done`) = 512 | drop one reserved code to a real op; ignore `done` | `exhaustive` and `checked` |
+| P2 | **Decoder** is total and correct: every byte 0..255 yields the table row of section 2.3 (reserved bytes are `NOP`, `go = NOT done_eff` gates every state-changing line) | `enumerated`, `domain: full` + miter | 2^8 x 2 (`done`) = 512 | drop one reserved code to a real op; ignore `done_eff` | `exhaustive` and `checked` |
 | P3 | **Lane step** (registers, `c`, `moff`) equals the scalar spec `lane_step` for all state and inputs | `sat-drat` miter on the `ig1_lane` module with `lane_id` a *free input* | about 80 bits: SAT, not enumeration | wire `OUT` to the wrong register field | `checked` |
 | P4 | **Mask semantics**: for every lane, state and byte: (M1) a predicated op with `m_eff = 0` leaves `r0..r3` and `c` unchanged; (M2) with `m_eff = 1` the result equals the unpredicated scalar result; (M3) the mask update table of section 2.4 (forcing at `t = 0`, `CMP` as AND, `MNOT` as exact complement, `MSET`); (M4) `END` sets `done`, `done` freezes every lane write, **and `done_eff = done AND NOT start` clears it at slot 0 (a slot-0 byte that is not `END` runs)** | `sat-drat` miter of the lane (and the shared `done` logic) against the **vector machine** of 7.4 | as P3 | write `c` ignoring the mask; make `CMP` replace rather than AND; let `MNOT` read the raw `m`; make `END` not freeze `OUT`; **never clear `done` (stuck after the first `END`)**; **clear `done` one slot late** | `checked` |
 | P5 | **Lane non-interference, one step** (7.3) | **4** two-copy SAT miters: lane `i` fixed (state equal, copies share all shared state and inputs), all other lanes free to differ | flat top, about 2,000 cells, 229 flops | cross-wire lane 0's `r1` read port to lane 1's `rs` mux; feed lane 2's `moff` into lane 3's write enable | `checked` |
@@ -1229,7 +1232,7 @@ image rotation.
 
 | # | Slice | Acceptance criteria | Size | Kind |
 |---|---|---|---|---|
-| G1-00 | **This spec** (GPU00) + the ING00 pointer | merged; owner has answered the owner-marked questions of section 11 or accepted the defaults | S | done |
+| G1-00 | **This spec** (GPU00) + the ING00 pointer | merged; owner has answered the owner-marked questions of section 11 or accepted the defaults (met: defaults accepted 2026-12-15, section 11) | S | done |
 | G1-01 | **Pointer: the ING05 `vga-timing` brick slice (B14, moved early).** G1 owns no timing-brick code; it waits for the brick and cites its `brick-proofs` receipts (`gate/brick/vga-timing/...`) through `bricks.lock` | the brick exists with the generic interface (`clk rst -> h v hsync vsync active line_end frame_end`, total next-state) and its receipts; the requirement text of section 7.5 is met by it | (ING05) | D |
 | G1-02 | `ig1_mask`: **chip-local** mask unit (`moff`, forcing at slot 0, `CMP`/`MSET`/`MNOT`, `done_eff`, write-enable gating) | exhaustive over its small input space; sabotage (replace-not-AND, raw-`m` for `MNOT`, `done` never cleared). **Sequenced after G1-03**: it depends on the `m_eff`/`done_eff` semantics that G1-03's model fixes | S | H |
 | G1-03 | `ingotg1-isa`: `lane_step` on `BvDomain`, 4-lane wrapper, assembler (with the image rotation), validator (2.5), `ShaderImage`, the closed-form reference and the plain interpreter | every row of 2.3 unit-tested at 8 bits; goldens and T1, T2 assemble to the bytes of section 8; validator rejects the counterexample of 2.5; >95% line and branch | M | D |
@@ -1258,8 +1261,11 @@ skipped.
 
 Each question has a **recorded default** that the spec assumes; the column
 "Owner?" marks the ones that genuinely need the owner (money, hardware, names).
+On 2026-12-15 the owner answered these questions with "Accept all defaults";
+the last column records that per question. Accepting a default does not
+settle anything the default itself defers (for example the Yosys figure for O1).
 
-| # | Question | Recorded default | Owner? |
+| # | Question | Recorded default | Owner? | Owner decision |
 |---|---|---|---|
 | **O1** | Area: G1 or G1-2L? | **Parametric G1, decided on an early Yosys figure (G1-07, in gate-equivalents); assume 1x2 tiles.** G1-2L is the pre-registered fallback if the figure exceeds the owner's budget | **Owner** (it costs money) |
 | **O2** | 4-bit or 8-bit lanes? | 8-bit is the product; 4-bit only as a test configuration | no |

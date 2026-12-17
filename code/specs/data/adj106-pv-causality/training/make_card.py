@@ -333,6 +333,35 @@ text is a list of literals and mined sentences, is registered only inside the te
 not been inspected. Rare values are oversampled on purpose, so this tier's marginals are not clinical base
 rates. Specs share drug-event pairs across splits (splits are by spec id).
 
+## real_silver tier (phase 2c, README section 12): real narrative, silver spans
+
+**What it is.** Open-access (CC BY / CC BY-SA) Europe PMC case reports that print an item-by-item
+Naranjo table. The record `text` is the article **without** its tables, figures and back matter
+(`canon_tables.redact(canon.canonicalize(xml))`, the benchmark's own text rules), so the model must find
+the answers in prose. The item **values** come from the authors' table (`extract_real.extract_doc`, printed
+total checked), exactly as in `real_naranjo`. A local open-weights model (Qwen3-8B Q4_K_M, Apache-2.0,
+sha-pinned, greedy, seed 106, run with llama-cpp-python on this machine) is shown the table-free text and the
+question for each known item, and is asked to *copy* the supporting sentence(s). The model writes no training
+text and chooses no label: a quote is kept only if it occurs **byte-exactly once** in the text, on one line,
+is 20-600 bytes and >= 4 words, is not a heading, and contains no assessment word (Naranjo, causality,
+WHO-UMC, score, ...). The label attached to an accepted span is the table's value, never the model's.
+
+**Silver, not gold.** The span location is the model's guess; the value is the authors'. Precision of the
+span (does the sentence really support that value?) was measured on a seeded sample with two independent
+deterministic heuristics (`silver/precision.py`); numbers below. Items whose quote is rejected are simply
+absent (partial annotation: ANNOTATES = items only, like `real_naranjo`).
+
+**Benchmark wall.** Candidates are excluded by benchmark PMCID, DOI, normalised title and an 8-word-shingle
+near-duplicate test against the benchmark XML cache (>= 5% of either side's shingles). Only hashes are kept
+(`wall` block in the stats). The shared shingles in the flagged documents were boilerplate (e.g. the
+Naranjo questionnaire wording); the pre-registered 5% rule was kept anyway, which is conservative.
+
+**Verification.** `verify_dataset.py --silver-xml-dir` rebuilds every record from the source XML, the
+committed model output line (`data/real_silver_llm.jsonl`, sha-pinned per record) and the prompt bundle, and
+fails closed: span bytes, value, licence, PMCID/DOI binding, date cut-off, benchmark exclusion and the stats
+pin must all match. Without the XML the record is reported as unchecked and verification fails unless
+`--allow-unchecked-silver` is given.
+
 ## Limits (read these)
 
 * The `real_naranjo` tier has 107 documents (72 train / 17 validation / 18 test) and they are
@@ -442,6 +471,18 @@ def main() -> None:
         {k: real[k] for k in ("candidates_in_index", "docs_seen", "admitted", "rejections", "methods", "facts",
                               "total_checked", "per_split", "n_items_hist", "per_predicate", "queries", "failed_queries",
                               "index_rejected")}, indent=1, sort_keys=True) + "\n```")
+    sp = D / "real_silver_stats.json"
+    if sp.exists():
+        sv = json.loads(sp.read_text())
+        parts.append("### real_silver tier (phase 2c)\n\n```json\n" + json.dumps(
+            {k: sv[k] for k in ("documents_run", "admitted", "not_admitted", "quotes", "facts", "per_split",
+                                "per_predicate", "licences", "plan_counts", "llm_seconds", "model")},
+            indent=1, sort_keys=True) + "\n```")
+        pp = D / "real_silver_precision.json"
+        if pp.exists():
+            parts.append("### real_silver span precision (seeded sample)\n\n```json\n"
+                         + json.dumps({k: v for k, v in json.loads(pp.read_text()).items() if k not in ("sample", "rule")},
+                                      indent=1, sort_keys=True) + "\n```")
     body = "\n\n".join(parts) + "\n"
     (HERE / "DATASET.md").write_text(HEAD + "\n## Numbers (generated)\n\n" + body + TAIL)
     print("wrote DATASET.md")

@@ -1,0 +1,870 @@
+{
+ "admitted": 84,
+ "canonical_text_sha256": {
+  "PMC10081908": "6246f773e7c6fe01744ea12f70526087bbea5bdb8e8f6df4fcdbc449564ad391",
+  "PMC10103808": "5af5b7dadfa052dd229a89328dff63cb5381e465e1e7644442e44c026740d94f",
+  "PMC10264956": "e40eedfa4b6635940fb39894bbf9da221172cdba8689db80ea41ef2347cfe8c6",
+  "PMC10289492": "6a1469930386f146d9409134a16396e19a4d634f37f5582efe077588fef1801a",
+  "PMC10505488": "6687fd143f168a100f033b67c82c005b3c60e2514e8a0375957577c03d25264c",
+  "PMC10576332": "2db7c6913e1b6b8b2f762398ee31457c851db6ff8ccc53edfb203e23d23acf9e",
+  "PMC10604504": "501a028f39700cac7f84fdb7789a6a8777ff5722b030186e61168e1c6ac0e494",
+  "PMC10661311": "fb3177c63958e5061aaa6a845abbf7fe6c4535402801bd8a28416fb3de51b5c0",
+  "PMC10804214": "97904c86acd933a017309a14d8118cb2bd5b88492737ef1d6d36fc50c126186a",
+  "PMC10859240": "7eb250a57ec2e1c0aa662fda04a8f95fcd54aa80d900f4f18d0160b563a2ec04",
+  "PMC10859674": "3961bde6bea79320d794369a1264e452e08ba5fc2feedeb7fe5a9465054561d6",
+  "PMC10909073": "b259397b49addeb2127af55e1e78dfd7dcc1152d1f50f3e2e8e653024ed972de",
+  "PMC10917399": "fb353737dafc7e31e24ec4bf913ecea1ef3f9a5da73fe1a5598d38b6cabc8854",
+  "PMC10993546": "419f0887767c451d1f5f3029aab648c2aabbe85b98346d80bea81c6d834f7904",
+  "PMC11162294": "445e70e80d1ea2c0148a38f7f62a8e60487cdf334f4c902f8aef08e08270029d",
+  "PMC11229191": "176f7f2762507e7880d2c9adad2d85947726a2e295898160799a0603c0080f77",
+  "PMC11239418": "35d1bfdf72e506efb5f8e95729d568e0781a34e7078af5b2b8cb52cb528411eb",
+  "PMC11415221": "967faad92aa502ee0d3b11ba343684b9fc04e3c2d2c0fcb20b326f0820681d2c",
+  "PMC11569407": "0b709e728c9957c7944ab117879a1ef9f7abf18195686d1788b837a3f7512781",
+  "PMC11638584": "be2ab997fabeae850c1893f326fb068ccb5d8a64864ad62de092610b64daaefb",
+  "PMC11770970": "6f37cf4603a40246046115dcc6323e5b46cc0ee7531f6772921f80019dd64cba",
+  "PMC11885625": "b2f129b2b2c7b69f5296a33662676a9b3591960543d1c096af20139f3a754cc2",
+  "PMC11972617": "75891174f20e4c1a9ecddcb1f46f9b19c977de367e05cc045829c73f8dc70bff",
+  "PMC11975561": "0e4162706821f55e822a0e2c07bb3439d9adbceec194b13ad6a58b41cb53a1e1",
+  "PMC12010589": "a2f08af827f3eb953215f73bb9ce6147c11be31d6009edf9b33559c554cf58f9",
+  "PMC12020278": "b510eb6a4ab3046d0f74dc6050f2685570e72f8bce16acbe298cb9e2221dbad0",
+  "PMC12073850": "9c178568a72d5e7c574d64d5cf8b5e57a5aa85cfcd9bb3a6e7df33386f0fcf61",
+  "PMC12166096": "38cb21b01c64a0d15a6f125ba75bee0aece59e8ef5b494934682e7e7a3143327",
+  "PMC12187338": "7cc9a52011dd4e8c38b0c680b6818d8355f95cdfed121dd8d45b7a890d7f7dae",
+  "PMC12225455": "05d7bc1193e632869d22173f292174270f500380f4b76f7e1afd77eeded7f071",
+  "PMC12312542": "ce82160e1f6d3e24cd4345aad95592d094630a4e99e5440552afb039ac43932c",
+  "PMC12416439": "27138c5f3f79d16fd4766cf045135f06b81c3a35d859147ba3b5e748421adce3",
+  "PMC12419319": "8e4a197b4f43f28909d97041e7d2f4ad5154ae4df87997d9a333e3d114710b28",
+  "PMC12518881": "9296376a8e00bea6505d98563336f693f746749539edc5ae0b8e1636c55fc55a",
+  "PMC12533270": "aba6f32f5d4b09390ba687e20a89a8234901fa22d1533e36d680903a147c1448",
+  "PMC12579577": "4a3e089936af1d11cf1658f707f7cca5b6a88414e1eabbeb6297be786e73f021",
+  "PMC12599754": "2e721af186a3d3b7ca39ba432a4fd74073e38d44981fd3e59eb18b6d3f1513c5",
+  "PMC12689009": "8fe28419d3c6b1cd2acd46d9fc105e752b52d187acf0c4c08128427f429df38d",
+  "PMC12784316": "53b8a02867fdc74711cb229885692c9e02941df7882bb65fc2a8e0502e66ca25",
+  "PMC12906850": "66232c49dcbc3efa873f46dce5758f0fb439c256aadd166fd08f0f97835a35d1",
+  "PMC13039603": "2e47caa6f0d3b03b33c98ed924acc1545467b762fbf461615c20fc0a80dce851",
+  "PMC13101240": "26794fc4e93f41c0cc67693b937afa112e5931d5e5a7e073e1e005f5e29d80b7",
+  "PMC13179746": "8910ec5b26bd41313ab9017a13175cd3c6cbf331ba94f16d86b14bdc01d4ac75",
+  "PMC13241697": "d03ce5c699953df45cfcc92177164a6d7d4b34ead8b7cc652c533491a7667034",
+  "PMC13271193": "1e62bbdaf1c1585a7a6ad222df19b6284fabbc9b1f2e28e777a37d06f8763571",
+  "PMC13282457": "c883d81833b94458cd449ec1c0d7a6b785faee636d7f20c34be619b878cb624a",
+  "PMC13337287": "3442496ae6d42facc4a990755602aeb5cb8e47fbfec71ea64ea50b40fc796f85",
+  "PMC13531924": "e5784a13d9c61ac2ab04b7da5f4f68131268ca2c6a6e841dbcaa576d76d7bb03",
+  "PMC3079687": "0d4cff4966f47836a5eb5b49cc7873baef4b7823215385feddfc2bc46dc5ad7d",
+  "PMC4210481": "062fc8a72b113c16ecdaba5a43be9f30781b654180466ff305f30275028579ca",
+  "PMC4766326": "fdbf5e8c200d0f0030e8559c4597f302ce0eccb4f7d850d992e33bfb63eef282",
+  "PMC5143689": "de7cfa30d60371dff3d95f70507872d0379b058dd293b4df9453d308242ccae4",
+  "PMC5208583": "177a7ad29ba7c90636ca1d4d8ea22d4cc414403dc31b3b95d890c60fa9bd18ae",
+  "PMC5298517": "b02e81317967f25e50f545452cf24fde9fa6a2c08b8cc7a9090a1aa2f52c6fe7",
+  "PMC6076919": "a9ae6b74cb1e47c31794a8a9eb26fa2b8bce3e0275d4a45ed3b58c8c28118d20",
+  "PMC6389027": "b28daba88e0b2bef28f23130407cd62ab2c19b5b569d5df7e82c0adb3a94b639",
+  "PMC6701016": "10893ec60c9595dac9f2c75808f996b8e4f2b2d9e3227037929c8b71359559fb",
+  "PMC6764608": "ec8062a03af3ebf4f9c96af84f5458e2a7a0602fe68c2ff90cfd09b7e79dfa67",
+  "PMC6798352": "b6ed5cbb1318e2a03fb8500d8dc9f825daca69cafd99b0f52087f78ecde1a254",
+  "PMC6881594": "c47f080ce8ad1a12cbf3d75da4ad5d092236a8c7a11d619d4cfe6975e16f5622",
+  "PMC6963767": "36cdc6835472cf16213ec967b3333fcd5f2b5fc07f5445426b8844d3a6d5a9b2",
+  "PMC7042512": "037781a4d7d1e7d73c639dd2b1db5ef42c093163d8f92cf13ca426196bb52aef",
+  "PMC7141729": "95dfff485d4374df82db9fcb2a0fbbdcf0c4df0118f878ec59d02159707fc0fc",
+  "PMC7196143": "68144c2056295b5b69fe6e9b2cb8eb543ef1f2cac2f905b17041d0413cfc9199",
+  "PMC7478690": "80cb20a53fc28f0bb356e10760654b3bbaa2def031237ff3d12ba81df9ef0a28",
+  "PMC7552504": "93589df92703592c8ed531cceadcbf501bd1cbad017336fbb43fc9466c43c180",
+  "PMC8205859": "4c11b12f71a7b11f6451c6725b4168731f6e695a63317bed5aff913af4365be8",
+  "PMC8329375": "1b1e1173f8a9a51ca6bf847b8e07b22b05349b761ed6f0e3c4913e61bc14c250",
+  "PMC8365549": "1f4df2c1654220a2cade7e6ba5713c726ded4ffc494092adb1f2bdf0fd2ab64a",
+  "PMC8547370": "d4801cb94453649d078c572eb94ccf5bb33b418772b549a8616f05163a937919",
+  "PMC8638419": "66ad3749a78ed65059e97ad32dde787c75df2f817c40d943d5017123509ee30a",
+  "PMC8663800": "da6eef0091183860a0473b1c7fcc035512954975f9385588fbb081b518be6a39",
+  "PMC8777166": "8677a3c0d0f438d6448e494ac2295a442e44ee68269ead2f47c4719f1619a54c",
+  "PMC8933951": "154fc23ba7654b3671008a0952e5cd036c6b7feae3e2b4248c653a8d92960203",
+  "PMC9036777": "e99d9204b23054dbc3281038822261ee2d3ddac2e4478ecaf9aafbd022378336",
+  "PMC9043708": "73a43843be54c4ea057649fb6d9e177dcf63c54e04f60181621488aa4aa48a2c",
+  "PMC9076349": "9e566ac4bed3cc5249397576825c3772dd2e462e2a2b4333cfc2601a0e0c057d",
+  "PMC9300027": "d497502a276f099f481f6d76ff8dd9c9cf845446236f6bea67238d42d47a5e2b",
+  "PMC9465242": "ce9d5226df83f35fb2f93879a2b0c4436a2f97c25ff8cdbeab6b0c422956494f",
+  "PMC9547122": "743f891ac96d0d9f3380d1011e45af130dd59e304b5a649713718a0aa80b23ec",
+  "PMC9550838": "b58806faf39f002661b497832c56cbeb4efd21a1e38266f9c028433cc3c0fdc5",
+  "PMC9621099": "fe87928c3b965bd18c161ad7f0d863df0eff541fb05b09ed5f9ed9f5c418111b",
+  "PMC9627898": "240db2c96aaedfb985138469e4b4854a673480381fc288e0a6cd0f5ded4aa516",
+  "PMC9674931": "0b92a8aa05433df1481ad9dcd668d08760875b874408b296b14dcb3f4b467a51"
+ },
+ "decoding": {
+  "ctx_margin": 32,
+  "grammar": "json schema: asked keys, arrays of <= 2 strings <= 400 chars",
+  "max_tokens": 1024,
+  "min_p": 0.0,
+  "n_batch": 1024,
+  "n_ctx": 12288,
+  "n_threads": 3,
+  "repeat_penalty": 1.0,
+  "seed": 106,
+  "temperature": 0.0,
+  "top_k": 1,
+  "top_p": 1.0,
+  "trunc_mark": "\n[... report truncated ...]",
+  "truncation": "longest head of the report that fits, cut at whitespace, marker appended"
+ },
+ "documents_run": 87,
+ "facts": 345,
+ "ids": [
+  "silver-PMC10081908",
+  "silver-PMC10103808",
+  "silver-PMC10264956",
+  "silver-PMC10289492",
+  "silver-PMC10505488",
+  "silver-PMC10576332",
+  "silver-PMC10604504",
+  "silver-PMC10661311",
+  "silver-PMC10804214",
+  "silver-PMC10859240",
+  "silver-PMC10859674",
+  "silver-PMC10909073",
+  "silver-PMC10917399",
+  "silver-PMC10993546",
+  "silver-PMC11162294",
+  "silver-PMC11229191",
+  "silver-PMC11239418",
+  "silver-PMC11415221",
+  "silver-PMC11569407",
+  "silver-PMC11638584",
+  "silver-PMC11770970",
+  "silver-PMC11885625",
+  "silver-PMC11972617",
+  "silver-PMC11975561",
+  "silver-PMC12010589",
+  "silver-PMC12020278",
+  "silver-PMC12073850",
+  "silver-PMC12166096",
+  "silver-PMC12187338",
+  "silver-PMC12225455",
+  "silver-PMC12312542",
+  "silver-PMC12416439",
+  "silver-PMC12419319",
+  "silver-PMC12518881",
+  "silver-PMC12533270",
+  "silver-PMC12579577",
+  "silver-PMC12599754",
+  "silver-PMC12689009",
+  "silver-PMC12784316",
+  "silver-PMC12906850",
+  "silver-PMC13039603",
+  "silver-PMC13101240",
+  "silver-PMC13179746",
+  "silver-PMC13241697",
+  "silver-PMC13271193",
+  "silver-PMC13282457",
+  "silver-PMC13337287",
+  "silver-PMC13531924",
+  "silver-PMC3079687",
+  "silver-PMC4210481",
+  "silver-PMC4766326",
+  "silver-PMC5143689",
+  "silver-PMC5208583",
+  "silver-PMC5298517",
+  "silver-PMC6076919",
+  "silver-PMC6389027",
+  "silver-PMC6701016",
+  "silver-PMC6764608",
+  "silver-PMC6798352",
+  "silver-PMC6881594",
+  "silver-PMC6963767",
+  "silver-PMC7042512",
+  "silver-PMC7141729",
+  "silver-PMC7196143",
+  "silver-PMC7478690",
+  "silver-PMC7552504",
+  "silver-PMC8205859",
+  "silver-PMC8329375",
+  "silver-PMC8365549",
+  "silver-PMC8547370",
+  "silver-PMC8638419",
+  "silver-PMC8663800",
+  "silver-PMC8777166",
+  "silver-PMC8933951",
+  "silver-PMC9036777",
+  "silver-PMC9043708",
+  "silver-PMC9076349",
+  "silver-PMC9300027",
+  "silver-PMC9465242",
+  "silver-PMC9547122",
+  "silver-PMC9550838",
+  "silver-PMC9621099",
+  "silver-PMC9627898",
+  "silver-PMC9674931"
+ ],
+ "licences": {
+  "CC BY (text)": 33,
+  "CC BY 2.0": 2,
+  "CC BY 3.0": 7,
+  "CC BY 4.0": 42
+ },
+ "llm_seconds": 21997.5,
+ "model": {
+  "family": "Qwen3-8B (Q4_K_M)",
+  "file": "Qwen3-8B-Q4_K_M.gguf",
+  "licence": "Apache-2.0",
+  "repo": "Qwen/Qwen3-8B-GGUF",
+  "revision": "7c41481f57cb95916b40956ab2f0b139b296d974",
+  "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785"
+ },
+ "not_admitted": {
+  "no_accepted_quote": 3
+ },
+ "per_predicate": {
+  "alternative_causes=absent": 51,
+  "alternative_causes=present": 7,
+  "dechallenge=negative": 1,
+  "dechallenge=positive": 66,
+  "dose_response=yes": 9,
+  "drug_level_toxic=not_toxic": 1,
+  "drug_level_toxic=toxic": 2,
+  "objective_evidence=yes": 46,
+  "placebo_given=no_reaction": 3,
+  "previous_similar_reaction=no": 3,
+  "previous_similar_reaction=yes": 5,
+  "prior_literature_reports=no": 5,
+  "prior_literature_reports=yes": 55,
+  "rechallenge=negative": 3,
+  "rechallenge=not_done": 14,
+  "rechallenge=positive": 16,
+  "temporal_sequence=compatible": 58
+ },
+ "per_split": {
+  "test": 15,
+  "train": 58,
+  "validation": 11
+ },
+ "plan_counts": {
+  "docs_seen": 1547,
+  "duplicate_item_rows": 6,
+  "eligible": 87,
+  "excluded:benchmark_near_duplicate": 24,
+  "licence_rejected": 17,
+  "multiple_item_tables": 5,
+  "no_item_table": 932,
+  "no_total_to_verify": 34,
+  "not_typed_case_report": 360,
+  "table_states_no_answers": 54,
+  "total_mismatch": 28
+ },
+ "prompt_bundle": {
+  "bundle": "1849aaab792c7191cc3649d4ee7643387e8ecac9dd107ec5223123fc943d2d44",
+  "chat.json": "e83c682f914dd4c04524aefd12ea01d7a3587f6b1d3094f28a8f0f9aae723854",
+  "decoding.json": "6beeebc963c9e1193b8c0cd8f6ae0b399ff4bdb06f40571a9101cdb4ddeb7aa7",
+  "items.json": "5d30ca4ab88091ae09443f81de7261fd858dfb8deb39327e13a0a126090d99c4",
+  "schema_example.json": "821950af2d4b388449a13ea36ed28596435a39a84f93807ed2a823b1915efb23",
+  "system.txt": "2ffa03cf9bffa2871ff7114e60e75625662d5cc3151edbb4db219950c7bcd4e0",
+  "user.txt": "65ad9f0c7b81556f0bf829f8598d17ad57f57b2c403ce99954c3ceb0127e6886"
+ },
+ "provenance_metadata": {
+  "PMC10081908": {
+   "doi": "10.1155/2023/6353919",
+   "firstPublicationDate": "2023-03-31",
+   "journal": "Case Rep Dermatol Med",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Metformin-Induced Generalized Bullous Fixed-Drug Eruption with a Positive Dechallenge-Rechallenge Test: A Case Report and Literature Review."
+  },
+  "PMC10103808": {
+   "doi": "10.7759/cureus.36158",
+   "firstPublicationDate": "2023-03-14",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Bupropion-Induced Delayed Hypersensitivity Serum Sickness-Like Reaction."
+  },
+  "PMC10264956": {
+   "doi": "10.1002/ccr3.7420",
+   "firstPublicationDate": "2023-06-13",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Recurring nodular scleritis following inactivated vaccination for COVID-19."
+  },
+  "PMC10289492": {
+   "doi": "10.1097/ms9.0000000000000834",
+   "firstPublicationDate": "2023-05-10",
+   "journal": "Ann Med Surg (Lond)",
+   "pubType": "research-article; journal article",
+   "title": "Linezolid-induced black hairy tongue in a patient treated for idiopathic granulomatous mastitis: a case report."
+  },
+  "PMC10505488": {
+   "doi": "10.7759/cureus.43713",
+   "firstPublicationDate": "2023-08-18",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Rare Case of Late-Onset Ertapenem-Induced Encephalopathy."
+  },
+  "PMC10576332": {
+   "doi": "10.1186/s12879-023-08652-8",
+   "firstPublicationDate": "2023-10-13",
+   "journal": "BMC Infect Dis",
+   "pubType": "review; journal article; case reports; case-report",
+   "title": "Fosfomycin-induced agranulocytosis: a case report and review of the literature."
+  },
+  "PMC10604504": {
+   "doi": "10.7759/cureus.46075",
+   "firstPublicationDate": "2023-09-27",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Phenytoin-Associated Stevens-Johnson Syndrome and Toxic Epidermal Necrolysis Overlap in Focus: A Case Report."
+  },
+  "PMC10661311": {
+   "doi": "10.1002/ccr3.8247",
+   "firstPublicationDate": "2023-11-20",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Etoricoxib-induced pleural effusion: A case report."
+  },
+  "PMC10804214": {
+   "doi": "10.7759/cureus.52682",
+   "firstPublicationDate": "2024-01-21",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Case Report on Clotrimazole-Induced Localized Erythema."
+  },
+  "PMC10859240": {
+   "doi": "10.7759/cureus.52185",
+   "firstPublicationDate": "2024-01-12",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Desvenlafaxine-Triggered Acneiform Eruptions on the Hand: A Compelling Case Report."
+  },
+  "PMC10859674": {
+   "doi": "10.7759/cureus.52167",
+   "firstPublicationDate": "2024-01-12",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Clinical Suspicion of Quetiapine-Induced Psychosis: A Case Report and Literature Review."
+  },
+  "PMC10909073": {
+   "doi": "10.7759/cureus.53428",
+   "firstPublicationDate": "2024-02-01",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Rhabdomyolysis Associated With Mirtazapine and Quetiapine Therapy: A Case Report and Review of the Literature."
+  },
+  "PMC10917399": {
+   "doi": null,
+   "firstPublicationDate": "2024-03-08",
+   "journal": "Cureus",
+   "pubType": "case reports; case-report",
+   "title": "Late-Onset Hydroxyurea-Induced Melanonychia and Tongue Hyperpigmentation in a Patient With Polycythemia Vera: A Case Report"
+  },
+  "PMC10993546": {
+   "doi": "10.1186/s12906-024-04441-1",
+   "firstPublicationDate": "2024-04-04",
+   "journal": "BMC Complement Med Ther",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Catharanthus roseus intoxication mimicking acute cholangitis."
+  },
+  "PMC11162294": {
+   "doi": "10.7759/cureus.59995",
+   "firstPublicationDate": "2024-05-09",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Intra-articular Steroid Injection as the Etiology of Acute Pancreatitis."
+  },
+  "PMC11229191": {
+   "doi": "10.1186/s12888-024-05668-5",
+   "firstPublicationDate": "2024-07-08",
+   "journal": "BMC Psychiatry",
+   "pubType": "research support, non-u.s. gov't; review; journal article; case reports; case-report",
+   "title": "Rash caused by lurasidone in old chinese patient with bipolar disorder: case-based review."
+  },
+  "PMC11239418": {
+   "doi": "10.3389/fimmu.2024.1412470",
+   "firstPublicationDate": "2024-06-28",
+   "journal": "Front Immunol",
+   "pubType": "review; journal article; case reports; case-report",
+   "title": "Case report and brief literature review: possible association of secukinumab with Guillain-Barr\u00e9 syndrome in psoriasis."
+  },
+  "PMC11415221": {
+   "doi": "10.7759/cureus.67424",
+   "firstPublicationDate": "2024-08-21",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Case of Liver Injury Immediately After Initiation of Triple Therapy in a Patient With BRAF V600E Mutation-Positive Colorectal Cancer."
+  },
+  "PMC11569407": {
+   "doi": "10.7759/cureus.71759",
+   "firstPublicationDate": "2024-10-18",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Pembrolizumab-Induced Addison's Disease Leading to Severe Hyponatremia in a Breast Cancer Survivor: A Case Report With Implications for Emergency Department Practice."
+  },
+  "PMC11638584": {
+   "doi": "10.3389/fonc.2024.1498253",
+   "firstPublicationDate": "2024-11-29",
+   "journal": "Front Oncol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Exfoliative esophagitis secondary to tislelizumab: a case report."
+  },
+  "PMC11770970": {
+   "doi": "10.1186/s40780-024-00406-1",
+   "firstPublicationDate": "2025-01-27",
+   "journal": "J Pharm Health Care Sci",
+   "pubType": "journal article; case-report",
+   "title": "Remdesivir-induced severe hypoglycemia in an elderly man without diabetes: a case report."
+  },
+  "PMC11885625": {
+   "doi": "10.7759/cureus.78522",
+   "firstPublicationDate": "2025-02-04",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Oculogyric Crisis in Early Pregnancy: Lessons Learned From a Rare Adverse Effect of Metoclopramide."
+  },
+  "PMC11972617": {
+   "doi": "10.7759/cureus.80218",
+   "firstPublicationDate": "2025-03-07",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Nebulized Long-Acting Bronchodilators to Treat Acute Respiratory Failure in an Older Adult: A Case Report."
+  },
+  "PMC11975561": {
+   "doi": "10.3389/fendo.2025.1550702",
+   "firstPublicationDate": "2025-03-25",
+   "journal": "Front Endocrinol (Lausanne)",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Cemiplimab and diabetic ketoacidosis: a case report of a rare endocrinopathy associated with immune checkpoint inhibitors."
+  },
+  "PMC12010589": {
+   "doi": "10.1186/s13256-025-05217-y",
+   "firstPublicationDate": "2025-04-21",
+   "journal": "J Med Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Vaginal candidiasis attributed to hair, skin, and nails supplement: a case report."
+  },
+  "PMC12020278": {
+   "doi": "10.1186/s40780-025-00441-6",
+   "firstPublicationDate": "2025-04-23",
+   "journal": "J Pharm Health Care Sci",
+   "pubType": "journal article; case-report",
+   "title": "Diagnostic assistance provided by a pharmacist for the syndrome of inappropriate antidiuretic hormone secretion caused by carboplatin plus nab-paclitaxel chemotherapy in an elderly patient with lung cancer: a case report."
+  },
+  "PMC12073850": {
+   "doi": "10.1097/md.0000000000041990",
+   "firstPublicationDate": "2025-05-01",
+   "journal": "Medicine (Baltimore)",
+   "pubType": "research-article; journal article; case reports",
+   "title": "Drug-induced hypesthesia due to dexamethasone: A case report."
+  },
+  "PMC12166096": {
+   "doi": "10.7759/cureus.84115",
+   "firstPublicationDate": "2025-05-14",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Acute Pancreatitis Secondary to Doxycycline, a Widely Prescribed Antibiotic: A Case Report."
+  },
+  "PMC12187338": {
+   "doi": "10.1097/md.0000000000042915",
+   "firstPublicationDate": "2025-06-01",
+   "journal": "Medicine (Baltimore)",
+   "pubType": "research-article; journal article; case reports",
+   "title": "Cefotaxime-associated encephalopathy in peritoneal dialysis patients: A case report."
+  },
+  "PMC12225455": {
+   "doi": "10.3390/reports7010011",
+   "firstPublicationDate": "2024-02-08",
+   "journal": "Reports (MDPI)",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Suspected Hematuria: Adverse Effects of Rivaroxaban in Older Adult Treated for Atrial Fibrillation."
+  },
+  "PMC12312542": {
+   "doi": "10.1186/s40780-025-00476-9",
+   "firstPublicationDate": "2025-07-31",
+   "journal": "J Pharm Health Care Sci",
+   "pubType": "journal article; case-report",
+   "title": "Syndrome of inappropriate antidiuretic hormone secretion in a patient with colon cancer using CAPOX plus bevacizumab therapy: a case report."
+  },
+  "PMC12416439": {
+   "doi": "10.7759/cureus.89690",
+   "firstPublicationDate": "2025-08-09",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Suspected Sildenafil-Induced Immune Hemolytic Anemia Precipitating Acute Kidney Injury Requiring Hemodialysis."
+  },
+  "PMC12419319": {
+   "doi": "10.1097/md.0000000000044357",
+   "firstPublicationDate": "2025-09-01",
+   "journal": "Medicine (Baltimore)",
+   "pubType": "research-article; journal article; case reports",
+   "title": "Drug eruption induced by the intake of comprehensive cold medicine: A case report."
+  },
+  "PMC12518881": {
+   "doi": "10.1177/08971900251326735",
+   "firstPublicationDate": "2025-03-12",
+   "journal": "J Pharm Pract",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Seizures Associated With High-Dose Cefazolin in a Patient With Renal Dysfunction: A Case Report."
+  },
+  "PMC12533270": {
+   "doi": "10.3389/fped.2025.1662542",
+   "firstPublicationDate": "2025-10-03",
+   "journal": "Front Pediatr",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Hemorrhagic cystitis induced by intravenous esketamine in the treatment of new-onset refractory status epilepticus in children: a case report."
+  },
+  "PMC12579577": {
+   "doi": "10.7759/cureus.95786",
+   "firstPublicationDate": "2025-10-30",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Minocycline-Induced Angioedema With Chronic Recurrent Urticaria Even After Drug Withdrawal: A Case Report."
+  },
+  "PMC12599754": {
+   "doi": "10.1097/md.0000000000045322",
+   "firstPublicationDate": "2025-11-01",
+   "journal": "Medicine (Baltimore)",
+   "pubType": "research-article; journal article; case reports",
+   "title": "Severe lymphocytopenia induced by methimazole tablets: A rare case report."
+  },
+  "PMC12689009": {
+   "doi": "10.1097/md.0000000000046362",
+   "firstPublicationDate": "2025-12-01",
+   "journal": "Medicine (Baltimore)",
+   "pubType": "research-article; review; journal article; case reports",
+   "title": "Ocular administration of brinzolamide leading to Stevens-Johnson syndrome/toxic epidermal necrolysis overlap: A case report and review."
+  },
+  "PMC12784316": {
+   "doi": "10.7759/cureus.98837",
+   "firstPublicationDate": "2025-12-09",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Severe Symptomatic Bradycardia Following First-Dose Oxcarbazepine in a Very Elderly Patient on Long-Term Carbamazepine: A Case Report."
+  },
+  "PMC12906850": {
+   "doi": "10.7759/cureus.101694",
+   "firstPublicationDate": "2026-01-16",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Valproic Acid-Induced Pancreatitis in a Pediatric Patient With 17q12 Duplication Syndrome."
+  },
+  "PMC13039603": {
+   "doi": "10.1177/2050313x261430649",
+   "firstPublicationDate": "2026-03-31",
+   "journal": "SAGE Open Med Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Botulinum toxin injection induced autoimmune thyroiditis and myxedema coma: A case report."
+  },
+  "PMC13101240": {
+   "doi": "10.1186/s13223-026-01022-4",
+   "firstPublicationDate": "2026-03-14",
+   "journal": "Allergy Asthma Clin Immunol",
+   "pubType": "journal article; case-report",
+   "title": "Organizing pneumonia potentially caused by infliximab in a pediatric patient with ulcerative colitis."
+  },
+  "PMC13179746": {
+   "doi": "10.1155/crcc/3478800",
+   "firstPublicationDate": "2026-05-16",
+   "journal": "Case Rep Crit Care",
+   "pubType": "case-study; journal article",
+   "title": "Two Doses to ICU or When Lactate Equals Glucose: Life-Threatening Lactic Acidosis due to Metformin After Initiation of Semaglutide."
+  },
+  "PMC13241697": {
+   "doi": "10.1002/ccr3.72891",
+   "firstPublicationDate": "2026-06-06",
+   "journal": "Clin Case Rep",
+   "pubType": "case-study; journal article",
+   "title": "Beta Blocker Toxicity at Therapeutic Doses: A Look Into Carvedilol Use in the Elderly."
+  },
+  "PMC13271193": {
+   "doi": "10.31486/toj.25.0100",
+   "firstPublicationDate": "2026-01-01",
+   "journal": "Ochsner J",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Revumenib-Induced QTc Prolongation Leading to Multiple Episodes of Torsades de Pointes and Ventricular Arrhythmias."
+  },
+  "PMC13282457": {
+   "doi": "10.1155/crgm/1187155",
+   "firstPublicationDate": "2026-06-19",
+   "journal": "Case Rep Gastrointest Med",
+   "pubType": "case-study; journal article",
+   "title": "Delayed-Onset Hepatocellular Liver Injury Associated With Nitrofurantoin and Herbal Supplement Use: A Case Report With Multiple Potential Exposures."
+  },
+  "PMC13337287": {
+   "doi": "10.7759/cureus.110369",
+   "firstPublicationDate": "2026-06-06",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Drug-Induced Pemphigus Vulgaris Following Ceftriaxone Use."
+  },
+  "PMC13531924": {
+   "doi": "10.1186/s12890-026-04438-1",
+   "firstPublicationDate": "2026-06-20",
+   "journal": "BMC Pulm Med",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Pomalidomide-induced acute eosinophilic pneumonia: a case report."
+  },
+  "PMC3079687": {
+   "doi": "10.1186/1471-230x-11-30",
+   "firstPublicationDate": "2011-03-31",
+   "journal": "BMC Gastroenterol",
+   "pubType": "research support, non-u.s. gov't; research-article; journal article; case reports",
+   "title": "Acute pericarditis due to pegylated interferon alpha therapy for chronic HCV hepatitis - case report."
+  },
+  "PMC4210481": {
+   "doi": "10.1186/s12888-014-0299-3",
+   "firstPublicationDate": "2014-10-23",
+   "journal": "BMC Psychiatry",
+   "pubType": "research-article; journal article; case reports",
+   "title": "Burning pain secondary to clozapine use: a case report."
+  },
+  "PMC4766326": {
+   "doi": "10.1155/2016/2829142",
+   "firstPublicationDate": "2016-02-11",
+   "journal": "Case Rep Oncol Med",
+   "pubType": "research-article; journal article",
+   "title": "Acute Coronary Syndrome Manifesting as an Adverse Effect of All-trans-Retinoic Acid in Acute Promyelocytic Leukemia: A Case Report with Review of the Literature and a Spotlight on Management."
+  },
+  "PMC5143689": {
+   "doi": "10.1155/2016/9785467",
+   "firstPublicationDate": "2016-11-24",
+   "journal": "Case Rep Cardiol",
+   "pubType": "research-article; journal article",
+   "title": "Bradycardia Associated with Steroid Use for Laryngeal Edema in an Adult: A Case Report and Literature Review."
+  },
+  "PMC5208583": {
+   "doi": "10.7759/cureus.900",
+   "firstPublicationDate": "2016-11-28",
+   "journal": "Cureus",
+   "pubType": "review-article; review; journal article",
+   "title": "Leukocytoclastic Vasculitis with Systemic Involvement Associated with Ciprofloxacin Therapy: Case Report and Review of the Literature."
+  },
+  "PMC5298517": {
+   "doi": "10.1177/2324709616689376",
+   "firstPublicationDate": "2017-01-01",
+   "journal": "J Investig Med High Impact Case Rep",
+   "pubType": "journal article; case-report",
+   "title": "Ertapenem-Induced Encephalopathy in a Patient With Normal Renal Function."
+  },
+  "PMC6076919": {
+   "doi": "10.1155/2018/7410508",
+   "firstPublicationDate": "2018-07-18",
+   "journal": "Case Rep Transplant",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Drug-Induced Liver Injury Associated with the Use of Everolimus in a Liver Transplant Patient."
+  },
+  "PMC6389027": {
+   "doi": "10.7759/cureus.3765",
+   "firstPublicationDate": "2018-12-21",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Probable Hypocalcemia Induced Ventricular Fibrillation and Torsades de Pointes following Blood Product Administration."
+  },
+  "PMC6701016": {
+   "doi": "10.1186/s40360-019-0321-y",
+   "firstPublicationDate": "2019-08-19",
+   "journal": "BMC Pharmacol Toxicol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Tigecycline-induced sustained severe hypoglycemia: a case report."
+  },
+  "PMC6764608": {
+   "doi": "10.7759/cureus.5273",
+   "firstPublicationDate": "2019-07-29",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Diet-induced Pigmented Purpuric Dermatosis Confirmed with a Rechallenge Response."
+  },
+  "PMC6798352": {
+   "doi": "10.1186/s13256-019-2244-z",
+   "firstPublicationDate": "2019-10-18",
+   "journal": "J Med Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Levothyroxine-induced liver injury followed by complete recovery upon cessation of the drug: a case report."
+  },
+  "PMC6881594": {
+   "doi": "10.1155/2019/5984847",
+   "firstPublicationDate": "2019-11-07",
+   "journal": "Case Rep Cardiol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Ticagrelor-Induced Prolongation of the QTc Interval."
+  },
+  "PMC6963767": {
+   "doi": "10.3390/medicines6040111",
+   "firstPublicationDate": "2019-11-15",
+   "journal": "Medicines (Basel)",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Sweet's Syndrome Following Therapy with Hydroxychloroquine in a Patient Affected with Elderly-Onset Primary Sjogren's Syndrome."
+  },
+  "PMC7042512": {
+   "doi": "10.1155/2020/6154213",
+   "firstPublicationDate": "2020-02-14",
+   "journal": "Case Rep Oncol Med",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Ibrutinib-Induced Vasculitis in a Patient with Metastatic Colon Cancer Treated in Combination with Cetuximab."
+  },
+  "PMC7141729": {
+   "doi": "10.1002/ccr3.2757",
+   "firstPublicationDate": "2020-02-26",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Bullous pemphigoid-like skin rash associated with Rivaroxaban use in a very elderly patient with multimorbidity and chronic kidney disease: A case report."
+  },
+  "PMC7196143": {
+   "doi": "10.1155/2020/9649483",
+   "firstPublicationDate": "2020-04-23",
+   "journal": "Case Rep Psychiatry",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Drug-Drug-Induced Akathisia: Two Case Reports."
+  },
+  "PMC7478690": {
+   "doi": "10.7759/cureus.9617",
+   "firstPublicationDate": "2020-08-08",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "A Rare Case of Flavocoxid-Induced Pulmonary Fibrosis."
+  },
+  "PMC7552504": {
+   "doi": "10.1186/s40959-020-00077-5",
+   "firstPublicationDate": "2020-10-13",
+   "journal": "Cardiooncology",
+   "pubType": "review-article; review; journal article",
+   "title": "A case of irreversible bradycardia after rituximab therapy for diffuse large B-cell lymphoma."
+  },
+  "PMC8205859": {
+   "doi": "10.7759/cureus.15065",
+   "firstPublicationDate": "2021-05-16",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Steroid-Induced Sinus Bradycardia."
+  },
+  "PMC8329375": {
+   "doi": "10.3389/fphar.2021.706329",
+   "firstPublicationDate": "2021-07-20",
+   "journal": "Front Pharmacol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Case Report: Predicting the Range of Lamotrigine Concentration Using Pharmacokinetic Models Based on Monte Carlo Simulation: A Case Study of Antiepileptic Drug-Related Leukopenia."
+  },
+  "PMC8365549": {
+   "doi": "10.1002/ccr3.4610",
+   "firstPublicationDate": "2021-08-16",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Persistent cutaneous lesion in a child with tyrosinemia: Esomeprazole-induced lichenoid drug eruptions."
+  },
+  "PMC8547370": {
+   "doi": "10.7759/cureus.18297",
+   "firstPublicationDate": "2021-09-26",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Bupropion-Associated Delayed Onset Urticaria."
+  },
+  "PMC8638419": {
+   "doi": "10.1186/s40780-021-00230-x",
+   "firstPublicationDate": "2021-12-01",
+   "journal": "J Pharm Health Care Sci",
+   "pubType": "journal article; case-report",
+   "title": "A case of complete atrioventricular block with extremely high blood concentration of azelnidipine."
+  },
+  "PMC8663800": {
+   "doi": "10.7759/cureus.19436",
+   "firstPublicationDate": "2021-11-10",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Statin-Induced Thrombocytopenia in a Young Female: A Case Report and Literature Review."
+  },
+  "PMC8777166": {
+   "doi": "10.1002/ccr3.5283",
+   "firstPublicationDate": "2022-01-20",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Acute worsening of glycemic control in a patient with type 2 diabetes and non-small cell lung cancer after administration of lorlatinib."
+  },
+  "PMC8933951": {
+   "doi": "10.1186/s13256-022-03309-7",
+   "firstPublicationDate": "2022-03-19",
+   "journal": "J Med Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Oxaliplatin-induced thrombotic microangiopathy: a case report."
+  },
+  "PMC9036777": {
+   "doi": "10.1186/s12887-022-03278-2",
+   "firstPublicationDate": "2022-04-25",
+   "journal": "BMC Pediatr",
+   "pubType": "research support, non-u.s. gov't; review; journal article; case reports; case-report",
+   "title": "Lipid emulsion-induced hypertension post resection of pediatric neuroblastoma: a case report and literature review."
+  },
+  "PMC9043708": {
+   "doi": "10.1002/ccr3.5788",
+   "firstPublicationDate": "2022-04-26",
+   "journal": "Clin Case Rep",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Therapeutic drug level of tacrolimus causing intracranial hemorrhage in a patient with renal transplant."
+  },
+  "PMC9076349": {
+   "doi": "10.1155/2022/9844820",
+   "firstPublicationDate": "2022-04-29",
+   "journal": "Case Rep Pediatr",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Infection-Induced Elevated Plasma Perampanel in a Patient with Hemimegalencephaly."
+  },
+  "PMC9300027": {
+   "doi": "10.1002/jmv.27525",
+   "firstPublicationDate": "2021-12-20",
+   "journal": "J Med Virol",
+   "pubType": "brief-report; research support, non-u.s. gov't; journal article; case reports",
+   "title": "A rare case of drug-induced bradycardia associated with the just low dose use of methylprednisolone in a child with COVID-19."
+  },
+  "PMC9465242": {
+   "doi": "10.3389/fphar.2022.963140",
+   "firstPublicationDate": "2022-08-29",
+   "journal": "Front Pharmacol",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Case Report: Respiratory paralysis associated with polymyxin B therapy."
+  },
+  "PMC9547122": {
+   "doi": "10.7759/cureus.28917",
+   "firstPublicationDate": "2022-09-07",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "The Co-Existence of Agranulocytosis and Stevens-Johnson Syndrome (SJS) in Carbamazepine Therapy: A Case Report."
+  },
+  "PMC9550838": {
+   "doi": "10.7759/cureus.29014",
+   "firstPublicationDate": "2022-09-10",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Rosuvastatin-Induced Dizziness and Pruritus: A Case Report and Summary of Statin-Associated Dizziness and Pruritus."
+  },
+  "PMC9621099": {
+   "doi": "10.7759/cureus.29809",
+   "firstPublicationDate": "2022-10-01",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Beta-Blocker-Induced Erythrodermic Psoriasis: A Case Report."
+  },
+  "PMC9627898": {
+   "doi": "10.7759/cureus.29857",
+   "firstPublicationDate": "2022-10-03",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Bupropion-Induced Dystonia: A Case Report."
+  },
+  "PMC9674931": {
+   "doi": "10.7759/cureus.30498",
+   "firstPublicationDate": "2022-10-20",
+   "journal": "Cureus",
+   "pubType": "journal article; case reports; case-report",
+   "title": "Chloroquine-Induced Psychosis: A Case Report."
+  }
+ },
+ "quotes": {
+  "absent": 172,
+  "accepted": 345,
+  "ambiguous": 0,
+  "assessment": 9,
+  "duplicate": 0,
+  "heading": 0,
+  "long": 0,
+  "multi_line": 0,
+  "short": 0
+ },
+ "wall": {
+  "dois_sha256": "c062b3f3da332a0b705067df7391e8278130aef0339978a9f95bba33a77ad2d4",
+  "n_dois": 554,
+  "n_pmcids": 556,
+  "n_texts": 556,
+  "n_titles": 556,
+  "near_dup_fraction": 0.05,
+  "pmcids_sha256": "4f22100537db41975b873da532bdbca6d4ec75c80837db85fe4dfac2379518cc",
+  "shingle_words": 8,
+  "titles_sha256": "54f42916f147916b5c2165dce78553a05a7a41c87f809ed2eb14bbc0bdbcfce9",
+  "unreadable": 0
+ }
+}
