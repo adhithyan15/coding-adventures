@@ -188,11 +188,45 @@ const ALLOWED_SPECIFIERS = new Set([
   "node:crypto", "node:fs", "node:module", "node:os", "node:path", "node:url", "node:util",
   "@coding-adventures/starlark-interpreter",
 ]);
-const allowedSpecifier = (name: string) =>
-  name.startsWith("./") || name.startsWith("../") || ALLOWED_SPECIFIERS.has(name);
+/**
+ * Whether `name`, loaded from `fromFile`, is allowed: a listed module, or a
+ * relative path whose target (after symlinks) stays under src/ or
+ * scripts/. `../../node_modules/x` or a file elsewhere in the package would
+ * load code the ratchet never reads.
+ */
+function allowedSpecifier(name: string, fromFile: string): boolean {
+  if (ALLOWED_SPECIFIERS.has(name)) return true;
+  if (!name.startsWith("./") && !name.startsWith("../")) return false;
+  return insideScannedRoots(path.resolve(path.dirname(fromFile), name));
+}
+
+function insideScannedRoots(target: string): boolean {
+  const real = (file: string) => {
+    try {
+      return fs.realpathSync(file);
+    } catch {
+      return file; // A target that does not exist yet (x.js for x.ts).
+    }
+  };
+  // A missing file may sit under a symlinked directory: resolve the
+  // nearest existing ancestor and keep the rest of the path.
+  let existing = target;
+  while (!fs.existsSync(existing) && path.dirname(existing) !== existing) {
+    existing = path.dirname(existing);
+  }
+  const resolved = path.join(real(existing), path.relative(existing, target));
+  return ["src", "scripts"].some((dir) => {
+    const relative = path.relative(real(path.join(packageRoot, dir)), resolved);
+    return relative !== "" && !relative.startsWith("..") && !path.isAbsolute(relative);
+  });
+}
+
+// The members of process the tree may use. Like the module list, an
+// allowlist: Node adds members that start programs (execve, in 22.15).
+const PROCESS_MEMBERS = ["argv", "cwd", "env", "exit", "exitCode", "pid", "platform", "stdout", "stderr"];
 // Names that reach a program or code by another road.
 const LAUNCH_NAMES = new Set([
-  "eval", "Function", "binding", "_linkedBinding", "dlopen", "getBuiltinModule",
+  "eval", "Function", "binding", "_linkedBinding", "dlopen", "getBuiltinModule", "execve",
   "Bun", "Deno",
 ]);
 
@@ -241,7 +275,11 @@ const LAUNCH_NAMES = new Set([
  *
  * Modules load only from an allowlist (`ALLOWED_SPECIFIERS`), checked both
  * on tokens and on raw text, so a builtin that runs code (repl,
- * inspector/promises, the test runner) cannot be imported unreviewed.
+ * inspector/promises, the test runner) cannot be imported unreviewed. A
+ * relative path must resolve (through symlinks) under src/ or scripts/, so
+ * `../../node_modules/...` cannot load code the ratchet never reads. And
+ * `process` may be used only through `PROCESS_MEMBERS`, since Node adds
+ * members that start programs (`process.execve`).
  *
  * Known gap: a property key computed in another statement
  * (`const k = "constr" + "uctor"; f[k](code)`) reaches the Function
@@ -537,7 +575,7 @@ function isNameToken(t: Token | undefined, text: string): boolean {
   return t?.kind === "name" && t.text === text;
 }
 
-function launchSites(source: string): number[] {
+function launchSites(source: string, file = path.join(packageRoot, "src", "case.ts")): number[] {
   const tokens: Token[] = tokenize(source);
   const found = new Set<number>();
   const at = (k: number): Token | undefined => tokens[k];
@@ -571,7 +609,12 @@ function launchSites(source: string): number[] {
     const loaded = (t.text === "from" || t.text === "import") && next?.kind === "string" ? next
       : (t.text === "import" || requirers.has(t.text)) && isPunct(next, "(") && at(k + 2)?.kind === "string"
         ? at(k + 2) : undefined;
-    if (loaded?.kind === "string" && !allowedSpecifier(loaded.value)) found.add(t.line);
+    if (loaded?.kind === "string" && !allowedSpecifier(loaded.value, file)) found.add(t.line);
+    // process.<member> only for listed members.
+    if (t.text === "process" && (isPunct(next, ".") || isPunct(next, "?"))) {
+      const member = isPunct(next, "?") ? at(k + 3) : at(k + 2);
+      if (!(member?.kind === "name" && PROCESS_MEMBERS.includes(member.text))) found.add(t.line);
+    }
     // `name("plain string")` or `name("plain string",)`.
     const plainCall = () => isPunct(at(k + 1), "(") && at(k + 2)?.kind === "string" &&
       (isPunct(at(k + 3), ")") || (isPunct(at(k + 3), ",") && isPunct(at(k + 4), ")")));
@@ -645,14 +688,22 @@ describe("ratchet", () => {
       ['const req = createRequire(import.meta.url);\nreq?.(name);', [2]],
       ['const req = createRequire(import.meta.url);\nconst r = req;', [2]],
       ['const req = createRequire(import.meta.url);\nreq(\n  "./local.js",\n);', []],
-      // Only allowlisted modules load (security review round 3).
+      // Only allowlisted modules load (security review round 3), and a
+      // relative path must stay under src/ or scripts/ (round 4).
+      ['import { x } from "../../node_modules/tinyexec/dist/main.mjs";', [1]],
+      ['import { x } from "../tests/support.js";', [1]],
+      ['import { x } from "./zz/../../package.json";', [1]],
+      ['const req = createRequire(import.meta.url);\nreq("../../lib/evil.mjs");', [2]],
+      ['process.execve?.("/bin/sh", ["sh"]);', [1]],
+      ['process?.execve("/bin/sh", ["sh"]);', [1]],
+      ['process.exit(1); process.env.X; process.stdout.write("x");', []],
       ['import proc from "process";', [1]],
       ['import { Session } from "node:inspector/promises";', [1]],
       ['import * as repl from "node:repl";', [1]],
       ['import { run } from "node:test";', [1]],
       ['import "node:sqlite";', [1]],
       ['export * from "some-package";', [1]],
-      ['import * as fs from "node:fs";\nimport { x } from "../x.js";', []],
+      ['import * as fs from "node:fs";\nimport { x } from "../src/x.js";', []],
       ['const m = require.resolve(name);', [1]],
       ['process.getBuiltinModule(name);', [1]],
       ['import * as vm from "node:vm";', [1]],
@@ -690,7 +741,7 @@ describe("ratchet", () => {
 
   it("finds launches only in gitexec.ts and executor.ts", () => {
     const offenders = scannedFiles().flatMap((file) =>
-      launchSites(fs.readFileSync(file, "utf-8")).map(
+      launchSites(fs.readFileSync(file, "utf-8"), file).map(
         (line) => `${path.relative(packageRoot, file)}:${line}`,
       ));
     expect(offenders, "start git through gitexec.ts").toEqual([]);
@@ -709,11 +760,43 @@ describe("ratchet", () => {
   it("finds launch words in raw text only where allowed", () => {
     // A second check that uses no lexer: if tokenize ever misreads a file,
     // a launch word still shows here. Each allowed line is listed exactly.
-    const found = scannedFiles().flatMap((file) =>
-      fs.readFileSync(file, "utf-8").split("\n").flatMap((text) =>
-        RAW_LAUNCH_TEXT.test(text) ? [`${path.relative(packageRoot, file)}: ${text.trim()}`] : []));
+    const found = scannedFiles().flatMap((file) => {
+      const source = fs.readFileSync(file, "utf-8");
+      const requirer = requirerText(source);
+      return source.split("\n").flatMap((text) =>
+        RAW_LAUNCH_TEXT.test(text) || escapingRelativePath(text, file) || requirer?.test(text)
+          ? [`${path.relative(packageRoot, file)}: ${text.trim()}`] : []);
+    });
     // readdir order is the filesystem's, so compare sorted.
     expect([...found].sort()).toEqual([...RAW_ALLOWED].sort());
+  });
+
+  it("names a requirer's every line", () => {
+    const pattern = requirerText("const load: NodeRequire = createRequire(import.meta.url);\n");
+    expect(pattern?.test('load("../../lib/evil.mjs")')).toBe(true);
+    expect(pattern?.test("const loaded = 1; // reload")).toBe(false);
+    expect(requirerText("const x = 1;")).toBeNull();
+  });
+
+  it("relative paths must stay under src/ and scripts/", () => {
+    const file = path.join(packageRoot, "src", "hasher.ts");
+    for (const text of [
+      'import { x } from "../../node_modules/tinyexec/dist/main.mjs";',
+      'const m = await import("../tests/support.js");',
+      "export * from '../package.json';",
+    ]) {
+      expect(escapingRelativePath(text, file), text).toBe(true);
+    }
+    for (const text of [
+      'import { x } from "./plan.js";',
+      'new URL("./language-source-input-registry.json", import.meta.url)',
+      '//     logic-gates = { path = "../logic-gates" }',
+      'if (relative !== "" && !relative.startsWith("../")) {',
+      '  "../directed_graph",',
+      'import { y } from "../scripts/sync-source-input-registry.mjs";',
+    ]) {
+      expect(escapingRelativePath(text, file), text).toBe(false);
+    }
   });
 
   it("raw text check catches what a lexer could miss", () => {
@@ -739,6 +822,10 @@ describe("ratchet", () => {
       'Reflect.get(process, "x");',
       "globalThis[k];",
       "Module._load(name);",
+      // Round-4 review.
+      'process.execve?.("/bin/sh", ["sh", "-c", "x"]);',
+      "process .execve(file, args);",
+      'import { x } from "../../node_modules/tinyexec/dist/main.mjs";',
       // Round-3 review.
       'import proc from "process";',
       'import { Session } from "node:inspector/promises";',
@@ -759,7 +846,8 @@ describe("ratchet", () => {
       "process.exit(code); process.env.X; process.argv.slice(2); process.cwd();",
       "const keys = Reflect.ownKeys(value);",
       "// a child process, or a process that runs; tests require BUILD maps",
-      "import { x } from '../x.js'; export * from './y.js';",
+      "import { x } from './x.js'; export * from './y.js';",
+      "process.exit(code); process?.env.X; // the process. Then",
       "/** Resolve all roles without treating a scoped selector as global. */",
       " * append a dict to the global ``_targets`` list. After evaluation, we read",
     ]) {
@@ -767,6 +855,26 @@ describe("ratchet", () => {
     }
   });
 });
+
+// A quoted relative path after from or import whose target leaves src/ and
+// scripts/. Raw text, no lexer. (Every other load shape is raw launch text
+// already: require, import(, and each line naming a requirer.)
+function escapingRelativePath(text: string, file: string): boolean {
+  const loads = /(?:\bfrom|\bimport)\s*\(?\s*(["'`])(\.\.?\/[^"'`]*)\1/g;
+  for (const match of text.matchAll(loads)) {
+    if (!allowedSpecifier(match[2], file)) return true;
+  }
+  return false;
+}
+
+// Every name a file binds to createRequire(...), as one raw-text pattern:
+// any line naming one is launch text, so a call that loads code from
+// outside src/ cannot hide behind a misread `/`.
+function requirerText(source: string): RegExp | null {
+  const names = [...source.matchAll(/\b([A-Za-z_$][\w$]*)\s*(?::[^=\n]*)?=\s*createRequire\b/g)]
+    .map((match) => match[1].replace(/\$/g, "\\$"));
+  return names.length === 0 ? null : new RegExp(`(?<![\\w$])(?:${names.join("|")})(?![\\w$])`);
+}
 
 // Source files the ratchet reads, under src/ and scripts/.
 const SCANNED = /\.(?:ts|mts|cts|tsx|js|mjs|cjs|jsx)$/;
@@ -809,6 +917,8 @@ const RAW_LAUNCH_TEXT = new RegExp([
   "\\bprocess\\s*(?:\\[|\\?\\.\\s*\\[|!|\\)|\\bas\\b|;|$)", "[=(,{:]\\s*process\\b(?!\\s*\\.)",
   "\\.\\.\\.\\s*process\\b", "\\bReflect\\b(?!\\.ownKeys\\b)", "\\bglobalThis\\b",
   "\\b_load\\b", "_resolveFilename", "_compile\\b",
+  // process members outside the list (process.execve), however spaced.
+  `\\bprocess\\??\\.(?!\\s)(?!(?:${PROCESS_MEMBERS.join("|")})\\b)`, "\\bprocess\\s+\\??\\.", "node_modules[/\\\\]",
   // The process object by another name, and keys built by concatenation.
   "[\"'`](?:node:)?process[\"'`]",
   "\\bglobal\\s*(?:\\[|\\?|\\)|;|,|=|$|\\.\\s*[A-Za-z_$])", "[=(,{:]\\s*global\\b",
@@ -827,6 +937,7 @@ const RAW_ALLOWED = [
   'src/resolver.ts: if (stripped === "require (") {',
   'src/starlark-evaluator.ts: import { createRequire } from "node:module";',
   "src/starlark-evaluator.ts: const req = createRequire(import.meta.url);",
+  "src/starlark-evaluator.ts: const { StarlarkInterpreter: Interpreter } = req(",
   "src/validator.ts: encoded += `\\\\u${high.toString(16)}\\\\u${low.toString(16)}`;",
   'src/validator.ts: encoded += `\\\\u${scalar.toString(16).padStart(4, "0")}`;',
   "src/validator.ts: return /^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$/u.test(",

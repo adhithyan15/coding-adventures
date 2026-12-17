@@ -84,12 +84,16 @@ tool runs now goes through one module, `src/gitexec.ts`.
   escape, any `require` or `import` other than a static form or prose,
   `process` indexed, cast or handed on, `Reflect` other than `ownKeys`,
   `globalThis`, `global`, `"process"`, a computed key built by `+`, and
-  `Module._load` must match an exact allowlist of seven lines, so code a
+  `Module._load` must match an exact allowlist of eight lines, so code a
   misread `/` hides from the token rules still shows. Modules load only
   from an allowlist (seven `node:` builtins, the Starlark interpreter and
   relative paths), checked on tokens and raw text, so a builtin that runs
   code (`node:repl`, `node:inspector/promises`, `node:test`) cannot be
-  imported unreviewed. Known gap: a property key computed in another
+  imported unreviewed; a relative path must resolve, through symlinks,
+  under `src/` or `scripts/`, so `../../node_modules/...` is refused; every
+  line naming a `createRequire`-bound name is raw launch text; and
+  `process` is reachable only through a list of members, since Node adds
+  members that start programs (`process.execve`). Known gap: a property key computed in another
   statement (`f[k]` with `k = "constr" + "uctor"`) is invisible to any text
   rule; the static check is friction, not a proof. A
   third fails on any file under `src/` or `scripts/` the
