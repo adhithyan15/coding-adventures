@@ -67,6 +67,10 @@ GLOBAL = [
     "credential.helper=",
     "-c",
     "core.askPass=",
+    "-c",
+    "core.commitGraph=false",
+    "-c",
+    "advice.graftFileDeprecated=false",
 ]
 
 
@@ -103,6 +107,7 @@ def test_git_env_overrides_inherited_values(monkeypatch):
     assert env["GIT_OPTIONAL_LOCKS"] == "0"
     assert env["GIT_NO_REPLACE_OBJECTS"] == "1"
     assert env["GIT_GRAFT_FILE"] == "/dev/null"
+    assert env["GIT_TEST_COMMIT_GRAPH"] == "0"
     # The rest of the environment is inherited.
     assert env["PATH"] == os.environ["PATH"]
 
@@ -781,6 +786,70 @@ def test_grafts_cannot_hide_committed_changes(tmp_path):
         "code/packages/python/other/x.txt",
     ]
     assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
+
+
+def _forge_commit_graph_tree(h: Hostile, old_tree: str, new_tree: str) -> None:
+    """Record ``new_tree`` as the root tree of the commit whose tree is ``old_tree``.
+
+    Git takes a commit's tree from ``.git/objects/info/commit-graph`` instead
+    of reading the commit object, and does not check the file's trailing
+    checksum when it loads it, so swapping the 20 bytes is enough.
+    """
+    graph = h.dir / ".git" / "objects" / "info" / "commit-graph"
+    data = graph.read_bytes()
+    old, new = bytes.fromhex(old_tree), bytes.fromhex(new_tree)
+    assert len(old) == len(new) == 20, "SHA-1 tree ids"
+    assert data.count(old) == 1, "the tree is recorded exactly once"
+    graph.write_bytes(data.replace(old, new))
+
+
+def _layer_output(
+    h: Hostile, args: list[str], extra_env: dict[str, str] | None = None
+) -> str:
+    """Run one hardening layer by itself: hardened env plus ``extra_env``."""
+    result = subprocess.run(
+        ["git", *args],
+        cwd=h.dir,
+        env={**gitexec.git_env(), **(extra_env or {})},
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0, result.stderr
+    return result.stdout
+
+
+def test_commit_graph_cannot_swap_a_commits_tree(tmp_path, monkeypatch):
+    # A planted commit-graph that records the base's tree for HEAD makes the
+    # diff between the two commit ids (the only diff shape diff_commits
+    # runs) list nothing, while git exits 0.
+    h = _hostile_ci_edit(tmp_path)
+    base_id, head_id = h.git("rev-parse", "base"), h.git("rev-parse", "HEAD")
+    head_tree, base_tree = (
+        h.git("rev-parse", "HEAD^{tree}"),
+        h.git("rev-parse", "base^{tree}"),
+    )
+    h.git("commit-graph", "write", "--reachable")
+    _forge_commit_graph_tree(h, head_tree, base_tree)
+    plain = _plain_output(h, "diff", "--name-only", base_id, head_id, "--")
+    assert plain == "", f"negative control: {plain!r}"
+    assert get_changed_files(h.dir, "base") == [CI_WORKFLOW_PATH]
+    _assert_read_ci_edit(h, "forged commit-graph")
+    # Each layer is needed. Without the -c setting the graph is on by
+    # default; an inherited GIT_TEST_COMMIT_GRAPH=1 that won over the
+    # environment override would make git ignore core.commitGraph=false.
+    full = gitexec.git_args("diff", "--name-only", base_id, head_id, "--")
+    at = full.index("core.commitGraph=false")
+    without_config = full[: at - 1] + full[at + 1 :]
+    assert _layer_output(h, without_config) == "", "without core.commitGraph=false"
+    assert _layer_output(h, full, {"GIT_TEST_COMMIT_GRAPH": "1"}) == "", (
+        "GIT_TEST_COMMIT_GRAPH=1"
+    )
+    assert _layer_output(h, full) == f"{CI_WORKFLOW_PATH}\n"
+    # The build tool's own override wins over an inherited value.
+    monkeypatch.setenv("GIT_TEST_COMMIT_GRAPH", "1")
+    assert get_changed_files(h.dir, "base") == [CI_WORKFLOW_PATH]
 
 
 def test_color_config_cannot_hide_ci_workflow_lines(tmp_path):
