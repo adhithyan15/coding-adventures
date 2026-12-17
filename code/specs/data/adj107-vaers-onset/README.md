@@ -1,12 +1,11 @@
 # ADJ107: VAERS onset evidence, with real-narrative spans checked against structured fields
 
-Status: **phase 1 done (builder, labels, audit gate passed; sections 4.5-4.7, 5.4, 11).**
-The section-3 numbers are re-derived exactly by the committed scripts (`feasibility/`,
-`results/2019/`). The pre-registered precision gate failed on round 1, passed on round 2
-after the one allowed filter revision, and the later grammar revision passed its own
-audit. No model has been trained and no LLM arm has been run. The phase-0 status, kept
-as written: no code, no labels and no model existed, and the feasibility numbers were
-provisional until phase 1 re-derived them.
+Status: **phase 2 under way: arm A trained and selected on dev (13.1-13.2); the LLM arms
+are running on the dev sample (13.3).** Phase 1 (builder, labels, audit gate) is done:
+sections 4.5-4.7, 5.4 and 11. No test-split outcome has been computed by any arm. The
+phase-1 status, kept as written: the section-3 numbers are re-derived exactly by the
+committed scripts; the precision gate failed on round 1, passed on round 2 after the one
+allowed filter revision, and the later grammar revision passed its own audit.
 
 ## 1. Why this experiment
 
@@ -780,3 +779,116 @@ Then the freeze is committed (6.5) and the single test run follows.
 * **LLM arms:** they answer more often than A and A0, because they can also compute from
   dates written in the text. Their raw wrong rates will be higher. Qwen3-8B will do
   better than Phi-4-mini.
+
+## 13. Phase 2 results on dev (no test outcome has been computed)
+
+Everything below is on the **dev** split. The numbers come from committed counts:
+`results/2019/train_meta.json`, `dev_armA.json`, `adjudication/dev_*.json`.
+
+### 13.1 Arm A: training
+
+* 3,000 steps in 4,198 s on one CPU core, seed 0. Final batch loss 0.0081.
+  668,419 parameters.
+* Windows: pos 14,268 (4,235 hold a label), neg 7,719 (2,680 hold a phrase), bg 45,729.
+  No label was lost to a window cut.
+* The code digest (core plus grammar) was identical at the start and the end of the run.
+  Checkpoint weight digests and batch digests are recorded.
+
+### 13.2 Arm A: selection (12.3) and the dev result
+
+The grid of 3 checkpoints x 6 thresholds is in `dev_armA.json`. Every setting with
+P-label coverage of at least 50% was eligible (16 of 18). The rule selected
+**checkpoint 2,000 at tau 0.9**.
+
+Full dev P-all, 3,933 rows. Every arm sees the same 2,000-byte cut.
+
+| Arm | Right | Wrong | Abstain | Coverage | Wrong rate on answered (Wilson 95%) | Citation validity |
+|---|---:|---:|---:|---:|---|---:|
+| **A** (step 2,000, tau 0.9) | 423 | 16 | 3,494 | 11.2% | **3.6%** (2.3-5.8%) | 1.0 |
+| A0 (rule) | 545 | 122 | 3,266 | 17.0% | 18.3% (15.5-21.4%) | 1.0 |
+| M (always 0 days) | 2,180 | 1,753 | 0 | 100% | 44.6% (43.0-46.1%) | - |
+
+* **P-label coverage** of A: 57.8% (criterion 3 asks for 50% or more).
+* **Spans** on P-label: exact precision 0.980, recall 0.570, F1 0.721. Overlap F1 is 0.728.
+* **Why A abstained**:
+  * no span above tau: 3,418 rows;
+  * a span the grammar cannot read: 73;
+  * two cited spans that conflict: 3.
+* **Replay.** Re-running the resolver on the recorded spans reproduces the decision
+  digest (`8d29c3b0...`).
+
+**What the grid shows, beyond the selected point.** The rule optimises the wrong rate,
+so it picked a conservative threshold. The other grid points show the trade-off; they
+are reported, not selected:
+
+* At checkpoint 2,000 and tau 0.5, A reaches A0's coverage (17.0%) with a wrong rate of
+  9.3% (Wilson 7.3-11.7%). That is half of A0's 18.3%.
+* At tau 0.95, A answers 9.1% at a wrong rate of 2.8%.
+
+**Against the 12.6 expectations:**
+
+* "Lower raw wrong rate than A0": **met**, 3.6% against 18.3%, and the intervals do not
+  overlap.
+* "At A0's coverage or higher": **not met at the selected point** (11.2% against
+  17.0%). It is met at tau 0.5, at twice A0's precision, but 12.3 fixed the rule and the
+  rule chose 0.9.
+* So criterion 6.4.5 ("A's coverage on P-all exceeds A0's") is expected to **fail** on
+  test. 6.4.2 (raw wrong rate of 2% or less) is expected to fail too, as stated in 12.6.
+
+### 13.2a The 6.7 adjudication
+
+Claude read the wrongs: all 16 of arm A's, and the seeded 50 of A0's 122.
+
+| Arm | Read | Oracle disagreement | Reader error | Grammar | Adjudicated wrong rate |
+|---|---:|---:|---:|---:|---|
+| A | 16 of 16 | 14 | 2 | 0 | **0.46%** (2 of 439 answered) |
+| A0 | 50 of 122 | 21 | 25 | 4 | 10.6% (8.1-12.9% over the Wilson range of the oracle share) |
+
+* Fourteen of A's sixteen "wrongs" cite a sentence that plainly states the onset, and the
+  coded dates contradict it. Its two real misreadings both cite a sentence about the
+  visit, not the onset ("presented two days after"; a treatment "on the same day").
+* A0's remaining errors are mostly readings of the wrong sentence: duration,
+  persistence, a follow-up visit, another person, a dosing schedule. This is the
+  category a learned context model was expected to remove (12.6), and on dev it did.
+* All of A's wrongs were read, so its adjudicated rate is an exact count on dev, not a
+  sample estimate. The tool's Wilson range (0.13-1.31%) is the sample formula and is
+  conservative here. The raw rate remains the pre-registered metric.
+
+### 13.3 LLM arms (B1 Qwen3-8B, B2 Phi-4-mini)
+
+* **Freeze.** The prompt bundle `06f39891...` (`arms/prompts/FROZEN.json`) was committed
+  before the first model call. Every recorded completion carries it.
+* **Pilot** (20 dev rows outside the 400). Both models produced output that parsed on
+  20 of 20 rows.
+  * Qwen3-8B: 18.3 s per report, answered 13 of 20.
+  * Phi-4-mini: 6.8 s per report, answered 3 of 20.
+  * Both are under the 60 s cut-off in 6.2a, so neither sample was reduced.
+* **Dev 400:** running; results follow in this section.
+
+### 13.4 Phase-2 divergences and clarifications
+
+* **The 400-row sample takes one row per group.** 6.2a says "over the sorted group keys".
+  The draw samples 400 group keys and takes each group's P-all row with the smallest row
+  id, so near-duplicate narratives (5.4) cannot take two places. The pilot draws 20 more
+  groups outside those 400.
+* **The `days` bounds are enforced by the parser, not the grammar.** This version of
+  llama.cpp's schema converter emits an unbounded integer rule. `score.parse_llm` rejects
+  anything outside 0-3650 as unparseable, which counts as an abstention.
+* **A0 rescored on the 2,000-byte cut.**
+  * Phase 1 scored A0 on the full narrative: 545 / 121 / 3,267.
+  * On the shared cut it is 545 / 122 / 3,266. 119 dev P-all rows are longer than
+    2,000 bytes.
+  * Phase-2 comparisons use the cut, as 6.2a requires.
+* **A grammar hardening applied after training.** Security review round 2 found that
+  `_num` used `int()` on any digit run. Runs longer than nine digits are now read as
+  10^9.
+  * The change was made after training ended, so training's code digest (`767e529b...`)
+    covers the old `_num`. Dev tagging and selection ran with the new one (`65d2a6fd...`).
+  * A full rebuild from the pinned zip with the new grammar is byte-identical to the
+    phase-1 build, so labels, pools and A0 are unchanged.
+* **The resolver has two copies.** `evaluate.py` holds a copy so that selection runs
+  without JAX. A test checks that both copies give identical output.
+* **Private outputs.** Every per-report file is opened with `paths.open_private`: outside
+  any git tree, `O_NOFOLLOW`, mode 0600. CSV fields are capped at 64 KiB; the largest
+  field in the pinned data is 26,639 characters.
+
