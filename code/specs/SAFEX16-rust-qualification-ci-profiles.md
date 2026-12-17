@@ -685,3 +685,23 @@ helper pins are a separate implementation commit that follows this
 specification update. A local static comparison is inventory evidence only;
 actual Cargo metadata on the frozen candidate remains authoritative for
 resolved members, targets, and selected closure.
+
+## r10 public-main reconciliation
+
+For the r10 integration, the normative workspace inputs are taken from public
+main commit `3d999d79cbc782db2d104aae7d5d05e32aa62228` (tree
+`54c3c15dbe59b3d165107117a1420fde5c2a6539` after the reviewed PR delta is
+merged). The complete public-main workspace manifest and lock are preserved,
+including the full dependency union. The candidate identities are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `dbfed4cc3d240f083f401ec456c69c6afcc7aa54` | `cae451fdaf909ca969c9dba14ebf92ae7794e2552a34a1544c8d3fbaf03f290a` |
+| `code/packages/rust/Cargo.lock` | `56f2c0e1861e2635df6fe8fa435ced6356564047` | `1a0c2210d5a33071877e74c214b9520d9cbcfa7472674dbf2f1bf806b7173964` |
+
+Main also advances the CI workflow and gate registry. Those upstream changes
+are retained; the fixed SafeX selection and validation contract remains
+unchanged. The helper identities are refreshed in the implementation that
+follows this spec-first update. Actual locked metadata on the final candidate
+remains authoritative for resolved workspace members, targets, and selected
+closure; validation must run against this exact merged tree.
