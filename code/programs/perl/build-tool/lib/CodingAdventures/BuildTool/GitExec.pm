@@ -375,14 +375,18 @@ sub _failure {
 #
 #   PATH=.;C:\repo\bin;C:\Program Files\Git\cmd   (checkout C:\repo)
 #   # => C:\Program Files\Git\cmd\git.exe
+#
+# The search list defaults to PATH; a caller (a test) can pass its own list
+# instead of changing the process environment (CI-S16 R4).
 sub _git_program {
-    my ($cwd) = @_;
+    my ($cwd, @search) = @_;
+    @search = File::Spec->path() unless @search;
     my $windows = $^O eq 'MSWin32';
     my $name = $windows ? 'git.exe' : 'git';
     my $fold = sub { my $p = shift; $p =~ s{\\}{/}g; $p =~ s{/+\z}{}; $windows ? lc $p : $p };
     my @inside = map { $fold->($_) }
         grep { defined && length } map { Cwd::abs_path($_) } ($cwd, Cwd::getcwd());
-    DIR: for my $dir (File::Spec->path()) {
+    DIR: for my $dir (@search) {
         next unless defined $dir && length $dir && File::Spec->file_name_is_absolute($dir);
         my $real = Cwd::abs_path($dir);
         next unless defined $real;

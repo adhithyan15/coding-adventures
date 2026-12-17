@@ -389,14 +389,13 @@ subtest 'the file-capture path never runs a git planted in the checkout' => sub 
     print {$fh} "#!/bin/sh\nexit 0\n";
     close($fh);
     chmod 0755, $planted;
-    my $sep = $^O eq 'MSWin32' ? ';' : ':';
-    local $ENV{PATH} = join($sep, $repo, '.', 'relative', $ENV{PATH});
-    my $git = CodingAdventures::BuildTool::GitExec::_git_program($repo);
+    # The search list is passed in, so the process environment is untouched.
+    my @search = ($repo, '.', 'relative', File::Spec->path());
+    my $git = CodingAdventures::BuildTool::GitExec::_git_program($repo, @search);
     ok(defined $git, 'a real git is still found');
     isnt($git, $planted, 'the planted one is skipped');
     ok(File::Spec->file_name_is_absolute($git), 'and the path is absolute');
-    local $ENV{PATH} = $repo;
-    is(CodingAdventures::BuildTool::GitExec::_git_program($repo), undef,
+    is(CodingAdventures::BuildTool::GitExec::_git_program($repo, $repo), undef,
         'with only the checkout on PATH there is no git');
 };
 
