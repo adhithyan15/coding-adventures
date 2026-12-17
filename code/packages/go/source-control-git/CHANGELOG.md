@@ -19,15 +19,37 @@
   - `GIT_TEST_COMMIT_GRAPH` is not needed: the adapter's environment is
     built from nothing, so it cannot inherit a value that turns the graph
     back on.
-- Two real-git tests (`ancestry_test.go`) cover the grafts and the forged
-  commit-graph. Each first shows that the adapter's own command, minus the
-  one setting, answers only `y.txt` and exits 0 (the negative control).
-  Each then shows that the adapter answers both files.
-- The package docs now state the threat-model limit: these settings cover
-  repository config and info files. A `.git` that is rewritten outright
-  (refs, packed-refs, loose objects, pack indexes, `multi-pack-index`,
-  alternates) can still make an answer say less. What holds even then is
-  that no program runs and nothing is fetched.
+- The adapter refuses to answer for a shallow repository, with the new
+  `ProblemShallowRepository`.
+  - `.git/shallow` makes the commits it lists parentless, and no setting
+    turns it off. A cut can move the merge base back, so committed changes
+    vanish from `FROM...TO` while git exits 0. An honest shallow CI clone
+    can do this by accident.
+  - Before the diff, `Changes` now runs `rev-parse
+    --is-shallow-repository`, with the same global options and environment.
+    Only the exact answer `false\n` lets the diff run.
+  - New API for this:
+    - `Git.ShallowCheck`, the exact check command;
+    - `Command.Step` with `StepShallowCheck` and `StepDiff`;
+    - `gittest.Runner.Shallow` and `ShallowExitCode`, with
+      `gittest.FullRepository` as the default answer.
+  - The global options moved into their own list, so the check and the diff
+    share them.
+- Real-git tests (`ancestry_test.go`) cover the grafts, the forged
+  commit-graph and `.git/shallow` (forged, and an honest `--depth 1` clone).
+  - Each first runs a negative control that must be fooled: the adapter's
+    own command minus the one setting (for `.git/shallow`, the bare diff)
+    answers less and exits 0.
+  - Each then shows that the adapter answers every change or, for a
+    shallow repository, refuses.
+  - `forgeGraphParent` makes git's read-only commit-graph writable first,
+    so the test also runs as a non-root user.
+- The package docs now state the threat-model limit. With the shallow
+  check, these settings cover repository config and info files. A `.git`
+  that is rewritten outright (refs, packed-refs, loose objects, pack
+  indexes, `multi-pack-index`, alternates) can still make an answer say
+  less. What holds even then is that no program runs and nothing is
+  fetched.
 
 ## [0.1.0] - 2026-12-17
 

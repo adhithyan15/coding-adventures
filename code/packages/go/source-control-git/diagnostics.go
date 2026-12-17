@@ -15,6 +15,7 @@ const (
 	ProblemMalformedOutput           // git's output broke the format (Index is the field)
 	ProblemUnsupportedStatus         // a status such as U (unmerged) (Index is the field)
 	ProblemPathRefused               // the port refused a path (see Err)
+	ProblemShallowRepository         // the repository is shallow, so history may be cut short
 	problemEnd                       // one past the last; keep last
 )
 

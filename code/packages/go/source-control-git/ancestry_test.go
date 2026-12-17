@@ -176,7 +176,80 @@ func forgeGraphParent(t *testing.T, repo, commit, parent string) {
 	}
 	record := cdat + 36*int(position(commit))
 	binary.BigEndian.PutUint32(data[record+20:record+24], value)
+	// Git writes the file read-only; only root could write over it as is.
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	if err := os.WriteFile(path, data, 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+// TestRealGitShallowRepositoryIsRefused covers the one ancestry file no
+// setting switches off: .git/shallow, which makes every commit it lists
+// parentless. The history needs a merge for the cut to matter:
+//
+//	R ── B ── S ─┐      B is FROM; S is an empty commit on top of it
+//	 └── F ──────┴─ T   F adds g; T merges F and S and sets f back to 1
+//
+// The honest answer for B...T is f modified and g added. Listing S in
+// .git/shallow cuts S from B, so the merge base falls back to R, where f
+// was already 1, and f drops out while git exits 0. The adapter must
+// refuse; so must it for an honest shallow clone.
+func TestRealGitShallowRepositoryIsRefused(t *testing.T) {
+	git := gitOrSkip(t)
+	repo := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "LC_ALL=C", "PATH=" + os.Getenv("PATH")}
+	g := func(args ...string) string {
+		return run(t, repo, env, git, append([]string{"-c", "user.name=t", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+	}
+	commit := func(msg string) string {
+		g("add", "-A")
+		g("commit", "-q", "--allow-empty", "-m", msg)
+		return g("rev-parse", "HEAD")
+	}
+	g("init", "-q", "-b", "main")
+	writeFile(t, filepath.Join(repo, "f"), "1\n")
+	r := commit("R")
+	writeFile(t, filepath.Join(repo, "f"), "2\n")
+	b := commit("B")
+	s := commit("S")
+	g("checkout", "-q", "-b", "side", r)
+	writeFile(t, filepath.Join(repo, "g"), "g\n")
+	commit("F")
+	g("checkout", "-q", "main")
+	g("merge", "-q", "--no-ff", "--no-commit", "side")
+	writeFile(t, filepath.Join(repo, "f"), "1\n")
+	head := commit("T")
+
+	adapter := gitadapter.Git{Program: git, RepoRoot: repo, Runner: execRunner{}, Limits: sc.DefaultLimits()}
+	honest := []sc.Change{{Path: "f", Kind: sc.Modified}, {Path: "g", Kind: sc.Added}}
+	set, err := adapter.Changes(context.Background(), q(t, b, head))
+	if err != nil || !reflect.DeepEqual(set.Changes(), honest) {
+		t.Fatalf("full repository: %v, %v", set.Changes(), err)
+	}
+
+	writeFile(t, filepath.Join(repo, ".git", "shallow"), s+"\n")
+	diff, err := adapter.Command(q(t, b, head))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := (execRunner{}).Run(context.Background(), diff)
+	if err != nil || res.ExitCode != 0 || string(res.Stdout) != "A\x00g\x00" {
+		t.Fatalf("negative control was not fooled, so this test proves nothing: %q, %v", res.Stdout, err)
+	}
+	if _, err := adapter.Changes(context.Background(), q(t, b, head)); problem(err) != gitadapter.ProblemShallowRepository {
+		t.Fatalf("a forged shallow file was not refused: %v", err)
+	}
+
+	// An honest shallow clone, as a CI checkout with a fetch depth makes.
+	clone := filepath.Join(t.TempDir(), "clone")
+	run(t, repo, env, git, "clone", "-q", "--depth", "1", "file://"+repo, clone)
+	adapter.RepoRoot = clone
+	if _, err := adapter.Changes(context.Background(), q(t, "HEAD", "HEAD")); problem(err) != gitadapter.ProblemShallowRepository {
+		t.Fatalf("a shallow clone was not refused: %v", err)
 	}
 }

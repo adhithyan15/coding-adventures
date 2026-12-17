@@ -54,10 +54,25 @@ func TestCommandIsExactlyHardened(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmds := r.Commands()
-	if len(cmds) != 1 {
+	if len(cmds) != 2 {
 		t.Fatalf("commands = %d", len(cmds))
 	}
-	c := cmds[0]
+	global := []string{
+		"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+		"-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false",
+	}
+	check := cmds[0]
+	if check.Step != gitadapter.StepShallowCheck || check.MaxStdoutBytes != len("false\n")+1 ||
+		!reflect.DeepEqual(check.Args, append(append([]string(nil), global...), "rev-parse", "--is-shallow-repository")) {
+		t.Errorf("shallow check = %+v", check)
+	}
+	c := cmds[1]
+	if c.Step != gitadapter.StepDiff {
+		t.Errorf("second command is step %d", c.Step)
+	}
+	if !reflect.DeepEqual(check.Env, c.Env) || check.Program != c.Program || check.Dir != c.Dir {
+		t.Error("the shallow check and the diff run differently")
+	}
 	want := []string{
 		"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
 		"-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false", "diff",
@@ -84,6 +99,45 @@ func TestCommandIsExactlyHardened(t *testing.T) {
 	c.Env[0] = "X=1"
 	if again, _ := g.Command(q(t, "a", "b")); again.Env[0] != "GIT_CONFIG_NOSYSTEM=1" {
 		t.Error("environment shared between commands")
+	}
+}
+
+// TestShallowCheckGatesTheDiff: only git's exact answer for a full
+// repository lets the diff run. Every other answer refuses, and the diff is
+// never started.
+func TestShallowCheckGatesTheDiff(t *testing.T) {
+	ctx := context.Background()
+	cases := []struct {
+		name   string
+		runner *gittest.Runner
+		want   gitadapter.Problem
+	}{
+		{"shallow", &gittest.Runner{Shallow: []byte("true\n")}, gitadapter.ProblemShallowRepository},
+		{"no newline", &gittest.Runner{Shallow: []byte("false")}, gitadapter.ProblemMalformedOutput},
+		{"echoed option (old git)", &gittest.Runner{Shallow: []byte("--is\n"), IgnoreLimit: true}, gitadapter.ProblemMalformedOutput},
+		{"empty", &gittest.Runner{Shallow: []byte{}}, gitadapter.ProblemMalformedOutput},
+		{"upper case", &gittest.Runner{Shallow: []byte("FALSE\n")}, gitadapter.ProblemMalformedOutput},
+		{"git failed", &gittest.Runner{ShallowExitCode: 128}, gitadapter.ProblemNonZeroExit},
+		{"too long", &gittest.Runner{Shallow: []byte("false\nfalse\n")}, gitadapter.ProblemRunFailed},
+		{"fills the room", &gittest.Runner{Shallow: []byte("false\n\n"), IgnoreLimit: true}, gitadapter.ProblemOutputTooLarge},
+		{"truncating runner", &gittest.Runner{Shallow: []byte("false\nfalse\n"), IgnoreLimit: true}, gitadapter.ProblemOutputTooLarge},
+	}
+	for _, c := range cases {
+		c.runner.Stdout = []byte("M\x00a\x00")
+		_, err := adapter(c.runner).Changes(ctx, q(t, "a", "b"))
+		if problem(err) != c.want {
+			t.Errorf("%s: %v, want %v", c.name, err, c.want)
+		}
+		if cmds := c.runner.Commands(); len(cmds) != 1 || cmds[0].Step != gitadapter.StepShallowCheck {
+			t.Errorf("%s: ran %d commands; the diff must not run", c.name, len(cmds))
+		}
+	}
+	r := &gittest.Runner{Stdout: []byte("M\x00a\x00")}
+	if set, err := adapter(r).Changes(ctx, q(t, "a", "b")); err != nil || set.Len() != 1 {
+		t.Errorf("full repository: %v", err)
+	}
+	if _, err := (gitadapter.Git{Program: "git", RepoRoot: "/r", Runner: r, Limits: sc.DefaultLimits()}).ShallowCheck(); problem(err) != gitadapter.ProblemInvalidConfig {
+		t.Errorf("shallow check with a relative program: %v", err)
 	}
 }
 
@@ -326,7 +380,7 @@ func TestParseMemoryIsBounded(t *testing.T) {
 func TestProblemsAndMessages(t *testing.T) {
 	for p := gitadapter.Problem(0); p < 40; p++ {
 		name := p.String()
-		if (p <= gitadapter.ProblemPathRefused) == (name == "unknown") {
+		if (p <= gitadapter.ProblemShallowRepository) == (name == "unknown") {
 			t.Errorf("problem %d = %q", p, name)
 		}
 	}

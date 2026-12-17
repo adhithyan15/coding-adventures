@@ -22,6 +22,13 @@
 // files can rewrite ancestry (info/grafts, objects/info/commit-graph); every
 // one of those is switched off above. tokens.go explains each option.
 //
+// One more file rewrites ancestry and cannot be switched off: .git/shallow.
+// So before the diff the adapter runs
+//
+//	git <the same global options> rev-parse --is-shallow-repository
+//
+// and refuses to answer for a shallow repository (ProblemShallowRepository).
+//
 // # It starts no process itself
 //
 // The adapter builds a Command and hands it to a Runner the composer
@@ -44,12 +51,24 @@ import (
 
 // Command is one process for a Runner to start.
 type Command struct {
+	Step           Step     // which question this asks; a Runner need not look
 	Program        string   // absolute path to git
 	Args           []string // arguments, not including the program
 	Dir            string   // absolute working directory
 	Env            []string // the complete environment; nothing is inherited
 	MaxStdoutBytes int      // fail rather than return more than this
 }
+
+// Step names which of the adapter's two questions a Command asks. A real
+// Runner runs every Command the same way and can ignore it; a scripted
+// Runner (gittest) uses it to pick an answer.
+type Step uint8
+
+const (
+	StepNone         Step = iota // never set on a Command the adapter makes
+	StepShallowCheck             // is the repository shallow? (runs first)
+	StepDiff                     // which paths changed?
+)
 
 // Result is what a finished process produced.
 type Result struct {
@@ -75,27 +94,33 @@ type Git struct {
 var _ sc.ChangeProvider = Git{}
 
 // Changes asks git which paths changed on q.To since the point it shares
-// with q.From.
+// with q.From. It first checks that the repository is not shallow, and runs
+// nothing at all if the configuration or the query is refused.
 func (g Git) Changes(ctx context.Context, q sc.Query) (sc.ChangeSet, error) {
-	cmd, err := g.Command(q)
+	diff, err := g.Command(q)
 	if err != nil {
 		return sc.ChangeSet{}, err
 	}
-	res, err := g.Runner.Run(ctx, cmd)
+	check, err := g.ShallowCheck()
 	if err != nil {
-		return sc.ChangeSet{}, &Error{Problem: ProblemRunFailed, Index: -1, Err: err}
+		return sc.ChangeSet{}, err
 	}
-	if res.ExitCode != 0 {
-		return sc.ChangeSet{}, &Error{Problem: ProblemNonZeroExit, Index: res.ExitCode}
+	answer, err := g.run(ctx, check)
+	if err != nil {
+		return sc.ChangeSet{}, err
 	}
-	if len(res.Stdout) >= cmd.MaxStdoutBytes {
-		// The Runner was asked for at most MaxInput bytes and given room for
-		// one more. Output that fills the room means git said more than the
-		// limit allows, or a Runner truncated silently instead of failing.
-		// Either way the answer may be missing paths: refuse it.
-		return sc.ChangeSet{}, &Error{Problem: ProblemOutputTooLarge, Index: -1}
+	switch string(answer) {
+	case shallowNo:
+	case shallowYes:
+		return sc.ChangeSet{}, &Error{Problem: ProblemShallowRepository, Index: -1}
+	default:
+		return sc.ChangeSet{}, &Error{Problem: ProblemMalformedOutput, Index: -1}
 	}
-	changes, err := ParseNameStatus(res.Stdout, g.Limits.MaxChanges)
+	out, err := g.run(ctx, diff)
+	if err != nil {
+		return sc.ChangeSet{}, err
+	}
+	changes, err := ParseNameStatus(out, g.Limits.MaxChanges)
 	if err != nil {
 		return sc.ChangeSet{}, err
 	}
@@ -106,12 +131,32 @@ func (g Git) Changes(ctx context.Context, q sc.Query) (sc.ChangeSet, error) {
 	return set, nil
 }
 
-// Command returns the exact process Changes would run for q, after checking
+// run starts cmd and returns its output, refusing any run that failed,
+// exited non-zero, or filled the room it was given.
+func (g Git) run(ctx context.Context, cmd Command) ([]byte, error) {
+	res, err := g.Runner.Run(ctx, cmd)
+	if err != nil {
+		return nil, &Error{Problem: ProblemRunFailed, Index: -1, Err: err}
+	}
+	if res.ExitCode != 0 {
+		return nil, &Error{Problem: ProblemNonZeroExit, Index: res.ExitCode}
+	}
+	if len(res.Stdout) >= cmd.MaxStdoutBytes {
+		// The Runner was given room for one byte more than any acceptable
+		// answer. Output that fills the room means git said more than the
+		// limit allows, or a Runner truncated silently instead of failing.
+		// Either way the answer may be missing paths: refuse it.
+		return nil, &Error{Problem: ProblemOutputTooLarge, Index: -1}
+	}
+	return res.Stdout, nil
+}
+
+// Command returns the exact diff Changes would run for q, after checking
 // the adapter's configuration and both revisions.
 func (g Git) Command(q sc.Query) (Command, error) {
-	parent, ok := parentDir(g.RepoRoot)
-	if g.Runner == nil || !g.Limits.Valid() || g.Limits.MaxInput == maxInt || !isAbsolute(g.Program) || !ok {
-		return Command{}, &Error{Problem: ProblemInvalidConfig, Index: -1}
+	cmd, err := g.command(StepDiff)
+	if err != nil {
+		return Command{}, err
 	}
 	if !q.Valid() {
 		return Command{}, &Error{Problem: ProblemIncompleteQuery, Index: -1}
@@ -120,22 +165,41 @@ func (g Git) Command(q sc.Query) (Command, error) {
 	if !safeRevision(from) || !safeRevision(to) {
 		return Command{}, &Error{Problem: ProblemInvalidRevision, Index: -1}
 	}
-	args := make([]string, 0, len(diffArgsBefore)+1+len(diffArgsAfter))
-	args = append(args, diffArgsBefore...)
-	args = append(args, from+rangeSeparator+to)
-	args = append(args, diffArgsAfter...)
+	cmd.Args = append(cmd.Args, diffArgsBefore...)
+	cmd.Args = append(cmd.Args, from+rangeSeparator+to)
+	cmd.Args = append(cmd.Args, diffArgsAfter...)
+	// One byte of room beyond the limit, so that overflow is visible even
+	// to a Runner that truncates instead of failing.
+	cmd.MaxStdoutBytes = g.Limits.MaxInput + 1
+	return cmd, nil
+}
+
+// ShallowCheck returns the exact command Changes runs first, to learn
+// whether the repository is shallow, after checking the configuration.
+func (g Git) ShallowCheck() (Command, error) {
+	cmd, err := g.command(StepShallowCheck)
+	if err != nil {
+		return Command{}, err
+	}
+	cmd.Args = append(cmd.Args, shallowArgs...)
+	cmd.MaxStdoutBytes = shallowMaxStdout
+	return cmd, nil
+}
+
+// command checks the configuration and returns what every command shares:
+// the program, the directory, the global options and a fresh copy of the
+// hardened environment.
+func (g Git) command(step Step) (Command, error) {
+	parent, ok := parentDir(g.RepoRoot)
+	if g.Runner == nil || !g.Limits.Valid() || g.Limits.MaxInput == maxInt || !isAbsolute(g.Program) || !ok {
+		return Command{}, &Error{Problem: ProblemInvalidConfig, Index: -1}
+	}
+	args := make([]string, 0, len(globalArgs)+len(diffArgsBefore)+1+len(diffArgsAfter))
+	args = append(args, globalArgs...)
 	env := make([]string, 0, len(hardenedEnv)+1)
 	env = append(env, hardenedEnv...)
 	env = append(env, ceilingVar+parent)
-	return Command{
-		Program: g.Program,
-		Args:    args,
-		Dir:     g.RepoRoot,
-		Env:     env,
-		// One byte of room beyond the limit, so that overflow is visible
-		// even to a Runner that truncates instead of failing.
-		MaxStdoutBytes: g.Limits.MaxInput + 1,
-	}, nil
+	return Command{Step: step, Program: g.Program, Args: args, Dir: g.RepoRoot, Env: env}, nil
 }
 
 // safeRevision accepts the revision spellings a build needs (branch and tag
