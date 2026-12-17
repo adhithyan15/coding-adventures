@@ -229,13 +229,21 @@ def analyze_ci_workflow_patch(patch: str) -> CIWorkflowChange:
         toolchains.update(hunk_toolchains)
         return None
 
+    # A file header runs from "diff --git" to the first "@@". Only its lines
+    # are skipped: inside a hunk, a removed line "-- x" reads "--- x" and an
+    # added line "++ x" reads "+++ x", and those are changes to classify.
+    in_header = False
     for line in patch.splitlines():
+        if line.startswith("diff --git "):
+            in_header = True
+            continue
         if line.startswith("@@"):
+            in_header = False
             result = flush()
             if result is not None:
                 return result
             continue
-        if line.startswith(("diff --git ", "index ", "--- ", "+++ ")):
+        if in_header:
             continue
         hunk.append(line)
 

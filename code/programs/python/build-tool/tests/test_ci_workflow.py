@@ -201,3 +201,21 @@ def test_compute_languages_needed_includes_affected_dart_toolchain():
     )
 
     assert needed["dart"] is True
+
+
+def test_hunk_lines_that_look_like_file_headers_are_classified():
+    # Inside a hunk, a removed "-- runs-on: x" reads "--- runs-on: x" and an
+    # added "++ runs-on: y" reads "+++ runs-on: y". Only the file header's
+    # own lines (from "diff --git" to the first "@@") are skipped (#21853).
+    header = "diff --git a/ci.yml b/ci.yml\nindex 1..2 100644\n--- a/ci.yml\n+++ b/ci.yml\n"
+    change = analyze_ci_workflow_patch(header + "@@ -1 +1 @@\n--- runs-on: x\n+++ runs-on: y\n")
+    assert change.requires_full_rebuild
+
+    scoped = analyze_ci_workflow_patch(
+        header
+        + "@@ -1 +1 @@\n"
+        + "-      - uses: actions/setup-dotnet@v4\n"
+        + "+      - uses: actions/setup-dotnet@v5\n"
+    )
+    assert not scoped.requires_full_rebuild
+    assert scoped.toolchains == frozenset({"dotnet"})

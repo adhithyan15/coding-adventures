@@ -41,8 +41,8 @@ from build_tool.glob_match import match_path, validate_pattern
 def get_changed_files(
     repo_root: Path,
     diff_base: str = "origin/main",
-) -> list[str]:
-    r"""Get the list of files changed between diff_base and HEAD.
+) -> list[str] | None:
+    r"""Get the list of files changed between diff_base and HEAD, or None.
 
     Uses ``git diff --no-renames --name-only -z <base>...HEAD`` which shows
     files changed on the current branch since it diverged from the base. The
@@ -69,8 +69,10 @@ def get_changed_files(
         diff_base: The git ref to compare against (default: origin/main).
 
     Returns:
-        List of changed file paths relative to repo_root.
-        Empty list if the diff command fails (e.g., no common ancestor).
+        List of changed file paths relative to repo_root; empty when no file
+        differs. None when git gave no usable answer (the diff failed, timed
+        out or was cut short). The two must never be confused: "nothing
+        changed" builds nothing, "no answer" must build more.
     """
     # diff_commits hardens the command (see gitexec.py): the repository's own
     # .git/config cannot make it run a program, fetch, or read the work tree.
@@ -84,14 +86,14 @@ def get_changed_files(
                 repo_root, diff_base, "HEAD", *options, merge_base=False, timeout=30
             )
             if result.returncode != 0:
-                return []
+                return None
 
         return _parse_nul_paths(result.stdout)
     except (subprocess.TimeoutExpired, FileNotFoundError):
-        return []
+        return None
 
 
-def _parse_nul_paths(output: bytes) -> list[str]:
+def _parse_nul_paths(output: bytes) -> list[str] | None:
     r"""Split NUL-terminated git output into paths.
 
     Example::
@@ -102,11 +104,14 @@ def _parse_nul_paths(output: bytes) -> list[str]:
     Bytes that are not UTF-8 are kept as surrogate escapes, the same way
     Python decodes file names it reads from disk.
 
-    Output that does not end in NUL was cut short. A partial list would
-    silently skip packages, so it is treated like a failed diff.
+    Empty output means no file changed. Output that does not end in NUL was
+    cut short; a partial list would silently skip packages, so it is None,
+    like a failed diff.
     """
-    if not output.endswith(b"\0"):
+    if output == b"":
         return []
+    if not output.endswith(b"\0"):
+        return None
     return [
         path.decode("utf-8", errors="surrogateescape")
         for path in output.split(b"\0")
