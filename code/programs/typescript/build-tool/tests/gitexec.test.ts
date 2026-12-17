@@ -46,6 +46,7 @@ import { getChangedFiles } from "../src/gitdiff.js";
 import {
   CI_WORKFLOW_PATH as CI,
   analyzeCIWorkflowChanges,
+  analyzeCIWorkflowPatch,
   getFileDiff,
   isReadablePatch,
   unreadableCIWorkflowChange,
@@ -70,7 +71,7 @@ describe("arguments and environment", () => {
     expect(gitArgs("diff", "--name-only", "a", "b", "--")).toEqual([
       ...GLOBAL, "diff", "--no-ext-diff", "--no-textconv", "--submodule=short",
       "--ignore-submodules=none", "--no-color", "--text", "--no-relative",
-      "--name-only", "a", "b", "--",
+      "--inter-hunk-context=0", "--name-only", "a", "b", "--",
     ]);
   });
 
@@ -88,6 +89,7 @@ describe("arguments and environment", () => {
     expect(HARDENED_ENV).toEqual({
       GIT_NO_LAZY_FETCH: "1", GIT_ALLOW_PROTOCOL: "", GIT_TERMINAL_PROMPT: "0",
       GIT_OPTIONAL_LOCKS: "0", GIT_NO_REPLACE_OBJECTS: "1",
+      GIT_GRAFT_FILE: "/dev/null",
     });
   });
 
@@ -688,6 +690,51 @@ describe("fail closed", () => {
       expectReadCIEdit(h, key);
       h.git("config", "--unset", key);
     }
+  });
+
+  it("inter-hunk context cannot fuse ci.yml hunks", () => {
+    // diff.interHunkContext fuses nearby hunks even under --unified=0, and
+    // the unchanged lines between them become context. A setup-python bump
+    // and a shared "run:" edit two lines below then read as one python-only
+    // hunk, and ci.yml no longer forces a full rebuild.
+    const h = new Hostile().ciEdit();
+    const steps = (version: string, run: string): string =>
+      "jobs:\n  a:\n    steps:\n" +
+      `      - uses: actions/setup-python@${version}\n` +
+      "        name: x\n" +
+      `        run: ${run}\n`;
+    h.write(CI, steps("v5", "echo hi"));
+    h.git("commit", "-qam", "ci base");
+    h.git("branch", "-f", "base");
+    h.write(CI, steps("v6", "./evil.sh"));
+    h.git("commit", "-qam", "ci edit");
+    expect(analyzeCIWorkflowChanges(h.dir, "base").requiresFullRebuild).toBe(true);
+    h.git("config", "diff.interHunkContext", "5");
+    const { out: fused } = h.plain(["diff", "--unified=0", "base...HEAD", "--", CI]);
+    expect(fused.split("\n@@ ").length - 1, `negative control: no fusion\n${fused}`).toBe(1);
+    expect(analyzeCIWorkflowPatch(fused).requiresFullRebuild, "negative control").toBe(false);
+    const patch = getFileDiff(h.dir, "base", CI);
+    expect(patch).not.toBeNull();
+    expect((patch ?? "").split("\n@@ ").length - 1, patch ?? "").toBe(2);
+    expect(analyzeCIWorkflowChanges(h.dir, "base").requiresFullRebuild).toBe(true);
+  });
+
+  it("grafts cannot hide committed changes", () => {
+    // .git/info/grafts rewrites a commit's parents for rev-parse, merge-base
+    // and diff alike. Giving the base the branch's first commit as a parent
+    // moves the merge base forward, and the three-dot diff drops that
+    // commit's changes (ci.yml included) while exiting 0.
+    const h = new Hostile().ciEdit();
+    const other = "code/packages/typescript/other/x.txt";
+    h.write(other, "x\n");
+    h.git("add", "-A");
+    h.git("commit", "-qm", "second package");
+    h.write(".git/info/grafts", `${h.git("rev-parse", "base")} ${h.git("rev-parse", "HEAD~1")}\n`);
+    const { out, ok } = h.plain(["diff", "--name-only", "base...HEAD", "--"]);
+    expect(ok, "negative control").toBe(true);
+    expect(out, "negative control").toBe(`${other}\n`);
+    expect(getChangedFiles(h.dir, "base")).toEqual([CI, other]);
+    expect(analyzeCIWorkflowChanges(h.dir, "base").requiresFullRebuild).toBe(true);
   });
 
   posixOnly("a binary attribute cannot hide ci.yml lines", () => {

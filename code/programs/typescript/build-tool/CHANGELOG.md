@@ -11,12 +11,21 @@ tool runs now goes through one module, `src/gitexec.ts`.
   passes `--no-pager --work-tree=.` and turns off `core.fsmonitor`,
   `core.hooksPath`, `core.alternateRefsCommand`, `credential.helper` and
   `core.askPass`. Diffs add `--no-ext-diff --no-textconv --submodule=short
-  --ignore-submodules=none --no-color --text --no-relative`. The
-  environment sets `GIT_NO_LAZY_FETCH=1`, an empty `GIT_ALLOW_PROTOCOL`,
-  `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0` and
-  `GIT_NO_REPLACE_OBJECTS=1`, and stdin is the null device. A missing
+  --ignore-submodules=none --no-color --text --no-relative
+  --inter-hunk-context=0`. The environment sets `GIT_NO_LAZY_FETCH=1`, an
+  empty `GIT_ALLOW_PROTOCOL`, `GIT_TERMINAL_PROMPT=0`,
+  `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1` and
+  `GIT_GRAFT_FILE=/dev/null`, and stdin is the null device. A missing
   object is never fetched, over any transport: repository config would
   choose where the fetch goes and which `http.*` settings it uses.
+- **Repository config cannot reshape what the diff says.**
+  `--inter-hunk-context=0` stops `diff.interHunkContext` from fusing a
+  toolchain-line hunk with a nearby shared `run:` edit, which would make
+  the shared edit read as context of a toolchain-only hunk.
+  `GIT_GRAFT_FILE=/dev/null` stops `.git/info/grafts` from moving the merge
+  base past committed changes, which would drop them from the change list.
+  Both were found by this port's security review and apply to every port;
+  each has a real-git test with a negative control.
 - **Diffs are tree-to-tree only.** `diffCommits` resolves each side with
   `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes the
   merge base itself, and diffs the two object ids. A working-tree diff
