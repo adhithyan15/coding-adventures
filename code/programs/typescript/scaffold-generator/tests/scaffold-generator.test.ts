@@ -851,9 +851,9 @@ describe("generateTypeScript", () => {
         "# build-tool: deps=typescript/test-bootstrap",
         "npm ci --prefix ../test-bootstrap --silent",
         "npm run build --prefix ../test-bootstrap",
-        "(cd ../directed-graph && npm ci --silent)",
+        "npm ci --prefix ../directed-graph --silent",
         "npm run build --prefix ../directed-graph",
-        "(cd ../logic-gates && npm ci --silent)",
+        "npm ci --prefix ../logic-gates --silent",
         "npm run build --prefix ../logic-gates",
         "npm ci --silent",
         "npm run build",
@@ -907,6 +907,20 @@ describe("generateTypeScript", () => {
     expectNoLegacyRunner(tmpDir);
   });
 
+  it("program points direct dependencies at packages/typescript, not siblings", () => {
+    // A program lives in programs/typescript/<name>; a sibling `file:../dep`
+    // would resolve to another program, so libraries are three levels up.
+    generateTypeScript(tmpDir, "my-app", "program", "A test app", "", ["logic-gates"], [
+      "logic-gates",
+    ]);
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, "package.json"), "utf-8"),
+    );
+    expect(pkg.dependencies["@coding-adventures/logic-gates"]).toBe(
+      "file:../../../packages/typescript/logic-gates",
+    );
+  });
+
   it("program uses node:test, test-bootstrap and the deeper relative paths", () => {
     generateTypeScript(tmpDir, "my-app", "program", "A test app", "", [], ["logic-gates"]);
     const pkg = JSON.parse(
@@ -921,7 +935,7 @@ describe("generateTypeScript", () => {
     expect(build).toContain(
       "npm ci --prefix ../../../packages/typescript/test-bootstrap --silent",
     );
-    expect(build).toContain("(cd ../../../packages/typescript/logic-gates && npm ci --silent)");
+    expect(build).toContain("npm ci --prefix ../../../packages/typescript/logic-gates --silent");
     expect(fs.readFileSync(path.join(tmpDir, "BUILD_windows"), "utf-8")).toBe(build);
     expect(fs.existsSync(path.join(tmpDir, "tests", "resolve-ts.mjs"))).toBe(true);
     expect(fs.existsSync(path.join(tmpDir, "tests", "app-heading.test.ts"))).toBe(true);

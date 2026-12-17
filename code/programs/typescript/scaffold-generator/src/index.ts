@@ -1097,7 +1097,9 @@ function tsBuild(testBootstrapDir: string, depDirs: string[]): string {
     `npm run build --prefix ${testBootstrapDir}`,
   ];
   for (const dir of depDirs) {
-    lines.push(`(cd ${dir} && npm ci --silent)`);
+    // `--prefix` instead of `cd`: the same line works unchanged in BUILD and
+    // BUILD_windows, and the working directory never moves between lines.
+    lines.push(`npm ci --prefix ${dir} --silent`);
     lines.push(`npm run build --prefix ${dir}`);
   }
   lines.push("npm ci --silent", "npm run build", "npm test");
@@ -1255,7 +1257,9 @@ export function generateTypeScriptProgram(
   let depsJSON = "";
   if (directDeps.length > 0) {
     const depEntries = directDeps.map(
-      (dep) => `    "@coding-adventures/${dep}": "file:../${dep}"`
+      // Programs live in programs/typescript/<name>, so in-repo libraries are
+      // three levels up, under packages/typescript/ (not siblings).
+      (dep) => `    "@coding-adventures/${dep}": "file:../../../packages/typescript/${dep}"`
     );
     depsJSON = depEntries.join(",\n");
   }

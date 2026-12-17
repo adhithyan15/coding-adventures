@@ -21,3 +21,8 @@
   browser behaviour stays covered by the Playwright e2e test.
 - Tests: 134 -> 137, now asserting the new output including a negative check
   that no generated file mentions `vitest` or `jest`.
+- Generated programs now point direct in-repo dependencies at
+  `file:../../../packages/typescript/<dep>` instead of the sibling
+  `file:../<dep>`, which resolved to another program. Generated BUILD lines
+  install dependencies with `npm ci --prefix <dir>` so the working directory
+  never moves between lines.
