@@ -20,3 +20,6 @@ ingotg1-isa = { path = "../ingotg1-isa" }
 [dev-dependencies]
 gate-netlist-format = { path = "../gate-netlist-format" }
 hardware-vm = { path = "../hardware-vm" }
+# Only for `hw_proof::Concrete`, the domain `ingotg1_isa::lane_step` is run on as the oracle of
+# tests/test_lane.rs (ingotg1-isa already depends on it; nothing third-party is added).
+hw-proof = { path = "../hw-proof" }

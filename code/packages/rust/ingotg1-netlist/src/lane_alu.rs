@@ -9,8 +9,14 @@
 //! ## The op codes
 //!
 //! The 4-bit `op` is chosen so that the lane can build it with **two multiplexers** from the
-//! instruction byte: for a two-register instruction `0 ooo dd ss` the low three bits of `op`
-//! are the `ooo` field, and for a unary instruction `1100 dd kk` they are `{0, kk}`.
+//! instruction byte, `op = {h_unary, ir[6], h_unary ? ir[1] : ir[5], h_unary ? ir[0] : ir[4]}`:
+//! for a two-register instruction `0 ooo dd ss` the code is `ooo` (0..=7), and for a unary
+//! instruction `1100 dd kk` bit 6 of the byte is 1, so the code is **`12 + kk`** (12..=15).
+//! **The lane therefore emits 12..=15 for `SHL`/`SHR`/`NOT`/`SWP`, never 8..=11**: the
+//! codes 8..=11 are the same operations (bit 2 is ignored when bit 3 is set) but are
+//! unreachable from the chip. They are kept because the mux tree would otherwise need an
+//! extra gate to ignore bit 2 differently, and because a caller other than the lane may use
+//! them.
 //!
 //! ```text
 //!   op   name    result `r`                     notes
@@ -23,13 +29,19 @@
 //!    5   XOR     a XOR b
 //!    6   CMPEQ   a - b                          not an ISA result: the lane never writes it
 //!    7   CMPLT   a - b                          (the adder is in subtract mode for `lt`)
-//!    8   SHL     (a << 1) mod 2^W
-//!    9   SHR     a >> 1, logical
-//!   10   NOT     NOT a
-//!   11   SWP     {a[W/2-1:0], a[W-1:W/2]}       swap the two halves (the nibbles at W = 8)
-//!  12-15 (alias) bit 2 is ignored when bit 3 is set: 12 = SHL, 13 = SHR, 14 = NOT, 15 = SWP
+//!   12   SHL     (a << 1) mod 2^W               emitted by the lane for `SHL`
+//!   13   SHR     a >> 1, logical                emitted by the lane for `SHR`
+//!   14   NOT     NOT a                          emitted by the lane for `NOT`
+//!   15   SWP     {a[W/2-1:0], a[W-1:W/2]}       emitted by the lane for `SWP`; swaps the halves
+//!                                                (the nibbles at W = 8)
+//!  8-11  (same)  8 = SHL, 9 = SHR, 10 = NOT, 11 = SWP      never emitted by the lane
 //! ```
 //!
+//! Which results are ISA results and which are ALU definitions: MOV, ADD, SUB, AND, OR, XOR
+//! and the four unary operations are what `ingotg1-isa`'s `lane_step` writes (the tests read
+//! them from the ISA model, for the codes 8..=11 through their 12..=15 twins). The `result`
+//! of codes 6 and 7 is defined here as `a - b`; the lane never writes it.
+
 //! ## The flags
 //!
 //! ```text
@@ -50,7 +62,7 @@
 //!   adder  = ripple_adder( a , b XOR sub , cin = sub )      5W + W cells
 //!   per bit i, a 10-MUX2 result tree:
 //!
-//!      group A (ops 0..7, selected by op[2:0])       group B (ops 8..11, selected by op[1:0])
+//!      group A (ops 0..7, selected by op[2:0])       group B (ops 8..15, op[3] = 1, by op[1:0])
 //!      p0 = op0 ? sum   : b          (0, 1)           s0 = op0 ? a[i+1]  : a[i-1]   (SHL, SHR)
 //!      p1 = op0 ? and   : sum        (2, 3)           s1 = op0 ? a[i+W/2]: NOT a[i] (NOT, SWP)
 //!      p2 = op0 ? xor   : or         (4, 5)           gb = op1 ? s1 : s0
@@ -64,8 +76,9 @@
 //! Cost per bit: 6 + 3 + 1 = 10 `MUX2`, one AND, OR, XOR, NOT, the conditioning XOR and the
 //! five cells of the full adder: 80 + 8 + 8 + 8 + 8 + 8 + 40 = 160 for `W = 8`, plus the
 //! `eq` (4), `lt` (1), `cond` (1) and one constant-0 cell for the shift ends (no op
-//! decode: `op1` is the adder mode and the other op bits steer the mux tree directly). The spec's section 6.2 estimated 164 (it counted an 11-input result mux of 80
-//! cells and did not count the flags).
+//! decode: `op1` is the adder mode and the other op bits steer the mux tree directly). The
+//! spec's section 6.2 estimated 164 (it counted an 11-input result mux of 80 cells and did
+//! not count the flags).
 //!
 //! ## Sabotage hooks
 //!
@@ -140,9 +153,12 @@ pub struct AluOut {
     pub cond: Sig,
 }
 
-/// A generous bound on the cells of one ALU bit, used to reserve the cell budget before
-/// anything is emitted (the real figure is 20 per bit).
-const CELLS_PER_BIT: usize = 24;
+/// Cells reserved per bit before anything is emitted. The real cost is `20 W` plus the `eq`
+/// tree (at most `W/3 + 2` cells) plus 3 (`lt`, `cond`, the constant): 167 at `W = 8`.
+/// `21 W + 16` bounds it for every even `W >= 4` (checked by the test
+/// `the_budget_bounds_cover_the_real_counts`), which keeps the reservation within about 10%
+/// of the truth.
+const CELLS_PER_BIT: usize = 21;
 
 /// Smallest width the lane supports: the `LDI` immediate is 4 bits and `SWP` swaps halves.
 pub const MIN_WIDTH: usize = 4;

@@ -18,16 +18,18 @@
 //!    1  0x11 ADD r0,r1   r0'                              result
 //!    2  0x21 SUB r0,r1   r0'                              result
 //!    3  0x31 AND  4  0x41 OR  5  0x51 XOR   r0'            result
-//!    8  0xC0 SHL r0  9  0xC1 SHR  10 0xC2 NOT  11 0xC3 SWP   r0'      result
-//!   12-15  (alias of 8-11: bit 2 is ignored when bit 3 is set)       result
+//!   8, 12  0xC0 SHL r0     9, 13  0xC1 SHR     10, 14  0xC2 NOT     11, 15  0xC3 SWP
+//!                                                         r0'      result (both codes of each)
 //!    6  0x61 CMPEQ r0,r1   moff' = NOT (a == b)           cond, and eq on every op
 //!    7  0x71 CMPLT r0,r1   moff' = NOT (a <  b)           cond, and lt on every op with op[1] = 1
 //! ```
 //!
-//! Two things are *not* in the ISA, and the ALU documents them (module documentation of
-//! `lane_alu.rs`): the `result` of the compare ops 6 and 7 (the lane never writes it; the
-//! ALU defines it as `a - b`, the adder's output) and the aliases 12..15. Those expectations
-//! are plain arithmetic written here, and they are counted separately.
+//! The lane emits 12..=15 for the unary operations and never 8..=11; the ALU defines both sets
+//! (bit 2 is ignored when bit 3 is set), and **both** are checked here against the ISA's
+//! `SHL`/`SHR`/`NOT`/`SWP`. Exactly one thing is *not* in the ISA: the `result` of the compare
+//! ops 6 and 7 (the lane never writes it; the ALU documents it as `a - b`, the adder's output),
+//! which is plain arithmetic written in `expect_result`. Every other expectation, for every
+//! code, comes from the ISA table (`expect_result` reads it).
 //!
 //! The flags are checked where the ALU contracts them: `eq` on all 16 ops, `lt` on the ops
 //! where the adder is in subtract mode (`op[1] = 1`: 2, 3, 6, 7, 10, 11, 14, 15, a superset
@@ -130,6 +132,7 @@ fn expect_result(op: u8, a: u8, b: u8) -> u8 {
     match op {
         alu_op::CMPEQ | alu_op::CMPLT => a.wrapping_sub(b), // ALU-defined, not an ISA result
         12..=15 => {
+            // the codes the lane emits: the same ISA unary operation as 8..=11
             let k = OP_BYTES
                 .iter()
                 .position(|&(o, _)| o == 8 + (op & 3))
@@ -191,6 +194,10 @@ type Failures = BTreeMap<(&'static str, u8), (usize, (u8, u8))>;
 struct Scan {
     /// Vectors enumerated.
     enumerated: usize,
+    /// One bit per 64-vector call, indexed by `(op << 16 | a << 8 | b) >> 6`; each call covers
+    /// 64 consecutive indices, so "every bit set exactly once" is "every one of the 2^20
+    /// `(op, a, b)` was enumerated exactly once".
+    visited: Vec<u64>,
     /// `(port, op)` -> (mismatching vectors, first `(a, b)`).
     failures: Failures,
 }
@@ -210,7 +217,10 @@ fn scan(nl: &Netlist, stop_at_first: bool) -> Result<Scan, String> {
         0xFFFF_FFFF_0000_0000,
     ];
     let splat = |bit: bool| if bit { !0u64 } else { 0 };
-    let mut out = Scan::default();
+    let mut out = Scan {
+        visited: vec![0u64; (1 << 20) / 64 / 64],
+        ..Scan::default()
+    };
     for op in 0..16u8 {
         for a in 0..=255u8 {
             for b_hi in 0..4u8 {
@@ -275,6 +285,13 @@ fn scan(nl: &Netlist, stop_at_first: bool) -> Result<Scan, String> {
                         e.0 += d.count_ones() as usize;
                     }
                 }
+                let call =
+                    ((usize::from(op) << 16) | (usize::from(a) << 8) | usize::from(b_hi << 6)) >> 6;
+                let (word, bit) = (call / 64, call % 64);
+                if out.visited[word] >> bit & 1 == 1 {
+                    return Err(format!("mismatch: call {call} enumerated twice"));
+                }
+                out.visited[word] |= 1 << bit;
                 out.enumerated += 64;
             }
         }
@@ -303,6 +320,8 @@ fn p1_the_lane_alu_equals_the_isa_model_for_every_op_a_b() {
         "enumerated count must equal 2^(op_bits + 16)"
     );
     assert_eq!(s.enumerated, 1_048_576);
+    // distinct as well as counted: the 16,384 calls cover the 2^20 indices exactly once each
+    assert!(s.visited.iter().all(|&w| w == !0u64), "every call visited");
     assert!(s.failures.is_empty(), "mismatches: {:?}", s.failures);
     eprintln!("P1 exhaustive: {} vectors in {took:?}", s.enumerated);
 }
@@ -363,10 +382,10 @@ fn sabotage_add_carry_in_is_rejected_on_add_and_nothing_else() {
 }
 
 #[test]
-fn sabotage_swapped_shifts_are_rejected_on_shl_and_shr_and_their_aliases() {
+fn sabotage_swapped_shifts_are_rejected_on_shl_and_shr_codes_8_9_12_13() {
     let f = failing_keys(AluFault::SwapShifts);
     let keys: Vec<_> = f.keys().copied().collect();
-    // SHL = 8, SHR = 9, and the aliases 12 and 13
+    // SHL = 8, SHR = 9, and their twins 12 and 13 (the codes the lane emits)
     assert_eq!(
         keys,
         vec![("result", 8), ("result", 9), ("result", 12), ("result", 13)],
@@ -497,6 +516,14 @@ fn the_alu_is_width_parametric_exhaustive_at_w4_and_w6() {
                     let got = sim.read_lane("result", 0).unwrap();
                     assert_eq!(got, r, "W {w} op {op} a {a} b {b}");
                     assert_eq!(sim.read_lane("eq", 0).unwrap() == 1, eq);
+                    if cond_valid(op as u8) {
+                        let want = if op & 1 == 1 { lt } else { eq };
+                        assert_eq!(
+                            sim.read_lane("cond", 0).unwrap() == 1,
+                            want,
+                            "W {w} op {op}"
+                        );
+                    }
                     if lt_valid(op as u8) {
                         assert_eq!(sim.read_lane("lt", 0).unwrap() == 1, lt, "W {w} op {op}");
                     }
@@ -562,4 +589,21 @@ fn defining_the_module_twice_reuses_it() {
     let mut b = NetlistBuilder::new("t");
     assert_eq!(lane_alu_module(&mut b, 8), lane_alu_module(&mut b, 8));
     assert_ne!(lane_alu_module(&mut b, 8), lane_alu_module(&mut b, 4));
+}
+
+#[test]
+fn the_budget_bounds_cover_the_real_counts() {
+    // the reservation is `21 W + 16` cells for the ALU: it must cover the real count at
+    // every even width, and stay within 15% of it for W >= 8
+    for w in (4..=64usize).step_by(2) {
+        let real = cell_count(&alu_nl(w, None));
+        let bound = 21 * w + 16;
+        assert!(real <= bound, "W = {w}: {real} cells > bound {bound}");
+        if w >= 8 {
+            assert!(
+                bound * 100 <= real * 115,
+                "W = {w}: bound {bound} is slack vs {real}"
+            );
+        }
+    }
 }

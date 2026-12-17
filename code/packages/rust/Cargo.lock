@@ -8837,6 +8837,7 @@ dependencies = [
  "hnl-bricks-comb",
  "hnl-bricks-mem",
  "hnl-builder",
+ "hw-proof",
  "ingotg1-isa",
 ]
 

@@ -5,6 +5,18 @@
 //! only in the `X` they read and in `lane_id`, which is therefore a **free input port**
 //! (the proofs of spec section 7 need it free; [`lane_id_const`] ties it for one lane).
 //!
+//! ## The contract on the control lines
+//!
+//! The control-line ports (`rd`, `h_unary`, `h_ldi`, `h_rds`, `we`, `out`, `cmp`, `mset`,
+//! `mnot`) **must be the outputs of `ig1_decoder` for this same `ir`, gated by the same `go`**
+//! that feeds the lane's `nstart`/`go` ports (see [`LaneCtl::from_decoded`]). The lane takes
+//! the class of the instruction from those lines and the operand fields from raw bits of `ir`;
+//! it does not re-decode. Any other combination, for example `cmp` on a non-compare byte,
+//! `we` on a compare, or `h_ldi` and `h_rds` both high, is **undefined** (the result mux gives
+//! `h_ldi` priority over `h_rds` over the ALU, which is an accident, not a guarantee). A proof
+//! over this block (slice G1-09) must constrain its inputs to what the decoder can produce, or
+//! put the decoder inside the miter.
+//!
 //! ```text
 //!   shared (from ig1_front / ig1_mask)                     this lane
 //!   ir[7:0]  ---------------------------+
@@ -84,6 +96,19 @@ pub struct LaneCfg {
 }
 
 impl LaneCfg {
+    /// Check the shape: exactly 4 lanes (G1) or 2 (G1-2L, spec section 1.3), and an even
+    /// width of at least 4. Records a sticky build error and returns false otherwise.
+    pub fn validate(&self, b: &mut NetlistBuilder) -> bool {
+        if self.lanes != 2 && self.lanes != 4 {
+            b.fail(BuildError::BadParameter(format!(
+                "ig1 lane: {} lanes (the spec allows 2 or 4)",
+                self.lanes
+            )));
+            return false;
+        }
+        check_width_even(b, "ig1 lane width", self.width)
+    }
+
     /// The recommended G1: 4 lanes of 8 bits.
     pub const G1: LaneCfg = LaneCfg { lanes: 4, width: 8 };
 
@@ -171,6 +196,11 @@ pub enum LaneFault {
     RdsSwapsXy,
     /// The compare kind is read inverted (`ir[4]` = 1 selects `EQ`).
     CondInverted,
+    /// `lane_id` is not a free input: the `LANE` value of `RDS` is `x[1:0]` (the lane number
+    /// as the top level will happen to wire it) with the upper bits zero.
+    LaneIdFromX,
+    /// `lane_id[W-1:2]` is tied to 0 (the port is only half free).
+    LaneIdHighZero,
     /// A fault in the ALU.
     Alu(AluFault),
     /// A fault in the mask unit.
@@ -180,6 +210,9 @@ pub enum LaneFault {
 /// What a lane exposes.
 #[derive(Clone, Debug)]
 pub struct LaneOut {
+    /// The 4-bit ALU op the lane built from `ir` (a tap, no extra cells): two-register
+    /// instructions give `ir[6:4]` (0..=7), unary instructions give 12..=15.
+    pub op: Bus,
     /// The inverted mask flop.
     pub moff: Sig,
     /// The colour register `c`.
@@ -190,6 +223,7 @@ pub struct LaneOut {
 
 fn failed(b: &NetlistBuilder) -> LaneOut {
     LaneOut {
+        op: Vec::new(),
         moff: b.placeholder(),
         c: Vec::new(),
         d: Vec::new(),
@@ -197,8 +231,11 @@ fn failed(b: &NetlistBuilder) -> LaneOut {
 }
 
 /// Tie a lane-number bus to the constant `k` (at most `lanes - 1`). Returns an empty bus and
-/// a build error if `k >= lanes`.
+/// a build error if `cfg` is invalid or `k >= lanes`.
 pub fn lane_id_const(b: &mut NetlistBuilder, cfg: &LaneCfg, k: usize) -> Bus {
+    if !cfg.validate(b) {
+        return Vec::new();
+    }
     if k >= cfg.lanes {
         b.fail(BuildError::BadParameter(format!(
             "lane number {k} out of range for {} lanes",
@@ -218,22 +255,17 @@ pub fn lane(
 ) -> LaneOut {
     let w = cfg.width;
     let cb = cfg.colour_bits();
-    let lanes_ok = (2..=4).contains(&cfg.lanes) || {
-        b.fail(BuildError::BadParameter(format!(
-            "ig1 lane: {} lanes (2..=4 supported)",
-            cfg.lanes
-        )));
-        false
-    };
-    let ok = lanes_ok
-        && check_width_even(b, "ig1 lane width", w)
+    let ok = cfg.validate(b)
         && b.check_eq("ig1 lane ir", 8, i.ir.len())
         && b.check_eq("ig1 lane rd", 2, i.ctl.rd.len())
         && b.check_eq("ig1 lane x", w, i.x.len())
         && b.check_eq("ig1 lane y", w, i.y.len())
         && b.check_eq("ig1 lane f", w, i.f.len())
         && b.check_eq("ig1 lane lane_id", w, i.lane_id.len())
-        && b.budget(w.checked_mul(64).and_then(|c| c.checked_add(64)));
+        // Reserve room up front. Real cost: 39 cells per bit + 51 at W = 8 (363), a little
+        // less per bit at the narrow widths; 40 per bit + 100 bounds every even W >= 4
+        // (the test `the_budget_bounds_cover_the_real_counts` checks W = 4..=64).
+        && b.budget(w.checked_mul(40).and_then(|c| c.checked_add(100)));
     if !ok {
         return failed(b);
     }
@@ -296,10 +328,23 @@ pub fn lane(
     };
 
     // ---- the result mux: ldi ? imm4 : rds ? RDS : alu
+    let lane_id: Bus = match fault {
+        Some(LaneFault::LaneIdFromX) => {
+            let zero = b.konst(false);
+            (0..w).map(|k| if k < 2 { i.x[k] } else { zero }).collect()
+        }
+        Some(LaneFault::LaneIdHighZero) => {
+            let zero = b.konst(false);
+            (0..w)
+                .map(|k| if k < 2 { i.lane_id[k] } else { zero })
+                .collect()
+        }
+        _ => i.lane_id.clone(),
+    };
     let rds_inputs: Vec<Bus> = if fault == Some(LaneFault::RdsSwapsXy) {
-        vec![i.y.clone(), i.x.clone(), i.f.clone(), i.lane_id.clone()]
+        vec![i.y.clone(), i.x.clone(), i.f.clone(), lane_id]
     } else {
-        vec![i.x.clone(), i.y.clone(), i.f.clone(), i.lane_id.clone()]
+        vec![i.x.clone(), i.y.clone(), i.f.clone(), lane_id]
     };
     let rds_v = mux_tree(b, &rds_inputs, &rs);
     let other = b.mux_bus(&alu.result, &rds_v, ctl.h_rds);
@@ -351,20 +396,30 @@ pub fn lane(
     };
     let d = register(b, d_data, i.dload, i.clk, i.rst);
 
-    LaneOut { moff, c: c_q, d }
+    LaneOut {
+        op,
+        moff,
+        c: c_q,
+        d,
+    }
 }
 
 /// The name of the module [`lane_module`] defines.
 pub fn lane_module_name(cfg: &LaneCfg) -> String {
-    format!("ig1_lane_w{}", cfg.width)
+    format!("ig1_lane_l{}_w{}", cfg.lanes, cfg.width)
 }
 
-/// Defines module `ig1_lane_w{W}`. Inputs: `ir[8]`, `rd[2]`, `h_unary`, `h_ldi`, `h_rds`,
+/// Defines module `ig1_lane_l{lanes}_w{W}` (the lane count is part of the name, so a second
+/// call with a different `lanes` defines a second module rather than silently reusing the
+/// first; an invalid `cfg` is a build error and defines nothing). Inputs: `ir[8]`, `rd[2]`, `h_unary`, `h_ldi`, `h_rds`,
 /// `we`, `out`, `cmp`, `mset`, `mnot`, `nstart`, `go`, `dload`, `x[W]`, `y[W]`, `f[W]`,
 /// `lane_id[W]`, `clk`, `rst`. Outputs: `moff`, `c[..]`, `d[..]`. Returns its name.
 pub fn lane_module(b: &mut NetlistBuilder, cfg: &LaneCfg) -> String {
     let name = lane_module_name(cfg);
     let cfg = *cfg;
+    if !cfg.validate(b) {
+        return name;
+    }
     if !b.has_module(&name) {
         b.define_module(&name, |m| {
             let w = cfg.width;

@@ -1,7 +1,7 @@
 //! # ingotg1-netlist: Ingot-G1 blocks as netlist generators
 //!
 //! Ingot-G1 is the four-lane beam-racing GPU of `code/specs/GPU00-ingot-g1.md`. This crate
-//! holds its gate-level blocks, written on the chip-generic [`hnl_builder`] kit and checked
+//! holds its gate-level blocks, written on the chip-generic [`hnl_builder`] kit and tested
 //! against the executable ISA model in the sibling crate `ingotg1-isa`. So far:
 //!
 //! | slice | block | what it is |
@@ -22,12 +22,14 @@
 //! Every function takes the builder by `&mut` and **never panics**: a bad width or an
 //! exhausted budget becomes the builder's sticky error, returned by `NetlistBuilder::finish()`.
 //!
-//! ## What "checked" means here
+//! ## What the evidence words mean here
 //!
-//! The words used are the evidence words of the spec's section 7: a check is **exhaustive**
-//! when it enumerates every input of the block's port list (the tests assert that the
-//! enumerated count equals `2^inputs`), and the sabotage controls show the check has teeth:
-//! a deliberately broken netlist must fail it. Nothing in this crate claims more than that.
+//! The words used are the evidence words of the spec's section 7 (`tested < bounded <
+//! exhaustive < checked`; **checked** is the SAT/DRAT rung and is not reached here). A test is
+//! **exhaustive** when it enumerates every input of the block's port list (the tests assert that
+//! the enumerated count equals `2^inputs`), and **tested** when it runs random and directed
+//! vectors. The sabotage controls show each test has teeth: a deliberately broken netlist must
+//! fail it. Nothing in this crate claims more than that.
 //!
 //! ```
 //! use hnl_builder::NetlistBuilder;

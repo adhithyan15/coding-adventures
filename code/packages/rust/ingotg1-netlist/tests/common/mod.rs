@@ -238,15 +238,18 @@ impl Rng {
     }
 }
 
-/// The names of the cells of `nl` (flattened) whose output reaches **no** output port and no
-/// flip-flop input: dead logic, whose mutation no check on the ports can ever see. (A flip-flop
-/// whose output reaches nothing is dead too: liveness starts at the output ports and runs
-/// backwards through every input pin, flip-flop D pins included.)
-pub fn dead_cells(nl: &Netlist) -> HashSet<String> {
+/// The names of the (flattened) cells in the **backward cone** of the output ports named in
+/// `ports` (`None` = every output port): a cell is in the cone if one of its output pins drives
+/// a net bit that is needed, and then every one of its input pins (flip-flop `D` and reset pins
+/// included) becomes needed in turn. Nothing else is computed: no value, no don't-care analysis,
+/// only structural reachability.
+pub fn cone(nl: &Netlist, ports: Option<&[&str]>) -> HashSet<String> {
     let flat = nl.flatten().expect("flatten");
     let m = &flat.modules[&flat.top];
     let mut need: HashSet<(String, u32)> = HashSet::new();
-    for p in m.ports.iter().filter(|p| p.direction == Direction::Output) {
+    for p in m.ports.iter().filter(|p| {
+        p.direction == Direction::Output && ports.is_none_or(|l| l.contains(&p.name.as_str()))
+    }) {
         for b in 0..p.width {
             need.insert((p.name.clone(), b));
         }
@@ -285,7 +288,23 @@ pub fn dead_cells(nl: &Netlist) -> HashSet<String> {
     m.instances
         .iter()
         .enumerate()
-        .filter(|(i, _)| !live.contains(i))
+        .filter(|(i, _)| live.contains(i))
         .map(|(_, inst)| inst.name.clone())
+        .collect()
+}
+
+/// The names of the cells of `nl` (flattened) that are **not** in [`cone`] of all output ports:
+/// the backward cone is computed from the output ports through every input pin of every cell,
+/// flip-flop `D` pins included, and a cell outside it drives nothing that any output port, or
+/// any flip-flop that reaches one, can see. Mutating such a cell cannot change any port, so a
+/// check on the ports cannot kill the mutant. This is structural reachability only.
+pub fn dead_cells(nl: &Netlist) -> HashSet<String> {
+    let live = cone(nl, None);
+    let flat = nl.flatten().expect("flatten");
+    flat.modules[&flat.top]
+        .instances
+        .iter()
+        .map(|i| i.name.clone())
+        .filter(|n| !live.contains(n))
         .collect()
 }

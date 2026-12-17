@@ -2,7 +2,7 @@
 
 The gate-level blocks of **Ingot-G1**, the four-lane beam-racing GPU of
 [`GPU00-ingot-g1.md`](../../../specs/GPU00-ingot-g1.md), written as netlist generators on the
-`hnl-builder` kit and checked against the executable ISA model in
+`hnl-builder` kit and tested against the executable ISA model in
 [`ingotg1-isa`](../ingotg1-isa). It is a pure library: no capability, no `unsafe`, and a
 committed effect certificate. This is the sibling of
 [`ingot4-netlist`](../ingot4-netlist) and follows its recipe (blocks as inline, module and
@@ -10,7 +10,7 @@ instance forms; exhaustive checks against a model; sabotage controls that must b
 
 ## Status: blocks so far
 
-| slice | block | cells | checked how |
+| slice | block | cells | tested how |
 |---|---|---:|---|
 | **G1-02** | `ig1_mask` (the mask unit) | **13** (4 shared + 9 per lane) | exhaustive over all 2^10 = 1024 inputs |
 | **G1-05** | `ig1_decoder` (the shader decoder) | **39** (spec estimate: about 70) | P2 exhaustive over all 2^9 = 512 inputs |
@@ -93,8 +93,10 @@ Regenerate with `cargo run -p ingotg1-netlist --example cell_counts`.
 * **Single-cell mutation sweep**: every cell is rewritten in turn (AND to OR, NAND to NOR,
   NOT to BUF, MUX data inputs swapped): 13 mutants, 0 survive.
 
-Evidence words are the spec's: **exhaustive** and **checked**; hardware tops out below
-"proved", and this crate does not claim it.
+Evidence words are the spec's ladder (GPU00 section 7: `tested < bounded < exhaustive <
+checked`, where **checked** is the SAT/DRAT rung and is not reached here): **exhaustive**
+where every input was enumerated, **tested** for simulation on random and directed vectors.
+This crate claims nothing above "exhaustive".
 
 ## G1-05: `ig1_decoder`, generated from the ISA table
 
@@ -192,10 +194,18 @@ The recipe is `ingot4-netlist`'s ALU (one adder, operand conditioning, one-hot-s
 rebuilt width-parametric and with the logic ops. The 4-bit `op` is chosen so that the lane
 builds it with two multiplexers from the instruction byte:
 
-| op | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12-15 |
+| op | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8-11 | 12 | 13 | 14 | 15 |
 |---|---|---|---|---|---|---|---|---|---|---|---|---|---|
-| result | `b` | `a+b` | `a-b` | `a&b` | `a\|b` | `a^b` | `a-b` | `a-b` | `a<<1` | `a>>1` | `~a` | swap halves | alias of 8-11 |
-| name | MOV | ADD | SUB | AND | OR | XOR | CMPEQ | CMPLT | SHL | SHR | NOT | SWP | |
+| result | `b` | `a+b` | `a-b` | `a&b` | `a\|b` | `a^b` | `a-b` | `a-b` | = 12-15 | `a<<1` | `a>>1` | `~a` | swap halves |
+| name | MOV | ADD | SUB | AND | OR | XOR | CMPEQ | CMPLT | (unreachable) | SHL | SHR | NOT | SWP |
+
+The lane builds `op = {h_unary, ir[6], h_unary ? ir[1] : ir[5], h_unary ? ir[0] : ir[4]}`, so a
+two-register instruction (including the compares) gives `ir[6:4]` = 0..7 and a unary
+instruction `1100 dd kk` gives **12 + kk**: SHL, SHR, NOT and SWP are emitted as 12..15 and
+**never as 8..11**. The ALU defines 8..11 as the same four operations (bit 2 is ignored when
+bit 3 is set), so codes 8..11 are legal but unreachable from the lane. Both sets are tested
+against the ISA's unary instructions in P1; `tests/test_lane.rs` reads the lane's `op` tap for
+all 256 bytes and asserts the exact code per class.
 
 * `sub = op[1]`: the adder output is read only by ADD (`op[1] = 0`) and SUB/CMPEQ/CMPLT
   (`op[1] = 1`), so no decode is needed. (A first draft decoded `op1 AND (op2 OR NOT op0)`;
@@ -203,8 +213,9 @@ builds it with two multiplexers from the instruction byte:
 * Flags: `eq = (a XOR b) == 0` (valid for every op, shares the XOR with `XOR`), `lt = NOT
   carry-out` of `a + NOT b + 1` (valid when `op[1] = 1`), `cond = op[0] ? lt : eq` (valid for
   ops 6 and 7, where `op[0]` is the instruction's bit 4).
-* The result of ops 6 and 7 (`a - b`) and the aliases 12-15 are *not ISA results*: the lane
-  never writes a compare's result, and the ALU defines them so that P1 has a total contract.
+* The result of ops 6 and 7 (`a - b`) is *not an ISA result*: the lane never writes a
+  compare's result, and the ALU defines it so that P1 has a total contract. Every other op's
+  result is compared with the ISA's own instruction (8..11 through their 12..15 twins).
 
 ### `ig1_lane`
 
@@ -249,16 +260,23 @@ by the `cell_counts` example. At `W = 4` the ALU is 84 cells, at `W = 16` 329.
   5 s in a debug build. The expectations come from the **ISA model** (`step_cases`): each op is
   run as a real instruction byte on every `(a, b)`, `result` from `r0'`, the flags from the mask
   the compares leave. `eq` is checked on all 16 ops, `lt` on the 8 ops with `op[1] = 1`, `cond`
-  on ops 6 and 7. The module form `ig1_lane_alu_w8` is checked the same way, and the ALU is also
-  checked exhaustively at `W = 4` and `W = 6` against a plain restatement.
+  on ops 6 and 7. The enumeration is asserted to visit all 2^20 points **once each** (a bitset
+  over the points is asserted all-ones, so the count cannot hide a repeat). The module form
+  `ig1_lane_alu_w8` is run the same way, and the ALU is also run exhaustively at `W = 4` and
+  `W = 6` against a plain restatement (result, `eq`, `lt` and `cond`).
 * **P3 lane step** (`tests/test_lane.rs`): the lane's 45 flip-flops are *loaded* with 64
   independent random full states per call, the inputs are applied, one clock edge is run, and
-  the flip-flops are read back and compared with the ISA `lane_step` of a randomly chosen model
-  lane `k` (with `X = 4g + k`, `lane_id = k`). 1,700 random calls (108,800 vectors, fixed seed)
+  the flip-flops are read back and compared with `ingotg1_isa::lane_step` run directly on
+  `hw_proof::Concrete` (a dev-dependency only for this oracle). Every input is drawn
+  independently: **`x` and `lane_id` are two independent random bytes over all 8 bits**, not
+  `4g + k` and `k` (the earlier `array_step`-based vectors tied them, and a lane that wired
+  `lane_id` to `x[1:0]` passed). 1,700 random calls (108,800 vectors, fixed seed)
   plus 9,216 directed vectors (every byte x both `go` values x slots 0 and 15 x both mask
   states x three operand sets) plus 36,864 directed vectors (every byte x all 12 x 12 pairs of
   edge values in the registers it reads): 154,880 in all, about 1.8 s in a debug build. The
-  test asserts that all 256 x 2 x 2 `(byte, go, mask)` triples were run. The harness wires the
+  test asserts that all 256 x 2 x 2 `(byte, go, mask)` triples were run, that slots 0 and
+  15 and both `done` values occur in the random set and in the directed set, and that
+  `lane_id != x[1:0]` and `lane_id > 3` occur. The harness wires the
   real decoder and `done_gate` in front of the lane, so the check also ties the decoder's lines
   to the lane.
 * **Sabotage controls**, each rejected *for the stated reason* (the check collects every
@@ -272,24 +290,48 @@ by the `cell_counts` example. At `W = 4` the ALU is 84 cells, at `W = 16` 329.
   | `OutReadsRd` (P3's control) | `OUT` reads the destination field | lane fields `c` and `d` only, bytes `0xE1..=0xE3`, `d` only at slot 15 |
   | `DisplayLoadsOldC` | `d` loads the old `c` | `d` only, slot 15 only, `OUT` bytes |
   | `RdsSwapsXy` | `RDS` X and Y swapped | registers only, `RDS X` and `RDS Y` bytes |
+  | `LaneIdFromX` | `RDS LANE` yields `{x[1:0], 0...}` | registers only, bytes `0xD3 0xD7 0xDB 0xDF` |
+  | `LaneIdHighZero` | `lane_id[W-1:2]` tied to 0 | registers only, the same four bytes |
   | `CondInverted` | compare kind inverted | `moff` only, compare bytes |
-  | `MaskFault` x 4 | replace-not-AND, `MNOT` on raw `m`, no forcing, write ignores mask | `moff` / writes, as expected |
+  | `MaskFault` x 4 | replace-not-AND, `MNOT` on raw `m`, no forcing, write ignores mask | replace-not-AND: `moff`, compares; `MNOT` on raw `m`: `moff`, `0xE5`; no forcing: `r0..r3`, `c`, `moff`, slot 0 only; write ignores mask: registers and `c`, never `moff` |
 
   `MaskIgnoresFreeze` and `WriteIgnoresFreeze` are *equivalent* inside the composition (the
   decoder already gates every state-changing line by `go`); the test asserts they pass.
 * **Single-cell mutation sweeps**: the lane ALU, **166 mutants, 166 killed**. The lane with its
-  decoder and `done_gate` harness, **365 mutants, 355 killed**; the 10 survivors are exactly the
-  10 *dead* cells of the harness (decoder lines `h_mov .. h_xor` and `end`, which the lane does
-  not consume; the test computes the cone of influence and requires every survivor to be dead).
-  Those cells are swept against their own lines in `tests/test_decoder.rs`.
+  decoder and `done_gate` harness, **365 mutants, 355 killed, 10 survivors**. The test asserts
+  `total == 365`, `dead == 10` and that the survivors are **equal** to the dead set. "Dead"
+  means the backward cone from the output ports through every input pin (flip-flop `D` pins
+  included) does not contain the cell; the 10 are decoder cells that feed only the unconsumed
+  lines `h_mov .. h_xor` and `end` (the lane builds its op from raw instruction bits), and the
+  test checks that by observing those seven lines as extra ports: the cells that appear only
+  in their cone are exactly the dead set, and with them observed nothing is dead. Those cells
+  are swept against their own lines in `tests/test_decoder.rs`. The sweep rewrites gates and
+  `MUX2`s only: it excludes the 45 flip-flops and the constant, which are covered by the
+  flop-to-state bijection and the full-state comparison of every vector.
+* **Control-line contract**: the lane trusts that its control lines are `ig1_decoder` of the
+  same `ir`, gated by the same `go`; combinations the decoder cannot produce (`cmp` on a
+  non-compare byte, `we` on a compare, `h_ldi & h_rds`) are undefined. See `src/lane.rs`.
+* **Reset**: random nonzero flop values are loaded, `rst` is asserted, and every flop reads 0
+  (at `W` = 4, 6, 8 and the module form).
+* **Width**: the lane with the real decoder and `done_gate` at `W = 4` (25 flip-flops) and
+  `W = 6` (37), run on random and directed vectors and a multi-cycle program from reset. The
+  ISA model is 8-bit only, so the expectation at `W != 8` is a plain restatement of spec
+  sections 2.3 and 2.4 (`SWP` swaps `W/2`-bit halves, `c` is `min(6, W)` bits), which is itself
+  compared against `lane_step` on every `W = 8` vector.
+* **Hostile use**: `lanes` must be exactly 2 or 4 and `width` even and at least 4, in `lane`,
+  `lane_module` and `lane_id_const`; the module name `ig1_lane_l{lanes}_w{W}` carries the lane
+  count so two configs cannot share a module; budgets are pre-checked (`40 W + 100` for the
+  lane, `21 W + 16` for the ALU; the real counts are within 15 percent of the ALU bound for
+  `W >= 8`).
 
-The evidence words are the spec's: **exhaustive** for P1 and **checked** for what is
-simulated; no claim of "proved" is made (the SAT miter of P3 is slice G1-09).
+The evidence words are the spec's ladder: **exhaustive** for P1 (all 2^20 points) and
+**tested** for everything simulated on random and directed vectors, P3 included; **checked**
+(the SAT/DRAT rung) is not claimed, and neither is "proved" (the SAT miter of P3 is slice G1-09).
 
 ## Where this fits
 
 ```text
-   ingotg1-isa  (the model: lane_step, done_step)  <--- checked against ---  ingotg1-netlist
+   ingotg1-isa  (the model: lane_step, done_step)  <--- tested against ---  ingotg1-netlist
    ingotg1-isa  (opcodes.rs: the ISA table)        <--- generates ----------  ig1_decoder
    hnl-builder  (the netlist kit)                  <--- built on ----------  ingotg1-netlist
    hnl-bricks-comb / hnl-bricks-mem (adder, mux tree, regfile, registers)  <--- ig1_lane
