@@ -408,13 +408,224 @@ resolved: `01-hello-world`, `02-water-counter` and `visicalc-android`
 (`val composeBom`) and `04-persistence`, `06-notifications` and `07-wearos`
 (`val roomVersion`) now use literals; no behaviour change.
 
-**Next slice (the structural backstop).** CI resolves dependencies with
-`--offline` against a pre-seeded, checksum-verified dependency cache (or with
-`gradle/verification-metadata.xml` under strict verification), so a download
-nobody declared fails structurally instead of depending on this parser. After
-that: `maven-release-allowlist.json` (publishing confined to release
-workflows) and the "no `repositories` block when a build has no allowlisted
-external dependency" rule.
+**Next slice (the structural backstop).** See "Slice 2 — the offline backstop"
+below: an offline build against a hash-pinned seed, with egress denied. After
+that: `maven-release-allowlist.json` (publishing confined to release workflows)
+and the "no `repositories` block when a build has no allowlisted external
+dependency" rule.
+
+## Slice 2 — the offline backstop
+
+Slice 1 reads what build files *declare*. It never runs Gradle, and it pins no
+version or hash (see its known gaps above). Slice 2 changes the question from
+"does the text look allowed?" to "does the build succeed with the network
+unplugged?". A download nobody declared then fails structurally, whatever the
+parser missed. It is a section of its own because it has its own threat model,
+files, CI job and sub-slice order. Each sub-slice (2a to 2d) is a small PR that
+is useful alone and blocks nothing else; none of them pauses other JVM work.
+
+Terms. The **seed** is the set of artifact files, each pinned by SHA-256, that
+the allowlisted names resolve to. The **lock** is its committed description.
+The **backstop** is the CI job that builds against the seed with no network.
+**Exempt** means named in the exemption file and reported as "not checked".
+
+### Where JVM builds run today (verified against `ci.yml` on origin/main)
+
+- **Package BUILDs** (about 153 `packages/java`, 150 `packages/kotlin`, 3
+  `programs/java`, 15 `programs/kotlin`; counted with `git ls-files` on
+  `build.gradle.kts`) run in the `build` job (`build (${{ matrix.label }})`).
+  Toolchain steps `Set up JDK 21` and `Set up Gradle` (system `gradle` via
+  `gradle/actions/setup-gradle`, which caches `~/.gradle`) precede the step
+  `Build and test affected packages` on pull requests and its full-build
+  counterpart on main. The build tool runs each package's `BUILD`, which for
+  library packages is `gradle --no-daemon --no-build-cache --max-workers=1 test
+  check` under a `.build-locks/jvm-test-bootstrap.lock` lock. The Android apps
+  run `./gradlew assembleDebug` from their `BUILD`, and also in the separate
+  workflow `build-kotlin.yml` (`Build Kotlin Apps`, path-filtered on
+  `code/programs/kotlin/**`).
+- **Build-tool programs.** The `consumer-validation` job (`ADJ and build-tool
+  consumers`), step `Verify build-tool conformance corpus`, runs `gradle ...
+  clean check` on `programs/java/build-tool` and `programs/kotlin/build-tool`.
+- **Compose conformance.** The job `mosaic-linux-runtime`, starting at the step
+  `Round-trip Rust engine through standard Compose binding` (the Gradle
+  invocations are in `ci.yml` lines 3683 to 3905 on origin/main at the time of
+  writing), runs `compileKotlin`, `createDistributable` and display harnesses
+  on emitted projects. It is not part of `build`.
+
+### Measured cost
+
+The backstop repeats the compile and test work that `build` already does for
+the same packages, so the honest cost is a package's own build time. Measured
+from the job logs of 12 successful `build (ubuntu-latest ...)` legs that ran
+Gradle, taken from the latest 100 completed `ci.yml` runs (REST: `actions/
+workflows/ci.yml/runs`, then `actions/jobs/<id>/logs`, reading the build
+tool's per-package `BUILT <seconds>` table): 61 package observations covering
+20 distinct packages.
+
+| | packages | observations | median | min | max |
+|---|---|---|---|---|---|
+| Java | 14 | 52 | 16.2 s | 5.7 s | 70.9 s |
+| Kotlin | 6 | 9 | 44.8 s | 25.6 s | 83.7 s |
+
+The mean over the 20 packages' medians is 31 s per package. `Set up Gradle`
+took 8 to 20 s (median 9 s) over 7 runs. From this:
+
+- A sample of 10 to 15 packages is about **5 to 8 minutes serial** (10 x 31 s to
+  15 x 31 s, plus JDK and Gradle setup), so the earlier plan's 5 to 8 minute
+  figure holds, now with a derivation. This is an estimate: those timings were
+  taken with a warm Gradle cache, in parallel with other build legs, and
+  under `build`'s dependency order, and the backstop adds a `--no-daemon` JVM
+  start per package and a seed restore. 2c MUST re-measure on its own job and
+  record the figure here.
+- The whole tree is about 321 builds, roughly 321 x 31 s = **2.8 hours serial**.
+  That is not acceptable as one job, so 2d MUST shard and run only affected
+  builds (the detect job already computes `needs_java` and `needs_kotlin`).
+  Kotlin packages cost about three times a Java package.
+
+### Requirements
+
+**R1. The lock.** `code/specs/data/third-party-dependencies/maven-seed.lock`
+MUST list every file a backstopped build may resolve, one entry per file:
+`group:name:version`, classifier, extension, `sha256`, source URL, and the
+allowlist name in `maven-allowlist.json` that roots it (`via`). Plugins appear
+as their marker artifact (`<id>:<id>.gradle.plugin:<version>`) plus transitive
+closure. Each `gradle-dist:<version>` allowlist entry appears with the
+`distributionSha256Sum` that slice 1 already requires in the tracked wrapper
+properties. The file is sorted and line-oriented. It is generated, never
+hand-edited, by `code/scripts/jvm_offline_seed.py lock`; the generator is the
+only code path allowed to contact Maven hosts, and only when run by a
+maintainer or the seed job (R3), never from a fork PR.
+
+**R2. Lock and allowlist agree.** `jvm_offline_seed.py check` MUST fail, naming
+the entry and the regeneration command, if (a) a lock entry has no `via` that is
+in `maven-allowlist.json`, (b) an allowlist name that resolves from a Maven
+repository (not a `gradle-dist:` name, not exempt) has no lock entry, (c) the
+lock is unsorted or has a duplicate key, or (d) a `sha256` is not 64 lowercase
+hex digits. The check is offline and runs in `ci.yml` job `contracts`, step
+`Verify repo-wide metadata contracts`, right after
+`third_party_dependency_policy.py check --ecosystem maven`. Removing a name from
+the allowlist therefore forces regenerating the lock in the same change, as B06
+requires of stale entries.
+
+**R3. Populating the seed.** A `jvm-offline-seed` job MUST build the seed from
+the lock into a file repository (preferred) or a `GRADLE_USER_HOME` layout,
+verifying every file against its lock `sha256` before writing it, and MUST fail
+closed on a mismatch, a missing file or an unlisted extra file. The cache is
+keyed on the SHA-256 of the lock file, never on a version string, and MUST be
+re-verified after every restore (a restored cache is not trusted, the same
+rule this spec applies to toolchain archives). The job MUST NOT write the cache
+on `pull_request` events from forks. Backstop jobs read the seed read-only.
+
+**R4. The `jvm-offline-backstop` job.** On Linux it MUST run each in-scope
+build with `gradle --offline --no-daemon --no-build-cache --max-workers=1 test
+check` (the flags of the package `BUILD` lines, plus `--offline`), with
+`org.gradle.daemon=false`, `GRADLE_USER_HOME` pointing at the verified seed, and
+`gradle --stop` afterwards so a daemon started earlier cannot carry state. It
+runs the Gradle line directly, not the `BUILD` file, so the shared
+`.build-locks` lock is not needed. Egress to Maven hosts MUST be denied by a
+network namespace (`unshare --net` inside an unprivileged user namespace, the
+prerequisite `KILN05` already documents, including setting
+`kernel.apparmor_restrict_unprivileged_userns=0` on Ubuntu runners), so the
+denial holds even if a build ignores `--offline`. If the runner cannot create
+the namespace the job MUST fail, not fall back to `--offline` alone. Gradle's
+test workers talk over loopback, so the namespace needs `lo` brought up; that
+is an assumption to be proven in 2c, not something verified here. The job runs
+only when JVM files, the lock, the allowlist or the job itself change (detect
+outputs `needs_java`, `needs_kotlin`), is registered in
+`code/specs/data/ci-gates.json` and listed in `ci-gate`'s `needs`, and writes a
+table to `$GITHUB_STEP_SUMMARY` with one row per build and exactly three
+states: `passed`, `failed`, `not checked (exempt)`. The tracked-build set is
+derived, not listed: every `build.gradle.kts` the slice-1 parser reads is either
+run or named in the exemption file, and a build that is neither fails the job.
+A build that cannot be run is never counted as passed.
+
+**R5. The exemption file.** `code/specs/data/third-party-dependencies/jvm-offline-exempt.json`
+holds entries `{path, reason, owner, expires | issue}`. An entry without an owner
+and either an expiry date or a GitHub issue is invalid; an expired entry fails
+the job. Initial exemptions, each with its reason in the file:
+
+- Android apps (anything applying `plugin:com.android.application`, plus
+  `build-kotlin.yml`): AGP, R8, AAPT2 and the Android SDK need downloads the lock
+  does not describe. They are Tier 3. One tracking issue, removed in a later
+  slice when the Android closure is locked.
+- Compose builds in `mosaic-linux-runtime`: they need the JetBrains dev
+  repository, sit inside a Rust job this backstop does not run, and are outside
+  the tracked-build set in any case (they build emitted projects).
+- The build-tool programs in `consumer-validation`, until 2d.
+- macOS and Windows legs: no unprivileged network namespace, so egress cannot be
+  denied; `--offline` alone is reported only as a note, never as a pass.
+
+**R6. Negative controls.** Each is a test that fails if the bad input is
+accepted:
+
+1. *Unlisted artifact.* `check` rejects a lock entry whose `via` is not
+   allowlisted (unit test, offline, no Gradle). Under the backstop, a temporary
+   project declaring a coordinate absent from the lock fails with a
+   network-denied or offline-resolution error.
+2. *Tampered hash.* Flip one nibble of one lock `sha256`; seed population (R3)
+   fails with the entry named.
+3. *Network under `--offline`.* A build whose task opens a socket to a Maven
+   host fails inside the namespace even though Gradle was started `--offline`:
+   the namespace, not the flag, is the boundary. Run once per backstop run.
+
+A control that stops failing is a CI failure.
+
+**R7. Honesty about coverage.** Docs and the step summary MUST state covered
+and exempt counts. Anything not run is "not checked". No line may say the JVM
+lane is offline-clean while exemptions exist.
+
+### What the backstop does not prove
+
+- Offline success shows the build did not need the network *in that run*. It
+  does not show the build is correct, reproducible or free of hostile code; a
+  task can still read the seed, write files or run anything the namespace allows.
+- It proves nothing about builds in exempt scopes, which stay exposed to Maven
+  outages, nor about macOS and Windows, which run `build` unprotected.
+- Hashes in the lock attest that bytes are unchanged since generation. A
+  poisoned upstream at generation time is locked in; mitigation is review of
+  the lock diff and regenerating only through R3's reproduce-from-source check.
+- The system `gradle` from `setup-gradle` is not hash-pinned by us; only the
+  wrapper distributions are. 2c adds the pinned `gradle-dist` zip run from the
+  seed for the sample, and until 2d the rest keep the unpinned binary.
+- JDK provisioning (`setup-java`) is out of scope.
+- A green backstop on a PR that does not touch JVM paths is "not run", not
+  "passed".
+
+### Deferred: Gradle dependency verification metadata
+
+`gradle/verification-metadata.xml` under strict verification is not part of
+slice 2. It checks every resolved artifact (and optionally its signature) inside
+Gradle, which is stronger and more granular than our lock. It is deferred
+because it must be generated and kept in step per build tree (about 320 trees),
+producing a very large, merge-conflict-prone file set; it changes build
+behaviour that slice 1 deliberately bans from `gradle.properties`
+(`org.gradle.dependency.verification` is rejected today); and it duplicates, at
+higher maintenance cost, the hash check R3 already performs once, centrally.
+Revisit once the lock exists and shows a gap it could close.
+
+### Sub-slices
+
+Each merges alone, leaves CI green, and no other work waits on it.
+
+**2a. Lock and agreement check.** Adds `jvm_offline_seed.py` (`lock`, `check`),
+unit tests, the committed lock and the R2 check in `contracts`. No new CI job.
+Acceptance: `check` passes on main; deleting an allowlist name or adding a lock
+line fails with the regeneration hint; control 1 (lock half) fails as expected.
+
+**2b. Seed population.** Adds `populate` and the `jvm-offline-seed` job (R3).
+Acceptance: the seed builds from the lock on a clean runner; control 2 fails as
+expected; the cache key is the lock hash and a re-verify step follows restore.
+Nothing depends on the job yet.
+
+**2c. Backstop on a sample.** Adds `jvm-offline-backstop` (R4) on 10 to 15 pure
+Java and Kotlin packages, the exemption file (R5), the summary table and
+control 3. The job is in `ci-gate`'s `needs` for the sample only. Acceptance:
+the sample passes offline; control 3 fails as expected; an uncovered, non-exempt
+build fails the job; the measured wall time replaces the estimate above.
+
+**2d. Full coverage.** Expand to every non-exempt build in waves, sharded and
+affected-only, shrinking exemptions by issue. Acceptance: covered plus exempt
+counts in the summary equal the tracked-build count.
 
 ## Decisions required
 
@@ -443,6 +654,19 @@ These are for the repo owner; this spec does not decide them.
    separate list, as proposed, or merely documented?
 8. **Java baseline.** The Kotlin pilot and the class-file API option for the
    coverage agent depend on the minimum JDK. Remain on 21, or move?
+9. **Egress denial.** Require a network namespace on Linux (the job fails if
+   unavailable), or accept `--offline` alone where namespaces are blocked?
+   Recommended: require the namespace; `--offline` cannot catch a task that
+   opens its own socket.
+10. **Who may regenerate the lock.** Only the seed job on a protected branch, or
+    any PR author? Recommended: authors run the script locally and commit the
+    diff; the seed job verifies it reproduces the same hashes from the source
+    URLs and never writes from forks.
+11. **Gate timing.** Make `jvm-offline-backstop` required at 2c on the sample, or
+    report-only for a week of measured runs first? Recommended: required from
+    2c, since the sample is small and a flaky required check is a finding.
+12. **Backstop scope per PR.** Run only when JVM paths, the lock or the allowlist
+    change (recommended), or on every PR?
 
 ## What this buys, and what it does not
 
