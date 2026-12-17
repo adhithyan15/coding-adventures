@@ -295,7 +295,7 @@ Marked **V** (verified by running), **S** (verified by reading source). IDs are 
 | **F10** | **`IN` and `OUT` are port-decoded in the opcode.** `IN` has 8 opcodes (ports 0..7), `OUT` 4 (17, 21, 25, 29), of which two write a latch. Ports are *environment*, not CPU. | S | Ports are part of the bus cut (section 4.2) |
 | **F11** | **Reset state.** `reset()` zeroes registers, the stack, depth, flags (so `parity = false` although the parity of zero is even) and the output latches; it keeps memory and input latches. `run()` clears memory first. | S | The ISA model's `Init` and the reset proof use exactly this state |
 | **F12** | **The stack is a rotating shift register, not a ring.** `stack[0]` is the PC; `CAL` shifts every entry deeper and loses `stack[7]`; `RET` shifts up and **writes `0` into `stack[7]`**; `stack_depth` saturates at 7 and stops at 0, but the shifts happen regardless. The kit `stack` brick is a pointer ring with no zeroing and no depth. They agree on return addresses up to 7 deep and differ on overflow history and on underflow. Both oracles expose all eight words in `Intel8008State`. | S | Section 4.1 and question Q6 |
-| **F13** | **An instruction that crosses `0x3FFF` is an error in both oracles** (`TruncatedInstruction`); a 14-bit program counter wraps. | S | Section 4.1 (decision), question Q9 |
+| **F13** | **An instruction that crosses `0x3FFF` is an error in both oracles** (`TruncatedInstruction`, before any state changes); a 14-bit program counter wraps. **Precedence** (observed by I8-03, `tests/boundary.rs`, both oracles): an undefined first byte at `0x3FFF` is `UnknownOpcode`, not `TruncatedInstruction`; every 2- or 3-byte instruction is refused at `0x3FFF` and every 3-byte one at `0x3FFE`. | S + V | Section 4.1 (decision), question Q9; the contract is `ISA-ingot8-step-model.md` section 6 |
 | **F14** | **`cpu-lockstep`'s `ArchState` is 4004-shaped** (16 registers, 3-deep stack, `acc`). | S | Slice I8-05 |
 | **F15** | **The oracle's flop count includes the memory.** `FLIP_FLOP_COUNT = 131_504 = 16,384 x 8 (memory) + 432`; and `432 = 56 (regs) + 4 (flags) + 112 (stack, 8 x 14) + 3 (depth) + 1 (halt) + 256 (8 input + 24 output port latches)`. Without the ports, the **architectural state is 176 flops**. | S + arithmetic | Section 4.1 |
 | **F16** | **`MAX_REFINE_K = 8`** (`hw-proof/src/limits.rs`). A three-clock bus cycle makes the longest instruction 9 clocks. | S | Section 6.5, question Q4 |
@@ -624,7 +624,7 @@ A crate `code/packages/rust/ingot8-isa`, on `BvDomain` (`hw-proof::domain`), mir
 |---|---|
 | `step` | `Isa::step<D: BvDomain>`: **one definition of what an instruction does**, written once, read in two domains |
 | `state` | `State<V>`: `regs[7]`, `flags[4]`, `stack[8]` (14-bit words), `depth` (3), `halted`, `fault`; generic over the value type |
-| `opcodes` | the opcode table: length, mnemonic, class, bus-cycle count, defined-or-not, register and condition fields, for all 256 first bytes. **It is the data that becomes the `isa-table` brick, and it is NOT independent of the decoder it feeds**; see "What anchors the table" below |
+| `opcodes` | the opcode table: length, mnemonic, class, bus-cycle count, defined-or-not, register and condition fields, for all 256 first bytes. **The data is `code/specs/data/ingot8/isa-table.tsv` (slice I8-03, committed and checked against both oracles by `ingot8-isa-table-check`); this module is built from that file (for example `include_str!`), never hand-copied. It becomes the `isa-table` brick, and it is NOT independent of the decoder it feeds**; see "What anchors the table" below |
 | `concrete` | scalar and bit-sliced evaluation (64 cases per call) for lock-step and exhaustive checks |
 | `symbolic` | the same `step` as an AIG, for the miter, with an AND-count report |
 | `oracle` | the model as a `cpu_lockstep::Oracle` |
@@ -640,7 +640,7 @@ step(state, ext) -> (state', fx)
   ext = { b0, b1, b2 : the bytes at PC, PC+1, PC+2      (instruction fetch cycles)
           mval       : the byte at {H[5:0], L}           (the M read, MR cycle)
           pin        : the byte on the addressed input port }
-  fx  = { cycles : 1, 2 or 3 bus cycles                   (the CPI function of section 4.4)
+  fx  = { cycles : 0 (halted stutter), 1, 2 or 3 bus cycles  (the CPI function of section 4.4)
           mem_we, mem_addr(14), mem_wdata(8)               (MW cycle)
           io_we,  io_port(5),  io_wdata(8)                 (OUT)
           fault }
@@ -1091,7 +1091,7 @@ depends on K4, B1a and B3.
 | I8-01 | **Oracle ledger**: `OBSERVED:` tests pinning F4, F7 to F13 (both oracles side by side, in a test-only location) | every finding has a test that fails if either oracle changes | M | D |
 | I8-01b | **Oracle differential fuzz**: `intel8008-simulator` against `intel8008-gatelevel` over all 256 first bytes with state randomisation (section 5) | clean, or new findings recorded in section 3.4 | M | D |
 | I8-02 | **Owner decisions** on the owner-marked questions of section 10 (Q1, Q4, Q8, Q10, Q11) | section 3.4 and 10 updated (met: defaults accepted 2026-12-17, recorded in this spec) | S | done |
-| I8-03 | **`ISA-ingot8-step-model.md` and the `isa-table` data**: the written contract (state, `step` signature, fault rule, CPI function, `0x3FFF` rule) and the 256-row table | the table matches **both oracles** per byte on **length, mnemonic, register, condition and port fields, memory access and bus-cycle count** (not just length and "implemented"), and the assembler's encoder per mnemonic; reviewed before any I8-04 code | M | D |
+| I8-03 | **`ISA-ingot8-step-model.md` and the `isa-table` data** (delivered: `code/specs/ISA-ingot8-step-model.md`, `code/specs/data/ingot8/isa-table.tsv`, checked by the test crate `code/packages/rust/ingot8-isa-table-check`): the written contract (state, `step` signature, fault rule, CPI function, `0x3FFF` rule) and the 256-row table | the table matches **both oracles** per byte on **length, mnemonic, register, condition and port fields, memory access and bus-cycle count** (not just length and "implemented"), and the assembler's encoder per mnemonic; reviewed before any I8-04 code | M | D |
 | I8-04a | **`ingot8-isa`, model**: `state`, `opcodes`, `step` (own `match`, section 5), `concrete` | unit tests 95%+; the model equals both oracles on all 193 defined bytes with randomised state (full state effect), the 63 undefined tagged | L | D |
 | I8-04b | **`ingot8-isa`, symbolic form and `defect` set** | AND count reported; every `defect` caught by the fuzz | M | D |
 | I8-04c | **`ingot8-isa` assembler** | its own directed tests: every mnemonic of the 193 assembles to the table's bytes and round-trips through disassembly; hostile text is a typed error (the `U*.asm` files themselves are created by I8-10, which uses this assembler) | S | H |
