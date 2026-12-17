@@ -422,7 +422,7 @@ class _VocabLlm:
         return {0: b"{", 1: b"ab", 2: b"\xc3"}[ids[0]]
 
 
-def test_step_recorder_keeps_logits_and_returns_them_unchanged():
+def test_step_recorder_records_chosen_logprobs_and_returns_logits_unchanged():
     import math
 
     import numpy as np
@@ -430,10 +430,13 @@ def test_step_recorder_keeps_logits_and_returns_them_unchanged():
     rec = L.StepRecorder()
     z1 = np.array([0.0, 0.0, 0.0], dtype=np.float32)
     z2 = np.array([2.0, 0.0, -1.0], dtype=np.float32)
-    assert rec(None, z1) is z1 and rec(None, z2) is z2
+    assert rec([9, 9], z1) is z1 and rec([9, 9, 1], z2) is z2     # the 2nd call reveals step 1 chose 1
+    assert len(rec.chosen) == 1                                    # only one step's logits are held
     st = rec.token_steps(_VocabLlm(), [1, 2])
     assert st[0][0] == 2 and math.isclose(st[0][1], math.log(1 / 3))
     assert st[1][0] == 1 and math.isclose(st[1][1], -1.0 - math.log(math.exp(2) + 1 + math.exp(-1)))
+    assert rec.token_steps(_VocabLlm(), [0, 2]) == []              # disagrees with the record
+    assert L.StepRecorder().token_steps(_VocabLlm(), [1]) == []    # nothing recorded
 
 
 def test_run_test_ext_with_steps(tmp_path, monkeypatch):
