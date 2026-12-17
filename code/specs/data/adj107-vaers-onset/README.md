@@ -1022,6 +1022,34 @@ inference.
   train date labels. Its precision and recall on train are reported. The frozen rule is
   then run on dev once.
 
+**15.4a D as frozen (train only).** The rule went through four revisions on train rows.
+Each was driven by train failures:
+
+1. vaccination words inside "after receiving ..." are blanked;
+2. lot expiry and report-receipt dates are dropped;
+3. bare symptom words count only when the sentence has no visit cue, and drug starts get
+   their own role;
+4. each date owns the stretch between its neighbouring dates, a cue to its left wins,
+   and the latest vaccination before the first onset date is used.
+
+Frozen result on **train**:
+
+| Rows | Right | Wrong | Abstain | Coverage | Wrong on answered |
+|---|---:|---:|---:|---:|---:|
+| Date-answerable (883) | 747 | 22 | 114 | 87.1% | 2.9% |
+| All P-all | 2,196 | 380 | 28,352 | 8.3% | 14.8% |
+
+Many of the P-all wrongs read dates the coded fields contradict ("12 days after receiving",
+coded 10), which is the 4.6 oracle problem again. D's remaining failures are reports
+where:
+
+* the first symptom is stated without a date ("soon after", "the night after") and only a
+  later event is dated;
+* the only dated "onset" is a visit.
+
+The first kind is left to A-cand, which answers before D in A+. Dev has not been read with
+D.
+
 ### 15.5 The combined arm A+ and its selection (replaces 12.3 for the final arm A)
 
 **A+ = A-cand, falling back to D.**

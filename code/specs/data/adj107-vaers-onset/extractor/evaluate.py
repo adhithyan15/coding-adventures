@@ -78,6 +78,61 @@ def cmd_tag(a) -> None:
 
 
 # ---------------------------------------------------------------------------------------
+# cands (README 15.3): grammar-proposed, model-scored candidates
+# ---------------------------------------------------------------------------------------
+def byte_mass(C, p, raw: bytes):
+    """P(B) + P(I) for every byte of ``raw``, from the tagger's (non-overlapping) windows."""
+    import numpy as np
+
+    mass = np.zeros(len(raw), np.float64)
+    for s, e in C.windows(raw):
+        pr, _ = C.window_probs(p, raw, s, e)
+        mass[s:e] = pr[:, C.B_LABEL] + pr[:, C.I_LABEL]
+    return mass
+
+
+def candidates(text: str, mass) -> list[dict]:
+    """Every G2 phrase in ``text`` (context filter ignored) with its byte span, interval and
+    score = mean byte mass over the span.  None-safe: more than MAX_PHRASES -> no candidates."""
+    out = []
+    for ph in G.phrases(text) or []:
+        b0 = len(text[: ph.start].encode("utf-8"))
+        b1 = b0 + len(text[ph.start: ph.end].encode("utf-8"))
+        out.append(dict(byte_start=b0, byte_end=b1, lo=ph.lo, hi=ph.hi,
+                        score=round(float(mass[b0:b1].mean()), 6) if b1 > b0 else 0.0))
+    return out
+
+
+def cmd_cands(a) -> None:
+    import adj107_core as C
+
+    out = Path(a.out)
+    paths.refuse_inside_repo(out.parent, "--out directory")
+    p = C.load_weights(a.weights)
+    rows = [r for r in read_reports(a.reports) if r["split"] == "dev"]
+    with paths.open_private(out, "--out") as fh:
+        for i, r in enumerate(rows):
+            shown, cut = S.truncate(r["text"])
+            raw = shown.encode("utf-8")
+            fh.write(canon(dict(id=r["id"], cands=candidates(shown, byte_mass(C, p, raw)), truncated=cut)) + "\n")
+            if i % 1000 == 0:
+                print(f"{i}/{len(rows)}", flush=True)
+    print(json.dumps(dict(weights_sha256=C.weights_sha256(p), rows=len(rows), code_sha256=C.code_sha256())))
+
+
+def decide_cand(raw: bytes, cands: list[dict], tau: float) -> dict:
+    """15.3: the top-scoring candidate if its score >= tau (ties: earlier span), else abstain."""
+    if not cands:
+        return dict(answer=None, why="no_candidate", cites=[])
+    best = min(cands, key=lambda c: (-c["score"], c["byte_start"]))
+    if best["score"] < tau:
+        return dict(answer=None, why="low_score", cites=[])
+    cite = dict(byte_start=best["byte_start"], byte_end=best["byte_end"],
+                quote=raw[best["byte_start"]:best["byte_end"]].decode("utf-8", "replace"), score=best["score"])
+    return dict(answer=[best["lo"], best["hi"]], why="answered", cites=[cite])
+
+
+# ---------------------------------------------------------------------------------------
 # select
 # ---------------------------------------------------------------------------------------
 def resolve(raw: bytes, spans: list[dict], tau: float) -> dict:
@@ -266,8 +321,12 @@ def main(argv=None) -> None:
     s.add_argument("--tags", nargs="+", required=True, help="CHECKPOINT=path pairs")
     s.add_argument("--out", required=True)
     s.add_argument("--decisions", required=True)
+    c = sub.add_parser("cands")
+    c.add_argument("--reports", required=True)
+    c.add_argument("--weights", required=True)
+    c.add_argument("--out", required=True)
     a = ap.parse_args(argv)
-    {"tag": cmd_tag, "select": cmd_select}[a.cmd](a)
+    {"tag": cmd_tag, "select": cmd_select, "cands": cmd_cands}[a.cmd](a)
 
 
 if __name__ == "__main__":

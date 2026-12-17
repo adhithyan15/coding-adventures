@@ -210,3 +210,49 @@ def test_save_weights_refuses_a_symlink(tmp_path, monkeypatch):
         C.save_weights(p, str(tmp_path / "l.npz"))
     C.save_weights(p, str(tmp_path / "w.npz"))
     assert C.weights_sha256(C.load_weights(str(tmp_path / "w.npz"))) == C.weights_sha256(p)
+
+
+# -- arm D: the date reader (README 15.4) ----------------------------------------------------
+import dates as D  # noqa: E402
+
+
+@pytest.mark.parametrize("s,iso", [
+    ("03/09/2019", "2019-03-09"), ("3-9-19", "2019-03-09"), ("2019-03-09", "2019-03-09"),
+    ("March 9, 2019", "2019-03-09"), ("9 March 2019", "2019-03-09"), ("09-MAR-2019", "2019-03-09"),
+    ("9th Mar 2019", "2019-03-09"),
+])
+def test_date_forms(s, iso):
+    m = D.DATE_RE.search(f"on {s} she")
+    assert m and str(D.parse_date(m)) == iso
+
+
+def test_impossible_date_is_dropped():
+    assert D.parse_date(D.DATE_RE.search("13/45/2019")) is None
+
+
+@pytest.mark.parametrize("text,answer,why", [
+    ("Pt received Shingrix on 03/04/2019. On 03/09/2019 she developed a rash.", [5, 5], "answered"),
+    ("On 2nd December 2019, the patient received the 2nd dose of Shingrix. On 3rd December 2019, "
+     "1 days after receiving Shingrix, the patient experienced fever.", [1, 1], "answered"),
+    ("patient received vaccination 7/24/2019 and noticed in the morning on 7/25/2019 that the site was red.",
+     [1, 1], "answered"),
+    ("Patient had Vaccine 11/27/2019, woke up 11/28/19 with chills.", [1, 1], "answered"),
+    ("Received dose 1 on 1/2/2019. Received dose 2 on 3/1/2019. On 3/3/2019 she developed hives. "
+     "On 3/9/2019 she developed fever.", [2, 2], "answered"),
+    ("On 1/2/2019 the patient received VARIVAX (lot X, expiration date 22-AUG-2020).", None, "no_onset_date"),
+    ("She developed a rash on 1/2/2019.", None, "no_vax_date"),
+    ("She developed a rash on 1/2/2019. She received the vaccine on 1/5/2019.", None, "onset_before_vax"),
+    ("Received vaccine 4/18/2019, was seen in clinic 4/22/19 for swelling.", None, "no_onset_date"),
+])
+def test_read(text, answer, why):
+    d = D.read(text)
+    assert (d["answer"], d["why"]) == (answer, why)
+    if answer:
+        raw = text.encode()
+        assert {c["role"] for c in d["cites"]} == {"vax", "onset"}
+        assert all(raw[c["byte_start"]:c["byte_end"]].decode() == c["quote"] for c in d["cites"])
+
+
+def test_role_tie_and_no_cue():
+    assert D.role("on 1/2/2019 nothing", 3, 11) is None
+    assert D.role("noted 1/2/2019", 6, 14) is None
