@@ -46,6 +46,12 @@ def test_span_labels_pools():
     assert pool == "pos" and sp and sp[0][2] == C.KINDS.index("hospitalised")
     neg = rep(2, "The patient was hospitalized for 3 days.")
     assert C.span_labels(neg) == ("neg", [])                        # flag N: an O span, nothing listed
+    pool, sp = C.span_labels(neg, "ignore")                          # 2c: flag N becomes ignored
+    assert pool == "neg" and len(sp) == 1 and sp[0][2] == -1
+    with pytest.raises(ValueError):
+        C.span_labels(neg, "drop")
+    tw = C.build_windows([neg], "ignore")
+    assert tw["counts"]["unknown"] == 1 and (tw["neg"]["y"] == -1).any()
     unk = rep(3, "The patient was not hospitalized.", hospital=True)
     pool, sp = C.span_labels(unk)
     assert pool == "neg" and sp[0][2] == -1                         # flag Y but negated: unknown

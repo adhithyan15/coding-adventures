@@ -170,18 +170,34 @@ def label_window(spans: list[tuple[int, int, int]], s: int, e: int) -> np.ndarra
 # A mention whose status is unknown (the flag is ticked but a gate rejects it, or it sits
 # in a legal-claim list, README 13.5) is ignored in the loss: an O there could be a wrong
 # negative and a B there a wrong positive.
+#
+# A criterion mention in a report whose flag is N is O for arm A (``flag_n="O"``). Phase 2c
+# (README 17) ignores it instead (``flag_n="ignore"``): reporters often leave a box
+# unticked even when the narrative says "hospitalized", so O there teaches the tagger to
+# guess the tick rather than to find the mention (README 16.4).
 # ---------------------------------------------------------------------------------------
 
-def span_labels(r: dict) -> tuple[str, list[tuple[int, int, int]]]:
+FLAG_N = ("O", "ignore")
+
+
+def span_labels(r: dict, flag_n: str = "O") -> tuple[str, list[tuple[int, int, int]]]:
     """(pool, [(byte_start, byte_end, kind index or -1)]) for one train report, over the
-    shown cut. Non-criterion mentions (ER, office) are plain O."""
+    shown cut. Non-criterion mentions (ER, office) are plain O.
+
+    ``flag_n`` says what a criterion mention in a report whose flag is N becomes: ``"O"``
+    (arm A, README 15.1: a negative span) or ``"ignore"`` (phase 2c, README 17: its status
+    is treated as unknown, so the loss neither rewards nor punishes tagging it)."""
+    if flag_n not in FLAG_N:
+        raise ValueError(f"flag_n must be one of {FLAG_N}")
     out = []
     for f in X.facts(r["text"], r["vax_year"]):
         if f["kind"] not in KINDS:
             continue
         s, e = f["span"]
         if not r["flags"][LX.FLAG_OF[f["kind"]]]:
-            continue                                            # negative span: O
+            if flag_n == "ignore":
+                out.append((s, e, -1))                          # 2c: unknown, ignored
+            continue                                            # arm A: negative span, O
         if R.gate_of(f) is None and "claim" not in f["cues"]:
             out.append((s, e, KINDS.index(f["kind"])))           # verified span
         else:
@@ -191,7 +207,7 @@ def span_labels(r: dict) -> tuple[str, list[tuple[int, int, int]]]:
     return pool, out
 
 
-def build_windows(records: list[dict]) -> dict:
+def build_windows(records: list[dict], flag_n: str = "O") -> dict:
     """Windows per pool: x (n, W) int32, y (n, W) int16, and ``focus``: whether the window
     holds a verified span (pos) or a criterion mention (neg), which the batch mix samples."""
     acc = {k: dict(x=[], y=[], focus=[]) for k in ("pos", "neg", "bg")}
@@ -199,7 +215,7 @@ def build_windows(records: list[dict]) -> dict:
     for r in records:
         if r["split"] != "train":
             raise ValueError("build_windows is for the train split only")
-        pool, spans = span_labels(r)
+        pool, spans = span_labels(r, flag_n)
         raw = X.shown(r["text"]).encode("utf-8")
         wins = windows(raw)
         for fs, fe, k in spans:
@@ -346,7 +362,7 @@ def numerics() -> dict:
 # Training (README 12.1).
 # ---------------------------------------------------------------------------------------
 HP = dict(lr=2e-3, wd=0.01, warmup=150, final_frac=0.05, clip=1.0, steps=3000,
-          mix=dict(pos=16, neg=10, any=6), ckpt=(1000, 2000, 3000))
+          mix=dict(pos=16, neg=10, any=6), ckpt=(1000, 2000, 3000), flag_n="O")
 
 
 def sample_batch(rng: np.random.Generator, tw: dict, hp: dict = HP) -> dict:
