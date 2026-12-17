@@ -35,13 +35,70 @@
 //!
 //! What doesn't (each fails with a clean `OctError` variant):
 //!
-//! - **8008 intrinsics** (`in`, `out`, `adc`, `sbb`, `rlc`, `rrc`, `ral`,
-//!   `rar`, `carry`, `parity`) → `OctError::Unsupported8008Intrinsic`.
-//!   The LANG VM has no port-I/O abstraction; the Intel-8008 simulator
-//!   remains the right home for these programs.
+//! - **8008 intrinsics** (`in`, `adc`, `sbb`, `rlc`, `rrc`, `ral`, `rar`,
+//!   `carry`, `parity`) under the default [`OctProfile::Host`] profile →
+//!   `OctError::Unsupported8008Intrinsic`.  The LANG VM has no port-I/O
+//!   abstraction.  (`out` is the one exception: on the host it prints.)
+//!   Select [`OctProfile::Ingot8`] to lower *every* intrinsic to a
+//!   `call_builtin` (see below).
 //! - **Strings** → `OctError::StringsNotYetSupported`.  The Oct grammar
 //!   has no string literals today, but if a future revision adds them
 //!   we'll reject them until LANG77 lands.
+//!
+//! ## Profiles (ING07 I8-07)
+//!
+//! The same Oct source can be lowered for two different machines, and the
+//! choice is an explicit argument, never something sniffed from the source:
+//!
+//! | Profile | `out(p, v)` | other intrinsics | recursion / depth |
+//! |---------|-------------|------------------|-------------------|
+//! | [`OctProfile::Host`] (default) | `call_builtin "print_i64"` (port ignored) | `Unsupported8008Intrinsic` | allowed |
+//! | [`OctProfile::Ingot8`] | `call_builtin "ingot8_out_<p>"` | `call_builtin` with an `ingot8_*` name | refused (F17) |
+//!
+//! ### The Ingot-8 builtin names
+//!
+//! A `call_builtin` instruction keeps its builtin name in `srcs[0]` as an
+//! `Operand::Var`, followed by the runtime arguments (each an `Operand::Var`
+//! naming a register).  IIR *can* carry an `Operand::Int` immediate, but the
+//! existing backends resolve every builtin argument through the register
+//! file, so a port number smuggled in as an immediate would be the one
+//! argument that is not a register.  The cleanest encoding is therefore to
+//! put the **port in the builtin's name**: a port is a hardware pin
+//! selector, not a runtime value, and the opcode it becomes (`IN p`,
+//! `OUT p`) bakes the port into the instruction bytes in exactly the same
+//! way.  The backend slice matches on the name and reads the port from it.
+//!
+//! | Oct | builtin name | register args | `dest` |
+//! |-----|--------------|---------------|--------|
+//! | `in(P)`, `P` in 0..=7 | `ingot8_in_<P>` | none | the byte read |
+//! | `out(P, v)`, `P` in {17, 21} | `ingot8_out_<P>` | `v` | none |
+//! | `adc(a, b)` | `ingot8_adc` | `a`, `b` | sum + carry-in |
+//! | `sbb(a, b)` | `ingot8_sbb` | `a`, `b` | difference - borrow |
+//! | `rlc(a)` / `rrc(a)` | `ingot8_rlc` / `ingot8_rrc` | `a` | rotated byte |
+//! | `ral(a)` / `rar(a)` | `ingot8_ral` / `ingot8_rar` | `a` | rotated byte |
+//! | `carry()` | `ingot8_carry` | none | carry flag as 0/1 |
+//! | `parity(a)` | `ingot8_parity` | `a` | parity flag of `a` as 0/1 |
+//!
+//! `out` has no result, so its `call_builtin` has `dest = None`; the usual
+//! discarded `const 0` slot is still returned to the expression context,
+//! exactly as the host path does.
+//!
+//! ### Refusals under [`OctProfile::Ingot8`]
+//!
+//! Every one is a typed [`OctError`], never a panic:
+//!
+//! - `in`/`out` whose port is not an integer literal
+//!   (`NonConstantPort`), an `in` port outside 0..=7 (`InPortOutOfRange`),
+//!   an `out` port outside {17, 21} (`OutPortNotEncodable`; ING07 F4 and
+//!   decision Q1: only those two `OUT` encodings are reachable).
+//! - direct or mutual recursion (`RecursiveCall`; F17).  The host profile
+//!   keeps allowing recursion.
+//! - a call chain of more than 7 nested calls (`CallDepthExceeded`; F17:
+//!   the 8-level hardware stack holds the current PC in one slot).
+//! - hostile text: sources over [`MAX_SOURCE_BYTES`] (`SourceTooLarge`) and
+//!   bracket/prefix nesting deeper than [`MAX_NESTING_DEPTH`]
+//!   (`NestingTooDeep`), checked *before* parsing so a pathological input
+//!   cannot exhaust the parser's stack.
 //!
 //! ## Entry-point convention
 //!
@@ -98,6 +155,59 @@ pub enum OctError {
     /// AST shape didn't match our expectations.  A parser change
     /// probably requires updating this crate.
     Malformed(String),
+    /// (`Ingot8` profile) `in`/`out` was given a port that is not an integer
+    /// literal.  The port becomes part of the `IN`/`OUT` opcode, so it must
+    /// be known at compile time.
+    NonConstantPort {
+        /// `"in"` or `"out"`.
+        intrinsic: String,
+    },
+    /// (`Ingot8` profile) `in(port)` with `port` outside `0..=7`.
+    InPortOutOfRange {
+        /// The offending literal (saturated at `i64::MAX` if it overflows).
+        port: i64,
+    },
+    /// (`Ingot8` profile) `out(port, ..)` with `port` outside `{17, 21}`
+    /// (ING07 F4 / Q1: the only `OUT` encodings the oracles decode).
+    OutPortNotEncodable {
+        /// The offending literal (saturated at `i64::MAX` if it overflows).
+        port: i64,
+    },
+    /// (`Ingot8` profile) the call graph contains a cycle (F17).  `cycle`
+    /// lists the functions around it with the first repeated at the end,
+    /// e.g. `["a", "b", "a"]`; direct recursion is `["f", "f"]`.
+    RecursiveCall {
+        /// The cycle, first function repeated last.
+        cycle: Vec<String>,
+    },
+    /// (`Ingot8` profile) the longest call chain has more than
+    /// [`MAX_CALL_DEPTH`] calls (F17).  `chain` names the functions along
+    /// the longest chain, outermost first.
+    CallDepthExceeded {
+        /// Number of nested calls on the longest chain.
+        depth: usize,
+        /// The limit that was exceeded.
+        limit: usize,
+        /// The functions on the longest chain.
+        chain: Vec<String>,
+    },
+    /// (`Ingot8` profile) the source is longer than [`MAX_SOURCE_BYTES`].
+    SourceTooLarge {
+        /// Source length in bytes.
+        bytes: usize,
+        /// The limit.
+        limit: usize,
+    },
+    /// (`Ingot8` profile) brackets / prefix operators nest deeper than
+    /// [`MAX_NESTING_DEPTH`].
+    NestingTooDeep {
+        /// Depth reached.
+        depth: usize,
+        /// The limit.
+        limit: usize,
+        /// 1-based line where the limit was first exceeded.
+        line: usize,
+    },
 }
 
 impl std::fmt::Display for OctError {
@@ -114,13 +224,82 @@ impl std::fmt::Display for OctError {
                 "oct: string literals require LANG77 (.rodata packaging); \
                  not yet supported"),
             OctError::Malformed(s) => write!(f, "oct AST malformed: {s}"),
+            OctError::NonConstantPort { intrinsic } => write!(f,
+                "oct: `{intrinsic}` port must be an integer literal under the \
+                 Ingot-8 profile (the port is part of the opcode)"),
+            OctError::InPortOutOfRange { port } => write!(f,
+                "oct: `in({port})`: Ingot-8 input ports are 0..=7"),
+            OctError::OutPortNotEncodable { port } => write!(f,
+                "oct: `out({port}, ..)`: the Ingot-8 profile can only encode \
+                 output ports 17 and 21"),
+            OctError::RecursiveCall { cycle } => write!(f,
+                "oct: recursion is not allowed under the Ingot-8 profile \
+                 (hardware call stack has no overflow check): {}",
+                cycle.join(" -> ")),
+            OctError::CallDepthExceeded { depth, limit, chain } => write!(f,
+                "oct: call nesting {depth} exceeds the Ingot-8 limit of \
+                 {limit} nested calls: {}", chain.join(" -> ")),
+            OctError::SourceTooLarge { bytes, limit } => write!(f,
+                "oct: source is {bytes} bytes; the Ingot-8 profile accepts \
+                 at most {limit}"),
+            OctError::NestingTooDeep { depth, limit, line } => write!(f,
+                "oct: nesting depth {depth} on line {line} exceeds the \
+                 Ingot-8 profile limit of {limit}"),
         }
     }
 }
 
 impl std::error::Error for OctError {}
 
-/// Compile an Oct source string to an [`IIRModule`].
+/// Which machine an Oct program is being lowered for (ING07 I8-07).
+///
+/// The default, [`OctProfile::Host`], is the behaviour this crate has always
+/// had and is byte-for-byte unchanged.  [`OctProfile::Ingot8`] targets the
+/// 8008-class core: every intrinsic becomes a `call_builtin` and the
+/// hardware's static limits (no recursion, 7 nested calls) are enforced.
+/// See the crate documentation for the builtin names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum OctProfile {
+    /// The LANG VM host: `out` prints, other intrinsics are unsupported,
+    /// recursion is allowed.
+    #[default]
+    Host,
+    /// The Ingot-8 (8008-class) profile.
+    Ingot8,
+}
+
+/// Most nested calls the 8-level hardware stack allows (one slot always
+/// holds the current PC).  Matches `intel-8008-ir-validator`'s limit.
+pub const MAX_CALL_DEPTH: usize = 7;
+
+/// Largest source (bytes) the Ingot-8 profile accepts.  The target has an
+/// 8 KiB ROM, so 64 KiB of source is already generous; the cap exists so a
+/// hostile input is refused cheaply, before it reaches the parser.
+pub const MAX_SOURCE_BYTES: usize = 64 * 1024;
+
+/// Deepest bracket / prefix-operator nesting the Ingot-8 profile accepts.
+pub const MAX_NESTING_DEPTH: usize = 64;
+
+/// Builtin-name prefix shared by every Ingot-8 intrinsic lowering.
+pub const INGOT8_PREFIX: &str = "ingot8_";
+
+/// Highest legal Ingot-8 input port.
+pub const MAX_IN_PORT: i64 = 7;
+
+/// The only output ports the Ingot-8 profile can encode (ING07 F4 / Q1).
+pub const OUT_PORTS: [i64; 2] = [17, 21];
+
+/// Builtin name for `in(port)` under the Ingot-8 profile.
+pub fn ingot8_in_builtin(port: u8) -> String {
+    format!("{INGOT8_PREFIX}in_{port}")
+}
+
+/// Builtin name for `out(port, v)` under the Ingot-8 profile.
+pub fn ingot8_out_builtin(port: u8) -> String {
+    format!("{INGOT8_PREFIX}out_{port}")
+}
+
+/// Compile an Oct source string to an [`IIRModule`] (host profile).
 ///
 /// The pipeline runs:
 ///
@@ -134,6 +313,21 @@ impl std::error::Error for OctError {}
 pub fn compile_source(source: &str, module_name: &str)
     -> Result<IIRModule, OctError>
 {
+    compile_source_with_profile(source, module_name, OctProfile::Host)
+}
+
+/// [`compile_source`] for an explicit [`OctProfile`].
+///
+/// Under [`OctProfile::Ingot8`] the source is first checked against
+/// [`MAX_SOURCE_BYTES`] and [`MAX_NESTING_DEPTH`] *before* it is parsed.
+pub fn compile_source_with_profile(
+    source: &str,
+    module_name: &str,
+    profile: OctProfile,
+) -> Result<IIRModule, OctError> {
+    if profile == OctProfile::Ingot8 {
+        check_source_limits(source)?;
+    }
     let ast = parse_oct(source).map_err(|e| OctError::Parse(format!("{e}")))?;
     let type_result = check_ast(&ast);
     if !type_result.ok {
@@ -141,22 +335,212 @@ pub fn compile_source(source: &str, module_name: &str)
             type_result.errors.into_iter().map(|e| e.message).collect()
         ));
     }
-    compile_ast(&ast, module_name)
+    compile_ast_with_profile(&ast, module_name, profile)
 }
 
-/// Compile a pre-parsed (but not necessarily type-checked) AST.
+/// Compile a pre-parsed (but not necessarily type-checked) AST
+/// (host profile).
 ///
 /// Most callers want [`compile_source`]; this is exposed for testing
 /// and for callers that have already invoked the parser.
 pub fn compile_ast(ast: &GrammarASTNode, module_name: &str)
     -> Result<IIRModule, OctError>
 {
-    let mut comp = Compiler::default();
+    compile_ast_with_profile(ast, module_name, OctProfile::Host)
+}
+
+/// [`compile_ast`] for an explicit [`OctProfile`].
+pub fn compile_ast_with_profile(
+    ast: &GrammarASTNode,
+    module_name: &str,
+    profile: OctProfile,
+) -> Result<IIRModule, OctError> {
+    let mut comp = Compiler { profile, ..Compiler::default() };
+    if profile == OctProfile::Ingot8 {
+        check_call_graph(ast)?;
+    }
     comp.compile_program(ast)?;
     let mut module = IIRModule::new(module_name, "oct");
     module.functions = comp.functions;
     module.entry_point = Some("main".to_string());
     Ok(module)
+}
+
+/// Pre-parse hostile-input guard for the Ingot-8 profile.
+///
+/// Counts the deepest nesting of `(`, `{`, `[` and of consecutive prefix
+/// operators (`!`, `~`, `-`), skipping `//` line comments.  It is a
+/// conservative text scan, not a parse: a bracket inside a string would
+/// count too, but Oct has no strings.  A closing bracket without an opener
+/// saturates at zero (the parser reports it properly afterwards).
+fn check_source_limits(source: &str) -> Result<(), OctError> {
+    if source.len() > MAX_SOURCE_BYTES {
+        return Err(OctError::SourceTooLarge {
+            bytes: source.len(),
+            limit: MAX_SOURCE_BYTES,
+        });
+    }
+    let mut depth = 0usize;
+    let mut prefix_run = 0usize;
+    for (idx, line) in source.lines().enumerate() {
+        let code = line.split("//").next().unwrap_or("");
+        for ch in code.chars() {
+            match ch {
+                '(' | '{' | '[' => depth += 1,
+                ')' | '}' | ']' => depth = depth.saturating_sub(1),
+                _ => {}
+            }
+            // Prefix operators nest like brackets: `!!!!x` is four deep.
+            // Whitespace does not break a run; anything else does.
+            if matches!(ch, '!' | '~' | '-') {
+                prefix_run += 1;
+            } else if !ch.is_whitespace() {
+                prefix_run = 0;
+            }
+            let total = depth + prefix_run;
+            if total > MAX_NESTING_DEPTH {
+                return Err(OctError::NestingTooDeep {
+                    depth: total,
+                    limit: MAX_NESTING_DEPTH,
+                    line: idx + 1,
+                });
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Collect the name of every function called inside `node`, iteratively
+/// (an explicit stack, so the walk cannot overflow on deep trees).
+fn collect_callees(node: &GrammarASTNode) -> Vec<String> {
+    let mut callees = Vec::new();
+    let mut stack = vec![node];
+    while let Some(n) = stack.pop() {
+        if n.rule_name == "call_expr" {
+            if let Some(name) = first_name_token(n) {
+                callees.push(name);
+            }
+        }
+        // Reverse so the pop order is source order.
+        for c in child_nodes(n).into_iter().rev() {
+            stack.push(c);
+        }
+    }
+    callees
+}
+
+/// F17: refuse recursion and call chains deeper than [`MAX_CALL_DEPTH`].
+///
+/// Builds the static call graph (declaration order, so errors are
+/// deterministic), looks for a cycle with an iterative three-colour DFS,
+/// then computes the longest chain on the (now acyclic) graph.  Like
+/// `intel-8008-ir-validator`, *every* function is a root, reachable from
+/// `main` or not: dead code still occupies ROM and still must obey the
+/// hardware's rules.  Calls to names that are not declared are ignored
+/// (the type checker owns that error).
+fn check_call_graph(ast: &GrammarASTNode) -> Result<(), OctError> {
+    let mut names: Vec<String> = Vec::new();
+    let mut edges: Vec<Vec<usize>> = Vec::new();
+    let mut bodies: Vec<Vec<String>> = Vec::new();
+    for top in child_nodes(ast) {
+        if top.rule_name != "top_decl" { continue; }
+        for inner in child_nodes(top) {
+            if inner.rule_name == "fn_decl" {
+                if let Some(name) = first_name_token(inner) {
+                    names.push(name);
+                    bodies.push(collect_callees(inner));
+                }
+            }
+        }
+    }
+    for callees in &bodies {
+        let mut targets = Vec::new();
+        for c in callees {
+            if let Some(i) = names.iter().position(|n| n == c) {
+                if !targets.contains(&i) { targets.push(i); }
+            }
+        }
+        edges.push(targets);
+    }
+
+    // Cycle detection: 0 = white, 1 = gray (on path), 2 = black.
+    let n = names.len();
+    let mut color = vec![0u8; n];
+    for root in 0..n {
+        if color[root] != 0 { continue; }
+        // Each frame: (node, next edge index).  `path` mirrors the gray set.
+        let mut frames: Vec<(usize, usize)> = vec![(root, 0)];
+        color[root] = 1;
+        while let Some(&(node, ei)) = frames.last() {
+            if ei < edges[node].len() {
+                frames.last_mut().unwrap().1 += 1;
+                let next = edges[node][ei];
+                match color[next] {
+                    0 => {
+                        color[next] = 1;
+                        frames.push((next, 0));
+                    }
+                    1 => {
+                        let start = frames.iter().position(|f| f.0 == next).unwrap_or(0);
+                        let mut cycle: Vec<String> = frames[start..]
+                            .iter().map(|f| names[f.0].clone()).collect();
+                        cycle.push(names[next].clone());
+                        return Err(OctError::RecursiveCall { cycle });
+                    }
+                    _ => {}
+                }
+            } else {
+                color[node] = 2;
+                frames.pop();
+            }
+        }
+    }
+
+    // Longest chain on the DAG.  Process nodes in reverse topological order
+    // (the DFS finish order) so every callee's answer exists first.
+    let mut depth = vec![0usize; n];
+    let mut next_on_chain: Vec<Option<usize>> = vec![None; n];
+    let mut done = vec![false; n];
+    for root in 0..n {
+        if done[root] { continue; }
+        let mut frames: Vec<(usize, usize)> = vec![(root, 0)];
+        while let Some(&(node, ei)) = frames.last() {
+            if ei < edges[node].len() {
+                frames.last_mut().unwrap().1 += 1;
+                let next = edges[node][ei];
+                if !done[next] && !frames.iter().any(|f| f.0 == next) {
+                    frames.push((next, 0));
+                }
+            } else {
+                for &t in &edges[node] {
+                    if depth[t] + 1 > depth[node] {
+                        depth[node] = depth[t] + 1;
+                        next_on_chain[node] = Some(t);
+                    }
+                }
+                done[node] = true;
+                frames.pop();
+            }
+        }
+    }
+    let mut worst = 0usize;
+    for i in 0..n {
+        if depth[i] > depth[worst] { worst = i; }
+    }
+    if n > 0 && depth[worst] > MAX_CALL_DEPTH {
+        let mut chain = vec![names[worst].clone()];
+        let mut cur = worst;
+        while let Some(nx) = next_on_chain[cur] {
+            chain.push(names[nx].clone());
+            cur = nx;
+        }
+        return Err(OctError::CallDepthExceeded {
+            depth: depth[worst],
+            limit: MAX_CALL_DEPTH,
+            chain,
+        });
+    }
+    Ok(())
 }
 
 // ===========================================================================
@@ -206,6 +590,8 @@ struct Compiler {
     /// materialised as `i64` for the AOT exit-code convention and is never
     /// user-called, so its membership here is harmless.)
     void_fns: std::collections::HashSet<String>,
+    /// Which machine is being targeted (see [`OctProfile`]).
+    profile: OctProfile,
 }
 
 impl Default for Compiler {
@@ -219,6 +605,7 @@ impl Default for Compiler {
             current_loc: std::cell::Cell::new(SourceLoc::SYNTHETIC),
             statics: std::collections::HashSet::new(),
             void_fns: std::collections::HashSet::new(),
+            profile: OctProfile::Host,
         }
     }
 }
@@ -955,6 +1342,10 @@ impl Compiler {
             _ => None,
         }).unwrap_or_else(|| "?".to_string());
 
+        if self.profile == OctProfile::Ingot8 {
+            return self.compile_ingot8_intrinsic(&name, node, out);
+        }
+
         // `out(port, value)` — the 8008 writes `value` to I/O `port` (LANG-FULL
         // O-OUT).  Real hardware has 24 output ports; on the general LANG backends
         // they all collapse to **stdout**, lowered as `call_builtin "print_i64"` —
@@ -982,9 +1373,104 @@ impl Compiler {
         }
 
         // The remaining 8008 intrinsics (`in`, `adc`, `sbb`, the rotations,
-        // `carry`, `parity`) have no general-backend model yet and stay rejected.
+        // `carry`, `parity`) have no host-backend model and stay rejected on
+        // the host profile; the Ingot-8 profile lowers them (see below).
         Err(OctError::Unsupported8008Intrinsic(name))
     }
+
+    /// Lower one intrinsic under [`OctProfile::Ingot8`].
+    ///
+    /// Every intrinsic becomes `call_builtin <name> <args...>`.  Port
+    /// intrinsics validate their port first (a refusal must not leave
+    /// half-emitted IIR behind, though the whole compile aborts anyway), then
+    /// evaluate the value operand(s) left to right.
+    fn compile_ingot8_intrinsic(
+        &mut self,
+        name: &str,
+        node: &GrammarASTNode,
+        out: &mut Vec<IIRInstr>,
+    ) -> Result<String, OctError> {
+        let args = child_nodes(node);
+        let need = |n: usize| -> Result<(), OctError> {
+            if args.len() == n { Ok(()) } else {
+                Err(OctError::Malformed(format!(
+                    "{name}() expects {n} argument(s), got {}", args.len())))
+            }
+        };
+        match name {
+            "in" => {
+                need(1)?;
+                let port = constant_port("in", args[0])?;
+                if !(0..=MAX_IN_PORT).contains(&port) {
+                    return Err(OctError::InPortOutOfRange { port });
+                }
+                let dest = self.fresh_tmp();
+                self.emit(out, "call_builtin", Some(&dest),
+                    vec![Operand::Var(ingot8_in_builtin(port as u8))], "u8");
+                Ok(dest)
+            }
+            "out" => {
+                need(2)?;
+                let port = constant_port("out", args[0])?;
+                if !OUT_PORTS.contains(&port) {
+                    return Err(OctError::OutPortNotEncodable { port });
+                }
+                let value = self.compile_expr(args[1], out)?;
+                self.emit(out, "call_builtin", None,
+                    vec![Operand::Var(ingot8_out_builtin(port as u8)),
+                         Operand::Var(value)], "void");
+                let dummy = self.fresh_tmp();
+                self.emit(out, "const", Some(&dummy), vec![Operand::Int(0)], "i64");
+                Ok(dummy)
+            }
+            "adc" | "sbb" | "rlc" | "rrc" | "ral" | "rar" | "carry" | "parity" => {
+                let arity = match name {
+                    "adc" | "sbb" => 2,
+                    "carry" => 0,
+                    _ => 1,
+                };
+                need(arity)?;
+                let mut srcs = vec![Operand::Var(format!("{INGOT8_PREFIX}{name}"))];
+                for a in &args {
+                    let v = self.compile_expr(a, out)?;
+                    srcs.push(Operand::Var(v));
+                }
+                // Flag results are 0/1 bools; everything else is a byte.
+                let hint = if matches!(name, "carry" | "parity") { "i64" } else { "u8" };
+                let dest = self.fresh_tmp();
+                self.emit(out, "call_builtin", Some(&dest), srcs, hint);
+                Ok(dest)
+            }
+            other => Err(OctError::Malformed(format!("unknown intrinsic `{other}`"))),
+        }
+    }
+}
+
+/// Read a port argument as a compile-time constant.
+///
+/// A port must be a *bare* integer literal (decimal, `0x..` or `0b..`): the
+/// walk descends only through nodes with a single child, so `(3)` or `1 + 2`
+/// are refused as non-constant rather than folded.  Values that overflow
+/// `i64` saturate to `i64::MAX`, which the range checks then reject.
+fn constant_port(intrinsic: &str, node: &GrammarASTNode) -> Result<i64, OctError> {
+    let mut cur = node;
+    loop {
+        if cur.children.len() != 1 { break; }
+        match &cur.children[0] {
+            ASTNodeOrToken::Node(n) => cur = n,
+            ASTNodeOrToken::Token(t) => {
+                let v = match token_kind(t).as_str() {
+                    "INT_LIT" => t.value.parse::<i64>().ok(),
+                    "HEX_LIT" => i64::from_str_radix(t.value.trim_start_matches("0x"), 16).ok(),
+                    "BIN_LIT" => i64::from_str_radix(t.value.trim_start_matches("0b"), 2).ok(),
+                    _ => return Err(OctError::NonConstantPort {
+                        intrinsic: intrinsic.to_string() }),
+                };
+                return Ok(v.unwrap_or(i64::MAX));
+            }
+        }
+    }
+    Err(OctError::NonConstantPort { intrinsic: intrinsic.to_string() })
 }
 
 // ===========================================================================
@@ -1458,5 +1944,331 @@ mod tests {
             .expect("ok");
         let f = m.functions.iter().find(|f| f.name == "answer").expect("answer fn");
         assert_eq!(f.return_type, "i64", "a typed return must materialise as i64; got {:?}", f.return_type);
+    }
+
+    // ------------------------------------------------------------------
+    // Ingot-8 profile (ING07 I8-07)
+    // ------------------------------------------------------------------
+
+    fn i8(src: &str) -> Result<IIRModule, OctError> {
+        compile_source_with_profile(src, "t", OctProfile::Ingot8)
+    }
+
+    /// `(builtin name, number of register args, has dest)` of every
+    /// `call_builtin` in `main`.
+    fn builtins(m: &IIRModule) -> Vec<(String, usize, bool)> {
+        let main = m.functions.iter().find(|f| f.name == "main").unwrap();
+        main.instructions.iter().filter(|i| i.op == "call_builtin").map(|i| {
+            let name = match i.srcs.first() {
+                Some(Operand::Var(n)) => n.clone(),
+                other => panic!("builtin name must be a Var, got {other:?}"),
+            };
+            (name, i.srcs.len() - 1, i.dest.is_some())
+        }).collect()
+    }
+
+    #[test]
+    fn default_profile_is_host() {
+        assert_eq!(OctProfile::default(), OctProfile::Host);
+    }
+
+    #[test]
+    fn host_profile_explicit_matches_default_byte_for_byte() {
+        let src = "fn main() { out(1, 200); let a: u8 = 3; out(3, a + 1); }";
+        let a = compile_source(src, "t").unwrap();
+        let b = compile_source_with_profile(src, "t", OctProfile::Host).unwrap();
+        assert_eq!(format!("{a:?}"), format!("{b:?}"));
+    }
+
+    #[test]
+    fn host_profile_still_refuses_other_intrinsics_and_allows_recursion() {
+        let err = compile_source_with_profile(
+            "fn main() { let x: u8 = in(1); }", "t", OctProfile::Host).unwrap_err();
+        assert!(matches!(err, OctError::Unsupported8008Intrinsic(ref n) if n == "in"));
+        compile_source_with_profile(
+            "fn f(n: u8) -> u8 { if n == 0 { return 0; } return f(n - 1); } fn main() { let x: u8 = f(3); }",
+            "t", OctProfile::Host).expect("host allows recursion");
+    }
+
+    #[test]
+    fn ingot8_lowers_every_intrinsic() {
+        let src = "fn main() {
+            let a: u8 = in(3);
+            let b: u8 = adc(a, 1);
+            let c: u8 = sbb(a, b);
+            let d: u8 = rlc(c);
+            let e: u8 = rrc(d);
+            let f: u8 = ral(e);
+            let g: u8 = rar(f);
+            let h: bool = carry();
+            let i: bool = parity(g);
+            out(17, g);
+            out(21, a);
+        }";
+        let got = builtins(&i8(src).expect("lowers"));
+        let want: Vec<(&str, usize, bool)> = vec![
+            ("ingot8_in_3", 0, true), ("ingot8_adc", 2, true), ("ingot8_sbb", 2, true),
+            ("ingot8_rlc", 1, true), ("ingot8_rrc", 1, true), ("ingot8_ral", 1, true),
+            ("ingot8_rar", 1, true), ("ingot8_carry", 0, true), ("ingot8_parity", 1, true),
+            ("ingot8_out_17", 1, false), ("ingot8_out_21", 1, false),
+        ];
+        let want: Vec<(String, usize, bool)> =
+            want.into_iter().map(|(n, a, d)| (n.to_string(), a, d)).collect();
+        assert_eq!(got, want);
+    }
+
+    #[test]
+    fn ingot8_out_never_emits_print_i64() {
+        let m = i8("fn main() { out(17, 5); }").unwrap();
+        let main = &m.functions[0];
+        assert!(!main.instructions.iter().any(|i|
+            matches!(i.srcs.first(), Some(Operand::Var(n)) if n == "print_i64")));
+    }
+
+    #[test]
+    fn ingot8_ports_accept_hex_and_binary_literals() {
+        let m = i8("fn main() { let a: u8 = in(0b101); out(0x11, a); out(0x15, a); }").unwrap();
+        let names: Vec<String> = builtins(&m).into_iter().map(|b| b.0).collect();
+        assert_eq!(names, ["ingot8_in_5", "ingot8_out_17", "ingot8_out_21"]);
+    }
+
+    #[test]
+    fn ingot8_all_in_ports_zero_to_seven() {
+        for p in 0..=7 {
+            let m = i8(&format!("fn main() {{ let a: u8 = in({p}); }}")).unwrap();
+            assert_eq!(builtins(&m)[0].0, ingot8_in_builtin(p));
+        }
+    }
+
+    #[test]
+    fn ingot8_non_constant_port_is_typed_error() {
+        for src in [
+            "fn main() { let p: u8 = 1; let a: u8 = in(p); }",
+            "fn main() { let p: u8 = 17; out(p, 1); }",
+            "fn main() { out(16 + 1, 1); }",
+            "fn main() { let a: u8 = in((3)); }",
+            "fn main() { out(true, 1); }",
+        ] {
+            let err = i8(src).unwrap_err();
+            assert!(matches!(err, OctError::NonConstantPort { .. }), "{src}: {err:?}");
+            assert!(format!("{err}").contains("integer literal"));
+        }
+    }
+
+    #[test]
+    fn ingot8_in_port_out_of_range() {
+        for (p, shown) in [("8", 8), ("255", 255), ("0x10", 16)] {
+            let err = i8(&format!("fn main() {{ let a: u8 = in({p}); }}")).unwrap_err();
+            assert!(matches!(err, OctError::InPortOutOfRange { port } if port == shown),
+                "{p}: {err:?}");
+        }
+        assert!(format!("{}", OctError::InPortOutOfRange { port: 9 }).contains("0..=7"));
+    }
+
+    #[test]
+    fn ingot8_out_port_outside_17_and_21() {
+        for p in ["0", "1", "3", "8", "16", "18", "20", "22", "25", "29", "255"] {
+            let err = i8(&format!("fn main() {{ out({p}, 1); }}")).unwrap_err();
+            assert!(matches!(err, OctError::OutPortNotEncodable { .. }), "{p}: {err:?}");
+        }
+        assert!(format!("{}", OctError::OutPortNotEncodable { port: 3 }).contains("17 and 21"));
+    }
+
+    #[test]
+    fn ingot8_huge_port_literal_is_refused_not_panicking() {
+        let err = i8("fn main() { let a: u8 = in(0xFFFFFFFFFFFFFFFFFFFF); }");
+        // The type checker or the profile refuses it; either way a typed error.
+        assert!(err.is_err());
+        let err = i8("fn main() { let a: u8 = in(99999999999999999999999); }");
+        assert!(err.is_err());
+    }
+
+    #[test]
+    fn ingot8_malformed_arity_is_typed_error() {
+        // Drive the arity guard directly with a hand-built, wrong-shaped node.
+        let ast = parse_oct("fn main() { let a: u8 = adc(1, 2); }").unwrap();
+        let mut comp = Compiler { profile: OctProfile::Ingot8, ..Compiler::default() };
+        let mut out = Vec::new();
+        let empty = GrammarASTNode {
+            rule_name: "intrinsic_call".into(), children: vec![],
+            start_line: None, start_column: None, end_line: None, end_column: None,
+        };
+        for name in ["in", "out", "adc", "carry", "rlc"] {
+            let err = comp.compile_ingot8_intrinsic(name, &empty, &mut out);
+            if name == "carry" {
+                assert!(err.is_ok());
+            } else {
+                assert!(matches!(err, Err(OctError::Malformed(_))), "{name}");
+            }
+        }
+        assert!(matches!(
+            comp.compile_ingot8_intrinsic("bogus", &empty, &mut out),
+            Err(OctError::Malformed(_))));
+        let _ = ast;
+    }
+
+    #[test]
+    fn ingot8_direct_recursion_refused() {
+        let err = i8("fn f(n: u8) -> u8 { return f(n); } fn main() { let x: u8 = f(1); }")
+            .unwrap_err();
+        match err {
+            OctError::RecursiveCall { cycle } => assert_eq!(cycle, ["f", "f"]),
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn ingot8_mutual_recursion_refused() {
+        let err = i8("fn a() { b(); } fn b() { c(); } fn c() { a(); } fn main() { a(); }")
+            .unwrap_err();
+        match &err {
+            OctError::RecursiveCall { cycle } => assert_eq!(cycle, &["a", "b", "c", "a"]),
+            other => panic!("{other:?}"),
+        }
+        assert!(format!("{err}").contains("a -> b -> c -> a"));
+    }
+
+    #[test]
+    fn ingot8_unreachable_recursion_still_refused() {
+        // Dead code still occupies ROM; the validator treats every label as a root.
+        let err = i8("fn dead() { dead(); } fn main() { }").unwrap_err();
+        assert!(matches!(err, OctError::RecursiveCall { .. }));
+    }
+
+    fn chain_src(calls: usize) -> String {
+        // main -> f1 -> f2 -> ... -> f<calls>  (exactly `calls` nested calls)
+        let mut s = String::new();
+        for i in 1..=calls {
+            if i < calls { s += &format!("fn f{i}() {{ f{}(); }}\n", i + 1); }
+            else { s += &format!("fn f{i}() {{ }}\n"); }
+        }
+        s += if calls == 0 { "fn main() { }" } else { "fn main() { f1(); }" };
+        s
+    }
+
+    #[test]
+    fn ingot8_call_depth_seven_is_legal() {
+        i8(&chain_src(7)).expect("7 nested calls is the deepest legal nesting (O8)");
+        i8(&chain_src(0)).expect("no calls");
+    }
+
+    #[test]
+    fn ingot8_call_depth_eight_refused() {
+        let err = i8(&chain_src(8)).unwrap_err();
+        match &err {
+            OctError::CallDepthExceeded { depth, limit, chain } => {
+                assert_eq!((*depth, *limit), (8, 7));
+                assert_eq!(chain.first().map(String::as_str), Some("main"));
+                assert_eq!(chain.last().map(String::as_str), Some("f8"));
+                assert_eq!(chain.len(), 9);
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(format!("{err}").contains("exceeds"));
+    }
+
+    #[test]
+    fn ingot8_call_depth_is_a_max_not_a_sum() {
+        // A diamond: main calls a and b, both call c.  Depth is 2, not 4.
+        i8("fn c() { } fn a() { c(); } fn b() { c(); } fn main() { a(); b(); }").unwrap();
+    }
+
+    #[test]
+    fn host_profile_allows_deep_call_chains() {
+        compile_source(&chain_src(20), "t").expect("host has no 7-call limit");
+    }
+
+    #[test]
+    fn ingot8_source_too_large() {
+        let src = format!("fn main() {{ }}{}", " ".repeat(MAX_SOURCE_BYTES));
+        let err = i8(&src).unwrap_err();
+        assert!(matches!(err, OctError::SourceTooLarge { limit, .. } if limit == MAX_SOURCE_BYTES));
+        assert!(format!("{err}").contains("at most"));
+    }
+
+    #[test]
+    fn ingot8_deep_paren_nesting_refused_without_overflow() {
+        let n = 100_000.min(MAX_SOURCE_BYTES / 2 - 20);
+        let src = format!("fn main() {{ let x: u8 = {}1{}; }}", "(".repeat(n), ")".repeat(n));
+        let err = i8(&src).unwrap_err();
+        assert!(matches!(err, OctError::NestingTooDeep { limit, .. } if limit == MAX_NESTING_DEPTH));
+        assert!(format!("{err}").contains("line 1"));
+    }
+
+    #[test]
+    fn ingot8_deep_block_nesting_refused() {
+        let n = MAX_NESTING_DEPTH + 10;
+        let src = format!("fn main() {{ {}{} }}", "if true { ".repeat(n), "}".repeat(n));
+        let err = i8(&src).unwrap_err();
+        assert!(matches!(err, OctError::NestingTooDeep { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn ingot8_long_prefix_chain_refused() {
+        let src = format!("fn main() {{ let x: u8 = {}1; }}", "~ ".repeat(MAX_SOURCE_BYTES / 4));
+        let err = i8(&src).unwrap_err();
+        assert!(matches!(err, OctError::NestingTooDeep { .. }), "{err:?}");
+    }
+
+    #[test]
+    fn ingot8_nesting_scan_ignores_comments_and_stray_closers() {
+        let comment = format!("// {}\nfn main() {{ }}", "(".repeat(500));
+        i8(&comment).expect("brackets in comments do not count");
+        // A stray closer saturates at zero and is reported by the parser, not us.
+        let err = i8("fn main() { ))) }").unwrap_err();
+        assert!(matches!(err, OctError::Parse(_)), "{err:?}");
+    }
+
+    #[test]
+    fn ingot8_large_legal_source_compiles() {
+        // Many small functions in a flat sequence: big but not hostile.
+        let mut s = String::new();
+        for i in 0..400 { s += &format!("fn g{i}() {{ let a: u8 = {}; }}\n", i % 256); }
+        s += "fn main() { }";
+        assert!(s.len() < MAX_SOURCE_BYTES);
+        i8(&s).expect("compiles");
+    }
+
+    #[test]
+    fn ingot8_long_flat_expression_does_not_panic() {
+        let body = vec!["1"; 8000].join(" + ");
+        let src = format!("fn main() {{ let x: u8 = {body}; }}");
+        assert!(src.len() < MAX_SOURCE_BYTES);
+        // Success or a typed error are both fine; a stack overflow is not.
+        let _ = i8(&src);
+    }
+
+    #[test]
+    fn ingot8_type_and_parse_errors_still_typed() {
+        assert!(matches!(i8("fn main( {").unwrap_err(), OctError::Parse(_)));
+        assert!(matches!(
+            i8("fn main() { let x: u8 = 5; let y: bool = x; }").unwrap_err(), OctError::Type(_)));
+    }
+
+    #[test]
+    fn ingot8_builtin_name_helpers() {
+        assert_eq!(ingot8_in_builtin(7), "ingot8_in_7");
+        assert_eq!(ingot8_out_builtin(21), "ingot8_out_21");
+    }
+
+    #[test]
+    fn profile_error_displays_are_precise() {
+        let e = OctError::NonConstantPort { intrinsic: "in".into() };
+        assert!(format!("{e}").contains("`in`"));
+        let e = OctError::CallDepthExceeded { depth: 8, limit: 7, chain: vec!["a".into(), "b".into()] };
+        assert!(format!("{e}").contains("a -> b"));
+        let e = OctError::SourceTooLarge { bytes: 9, limit: 4 };
+        assert!(format!("{e}").contains("9 bytes"));
+        let e = OctError::NestingTooDeep { depth: 70, limit: 64, line: 3 };
+        assert!(format!("{e}").contains("line 3"));
+    }
+
+    #[test]
+    fn compile_ast_entry_points_honour_the_profile() {
+        let ast = parse_oct("fn f() { f(); } fn main() { }").unwrap();
+        assert!(compile_ast(&ast, "t").is_ok());
+        assert!(matches!(
+            compile_ast_with_profile(&ast, "t", OctProfile::Ingot8),
+            Err(OctError::RecursiveCall { .. })));
     }
 }

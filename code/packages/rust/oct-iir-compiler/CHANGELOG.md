@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- ING07 I8-07: add `OctProfile { Host, Ingot8 }`, `compile_source_with_profile`
+  and `compile_ast_with_profile`. The host profile is unchanged byte for byte.
+  Under `Ingot8` every intrinsic lowers to an `ingot8_*` `call_builtin` (port
+  encoded in the name: `ingot8_in_<0..7>`, `ingot8_out_<17|21>`); recursion and
+  call nesting over 7 are refused (F17); non-constant or unencodable ports,
+  oversized sources and over-deep nesting are typed `OctError` variants.
 - Require all 65,536 byte input pairs for source-based addition to match a
   modulo-256 oracle on both interpreter and explicitly compiled cache paths.
 

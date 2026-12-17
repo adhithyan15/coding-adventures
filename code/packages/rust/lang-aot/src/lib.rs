@@ -702,6 +702,29 @@ pub fn compile_source_to_iir(
     compile_source_to_iir_at(language, None, source, module_name)
 }
 
+/// Re-export so callers selecting an Oct profile need no extra dependency.
+pub use oct_iir_compiler::OctProfile;
+
+/// Compile **Oct** source to an [`IIRModule`] for an explicit [`OctProfile`]
+/// (ING07 I8-07).
+///
+/// [`compile_source_to_iir`] with `Language::Oct` is exactly this call with
+/// [`OctProfile::Host`].  Under [`OctProfile::Ingot8`] every 8008 intrinsic
+/// lowers to an `ingot8_*` `call_builtin` and recursion, call nesting over 7
+/// and hostile sources are refused with a [`LangAotError::FrontendError`].
+/// This only produces IIR; no backend here compiles the `ingot8_*` builtins.
+pub fn compile_oct_source_to_iir_with_profile(
+    source: &str,
+    module_name: &str,
+    profile: OctProfile,
+) -> Result<IIRModule, LangAotError> {
+    oct_iir_compiler::compile_source_with_profile(source, module_name, profile)
+        .map_err(|e| LangAotError::FrontendError {
+            language: Language::Oct,
+            message: format!("{e}"),
+        })
+}
+
 /// Compile source text to an [`IIRModule`] against exactly one release
 /// (LANG84 "Selection API").
 ///
@@ -4282,8 +4305,10 @@ fn main() { out(PORT, 42); }
         assert_ne!(Language::MacroOct, Language::Oct);
     }
 
-    /// 8008 intrinsics still produce a clean error (Unsupported8008Intrinsic
-    /// propagates through `FrontendError`, not `UnsupportedLanguage`).
+    /// F1 (ING07), both profiles.  Host: 8008 intrinsics other than `out`
+    /// still produce a clean error (`Unsupported8008Intrinsic` propagates
+    /// through `FrontendError`, not `UnsupportedLanguage`) and `out` still
+    /// prints.  Ingot-8: every intrinsic lowers to an `ingot8_*` builtin.
     #[test]
     fn oct_8008_intrinsic_reports_frontend_error() {
         let err = compile_source_to_iir(
@@ -4296,6 +4321,50 @@ fn main() { out(PORT, 42); }
                         "expected 8008 intrinsic mention; got: {message}");
             }
             other => panic!("expected FrontendError, got {other:?}"),
+        }
+        // The explicit host profile is the same entry point.
+        assert!(compile_oct_source_to_iir_with_profile(
+            "fn main() { let x: u8 = in(1); }", "oct", OctProfile::Host).is_err());
+    }
+
+    fn builtin_names(m: &IIRModule) -> Vec<String> {
+        m.functions.iter().flat_map(|f| f.instructions.iter())
+            .filter(|i| i.op == "call_builtin")
+            .filter_map(|i| i.srcs.first().and_then(|o| o.as_var().map(str::to_string)))
+            .collect()
+    }
+
+    #[test]
+    fn oct_host_out_is_still_print_i64_and_ingot8_lowers_every_intrinsic() {
+        let host = compile_oct_source_to_iir_with_profile(
+            "fn main() { out(1, 7); }", "oct", OctProfile::Host).unwrap();
+        assert_eq!(builtin_names(&host), ["print_i64"]);
+        let via_default = compile_source_to_iir(
+            Language::Oct, "fn main() { out(1, 7); }", "oct").unwrap();
+        assert_eq!(format!("{host:?}"), format!("{via_default:?}"));
+
+        let src = "fn main() { let a: u8 = in(0); let b: u8 = adc(a, 1); \
+                   let c: u8 = sbb(a, b); let d: u8 = rlc(c); let e: u8 = rrc(d); \
+                   let f: u8 = ral(e); let g: u8 = rar(f); let h: bool = carry(); \
+                   let i: bool = parity(g); out(17, g); out(21, a); }";
+        let m = compile_oct_source_to_iir_with_profile(src, "oct", OctProfile::Ingot8)
+            .expect("every intrinsic lowers under the Ingot-8 profile");
+        assert_eq!(builtin_names(&m), [
+            "ingot8_in_0", "ingot8_adc", "ingot8_sbb", "ingot8_rlc", "ingot8_rrc",
+            "ingot8_ral", "ingot8_rar", "ingot8_carry", "ingot8_parity",
+            "ingot8_out_17", "ingot8_out_21",
+        ]);
+    }
+
+    #[test]
+    fn oct_ingot8_refusals_surface_as_frontend_errors() {
+        for src in [
+            "fn main() { out(3, 1); }",
+            "fn f() { f(); } fn main() { f(); }",
+        ] {
+            let err = compile_oct_source_to_iir_with_profile(src, "oct", OctProfile::Ingot8)
+                .unwrap_err();
+            assert!(matches!(err, LangAotError::FrontendError { language: Language::Oct, .. }));
         }
     }
 }

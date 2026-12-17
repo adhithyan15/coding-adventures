@@ -1020,6 +1020,20 @@ LANG106 removes the hybrids.
    as a compile-time constant (OCT02 sketched `in -> call_builtin "in_byte"`). The existing host
    behaviour (`out` is `print_i64`) stays the **default profile**; the 8008 profile is selected
    explicitly. Recursion and call nesting beyond 7 are refused with a precise error (F17).
+
+   **As built (I8-07).** `OctProfile::{Host, Ingot8}` with
+   `compile_source_with_profile`; `lang-aot` exposes
+   `compile_oct_source_to_iir_with_profile`. The port is carried **in the builtin name**, not
+   as an immediate, because IIR builtin arguments are registers and the port is part of the
+   opcode: `in(P)` is `ingot8_in_<P>` (P in 0..=7, no register args, result byte);
+   `out(P, v)` is `ingot8_out_<P>` (P in {17, 21} per Q1, one register arg `v`, no result);
+   `adc`/`sbb` are `ingot8_adc`/`ingot8_sbb` (two register args); `rlc`, `rrc`, `ral`, `rar` are
+   `ingot8_<name>` (one arg); `carry()` is `ingot8_carry` (none, 0/1 result); `parity(a)` is
+   `ingot8_parity` (one arg, 0/1 result). A port must be a bare integer literal. Typed
+   refusals: `NonConstantPort`, `InPortOutOfRange`, `OutPortNotEncodable`, `RecursiveCall`
+   (every function is a root, as in `intel-8008-ir-validator`), `CallDepthExceeded` (more than 7
+   call edges on the longest chain; 7 is legal, O8), plus `SourceTooLarge` (over 64 KiB) and
+   `NestingTooDeep` (bracket and prefix-operator nesting over 64), both checked before parsing.
 2. **`intel8008-backend` grows** (F2, and ING03 H1, which owns the common part): `mov`, the ALU
    operations (including **OR, XOR and NOT**, F3), compares, branches, calls and returns, a `u8`
    register allocator that **does not keep a variable in `H` or `L` across a memory access** (F18)

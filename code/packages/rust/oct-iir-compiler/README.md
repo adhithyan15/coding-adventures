@@ -19,6 +19,31 @@ assert_eq!(m.entry_point.as_deref(), Some("main"));
 assert_eq!(m.functions[0].return_type, "i64");  // rewritten for AOT
 ```
 
+## Profiles and the Ingot-8 builtins
+
+`compile_source` is the **host** profile (unchanged: `out` prints through
+`print_i64`, recursion is allowed, other intrinsics are
+`Unsupported8008Intrinsic`). `compile_source_with_profile(src, name,
+OctProfile::Ingot8)` lowers for the 8008-class core. The port is carried **in the
+builtin name** (a port is part of the `IN`/`OUT` opcode, and IIR builtin
+arguments are registers):
+
+| Oct | `call_builtin` name | args | result |
+|-----|---------------------|------|--------|
+| `in(P)`, P in 0..=7 | `ingot8_in_<P>` | none | byte |
+| `out(P, v)`, P in {17, 21} | `ingot8_out_<P>` | `v` | none |
+| `adc(a,b)` / `sbb(a,b)` | `ingot8_adc` / `ingot8_sbb` | `a`, `b` | byte |
+| `rlc` `rrc` `ral` `rar` (`a`) | `ingot8_rlc` ... `ingot8_rar` | `a` | byte |
+| `carry()` | `ingot8_carry` | none | 0/1 |
+| `parity(a)` | `ingot8_parity` | `a` | 0/1 |
+
+Refused with typed errors: a non-literal port (`NonConstantPort`), `in` ports
+outside 0..=7 (`InPortOutOfRange`), `out` ports outside {17, 21}
+(`OutPortNotEncodable`, ING07 F4/Q1), direct or mutual recursion
+(`RecursiveCall`), more than 7 nested calls (`CallDepthExceeded`), sources over
+64 KiB (`SourceTooLarge`) and bracket/prefix nesting over 64
+(`NestingTooDeep`). No backend compiles the `ingot8_*` builtins yet.
+
 ## Where it fits
 
 ```
@@ -41,7 +66,7 @@ native executable
 
 | Compiles                          | Doesn't                                   |
 |-----------------------------------|-------------------------------------------|
-| Arithmetic, bitwise, comparison   | `in` + arithmetic/rotation intrinsics     |
+| Arithmetic, bitwise, comparison   | `in` + arithmetic/rotation intrinsics (host profile; see Ingot-8 below) |
 | short-circuit `&&` / `||` and `!` | Strings (no STRING token in Oct grammar)  |
 | `if` / `while` / `loop` / `break` | Body-level `static` (static-lifetime local) |
 | User fns (i64 + void returns)     | Floating-point (8008 doesn't have FP)     |
