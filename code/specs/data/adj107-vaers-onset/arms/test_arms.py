@@ -178,3 +178,45 @@ def test_run_refuses_an_out_inside_the_repo():
     with pytest.raises(SystemExit):
         L.main(["run", "--model", "qwen", "--which", "pilot", "--reports", "r", "--models-dir", "m",
                 "--out", os.path.join(HERE, "out.jsonl")])
+
+
+# -- llm_report ----------------------------------------------------------------------------
+def test_llm_report_end_to_end(tmp_path, monkeypatch):
+    import llm_report as R
+    import paths
+
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    recs = []
+    for i in range(900):
+        recs.append(dict(id=f"{5000 + i}#1", group=str(5000 + i), split="dev", numdays=2,
+                         text="Fever 2 days after vaccine.", manufacturer=bool(i % 2), varzos=False))
+    rp = tmp_path / "r.jsonl"
+    rp.write_text("".join(json.dumps(r) + "\n" for r in recs), encoding="utf-8")
+    good = J(answer="known", quote="2 days after", days=2)
+    lines = []
+    for k, r in enumerate(S.dev_sample(recs)):
+        raw = (good, J(answer="known", quote="made up", days=5), J(answer="unknown", quote="", days=0), "{")[k % 4]
+        lines.append(dict(id=r["id"], raw=raw, bundle="b", truncated=False, wall_s=1.0 + k % 3, prompt_tokens=10,
+                          gen_tokens=5, finish_reason="stop"))
+    run = tmp_path / "q.jsonl"
+    run.write_text("".join(json.dumps(x) + "\n" for x in lines), encoding="utf-8")
+    out = tmp_path / "o.json"
+    R.main(["--reports", str(rp), "--run", f"qwen={run}", "--pilot", f"qwen={run}", "--out", str(out),
+            "--decisions", str(tmp_path / "d.jsonl")])
+    rep = json.loads(out.read_text())
+    q = rep["arms"]["qwen"]
+    assert (q["right"], q["wrong"], q["abstain"]) == (100, 100, 200)
+    assert q["citation_validity"] == 0.5 and q["uncited"] == 100
+    assert q["why"]["unknown"] == 100 and q["cost"]["rows"] == 400
+    assert rep["pilot"]["qwen"]["parsed"] == 300 and not rep["pilot"]["qwen"]["over_60s_budget"]
+    R.main(["--reports", str(rp), "--run", f"qwen={run}", "--terciles", "5,50", "--out", str(out),
+            "--decisions", str(tmp_path / "d.jsonl")])
+    run.write_text(json.dumps(lines[0]) + "\n", encoding="utf-8")
+    with pytest.raises(SystemExit):
+        R.main(["--reports", str(rp), "--run", f"qwen={run}", "--out", str(out), "--decisions", str(tmp_path / "d.jsonl")])
+
+
+def test_cost_of_nothing():
+    import llm_report as R
+
+    assert R.cost([])["wall_s_mean"] is None

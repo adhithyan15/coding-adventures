@@ -1,0 +1,273 @@
+"""evaluate.py -- arm A on dev: tag every dev row with each checkpoint, then select (README 12.3).
+
+Two steps, so the expensive one runs once:
+
+``tag``     (nondeterministic edge, JAX)  For one checkpoint, run the tagger over every dev row
+            (narrative cut to 2,000 bytes, 6.2a) and record each row's decoded spans with their
+            scores and the sha256 of its logits.  Written outside the repository: spans point
+            into narratives and are per-report outputs (2.4).
+``select``  (deterministic, no model)     For every checkpoint x tau in the 12.3 grid, run the
+            resolver on the recorded spans and score it.  Pick the setting per 12.3, then report
+            arm A (selected), A0 and M on the full dev split and on the shared 400 (12.5), with
+            citation validity, span metrics, per-stratum breakdown and a replay digest.
+
+The selection rule (12.3), verbatim in code::
+
+    eligible  = settings whose dev P-label coverage >= 0.50
+    selected  = min over eligible of (P-all wrong rate, -P-all coverage, checkpoint, tau)
+
+Usage::
+
+    python -I evaluate.py tag    --reports R.jsonl --weights W/adj107_s0.step1000.npz --out T1000.jsonl
+    python -I evaluate.py select --reports R.jsonl --tags 1000=T1000.jsonl ... --out dev_armA.json \\
+                                 --decisions D.jsonl
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import sys
+from collections import Counter
+from pathlib import Path
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(HERE)
+sys.path.insert(0, os.path.join(ROOT, "builder"))
+sys.path.insert(0, os.path.join(ROOT, "arms"))
+
+import onset as G  # noqa: E402
+import paths  # noqa: E402
+import score as S  # noqa: E402
+
+TAUS = (0.5, 0.6, 0.7, 0.8, 0.9, 0.95)
+CKPTS = (1000, 2000, 3000)
+MIN_LABEL_COVERAGE = 0.50
+
+
+def read_reports(path: str) -> list[dict]:
+    with open(path, encoding="utf-8") as fh:
+        return [json.loads(x) for x in fh.read().split("\n") if x]
+
+
+def canon(o) -> str:
+    return json.dumps(o, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+# ---------------------------------------------------------------------------------------
+# tag
+# ---------------------------------------------------------------------------------------
+def cmd_tag(a) -> None:
+    import adj107_core as C  # imported here: select must not need JAX
+
+    out = Path(a.out)
+    paths.refuse_inside_repo(out.parent, "--out directory")
+    p = C.load_weights(a.weights)
+    rows = [r for r in read_reports(a.reports) if r["split"] == "dev"]
+    with open(out, "w", encoding="utf-8") as fh:
+        for i, r in enumerate(rows):
+            shown, cut = S.truncate(r["text"])
+            spans, lsha = C.tag(p, shown.encode("utf-8"))
+            fh.write(canon(dict(id=r["id"], spans=spans, logits_sha256=lsha, truncated=cut)) + "\n")
+            if i % 500 == 0:
+                print(f"{i}/{len(rows)}", flush=True)
+    print(json.dumps(dict(weights_sha256=C.weights_sha256(p), rows=len(rows), code_sha256=C.code_sha256())))
+
+
+# ---------------------------------------------------------------------------------------
+# select
+# ---------------------------------------------------------------------------------------
+def resolve(raw: bytes, spans: list[dict], tau: float) -> dict:
+    """The 12.2 resolver, copied from adj107_core so selection runs without JAX.  A test
+    asserts the two give identical output."""
+    kept = [sp for sp in spans if sp["score"] >= tau]
+    if not kept:
+        return dict(answer=None, why="no_span", cites=[])
+    parsed = []
+    for sp in kept:
+        ms = list(G.PHRASE.finditer(raw[sp["byte_start"]:sp["byte_end"]].decode("utf-8", "replace")))
+        if len(ms) == 1:
+            parsed.append((sp, G.stated(ms[0])))
+    if not parsed:
+        return dict(answer=None, why="unparseable", cites=[])
+    lo = max(iv[0] for _, iv in parsed)
+    hi = min(iv[1] for _, iv in parsed)
+    cites = [dict(byte_start=sp["byte_start"], byte_end=sp["byte_end"],
+                  quote=raw[sp["byte_start"]:sp["byte_end"]].decode("utf-8", "replace"), score=sp["score"])
+             for sp, _ in parsed]
+    if lo > hi:
+        return dict(answer=None, why="conflict", cites=cites)
+    return dict(answer=[lo, hi], why="answered", cites=cites)
+
+
+def cites_valid(raw: bytes, cites: list[dict]) -> bool:
+    """Strict byte check: every cited quote is exactly the bytes at its offsets."""
+    return all(0 <= c["byte_start"] < c["byte_end"] <= len(raw)
+               and raw[c["byte_start"]:c["byte_end"]] == c["quote"].encode("utf-8") for c in cites)
+
+
+def label_in_view(r: dict, raw: bytes) -> bool:
+    return r["label"] is not None and r["label"]["byte_end"] <= len(raw)
+
+
+def setting_metrics(rows: list[dict], views: dict, spans: dict, tau: float) -> dict:
+    outs, lab_ans, lab_n = [], 0, 0
+    for r in rows:
+        d = resolve(views[r["id"]], spans[r["id"]], tau)
+        outs.append(G.score(tuple(d["answer"]) if d["answer"] else None, r["numdays"]))
+        if label_in_view(r, views[r["id"]]):
+            lab_n += 1
+            lab_ans += d["answer"] is not None
+    t = S.tally(outs)
+    t["label_coverage"] = round(lab_ans / lab_n, 4) if lab_n else 0.0
+    return t
+
+
+def select(grid: dict) -> tuple[int, float] | None:
+    """12.3: lowest P-all wrong rate among settings with P-label coverage >= 0.50; ties to
+    higher coverage, then the earlier checkpoint, then the lower tau."""
+    ok = [(m["wrong_rate"] if m["wrong_rate"] is not None else 1.0, -m["coverage"], ck, tau)
+          for (ck, tau), m in grid.items() if m["label_coverage"] >= MIN_LABEL_COVERAGE]
+    if not ok:
+        return None
+    _, _, ck, tau = min(ok)
+    return ck, tau
+
+
+def strata(r: dict, raw: bytes, terciles: tuple[int, int]) -> dict[str, str]:
+    """6.2 per-stratum keys of one row (on the narrative as shown)."""
+    n = len(raw)
+    ps = G.phrases(raw.decode("utf-8"))
+    k = len(ps) if ps is not None else G.MAX_PHRASES + 1
+    return {"manufacturer": "yes" if r["manufacturer"] else "no", "varzos": "yes" if r["varzos"] else "no",
+            "length": "short" if n <= terciles[0] else ("medium" if n <= terciles[1] else "long"),
+            "phrases": "0" if k == 0 else ("1" if k == 1 else "2+")}
+
+
+def span_metrics(pairs: list[tuple[tuple[int, int] | None, list[tuple[int, int]]]]) -> dict:
+    """Exact and overlap P/R/F1 of cited spans against label spans (P-label, 6.2).  One
+    gold span per row; a row's predicted spans are its citations."""
+    tp_e = tp_o = n_pred = n_gold = 0
+    for gold, preds in pairs:
+        n_pred += len(preds)
+        if gold is None:
+            continue
+        n_gold += 1
+        tp_e += any(p == gold for p in preds)
+        tp_o += any(p[0] < gold[1] and gold[0] < p[1] for p in preds)
+
+    def f(tp):
+        pr = tp / n_pred if n_pred else 0.0
+        rc = tp / n_gold if n_gold else 0.0
+        return dict(precision=round(pr, 4), recall=round(rc, 4), f1=round(2 * pr * rc / (pr + rc), 4) if pr + rc else 0.0)
+
+    return dict(exact=f(tp_e), overlap=f(tp_o), gold=n_gold, predicted=n_pred)
+
+
+def arm_report(rows, decide, views, terciles) -> dict:
+    """right/wrong/abstain overall and per stratum for one arm; ``decide(r) -> (answer, cites)``."""
+    outs, by, valid, answered = [], {}, 0, 0
+    for r in rows:
+        ans, cites = decide(r)
+        o = G.score(tuple(ans) if ans else None, r["numdays"])
+        outs.append(o)
+        if ans is not None:
+            answered += 1
+            valid += cites is not None and cites_valid(views[r["id"]], cites)
+        for k, v in strata(r, views[r["id"]], terciles).items():
+            by.setdefault(f"{k}={v}", []).append(o)
+    t = S.tally(outs)
+    t["citation_validity"] = round(valid / answered, 4) if answered else None
+    t["strata"] = {k: S.tally(v) for k, v in sorted(by.items())}
+    return t
+
+
+def cmd_select(a) -> None:
+    dec_out = Path(a.decisions)
+    paths.refuse_inside_repo(dec_out.parent, "--decisions directory")
+    recs = read_reports(a.reports)
+    dev = [r for r in recs if r["split"] == "dev"]
+    pall = [r for r in dev if r["numdays"] is not None]
+    views = {r["id"]: S.truncate(r["text"])[0].encode("utf-8") for r in dev}
+    tags = {}
+    for item in a.tags:
+        ck, path = item.split("=", 1)
+        with open(path, encoding="utf-8") as fh:
+            tags[int(ck)] = {o["id"]: o["spans"] for o in map(json.loads, fh.read().split("\n")[:-1])}
+    grid = {(ck, tau): setting_metrics(pall, views, tags[ck], tau) for ck in sorted(tags) for tau in TAUS}
+    chosen = select(grid)
+    lens = sorted(len(views[r["id"]]) for r in pall)
+    terciles = (lens[len(lens) // 3], lens[2 * len(lens) // 3])
+    mode = Counter(r["numdays"] for r in recs if r["split"] == "train" and r["numdays"] is not None).most_common(1)[0][0]
+    sample_ids = {r["id"] for r in S.dev_sample(recs)}
+
+    decisions = {}
+    if chosen:
+        ck, tau = chosen
+        for r in dev:
+            decisions[r["id"]] = resolve(views[r["id"]], tags[ck][r["id"]], tau)
+
+    def arm_a(r):
+        d = decisions[r["id"]]
+        return d["answer"], d["cites"]
+
+    def arm_a0(r):
+        raw = views[r["id"]]
+        x = G.a0_answer(raw.decode("utf-8"))
+        if x is None:
+            return None, None
+        lo, hi, b0, b1 = x
+        return [lo, hi], [dict(byte_start=b0, byte_end=b1, quote=raw[b0:b1].decode("utf-8", "replace"))]
+
+    def arm_m(r):
+        return [mode, mode], None
+
+    arms = {"A": arm_a, "A0": arm_a0, "M": arm_m} if chosen else {"A0": arm_a0, "M": arm_m}
+    rep = {"selection": {"grid": {f"{ck}@{tau}": m for (ck, tau), m in sorted(grid.items())},
+                         "selected": {"checkpoint": chosen[0], "tau": chosen[1]} if chosen else None,
+                         "rule": "min P-all wrong rate s.t. P-label coverage >= 0.50; ties: coverage, checkpoint, tau"},
+           "majority_numdays": mode, "length_terciles_bytes": list(terciles),
+           "dev_rows": len(dev), "p_all": len(pall), "sample_400_rows": len(sample_ids),
+           "truncated_rows_p_all": sum(S.truncate(r["text"])[1] for r in pall),
+           "full_dev": {k: arm_report(pall, f, views, terciles) for k, f in arms.items()},
+           "sample_400": {k: arm_report([r for r in pall if r["id"] in sample_ids], f, views, terciles)
+                          for k, f in arms.items()}}
+    if chosen:
+        plab = [r for r in pall if label_in_view(r, views[r["id"]])]
+        pairs = [((r["label"]["byte_start"], r["label"]["byte_end"]),
+                  [(c["byte_start"], c["byte_end"]) for c in decisions[r["id"]]["cites"]]) for r in plab]
+        rep["span_metrics_p_label"] = span_metrics(pairs)
+        rep["why"] = dict(sorted(Counter(decisions[r["id"]]["why"] for r in pall).items()))
+        d1 = hashlib.sha256(canon([decisions[r["id"]] for r in dev]).encode()).hexdigest()
+        d2 = hashlib.sha256(canon([resolve(views[r["id"]], tags[chosen[0]][r["id"]], chosen[1])
+                                   for r in dev]).encode()).hexdigest()
+        rep["replay"] = {"decisions_sha256": d1, "replayed_sha256": d2, "identical": d1 == d2}
+    with open(dec_out, "w", encoding="utf-8") as fh:
+        for rid in sorted(decisions, key=S._row_key):
+            fh.write(canon(dict(id=rid, **decisions[rid])) + "\n")
+    with open(a.out, "w", encoding="utf-8") as fh:
+        fh.write(json.dumps(rep, indent=1, sort_keys=True) + "\n")
+    print(json.dumps(rep["selection"]["selected"]), json.dumps({k: {x: v[x] for x in ("coverage", "wrong_rate")}
+                                                               for k, v in rep["full_dev"].items()}))
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    t = sub.add_parser("tag")
+    t.add_argument("--reports", required=True)
+    t.add_argument("--weights", required=True)
+    t.add_argument("--out", required=True)
+    s = sub.add_parser("select")
+    s.add_argument("--reports", required=True)
+    s.add_argument("--tags", nargs="+", required=True, help="CHECKPOINT=path pairs")
+    s.add_argument("--out", required=True)
+    s.add_argument("--decisions", required=True)
+    a = ap.parse_args(argv)
+    {"tag": cmd_tag, "select": cmd_select}[a.cmd](a)
+
+
+if __name__ == "__main__":
+    main()
