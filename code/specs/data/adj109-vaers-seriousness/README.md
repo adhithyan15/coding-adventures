@@ -571,3 +571,63 @@ Also reported:
   ≤ 2%) and for hospitalisation. Death has too few reports (18) for a tight bound.
 * **A cannot fix what the narratives do not say.** Sensitivity stays below 0.60 (13.2).
 * **Cost.** Tagging the whole of 2019 takes under 30 minutes on one core.
+
+### 15.5 The LLM arms, pre-registered (written and frozen before any model call)
+
+**Models.** These are the same pinned local files as ADJ105-ADJ107: Qwen3-8B (Q4_K_M,
+Apache-2.0) and Phi-4-mini-instruct (Q4_K_M, MIT). They run in llama.cpp on 3 cores.
+Decoding is greedy, seed 109, under a JSON-schema grammar. Every arm reads the same
+2,000-byte cut.
+
+**Prompts.** `arms/prompts/{direct,facts}/` hold the prompts, frozen by sha256 in each
+`FROZEN.json`; `llm_ser.py run` refuses any other bundle. Claude wrote the prompts: they
+are instructions, not training text, and no model is trained on anything here.
+
+| Arm | The model ... | Then ... |
+|---|---|---|
+| **B-direct** | decides `serious` (yes / no / insufficient_evidence) and quotes each criterion | nothing else |
+| **B-facts** | lists outcome mentions as facts in our closed vocabulary (kind, polarity, subject, timing, setting, quote), and does not decide | our rulebook decides |
+
+**The byte check.** A quote counts only if it occurs character for character in the
+shown text (`score_llm.locate`).
+
+* B-direct is scored twice:
+  * **raw**: the model's answer as given;
+  * **verified**: criteria without a verifiable quote are dropped, and a "yes" left with
+    none becomes "not serious".
+* B-facts drops every fact whose quote is not found.
+* An unparseable completion counts as an abstention (B-direct) or as no facts (B-facts),
+  with the reason recorded.
+
+**Sample.** The rows are:
+
+* a seeded 400 dev reports (`Random("adj109-llm-v1|dev")` over sorted report ids);
+* plus every answerable dev report (219), giving at most 619 rows per model and variant.
+
+Each part is used for different metrics:
+
+* sensitivity, PPV, F1 and specificity are computed on the seeded 400 only, so the
+  answerable rows do not skew them;
+* the owner's bar is computed on all answerable reports;
+* A0 and A are scored on the same 400, for a like-for-like comparison.
+
+**Reported for each arm:**
+
+* the metrics above, per criterion;
+* the share of quotes or facts that pass the byte check;
+* parse failures;
+* wall seconds per report and the extrapolated cost of all of 2019.
+
+**Replay.** Replay is checked on a fixed 20-row subset, re-run once per model and
+variant.
+
+**Expectations.**
+
+* **B-direct (Qwen)** reaches sensitivity near A0's but lower PPV, because it calls ER
+  visits and history serious more often.
+* **B-facts beats B-direct with the same model** on PPV: the rules catch what the model's
+  reasoning misses.
+* **Phi-4-mini** is worse than Qwen on both variants.
+* **On the answerable reports**, neither LLM arm meets the owner's bar. That was ADJ107's
+  finding on a different task.
+* **Cost.** Each LLM arm costs about 10^5 times A0 per report.

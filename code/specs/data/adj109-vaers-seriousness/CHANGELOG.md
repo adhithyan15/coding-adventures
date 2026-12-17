@@ -1,5 +1,18 @@
 # Changelog -- ADJ109 VAERS seriousness: cited facts, a regulatory rulebook, CPU
 
+## phase 2: arm A training, LLM arms pre-registered and frozen (2026-12-17, in progress)
+
+* README 15.5 pre-registers the LLM arms before any model call:
+  * B-direct: the model decides and quotes;
+  * B-facts: the model only describes facts, and our rulebook decides;
+  * the byte check, the sample (a seeded dev 400 plus every answerable report), the
+    metrics, replay and the expectations.
+* `arms/llm_ser.py` is the runner: pinned GGUFs, llama.cpp on 3 cores, greedy decoding
+  under a JSON-schema grammar, per-variant `FROZEN.json` bundles, resumable by report id.
+* `arms/score_llm.py` holds the sample, schemas, strict parsing, the quote byte check,
+  and the raw and verified decisions.
+* `arms/test_llm.py` has 17 tests and uses a fake model.
+
 ## phase 1b: the rulebook in Adj-Lang, the equivalence test; phase 2 pre-registered (2026-12-17)
 
 * `rulebook/seriousness.adj` holds the section-5.2 rules as Adj-Lang Horn clauses, with
