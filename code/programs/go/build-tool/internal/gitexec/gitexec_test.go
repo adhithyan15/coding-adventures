@@ -13,19 +13,20 @@ import (
 )
 
 func TestArgs(t *testing.T) {
+	global := []string{
+		"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
+		"-c", "diff.submodule=short", "-c", "core.alternateRefsCommand=",
+		"-c", "credential.helper=", "-c", "core.askPass=",
+	}
 	cases := []struct {
 		sub  string
 		args []string
 		want []string
 	}{
-		{"diff", []string{"--name-only", "a...b", "--"}, []string{
-			"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-			"diff", "--no-ext-diff", "--no-textconv", "--name-only", "a...b", "--",
-		}},
-		{"ls-files", []string{"-z"}, []string{
-			"--no-pager", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
-			"ls-files", "-z",
-		}},
+		{"diff", []string{"--name-only", "a...b", "--"}, append(append([]string{}, global...),
+			"diff", "--no-ext-diff", "--no-textconv", "--submodule=short", "--name-only", "a...b", "--",
+		)},
+		{"ls-files", []string{"-z"}, append(append([]string{}, global...), "ls-files", "-z")},
 	}
 	for _, c := range cases {
 		if got := Args(c.sub, c.args...); !reflect.DeepEqual(got, c.want) {
@@ -35,8 +36,8 @@ func TestArgs(t *testing.T) {
 }
 
 func TestEnvOverridesInheritedValues(t *testing.T) {
-	t.Setenv("GIT_ALLOW_PROTOCOL", "file:https")
-	t.Setenv("GIT_NO_LAZY_FETCH", "0")
+	t.Setenv("GIT_ALLOW_PROTOCOL", "file:https:ext")
+	t.Setenv("GIT_TERMINAL_PROMPT", "1")
 	env := Env()
 	// Go's exec keeps the last value of a duplicated key, so the hardening
 	// must come after the inherited entries.
@@ -45,7 +46,7 @@ func TestEnvOverridesInheritedValues(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		last[k] = v
 	}
-	for k, want := range map[string]string{"GIT_ALLOW_PROTOCOL": "", "GIT_NO_LAZY_FETCH": "1", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"} {
+	for k, want := range map[string]string{"GIT_ALLOW_PROTOCOL": "https", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"} {
 		if got, ok := last[k]; !ok || got != want {
 			t.Errorf("%s = %q, want %q", k, got, want)
 		}

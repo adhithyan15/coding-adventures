@@ -14,6 +14,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 )
 
 type hostileRepo struct {
@@ -131,9 +133,9 @@ func TestBuildToolGitIgnoresRepositoryConfigPrograms(t *testing.T) {
 	if h.tripped() {
 		t.Fatal("GetChangedFilesWithStatus (name-status and the BUILD-front -G pass) ran a program named by the repository's config")
 	}
-	diff := getFileDiff(h.dir, "base", "code/packages/go/demo/ci.txt")
-	if !strings.Contains(diff, "-one") || !strings.Contains(diff, "+two") {
-		t.Fatalf("getFileDiff = %q", diff)
+	diff, err := getFileDiff(h.dir, "base", "code/packages/go/demo/ci.txt")
+	if err != nil || !strings.Contains(diff, "-one") || !strings.Contains(diff, "+two") {
+		t.Fatalf("getFileDiff = %q, %v", diff, err)
 	}
 	if h.tripped() {
 		t.Fatal("getFileDiff ran a program named by the repository's config")
@@ -160,16 +162,155 @@ func TestBuildToolGitDoesNotLazyFetch(t *testing.T) {
 	if !h.tripped() {
 		t.Fatal("negative control: a plain diff did not lazy-fetch")
 	}
-	// The build tool: no fetch. The diff fails, which callers already treat
-	// as "no usable answer" and fall back conservatively.
+	// The build tool may lazy-fetch, but over https only, so this file
+	// remote is refused: the diff fails (callers fall back conservatively)
+	// and upload-pack never runs.
 	if _, _, err := GetChangedFilesWithStatus(h.dir, "base"); err == nil {
 		t.Fatal("expected the diff to fail without the missing object")
 	}
 	if h.tripped() {
-		t.Fatal("the build tool's git lazy-fetched, running remote.origin.uploadpack")
+		t.Fatal("the build tool's git fetched over a non-https transport, running remote.origin.uploadpack")
 	}
-	_ = getFileDiff(h.dir, "base", "code/packages/go/demo/ci.txt")
+	if _, err := getFileDiff(h.dir, "base", "code/packages/go/demo/ci.txt"); err == nil {
+		t.Fatal("getFileDiff answered without the missing object")
+	}
 	if h.tripped() {
-		t.Fatal("getFileDiff lazy-fetched")
+		t.Fatal("getFileDiff fetched over a non-https transport")
+	}
+	// A CI-workflow patch that cannot be read (here, git fails outright
+	// because the directory is not a repository) selects every toolchain,
+	// never none.
+	notRepo := t.TempDir()
+	if _, err := getFileDiff(notRepo, "base", CIWorkflowPath); err == nil {
+		t.Fatal("getFileDiff answered outside a repository")
+	}
+	change := AnalyzeCIWorkflowChanges(notRepo, "base")
+	if change.RequiresFullRebuild || len(change.Toolchains) != len(ciWorkflowToolchainMarkers) {
+		t.Fatalf("unreadable ci.yml patch = %+v, want every toolchain", change)
+	}
+}
+
+// TestBuildToolGitFetchRunsNoConfiguredProgram: when a lazy fetch is
+// allowed (CI's partial clone needs one over https), the fetch must still
+// run no program the repository's config names. A file remote stands in for
+// https here, by allowing the file transport in this test only; the -c
+// overrides are what is under test.
+func TestBuildToolGitFetchRunsNoConfiguredProgram(t *testing.T) {
+	h, trap := newHostileRepo(t)
+	h.git("config", "--unset", "diff.external")
+	h.git("config", "--unset", "core.fsmonitor")
+	h.git("config", "--unset", "diff.trap.textconv")
+	partial := filepath.Join(filepath.Dir(h.dir), "partial")
+	h.git("config", "uploadpack.allowFilter", "true")
+	cmd := exec.Command("git", "clone", "-q", "--filter=blob:none", "--no-checkout", "file://"+h.dir, partial)
+	cmd.Env = h.env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v\n%s", err, out)
+	}
+	p := hostileRepo{t: t, dir: partial, marker: h.marker, env: h.env}
+	p.git("branch", "base", "origin/base")
+	alternate := filepath.Join(filepath.Dir(h.dir), "alternate")
+	run(t, filepath.Dir(h.dir), h.env, "git", "init", "-q", alternate)
+	p.write(".git/objects/info/alternates", filepath.Join(alternate, ".git", "objects")+"\n")
+	p.git("config", "core.alternateRefsCommand", trap)
+	p.git("config", "credential.helper", "!"+trap)
+	p.git("config", "core.askPass", trap)
+
+	diffArgs := []string{"diff", "--no-ext-diff", "--no-textconv", "--unified=0", "base...origin/main", "--", "code/packages/go/demo/ci.txt"}
+	withFile := func(c *exec.Cmd) *exec.Cmd {
+		c.Env = append(c.Env, "GIT_ALLOW_PROTOCOL=file")
+		return c
+	}
+	// Negative control: a lazy fetch without the overrides runs the
+	// alternate-refs program.
+	plain := withFile(exec.Command("git", diffArgs...))
+	plain.Dir = partial
+	plain.Env = append(h.env, plain.Env...)
+	_ = plain.Run()
+	if !p.tripped() {
+		t.Fatal("negative control: a lazy fetch did not run core.alternateRefsCommand")
+	}
+	// Fresh partial clone, so the blob is missing again.
+	if err := os.RemoveAll(partial); err != nil {
+		t.Fatal(err)
+	}
+	cmd = exec.Command("git", "clone", "-q", "--filter=blob:none", "--no-checkout", "file://"+h.dir, partial)
+	cmd.Env = h.env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("clone: %v\n%s", err, out)
+	}
+	p.git("branch", "base", "origin/base")
+	p.write(".git/objects/info/alternates", filepath.Join(alternate, ".git", "objects")+"\n")
+	p.git("config", "core.alternateRefsCommand", trap)
+	p.git("config", "credential.helper", "!"+trap)
+	p.git("config", "core.askPass", trap)
+
+	hardened := gitexec.Command(partial, "diff", "--unified=0", "base...origin/main", "--", "code/packages/go/demo/ci.txt")
+	hardened = withFile(hardened)
+	out, err := hardened.Output()
+	if err != nil || !strings.Contains(string(out), "+two") {
+		t.Fatalf("hardened lazy-fetch diff = %q, %v", out, err)
+	}
+	if p.tripped() {
+		t.Fatal("a hardened lazy fetch ran a program named by the repository's config")
+	}
+	// The credential-helper override on its own, through credential fill.
+	fill := gitexec.Command(partial, "credential", "fill")
+	fill.Stdin = strings.NewReader("protocol=https\nhost=example.invalid\n\n")
+	_ = fill.Run()
+	if p.tripped() {
+		t.Fatal("credential fill ran the repository's credential.helper")
+	}
+}
+
+// TestBuildToolGitSubmoduleDiffRunsNoConfiguredProgram: with
+// diff.submodule=diff, a patch diff of a submodule starts a child git diff
+// inside the submodule. That child would not inherit --no-ext-diff, and it
+// reads the submodule's own config.
+func TestBuildToolGitSubmoduleDiffRunsNoConfiguredProgram(t *testing.T) {
+	h, trap := newHostileRepo(t)
+	h.git("config", "--unset", "diff.external")
+	h.git("config", "--unset", "core.fsmonitor")
+	h.git("config", "--unset", "diff.trap.textconv")
+	sub := filepath.Join(filepath.Dir(h.dir), "sub")
+	s := hostileRepo{t: t, dir: sub, marker: h.marker, env: h.env}
+	if err := os.MkdirAll(sub, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	s.git("init", "-q", "-b", "main")
+	s.write("x.txt", "one\n")
+	s.git("add", "-A")
+	s.git("commit", "-qm", "one")
+	h.git("-c", "protocol.file.allow=always", "submodule", "add", "-q", sub, "sub")
+	h.git("commit", "-qm", "add sub")
+	h.git("branch", "-f", "base")
+	s.write("x.txt", "two\n")
+	s.git("commit", "-qam", "two")
+	inner := hostileRepo{t: t, dir: filepath.Join(h.dir, "sub"), marker: h.marker, env: h.env}
+	inner.git("-c", "protocol.file.allow=always", "pull", "-q", "origin", "main")
+	h.git("commit", "-qam", "bump sub")
+	h.git("config", "diff.submodule", "diff")
+	inner.git("config", "diff.external", trap)
+
+	// Negative control: --no-ext-diff alone does not reach the child.
+	h.plainGit("diff", "--no-ext-diff", "--no-textconv", "--unified=0", "base...HEAD", "--", "sub")
+	if !h.tripped() {
+		t.Fatal("negative control: the submodule's diff.external did not fire")
+	}
+	if _, err := getFileDiff(h.dir, "base", "sub"); err != nil {
+		t.Fatal(err)
+	}
+	if h.tripped() {
+		t.Fatal("getFileDiff ran the submodule's diff.external")
+	}
+}
+
+func run(t *testing.T, dir string, env []string, name string, args ...string) {
+	t.Helper()
+	cmd := exec.Command(name, args...)
+	cmd.Dir = dir
+	cmd.Env = env
+	if out, err := cmd.CombinedOutput(); err != nil {
+		t.Fatalf("%s %v: %v\n%s", name, args, err, out)
 	}
 }

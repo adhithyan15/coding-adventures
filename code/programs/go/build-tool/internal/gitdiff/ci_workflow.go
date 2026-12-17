@@ -118,8 +118,26 @@ var ciWorkflowUnsafeMarkers = []string{
 
 // AnalyzeCIWorkflowChanges reads the current ci.yml patch against diffBase and
 // classifies it as either toolchain-scoped or shared.
+//
+// If git cannot produce the patch, the answer is every toolchain: an empty
+// patch would read as "no toolchain-scoped change" and leave the edited
+// toolchain setup unexercised, so a failure must not look like that.
 func AnalyzeCIWorkflowChanges(repoRoot, diffBase string) CIWorkflowChange {
-	return AnalyzeCIWorkflowPatch(getFileDiff(repoRoot, diffBase, CIWorkflowPath))
+	patch, err := getFileDiff(repoRoot, diffBase, CIWorkflowPath)
+	if err != nil {
+		return allToolchains()
+	}
+	return AnalyzeCIWorkflowPatch(patch)
+}
+
+// allToolchains is the conservative answer: every toolchain this file
+// knows how to recognise.
+func allToolchains() CIWorkflowChange {
+	change := CIWorkflowChange{Toolchains: make(map[string]bool, len(ciWorkflowToolchainMarkers))}
+	for toolchain := range ciWorkflowToolchainMarkers {
+		change.Toolchains[toolchain] = true
+	}
+	return change
 }
 
 // AnalyzeCIWorkflowPatch classifies a ci.yml patch. Conservative fallback:
@@ -328,7 +346,10 @@ func mergeToolchainSet(dst, src map[string]bool) {
 	}
 }
 
-func getFileDiff(repoRoot, diffBase, relativePath string) string {
+// getFileDiff returns the zero-context patch of one file since diffBase,
+// trying the merge base first and the two tips second. An error means git
+// gave no usable answer, which callers must not read as "no change".
+func getFileDiff(repoRoot, diffBase, relativePath string) (string, error) {
 	// gitexec adds --no-ext-diff and --no-textconv: a patch-mode diff would
 	// otherwise run diff.external or a textconv driver named by the
 	// repository's own config (issue #21793).
@@ -336,10 +357,10 @@ func getFileDiff(repoRoot, diffBase, relativePath string) string {
 	if err != nil {
 		out, err = gitexec.Command(repoRoot, "diff", "--unified=0", diffBase, "HEAD", "--", relativePath).Output()
 		if err != nil {
-			return ""
+			return "", err
 		}
 	}
-	return string(out)
+	return string(out), nil
 }
 
 // SortedToolchains returns the toolchain keys in a stable order for logging.

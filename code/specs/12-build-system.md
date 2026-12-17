@@ -401,11 +401,21 @@ git diff --no-renames --name-only -z <base>...HEAD --
 Every implementation MUST read paths as raw, NUL-delimited records (`-z`). Without it Git C-quotes any path holding non-ASCII bytes, `"`, `\` or a control character, the quoted text matches no package prefix, and the owning package is silently not selected. Paths are never trimmed or split on newlines. Rename detection MUST be off (`--no-renames`), so a rename lists both its old and its new path. A tool that needs each path's status uses `--name-status` in place of `--name-only`. The revisions MUST be closed with `--`, so that a committed file named like a revision cannot make Git refuse to answer.
 
 Git MUST NOT be able to run a program that the repository's own `.git/config` names. An earlier build step with write access to the checkout could plant one. Every git command an implementation runs therefore:
-- prepends `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null`, since command-line settings outrank every configuration file;
-- passes `--no-ext-diff --no-textconv` to every `diff`, including `-G` and patch-mode diffs, which otherwise run `diff.external` and textconv drivers;
-- sets `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`, so a repository claiming to be a partial clone cannot make a diff fetch a missing object and run `remote.*.uploadpack`.
 
-The user's own system and global configuration still apply. The Go tool routes every git command through `internal/gitexec`, and a test forbids starting git anywhere else (#21793). The other implementations are tracked in #21847.
+- prepends:
+  - `--no-pager`;
+  - `-c core.fsmonitor=false`;
+  - `-c core.hooksPath=/dev/null`;
+  - `-c diff.submodule=short`;
+  - `-c core.alternateRefsCommand=`;
+  - `-c credential.helper=`;
+  - `-c core.askPass=`.
+
+  Command-line settings outrank every configuration file and reach the child processes git starts.
+- passes `--no-ext-diff --no-textconv --submodule=short` to every `diff`, including `-G` and patch-mode diffs. These otherwise run `diff.external`, textconv drivers, or a child diff inside a submodule.
+- sets `GIT_ALLOW_PROTOCOL=https`, so a lazy fetch in a partial clone (CI checks out with `blob:none`) uses https only and never runs `remote.*.uploadpack` or `core.sshCommand`.
+
+The user's own system and global configuration still apply. A diff that git cannot complete MUST NOT be read as "no change": the Go tool selects every toolchain when it cannot read the CI workflow's patch. The Go tool routes every git command through `internal/gitexec`, and a test forbids starting git anywhere else (#21793). The other implementations are tracked in #21847.
 
 An implementation MUST keep two outcomes apart: Git **answered with no paths** (an empty diff: the branch's tree equals its base) and Git **gave no usable answer** (it exited non-zero, or its output could not be decoded completely). An empty diff is a real answer and selects nothing ("nothing to build"). Only a failure may take the conservative fallback (the hash-based cache, or a `null` affected set in a plan), and a failure MUST be reported loudly, because on a fresh CI runner that fallback rebuilds every package. A change source that returns the same empty list for both, leaving the caller to test its length, turns every empty pull request into a full rebuild; the Go tool's `gitdiff.GetChangedFilesWithStatus` returns an `error` for this reason.
 

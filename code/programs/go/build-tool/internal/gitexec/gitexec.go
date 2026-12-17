@@ -23,19 +23,32 @@
 //
 // Every command gets, before the subcommand:
 //
-//	--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null
+//	--no-pager
+//	-c core.fsmonitor=false           no file-system monitor program
+//	-c core.hooksPath=/dev/null       no hooks
+//	-c diff.submodule=short           a submodule diff never starts a child
+//	                                  "git diff" inside the submodule, which
+//	                                  would not inherit --no-ext-diff and
+//	                                  would read the submodule's own config
+//	-c core.alternateRefsCommand=     a lazy fetch in a repository with
+//	                                  alternates runs this program
+//	-c credential.helper=             (empty) clears the helper list, so a
+//	                                  fetch runs no configured helper
+//	-c core.askPass=                  no configured password program
 //
 // Command-line -c settings take precedence over every configuration file,
-// so the repository cannot turn them back on. A diff also gets
+// so the repository cannot turn them back on; they also reach the child
+// processes git starts (through GIT_CONFIG_PARAMETERS). A diff also gets
 //
-//	--no-ext-diff --no-textconv
+//	--no-ext-diff --no-textconv --submodule=short
 //
 // right after "diff". The environment is the inherited one, plus:
 //
-//	GIT_NO_LAZY_FETCH=1        never fetch a missing object
-//	GIT_ALLOW_PROTOCOL=        (empty) no transport at all; repository
-//	                           config cannot override this, and older gits
-//	                           that predate GIT_NO_LAZY_FETCH honour it
+//	GIT_ALLOW_PROTOCOL=https   a lazy fetch (CI checks out a blob:none
+//	                           partial clone, so a patch diff needs one) may
+//	                           use https only: no file, ssh or ext transport,
+//	                           so no remote.*.uploadpack or core.sshCommand
+//	                           runs. Repository config cannot widen this.
 //	GIT_TERMINAL_PROMPT=0      never wait for a password
 //	GIT_OPTIONAL_LOCKS=0       do not write the index while reading
 //
@@ -61,15 +74,18 @@ var globalArgs = []string{
 	"--no-pager",
 	"-c", "core.fsmonitor=false",
 	"-c", "core.hooksPath=" + nullDevice,
+	"-c", "diff.submodule=short",
+	"-c", "core.alternateRefsCommand=",
+	"-c", "credential.helper=",
+	"-c", "core.askPass=",
 }
 
 // diffArgs go right after "diff".
-var diffArgs = []string{"--no-ext-diff", "--no-textconv"}
+var diffArgs = []string{"--no-ext-diff", "--no-textconv", "--submodule=short"}
 
 // hardenedEnv is appended to the inherited environment.
 var hardenedEnv = []string{
-	"GIT_NO_LAZY_FETCH=1",
-	"GIT_ALLOW_PROTOCOL=",
+	"GIT_ALLOW_PROTOCOL=https",
 	"GIT_TERMINAL_PROMPT=0",
 	"GIT_OPTIONAL_LOCKS=0",
 }
@@ -79,8 +95,8 @@ var hardenedEnv = []string{
 // exact command.
 //
 //	Args("diff", "--name-only", "a...b")
-//	  → --no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null
-//	    diff --no-ext-diff --no-textconv --name-only a...b
+//	  → --no-pager -c core.fsmonitor=false … -c core.askPass=
+//	    diff --no-ext-diff --no-textconv --submodule=short --name-only a...b
 func Args(subcommand string, args ...string) []string {
 	out := make([]string, 0, len(globalArgs)+1+len(diffArgs)+len(args))
 	out = append(out, globalArgs...)

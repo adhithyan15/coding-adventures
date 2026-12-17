@@ -14,9 +14,13 @@ programs that git then runs while reading:
   `.gitattributes`): it runs on patch-mode diffs, and also on
   `git diff -G<regex>`, even with `--name-only`.
 - **`core.fsmonitor`:** it runs when git consults the working tree.
-- **`remote.<name>.uploadpack`, `core.sshCommand` and credential helpers:** in
-  a repository that declares `extensions.partialClone`, a diff that needs a
-  missing object fetches it on demand, which runs these.
+- **`remote.<name>.uploadpack`, `core.sshCommand`, `core.alternateRefsCommand`
+  and credential helpers:** in a repository that declares
+  `extensions.partialClone`, a diff that needs a missing object fetches it
+  on demand, which runs these.
+- **`diff.submodule=diff`:** a patch diff of a submodule starts a child
+  `git diff` inside the submodule. That child does not inherit
+  `--no-ext-diff`, and it reads the submodule's own config.
 
 Any earlier build step with write access to the checkout can plant one. The
 build tool's next "read" then runs it with the build tool's authority. Two
@@ -28,12 +32,21 @@ cases were found this way, both in the Go build tool:
 **The fix.** Send every git command through one helper (`internal/gitexec`
 in the Go tool). The helper:
 
-- prepends `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null`,
-  because command-line `-c` outranks every config file;
-- adds `--no-ext-diff --no-textconv` to every `diff`;
-- sets `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`. Each is
-  sufficient alone. Repository config can override `protocol.allow` but not
-  the environment variable.
+- prepends `--no-pager` and the `-c` settings `core.fsmonitor=false`,
+  `core.hooksPath=/dev/null`, `diff.submodule=short`,
+  `core.alternateRefsCommand=`, `credential.helper=` and `core.askPass=`.
+  Command-line `-c` outranks every config file and reaches child gits; flags
+  do not reach them.
+- adds `--no-ext-diff --no-textconv --submodule=short` to every `diff`;
+- sets `GIT_ALLOW_PROTOCOL=https`.
+
+Do not simply forbid lazy fetch with `GIT_NO_LAZY_FETCH=1`. CI checks out a
+`blob:none` partial clone, so a patch diff needs one. The first version of
+the fix did forbid it, and the CI-workflow patch then silently came back
+empty. Allow https only, and blank the fetch-time programs.
+
+Also make callers fail closed when git cannot answer. The empty patch read
+as "no toolchain changed".
 
 A ratchet test then fails on any other `exec.Command("git", ...)`.
 

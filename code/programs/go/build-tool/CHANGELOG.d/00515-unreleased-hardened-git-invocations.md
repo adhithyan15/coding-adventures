@@ -15,27 +15,51 @@ A repository's own `.git/config` could make those commands run programs:
   missing object, which ran `remote.*.uploadpack`.
 
 `gitexec.Command` closes all of these:
-- it prepends `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null`;
-- it adds `--no-ext-diff --no-textconv` to every `diff`;
-- it appends `GIT_NO_LAZY_FETCH=1`, an empty `GIT_ALLOW_PROTOCOL`,
-  `GIT_TERMINAL_PROMPT=0` and `GIT_OPTIONAL_LOCKS=0` to the inherited
-  environment.
+
+- It prepends these global options:
+  - `--no-pager`
+  - `-c core.fsmonitor=false`
+  - `-c core.hooksPath=/dev/null`
+  - `-c diff.submodule=short`, so a submodule diff starts no child `git diff`
+    that would read the submodule's own config without `--no-ext-diff`
+  - `-c core.alternateRefsCommand=`, which a lazy fetch in a repository with
+    alternates otherwise runs
+  - `-c credential.helper=` and `-c core.askPass=`
+- It adds `--no-ext-diff --no-textconv --submodule=short` to every `diff`.
+- It appends these variables to the inherited environment:
+  - `GIT_ALLOW_PROTOCOL=https`: CI's `blob:none` partial clone still
+    lazy-fetches the blobs a patch diff needs, but only over https, never
+    the file, ssh or ext transports that run `remote.*.uploadpack` or
+    `core.sshCommand`
+  - `GIT_TERMINAL_PROMPT=0`
+  - `GIT_OPTIONAL_LOCKS=0`
 
 Command-line `-c` settings and these variables take precedence over
-repository configuration. The user's own system and global configuration
-(for example `safe.directory`) are still read.
+repository configuration. The `-c` settings also reach the child processes
+git starts. The user's own system and global configuration (for example
+`safe.directory`) are still read.
+
+`AnalyzeCIWorkflowChanges` now fails closed. If git cannot produce the
+`ci.yml` patch, every toolchain is selected. Before this change an
+unreadable patch read as "no toolchain-scoped change".
 
 Tests:
-- Two real-git tests plant the traps and run the build tool's own entry
-  points. Each has a negative control showing that a plain git command trips
-  the trap.
-  - `GetChangedFilesWithStatus` (with a BUILD-front change, so the `-G` pass
-    runs) and `getFileDiff` against `diff.external`, `core.fsmonitor` and a
-    textconv driver.
-  - The same entry points against a partial clone with a missing tree and a
-    planted upload-pack.
+
+- Real-git tests through the build tool's own entry points. Each has a
+  negative control showing that the unhardened command trips the trap:
+  - `diff.external`, `core.fsmonitor` and textconv, through
+    `GetChangedFilesWithStatus` (including the BUILD-front `-G` pass) and
+    `getFileDiff`;
+  - a partial clone with a missing tree and a planted upload-pack over the
+    file transport;
+  - a lazy fetch that is allowed to proceed while
+    `core.alternateRefsCommand`, `credential.helper` and `core.askPass` are
+    planted;
+  - `diff.submodule=diff` with a planted `diff.external` in the submodule's
+    own config;
+  - fail-closed toolchain selection when the patch cannot be read.
 - A ratchet test fails if any non-test file outside `internal/gitexec` calls
-  `exec.Command("git", ...)`. A planted call confirmed it fails.
+  `exec.Command("git", ...)`. A planted call confirmed it works.
 
 The neutral, injected source-control port (`go/source-control`, KILN19)
 replaces this package once change detection is routed through it (#21781).
