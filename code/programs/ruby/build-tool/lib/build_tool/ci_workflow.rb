@@ -1,7 +1,7 @@
 # frozen_string_literal: true
 
-require "open3"
 require "set"
+require_relative "git_exec"
 
 module BuildTool
   module CIWorkflow
@@ -77,8 +77,25 @@ module BuildTool
       push: runs-on: strategy: upload-artifact
     ].freeze + ["git fetch origin main"]
 
+    # The answer when the ci.yml patch cannot be read: build everything.
+    UNREADABLE_CHANGE = Change.new(ALL_TOOLCHAINS.to_set.freeze, true)
+
+    # A configuration include pointed at a FIFO can block git forever; past
+    # this, the patch counts as unreadable.
+    DIFF_TIMEOUT_SECONDS = 30
+
+    # analyze_changes -- read the current ci.yml patch and classify it.
+    #
+    # The caller asks only when ci.yml is in the change list, so an answer
+    # with no lines to classify cannot be right. When git cannot produce the
+    # patch (a blob missing from a partial clone, which the hardened git
+    # never fetches; a timeout; a file header with no hunk), or produces an
+    # empty one, the answer is a full rebuild with every toolchain: an
+    # unreadable patch must never read as "no toolchain changed".
     def analyze_changes(root, diff_base)
-      analyze_patch(file_diff(root, diff_base, CI_WORKFLOW_PATH))
+      patch = file_diff(root, diff_base, CI_WORKFLOW_PATH)
+      return UNREADABLE_CHANGE if patch.nil? || patch.empty?
+      analyze_patch(patch)
     end
 
     def analyze_patch(patch)
@@ -206,15 +223,35 @@ module BuildTool
       line.start_with?("+", "-")
     end
 
+    # file_diff -- one file's zero-context patch since diff_base, or nil.
+    #
+    # The merge base is tried first and the two tips second. nil means git
+    # gave no usable answer, which callers must not read as "no change".
+    # GitExec adds --no-ext-diff --no-textconv (no program from the
+    # repository's config) and --no-color --text (color or a binary
+    # attribute cannot hide the lines).
     def file_diff(root, diff_base, relative_path)
-      [
-        ["git", "diff", "--unified=0", "#{diff_base}...HEAD", "--", relative_path],
-        ["git", "diff", "--unified=0", diff_base, "HEAD", "--", relative_path]
-      ].each do |cmd|
-        stdout, status = Open3.capture2(*cmd, chdir: root.to_s)
-        return stdout if status.success?
+      [true, false].each do |merge_base|
+        result = GitExec.diff_commits(root, diff_base, "HEAD", "--unified=0",
+          paths: [relative_path], merge_base: merge_base, timeout: DIFF_TIMEOUT_SECONDS)
+        next unless result.ok
+        patch = result.stdout.dup.force_encoding(Encoding::UTF_8)
+        return readable_patch?(patch) ? patch : nil
       end
-      ""
+      nil
+    end
+
+    # readable_patch? -- whether a patch is empty or carries hunks this
+    # module can classify. A file header with no "@@" hunk means git
+    # described the change some other way ("Binary files ... differ", a
+    # mode change); reading that as "no changed lines" would select no
+    # toolchain for a real edit.
+    #
+    #   ""                                     -> true  (no change)
+    #   "diff --git a/x b/x\n...@@ -1 +1 @@\n" -> true
+    #   "diff --git a/x b/x\nBinary files ..." -> false
+    def readable_patch?(patch)
+      patch.empty? || patch.start_with?("@@ ") || patch.include?("\n@@ ")
     end
   end
 end

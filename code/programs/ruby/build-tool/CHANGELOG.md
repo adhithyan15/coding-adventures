@@ -2,6 +2,40 @@
 
 All notable changes to the Ruby build tool are documented in this file.
 
+## Unreleased - hardened git invocations (#21847)
+
+Ports the reviewed Go and Python design. Every git command the build tool
+runs now goes through one helper, `BuildTool::GitExec`.
+
+- **Nothing in the repository can make git start a program.** Every call
+  passes `--no-pager --work-tree=.` and turns off `core.fsmonitor`,
+  `core.hooksPath`, `core.alternateRefsCommand`, `credential.helper` and
+  `core.askPass`. Diffs add `--no-ext-diff --no-textconv
+  --submodule=short --ignore-submodules=none --no-color --text
+  --no-relative`. The environment sets `GIT_NO_LAZY_FETCH=1`, an empty
+  `GIT_ALLOW_PROTOCOL`, `GIT_TERMINAL_PROMPT=0`, `GIT_OPTIONAL_LOCKS=0` and
+  `GIT_NO_REPLACE_OBJECTS=1`, and stdin is closed. A missing object is never
+  fetched, over any transport: repository config would choose where the
+  fetch goes and which `http.*` settings it uses.
+- **Diffs are tree-to-tree only.** `GitExec.diff_commits` resolves each side
+  with `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes
+  the merge base itself, and diffs the two object ids. A working-tree diff
+  would run `filter.<driver>.clean`. Diff options come from an allowlist;
+  `GitExec.run_git` runs only `rev-parse` and `merge-base`.
+- **An unreadable `ci.yml` patch forces a full rebuild with every
+  toolchain.** Unreadable means git failed, timed out (30 seconds; a FIFO
+  `include.path` blocks forever), printed a file header with no hunk (binary
+  attribute, mode-only edit), or printed nothing for a file it had listed.
+  Before, each of these read as "no toolchain changed".
+- **A full rebuild requested by `ci.yml` now plans every package.** Before,
+  `build.rb` went on to map the other changed files to packages and, when
+  `ci.yml` changed alone, planned nothing.
+- `test/test_git_exec.rb` plants each trap in a hostile repository, checks
+  that an unhardened git falls for it (the negative control), then checks
+  that the build tool does not. Each layer is also tested on its own. A
+  Ripper ratchet rejects any other way of starting a program outside
+  `git_exec.rb` and `executor.rb`.
+
 ## Unreleased - raw change paths from git
 
 - The revisions are closed with `--`, so files committed under the same names as the revisions can no longer make `git diff` refuse to answer.
