@@ -1,6 +1,6 @@
 # Kiln
 
-The private native request assertion owner is an unwired provider foundation. It retains bounded caller intent and original product identity metadata; it does not attest to execution or activate audit output. Consumer integration remains separate.
+The private native request assertion owner retains bounded caller intent and original product identity metadata. Since #21728 it is wired to one consumer: the private, default-off native request audit described at the end of this README, which seals the inputs and products and compares them after successful cleanup, before publication. Every command and public wrapper still leaves it off. It does not attest to execution and grants no cache, SDK, site or Warrant authority.
 
 Kiln is a language-agnostic, content-addressed build system. The design is in
 [KILN00](../../../specs/KILN00-kiln-build-system.md); this program is its Go

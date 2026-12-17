@@ -25,16 +25,16 @@ reusable package, so you can pick up just the part you need.
 <!-- readme-stats:begin -->
 | Measure | Count |
 |---|---:|
-| Commits on `main` | 18,561 |
-| Packages | 6,019 |
+| Commits on `main` | 19,140 |
+| Packages | 6,281 |
 | Host language lanes | 18 |
-| Programs and apps | 228 |
-| Specifications | 2,578 |
-| Lesson files (one per recorded mistake) | 2,393 |
-| Packages with a capability manifest | 4,029 |
+| Programs and apps | 238 |
+| Specifications | 2,874 |
+| Lesson files (one per recorded mistake) | 2,934 |
+| Packages with a capability manifest | 4,317 |
 | Grammar families | 63 |
 
-As of `43904daec380` (2026-12-01).
+As of `54041a5d0b55` (2026-12-16).
 <!-- readme-stats:end -->
 
 Agent platforms are recorded in git: of the merged pull requests, 8,872 came
