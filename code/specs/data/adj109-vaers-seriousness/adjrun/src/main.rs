@@ -57,7 +57,9 @@ fn answers(src: &str) -> Result<Vec<String>, String> {
     for q in &lowered.queries {
         let dag = enumerate_all(q, &lowered.kb);
         if dag.truncated {
-            return Err(format!("search truncated for query {q}: refusing to report a partial answer set"));
+            return Err(format!(
+                "search truncated for query {q}: refusing to report a partial answer set"
+            ));
         }
         for p in &dag.proofs {
             out.insert(resolve(q, &p.bindings).to_string());
@@ -127,8 +129,12 @@ mod tests {
 
     #[test]
     fn uncertainty_alone_abstains_and_ablation_lets_it_through() {
-        let c = "relate case(c1)\nrelate fact(c1, f0, disability, uncertain, patient, unknown, none)";
-        assert_eq!(run(c), vec!["insufficient(c1)", "rejected(c1, f0, uncertainty)"]);
+        let c =
+            "relate case(c1)\nrelate fact(c1, f0, disability, uncertain, patient, unknown, none)";
+        assert_eq!(
+            run(c),
+            vec!["insufficient(c1)", "rejected(c1, f0, uncertainty)"]
+        );
         let off = run(&format!("{c}\nrelate gate_off(uncertainty)"));
         assert_eq!(off, vec!["met(c1, disability, f0)", "serious(c1)"]);
     }

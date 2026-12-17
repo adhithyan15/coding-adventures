@@ -40,6 +40,9 @@
   on stdin and prints every answer to each query as sorted ground terms.
   * It fails closed on a compile error or a truncated search.
   * It has five unit tests.
+  * It has its own BUILD (`cargo fmt --check`, clippy `-D warnings`, `cargo test --locked`),
+    README and CHANGELOG, so the build tool discovers it. CI's orphan-crate check refused a
+    Cargo.toml with no BUILD. `cargo fmt` rewrapped two lines; behaviour is unchanged.
 * `rulebook/equivalence.py` runs Python against Adj-Lang on the same cases:
   * every fact under all 32 gate subsets;
   * every pair of facts;
