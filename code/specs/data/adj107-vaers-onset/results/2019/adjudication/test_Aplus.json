@@ -1,0 +1,24 @@
+{
+ "adjudicated_wrong_rate": 0.1852,
+ "adjudicated_wrong_rate_range": [
+  0.1538,
+  0.2072
+ ],
+ "answered": 1238,
+ "arm": "A+",
+ "counts": {
+  "grammar": 0,
+  "oracle": 11,
+  "reader": 39,
+  "uncitable": 0
+ },
+ "oracle_share": 0.22,
+ "oracle_share_wilson": [
+  0.1275,
+  0.3524
+ ],
+ "raw_wrong_rate": 0.2375,
+ "sampled": 50,
+ "split": "test",
+ "wrong": 294
+}

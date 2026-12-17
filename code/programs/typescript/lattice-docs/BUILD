@@ -11,5 +11,5 @@ cd ../../../packages/typescript/lattice-ast-to-css && npm ci
 cd ../../../packages/typescript/lattice-parser && npm ci
 cd ../../../packages/typescript/lattice-transpiler && npm ci
 npm ci
-npx vitest run
+npm test
 npm run build

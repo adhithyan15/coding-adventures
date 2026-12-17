@@ -1,3 +1,4 @@
+# build-tool: deps=typescript/test-bootstrap
 # Chain-install every transitive `file:` dependency leaf-to-root, then self.
 # (CLAUDE.md: "BUILD files must install ALL transitive dependencies in
 #  leaf-to-root order".) The closure below was derived by walking the
@@ -24,12 +25,13 @@ cd ../state-machine && npm ci --quiet
 cd ../cli-builder && npm ci --quiet
 cd ../grammar-tools && npm ci --quiet
 cd ../lexer && npm ci --quiet
-cd ../excel-lexer && npm ci --quiet
+cd ../excel-lexer && npm ci --quiet && npm run build --silent
 cd ../parser && npm ci --quiet
-cd ../symbolic-ir && npm ci --quiet
-cd ../cas-pattern-matching && npm ci --quiet
-cd ../cas-simplify && npm ci --quiet
-cd ../symbolic-vm && npm ci --quiet
+cd ../symbolic-ir && npm ci --quiet && npm run build --silent
+cd ../cas-pattern-matching && npm ci --quiet && npm run build --silent
+cd ../cas-simplify && npm ci --quiet && npm run build --silent
+cd ../symbolic-vm && npm ci --quiet && npm run build --silent
 cd ../excel-parser && npm ci --quiet
 npm ci --quiet
-npx vitest run --coverage
+npm run build
+npm test

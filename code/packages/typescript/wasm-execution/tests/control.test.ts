@@ -5,7 +5,7 @@
  * by constructing small hand-built WASM programs and executing them.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { WasmExecutionEngine } from "../src/wasm_execution.js";
 import { i32 } from "../src/values.js";
 import type { FunctionBody } from "@coding-adventures/wasm-types";

@@ -1,26 +1,25 @@
 declare module "node:test" {
-  export function describe(name: string, fn: () => void | Promise<void>): void;
-  export function it(name: string, fn: () => void | Promise<void>): void;
-  export function test(name: string, fn: () => void | Promise<void>): void;
+  type Body = (...args: never[]) => void | Promise<void>;
+  interface Options { timeout?: number; skip?: boolean | string; todo?: boolean | string; only?: boolean }
+  interface Definer {
+    (name: string, fn?: Body): void;
+    (name: string, options: Options, fn?: Body): void;
+    skip: Definer;
+    only: Definer;
+    todo: Definer;
+  }
+  export const describe: Definer;
+  export const it: Definer;
+  export const test: Definer;
   export function beforeEach(fn: () => void | Promise<void>): void;
   export function afterEach(fn: () => void | Promise<void>): void;
   export function before(fn: () => void | Promise<void>): void;
   export function after(fn: () => void | Promise<void>): void;
 
-  export namespace describe {
-    export function only(name: string, fn: () => void | Promise<void>): void;
-    export function skip(name: string, fn: () => void | Promise<void>): void;
-  }
-
-  export namespace it {
-    export function only(name: string, fn: () => void | Promise<void>): void;
-    export function skip(name: string, fn: () => void | Promise<void>): void;
-  }
-
   const nodeTest: {
-    describe: typeof describe;
-    it: typeof it;
-    test: typeof test;
+    describe: Definer;
+    it: Definer;
+    test: Definer;
     beforeEach: typeof beforeEach;
     afterEach: typeof afterEach;
     before: typeof before;

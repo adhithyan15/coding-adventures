@@ -1,7 +1,11 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-(cd ../matrix && npm ci --quiet && npm run build --silent)
-(cd ../multi-directed-graph && npm ci --quiet)
-(cd ../neural-network && npm ci --quiet)
+npm ci --prefix ../matrix --quiet
+npm run build --prefix ../matrix --silent
+npm ci --prefix ../multi-directed-graph --quiet
+npm run build --prefix ../multi-directed-graph
+npm ci --prefix ../neural-network --quiet
+npm run build --prefix ../neural-network
 npm ci --quiet
-npx vitest run --coverage
+npm test
