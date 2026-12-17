@@ -624,7 +624,7 @@ A crate `code/packages/rust/ingot8-isa`, on `BvDomain` (`hw-proof::domain`), mir
 |---|---|
 | `step` | `Isa::step<D: BvDomain>`: **one definition of what an instruction does**, written once, read in two domains |
 | `state` | `State<V>`: `regs[7]`, `flags[4]`, `stack[8]` (14-bit words), `depth` (3), `halted`, `fault`; generic over the value type |
-| `opcodes` | the opcode table: length, mnemonic, class, bus-cycle count, defined-or-not, register and condition fields, for all 256 first bytes. **The data is `code/specs/data/ingot8/isa-table.tsv` (slice I8-03, committed and checked against both oracles by `ingot8-isa-table-check`); this module is built from that file (for example `include_str!`), never hand-copied. It becomes the `isa-table` brick, and it is NOT independent of the decoder it feeds**; see "What anchors the table" below |
+| `opcodes` | the opcode table: length, mnemonic, class, bus-cycle count, defined-or-not, register and condition fields, for all 256 first bytes. **The data is `code/specs/data/ingot8/isa-table.tsv` (slice I8-03, committed and compared against both oracles (exhaustive over the probe states) by `ingot8-isa-table-check`); this module is built from that file (for example `include_str!`), never hand-copied. It becomes the `isa-table` brick, and it is NOT independent of the decoder it feeds**; see "What anchors the table" below |
 | `concrete` | scalar and bit-sliced evaluation (64 cases per call) for lock-step and exhaustive checks |
 | `symbolic` | the same `step` as an AIG, for the miter, with an AND-count report |
 | `oracle` | the model as a `cpu_lockstep::Oracle` |

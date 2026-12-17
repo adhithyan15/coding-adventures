@@ -24,7 +24,7 @@ mod common;
 
 use coding_adventures_intel8008_simulator::Intel8008Error;
 use common::*;
-use ingot8_isa_table_check::{committed, MemAccess, Row};
+use ingot8_isa_table_check::{committed, parse, MemAccess, Row, TABLE_TSV};
 use std::collections::BTreeSet;
 
 /// Remove the operand data from an oracle mnemonic and normalise the separator:
@@ -562,4 +562,127 @@ fn the_two_oracles_agree_on_every_probe() {
         }
     }
     assert_eq!(compared, 256 * 6);
+}
+
+/// ## The single-column mutation sweep
+///
+/// Take every defined row, replace **one** of `length`, `class`, `dst`, `src`, `cond`, `sense`,
+/// `port`, `mem` or `bus` by every other value the column allows, and require that the mutant is
+/// caught: `parse` refuses the text, or the parsed row disagrees with the simulator. A mutant that
+/// slips past both is a column that nothing pins, so the test fails and names it.
+///
+/// Returns every mutant tried as `(byte, column, value, caught_by)`, with `caught_by` either
+/// `"parse"` or `"oracle"`, so the named cases below can be asserted by name.
+fn mutation_sweep() -> Vec<(u8, &'static str, String, &'static str)> {
+    const REG: [&str; 9] = ["-", "B", "C", "D", "E", "H", "L", "M", "A"];
+    const CLASSES: [&str; 17] = [
+        "MOV", "MVI", "INR", "DCR", "ALU", "ALUI", "ROT", "IN", "OUT", "JMP", "JCC", "CAL", "CCC",
+        "RET", "RCC", "RST", "HLT",
+    ];
+    let ports: Vec<String> = std::iter::once("-".to_string())
+        .chain((0..32).map(|p| p.to_string()))
+        .collect();
+    let mut buses: Vec<String> = Vec::new();
+    for n in 1..=3 {
+        let kinds = ["IF", "MR", "MW", "IO"];
+        let count = 4usize.pow(n);
+        for k in 0..count {
+            let parts: Vec<&str> = (0..n).map(|i| kinds[(k / 4usize.pow(i)) % 4]).collect();
+            buses.push(parts.join(","));
+        }
+    }
+    let columns: Vec<(&'static str, usize, Vec<String>)> = vec![
+        ("length", 2, ["1", "2", "3"].map(String::from).to_vec()),
+        ("class", 4, CLASSES.map(String::from).to_vec()),
+        ("dst", 5, REG.map(String::from).to_vec()),
+        ("src", 6, REG.map(String::from).to_vec()),
+        (
+            "cond",
+            7,
+            ["-", "C", "Z", "S", "P"].map(String::from).to_vec(),
+        ),
+        ("sense", 8, ["-", "T", "F"].map(String::from).to_vec()),
+        ("port", 9, ports),
+        ("mem", 10, ["-", "R", "W", "RW"].map(String::from).to_vec()),
+        ("bus", 12, buses),
+    ];
+    let mut sim = Cpu::sim();
+    let mut tried = Vec::new();
+    let mut slipped = Vec::new();
+    let table = committed();
+    for row in table.defined() {
+        let prefix = format!("0x{:02X}\t", row.byte);
+        let original = TABLE_TSV
+            .lines()
+            .find(|l| l.starts_with(&prefix))
+            .expect("row")
+            .to_string();
+        let cols: Vec<&str> = original.split('\t').collect();
+        for (name, index, values) in &columns {
+            for value in values {
+                if cols[*index] == value {
+                    continue;
+                }
+                let mut mutated = cols.clone();
+                mutated[*index] = value;
+                let text = TABLE_TSV.replace(&original, &mutated.join("\t"));
+                let caught_by = match parse(&text) {
+                    Err(_) => "parse",
+                    Ok(t) => {
+                        if check_row(&mut sim, &t.rows()[row.byte as usize], false).is_empty() {
+                            slipped.push(format!("{:#04x} {name}={value}", row.byte));
+                            "none"
+                        } else {
+                            "oracle"
+                        }
+                    }
+                };
+                tried.push((row.byte, *name, value.clone(), caught_by));
+            }
+        }
+    }
+    assert!(
+        slipped.is_empty(),
+        "{} single-column mutants slipped past parse and the oracle check:\n{}",
+        slipped.len(),
+        slipped.join("\n")
+    );
+    tried
+}
+
+#[test]
+fn every_single_column_mutant_of_a_defined_row_is_caught() {
+    let tried = mutation_sweep();
+    assert!(tried.len() > 10_000, "{} mutants", tried.len());
+    let caught = |byte: u8, column: &str, value: &str| {
+        tried
+            .iter()
+            .find(|(b, c, v, _)| *b == byte && *c == column && v == value)
+            .unwrap_or_else(|| panic!("{byte:#04x} {column}={value} was not tried"))
+            .3
+            != "none"
+    };
+    // The 27 mutants that slipped past review round 1: ANA A and ORA A with any other dst
+    // (14: seven letters and `-`, twice), OUT 25 and OUT 29 with any other src (12: six letters
+    // and `-`... see the loop), and the self-moves and `MOV M,L`.
+    for byte in [0xA7u8, 0xB7] {
+        for dst in ["-", "B", "C", "D", "E", "H", "L", "M"] {
+            assert!(caught(byte, "dst", dst), "{byte:#04x} dst={dst}");
+        }
+    }
+    for byte in [0x32u8, 0x3A] {
+        for src in ["-", "B", "C", "D", "E", "H", "L", "M"] {
+            assert!(caught(byte, "src", src), "{byte:#04x} src={src}");
+        }
+    }
+    for (byte, column, value) in [
+        (0x5Bu8, "dst", "D"),
+        (0x5B, "src", "D"),
+        (0x64, "dst", "L"),
+        (0x6D, "src", "H"),
+        (0x7F, "dst", "B"),
+        (0x75, "src", "H"),
+    ] {
+        assert!(caught(byte, column, value), "{byte:#04x} {column}={value}");
+    }
 }

@@ -1,8 +1,8 @@
-# ISA-ingot8-step-model - the Ingot-8 ISA step model (the specification side of the refinement check, ING07 6.5, rung `checked`)
+# ISA-ingot8-step-model - the Ingot-8 ISA step model (the specification side of the refinement check, ING07 6.5; target rung `checked`, reached only when I8-04a is written and run)
 
 **Status:** Written before the code (ING07 slice I8-03, issue #21799; epic #20816). The crate it
 specifies is `code/packages/rust/ingot8-isa` (slice I8-04a, **not written yet**). The data half of
-this slice, the 256-row `isa-table`, is committed and checked: section 7.
+this slice, the 256-row `isa-table`, is committed and compared against both oracles (exhaustive over the probe states used): section 7.
 **Reads with:** [ING07](ING07-ingot-8.md) (the chip: sections 3.5 and 3.6 the profile and subset,
 4.1 the state, 4.4 the execution model and cycles per instruction, 5 the model, 6.5 the refinement
 this model is the specification of), [ISA-ingot4-step-model](ISA-ingot4-step-model.md) (the
@@ -118,14 +118,14 @@ the table; section 7); the register letters and the condition come from the row.
 | **Halted** | If `halted`, nothing changes: `state' = state`, `fx` all zero, `cycles = 0`, **clocks = 1** (a one-clock stutter, ING07 6.5 `done_1 = halted`). The oracles return `Halted` and change nothing. | `tests/boundary.rs` `*_halt_rule` |
 | **Undefined** | If `defined(b0)` is false (the 63 undefined first bytes): **`halted <- 1`, `fault <- 1`, everything else unchanged, `pc` NOT advanced**, `cycles = 1`, `fx.fault = 1`. The oracles return `UnknownOpcode` and change nothing; the model's `fault` is the same event. Atomic: no register, flag, stack word, depth or `fx` write happens. | `tests/oracles.rs` `*_undefined_bytes_fault_atomically` |
 | `MOV d,s` | `d <- s` (either may be `M`, never both); no flags. 37 valid `(d,s)` slots; see F8. | table + `oracles.rs` |
-| `MVI d` | `d <- b1`; no flags. `d = M`: write `b1` to memory. table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
-| `INR d` / `DCR d` | `r = d +/- 1` (mod 256); `d <- r`; **`z s p` from `r`, `cy` unchanged**. `d = M`: read-modify-write. table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
-| `ALU s` (`ADD ADC SUB SBB ANA XRA ORA CMP`) | `b = s` (register, or `mval` for `M`); result `r` and flags as below; `A <- r` except `CMP`. table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
-| `ALUI` (`ADI ACI SUI SBI ANI XRI ORI CPI`) | the same eight operations with `b = b1`. table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
+| `MVI d` | `d <- b1`; no flags. `d = M`: write `b1` to memory. | table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
+| `INR d` / `DCR d` | `r = d +/- 1` (mod 256); `d <- r`; **`z s p` from `r`, `cy` unchanged**. `d = M`: read-modify-write. | table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
+| `ALU s` (`ADD ADC SUB SBB ANA XRA ORA CMP`) | `b = s` (register, or `mval` for `M`); result `r` and flags as below; `A <- r` except `CMP`. | table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
+| `ALUI` (`ADI ACI SUI SBI ANI XRI ORI CPI`) | the same eight operations with `b = b1`. | table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
 | rotates | `RLC`: `cy <- A[7]`, `A <- {A[6:0], A[7]}`. `RRC`: `cy <- A[0]`, `A <- {A[0], A[7:1]}`. `RAL`: `cy <- A[7]`, `A <- {A[6:0], cy_old}`. `RAR`: `cy <- A[0]`, `A <- {cy_old, A[7:1]}`. **`z s p` unchanged.** | source-read; checked by I8-04a |
 | `IN p` | `A <- pin`; no flags. | `oracles.rs` (A equals the port value) |
 | `OUT p` | `fx.io_we <- (p < 24)`, `io_port <- p`, `io_wdata <- A`; no flags, no state change. | F4 |
-| `JMP` | `pc <- target`. table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
+| `JMP` | `pc <- target`; depth unchanged. | `oracles.rs` (target, depth unchanged); the target formula: source-read, checked by I8-04a |
 | `Jcc` | `taken = (sense = T) ? flag : NOT flag`; if taken `pc <- target` else `pc <- pc'`. | `oracles.rs` over six flag setups |
 | `CAL` | push `pc'`, then `pc <- target` (below). | `oracles.rs` (target, depth, return address); overflow: F12 / source-read; checked by I8-04a |
 | `Ccc` | as `Jcc`, taken pushes. | as `CAL`, over six flag setups |
@@ -279,22 +279,22 @@ generated from the oracles' output**, and then checked against the oracles' *beh
 8). (ING07 section 5 said the table is "derived from the oracles' `Trace` output"; it is amended
 to agree.) **The one exception is the `mnemonic` column, which is a transcription of the oracle's
 own string** (operand data removed, `", "` written `","`), so it is *not* independent of the
-oracles; it is checked against both for equality. It is not independent of the decoder it feeds (ING07 section 5): a row wrong in the same way
+oracles; it is checked against both for equality. (The parser also requires every register letter, port and condition to agree with the mnemonic text rebuilt from them, so the letters are pinned even where no oracle can see them, and a number must be in canonical spelling, `IN` ports 0..=7 and `OUT` ports 17, 21, 25, 29.) It is not independent of the decoder it feeds (ING07 section 5): a row wrong in the same way
 in the table and in both oracles would survive, which is why "compatible" is defined by the oracles.
 
 ## 8. What the oracles can and cannot vote on
 
 The check is `code/packages/rust/ingot8-isa-table-check` (README there). It runs, for each of the
 256 first bytes, both oracles from chosen states reached by an executed prologue, and derives each
-table field from behaviour.
+table field from behaviour, with the exceptions the table below names.
 
 | Table field | Observed how | Both oracles? |
 |---|---|---|
 | `defined` | `UnknownOpcode`, state unchanged (atomic) | yes, 63 bytes, 2 states each |
 | `length` | `Trace::raw.len()`; program counter after a fall-through | yes |
 | `mnemonic` | `Trace::mnemonic` with operand data removed | yes |
-| `dst` | the set of registers ever changed (subset check, equality except for idempotent `ANA A`, `ORA A`, `MOV r,r`) | yes |
-| `src`, implicit reads | each of 7 registers perturbed (5 masks x 3 setups on the simulator; 3 masks x 2 setups on the gate-level model, which is slow): does the outcome move | yes (see below) |
+| `dst` | the set of registers ever changed (subset check, equality except for idempotent `ANA A`, `ORA A`, `MOV r,r`) | yes, except those three: **the letters of rows whose effect is invisible are pinned by the parser's mnemonic rule (section 7), not by an oracle** |
+| `src`, implicit reads | each of 7 registers perturbed (5 masks x 3 setups on the simulator; 3 masks x 2 setups on the gate-level model, which is slow): does the outcome move | yes (see below), except `src` of `OUT 25` and `OUT 29` (no read is observable) and of `MOV r,r`, `SUB A`, `SBB A`, `XRA A`, `CMP A`: pinned by the parser's mnemonic rule |
 | `cond`, `sense` | taken or not over six flag setups; all eight (flag, sense) pairs told apart | yes |
 | `port` | `IN`: the port value reaches `A`; `OUT`: exactly latch `p` changes, none for 25 and 29 | yes |
 | `mem` | written: a byte changes at `M` and nowhere else; read: changing the byte at `M` changes the outcome | yes |

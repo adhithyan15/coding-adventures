@@ -35,9 +35,13 @@
 //! 0x04  0       1      -         UNDEF -   -   -    -     -    -   1      IF
 //! ```
 //!
-//! Every field is a *fact the oracles can be asked about*: the tests derive each one by running
-//! an oracle, never by reading this file. The one exception is the bus-cycle count, which no
-//! oracle counts; it is a function of facts the oracles do show (length, memory access, port).
+//! Almost every field is a *fact the oracles can be asked about*: the tests derive it by running
+//! an oracle, never by reading this file. Three groups are pinned another way, and the README
+//! and the contract say so: the bus-cycle list (no oracle counts bus cycles; it is a function of
+//! facts the oracles do show: length, memory access, port); the register letters of rows whose
+//! effect is invisible (`MOV E,E`, `ANA A`, `ORA A`, `OUT 25`/`OUT 29`'s source), which the
+//! parser pins by rebuilding the mnemonic from them; and the mnemonic text itself, a
+//! transcription that the oracle's own mnemonic head is compared against.
 
 #![forbid(unsafe_code)]
 
@@ -276,6 +280,8 @@ pub fn parse(text: &str) -> Result<IsaTable, TableError> {
             .strip_prefix("0x")
             .filter(|h| h.len() == 2)
             .and_then(|h| u8::from_str_radix(h, 16).ok())
+            // Canonical text only: `0x0a`, `0x+1` and the like are not the byte's spelling.
+            .filter(|b| format!("0x{b:02X}") == cols[0])
             .ok_or_else(|| bad(line, "byte", cols[0]))?;
         if byte as usize != rows.len() {
             return Err(TableError::OutOfOrder { line });
@@ -304,7 +310,8 @@ pub fn parse(text: &str) -> Result<IsaTable, TableError> {
             p => Some(
                 p.parse::<u8>()
                     .ok()
-                    .filter(|n| *n < 32)
+                    // `+17` and `017` parse as 17 but are not its canonical spelling.
+                    .filter(|n| *n < 32 && n.to_string() == p)
                     .ok_or_else(|| bad(line, "port", p))?,
             ),
         };
@@ -318,7 +325,7 @@ pub fn parse(text: &str) -> Result<IsaTable, TableError> {
         let cycles: usize = cols[11]
             .parse()
             .ok()
-            .filter(|n| (1..=3).contains(n))
+            .filter(|n: &usize| (1..=3).contains(n) && n.to_string() == cols[11])
             .ok_or_else(|| bad(line, "cycles", cols[11]))?;
         let bus: Vec<String> = cols[12].split(',').map(str::to_string).collect();
         if bus
@@ -378,17 +385,73 @@ pub fn parse(text: &str) -> Result<IsaTable, TableError> {
     Ok(IsaTable { rows })
 }
 
+/// The eight ALU operation names, in `ooo` order, and the eight immediate forms.
+const ALU_NAMES: [&str; 8] = ["ADD", "ADC", "SUB", "SBB", "ANA", "XRA", "ORA", "CMP"];
+const ALUI_NAMES: [&str; 8] = ["ADI", "ACI", "SUI", "SBI", "ANI", "XRI", "ORI", "CPI"];
+const ROT_NAMES: [&str; 4] = ["RLC", "RRC", "RAL", "RAR"];
+/// `IN` reaches ports 0..=7 and `OUT` ports 8..=31; the table lists the four OUT ports that
+/// exist as first bytes (`0x22`, `0x2A`, `0x32`, `0x3A`).
+const IN_PORTS: [u8; 8] = [0, 1, 2, 3, 4, 5, 6, 7];
+const OUT_PORTS: [u8; 4] = [17, 21, 25, 29];
+
+/// ## The mnemonic is rebuilt from the other columns
+///
+/// For every class that names registers, the mnemonic text must equal the text rebuilt from
+/// `class`, `dst`, `src`, `cond`, `sense` and `port`. That pins the letters of rows whose effect
+/// no oracle can show (`MOV E,E`, `ANA A`, `ORA A`: the register ends up unchanged however the
+/// letters are read), and ties `dst` and `src` to the mnemonic everywhere else. It also makes
+/// `dst` *required* where it exists: `MOV`, `MVI`, `INR`, `DCR`, `ROT` and `IN` always have one;
+/// an `ALU`/`ALUI` row has `A`, except a compare (`CMP`, `CPI`) which has none.
+fn check_registers_and_mnemonic(line: usize, row: &Row) -> Result<(), TableError> {
+    let err = |why| Err(TableError::Inconsistent { line, why });
+    let m = row.mnemonic.as_str();
+    let (dst, src) = (row.dst, row.src);
+    let reg = |c: Option<char>| c.map(String::from).unwrap_or_default();
+    let ok = match row.class.as_str() {
+        "MOV" => dst.is_some() && m == format!("MOV {},{}", reg(dst), reg(src)),
+        "MVI" => dst.is_some() && m == format!("MVI {}", reg(dst)),
+        "INR" | "DCR" => dst.is_some() && dst == src && m == format!("{} {}", row.class, reg(dst)),
+        "ROT" => dst == Some('A') && src == Some('A') && ROT_NAMES.contains(&m),
+        "IN" => dst == Some('A') && Some(m.to_string()) == row.port.map(|p| format!("IN {p}")),
+        "OUT" => src == Some('A') && Some(m.to_string()) == row.port.map(|p| format!("OUT {p}")),
+        "ALU" => {
+            let op = m.split(' ').next().unwrap_or("");
+            ALU_NAMES.contains(&op)
+                && m == format!("{op} {}", reg(src))
+                && dst == if op == "CMP" { None } else { Some('A') }
+        }
+        "ALUI" => ALUI_NAMES.contains(&m) && dst == if m == "CPI" { None } else { Some('A') },
+        "JCC" | "CCC" | "RCC" => {
+            let lead = &row.class[..1];
+            match (row.sense, row.cond) {
+                (Some(s), Some(c)) => m == format!("{lead}{s}{c}"),
+                _ => false,
+            }
+        }
+        "RST" => m
+            .strip_prefix("RST ")
+            .is_some_and(|n| n.len() == 1 && matches!(n.as_bytes()[0], b'0'..=b'7')),
+        // JMP, CAL, RET and HLT carry no register letters: the mnemonic is the class name.
+        _ => m == row.class,
+    };
+    if ok {
+        Ok(())
+    } else {
+        err("the mnemonic must equal the text rebuilt from class, dst, src, cond, sense and port")
+    }
+}
+
 /// ## The shape rules: which columns may be filled for which class
 ///
 /// "Not applicable" is a fact too, and a column filled where it does not apply is an error the
 /// oracle comparison could never see. So the parser enforces, per class:
 ///
-/// | column | present exactly when |
+/// | column | present when |
 /// |---|---|
-/// | `cond`, `sense` | class is `JCC`, `CCC` or `RCC` |
-/// | `port` | class is `IN` or `OUT`, and the mnemonic is `"<class> <port>"` |
+/// | `cond`, `sense` | class is `JCC`, `CCC` or `RCC` (and only then) |
+/// | `port` | class is `IN` (0..=7) or `OUT` (17, 21, 25, 29), and only then |
 /// | `src` | class is `MOV`, `ALU`, `INR`, `DCR`, `ROT` or `OUT` |
-/// | `dst` | class is `MOV`, `MVI`, `INR`, `DCR`, `ALU`, `ALUI`, `ROT` or `IN` (a compare has none) |
+/// | `dst` | class is `MOV`, `MVI`, `INR`, `DCR`, `ALU`, `ALUI`, `ROT` or `IN` (a compare has none); required where it exists, see [`check_registers_and_mnemonic`] |
 /// | `mem` | not `-` only for `MOV`, `MVI`, `INR`, `DCR`, `ALU` |
 ///
 /// and `dst = M` means the instruction writes `M`, `src = M` that it reads `M`, and an undefined
@@ -416,8 +479,9 @@ fn check_shape(line: usize, row: &Row) -> Result<(), TableError> {
         return err("port belongs to IN and OUT only");
     }
     if let Some(p) = row.port {
-        if row.mnemonic != format!("{class} {p}") {
-            return err("the mnemonic of IN and OUT is \"<class> <port>\"");
+        let allowed: &[u8] = if class == "IN" { &IN_PORTS } else { &OUT_PORTS };
+        if !allowed.contains(&p) {
+            return Err(bad(line, "port", &p.to_string()));
         }
     }
     if row.src.is_some() != matches!(class, "MOV" | "ALU" | "INR" | "DCR" | "ROT" | "OUT") {
@@ -430,6 +494,7 @@ fn check_shape(line: usize, row: &Row) -> Result<(), TableError> {
     if row.dst.is_some() && !has_dst {
         return err("this class has no destination register");
     }
+    check_registers_and_mnemonic(line, row)?;
     if row.mem != MemAccess::None && !matches!(class, "MOV" | "MVI" | "INR" | "DCR" | "ALU") {
         return err("this class never touches M");
     }
@@ -613,6 +678,139 @@ mod tests {
                 "0x32\t",
                 "0x32\t1\t1\tOUT 29\tOUT\t-\tA\t-\t-\t25\t-\t2\tIF,IO",
             ),
+        ] {
+            assert!(
+                matches!(
+                    parse(&with_line(prefix, row)),
+                    Err(TableError::Inconsistent { .. })
+                ),
+                "{row}"
+            );
+        }
+    }
+
+    #[test]
+    fn numbers_must_be_in_canonical_spelling() {
+        let rejected = |prefix: &str, row: &str| {
+            assert!(
+                matches!(
+                    parse(&with_line(prefix, row)),
+                    Err(TableError::BadField { .. })
+                ),
+                "{row}"
+            );
+        };
+        // byte: lower case, plus sign
+        rejected("0x0A\t", "0x0a\t1\t1\tRRC\tROT\tA\tA\t-\t-\t-\t-\t1\tIF");
+        rejected("0x0A\t", "0x+A\t1\t1\tRRC\tROT\tA\tA\t-\t-\t-\t-\t1\tIF");
+        // port: plus sign, leading zero
+        rejected(
+            "0x22\t",
+            "0x22\t1\t1\tOUT 17\tOUT\t-\tA\t-\t-\t+17\t-\t2\tIF,IO",
+        );
+        rejected(
+            "0x22\t",
+            "0x22\t1\t1\tOUT 17\tOUT\t-\tA\t-\t-\t017\t-\t2\tIF,IO",
+        );
+        rejected(
+            "0x41\t",
+            "0x41\t1\t1\tIN 0\tIN\tA\t-\t-\t-\t00\t-\t2\tIF,IO",
+        );
+        // cycles and length: plus sign, leading zero
+        rejected(
+            "0x06\t",
+            "0x06\t1\t2\tMVI B\tMVI\tB\t-\t-\t-\t-\t-\t+2\tIF,IF",
+        );
+        rejected(
+            "0x06\t",
+            "0x06\t1\t2\tMVI B\tMVI\tB\t-\t-\t-\t-\t-\t02\tIF,IF",
+        );
+        rejected(
+            "0x06\t",
+            "0x06\t1\t02\tMVI B\tMVI\tB\t-\t-\t-\t-\t-\t2\tIF,IF",
+        );
+        rejected(
+            "0x06\t",
+            "0x06\t1\t+2\tMVI B\tMVI\tB\t-\t-\t-\t-\t-\t2\tIF,IF",
+        );
+    }
+
+    #[test]
+    fn ports_are_in_range_for_their_class() {
+        // IN reaches ports 0..=7: a port of 8 or more would index past the input-port array.
+        for port in [8, 9, 31] {
+            let row = format!("0x41\t1\t1\tIN {port}\tIN\tA\t-\t-\t-\t{port}\t-\t2\tIF,IO");
+            assert!(
+                matches!(
+                    parse(&with_line("0x41\t", &row)),
+                    Err(TableError::BadField { column: "port", .. })
+                ),
+                "{row}"
+            );
+        }
+        // OUT has exactly the four ports that are first bytes.
+        for port in [8, 16, 18, 31] {
+            let row = format!("0x22\t1\t1\tOUT {port}\tOUT\t-\tA\t-\t-\t{port}\t-\t2\tIF,IO");
+            assert!(
+                matches!(
+                    parse(&with_line("0x22\t", &row)),
+                    Err(TableError::BadField { column: "port", .. })
+                ),
+                "{row}"
+            );
+        }
+    }
+
+    #[test]
+    fn the_mnemonic_must_equal_the_text_rebuilt_from_the_columns() {
+        // Each row: a committed row with letters that disagree with the mnemonic, or a dst/src
+        // that no oracle could contradict (the register ends up unchanged however it is read).
+        for (prefix, row) in [
+            // self-moves with a wrong matching pair; MOV M,L with src H
+            (
+                "0x5B\t",
+                "0x5B\t1\t1\tMOV E,E\tMOV\tD\tD\t-\t-\t-\t-\t1\tIF",
+            ),
+            (
+                "0x75\t",
+                "0x75\t1\t1\tMOV M,L\tMOV\tM\tH\t-\t-\t-\tW\t2\tIF,MW",
+            ),
+            // ANA A and ORA A need dst A, a compare has none
+            ("0xA7\t", "0xA7\t1\t1\tANA A\tALU\t-\tA\t-\t-\t-\t-\t1\tIF"),
+            ("0xB7\t", "0xB7\t1\t1\tORA A\tALU\tB\tA\t-\t-\t-\t-\t1\tIF"),
+            ("0xB8\t", "0xB8\t1\t1\tCMP B\tALU\tA\tB\t-\t-\t-\t-\t1\tIF"),
+            (
+                "0xFC\t",
+                "0xFC\t1\t2\tCPI\tALUI\tA\t-\t-\t-\t-\t-\t2\tIF,IF",
+            ),
+            (
+                "0xC4\t",
+                "0xC4\t1\t2\tADI\tALUI\t-\t-\t-\t-\t-\t-\t2\tIF,IF",
+            ),
+            // OUT's source is A; IN's destination is A; ROT works on A
+            (
+                "0x32\t",
+                "0x32\t1\t1\tOUT 25\tOUT\t-\tB\t-\t-\t25\t-\t2\tIF,IO",
+            ),
+            ("0x41\t", "0x41\t1\t1\tIN 0\tIN\tB\t-\t-\t-\t0\t-\t2\tIF,IO"),
+            ("0x02\t", "0x02\t1\t1\tRLC\tROT\tA\tB\t-\t-\t-\t-\t1\tIF"),
+            // INR/DCR: dst and src are the same register
+            ("0x00\t", "0x00\t1\t1\tINR B\tINR\tB\tC\t-\t-\t-\t-\t1\tIF"),
+            // dst missing where one is required
+            (
+                "0x06\t",
+                "0x06\t1\t2\tMVI B\tMVI\t-\t-\t-\t-\t-\t-\t2\tIF,IF",
+            ),
+            // a conditional whose letters disagree with its mnemonic; a stray name on a jump
+            (
+                "0x40\t",
+                "0x40\t1\t3\tJFC\tJCC\t-\t-\tZ\tF\t-\t-\t3\tIF,IF,IF",
+            ),
+            (
+                "0x7C\t",
+                "0x7C\t1\t3\tJMP B\tJMP\t-\t-\t-\t-\t-\t-\t3\tIF,IF,IF",
+            ),
+            ("0x05\t", "0x05\t1\t1\tRST 8\tRST\t-\t-\t-\t-\t-\t-\t1\tIF"),
         ] {
             assert!(
                 matches!(

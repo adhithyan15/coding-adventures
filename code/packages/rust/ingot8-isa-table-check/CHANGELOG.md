@@ -20,9 +20,26 @@
   oracles.
 - BUILD, BUILD_windows, `required_capabilities.json` (no capabilities).
 
+### Changed (review round 2)
+
+- `parse` rebuilds the mnemonic from class, `dst`, `src`, `cond`, `sense` and `port` and requires
+  equality (S1-S3): `dst` is now required for `MOV`, `MVI`, `INR`, `DCR`, `ROT`, `IN` and is `A`
+  for `ALU`/`ALUI` except a compare; `OUT` has `src = A`; rotates have `dst = src = A`; `INR`/`DCR`
+  have `dst = src`; `JMP`, `CAL`, `RET`, `HLT` are named by their class; `RST n` has `n` in 0..=7.
+- Numbers must be in canonical spelling (S4): `0x0A` not `0x0a`/`0x+A`, no `+17`, `017`, `+2`.
+- `IN` ports must be 0..=7 and `OUT` ports 17, 21, 25, 29, with a typed `BadField` (S5); the
+  index-out-of-bounds in the oracle check cannot be reached.
+- New test `every_single_column_mutant_of_a_defined_row_is_caught`: every single-column change of
+  every defined row (length, class, dst, src, cond, sense, port, mem, bus) is rejected by `parse`
+  or by the simulator check; the 27 mutants that slipped in round 1 are asserted by name.
+- Wording (S6-S8): the spec evidence cells restored for `MVI`, `INR`/`DCR`, `ALU`, `ALUI`, `JMP`;
+  the rung word `checked` is a target, not a claim; the remaining exceptions (letters of
+  invisible-effect rows pinned by the mnemonic rule, the bus list built from observations) are
+  stated in the README, the contract and `lib.rs`.
+
 ### Changed (review round 1)
 
-- Shape rules in `parse`: every column is enforced both where it applies and where it does not
+- Shape rules in `parse`: the columns are checked both where they apply and where they do not
   (`cond`/`sense`, `port` bound to the mnemonic, `src`, `dst`, `mem`, `dst = M` iff a write, an
   undefined row blank with one `IF` cycle). Per-class counts asserted one class at a time.
 - `tests/oracles.rs`: reads use the table's `src` for `INR`, `DCR`, rotates and `OUT`; `class` is

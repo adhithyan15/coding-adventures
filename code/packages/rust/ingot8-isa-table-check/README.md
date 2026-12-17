@@ -27,12 +27,20 @@ contract. **193 bytes are defined and 63 are not** (the oracles refuse them; the
 ## How the check works
 
 The oracles have no register setters, so each probe *executes a prologue* (`MVI`/`ORA`/`RLC`/`CAL`)
-to reach a chosen state, runs the byte under test, and snapshots before and after. Each field is
+to reach a chosen state, runs the byte under test, and snapshots before and after. Almost every field is
 derived from behaviour, not from reading the oracle: the registers an instruction changes, the
 registers whose perturbation changes the outcome (the reads), whether a conditional transfer is
 taken over six flag combinations, which output latch moves, whether the byte at `{H[5:0],L}`
 changes or changes the outcome. Bus cycles are not observable (no oracle counts them), so they are
 *built from observations* (bytes consumed, an observed read of `M`, an observed write, the oracle's own `IN`/`OUT` mnemonic), by the ING07 section 4.4 rule. The gate-level model gets the same columns with fewer perturbations than the simulator.
+
+The exceptions are named, not hidden: the bus list is built from observations (above); the
+register letters of rows whose effect is invisible (`MOV E,E`, `ANA A`, `ORA A`, the source of
+`OUT 25` and `OUT 29`) are pinned by a parser rule that the mnemonic equals the text rebuilt from
+the columns, not by an oracle; and the mnemonic is itself a transcription compared with the
+oracle's head word. A single-column mutation sweep (`every_single_column_mutant_of_a_defined_row_is_caught`,
+over 10,000 mutants) requires each one-column change of a defined row to be rejected by `parse`
+or by the simulator check.
 
 "Matches" means **exhaustive over the 256 first bytes for the probe states used**. It is a check,
 not a proof.
