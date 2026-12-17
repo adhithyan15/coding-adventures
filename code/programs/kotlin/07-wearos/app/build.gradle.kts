@@ -121,14 +121,13 @@ dependencies {
     //   @Entity → table definition
     //   @Dao    → SQL queries as suspend functions / Flows
     //   @Database → the database class factory
-    val roomVersion = "2.6.1"
-    implementation("androidx.room:room-runtime:$roomVersion")
+    implementation("androidx.room:room-runtime:2.6.1")
     // room-ktx: adds Flow and coroutines support to Room queries.
     // Without this, @Dao methods return LiveData instead of Flow<T>.
-    implementation("androidx.room:room-ktx:$roomVersion")
+    implementation("androidx.room:room-ktx:2.6.1")
     // room-compiler: the KSP annotation processor that reads @Entity/@Dao
     // and generates WaterDao_Impl.kt and WaterDatabase_Impl.kt at compile time.
-    ksp("androidx.room:room-compiler:$roomVersion")
+    ksp("androidx.room:room-compiler:2.6.1")
 
     // ── Testing ───────────────────────────────────────────────────────────────
     testImplementation(libs.junit)
