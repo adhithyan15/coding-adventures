@@ -456,6 +456,11 @@ sub _capture_files {
         return _failure(sprintf($MESSAGE{unreadable}, $!))
             if !defined $bytes && ($! || !eof($fh));
         $text{$name} = defined $bytes ? $bytes : '';
+        # A slurp that hits an error part-way returns what it got, so the
+        # byte count must match the file's size as well.
+        my $size = -s $fh;
+        return _failure(sprintf($MESSAGE{unreadable}, 'short read'))
+            if defined $size && length($text{$name}) != $size;
         close($fh) or return _failure(sprintf($MESSAGE{unreadable}, $!));
     }
     return {
