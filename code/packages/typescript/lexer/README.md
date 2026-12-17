@@ -79,9 +79,12 @@ lexer.nextToken();                 // NAME "b"       (back in the active mode)
 
 - `nextToken()` returns exactly the tokens `tokenize()` would, then EOF on
   every later call.
-- A character that matches nothing (or a reserved word) becomes a
-  `LEX_ERROR` token instead of an exception: a wrong guess can run into text
-  that only lexes under the right reading. `maxTokens` still throws.
+- A character that matches nothing becomes a `LEX_ERROR` token instead of an
+  exception (a reserved word becomes one for the whole word): a wrong guess
+  can run into text that only lexes under the right reading. No grammar rule
+  matches `LEX_ERROR`, so a parser that reaches one must fail. `maxTokens`
+  still throws.
+- `restore()` accepts only snapshots this lexer issued.
 - On-token callbacks, post-tokenize hooks and indentation or layout modes
   need the whole stream, so these methods refuse them.
 

@@ -711,6 +711,13 @@ export class GrammarLexer {
   /** F12: tokens returned by nextToken so far, for the `maxTokens` cap. */
   private _incrementalCount: number = 0;
 
+  /**
+   * F12: the snapshots this lexer issued. restore() accepts only these, so
+   * a hand-built or copied snapshot (a NaN position, a negative token
+   * count) can never hang the lexer or lift the `maxTokens` cap.
+   */
+  private readonly _issuedSnapshots = new WeakSet<LexerSnapshot>();
+
   constructor(source: string, grammar: TokenGrammar, options?: GrammarLexerOptions) {
     this._grammar = grammar;
     this._preserveSourceInfo = options?.preserveSourceInfo === true;
@@ -1004,10 +1011,12 @@ export class GrammarLexer {
   //            restore(t), nextToken("div")       -> SLASH "/"
   //
   // A character that matches nothing does not throw here: it becomes a
-  // LEX_ERROR token (one code point), because a wrong guess can run into
-  // text that only lexes under the right reading. The parser fails on it
-  // only if it actually needs that token. Limits (`maxTokens`) still throw:
-  // a cap is never deferred.
+  // LEX_ERROR token (one code point; a reserved word becomes one LEX_ERROR
+  // for the whole word), because a wrong guess can run into text that only
+  // lexes under the right reading. The parser fails on it only if it
+  // actually needs that token. No grammar rule can consume a LEX_ERROR, so
+  // a consumer must treat reaching one as fatal. Limits (`maxTokens`) still
+  // throw: a cap is never deferred.
   //
   // Supported for the standard lexer only. Indentation and layout modes,
   // on-token callbacks and post-tokenize hooks work on the whole stream,
@@ -1019,7 +1028,7 @@ export class GrammarLexer {
    */
   snapshot(): LexerSnapshot {
     this._startIncremental();
-    return Object.freeze({
+    const state: LexerSnapshot = Object.freeze({
       pos: this._pos,
       line: this._line,
       column: this._column,
@@ -1031,13 +1040,21 @@ export class GrammarLexer {
       nextTokenIndex: this._nextTokenIndex,
       emittedCount: this._incrementalCount,
     });
+    this._issuedSnapshots.add(state);
+    return state;
   }
 
-  /** Return to a state that `snapshot()` recorded on this lexer. */
+  /**
+   * Return to a state that `snapshot()` recorded on this lexer.
+   *
+   * @throws Error when `state` was not issued by this lexer's `snapshot()`:
+   *   a copy, a hand-built object or another lexer's snapshot. Snapshots
+   *   are frozen, so an issued one holds only values this lexer wrote.
+   */
   restore(state: LexerSnapshot): void {
     this._startIncremental();
-    if (state.pos < 0 || state.pos > this._source.length) {
-      throw new RangeError(`snapshot position ${state.pos} is outside the source`);
+    if (!this._issuedSnapshots.has(state)) {
+      throw new Error("restore: the snapshot was not issued by this lexer");
     }
     this._pos = state.pos;
     this._line = state.line;
@@ -1096,10 +1113,13 @@ export class GrammarLexer {
         token = this._tryMatchTokenInGroup(group);
       } catch (error) {
         if (!(error instanceof LexerError)) throw error;
-        token = null; // A reserved word: as unlexable as a stray character.
+        // A reserved word: the whole word becomes one LEX_ERROR, so the
+        // rest of it never reads as an identifier of its own.
+        this._emitIncremental(out, this._lexErrorToken(this._firstMatchLength(group)));
+        break;
       }
       if (token === null) {
-        this._emitIncremental(out, this._lexErrorToken());
+        this._emitIncremental(out, this._lexErrorToken(0));
         break;
       }
       this._updateBracketDepth(token.value);
@@ -1125,17 +1145,33 @@ export class GrammarLexer {
     }
   }
 
-  /** One code point that matches nothing, as a LEX_ERROR token. */
-  private _lexErrorToken(): Token {
+  /**
+   * Text that lexes as nothing, as a LEX_ERROR token: `length` code units,
+   * or one whole code point when `length` is 0.
+   */
+  private _lexErrorToken(length: number): Token {
     const startOffset = this._pos;
+    const value = length > 0
+      ? this._source.slice(this._pos, this._pos + length)
+      : String.fromCodePoint(this._source.codePointAt(this._pos) ?? 0);
     const token: Token = {
       type: LEX_ERROR,
-      value: String.fromCodePoint(this._source.codePointAt(this._pos) ?? 0),
+      value,
       line: this._line,
       column: this._column,
     };
     for (let i = 0; i < token.value.length; i++) this._advance();
     return this._withOptionalSourceInfo(token, startOffset);
+  }
+
+  /** Length of the first non-empty match in `group` at the current position, or 0. */
+  private _firstMatchLength(group: string): number {
+    for (const { pattern } of this._patternsForGroup(group)) {
+      pattern.lastIndex = this._pos;
+      const match = pattern.exec(this._source);
+      if (match !== null && match[0].length > 0) return match[0].length;
+    }
+    return 0;
   }
 
   /** `_emitToken` for one-at-a-time lexing: the cap counts every token. */
@@ -1782,7 +1818,9 @@ export class GrammarLexer {
     for (const pat of this._skipPatterns) {
       pat.pattern.lastIndex = this._pos;
       const match = pat.pattern.exec(this._source);
-      if (match !== null) {
+      // A skip pattern that matches the empty string (say `[ \t]*`) would
+      // "skip" nothing forever; treat an empty match as no match.
+      if (match !== null && match[0].length > 0) {
         const startLine = this._line;
         const startColumn = this._column;
         const startOffset = this._pos;
@@ -1796,17 +1834,8 @@ export class GrammarLexer {
     return false;
   }
 
-  /**
-   * Try to match a token pattern from a specific group.
-   *
-   * Tries each compiled pattern in the named group in priority order
-   * (first match wins). Handles keyword detection, reserved word
-   * checking, aliases, and string escape processing.
-   *
-   * @param groupName - The pattern group to use (e.g., "default", "tag").
-   * @returns A Token if a pattern matched, null otherwise.
-   */
-  private _tryMatchTokenInGroup(groupName: string): Token | null {
+  /** The patterns a group tries, in priority order. */
+  private _patternsForGroup(groupName: string): CompiledPattern[] {
     // F10: a flat mode (a set-mode target) inherits the default group's
     // patterns. Its own patterns take priority (tried first); the rest
     // fall through by appending the default patterns. Nested push regions
@@ -1826,8 +1855,21 @@ export class GrammarLexer {
         : this._patterns;
       patterns = patterns.concat(defaults);
     }
+    return patterns;
+  }
 
-    for (const { name, pattern, alias } of patterns) {
+  /**
+   * Try to match a token pattern from a specific group.
+   *
+   * Tries each compiled pattern in the named group in priority order
+   * (first match wins). Handles keyword detection, reserved word
+   * checking, aliases, and string escape processing.
+   *
+   * @param groupName - The pattern group to use (e.g., "default", "tag").
+   * @returns A Token if a pattern matched, null otherwise.
+   */
+  private _tryMatchTokenInGroup(groupName: string): Token | null {
+    for (const { name, pattern, alias } of this._patternsForGroup(groupName)) {
       pattern.lastIndex = this._pos;
       const match = pattern.exec(this._source);
       if (match !== null) {

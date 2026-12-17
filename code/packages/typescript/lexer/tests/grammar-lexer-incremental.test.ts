@@ -208,11 +208,24 @@ describe("snapshot() and restore()", () => {
     expect(b2.tokenIndex).toBe(2);
   });
 
-  it("refuses a snapshot whose position is outside the source", () => {
-    const lexer = new GrammarLexer("ab", slashGrammar(false));
+  it("refuses any snapshot it did not issue", () => {
+    // Negative controls: each forged field would otherwise hang the lexer
+    // (a NaN position never advances) or lift the cap (a NaN count never
+    // reaches maxTokens). Copies, hand-built objects and another lexer's
+    // snapshots are all refused before any field is read.
+    const lexer = new GrammarLexer(" abc", slashGrammar(false), { maxTokens: 10 });
     const s = lexer.snapshot();
-    expect(() => lexer.restore({ ...s, pos: 3 })).toThrow(RangeError);
-    expect(() => lexer.restore({ ...s, pos: -1 })).toThrow(RangeError);
+    const notIssued = /not issued by this lexer/;
+    expect(() => lexer.restore({ ...s })).toThrow(notIssued);
+    expect(() => lexer.restore({ ...s, pos: Number.NaN })).toThrow(notIssued);
+    expect(() => lexer.restore({ ...s, emittedCount: Number.NaN })).toThrow(notIssued);
+    expect(() => lexer.restore({ ...s, pos: 0.5 })).toThrow(notIssued);
+    const other = new GrammarLexer(" abc", slashGrammar(false));
+    expect(() => lexer.restore(other.snapshot())).toThrow(notIssued);
+    // The genuine one still works.
+    lexer.nextToken();
+    lexer.restore(s);
+    expect(lexer.nextToken()).toMatchObject({ type: "NAME", value: "abc" });
   });
 });
 
@@ -281,8 +294,10 @@ describe("deferred lexing errors", () => {
       "reserved:",
       "  class",
     ].join("\n"));
-    const lexer = new GrammarLexer("class", grammar);
-    expect(lexer.nextToken()).toMatchObject({ type: LEX_ERROR, value: "c" });
+    const lexer = new GrammarLexer("class x", grammar);
+    // The whole word is one error token, so "lass" never reads as a NAME.
+    expect(lexer.nextToken()).toMatchObject({ type: LEX_ERROR, value: "class" });
+    expect(lexer.nextToken()).toMatchObject({ type: "NAME", value: "x" });
     expect(() => new GrammarLexer("class", grammar).tokenize()).toThrow(LexerError);
   });
 
@@ -292,6 +307,17 @@ describe("deferred lexing errors", () => {
       throw new TypeError("hook failed");
     });
     expect(() => lexer.nextToken()).toThrow(TypeError);
+  });
+});
+
+describe("empty matches", () => {
+  it("ignores a skip pattern's empty match instead of looping forever", () => {
+    // Negative control for a hang: `[ ]*` matches "" before every token.
+    const grammar = parseTokenGrammar(["NAME = /[a-z]+/", "skip:", "  WS = /[ ]*/"].join("\n"));
+    expect(pullAll(new GrammarLexer("ab cd", grammar)).map((t) => t.value))
+      .toEqual(["ab", "cd", ""]);
+    expect(new GrammarLexer("ab cd", grammar).tokenize().map((t) => t.value))
+      .toEqual(["ab", "cd", ""]);
   });
 });
 
@@ -341,10 +367,7 @@ describe("whole-stream features are refused", () => {
   it("refuses layout mode", () => {
     const layout = parseTokenGrammar(["mode: layout", "NAME = /[a-z]+/"].join("\n"));
     const lexer = new GrammarLexer("x", layout);
-    expect(() => lexer.restore({
-      pos: 0, line: 1, column: 1, groupStack: ["default"], skipEnabled: true,
-      lastEmittedToken: null, bracketDepths: { paren: 0, bracket: 0, brace: 0 },
-      pendingTrivia: [], nextTokenIndex: 0, emittedCount: 0,
-    })).toThrow(refusal);
+    expect(() => lexer.snapshot()).toThrow(refusal);
+    expect(() => lexer.nextToken()).toThrow(refusal);
   });
 });
