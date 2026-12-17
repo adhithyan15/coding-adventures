@@ -1,7 +1,0 @@
-{
-  "manifest": "code/packages/typescript/forme-deploy-runner-fs-adapter/package.json",
-  "legacy_names": [
-    "@vitest/coverage-v8",
-    "vitest"
-  ]
-}
