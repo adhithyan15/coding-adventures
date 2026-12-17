@@ -167,16 +167,21 @@ scanned, because most interpreters accept a NUL inside a comment. Paths
 are decoded with `surrogateescape`, so a name that is not valid UTF-8 is
 still read.
 
-**Comments.** Whole-line comments in the file's language are skipped (`//`,
-`#`, `--`, `;`, `%`). Block comments (`/* */`, `(* *)`, `{- -}`) are
-tracked across lines, and a line that starts with a closed block comment
-is scanned after it, so `/* */ Array.prototype.x = 1` is a finding. A block
-opened in the middle of a line is not tracked, because a string such as
-`"src/**/*.ts"` would otherwise open one and hide the next line. Perl's
-`=pod` blocks are not modelled.
+**Comments are scanned.** No line is skipped as a comment. Telling a comment
+from code needs a tokenizer that understands every string form, and each
+language here has one that can close on a line that looks like a comment: a
+TypeScript template literal containing a line that starts with `/*`, Perl
+`q{...}`, Ruby `%q(...)`, Lua `[[...]]`, Python triple quotes. The second
+security review hid a patch behind exactly that. Scanning comments too
+costs about 30 findings on today's tree (prose that quotes a banned shape,
+such as a docstring explaining why `vi.mock` was removed), which the
+allowlist records like any other. A false positive is safe; a skipped patch
+is not.
 
-**Cost.** Each line is scanned only in its first 4,000 characters, and
-every pattern is bounded so that a line costs time linear in its length,
+**Cost.** A line longer than 4,000 characters is scanned as overlapping
+4,000-character windows that advance by 2,000, so no character is skipped
+and no match shorter than 2,000 characters is split. Every pattern is
+bounded so that a line costs time linear in its length,
 whatever it contains (repeats of members, items and bracketed spans are
 capped). Repository names are never compiled into a pattern: GO2 tests
 identifiers against a set.
@@ -223,25 +228,25 @@ swapped for another in a file that already has one at the same count.
 Phase 3 replaces counts with per-statement keys file by file as files reach
 zero-to-few entries.
 
-**Seed.** 786 entries, 3,323 findings, scanning every covered tracked file
+**Seed.** 801 entries, 3,352 findings, scanning every covered tracked file
 (about 51,000) in about 45 seconds:
 
 | Detector | Entries / findings | Detector | Entries / findings |
 |---|---|---|---|
-| JS1 | 11 / 31 | GO1 | 1 / 2 |
-| JS2 | 43 / 118 | GO2 | 44 / 225 |
-| JS3 | 51 / 223 | GO3 | 33 / 160 |
-| PY0 | 50 / 50 | RS1 | 162 / 288 |
+| JS1 | 12 / 32 | GO1 | 1 / 2 |
+| JS2 | 45 / 122 | GO2 | 44 / 225 |
+| JS3 | 59 / 240 | GO3 | 33 / 160 |
+| PY0 | 50 / 50 | RS1 | 163 / 289 |
 | PY1 | 46 / 232 | JV1 | 1 / 1 |
 | PY2 | 198 / 1,517 | CS1 | 8 / 33 |
 | PY3 | 58 / 207 | SW1 | 1 / 1 |
 | RB2 | 9 / 16 | EX1 | 5 / 28 |
 | RB3 | 10 / 43 | HS1 | 2 / 8 |
-| PL1 | 17 / 41 | CC1 | 1 / 3 |
-| PL2 | 20 / 50 | SH1 | 4 / 6 |
-| LU1 | 11 / 40 | RB1, DT1, XX0 | 0 |
+| PL1 | 18 / 42 | CC1 | 1 / 4 |
+| PL2 | 21 / 53 | SH1 | 4 / 6 |
+| LU1 | 12 / 41 | RB1, DT1, XX0 | 0 |
 
-By category: `tracked-follow-up` 720 entries (3,224 findings, all
+By category: `tracked-follow-up` 735 entries (3,253 findings, all
 `unfiled`), `pattern-data` 56 (62), `negative-control` 8 (35),
 `host-boundary` 2 (2). Python carries most of the debt (PY2 alone is 1,517
 patch calls in 198 files, 969 of them in `code/scripts/tests`). RS1
@@ -291,8 +296,10 @@ follow in phase 2.
   extensions, because they cannot change existing behaviour.
 * Toolchain instrumentation (coverage, the test runner's loader) is out of
   scope by R1's definition and is not scanned.
-* Code past a line's 4,000th character is not scanned. A file over 16 MiB
-  is an XX0 finding rather than a silent skip; none exist today.
+* A file over 16 MiB is an XX0 finding rather than a silent skip; none
+  exist today. A single match wider than 2,000 characters could straddle
+  two windows; no detector's shape is that wide once its repeats are
+  bounded.
 * PY1 and PY3 overlap on a few process-wide targets (`sys.stderr =`,
   `os.environ =`), so such a line counts under both. PY1 is not
   scope-aware: a local that shadows an imported name is counted.

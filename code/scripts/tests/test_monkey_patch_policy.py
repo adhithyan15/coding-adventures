@@ -100,10 +100,32 @@ class JavaScriptTests(unittest.TestCase):
                      "import { vi } from 'vitest';", "obj.spyOn(x);"):
             self.assertEqual(detectors("a.test.ts", line), [], line)
 
-    def test_comment_lines_are_not_flagged(self) -> None:
-        text = "// vi.mock('x')\n/* globalThis.x = 1 */\n/*\n * vi.mock('z')\n */\nvi.mock('y');\n"
-        self.assertEqual(lines("a.ts", text, "JS3"), [6])
-        self.assertEqual(detectors("a.ts", "// globalThis.x = 1;"), [])
+    def test_comments_are_scanned_fail_safe(self) -> None:
+        """No line is skipped as a comment: deciding what is one needs a tokenizer
+        per language (strings can close on a line that looks like a comment)."""
+        cases = (
+            ("a.ts", "// vi.mock('x')\n", "JS3"),
+            ("a.ts", "/* globalThis.x = 1 */\n", "JS2"),
+            ("a.ts", "/*\n * vi.mock('z')\n */\n", "JS3"),
+            ("a.ts", "/* ok */ Array.prototype.x = 1;\n", "JS1"),
+            ("a.py", "# monkeypatch.setattr(m, 'x', 1)\n", "PY2"),
+            ("a.rb", "# Foo.class_eval\n", "RB2"),
+            ("a.pl", "# $ENV{A} = 1;\n", "PL2"),
+            ("a.lua", "-- string.x = 1\n", "LU1"),
+            ("a.go", "// os.Setenv(a, b)\n", "GO3"),
+            ("a.rs", "// env::set_var(a, b);\n", "RS1"),
+            ("A.java", "// System.setOut(ps);\n", "JV1"),
+            ("a.swift", "// setenv(a)\n", "SW1"),
+            ("a.ex", "# :meck.new(m)\n", "EX1"),
+            ("a.erl", "%% meck:new(m).\n", "EX1"),
+            ("A.hs", '-- setEnv "A" "b"\n', "HS1"),
+            ("a.ml", "(* Obj.magic *)\n", "HS1"),
+            ("a.c", "// RTLD_NEXT\n", "CC1"),
+            ("run.sh", "# LD_PRELOAD=x\n", "SH1"),
+            ("ci.bat", "REM LD_PRELOAD\n", "SH1"),
+        )
+        for path, text, expected in cases:
+            self.assertEqual(detectors(path, text), [expected], (path, text))
 
     def test_non_js_extension_is_not_scanned(self) -> None:
         self.assertEqual(detectors("README.md", "vi.mock('x')"), [])
@@ -149,7 +171,7 @@ class PythonTests(unittest.TestCase):
 
     def test_py2_negative_controls(self) -> None:
         for line in ("from unittest.mock import patch", "client.patch('/x')", "def patch(self):",
-                     "def test_x(monkeypatch):", "# monkeypatch.setattr(m, 'x', 1)", "requests.patch(url)"):
+                     "def test_x(monkeypatch):", "requests.patch(url)"):
             self.assertNotIn("PY2", detectors("t.py", line + "\n"), line)
 
     def test_py3_process_state(self) -> None:
@@ -161,7 +183,7 @@ class PythonTests(unittest.TestCase):
 
     def test_py3_negative_controls(self) -> None:
         for line in ("sys.path.insert(0, p)", "x = os.environ['A']", "x = os.environ.get('A')",
-                     "if sys.argv == []: pass", "# os.environ['A'] = 1", "x = sys.modules['m']"):
+                     "if sys.argv == []: pass", "x = sys.modules['m']"):
             self.assertNotIn("PY3", detectors("t.py", line + "\n"), line)
 
 
@@ -179,7 +201,7 @@ class RubyTests(unittest.TestCase):
             self.assertEqual(detectors("a.rb", line + "\n"), ["RB2"], line)
 
     def test_rb2_negative_controls(self) -> None:
-        for line in ("obj.stub_it", "foo.class_eval { }", "# Foo.class_eval", "self.send(:x)", "x.stubbed"):
+        for line in ("obj.stub_it", "foo.class_eval { }", "self.send(:x)", "x.stubbed"):
             self.assertEqual(detectors("a.rb", line + "\n"), [], line)
 
     def test_rb3_process_state(self) -> None:
@@ -217,7 +239,7 @@ class PerlTests(unittest.TestCase):
         text = "package Mine;\nour $FLAG;\n$Mine::FLAG = 1;\nlocal $Mine::FLAG = 2;\n"
         self.assertEqual(detectors("a.pm", text), [])
         for line in ("my $x = $ENV{A};", "my $v = $Other::FLAG;", "if ($Other::FLAG == 1) {}",
-                     "# $ENV{A} = 1;", "print $ENV{A} =~ /x/;"):
+                     "print $ENV{A} =~ /x/;"):
             self.assertEqual(detectors("a.t", line + "\n"), [], line)
 
 
@@ -232,7 +254,7 @@ class LuaTests(unittest.TestCase):
     def test_lu1_negative_controls(self) -> None:
         for line in ("package.path = './?.lua;' .. package.path", "package.cpath = x",
                      "local saved = { gsub = string.gsub, sub = string.sub }",
-                     "local f = string.format", "if string.len == 3 then end", "-- string.x = 1",
+                     "local f = string.format", "if string.len == 3 then end",
                      "local concat = table.concat", "x = _G.y", "local tbl = {}\ntbl.string = 1"):
             self.assertEqual(detectors("a.lua", line + "\n"), [], line)
 
@@ -293,7 +315,7 @@ class GoTests(unittest.TestCase):
                      "os.Args = []string{}", "os.Stdout = w", "http.DefaultClient = c",
                      "flag.CommandLine = fs", "log.SetOutput(&buf)", "time.Local = loc"):
             self.assertEqual(detectors("a_test.go", line + "\n"), ["GO3"], line)
-        for line in ("x := os.Args[1]", "// os.Setenv(a, b)", "os.Getenv(a)", "if os.Args == nil {}",
+        for line in ("x := os.Args[1]", "os.Getenv(a)", "if os.Args == nil {}",
                      "fs.Setenv(x)"):
             self.assertEqual(detectors("a_test.go", line + "\n"), [], line)
 
@@ -312,7 +334,7 @@ class OtherLanguageTests(unittest.TestCase):
     def test_rs1(self) -> None:
         self.check("a.rs", ['std::env::set_var("A", "b");', "env::remove_var(k);", "panic::set_hook(Box::new(f));",
                             "let p = std::panic::take_hook();"],
-                   ["let v = std::env::var(k);", "// env::set_var(a, b);"], "RS1")
+                   ["let v = std::env::var(k);" ], "RS1")
         self.assertEqual(detectors("a.rs", '#[no_mangle]\npub extern "C" fn malloc(n: usize) {}\n'), ["RS1"])
         self.assertEqual(detectors("a.rs", '#[unsafe(no_mangle)]\npub extern "C" fn my_entry() {}\n'), [])
         self.assertEqual(detectors("a.rs", '#[export_name = "free"]\npub fn x() {}\n'), ["RS1"])
@@ -320,7 +342,7 @@ class OtherLanguageTests(unittest.TestCase):
     def test_jv1(self) -> None:
         self.check("A.java", ["m.setAccessible(true);", 'System.setProperty("a", "b");', "System.setOut(ps);",
                               "Locale.setDefault(l);", "mockStatic(Foo.class);"],
-                   ["System.getProperty(a);", "m.setAccessible(false);", "// System.setOut(ps);"], "JV1")
+                   ["System.getProperty(a);", "m.setAccessible(false);" ], "JV1")
         self.assertEqual(detectors("A.kt", "mockkObject(Foo)\n"), ["JV1"])
 
     def test_cs1(self) -> None:
@@ -332,7 +354,7 @@ class OtherLanguageTests(unittest.TestCase):
     def test_sw1(self) -> None:
         self.check("a.swift", ["method_exchangeImplementations(a, b)", "@_dynamicReplacement(for: f)",
                                "dynamic func f() {}", 'setenv("A", "b", 1)'],
-                   ["let dynamicValue = 1", "// setenv(a)", "obj.setenv(x)"], "SW1")
+                   ["let dynamicValue = 1", "obj.setenv(x)"], "SW1")
 
     def test_dt1(self) -> None:
         self.check("a.dart", ["HttpOverrides.global = Fake();", "IOOverrides.global = x;"],
@@ -341,19 +363,18 @@ class OtherLanguageTests(unittest.TestCase):
     def test_ex1(self) -> None:
         self.check("a_test.exs", [":meck.new(m)", "System.put_env(\"A\", \"b\")", "Application.put_env(:a, :b, 1)",
                                   ":code.purge(m)", "with_mock M, [f: fn -> 1 end] do"],
-                   ["System.get_env(\"A\")", "# :meck.new(m)"], "EX1")
+                   ["System.get_env(\"A\")" ], "EX1")
         self.assertEqual(detectors("a.erl", "meck:new(m).\n"), ["EX1"])
-        self.assertEqual(detectors("a.erl", "%% meck:new(m).\n"), [])
 
     def test_hs1(self) -> None:
-        self.check("A.hs", ['setEnv "A" "b"', 'unsetEnv "A"'], ['lookupEnv "A"', '-- setEnv "A" "b"'], "HS1")
+        self.check("A.hs", ['setEnv "A" "b"', 'unsetEnv "A"'], ['lookupEnv "A"'], "HS1")
         self.assertEqual(detectors("a.ml", "let x = Obj.magic y\n"), ["HS1"])
         self.assertEqual(detectors("a.ml", "Unix.putenv \"A\" \"b\"\n"), ["HS1"])
 
     def test_cc1(self) -> None:
         self.check("a.c", ["void *p = dlsym(RTLD_NEXT, \"malloc\");", "void *__wrap_malloc(size_t n) {",
                            "#define malloc(n) my_malloc(n)", "# define printf my_printf"],
-                   ["#define BUFFER_SIZE 10", "// RTLD_NEXT", "int time_to_run;"], "CC1")
+                   ["#define BUFFER_SIZE 10", "int time_to_run;"], "CC1")
 
     def test_sh1(self) -> None:
         for path, line in (
@@ -379,9 +400,7 @@ class OtherLanguageTests(unittest.TestCase):
             # by JS1-JS3; only loaders and environment injection count.
             ("package.json", '  "test": "node --test --import ./tests/resolve-ts.mjs t.ts"'),
             ("BUILD", "node --require ./setup.cjs main.js"),
-            ("run.sh", "# LD_PRELOAD=x"),
             ("run.sh", "node --test tests/"),
-            ("ci.bat", "REM LD_PRELOAD"),
             ("docs/notes.md", "LD_PRELOAD=x"),
             ("other/ci.yml", "run: LD_PRELOAD=x prog"),  # a yml outside .github is not scanned
         ):
@@ -389,11 +408,19 @@ class OtherLanguageTests(unittest.TestCase):
 
 
 class ScannerTests(unittest.TestCase):
-    def test_long_lines_are_truncated_not_slow(self) -> None:
-        text = "x = 1; " + "a" * 100000 + " vi.mock('x')\n"
-        self.assertEqual(detectors("a.ts", text), [])
-        text = "vi.mock('x'); " + "a" * 100000 + "\n"
-        self.assertEqual(detectors("a.ts", text), ["JS3"])
+    def test_long_lines_are_scanned_in_full_and_fast(self) -> None:
+        window = policy.MAX_LINE_CHARS
+        # a match after column 4000 is found (M-B) ...
+        late = "x = 1; " + "a" * 100000 + " vi.mock('x')\n"
+        found, elapsed = timed(detectors, "a.ts", late)
+        self.assertEqual(found, ["JS3"])
+        self.assertLess(elapsed, 2.0)
+        self.assertEqual(detectors("a.ts", "vi.mock('x'); " + "a" * 100000 + "\n"), ["JS3"])
+        # ... including one straddling the window boundary
+        for offset in range(window - 20, window + 21, 5):
+            text = "a" * offset + " vi.mock('x');\n"
+            self.assertEqual(detectors("a.ts", text), ["JS3"], offset)
+        self.assertEqual(lines("a.ts", "a" * (window - 10) + " vi.mock('x'); vi.mock('y');\n", "JS3"), [1])
 
     def test_exclusions_are_only_the_gates_own_files(self) -> None:
         for path in ("code/scripts/monkey_patch_policy.py", "code/scripts/tests/test_monkey_patch_policy.py",
@@ -853,18 +880,6 @@ class HardeningTests(unittest.TestCase):
         seed = json.dumps(policy.build_seed(result.findings))  # must be encodable
         self.assertIn("JS3", seed)
 
-    def test_m4_block_comment_does_not_hide_code_after_it(self) -> None:
-        self.assertEqual(detectors("a.ts", "/* ok */ Array.prototype.x = 1;\n"), ["JS1"])
-        self.assertEqual(detectors("a.ts", "/* a */ /* b */ vi.mock('x');\n"), ["JS3"])
-        self.assertEqual(detectors("a.ts", "/* a\n b */ vi.mock('x');\n"), ["JS3"])
-        self.assertEqual(detectors("a.ts", "/* a\n vi.mock('x');\n b */\n"), [])
-        self.assertEqual(detectors("a.ts", "/** doc\n * vi.mock('x')\n */\n"), [])
-        self.assertEqual(detectors("A.hs", '{- c -} setEnv "A" "b"\n'), ["HS1"])
-        self.assertEqual(detectors("A.hs", '{- c\n setEnv "A" "b"\n -}\n'), [])
-        self.assertEqual(detectors("a.ml", "(* c *) let x = Obj.magic y\n"), ["HS1"])
-        self.assertEqual(detectors("a.ml", "(* c\n Obj.magic\n *)\n"), [])
-        self.assertEqual(detectors("A.fs", '(* c *) Environment.SetEnvironmentVariable("A", "b")\n'), ["CS1"])
-
     def test_m4_a_long_comment_line_cannot_hide_the_following_code(self) -> None:
         text = "/*" + "x" * 6000 + "*/\nvi.mock('x');\n"
         self.assertEqual(lines("a.ts", text, "JS3"), [2])
@@ -1020,6 +1035,30 @@ class AdversarialTimingTests(unittest.TestCase):
         for line in ("--loader before node", "node --import ./x.js", "RUBYOPT=-w", "-r then RUBYOPT=x",
                      "NODE_OPTIONS=--max-old-space-size=1 --loadership"):
             self.assertEqual(detectors("run.sh", line + "\n"), [], line)
+
+
+class ReviewRepros(unittest.TestCase):
+    """Round-2 security-review evasions M-A and M-B."""
+
+    def test_m_a_comment_opener_inside_a_template_literal_hides_nothing(self) -> None:
+        text = "const s = `\n/*\n`;\nArray.prototype.x = 1;\n// */\n"
+        self.assertEqual(lines("a.ts", text, "JS1"), [4])
+
+    def test_m_a_lua_long_string_with_comment_looking_line(self) -> None:
+        text = "local s = [[\n-- ]] string.x = 1\n"
+        self.assertEqual(lines("a.lua", text, "LU1"), [2])
+        text = "local s = [[\n--\n]]\nstring.x = 1\n"
+        self.assertEqual(lines("a.lua", text, "LU1"), [4])
+
+    def test_m_a_perl_q_string_with_comment_looking_line(self) -> None:
+        text = "my $s = q{\n# }; *Foo::bar = sub {1};\n};\n"
+        self.assertEqual(lines("a.pl", text, "PL1"), [2])
+        text = "my $s = q{\n# x\n};\n*Foo::bar = sub {1};\n"
+        self.assertEqual(lines("a.pl", text, "PL1"), [4])
+
+    def test_m_b_code_past_column_4000_is_found(self) -> None:
+        text = 'const s = "a";' + " " * 4100 + "Array.prototype.x = 1;\n"
+        self.assertEqual(lines("a.ts", text, "JS1"), [1])
 
 
 if __name__ == "__main__":

@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 720,
+    "tracked-follow-up": 735,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -359,7 +359,7 @@
     },
     {
       "key": "code/packages/c/historical-web/verification/test_allocation_failures.c::CC1",
-      "count": 3,
+      "count": 4,
       "category": "tracked-follow-up",
       "reason": "CC1 seed (CI-S16 phase 1): interposes a C library symbol; use an explicit dependency in the entry point (R2).",
       "reference": "unfiled"
@@ -561,6 +561,13 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/lua/logic_gates/src/coding_adventures/logic_gates/internal.lua::LU1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "LU1 seed (CI-S16 phase 1): mutates the Lua standard library or _G; use a local module table (R1).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/lua/logic_gates/tests/test_lua_hardening.lua::LU1",
       "count": 4,
       "category": "tracked-follow-up",
@@ -736,6 +743,13 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/perl/test-bootstrap/lib/CodingAdventures/TestBootstrap/Budget.pm::PL2",
+      "count": 2,
+      "category": "tracked-follow-up",
+      "reason": "PL2 seed (CI-S16 phase 1): writes another package's variable or %ENV; make it an option with a production default (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/perl/test-bootstrap/lib/CodingAdventures/TestBootstrap/Fuzz/Handle.pm::PL1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -754,6 +768,13 @@
       "count": 2,
       "category": "tracked-follow-up",
       "reason": "PL2 seed (CI-S16 phase 1): writes another package's variable or %ENV; make it an option with a production default (R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/perl/test-bootstrap/lib/CodingAdventures/TestBootstrap/Safe.pm::PL1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "PL1 seed (CI-S16 phase 1): glob replacement or CORE::GLOBAL override of another package's sub; pass a code reference in (R2).",
       "reference": "unfiled"
     },
     {
@@ -2563,6 +2584,13 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/rust/warrant-grammar/tests/wxe_evidence.rs::RS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/rust/warrant-grammar/tests/wxf_driver_evidence.rs::RS1",
       "count": 13,
       "category": "tracked-follow-up",
@@ -2640,6 +2668,13 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/typescript/cli-builder/src/positional-resolver.ts::JS2",
+      "count": 2,
+      "category": "tracked-follow-up",
+      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/typescript/der-asn1/tests/der-asn1.test.ts::JS1",
       "count": 4,
       "category": "tracked-follow-up",
@@ -2682,10 +2717,24 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/typescript/forme-deploy-runner-fs-adapter/tests/support.ts::JS3",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/typescript/forme-identity/tests/logical-id.test.ts::JS2",
       "count": 2,
       "category": "tracked-follow-up",
       "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/typescript/forme-manifest/src/parse-toml.ts::JS1",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "JS1 seed (CI-S16 phase 1): prototype write on a class this file does not declare; migrate to an injected collaborator (R2).",
       "reference": "unfiled"
     },
     {
@@ -2745,6 +2794,13 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/packages/typescript/human-language-data/src/shard.ts::JS3",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/packages/typescript/human-language-data/tests/assessment-prerequisites.test.ts::JS3",
       "count": 1,
       "category": "tracked-follow-up",
@@ -2768,6 +2824,13 @@
     {
       "key": "code/packages/typescript/human-language-data/tests/cli.test.ts::JS3",
       "count": 2,
+      "category": "tracked-follow-up",
+      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/typescript/human-language-data/tests/doc-shard.test.ts::JS3",
+      "count": 1,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
@@ -2805,6 +2868,13 @@
       "count": 2,
       "category": "tracked-follow-up",
       "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/typescript/human-language-data/tests/loader-guards.test.ts::JS3",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
     },
     {
@@ -2935,7 +3005,14 @@
     },
     {
       "key": "code/packages/typescript/test-bootstrap/src/matchers.ts::JS3",
-      "count": 1,
+      "count": 2,
+      "category": "tracked-follow-up",
+      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/packages/typescript/test-bootstrap/src/mock.ts::JS3",
+      "count": 4,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
@@ -2970,7 +3047,7 @@
     },
     {
       "key": "code/packages/typescript/twig-vscode/tests/dap.test.mts::JS3",
-      "count": 3,
+      "count": 4,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
@@ -3593,7 +3670,7 @@
     },
     {
       "key": "code/programs/perl/build-tool/lib/CodingAdventures/BuildTool/GitExec.pm::PL2",
-      "count": 2,
+      "count": 3,
       "category": "tracked-follow-up",
       "reason": "PL2 seed (CI-S16 phase 1): writes another package's variable or %ENV; make it an option with a production default (R4).",
       "reference": "unfiled"
@@ -4068,6 +4145,13 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/programs/rust/closurec/tests/diff/simple-fold-number-issafeinteger/input/a.js::JS2",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/programs/rust/ingot4-golden/src/main.rs::RS1",
       "count": 1,
       "category": "tracked-follow-up",
@@ -4125,7 +4209,7 @@
     },
     {
       "key": "code/programs/typescript/build-tool/tests/gitexec.test.ts::JS3",
-      "count": 1,
+      "count": 2,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
@@ -4181,7 +4265,7 @@
     },
     {
       "key": "code/programs/typescript/forme-doc-demo/src/search-bundle.ts::JS2",
-      "count": 1,
+      "count": 2,
       "category": "tracked-follow-up",
       "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
       "reference": "unfiled"
@@ -4209,7 +4293,7 @@
     },
     {
       "key": "code/programs/typescript/journal-app/src/__tests__/test-utils.ts::JS3",
-      "count": 4,
+      "count": 5,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
@@ -4237,7 +4321,7 @@
     },
     {
       "key": "code/programs/typescript/todo-app/src/__tests__/audit.test.ts::JS3",
-      "count": 8,
+      "count": 9,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
@@ -4258,7 +4342,7 @@
     },
     {
       "key": "code/programs/typescript/todo-app/src/__tests__/test-utils.ts::JS3",
-      "count": 4,
+      "count": 5,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
@@ -4273,6 +4357,13 @@
     {
       "key": "code/programs/typescript/todo-app/src/__tests__/views.test.ts::JS3",
       "count": 2,
+      "category": "tracked-follow-up",
+      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/programs/typescript/todo-app/src/actions.ts::JS3",
+      "count": 1,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
@@ -4299,10 +4390,24 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/programs/typescript/unix-tools/tests/nproc.test.ts::JS3",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/programs/typescript/unix-tools/tests/tty.test.ts::JS2",
       "count": 8,
       "category": "tracked-follow-up",
       "reason": "JS2 seed (CI-S16 phase 1): write to a global, built-in or host object; inject the host capability instead (R2, R4).",
+      "reference": "unfiled"
+    },
+    {
+      "key": "code/programs/typescript/unix-tools/tests/whoami.test.ts::JS3",
+      "count": 1,
+      "category": "tracked-follow-up",
+      "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
     },
     {

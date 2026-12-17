@@ -68,11 +68,12 @@ What it does NOT do (honest limits; see the spec)
   string-built glob names, Ruby ``send`` with computed symbols and Go writes
   through pointers are not seen.  Not seen is not clean.
 * String literals and docstrings are not stripped, so a banned-API table is a
-  finding (allowlisted as ``pattern-data``).  Only whole-line comments are
-  skipped.
-* Lines longer than 4000 characters are scanned only in their first 4000.
-* Files over 2 MiB and binary files (NUL in the first 8 KiB) are skipped; the
-  summary says how many.  Symlinks and submodules are not read.
+  finding (allowlisted as ``pattern-data``).  Comments are scanned too: no line is skipped.
+* Lines longer than 4000 characters are scanned in overlapping 4000-character
+  windows (half-window steps), so no column is unscanned; a match wider than
+  half a window could still be split.
+* Files over 16 MiB, unreadable files and symlinks are XX0 findings.  Files with
+  NUL bytes are scanned with the NULs replaced.  Submodules are not read.
 * GO2 treats a name the test file itself redeclares (``name :=`` or an
   indented ``var name``) as shadowed and ignores it.
 * JS2 ignores ``self.x =`` in a file that declares its own ``self`` variable.
@@ -377,74 +378,45 @@ def _read_exactly(stream, size: int) -> bytes:
 # Line helpers
 # ---------------------------------------------------------------------------
 
-C_COMMENT = ("//",)
-HASH_COMMENT = ("#",)
-DASH_COMMENT = ("--",)
-PERCENT_COMMENT = ("%",)
-BAT_COMMENT = ("::", "rem ", "REM ")
-NO_COMMENT: tuple[str, ...] = ()
-_BLANKS = re.compile(r"\s*")
-C_BLOCK = (("/*", "*/"),)
-OCAML_BLOCK = (("(*", "*)"),)
-HASKELL_BLOCK = (("{-", "-}"),)
 
+def code_lines(text: str) -> Iterable[tuple[int, str]]:
+    """Yield ``(line number, text)`` for every non-blank line, comments included.
 
-def code_lines(
-    text: str,
-    comments: tuple[str, ...],
-    star: bool = False,
-    blocks: tuple[tuple[str, str], ...] | None = None,
-) -> Iterable[tuple[int, str]]:
-    """Yield ``(line number, code)`` for the code on each line.
+    No line is skipped as a comment.  Earlier versions skipped whole-line
+    comments and tracked block comments, and both security reviews broke
+    that: deciding what is a comment needs a real tokenizer for strings, and
+    every language here has a string form that can close on a line that
+    *looks* like a comment::
 
-    Comments are removed the way a compiler would see them, because a comment
-    marker at the start of a line proves nothing about the rest of it
-    (``/* x */ Array.prototype.y = f`` is code):
+        const s = `            # TypeScript template literal
+        /*                     # looks like a block comment opener ...
+        `;
+        Array.prototype.x = 1; # ... so this patch was skipped
+        // */
 
-    * a line comment token (``//``, ``#``, ``--``) after leading blanks makes
-      the rest of the line a comment;
-    * a block comment (``/* */``; ``star=True`` selects it, or pass ``blocks``)
-      that *starts* a line is stripped, and what follows its close is scanned;
-      a block that does not close continues over the following lines.
+    (Perl ``q{...}``, Ruby ``%q(...)``, Lua ``[[...]]`` and Python triple
+    quotes do the same with ``#`` and ``--``.)  Scanning comments costs 29
+    extra findings on today's tree, prose that quotes a banned shape, which
+    the allowlist records like any other.  That false positive is safe; a
+    skipped patch is not.
 
-    A block opened in the middle of a line is not tracked: string literals such
-    as ``"src/**/*.ts"`` contain the opener, and treating them as comments
-    would let a following patch hide.  Searching for the closer uses the whole
-    line, but the code handed to the detectors is cut at 4000 characters so a
-    minified bundle cannot make a regex slow.
+    Lines longer than ``MAX_LINE_CHARS`` are yielded as overlapping windows
+    that advance by half a window, so no character goes unscanned and a
+    match up to half a window wide is never split, while each regex still
+    sees at most ``MAX_LINE_CHARS`` characters.
     """
 
-    pairs = blocks if blocks is not None else (C_BLOCK if star else ())
-    closer_of = dict(pairs)
-    openers = tuple(closer_of)
-    closer: str | None = None
+    step = MAX_LINE_CHARS // 2
     for number, raw in enumerate(text.split("\n"), 1):
         line = raw.rstrip("\r")
-        # ``pos`` only moves forward, so a line of ``/**/`` repeated is linear.
-        pos = 0
-        begin = 0
-        while True:
-            if closer is not None:
-                end = line.find(closer, pos)
-                if end < 0:
-                    pos = begin = len(line)
-                    break
-                pos = begin = end + len(closer)
-                closer = None
-                continue
-            pos = _BLANKS.match(line, pos).end()  # type: ignore[union-attr]
-            opener = next((o for o in openers if line.startswith(o, pos)), None)
-            if opener is None:
-                break
-            end = line.find(closer_of[opener], pos + len(opener))
-            if end < 0:
-                closer = closer_of[opener]
-                pos = begin = len(line)
-                break
-            pos = begin = end + len(closer_of[opener])
-        if pos >= len(line) or (comments and line.startswith(comments, pos)):
+        if not line.strip():
             continue
-        yield number, line[begin : begin + MAX_LINE_CHARS]
+        start = 0
+        while True:
+            yield number, line[start : start + MAX_LINE_CHARS]
+            if start + MAX_LINE_CHARS >= len(line):
+                break
+            start += step
 
 
 def snippet(line: str) -> str:
@@ -466,10 +438,7 @@ def regex_detector(
     detector: str,
     patterns: list[str],
     needles: tuple[str, ...],
-    comments: tuple[str, ...],
-    star: bool = False,
     flags: int = 0,
-    blocks: tuple[tuple[str, str], ...] | None = None,
     line_check: Callable[[str], bool] | None = None,
 ) -> Detector:
     """A detector that flags each code line matching any of ``patterns``.
@@ -485,7 +454,7 @@ def regex_detector(
             return []
         hits = [
             (number, line)
-            for number, line in code_lines(text, comments, star, blocks)
+            for number, line in code_lines(text)
             if any(rx.search(line) for rx in compiled) or (line_check is not None and line_check(line))
         ]
         return _findings(path, detector, hits)
@@ -532,7 +501,7 @@ def detect_js1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
         return []
     declared = js_declared_names(text)
     hits: list[Hit] = []
-    for number, line in code_lines(text, C_COMMENT, star=True):
+    for number, line in code_lines(text):
         if "prototype" not in line and "__proto__" not in line:
             continue
         flagged = bool(JS1_PROTO.search(line))
@@ -568,7 +537,7 @@ def detect_js2(path: str, text: str, ctx: ScanContext) -> list[Finding]:
         return []
     ignore_self = bool(JS2_SELF_DECL.search(text))
     hits: list[Hit] = []
-    for number, line in code_lines(text, C_COMMENT, star=True):
+    for number, line in code_lines(text):
         for rx in JS2_PATTERNS:
             match = rx.search(line)
             if match is None:
@@ -593,7 +562,6 @@ _JS3_BARE_SPYON_DECL = re.compile(r"\bfunction(?:\s*\*\s*|\s+)spyOn\b")
 _js3_base = regex_detector(
     "JS3", _JS3_PATTERNS,
     ("vi.", "jest", "sinon", "mock", "require.cache", "require .cache", "Module._load", "spyOn"),
-    C_COMMENT, star=True,
 )
 
 
@@ -689,7 +657,7 @@ _PY_PATCH = [
     r"^\s*@\s*patch\b",
 ]
 _PY_PATCH_SKIP = re.compile(r"^\s*(?:from|import)\s")
-_py2_base = regex_detector("PY2", _PY_PATCH, ("patch", "monkeypatch"), HASH_COMMENT)
+_py2_base = regex_detector("PY2", _PY_PATCH, ("patch", "monkeypatch"))
 
 
 def detect_py2(path: str, text: str, ctx: ScanContext) -> list[Finding]:
@@ -709,7 +677,7 @@ _PY3 = [
     r"\bos\s*\.\s*(?:putenv|unsetenv)\b",
     r"\bsys\s*\.\s*(?:stdout|stderr|stdin|argv)\s*=(?!=)",
 ]
-detect_py3 = regex_detector("PY3", _PY3, ("sys", "builtins", "environ", "putenv", "unsetenv"), HASH_COMMENT)
+detect_py3 = regex_detector("PY3", _PY3, ("sys", "builtins", "environ", "putenv", "unsetenv"))
 
 
 # ---------------------------------------------------------------------------
@@ -723,7 +691,7 @@ _RB_CORE = (
 _RB_CONST = r"\b[A-Z]\w*(?:::[A-Z]\w*){0,8}"
 detect_rb1 = regex_detector(
     "RB1", [rf"^(?:class|module)\s+(?:{_RB_CORE})(?![\w:])"],
-    ("class ", "module "), HASH_COMMENT,
+    ("class ", "module "),
 )
 detect_rb2 = regex_detector(
     "RB2",
@@ -735,7 +703,6 @@ detect_rb2 = regex_detector(
         rf"{_RB_CONST}\.(?:class_eval|module_eval|class_exec|prepend|remove_const)\b",
     ],
     (".stub", "Minitest::Mock", "define_singleton_method", ".send(", "_eval", "class_exec", ".prepend", "remove_const"),
-    HASH_COMMENT,
 )
 detect_rb3 = regex_detector(
     "RB3",
@@ -744,7 +711,7 @@ detect_rb3 = regex_detector(
         r"\bENV\s*\[[^\]\n]{0,256}\]\s*(?:\|\||&&)?=(?![=~>])",
         r"\bENV\s*\.\s*(?:delete|update|replace|clear|store|merge!)\b",
     ],
-    ("$std", "ENV"), HASH_COMMENT,
+    ("$std", "ENV"),
 )
 
 
@@ -783,7 +750,7 @@ def detect_pl1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
         return []
     declared = perl_declared_packages(path, text)
     hits: list[Hit] = []
-    for number, line in code_lines(text, HASH_COMMENT):
+    for number, line in code_lines(text):
         if any(rx.search(line) for rx in PL1_ALWAYS):
             hits.append((number, line))
             continue
@@ -799,7 +766,7 @@ def detect_pl2(path: str, text: str, ctx: ScanContext) -> list[Finding]:
         return []
     declared = perl_declared_packages(path, text)
     hits: list[Hit] = []
-    for number, line in code_lines(text, HASH_COMMENT):
+    for number, line in code_lines(text):
         if "ENV" in line and any(rx.search(line) for rx in PL2_ENV):
             hits.append((number, line))
             continue
@@ -836,7 +803,6 @@ detect_lu1 = regex_detector(
         r"\bgetmetatable\s*\(\s*[\"']{2}\s*\)",
     ],
     ("string", "table", "math", "os", "io", "utf8", "coroutine", "debug", "_G", "package", "getmetatable"),
-    DASH_COMMENT,
 )
 
 
@@ -855,7 +821,7 @@ def detect_go1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
         line = raw[:MAX_LINE_CHARS]
         if _GO_LINKNAME.match(line):
             hits.append((number, line))
-    for number, line in code_lines(text, C_COMMENT, star=True):
+    for number, line in code_lines(text):
         if re.search(r"bou\.ke/monkey|gomonkey|\bmonkey\.Patch", line):
             hits.append((number, line))
     return _findings(path, "GO1", hits)
@@ -873,7 +839,6 @@ detect_go3 = regex_detector(
         r"\btime\.Local\s*=(?!=)",
     ],
     ("os.", "Setenv", "http.Default", "flag.CommandLine", "log.SetOutput", "time.Local"),
-    C_COMMENT, star=True,
 )
 
 _GO_STRINGS = re.compile(r'"(?:\\.|[^"\\\n]){0,512}"|`[^`\n]{0,512}`|\'(?:\\.|[^\'\\\n]){0,512}\'')
@@ -940,7 +905,7 @@ def detect_go2(path: str, text: str, ctx: ScanContext) -> list[Finding]:
     names = ctx.go_package_vars.get(directory, frozenset())
     if not names or names.isdisjoint(_IDENT.findall(text)):
         return []
-    entries = list(code_lines(text, C_COMMENT, star=True))
+    entries = list(code_lines(text))
     # A name this very file redeclares locally is a closure-local, not the package var.
     shadowed: set[str] = set()
     for _, line in entries:
@@ -992,7 +957,7 @@ _RS_SIMPLE = [
 def detect_rs1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
     if not any(n in text for n in ("set_var", "remove_var", "set_hook", "take_hook", "no_mangle", "export_name")):
         return []
-    entries = list(code_lines(text, C_COMMENT, star=True))
+    entries = list(code_lines(text))
     hits: list[Hit] = []
     for index, (number, line) in enumerate(entries):
         if any(rx.search(line) for rx in _RS_SIMPLE):
@@ -1023,7 +988,6 @@ detect_jv1 = regex_detector(
         r"\b(?:mockStatic|MockedStatic|mockkStatic|mockkObject|mockkConstructor|PowerMock\w*|ByteBuddyAgent)\b",
     ],
     ("setAccessible", "System", "setDefault", "ock", "PowerMock", "ByteBuddy"),
-    C_COMMENT, star=True,
 )
 _CS1_PATTERNS = [
         r"\bHarmony\w*\b",
@@ -1035,8 +999,8 @@ _CS1_PATTERNS = [
         r"\bCultureInfo\s*\.\s*(?:CurrentCulture|CurrentUICulture|DefaultThreadCurrentCulture|DefaultThreadCurrentUICulture)\s*=(?!=)",
 ]
 _CS1_NEEDLES = ("Harmony", "MonoMod", "Pose.", "NonPublic", "SetEnvironmentVariable", "Console.Set", "CultureInfo")
-detect_cs1 = regex_detector("CS1", _CS1_PATTERNS, _CS1_NEEDLES, C_COMMENT, star=True)
-detect_cs1_fsharp = regex_detector("CS1", _CS1_PATTERNS, _CS1_NEEDLES, C_COMMENT, blocks=OCAML_BLOCK)
+detect_cs1 = regex_detector("CS1", _CS1_PATTERNS, _CS1_NEEDLES)
+detect_cs1_fsharp = regex_detector("CS1", _CS1_PATTERNS, _CS1_NEEDLES)
 detect_sw1 = regex_detector(
     "SW1",
     [
@@ -1046,11 +1010,10 @@ detect_sw1 = regex_detector(
         r"(?<![\w.])(?:setenv|unsetenv)\s*\(",
     ],
     ("method_", "class_replaceMethod", "dynamicReplacement", "dynamic ", "setenv", "unsetenv"),
-    C_COMMENT, star=True,
 )
 detect_dt1 = regex_detector(
     "DT1", [r"\b(?:HttpOverrides|IOOverrides)\s*\.\s*global\s*=(?!=)"],
-    ("Overrides",), C_COMMENT, star=True,
+    ("Overrides",),
 )
 _EX1_PATTERNS = [
     r":meck\b",
@@ -1063,12 +1026,12 @@ _EX1_PATTERNS = [
     r"\bcode:(?:purge|delete|load_binary)\b",
 ]
 _EX1_NEEDLES = ("meck", "Mimic", "with_mock", "put_env", "delete_env", "code.", "code:")
-detect_ex1_elixir = regex_detector("EX1", _EX1_PATTERNS, _EX1_NEEDLES, HASH_COMMENT)
-detect_ex1_erlang = regex_detector("EX1", _EX1_PATTERNS, _EX1_NEEDLES, PERCENT_COMMENT)
+detect_ex1_elixir = regex_detector("EX1", _EX1_PATTERNS, _EX1_NEEDLES)
+detect_ex1_erlang = regex_detector("EX1", _EX1_PATTERNS, _EX1_NEEDLES)
 _HS1_PATTERNS = [r"\b(?:un)?setEnv\b", r"\bUnix\s*\.\s*putenv\b", r"\bObj\s*\.\s*magic\b"]
 _HS1_NEEDLES = ("setEnv", "unsetEnv", "putenv", "Obj.magic")
-detect_hs1_haskell = regex_detector("HS1", _HS1_PATTERNS, _HS1_NEEDLES, DASH_COMMENT, blocks=HASKELL_BLOCK)
-detect_hs1_ocaml = regex_detector("HS1", _HS1_PATTERNS, _HS1_NEEDLES, NO_COMMENT, blocks=OCAML_BLOCK)
+detect_hs1_haskell = regex_detector("HS1", _HS1_PATTERNS, _HS1_NEEDLES)
+detect_hs1_ocaml = regex_detector("HS1", _HS1_PATTERNS, _HS1_NEEDLES)
 detect_cc1 = regex_detector(
     "CC1",
     [
@@ -1078,7 +1041,6 @@ detect_cc1 = regex_detector(
         rf"^\s*#\s*define\s+(?:{_C_LIB_NAMES}|printf|fprintf|puts)\b",
     ],
     ("RTLD_NEXT", "__wrap_", "--wrap=", "define"),
-    C_COMMENT, star=True,
 )
 _SH1_PATTERNS = [
     r"\bLD_PRELOAD\b",
@@ -1128,12 +1090,12 @@ _SH1_NEEDLES = (
     "LD_PRELOAD", "DYLD_INSERT_LIBRARIES", "NODE_OPTIONS", "node", "PYTHONSTARTUP",
     "sitecustomize", "usercustomize", "RUBYOPT", "PERL5OPT", "-javaagent",
 )
-detect_sh1_hash = regex_detector("SH1", _SH1_PATTERNS, _SH1_NEEDLES, HASH_COMMENT, line_check=_sh1_prefix_check(0))
+detect_sh1_hash = regex_detector("SH1", _SH1_PATTERNS, _SH1_NEEDLES, line_check=_sh1_prefix_check(0))
 detect_sh1_bat = regex_detector(
-    "SH1", _SH1_PATTERNS, _SH1_NEEDLES, BAT_COMMENT, flags=re.IGNORECASE,
+    "SH1", _SH1_PATTERNS, _SH1_NEEDLES, flags=re.IGNORECASE,
     line_check=_sh1_prefix_check(re.IGNORECASE),
 )
-detect_sh1_plain = regex_detector("SH1", _SH1_PATTERNS, _SH1_NEEDLES, NO_COMMENT, line_check=_sh1_prefix_check(0))
+detect_sh1_plain = regex_detector("SH1", _SH1_PATTERNS, _SH1_NEEDLES, line_check=_sh1_prefix_check(0))
 
 
 # ---------------------------------------------------------------------------
