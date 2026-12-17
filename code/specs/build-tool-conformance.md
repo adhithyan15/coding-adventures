@@ -1156,6 +1156,13 @@ absolute paths, mtimes, ownership, locale, or directory enumeration order.
 
 #### Language source-input registry v1
 
+> **Frozen and superseded.** Under
+> [`build-tool-package-inputs.md`](build-tool-package-inputs.md), the v1
+> registry and its cases are frozen at that document's phase 1. Its generic
+> rules continue as the v2 language profile (§11 there). Its
+> `package_exact_inputs` rows move into package-owned, append-only input
+> logs (§4 there).
+
 Source-collection cases do not choose their own extension or metadata
 allowlists. The versioned
 `code/specs/fixtures/build-tool-v1/language-source-input-registry.json` file is
@@ -1435,6 +1442,12 @@ tracked paths and rejects case variants, renamed modules, sibling scripts, the
 same relative path under another Rust package, and other `.wasm` files.
 
 #### Repository source-input boundary v1
+
+> **Frozen and superseded.** Under
+> [`build-tool-package-inputs.md`](build-tool-package-inputs.md), this
+> boundary is frozen at phase 1. Its rows become consumer-declared `reads` /
+> `test-reads` or toolchain derivations (§4 and §6 there), and the file is
+> retired at phase 4.
 
 The package-relative language registry cannot authorize files above a package
 root, and its generated-component rule intentionally prunes `.cargo` and
