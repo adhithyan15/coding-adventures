@@ -8,4 +8,4 @@ cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --emit-cert effect_certificate.json
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json
-if [ "$(uname -s)" = "Linux" ] && cargo tarpaulin --version >/dev/null 2>&1; then cargo tarpaulin --timeout 1500 --locked -p ingot8-isa --lib --tests --release --engine llvm --skip-clean --include-files 'ingot8-isa/src/*' --fail-under 95 --out Stdout; fi
+if [ "$(uname -s)" = "Linux" ] && cargo tarpaulin --version >/dev/null 2>&1; then cargo tarpaulin --timeout 1500 --locked -p ingot8-isa --lib --test model --test directed --release --engine llvm --skip-clean --include-files 'ingot8-isa/src/*' --fail-under 95 --out Stdout; fi

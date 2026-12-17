@@ -11,15 +11,15 @@
 //! ## How a randomised state is reached
 //!
 //! Neither oracle has setters, so a state is reached the way a program would reach it: by
-//! *running code*. Each walk loads a random 16 KiB image (several mixes: uniform, call-heavy,
-//! return-heavy, ALU-heavy), resets, gives the input latches random values, and executes a
+//! *running code*. Each walk loads a random 16 KiB image (six mixes: uniform, call-heavy,
+//! return-heavy, ALU-heavy, `MVI`-heavy, `M`/port-heavy), resets, gives the input latches random values, and executes a
 //! random number of instructions on the model **and both oracles in lock-step** (so the walk is
 //! itself a lock-step run: after every step the model is compared with the simulator). Where the
 //! walk would meet an undefined byte, a `HLT`, or an instruction that crosses the end of memory,
 //! a random defined byte is poked into all three instead (the walk must keep going).
 //!
 //! The program counter is then forced (a `JMP` changes only the program counter) to a random
-//! place or to one of `0x3FFC..=0x3FFF`, `0x0000`, and **each of the 256 first bytes** is run
+//! place or to one of `0x3FFC..=0x3FFF`, or left where the walk ended, and **each of the 256 first bytes** is run
 //! from that state with random operand bytes, on clones of all three machines.
 //!
 //! ## Where the model differs from the oracles, on purpose (each is counted, not hidden)
@@ -1129,7 +1129,8 @@ const OPERANDS: [(u8, u8); 6] = [
 /// instruction fits only if it is short enough: the oracles refuse the rest and the model
 /// wraps), with the operand pair rotating through [`OPERANDS`]. Full state compared with the
 /// simulator everywhere, and with the gate-level model on every third state. Also all 63
-/// undefined bytes from every one of those states.
+/// undefined bytes, and `HLT` (`0x76`, `0xFF`), from every one of those states at all five PCs
+/// (`63 * 500` undefined cases).
 #[test]
 fn control_flow_every_byte_flags_depths_and_page_end() {
     let bytes: Vec<u8> = (0..=255u8)
@@ -1164,10 +1165,8 @@ fn control_flow_every_byte_flags_depths_and_page_end() {
                     let (b1, b2) = OPERANDS[(depth + fi + pi + usize::from(byte)) % OPERANDS.len()];
                     one_case(&at, byte, b1, b2, gate, &mut c);
                 }
-                if pi == 0 {
-                    for &byte in &undefined {
-                        one_case(&at, byte, 0xFF, 0xFF, gate, &mut c);
-                    }
+                for &byte in undefined.iter().chain(&[0x76u8, 0xFF]) {
+                    one_case(&at, byte, 0xFF, 0xFF, gate, &mut c);
                 }
             }
         }
@@ -1175,7 +1174,7 @@ fn control_flow_every_byte_flags_depths_and_page_end() {
     // Every conditional byte, both ways, at every depth 0..=9 (depths 8 and 9 saturate at 7).
     require_cond_both_ways(&c, 0..=7);
     assert!(c.truncated >= 100, "the page-end refusals were exercised");
-    assert!(c.defined_sim > 0 && c.undefined == 63 * 100);
+    assert!(c.defined_sim > 0 && c.undefined == 63 * 500);
     // All 10 flag combinations at every depth 0..=7, CY included at depths 6 and 7.
     for d in 0..=7u8 {
         let n = c.flag_depth.keys().filter(|k| k.0 == d).count();

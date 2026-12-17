@@ -35,7 +35,8 @@ pub fn expected_fx(byte: u8, pre: &State, e: &Ext) -> Fx {
         return fx;
     }
     if row.mem.reads() || row.mem.writes() {
-        fx.mem_addr = pre.m_address();
+        // {H[5:0], L}, computed here rather than by `State::m_address`.
+        fx.mem_addr = (u16::from(pre.reg(4).unwrap() & 0x3F) << 8) | u16::from(pre.reg(5).unwrap());
     }
     if row.mem.writes() {
         fx.mem_we = true;
@@ -85,4 +86,96 @@ pub fn flags_of(idx: usize) -> (bool, bool, bool, bool) {
         r & 0x80 != 0,
         r.count_ones().is_multiple_of(2),
     )
+}
+
+/// Is a conditional instruction taken from these flags? From the table's `cond` and `sense`
+/// columns; an unconditional one (no `cond`) is always taken.
+pub fn taken(byte: u8, flags: &ingot8_isa::Flags) -> bool {
+    let row = info(byte);
+    match (row.cond, row.sense) {
+        (Some(c), Some(sense)) => {
+            let f = match c {
+                'C' => flags.cy,
+                'Z' => flags.z,
+                'S' => flags.s,
+                _ => flags.p,
+            };
+            f == (sense == 'T')
+        }
+        _ => true,
+    }
+}
+
+/// Frame conditions: what a step must **not** change, derived from the table row and the
+/// pre-state only, so they also hold on states no oracle can reach (garbage above `depth`,
+/// flag patterns an ALU cannot produce):
+///
+/// * registers other than the row's `dst` are unchanged;
+/// * flags are unchanged unless the class is ALU/ALUI (all four recomputed), INR/DCR (not `CY`)
+///   or ROT (only `CY`);
+/// * the stack words and depth are unchanged unless the byte is a transfer, and a transfer
+///   changes exactly what a jump, a push or a pop changes;
+/// * the program counter is `pc + length` (mod 2^14) unless a transfer is taken.
+pub fn frame_check(byte: u8, pre: &State, e: &Ext, post: &State) {
+    let row = info(byte);
+    let name = format!("{byte:#04x} {}", row.mnemonic);
+    if !row.defined {
+        let mut want = *pre;
+        want.halted = true;
+        want.fault = true;
+        assert_eq!(*post, want, "{name}: a fault changes only halted and fault");
+        return;
+    }
+    for code in [0u8, 1, 2, 3, 4, 5, 7] {
+        if row.dst.map(code_of) != Some(code) {
+            assert_eq!(
+                post.reg(code),
+                pre.reg(code),
+                "{name}: register {code} must not change"
+            );
+        }
+    }
+    let (pf, qf) = (pre.flags, post.flags);
+    match row.class {
+        Class::Alu | Class::AluI => {}
+        Class::Inr | Class::Dcr => assert_eq!(qf.cy, pf.cy, "{name}: CY"),
+        Class::Rot => assert_eq!((qf.z, qf.s, qf.p), (pf.z, pf.s, pf.p), "{name}: z s p"),
+        _ => assert_eq!(qf, pf, "{name}: no flag may change"),
+    }
+    assert_eq!(post.halted, row.class == Class::Hlt, "{name}: halted");
+    assert!(!post.fault, "{name}: fault");
+    let pc = pre.pc() & 0x3FFF;
+    let next = (pc + u16::from(row.length)) & 0x3FFF;
+    let target = ((u16::from(e.b2) & 0x3F) << 8) | u16::from(e.b1);
+    let tk = taken(byte, &pf);
+    let same_below =
+        |from_pre: &[u16], to_post: &[u16]| assert_eq!(from_pre, to_post, "{name}: stack words");
+    match row.class {
+        Class::Jmp | Class::Jcc => {
+            assert_eq!(post.pc(), if tk { target } else { next }, "{name}: pc");
+            same_below(&pre.stack[1..], &post.stack[1..]);
+            assert_eq!(post.depth, pre.depth, "{name}: depth");
+        }
+        Class::Cal | Class::Ccc | Class::Rst if tk => {
+            let t = if row.class == Class::Rst {
+                u16::from((byte >> 3) & 7) << 3
+            } else {
+                target
+            };
+            assert_eq!(post.pc(), t, "{name}: pc");
+            assert_eq!(post.stack[1], next, "{name}: return address");
+            same_below(&pre.stack[1..7], &post.stack[2..]);
+            assert_eq!(post.depth, (pre.depth + 1).min(7), "{name}: depth");
+        }
+        Class::Ret | Class::Rcc if tk => {
+            same_below(&pre.stack[1..], &post.stack[..7]);
+            assert_eq!(post.stack[7], 0, "{name}: word 7 zero-filled");
+            assert_eq!(post.depth, pre.depth.saturating_sub(1), "{name}: depth");
+        }
+        _ => {
+            assert_eq!(post.pc(), next, "{name}: pc");
+            same_below(&pre.stack[1..], &post.stack[1..]);
+            assert_eq!(post.depth, pre.depth, "{name}: depth");
+        }
+    }
 }

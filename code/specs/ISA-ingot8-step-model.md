@@ -401,7 +401,13 @@ from the text above, each recorded here because the contract is amended in the s
    destination and the rotates, with the six boundary values against the gate-level model; every
    control-transfer byte and all 63 undefined bytes x 10 flag combinations x depths `0..=9` x the
    page-end program counters (operand pair sampled); a depth x flags grid of 80 states x 256 bytes;
-   every `IN`/`OUT` byte x flags x latch/pin/`A` values. Nothing is claimed at `checked`.
+   every `IN`/`OUT` byte x flags x latch/pin/`A` values; every `MOV` (37), `MVI` (8), `IN` (8) and
+   `OUT` byte x all 256 values against the simulator; every byte that touches `M` (19) with `M` at
+   `0x0000`, `0x00FF`, `0x3F00`, `0x3FFF`. The 63 undefined bytes and `HLT` run at all five
+   program counters (`63 * 500` cases). For states the oracles cannot reach (arbitrary stacks and
+   flags), `tests/model.rs` asserts *frame conditions* derived from the table class (nothing
+   changes but what the class says), halted and halted+fault stutters, and loops the ALU forms over
+   all 16 prior `CY z s p` patterns. Nothing is claimed at `checked`.
 7. **Disagreements found with the oracles: none unplanned.** The by-design differences (section 4
    "Undefined", "Halted"; section 6, F13) are tagged and counted by the harness, not hidden. No oracle
    crate was edited.

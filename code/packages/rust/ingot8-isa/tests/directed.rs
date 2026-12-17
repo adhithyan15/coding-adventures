@@ -16,13 +16,21 @@
 //!   rotates    4 x all 256 `A` x CY in {0,1}                                         vs both
 //! ```
 //!
+//!   MOV        every MOV byte x all 256 values (source holds v, destination holds !v)  vs simulator
+//!   MVI        every MVI byte x all 256 immediates                                      vs simulator
+//!   IN         every IN byte x all 256 pin values                                       vs simulator
+//!   OUT        every OUT byte (aliases included) x all 256 `A`, output latches compared vs simulator
+//!   M access   every byte that touches M x M in {0000, 00FF, 3F00, 3FFF} x 6 values    vs simulator
+//!   (the gate-level model sees the boundary values of each of the above)
+//!
 //! "Exhaustive" here means exhaustive over those axes and no more: the flags before an ALU
 //! instruction are the reset flags (the ALU overwrites all four), the registers not named are
 //! fixed values, and the program counter is `0`.
 
 use coding_adventures_intel8008_gatelevel::GateLevelCpu;
 use coding_adventures_intel8008_simulator::Simulator;
-use ingot8_isa::Machine;
+use ingot8_isa::opcodes::info;
+use ingot8_isa::{Class, Machine};
 
 mod common;
 use common::flag_program;
@@ -60,6 +68,8 @@ macro_rules! light {
             $name
         );
         assert_eq!(m.state.halted, o.halted(), "{}: halted", $name);
+        assert!(!m.state.fault, "{}: no fault expected", $name);
+        assert!(m.state.check().is_ok(), "{}: state is well formed", $name);
     }};
 }
 
@@ -287,4 +297,192 @@ fn rotates_every_accumulator_and_carry_against_both_oracles() {
             }
         }
     }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Value enumerations for the data-movement instructions.
+// ---------------------------------------------------------------------------------------------
+
+/// `MVI` of all seven registers (in slot order B C D E H L A), as a program prefix.
+fn prelude(regs: [u8; 7]) -> Vec<u8> {
+    let mut p = Vec::new();
+    for (slot, code) in [0u8, 1, 2, 3, 4, 5, 7].into_iter().enumerate() {
+        p.extend_from_slice(&[0x06 | code << 3, regs[slot]]);
+    }
+    p
+}
+
+fn slot_of(c: char) -> Option<usize> {
+    "BCDEHLA".find(c)
+}
+
+impl Duo {
+    fn set_pin(&mut self, port: usize, v: u8) {
+        self.m.input[port] = v;
+        self.sim.set_input_port(port, v).unwrap();
+        if let Some(g) = self.gate.as_mut() {
+            g.set_input_port(port, v).unwrap();
+        }
+    }
+
+    fn assert_latches(&self, name: &str) {
+        for p in 0..24 {
+            assert_eq!(
+                self.sim.get_output_port(p).unwrap(),
+                self.m.output[p],
+                "{name}: output latch {p}"
+            );
+            if let Some(g) = self.gate.as_ref() {
+                assert_eq!(
+                    g.get_output_port(p).unwrap(),
+                    self.m.output[p],
+                    "{name}: gate output latch {p}"
+                );
+            }
+        }
+    }
+
+    /// Load `prelude(regs) ++ tail`, optionally put `mem` at `M`, run the seven `MVI`s and the
+    /// instruction, and compare registers, flags, memory at `M` and the output latches.
+    fn one(&mut self, regs: [u8; 7], tail: &[u8], mem: Option<u8>, name: &str) {
+        let mut p = prelude(regs);
+        p.extend_from_slice(tail);
+        self.load(&p);
+        let m_at = (u16::from(regs[4] & 0x3F) << 8) | u16::from(regs[5]);
+        if let Some(v) = mem {
+            if usize::from(m_at) >= p.len() {
+                self.poke(m_at, v);
+            }
+        }
+        self.run_from_reset(8, name);
+        self.assert_memory_byte(m_at, name);
+        self.assert_latches(name);
+    }
+}
+
+const BASE: [u8; 7] = [0x11, 0x22, 0x33, 0x44, 0xC5, 0x34, 0x9C];
+
+fn bytes_of(class: Class) -> Vec<u8> {
+    (0..=255u8)
+        .filter(|&b| info(b).defined && info(b).class == class)
+        .collect()
+}
+
+/// Every `MOV`, `MVI`, `IN` and `OUT` over `values`, on `d`.
+fn data_movement(d: &mut Duo, values: &[u8]) -> usize {
+    let mut cases = 0;
+    for b in bytes_of(Class::Mov) {
+        let (dst, src) = (info(b).dst.unwrap(), info(b).src.unwrap());
+        for &v in values {
+            let mut regs = BASE;
+            let mut mem = None;
+            if let Some(i) = slot_of(dst) {
+                regs[i] = !v;
+            } else {
+                mem = Some(!v);
+            }
+            if let Some(i) = slot_of(src) {
+                regs[i] = v;
+            } else {
+                mem = Some(v);
+            }
+            d.one(regs, &[b], mem, &format!("MOV {b:#04x} v={v:#04x}"));
+            cases += 1;
+        }
+    }
+    for b in bytes_of(Class::Mvi) {
+        let dst = info(b).dst.unwrap();
+        for &v in values {
+            let mut regs = BASE;
+            let mut mem = None;
+            match slot_of(dst) {
+                Some(i) => regs[i] = !v,
+                None => mem = Some(!v),
+            }
+            d.one(regs, &[b, v], mem, &format!("MVI {b:#04x} v={v:#04x}"));
+            cases += 1;
+        }
+    }
+    for b in bytes_of(Class::In) {
+        let port = usize::from(info(b).port.unwrap());
+        for &v in values {
+            d.set_pin(port, v);
+            d.one(BASE, &[b], None, &format!("IN {b:#04x} pin={v:#04x}"));
+            cases += 1;
+        }
+    }
+    for b in bytes_of(Class::Out) {
+        for &v in values {
+            let mut regs = BASE;
+            regs[6] = v;
+            d.one(regs, &[b], None, &format!("OUT {b:#04x} a={v:#04x}"));
+            cases += 1;
+        }
+    }
+    cases
+}
+
+#[test]
+fn mov_mvi_in_out_every_value_against_the_simulator() {
+    assert_eq!(bytes_of(Class::Mov).len(), 37);
+    assert_eq!(bytes_of(Class::Mvi).len(), 8);
+    assert_eq!(bytes_of(Class::In).len(), 8);
+    let mut d = Duo::new(false);
+    let cases = data_movement(&mut d, &all());
+    let outs = bytes_of(Class::Out).len();
+    assert_eq!(cases, (37 + 8 + 8 + outs) * 256);
+}
+
+#[test]
+fn mov_mvi_in_out_boundary_values_against_the_gate_level_model() {
+    let mut d = Duo::new(true);
+    let cases = data_movement(&mut d, &[0x00, 0x01, 0x55, 0x7F, 0x80, 0xAA, 0xFE, 0xFF]);
+    assert!(cases > 0);
+}
+
+/// Every instruction that touches `M`, with `M` at the corners of the address space (and with
+/// `H[7:6]` both clear and set), over six memory values.
+fn m_instructions(d: &mut Duo) -> usize {
+    let mut cases = 0;
+    let touching: Vec<u8> = (0..=255u8)
+        .filter(|&b| info(b).defined && format!("{:?}", info(b).mem) != "None")
+        .collect();
+    assert_eq!(
+        touching.len(),
+        19,
+        "bytes that touch M (the table, F8 holes excluded)"
+    );
+    for &b in &touching {
+        for m_at in [0x0000u16, 0x00FF, 0x3F00, 0x3FFF] {
+            for h_high in [0x00u8, 0xC0] {
+                for mem in [0x00u8, 0x01, 0x7F, 0x80, 0xFF, 0xA5] {
+                    let mut regs = BASE;
+                    regs[4] = (m_at >> 8) as u8 | h_high;
+                    regs[5] = m_at as u8;
+                    // the operand byte is the same value, so MVI M and the immediate ALU forms
+                    // see something other than zero
+                    d.one(
+                        regs,
+                        &[b, mem ^ 0x5A],
+                        Some(mem),
+                        &format!("{b:#04x} M={m_at:#06x} H|={h_high:#04x} mem={mem:#04x}"),
+                    );
+                    cases += 1;
+                }
+            }
+        }
+    }
+    cases
+}
+
+#[test]
+fn every_instruction_that_touches_m_at_the_corners_against_the_simulator() {
+    let mut d = Duo::new(false);
+    assert!(m_instructions(&mut d) > 0);
+}
+
+#[test]
+fn every_instruction_that_touches_m_at_the_corners_against_the_gate_level_model() {
+    let mut d = Duo::new(true);
+    assert!(m_instructions(&mut d) > 0);
 }

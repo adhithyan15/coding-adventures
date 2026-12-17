@@ -16,7 +16,7 @@
 //! * the state and machine API, including every typed error.
 
 mod common;
-use common::expected_fx;
+use common::{expected_fx, frame_check};
 
 use ingot8_isa::opcodes::{self, defined_count, info};
 use ingot8_isa::state::{StateError, A, H, L, M};
@@ -163,10 +163,12 @@ fn alu_exhaustive_over_all_operands_and_carries() {
     for (k, &op) in ops.iter().enumerate() {
         for a in 0..=255u8 {
             for b in 0..=255u8 {
-                for cy in [false, true] {
+                for (cy, pz) in (0..16u8).map(|k| (k & 1 != 0, k >> 1)) {
+                    // every prior z s p pattern (the 3 an ALU cannot produce included)
+                    let prior = flags(cy, pz & 1 != 0, pz & 2 != 0, pz & 4 != 0);
                     let (r, carry, writes) = reference(op, a, b, cy);
                     // The immediate form: opcode 11 OOO 100, operand b1.
-                    let s0 = st(0x100, a, flags(cy, false, false, false));
+                    let s0 = st(0x100, a, prior);
                     let got = step(&s0, &ext(0xC4 | (k as u8) << 3, b, 0)).next;
                     assert_eq!(
                         got.a(),
@@ -184,7 +186,7 @@ fn alu_exhaustive_over_all_operands_and_carries() {
             }
         }
     }
-    assert_eq!(checked, 8 * 65536 * 2);
+    assert_eq!(checked, 8 * 65536 * 16);
 }
 
 #[test]
@@ -204,8 +206,9 @@ fn alu_every_register_and_memory_form_exhaustive_against_the_reference() {
         for src in 0..8u8 {
             for a in 0..=255u8 {
                 for b in 0..=255u8 {
-                    for cy in [false, true] {
-                        let mut s = st(0x10, a, flags(cy, false, false, false));
+                    for (cy, pz) in (0..16u8).map(|k| (k & 1 != 0, k >> 1)) {
+                        let prior = flags(cy, pz & 1 != 0, pz & 2 != 0, pz & 4 != 0);
+                        let mut s = st(0x10, a, prior);
                         let mut e = ext(0x80 | op << 3 | src, 0, 0);
                         let bb = if src == A { a } else { b };
                         if src == M {
@@ -859,10 +862,15 @@ fn effect_record_of_every_byte_is_the_table_derived_canonical_form() {
         x ^= x >> 27;
         x.wrapping_mul(0x2545_F491_4F6C_DD1D)
     };
-    for _ in 0..300 {
+    for i in 0..300 {
         let mut s = State::reset();
         for code in [0u8, 1, 2, 3, 4, 5, 7] {
             s.set_reg(code, (next() >> 32) as u8);
+        }
+        if i % 4 == 1 {
+            // M at the very last address (H[7:6] set too)
+            s.set_reg(H, 0xFF);
+            s.set_reg(L, 0xFF);
         }
         let n = next();
         s.flags = flags(n & 1 != 0, n & 2 != 0, n & 4 != 0, n & 8 != 0);
@@ -878,9 +886,25 @@ fn effect_record_of_every_byte_is_the_table_derived_canonical_form() {
             mval: (next() >> 16) as u8,
             pin: (next() >> 8) as u8,
         };
+        // Halted and halted+faulted states, at this depth and program counter: a stutter.
+        for fault in [false, true] {
+            let mut h = s;
+            h.halted = true;
+            h.fault = fault;
+            for b in [0x00u8, 0x04, 0x7C, 0x76, 0x3F, 0xFF] {
+                let r = step(&h, &Ext { b0: b, ..e });
+                assert_eq!(r.next, h, "halted stutter (fault {fault}) of {b:#04x}");
+                assert_eq!(
+                    r.fx,
+                    Fx::default(),
+                    "halted stutter (fault {fault}) of {b:#04x}"
+                );
+            }
+        }
         for b in 0..=255u8 {
             let e = Ext { b0: b, ..e };
             let r = step(&s, &e);
+            frame_check(b, &s, &e, &r.next);
             assert_eq!(r.fx, expected_fx(b, &s, &e), "{b:#04x}");
             assert_eq!(r.next.check(), Ok(()), "{b:#04x}: invariants");
             assert_eq!(
@@ -915,5 +939,140 @@ fn clocks_cannot_overflow() {
         }
         .clocks(),
         765
+    );
+}
+
+/// `MOV`, `MVI`, `IN` and `OUT` change no flag, from all 16 flag combinations (the three `z s p`
+/// patterns an ALU cannot produce are among them), and `RST` and `JMP` act exactly as the shift
+/// register says on a garbage stack at every depth.
+#[test]
+fn no_flags_for_moves_and_io_and_rst_jmp_on_a_garbage_stack() {
+    for byte in (0..=255u8).filter(|&b| {
+        matches!(
+            decode(b).class(),
+            Class::Mov | Class::Mvi | Class::In | Class::Out
+        )
+    }) {
+        for k in 0..16u8 {
+            let f = flags(k & 1 != 0, k & 2 != 0, k & 4 != 0, k & 8 != 0);
+            let mut s = st(0x40, 0x5A, f);
+            s.set_reg(H, 0x12);
+            s.set_reg(L, 0x34);
+            let mut e = ext(byte, 0x77, 0);
+            e.mval = 0x88;
+            e.pin = 0x99;
+            assert_eq!(step(&s, &e).next.flags, f, "{byte:#04x} flags {k:04b}");
+        }
+    }
+    for depth in 0..=7u8 {
+        let mut s = st(0x100, 0, Flags::default());
+        s.stack = [0x100, 1, 2, 3, 4, 5, 6, 7];
+        s.depth = depth;
+        for n in 0..8u8 {
+            let r = step(&s, &ext(0x05 | n << 3, 0, 0)).next;
+            assert_eq!(
+                r.stack,
+                [u16::from(n) * 8, 0x101, 1, 2, 3, 4, 5, 6],
+                "RST {n}"
+            );
+            assert_eq!(r.depth, (depth + 1).min(7));
+        }
+        let r = step(&s, &ext(0x7C, 0x34, 0x12)).next;
+        assert_eq!(
+            r.stack,
+            [0x1234, 1, 2, 3, 4, 5, 6, 7],
+            "JMP leaves every other word alone"
+        );
+        assert_eq!(r.depth, depth);
+    }
+}
+
+#[test]
+fn state_check_finds_a_wide_word_at_every_index_halted_or_not() {
+    for index in 0..8usize {
+        for halted in [false, true] {
+            let mut s = State::reset();
+            s.halted = halted;
+            s.stack[index] = 0x4000;
+            assert_eq!(
+                s.check(),
+                Err(StateError::WideStackWord {
+                    index,
+                    value: 0x4000
+                }),
+                "index {index} halted {halted}"
+            );
+            let mut stack = [0u16; 8];
+            stack[index] = 0xFFFF;
+            assert_eq!(
+                State::from_parts([0; 7], Flags::default(), stack, 0, halted, halted),
+                Err(StateError::WideStackWord {
+                    index,
+                    value: 0xFFFF
+                })
+            );
+        }
+    }
+    // A halted, faulted but otherwise legal state is accepted; a halted state with depth 8 is not.
+    assert!(State::from_parts([0; 7], Flags::default(), [0; 8], 0, true, true).is_ok());
+    assert_eq!(
+        State::from_parts([0; 7], Flags::default(), [0; 8], 8, true, true),
+        Err(StateError::DepthTooLarge(8))
+    );
+}
+
+#[test]
+fn machine_load_at_a_start_run_bounds_and_error_text() {
+    let mut m = Machine::new();
+    m.load(&[0xAA, 0xBB], 0x0100).unwrap();
+    assert_eq!((m.peek(0x0100), m.peek(0x0101), m.peek(0)), (0xAA, 0xBB, 0));
+    // The last bytes of memory, exactly fitting.
+    m.load(&[1, 2, 3], 0x3FFD).unwrap();
+    assert_eq!((m.peek(0x3FFD), m.peek(0x3FFE), m.peek(0x3FFF)), (1, 2, 3));
+    // One byte too many at the top: refused, nothing written.
+    assert_eq!(
+        m.load(&[9, 9, 9, 9], 0x3FFD),
+        Err(MachineError::OutOfRange {
+            start: 0x3FFD,
+            len: 4
+        })
+    );
+    assert_eq!(m.peek(0x3FFD), 1);
+    // run: zero steps, exactly the bound, and a halt inside the bound.
+    let mut m = Machine::new(); // memory is all 0x00 = INR B
+    assert_eq!(m.run(0), 0);
+    assert_eq!(m.state, State::reset());
+    assert_eq!(m.run(5), 5);
+    assert_eq!((m.state.reg(0), m.state.pc()), (Some(5), 5));
+    m.poke(5, 0x76);
+    assert_eq!(m.run(100), 1, "HLT counts, the stutter after it does not");
+    // Display text names what went wrong.
+    assert_eq!(
+        MachineError::OutOfRange {
+            start: 0x3FFD,
+            len: 4
+        }
+        .to_string(),
+        "4 bytes at 0x3ffd exceed the 16 KiB memory"
+    );
+    assert_eq!(
+        MachineError::TooManyLanes(65).to_string(),
+        "65 cases exceed the 64 lanes"
+    );
+    assert_eq!(
+        StateError::WideStackWord {
+            index: 2,
+            value: 0x4000
+        }
+        .to_string(),
+        "stack word 2 is 0x4000, wider than 14 bits"
+    );
+    assert_eq!(
+        StateError::DepthTooLarge(9).to_string(),
+        "depth 9 is above 7"
+    );
+    assert_eq!(
+        StateError::FaultWithoutHalt.to_string(),
+        "fault is set but halted is not"
     );
 }

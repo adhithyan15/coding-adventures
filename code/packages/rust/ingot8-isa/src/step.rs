@@ -493,7 +493,9 @@ fn target(e: &Ext) -> u16 {
 
 /// One instruction. Total: every state and every [`Ext`] gives a result; there is no panic path
 /// and no error. (A state that breaks the invariants of [`State::check`] is the caller's
-/// responsibility; the result is still computed, with the program counter masked to 14 bits.)
+/// responsibility; the result is still computed. A running instruction masks the program counter
+/// it computes to 14 bits, but a halted or faulting step returns the state unchanged, so a wide
+/// word stays wide there.)
 ///
 /// Rules, in the order the contract states them:
 ///
