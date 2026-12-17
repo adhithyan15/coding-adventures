@@ -6,3 +6,15 @@ description = "Terms, logic variables, substitutions, and unification — the se
 
 [dependencies]
 bignum-core = { path = "../bignum-core" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# The generated evidence harness hashes the spec and the source tree.
+coding_adventures_sha256 = { path = "../sha256" }
+
+# Generated from code/specs/logic-core.warrant (slice 3): examples, bounded
+# exhaustive suites, property suites, fuzz suites and sabotage controls.
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false
