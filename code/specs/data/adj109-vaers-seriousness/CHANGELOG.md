@@ -28,6 +28,27 @@
   * `parse` caps a completion at 16 KiB and treats deep nesting as invalid JSON. A corrupt
     resume file or scorer input is refused with its line number instead of a traceback.
 * `arms/test_llm.py` has 24 tests and uses a fake model.
+* Training is resumable. The container restarted twice during the first training run, and
+  the run died at step 800 with no checkpoint.
+  * Every 200 steps, `ser_core.train` saves the full state atomically to
+    `{prefix}.resume.npz`: parameters, optimizer state, step, checkpoint records, the
+    batch manifest digest, and a hash of the weights. The file is fsynced before the rename.
+  * A restart reloads that state and replays the batch sampler to restore its random state.
+    The resume is refused unless all of these hold:
+    * the replayed digest matches the saved one;
+    * the code hash, hyperparameters, numerics and seed match, so a different `--steps`
+      cannot be spliced onto an old learning-rate schedule;
+    * the step lies inside the run;
+    * there is a record for exactly the checkpoints already passed. Each record's batch digest
+      is re-checked during the replay, and its weights digest against the step file on disk;
+    * the restored parameters and optimizer state hash to their saved value;
+    * the zip is read member by member under exact names, with each header checked against
+      the model before data is read. A malformed or unreadable file is refused, not raised.
+  * These hashes catch corruption and mix-ups, not someone who can rewrite the scratch
+    directory; that is outside the threat model, as `paths.py` already states.
+  * A resumed run ends bit-identical to an uninterrupted one
+    (`test_train_resume_is_bit_identical`). The save interval is not a hyperparameter and
+    changes no result. The meta records `resumed`, the number of resumes.
 
 ## phase 1b: the rulebook in Adj-Lang, the equivalence test; phase 2 pre-registered (2026-12-17)
 

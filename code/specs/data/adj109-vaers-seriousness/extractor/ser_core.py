@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import sys
@@ -368,9 +369,146 @@ def sample_batch(rng: np.random.Generator, tw: dict, hp: dict = HP) -> dict:
     return dict(x=np.concatenate(xs).astype(np.int32), y=np.concatenate(ys).astype(np.int32))
 
 
-def train(tw: dict, seed: int, outprefix: str, hp: dict = HP, log=None) -> dict:
+# ---------------------------------------------------------------------------------------
+# Resumable training. The container this runs in can restart without warning, and a 3,000-step
+# run takes about an hour, so every ``save_every`` steps the full training state is saved to
+# {outprefix}.resume.npz: parameters, optimizer state (Adam moments and the schedule count),
+# the step, the checkpoint records so far, and the batch manifest digest.
+#
+# The batch sampler's random state is not saved; it is *replayed*. Resuming at step n draws the
+# first n batches again (sampling only, no gradients: seconds) and folds them into a fresh
+# manifest. That restores the generator exactly, and the replayed digest must equal the saved
+# one, so a resume over different data, a different seed or changed sampling code is refused.
+# The code hash, hyperparameters (so a different --steps, which reshapes the learning-rate
+# schedule, cannot be spliced on), numerics and seed must also match, the step must lie inside
+# the run, and the restored weights must hash to the value saved with them. Restored arrays
+# are bit-exact (npz keeps dtype), and the jitted step is deterministic on CPU, so a resumed
+# run ends with the same weights as one that never stopped. ``test_train_resume_is_bit_identical`` checks exactly that.
+# ---------------------------------------------------------------------------------------
+HEX64 = re.compile(r"[0-9a-f]{64}")
+MAX_META_BYTES = 1 << 20
+
+
+def hparams_json(hp: dict) -> dict:
+    """``hp`` as the meta records it (tuples become lists)."""
+    return {k: (list(v) if isinstance(v, tuple) else v) for k, v in hp.items()}
+
+
+def state_sha256(leaves) -> str:
+    """sha256 over every array of (params, optimizer state): index, dtype, shape, bytes."""
+    h = hashlib.sha256()
+    for k, v in enumerate(leaves):
+        a = np.ascontiguousarray(np.asarray(v))
+        h.update(f"{k}|{a.dtype.str}|{a.shape}|".encode())
+        h.update(a.tobytes())
+    return h.hexdigest()
+
+
+def save_state(path: str, p, st, n: int, ck: dict, man_hex: str, run: dict, seconds: float, resumes: int) -> None:
+    """Write the state atomically and durably: the bytes are fsynced before the rename and the
+    directory after it, so even a machine crash leaves either the old state or the new one.
+    ``run`` is what a resume must match: code hash, hyperparameters, numerics and seed."""
+    leaves = jax.tree_util.tree_leaves((p, st))
+    meta = json.dumps(dict(n=n, ck={str(k): v for k, v in ck.items()}, man=man_hex, run=run,
+                           state=state_sha256(leaves), seconds=float(seconds), resumes=resumes, leaves=len(leaves)),
+                      sort_keys=True)
+    tmp = path + ".tmp"
+    with paths.open_private(tmp, "resume state", "wb") as fh:
+        np.savez(fh, meta=np.frombuffer(meta.encode(), np.uint8),
+                 **{f"l{i:04d}": np.asarray(v) for i, v in enumerate(leaves)})
+        fh.flush()
+        os.fsync(fh.fileno())
+    os.replace(tmp, path)
+    dfd = os.open(os.path.dirname(os.path.abspath(path)), os.O_RDONLY)
+    try:
+        os.fsync(dfd)
+    finally:
+        os.close(dfd)
+
+
+def _refuse(path: str, why: str):
+    raise SystemExit(f"{path}: {why}; refusing to resume")
+
+
+def _read_member(zf, name: str, shape: tuple, dtype) -> np.ndarray:
+    """Read one .npy member by its exact zip name, checking the header's shape and dtype
+    before any data is allocated."""
+    with zf.open(name) as f:
+        major, _ = np.lib.format.read_magic(f)
+        if major == 1:
+            hshape, fortran, hdtype = np.lib.format.read_array_header_1_0(f)
+        else:
+            hshape, fortran, hdtype = np.lib.format.read_array_header_2_0(f)
+        if tuple(hshape) != tuple(shape) or hdtype != np.dtype(dtype) or fortran:
+            raise ValueError(f"{name}: header {hshape} {hdtype} is not {shape} {np.dtype(dtype)}")
+        f.seek(0)
+        return np.lib.format.read_array(f, allow_pickle=False)
+
+
+def load_state(path: str, p, st, run: dict, steps: int, ckpt) -> tuple:
+    """(p, st, meta) restored into the structure of a fresh (p, st), after checking that the
+    state belongs to this run: same code, hyperparameters, numerics and seed; a step strictly
+    inside the run; a checkpoint record for exactly the checkpoints already passed, each two
+    sha256 digests; and restored arrays that hash to the value saved with them.
+
+    The zip is read member by member under exact names (no duplicates), and every header is
+    checked against the model before data is read, so a crafted file cannot inflate in memory.
+    The hashes in the file protect against corruption and mix-ups, not against someone able to
+    rewrite the scratch directory: that is outside this program's threat model (paths.py).
+    Any unreadable or malformed file is refused, not raised as a traceback."""
+    import zipfile
+
+    leaves, treedef = jax.tree_util.tree_flatten((p, st))
+    want = ["meta.npy"] + [f"l{i:04d}.npy" for i in range(len(leaves))]
+    try:
+        with zipfile.ZipFile(path) as zf:
+            names = zf.namelist()
+            if len(names) != len(set(names)) or set(names) != set(want):
+                _refuse(path, f"members differ from this model's {len(leaves)} arrays")
+            msize = zf.getinfo("meta.npy").file_size
+            if msize > MAX_META_BYTES:
+                _refuse(path, "meta too large")
+            with zf.open("meta.npy") as f:
+                major, _ = np.lib.format.read_magic(f)
+                hdr = (np.lib.format.read_array_header_1_0 if major == 1 else np.lib.format.read_array_header_2_0)(f)
+            if len(hdr[0]) != 1 or hdr[2] != np.dtype(np.uint8):
+                _refuse(path, "meta is not a byte array")
+            raw = _read_member(zf, "meta.npy", hdr[0], np.uint8)
+            meta = json.loads(raw.tobytes().decode("utf-8"))
+            got = [_read_member(zf, f"l{i:04d}.npy", np.shape(b), np.asarray(b).dtype) for i, b in enumerate(leaves)]
+    except SystemExit:
+        raise
+    except (OSError, ValueError, KeyError, EOFError, RecursionError, zipfile.BadZipFile) as e:
+        _refuse(path, f"unreadable state ({type(e).__name__})")
+    if not isinstance(meta, dict) or meta.get("run") != run:
+        _refuse(path, "saved under other code, hyperparameters, numerics or seed")
+    n = meta.get("n")
+    if type(n) is not int or not 0 < n < steps:
+        _refuse(path, "step out of range")
+    ck = meta.get("ck")
+    passed = {str(c) for c in ckpt if c <= n}
+    if not isinstance(ck, dict) or set(ck) != passed or not all(
+            isinstance(v, dict) and set(v) == {"weights_sha256", "batches_sha256"}
+            and all(isinstance(x, str) and HEX64.fullmatch(x) for x in v.values()) for v in ck.values()):
+        _refuse(path, "checkpoint records malformed")
+    sec, res = meta.get("seconds"), meta.get("resumes")
+    if not (type(sec) is float and math.isfinite(sec) and 0 <= sec < 1e9 and type(res) is int and 0 <= res < steps
+            and isinstance(meta.get("man"), str) and HEX64.fullmatch(meta["man"])):
+        _refuse(path, "meta fields malformed")
+    if state_sha256(got) != meta.get("state"):
+        _refuse(path, "restored arrays do not match their saved hash")
+    p, st = jax.tree_util.tree_unflatten(treedef, [jnp.asarray(a) for a in got])
+    return p, st, meta
+
+
+def train(tw: dict, seed: int, outprefix: str, hp: dict = HP, log=None, save_every: int = 200,
+          stop_after: int | None = None) -> dict | None:
     """Train; write {outprefix}.step{N}.npz at each checkpoint; return the meta record.
-    Everything except wall time is a function of (seed, hp, code, data)."""
+    Everything except wall time is a function of (seed, hp, code, data).
+
+    Resumes from {outprefix}.resume.npz when it exists (see above). ``save_every`` only sets how
+    often that state is saved and changes no result. ``stop_after`` (tests) saves the state
+    and returns None after that many steps, as a restart would."""
     log = log or sys.stderr
     code_at_start = code_sha256()
     p = init(jax.random.PRNGKey(seed))
@@ -388,22 +526,53 @@ def train(tw: dict, seed: int, outprefix: str, hp: dict = HP, log=None) -> dict:
     rng = np.random.default_rng(1000 + seed)
     man = hashlib.sha256()
     ck = {}
+    start, before, resumes = 0, 0.0, 0
+    state_path = f"{outprefix}.resume.npz"
+    run = dict(code=code_at_start, hparams=hparams_json(hp), numerics=numerics(), seed=seed)
+    if os.path.exists(state_path):
+        p, st, meta = load_state(state_path, p, st, run, steps, hp["ckpt"])
+        for k in range(1, meta["n"] + 1):
+            b = sample_batch(rng, tw, hp)
+            man.update(b["x"].tobytes() + b["y"].tobytes())
+            if str(k) in meta["ck"]:
+                rec = meta["ck"][str(k)]
+                if man.copy().hexdigest() != rec["batches_sha256"]:
+                    _refuse(state_path, f"replayed batches differ from the saved run at checkpoint {k}")
+                try:
+                    on_disk = weights_sha256(load_weights(f"{outprefix}.step{k}.npz"))
+                except (OSError, ValueError, KeyError, EOFError):
+                    on_disk = None
+                if on_disk != rec["weights_sha256"]:
+                    _refuse(state_path, f"checkpoint {k} on disk does not match its record")
+        if man.hexdigest() != meta["man"]:
+            _refuse(state_path, "replayed batches differ from the saved run")
+        start, before, resumes = meta["n"], meta["seconds"], meta["resumes"] + 1
+        ck = {int(k): v for k, v in meta["ck"].items()}
+        print(f"[s{seed}] resumed at step {start}", file=log, flush=True)
     t0 = time.time()
     loss = float("nan")
-    for i in range(steps):
+    for i in range(start, steps):
         b = sample_batch(rng, tw, hp)
         man.update(b["x"].tobytes() + b["y"].tobytes())
         p, st, loss = step(p, st, {k: jnp.asarray(v) for k, v in b.items()})
         n = i + 1
         if n % 100 == 0:
-            print(f"[s{seed}] step {n} loss {float(loss):.4f} ({time.time() - t0:.0f}s)", file=log, flush=True)
+            print(f"[s{seed}] step {n} loss {float(loss):.4f} ({before + time.time() - t0:.0f}s)", file=log, flush=True)
         if n in hp["ckpt"]:
             save_weights(p, f"{outprefix}.step{n}.npz")
             ck[n] = dict(weights_sha256=weights_sha256(p), batches_sha256=man.copy().hexdigest())
-    return dict(seed=seed, data_seed=1000 + seed, hparams={k: (list(v) if isinstance(v, tuple) else v) for k, v in hp.items()},
+        if (n % save_every == 0 or n == stop_after) and n < steps:
+            save_state(state_path, p, st, n, ck, man.copy().hexdigest(), run, before + time.time() - t0,
+                       resumes)
+        if n == stop_after:
+            return None
+    if os.path.exists(state_path):
+        os.remove(state_path)
+    return dict(seed=seed, data_seed=1000 + seed, hparams=hparams_json(hp),
                 checkpoints={str(k): v for k, v in ck.items()}, final_loss=float(loss),
                 code_sha256=code_at_start, code_sha256_at_end=code_sha256(), numerics=numerics(),
-                param_count=param_count(p), train_seconds=round(time.time() - t0, 1),
+                param_count=param_count(p), train_seconds=round(before + time.time() - t0, 1),
+                resumed=resumes,
                 windows={k: int(len(tw[k]["x"])) for k in ("pos", "neg", "bg")},
                 focus_windows={k: int(tw[k]["focus"].sum()) for k in ("pos", "neg", "bg")},
                 span_counts=dict(tw["counts"]),

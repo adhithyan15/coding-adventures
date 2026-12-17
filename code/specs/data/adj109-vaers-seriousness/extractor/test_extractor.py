@@ -122,6 +122,55 @@ def test_model_shapes_and_weights_roundtrip(tmp_path, monkeypatch):
     assert C.param_count(p) > 600_000 and len(C.code_sha256()) == 64
 
 
+def test_train_resume_is_bit_identical(tmp_path, monkeypatch):
+    import paths
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    tw = C.build_windows([rep(1, "The patient was hospitalized for 3 days.", hospital=True),
+                          rep(2, "He died."), rep(3, "Sore arm.")])
+    hp = dict(C.HP, steps=6, warmup=2, ckpt=(3, 6), mix=dict(pos=2, neg=2, any=2))
+    (tmp_path / "a").mkdir()
+    (tmp_path / "b").mkdir()
+    whole = C.train(tw, 0, str(tmp_path / "a" / "m"), hp, save_every=2)
+    assert not (tmp_path / "a" / "m.resume.npz").exists() and whole["resumed"] == 0
+    assert C.train(tw, 0, str(tmp_path / "b" / "m"), hp, save_every=100, stop_after=3) is None
+    assert (tmp_path / "b" / "m.resume.npz").exists()
+    split = C.train(tw, 0, str(tmp_path / "b" / "m"), hp)
+    assert split["checkpoints"] == whole["checkpoints"] and split["final_loss"] == whole["final_loss"]
+    assert split["resumed"] == 1 and not (tmp_path / "b" / "m.resume.npz").exists()
+    # a resume over other data, or under another seed, is refused rather than continued
+    C.train(tw, 0, str(tmp_path / "b" / "n"), hp, stop_after=3)
+    other = C.build_windows([rep(4, "She was hospitalized.", hospital=True), rep(5, "He died.")])
+    with pytest.raises(SystemExit, match="replayed"):
+        C.train(other, 0, str(tmp_path / "b" / "n"), hp)
+    with pytest.raises(SystemExit, match="other code, hyperparameters"):
+        C.train(tw, 1, str(tmp_path / "b" / "n"), hp)
+    with pytest.raises(SystemExit, match="other code, hyperparameters"):
+        C.train(tw, 0, str(tmp_path / "b" / "n"), dict(hp, steps=5))
+    # a tampered state file is refused: forged checkpoint records, or weights that are not the saved ones
+    import json as _j
+    sp = tmp_path / "b" / "n.resume.npz"
+    z = dict(np.load(sp))
+    meta = _j.loads(z["meta"].tobytes())
+    for bad, why in ((dict(meta, ck={"6": {"weights_sha256": "0" * 64, "batches_sha256": "0" * 64}}), "checkpoint"),
+                     (dict(meta, n=10**9), "step out of range"), (dict(meta, state="0" * 64), "restored arrays"),
+                     (dict(meta, ck={}), "checkpoint records"), (dict(meta, seconds=10**400), "meta fields"),
+                     (dict(meta, ck={"3": dict(meta["ck"]["3"], batches_sha256="0" * 64)}), "checkpoint 3"),
+                     (dict(meta, ck={"3": dict(meta["ck"]["3"], weights_sha256="0" * 64)}), "checkpoint 3 on disk")):
+        np.savez(sp, **dict(z, meta=np.frombuffer(_j.dumps(bad).encode(), np.uint8)))
+        with pytest.raises(SystemExit, match=why):
+            C.train(tw, 0, str(tmp_path / "b" / "n"), hp)
+    # duplicate member names (the later one unchecked) and a file that is not a zip are refused
+    import zipfile
+    np.savez(sp, **z)
+    with zipfile.ZipFile(sp, "a") as zf, pytest.warns(UserWarning):
+        zf.writestr("meta.npy", b"x" * 100)
+    with pytest.raises(SystemExit, match="members differ"):
+        C.train(tw, 0, str(tmp_path / "b" / "n"), hp)
+    sp.write_bytes(b"not a zip")
+    with pytest.raises(SystemExit, match="unreadable"):
+        C.train(tw, 0, str(tmp_path / "b" / "n"), hp)
+
+
 def test_select_rule():
     def cell(f1, ppv):
         return {"serious": {"f1": f1, "ppv": ppv}}
