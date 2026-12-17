@@ -2,7 +2,7 @@
  * Tests for Apple ANE device simulator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 
 import { AppleANE } from "../src/apple-ane.js";
 import { makeKernelDescriptor, makeANEConfig, formatDeviceTrace } from "../src/protocols.js";
