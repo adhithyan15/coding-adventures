@@ -85,3 +85,7 @@ A re-review reached `validated` three ways; each is closed and has a test that f
 - Spec: known limits (cargo config files, process-group kill).
 - The `brick-kit/src` scan also counts the directories it enters (at most 256), so a tree of empty
   directories, which adds no `.rs` file to count, cannot make the walk unbounded.
+- The three scan-cost tests (`i6_unclosed_groups_…`, `r4_an_unterminated_use_…`) no longer assert
+  `elapsed() < 3 s`. That bound failed on a macOS runner in a debug build at 3.002 s for the linear
+  scan. Each now times the scan at n and 8n (best of 5) and requires a ratio under 32. Locally the
+  linear scan measures 7–10× and a deliberately quadratic rescan 72×.

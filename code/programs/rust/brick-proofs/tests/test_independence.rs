@@ -692,25 +692,21 @@ fn l1_the_queue_is_bounded_by_the_crate_limit() {
 
 #[test]
 fn i6_unclosed_groups_are_not_scanned_to_the_end_each_time() {
-    // 100 000 unclosed `crate::models::{` groups: quadratic scanning would take minutes
-    let text = "use crate::models::{a ".repeat(100_000);
-    let start = std::time::Instant::now();
-    let h = hidden_imports("a.rs", &text);
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(3),
-        "{:?}",
-        start.elapsed()
-    );
-    assert!(h.iter().any(|m| m.contains("does not close")), "{h:?}");
-    let attrs = "#[a ".repeat(100_000);
-    let start = std::time::Instant::now();
-    let h = hidden_imports("a.rs", &attrs);
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(3),
-        "{:?}",
-        start.elapsed()
-    );
-    assert!(h.iter().any(|m| m.contains("does not close")), "{h:?}");
+    // Unclosed `crate::models::{` groups and unclosed `#[` attributes: each
+    // must be reported once, and the scan must stay linear.  A rescan to the
+    // end of the text from every opener is quadratic.  The cost is compared
+    // with itself at two sizes (see `assert_scan_is_linear`), not against a
+    // wall clock.
+    for unit in ["use crate::models::{a ", "#[a "] {
+        let h = hidden_imports("a.rs", &unit.repeat(100_000));
+        assert!(
+            h.iter().any(|m| m.contains("does not close")),
+            "{unit}: {h:?}"
+        );
+        assert_scan_is_linear(unit, |text| {
+            hidden_imports("a.rs", text);
+        });
+    }
     // a group that does close is still fine
     assert!(hidden_imports("a.rs", "use crate::models::{a, b};").is_empty());
 }
@@ -732,19 +728,64 @@ fn r4_an_inline_table_outside_the_dependencies_can_not_hide_a_key() {
 
 #[test]
 fn r4_an_unterminated_use_is_one_finding_and_no_rescan() {
-    // 1 000 000 `use` with no `;` anywhere: one finding, and quickly (a rescan from each is quadratic)
-    let text = "use a ".repeat(1_000_000);
-    let start = std::time::Instant::now();
-    let p = brick_source_problems("ripple_adder", &text);
-    assert!(
-        start.elapsed() < std::time::Duration::from_secs(3),
-        "{:?}",
-        start.elapsed()
-    );
+    // 1 000 000 `use` with no `;` anywhere: exactly one finding.
+    let p = brick_source_problems("ripple_adder", &"use a ".repeat(1_000_000));
     assert_eq!(
         p.iter().filter(|m| m.contains("does not end")).count(),
         1,
         "{p:?}"
+    );
+    // ...and no rescan from each `use`, which would be quadratic.
+    assert_scan_is_linear("use a ", |text| {
+        brick_source_problems("ripple_adder", text);
+    });
+}
+
+/// Assert that `scan` does work linear in its input, by comparing its cost
+/// with itself at two sizes rather than against a wall clock.
+///
+/// ## Why not `elapsed() < 3 s`
+///
+/// A fixed bound measures the CI runner, not the algorithm.  In a debug build
+/// on a busy macOS runner the linear scan of 1 000 000 `use a ` took 3.002 s
+/// and failed a 3 s bound.  No single bound is both loose enough for the
+/// slowest runner and tight enough to catch a quadratic scan (lesson
+/// `a-wall-clock-bound-in-a-debug-build-test-cannot-separate-linear`).
+///
+/// ## What is measured instead
+///
+/// `unit` is repeated `SMALL` and `8 * SMALL` times.  Each size is timed
+/// `RUNS` times and the fastest run is kept, which filters out a run that
+/// happened to be descheduled.  Then:
+///
+/// | the scan is...         | big / small cost |
+/// |------------------------|------------------|
+/// | linear                 | about 8          |
+/// | quadratic (a rescan)   | about 64         |
+///
+/// The bound of 32 sits between the two, and the runner's speed cancels out
+/// of the ratio.  `SMALL` is large enough that the small run takes
+/// milliseconds, not microseconds, so timer resolution does not dominate.
+fn assert_scan_is_linear(unit: &str, scan: impl Fn(&str)) {
+    const SMALL: usize = 20_000;
+    const RUNS: usize = 5;
+    let best = |text: &str| {
+        (0..RUNS)
+            .map(|_| {
+                let start = std::time::Instant::now();
+                scan(text);
+                start.elapsed()
+            })
+            .min()
+            .expect("RUNS > 0")
+    };
+    let small = best(&unit.repeat(SMALL));
+    let big = best(&unit.repeat(8 * SMALL));
+    let ratio = big.as_secs_f64() / small.as_secs_f64().max(1e-9);
+    assert!(
+        ratio < 32.0,
+        "{unit:?}: 8x the input cost {ratio:.1}x the time ({small:?} -> {big:?}); \
+         a linear scan is about 8x, a rescan from every opener about 64x"
     );
 }
 
