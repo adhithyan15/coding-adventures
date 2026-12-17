@@ -29,3 +29,8 @@ print(bytes); // [0xFF x 256..., 0x06, 0x2A, 0xFF]
   invalid literals (fail-loud representability policy): the source
   crate parses up to 2^64-1 before range-checking, which Dart's
   signed 64-bit `int` cannot represent.
+- Resource note: one forward `ORG` pads up to 16,383 bytes and a
+  backward `ORG` rewinds without truncating, so hostile sources
+  with alternating `ORG` directives emit ~16 KB per cycle (~1000x
+  the source bytes, linear in input). This mirrors the source
+  crate; cap untrusted input length before calling.

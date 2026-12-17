@@ -900,4 +900,10 @@ class Intel8008Assembler {
 /// Assemble Intel 8008 assembly source [text] into binary bytes.
 ///
 /// Convenience wrapper around [Intel8008Assembler.assemble].
+///
+/// Resource note for embedders: one forward `ORG` pads up to 16,383 bytes,
+/// and a backward `ORG` rewinds the address counter without truncating, so
+/// alternating backward/forward `ORG` directives emit ~16 KB per cycle
+/// (worst case ~1000x the source bytes, linear in input). This mirrors the
+/// source crate exactly; cap untrusted input length before calling.
 List<int> assemble(String text) => const Intel8008Assembler().assemble(text);
