@@ -23,6 +23,8 @@
 //! (strings, numbers, bools, maps, and `serde_json::Value` only — no
 //! maps with non-string keys, no untagged ambiguity), so the shims
 //! return bare bytes with no `Result` twin and no panic path.
+//! Fixture rule (sec review): floats must be finite — a NaN/inf
+//! fixture literal would panic the infallible-serialization `unwrap`s.
 
 use crate::{
     AdjudicationId, AdjudicationOutcome, AppendInfo, AuditTrail, BooleanFormula, CheckerResult,

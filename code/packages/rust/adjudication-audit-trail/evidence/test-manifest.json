@@ -2,7 +2,7 @@
   "evidence_seed": "4707744067224556626",
   "module": "adjudication_audit_trail",
   "schema": "warrant-test-evidence-v1",
-  "source_sha256": "8bb4bed20f5b764c78afbe1f4c32e9c3c2b959dfc6959fa316b5c24fdad4061c",
+  "source_sha256": "0234d763c146f810988cf1bf57811117fb85aa38ca88a6cbd9a5866ca5729adb",
   "spec": "code/specs/adjudication-audit-trail.warrant",
   "spec_sha256": "16a40f5e52c93b3cd6154bc6f0938695247006e5fee147b99ac7ded13a03ddba",
   "tests": [
