@@ -430,3 +430,144 @@ took 16-25 s per report on 3 cores: 9-15 days of wall time for the same year.
 * **What a sensitivity of 0.565 means.** It is measured against flags the narrative often
   does not support (13.2), so it is not a recall of stated facts. The phase-2 disagreement
   reading (6.4) splits the misses into oracle, reader, rule and not stated.
+
+## 14. Phase 1b: the rulebook in Adj-Lang, and the equivalence test
+
+### 14.1 What was built
+
+* **`rulebook/seriousness.adj`** holds the section-5.2 rules as Adj-Lang Horn clauses,
+  run on CPU by `adj-lang` and `logic-engine`.
+  * A case supplies `fact(Case, Id, Kind, Polarity, Subject, Timing, Setting)` facts.
+  * The rulebook derives `met`, `rejected` (the first failed gate), `serious`,
+    `insufficient` and `not_serious`.
+  * The gate order is written with negation as failure: a fact is rejected by G if it
+    fails G and fails no earlier gate. The rules are stratified.
+  * Every rule carries a `source` and a `trust` tier. Three cite the regulatory
+    definition (21 CFR 600.80(a)), and the reading rules cite this README.
+  * The ablation is `relate gate_off(G)`.
+* **`adjrun/`** is a small Rust program (ADJ48's pattern). It reads a whole program on
+  stdin, compiles it, enumerates every answer to each query, and prints the answers as
+  sorted ground terms.
+  * It fails closed: a compile error, or a search the engine reports as truncated, exits
+    non-zero rather than print a partial answer set.
+  * It has five Rust unit tests: serious, first-gate reasons, the ER admission, the
+    uncertainty abstention with its ablation, and an empty case.
+* **`rulebook/equivalence.py`** feeds both rulebooks the same cases. It requires the same
+  output, the same set of (criterion, fact) pairs met, and the same set of (fact, gate)
+  rejections.
+
+### 14.2 Change from section 5.3
+
+5.3 asked for every combination of up to three facts. There are 729 distinct facts
+(9 kinds × 3⁴ attribute values), so all triples would be 64.8 million cases.
+
+| Suite | Cases |
+|---|---|
+| Every fact under every one of the 32 gate subsets | 23,328 |
+| Every unordered pair of facts | 266,085 |
+| Seeded random triples, each under a random gate subset | 20,000 |
+
+The decision is a union over facts of a per-fact gate outcome. So the single-fact suite
+covers every rule under every ablation, and the pair suite covers every interaction of two
+outcomes, such as one fact met while another abstains.
+
+### 14.3 Results
+
+`results/equivalence_p1b.json`: Adj-Lang rulebook sha256 `7c642c4b...`.
+
+| Suite | Cases | Agree | Broken-rulebook control: mismatches caught |
+|---|---:|---:|---:|
+| Singles (every fact × 32 gate subsets) | 23,328 | 23,328 | 2,880 |
+| Pairs (every unordered pair) | 266,085 | 266,085 | 49,932 |
+| Triples (seeded) | 20,000 | 20,000 | 5,493 |
+| **All** | **309,413** | **309,413** | **58,305** |
+
+* **The two implementations agree on every case**: the output, the criteria met with
+  their facts, and each rejected fact's gate.
+* **The negative control fails as it must.** It flips one literal in the timing rule, and
+  the comparison flags it on 58,305 cases. A harness that could not tell a broken rulebook
+  from a correct one would prove nothing.
+* **Cost.** The whole comparison took 48.5 minutes on one core (2,716 s user time):
+  309,413 cases twice, at about 3 ms per case through the Adj-Lang engine in batches of
+  10. Batches of 400 cost about 75 ms per case, because the SLD search scans every fact.
+  That is fine for proof, and the Python rulebook is the one used at scale (13.6).
+* **What this buys.** A reviewer can read the rules as Adj-Lang clauses, each with its
+  citation, and know that the numbers in section 13 come from those rules. A disagreement
+  between the readable rules and the code that produced the results would have shown up
+  here.
+
+## 15. Phase 2, pre-registered: arm A (written before training or any arm-A score)
+
+### 15.1 The extractor and its labels
+
+`extractor/ser_core.py` is ADJ107's tagger with a 13-label head (O, and B/I for each of
+the six criteria). The encoder is unchanged: about 0.67 M parameters, W = 320-byte
+windows, CPU, single-threaded XLA, float32.
+
+**Training rows (train split only, over the 2,000-byte cut every arm reads):**
+
+| Mention | Label |
+|---|---|
+| A verified span (6.2): a criterion mention in a report whose flag for it is Y, that passes every gate and carries no `claim` cue (13.5) | B/I of its criterion |
+| A criterion mention in a report whose flag for it is N | O |
+| Any other criterion mention: flag Y but a gate rejects it, or a claim-list mention | ignored in the loss, because its status is unknown |
+| Non-criterion mentions, and every other byte | O |
+
+**Counts on train.**
+
+| Pool | Reports |
+|---|---:|
+| pos (at least one verified span) | 841 |
+| neg (criterion mentions, no verified span) | 811 |
+| bg (no criterion mention) | 38,777 |
+
+There are 1,810 verified spans: hospitalised 1,183, death 429, disability 118,
+life-threatening 72, congenital anomaly 7, prolonged hospitalisation 1. A further 452
+spans are unknown and ignored.
+
+**Training.** ADJ107's recipe and hyperparameters:
+
+* 3,000 steps;
+* batches of 16 pos-focus, 10 neg-focus and 6 mixed windows;
+* entity weight 3;
+* seed 0;
+* checkpoints at 1,000, 2,000 and 3,000 steps.
+
+Weights stay outside the repository. The meta record (`results/2019/train_meta.json`)
+holds digests only.
+
+### 15.2 Arm A and its selection on dev
+
+* **Decoding.** Each window is decoded with a constrained Viterbi: I-c only after B-c or
+  I-c. A span's score is its mean P(B-c or I-c).
+* **Facts.** Spans scoring at least tau become facts of their criterion. The cue rules
+  give them their attributes, exactly as for A0. The lexicon's non-criterion mentions are
+  added as A0 has them. The rulebook (Python, proven equal to Adj-Lang in 14) decides.
+* **The grid.** Three checkpoints × tau in {0.3, 0.5, 0.7, 0.9}: 12 cells.
+* **Selection rule (fixed now).** The highest F1 for serious on dev wins. Ties go to the
+  higher PPV, then the earlier checkpoint, then the higher tau. The selected cell is
+  frozen with everything else before test (9).
+
+### 15.3 What is reported
+
+For every cell:
+
+* serious against the flags, per criterion;
+* the owner's bar on the answerable reports. A0 defines that set, so this is the first
+  arm for which the bar is a real test;
+* rejection counts.
+
+Also reported:
+
+* tagging cost (wall time per report on one core);
+* replay: the logits digest of two tagging passes over dev.
+
+### 15.4 Expectations (stated before training)
+
+* **Arm A and A0 read the same lexicon-shaped evidence.** A learns which mentions the
+  reporters also ticked, so it should raise PPV over A0 (0.917) at a small sensitivity
+  cost. Expected: PPV ≥ 0.93, sensitivity within 3 points of A0's 0.565.
+* **On the answerable reports**, A meets the owner's bar overall (abstain ≤ 2% and wrong
+  ≤ 2%) and for hospitalisation. Death has too few reports (18) for a tight bound.
+* **A cannot fix what the narratives do not say.** Sensitivity stays below 0.60 (13.2).
+* **Cost.** Tagging the whole of 2019 takes under 30 minutes on one core.
