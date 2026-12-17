@@ -331,7 +331,7 @@ item 5: no enforcement, no trust).
 | **H0 · legacy** | Runs in place with ambient authority | nothing | none; today's state for most packages |
 | **H1 · declared** | Every input, tool and environment variable is declared. Undeclared reads are found by tracing. | package-inputs and language-rules specs; KILN04 traces; toolchain probe | traced read sets equal the declarations; the environment is scrubbed to an allowlist |
 | **H2 · isolated** | Each action runs in a private work root containing only its declared inputs and tools. The network is available only in a pinned `fetch`. | `Sandbox` port, qualified per host (§4.2) | negative controls: an undeclared read, a write outside the work root, and a connection all fail |
-| **H3 · sealed toolchain** | Every tool is pinned and its whole closure verified by digest, whether the CI system provided it or Kiln downloaded it (§6.3); no unverified host tools; SDK closures are complete | KILN00 §11, KILN16, KILN-BACKLOG N2x | the host fingerprint drops out of the key; the same key on two runner images gives the same result |
+| **H3 · sealed toolchain** | Every tool is pinned and its whole closure verified by digest, whether the CI system provided it or Kiln downloaded it (§6.3); no unverified host tools; SDK closures are complete. Counts only on a host where H2 is qualified | KILN00 §11, KILN16, KILN-BACKLOG N2x; the H2 sandbox, whose root holds only the verified closure | closure completeness shown by running inside that root: a tool needing an undeclared host library (glibc, libssl) fails instead of loading it. Only then does the host fingerprint drop out of the key. Until then it stays in, and the report says `H3: not-live` |
 | **H4 · reproducible** | Every rule's outputs are bit-for-bit identical across two builds on different hosts | double builds per rule, sampled in CI | a reproducibility report per rule. That evidence is what the owner needs before deciding on cross-run product reuse (KILN00 §7.3, KILN17 §14) |
 | **H5 · observed** | Actions' observed effects equal their declared effects | VER22 box; KILN04 traces cross-checked against declarations | the VER00 §8.5.7 three-way cross-check passes |
 
@@ -588,7 +588,30 @@ their own ways. So the `Fetch` port has two kinds of adapter:
   rules below. This serves hosts and CI systems that provide nothing, and
   the hermetic levels that need it.
 
-Swapping between them, or adding an adapter for another CI system, never
+**Rules for provided artifacts.**
+
+- **Pins never come from the provided location.** They come only from the
+  tool table or lockfile, read from the base branch on trusted runs. A
+  manifest or version file next to the artifact verifies nothing.
+- **A provided tree has its own pin.** Setup actions give an extracted
+  tree, not an archive. So a provided toolchain is pinned by a canonical
+  *tree digest* over paths, modes, contents and links (recorded as links).
+  This is separate from the archive digest a managed download uses.
+- **Verify by copying.** Kiln hashes the tree while copying it into the
+  CAS, through a held no-follow directory handle, and refuses any link
+  that leaves the root.
+- **Actions see only the copy.** Actions use the copy unpacked from the
+  CAS into the read-only tool store (KILN00 §9.6 item 4). The provided
+  path never goes on an action's `PATH` or into its environment, so a later
+  change to the provided tree cannot affect the run.
+- **Individual pinned artifacts only.** Whole caches and installed
+  dependency trees (`node_modules`, a pip cache, a module cache) are
+  refused. Anything unpinned in a cache is ignored.
+- **The location is configuration, not input.** On trusted runs, where to
+  look comes from base-branch configuration through the `Env` port
+  allowlist, never from a path a PR controls.
+
+Swapping between adapters, or adding one for another CI system, never
 changes the core. Either way, a build's outside inputs reach actions only
 through `Fetch`, never through a tool reaching the network on its own:
 
@@ -640,6 +663,7 @@ Each guard has a negative control that MUST trip it.
 | Banned dispatch | a dynamically dispatched banned call is not flagged | `getattr(__builtins__, "op" + "en")`; `send(:system, …)` |
 | Change set | a malformed or failing change set skips work | a provider that times out; one that answers `../x` |
 | Fetch | an action reaches the network, or a fetched artifact is used without its digest matching | a test that opens a socket; a mirror serving altered bytes |
+| Provided artifacts | a provided artifact is used unverified, in place, through an escaping link, or as a whole cache | a cache entry altered by an earlier job step; changing the provided tree after import; a link in it pointing to `/usr/lib`; a provided `node_modules` |
 | Exported workflow | a committed exported file differs from a fresh export, or an export uses an unpinned action or broader `permissions:` | hand-edit an exported job; an exporter emitting `uses: x@main` |
 
 ## 7. VER00 compliance, requirement by requirement
