@@ -1,0 +1,247 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/game-replay-checkpoint",
+  "source_digest": "d8dac21ec5c1a7328e63d0d91e42b05b3c325bc4bd790c148252268baf180d48",
+  "manifest_digest": "15847d96b484ebfd130cf6e784e76abd9490df6ef96c63d20a8793377d1f4564",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "hash_bytes_sha256",
+      "signature": "pub fn hash_bytes_sha256(data: &[u8]) -> Result<[u8; DIGEST_BYTES], ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "verify_desync",
+      "signature": "pub fn verify_desync( expected_digest: &[u8; DIGEST_BYTES], actual_digest: &[u8; DIGEST_BYTES], ) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "validate_header_params",
+      "signature": "pub fn validate_header_params( format_version: u16, fixed_dt_ns: u64, max_players: u8, ) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "validate_log_capacity",
+      "signature": "pub fn validate_log_capacity(capacity: usize) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "validate_axis_level",
+      "signature": "pub const fn validate_axis_level(axis: i16) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "validate_wire_size",
+      "signature": "pub fn validate_wire_size(wire_bytes: usize) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "validate_checkpoint_config",
+      "signature": "pub fn validate_checkpoint_config( max_slots: usize, max_payload_bytes: usize, ) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "validate_checkpoint_payload",
+      "signature": "pub fn validate_checkpoint_payload( payload_bytes: usize, max_payload_bytes: usize, ) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new( game_id: u32, seed: u64, fixed_dt_ns: u64, max_players: u8, initial_state_sha256: [u8; DIGEST_BYTES], ) -> Result<Self, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "from_clock_config",
+      "signature": "pub fn from_clock_config( game_id: u32, seed: u64, clock: &GameClockConfig, max_players: u8, initial_state_sha256: [u8; DIGEST_BYTES], ) -> Result<Self, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub fn validate(&self) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new( tick: u64, player_id: u32, buttons_mask: u64, axes: [i16; AXIS_COUNT], state_digest_sha256: Option<[u8; DIGEST_BYTES]>, ) -> Result<Self, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "from_action_frame",
+      "signature": "pub fn from_action_frame( frame: &ActionFrame, state_digest_sha256: Option<[u8; DIGEST_BYTES]>, ) -> Result<Self, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "to_input_state",
+      "signature": "pub fn to_input_state(&self) -> Result<InputState, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "to_action_frame",
+      "signature": "pub fn to_action_frame( &self, pressed_buttons: u64, released_buttons: u64, ) -> Result<ActionFrame, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "validate",
+      "signature": "pub fn validate(&self) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "verify_state_digest",
+      "signature": "pub fn verify_state_digest( &self, actual_digest: &[u8; DIGEST_BYTES], ) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "wire_len",
+      "signature": "pub const fn wire_len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(header: ReplayHeader, capacity: usize) -> Result<Self, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "header",
+      "signature": "pub const fn header(&self) -> &ReplayHeader",
+      "effects": []
+    },
+    {
+      "name": "capacity",
+      "signature": "pub const fn capacity(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "frames",
+      "signature": "pub fn frames(&self) -> &[ReplayFrame]",
+      "effects": []
+    },
+    {
+      "name": "get_frame",
+      "signature": "pub fn get_frame(&self, index: usize) -> Option<&ReplayFrame>",
+      "effects": []
+    },
+    {
+      "name": "push_frame",
+      "signature": "pub fn push_frame(&mut self, frame: ReplayFrame) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "frames_for_tick",
+      "signature": "pub fn frames_for_tick(&self, tick: u64) -> &[ReplayFrame]",
+      "effects": []
+    },
+    {
+      "name": "clear_reset",
+      "signature": "pub fn clear_reset(&mut self)",
+      "effects": []
+    },
+    {
+      "name": "reset_with_header",
+      "signature": "pub fn reset_with_header(&mut self, new_header: ReplayHeader) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "encoded_size",
+      "signature": "pub fn encoded_size(&self) -> Result<usize, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "encode_replay_into",
+      "signature": "pub fn encode_replay_into(&self, out: &mut [u8]) -> Result<usize, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "encode_replay_into",
+      "signature": "pub fn encode_replay_into(log: &ReplayLog, out: &mut [u8]) -> Result<usize, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "decode_replay_into",
+      "signature": "pub fn decode_replay_into(bytes: &[u8], out_log: &mut ReplayLog) -> Result<(), ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "new",
+      "signature": "pub fn new(max_slots: usize, max_payload_bytes: usize) -> Result<Self, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "max_slots",
+      "signature": "pub const fn max_slots(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "max_payload_bytes",
+      "signature": "pub const fn max_payload_bytes(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "len",
+      "signature": "pub const fn len(&self) -> usize",
+      "effects": []
+    },
+    {
+      "name": "is_empty",
+      "signature": "pub const fn is_empty(&self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "save_checkpoint",
+      "signature": "pub fn save_checkpoint(&mut self, tick: u64, payload: &[u8]) -> Result<usize, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "import_checkpoint_checked",
+      "signature": "pub fn import_checkpoint_checked( &mut self, tick: u64, expected_sha256: &[u8; DIGEST_BYTES], payload: &[u8], ) -> Result<usize, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "verify_checkpoint",
+      "signature": "pub fn verify_checkpoint(&self, slot_index: usize) -> Result<CheckpointInfo, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "load_checkpoint_into",
+      "signature": "pub fn load_checkpoint_into( &self, slot_index: usize, out_buf: &mut [u8], ) -> Result<CheckpointInfo, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "load_checkpoint_checked_into",
+      "signature": "pub fn load_checkpoint_checked_into( &self, slot_index: usize, expected_sha256: &[u8; DIGEST_BYTES], out_buf: &mut [u8], ) -> Result<CheckpointInfo, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "latest_at_or_before",
+      "signature": "pub fn latest_at_or_before(&self, target_tick: u64) -> Option<CheckpointInfo>",
+      "effects": []
+    },
+    {
+      "name": "load_latest_at_or_before_into",
+      "signature": "pub fn load_latest_at_or_before_into( &self, target_tick: u64, out_buf: &mut [u8], ) -> Result<CheckpointInfo, ReplayError>",
+      "effects": []
+    },
+    {
+      "name": "truncate_after",
+      "signature": "pub fn truncate_after(&mut self, max_tick: u64)",
+      "effects": []
+    },
+    {
+      "name": "clear_reset",
+      "signature": "pub fn clear_reset(&mut self)",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

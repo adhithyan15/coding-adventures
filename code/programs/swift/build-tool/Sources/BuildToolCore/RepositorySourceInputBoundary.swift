@@ -194,7 +194,6 @@ enum RepositorySourceInputBoundaryProjection {
                 "exact_roots": [
                   "code/packages/python/assembler",
                   "code/packages/python/ca-capability-analyzer",
-                  "code/packages/python/clock",
                   "code/packages/python/device-simulator",
                   "code/packages/python/gpu-core",
                   "code/packages/python/grammar-tools",

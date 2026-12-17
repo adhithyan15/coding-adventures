@@ -9,14 +9,21 @@ Each test corresponds to one of the representative scenarios from the spec.
 from __future__ import annotations
 
 import json
+import sys
 import tempfile
+from pathlib import Path
 from typing import Any
 
-import pytest
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
 
-from cli_builder.errors import ParseErrors
-from cli_builder.parser import Parser, _levenshtein
-from cli_builder.types import HelpResult, ParseResult, VersionResult
+from _harness import assert_raises, register_module_tests  # noqa: E402
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
+
+from cli_builder.errors import ParseErrors  # noqa: E402
+from cli_builder.parser import Parser, _levenshtein  # noqa: E402
+from cli_builder.types import HelpResult, ParseResult, VersionResult  # noqa: E402
 
 
 # =========================================================================
@@ -574,9 +581,8 @@ def test_ls_no_flags() -> None:
 def test_ls_h_without_l_raises() -> None:
     """ls -h without -l raises ParseErrors: missing_dependency_flag."""
     path = make_spec_file(LS_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["ls", "-h"]).parse()
-    errors = exc_info.value.errors
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["ls", "-h"]).parse())
+    errors = exc_info.errors
     types = [e.error_type for e in errors]
     assert "missing_dependency_flag" in types
 
@@ -616,9 +622,8 @@ def test_cp_single_source() -> None:
 def test_cp_missing_dest_raises() -> None:
     """cp with only one arg (no dest): missing_required_argument."""
     path = make_spec_file(CP_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["cp", "a.txt"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["cp", "a.txt"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "missing_required_argument" in types or "too_few_arguments" in types
 
 
@@ -646,9 +651,8 @@ def test_grep_extended_regexp() -> None:
 def test_grep_two_exclusive_flags_raises() -> None:
     """grep -E -F pattern raises ParseErrors: exclusive_group_violation."""
     path = make_spec_file(GREP_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["grep", "-E", "-F", "pattern"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["grep", "-E", "-F", "pattern"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "exclusive_group_violation" in types
 
 
@@ -762,9 +766,8 @@ def test_subcommand_help() -> None:
 def test_unknown_flag_raises() -> None:
     """An unknown flag raises ParseErrors: unknown_flag."""
     path = make_spec_file(ECHO_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["echo", "--unknown-flag"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["echo", "--unknown-flag"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "unknown_flag" in types
 
 
@@ -840,9 +843,8 @@ def test_integer_flag_coerced() -> None:
 def test_invalid_integer_raises() -> None:
     """--count=abc raises ParseErrors: invalid_value."""
     path = make_spec_file(INTEGER_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["myapp", "--count=abc"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["myapp", "--count=abc"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "invalid_value" in types
 
 
@@ -962,9 +964,8 @@ def test_repeatable_flag_accumulates() -> None:
 def test_duplicate_flag_raises() -> None:
     """Repeating a non-repeatable flag raises ParseErrors: duplicate_flag."""
     path = make_spec_file(ECHO_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["echo", "-n", "-n"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["echo", "-n", "-n"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "duplicate_flag" in types
 
 
@@ -1023,8 +1024,7 @@ def test_levenshtein_classical() -> None:
 def test_empty_argv_raises() -> None:
     """Empty argv raises ParseErrors."""
     path = make_spec_file(ECHO_SPEC)
-    with pytest.raises(ParseErrors):
-        Parser(path, []).parse()
+    assert_raises(ParseErrors, lambda: Parser(path, []).parse())
 
 
 # =========================================================================
@@ -1072,9 +1072,8 @@ def test_float_flag_coerced() -> None:
 def test_invalid_float_raises() -> None:
     """--ratio=abc raises ParseErrors: invalid_value."""
     path = make_spec_file(FLOAT_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["myapp", "--ratio=abc"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["myapp", "--ratio=abc"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "invalid_value" in types
 
 
@@ -1122,9 +1121,8 @@ def test_enum_flag_valid_value() -> None:
 def test_enum_flag_invalid_value_raises() -> None:
     """--format=yaml raises ParseErrors: invalid_enum_value."""
     path = make_spec_file(ENUM_FLAG_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["myapp", "--format=yaml"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["myapp", "--format=yaml"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "invalid_enum_value" in types
 
 
@@ -1169,9 +1167,8 @@ def test_subcommand_first_valid_command_routes() -> None:
 def test_subcommand_first_unknown_command_raises() -> None:
     """In subcommand_first mode, an unknown first non-flag token raises ParseErrors."""
     path = make_spec_file(SUBCMD_FIRST_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["myapp", "notacommand"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["myapp", "notacommand"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "unknown_command" in types
 
 
@@ -1286,9 +1283,8 @@ def test_inherit_global_flags_false_excludes_globals() -> None:
     """When inherit_global_flags=False, global flags are not active in subcommand."""
     path = make_spec_file(NO_INHERIT_SPEC)
     # Passing --verbose to a command that does not inherit globals should raise unknown_flag
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["myapp", "run", "--verbose"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["myapp", "run", "--verbose"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "unknown_flag" in types
 
 
@@ -1405,9 +1401,8 @@ def test_traditional_mode_nonbool_not_last_errors() -> None:
     }
     path = make_spec_file(spec)
     # "fx" — 'f' is non-boolean in the middle, 'x' follows → error
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["tar", "fx", "archive.tar"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["tar", "fx", "archive.tar"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "missing_flag_value" in types
 
 
@@ -1448,9 +1443,8 @@ SHORT_INTEGER_SPEC: dict[str, Any] = {
 def test_short_flag_with_inline_value_coerce_error() -> None:
     """-nabc (inline value 'abc' for integer flag) raises ParseErrors: invalid_value."""
     path = make_spec_file(SHORT_INTEGER_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["myapp", "-nabc"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["myapp", "-nabc"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "invalid_value" in types
 
 
@@ -1506,9 +1500,8 @@ STACKED_INTEGER_SPEC: dict[str, Any] = {
 def test_stacked_with_trailing_value_coerce_error() -> None:
     """-vnabc (stacked: v boolean, n integer with inline 'abc') raises invalid_value."""
     path = make_spec_file(STACKED_INTEGER_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["myapp", "-vnabc"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["myapp", "-vnabc"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "invalid_value" in types
 
 
@@ -1583,9 +1576,8 @@ def test_value_flag_next_token_coerced() -> None:
 def test_value_flag_next_token_coerce_error() -> None:
     """-n abc (separate token, invalid integer) raises ParseErrors."""
     path = make_spec_file(SHORT_INTEGER_SPEC)
-    with pytest.raises(ParseErrors) as exc_info:
-        Parser(path, ["myapp", "-n", "abc"]).parse()
-    types = [e.error_type for e in exc_info.value.errors]
+    exc_info = assert_raises(ParseErrors, lambda: Parser(path, ["myapp", "-n", "abc"]).parse())
+    types = [e.error_type for e in exc_info.errors]
     assert "invalid_value" in types
 
 
@@ -1647,3 +1639,14 @@ def test_fuzzy_suggest_exact_match() -> None:
     from cli_builder.parser import _fuzzy_suggest
     suggestion = _fuzzy_suggest("verbose", ["verbose", "output"])
     assert suggestion == "verbose"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all parser tests into ``suite``."""
+    register_module_tests(suite, "parser", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

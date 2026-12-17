@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Raise the vitest `testTimeout` and `hookTimeout` to 30 s. The suite does real
+  filesystem work, and on loaded Windows CI runners one case,
+  "publishes changed bytes even when the old file has the same size", took
+  5,234 ms and then 5,232 ms, just over the 5,000 ms default. The assertions
+  are unchanged; only the time budget grows.
+
 ## 1.0.0 — 2026-10-05
 
 - Join the aligned stable Forme `1.0.0` package line targeting kernel API v2; see the [`forme-types` migration guide](../forme-types/MIGRATION-v2.md) for the breaking `RenderedPage` provenance and stage/plugin version changes.

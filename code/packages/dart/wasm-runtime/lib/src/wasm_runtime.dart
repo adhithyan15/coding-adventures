@@ -1,7 +1,8 @@
 import 'package:coding_adventures_wasm_execution/wasm_execution.dart';
 import 'package:coding_adventures_wasm_module_parser/wasm_module_parser.dart';
 import 'package:coding_adventures_wasm_types/wasm_types.dart';
-import 'package:coding_adventures_wasm_validator/wasm_validator.dart' as validator;
+import 'package:coding_adventures_wasm_validator/wasm_validator.dart'
+    as validator;
 
 import 'wasm_instance.dart';
 import 'wasi_stub.dart';
@@ -14,9 +15,11 @@ class WasmRuntime {
 
   WasmModule load(List<int> wasmBytes) => _parser.parse(wasmBytes);
 
-  validator.ValidatedModule validate(WasmModule module) => validateModule(module);
+  validator.ValidatedModule validate(WasmModule module) =>
+      validateModule(module);
 
-  validator.ValidatedModule validateModule(WasmModule module) => validator.validate(module);
+  validator.ValidatedModule validateModule(WasmModule module) =>
+      validator.validate(module);
 
   WasmInstance instantiate(WasmModule module) {
     final validated = validator.validate(module);
@@ -31,7 +34,7 @@ class WasmRuntime {
     for (final imp in module.imports) {
       switch (imp.kind) {
         case ExternalKind.function:
-          final typeIndex = imp.typeInfo as int;
+          final typeIndex = (imp.typeInfo as ImportFunction).typeIndex;
           funcTypes.add(module.types[typeIndex]);
           funcBodies.add(null);
           hostFunctions.add(_host?.resolveFunction(imp.moduleName, imp.name));
@@ -55,6 +58,9 @@ class WasmRuntime {
             globals.add(importedGlobal.value);
           }
           break;
+        case ExternalKind.tag:
+          throw TrapError(
+              "Tag import '${imp.moduleName}.${imp.name}' is not supported by this MVP runtime.");
       }
     }
 
@@ -87,7 +93,8 @@ class WasmRuntime {
 
     for (final element in module.elements) {
       final table = tables[element.tableIndex];
-      final offset = evaluateConstExpr(element.offsetExpr, globals: globals).value as int;
+      final offset =
+          evaluateConstExpr(element.offsetExpr, globals: globals).value as int;
       for (var index = 0; index < element.functionIndices.length; index += 1) {
         table.set(offset + index, element.functionIndices[index]);
       }
@@ -103,7 +110,8 @@ class WasmRuntime {
       funcBodies: funcBodies,
       hostFunctions: hostFunctions,
       exports: {
-        for (final exp in module.exports) exp.name: (kind: exp.kind, index: exp.index),
+        for (final exp in module.exports)
+          exp.name: (kind: exp.kind, index: exp.index),
       },
       host: _host,
     );
@@ -130,7 +138,8 @@ class WasmRuntime {
 
     final funcType = instance.funcTypes[exp.index];
     if (args.length != funcType.params.length) {
-      throw TrapError('export "$name" expects ${funcType.params.length} args, got ${args.length}');
+      throw TrapError(
+          'export "$name" expects ${funcType.params.length} args, got ${args.length}');
     }
 
     final wasmArgs = <WasmValue>[
@@ -140,6 +149,8 @@ class WasmRuntime {
           ValueType.i64 => i64(args[i].toInt()),
           ValueType.f32 => f32(args[i].toDouble()),
           ValueType.f64 => f64(args[i].toDouble()),
+          _ => throw TrapError(
+              'Unsupported export argument type: ${funcType.params[i].name}'),
         },
     ];
 

@@ -1,4 +1,2 @@
-uv venv --quiet --clear
-uv pip install --no-deps -e ../md5 -e ../sha1 -e ../sha256 -e ../sha512 -e ../hmac -e ../hkdf -e ../uuid -e ../ed25519 -e ../x25519 -e ../chacha20-poly1305 -e ../chief-of-staff-channel-crypto -e ../chief-of-staff-channel-store -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests\ -v
+REM # build-tool: deps=python/test-bootstrap,python/md5,python/sha1,python/sha256,python/sha512,python/hmac,python/hkdf,python/uuid,python/ed25519,python/x25519,python/chacha20-poly1305,python/chief-of-staff-channel-crypto,python/chief-of-staff-channel-store
+set PYTHONPATH=src;..\test-bootstrap\src;..\md5\src;..\sha1\src;..\sha256\src;..\sha512\src;..\hmac\src;..\hkdf\src;..\uuid\src;..\ed25519\src;..\x25519\src;..\chacha20-poly1305\src;..\chief-of-staff-channel-crypto\src;..\chief-of-staff-channel-store\src&& python tests\run_tests.py
