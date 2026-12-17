@@ -6,7 +6,14 @@ import 'package:coding_adventures_wasm_types/wasm_types.dart';
 
 Uint8List encodeModule(WasmModule module) {
   final bytes = <int>[
-    0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,
+    0x00,
+    0x61,
+    0x73,
+    0x6d,
+    0x01,
+    0x00,
+    0x00,
+    0x00,
   ];
 
   if (module.types.isNotEmpty) {
@@ -14,9 +21,9 @@ Uint8List encodeModule(WasmModule module) {
     for (final type in module.types) {
       payload.add(0x60);
       payload.addAll(encodeUnsigned(type.params.length));
-      payload.addAll(type.params.map((value) => value.code));
+      payload.addAll(type.params.map(_encodeValueType));
       payload.addAll(encodeUnsigned(type.results.length));
-      payload.addAll(type.results.map((value) => value.code));
+      payload.addAll(type.results.map(_encodeValueType));
     }
     _appendSection(bytes, 0x01, payload);
   }
@@ -41,7 +48,7 @@ Uint8List encodeModule(WasmModule module) {
     final payload = <int>[...encodeUnsigned(module.globals.length)];
     for (final global in module.globals) {
       payload
-        ..add(global.globalType.valueType.code)
+        ..add(_encodeValueType(global.globalType.valueType))
         ..add(global.globalType.mutable ? 0x01 : 0x00)
         ..addAll(global.initExpr);
     }
@@ -118,7 +125,18 @@ List<int> _encodeLocals(List<ValueType> locals) {
   for (final group in groups) {
     encoded
       ..addAll(encodeUnsigned(group[0] as int))
-      ..add((group[1] as ValueType).code);
+      ..add(_encodeValueType(group[1] as ValueType));
   }
   return encoded;
+}
+
+/// Encode one value type as its single tag byte. This MVP encoder only
+/// writes MVP modules — multi-byte GC/reference encodings are rejected
+/// rather than emitted into an MVP framing that cannot carry them.
+int _encodeValueType(ValueType value) {
+  final tag = value.byteTag;
+  if (tag == null) {
+    throw ArgumentError('Cannot encode non-MVP value type: ${value.name}');
+  }
+  return tag;
 }
