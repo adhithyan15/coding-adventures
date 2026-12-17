@@ -1,0 +1,6 @@
+{
+  "manifest": "code/packages/typescript/os-architecture-simulator/package.json",
+  "legacy_names": [
+    "vitest"
+  ]
+}

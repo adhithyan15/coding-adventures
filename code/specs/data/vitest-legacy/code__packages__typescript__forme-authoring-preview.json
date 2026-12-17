@@ -1,0 +1,7 @@
+{
+  "manifest": "code/packages/typescript/forme-authoring-preview/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "vitest"
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "manifest": "code/programs/typescript/cowsay/package.json",
+  "legacy_names": [
+    "vitest"
+  ]
+}

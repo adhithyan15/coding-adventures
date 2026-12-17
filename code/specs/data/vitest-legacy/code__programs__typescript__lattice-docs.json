@@ -1,0 +1,7 @@
+{
+  "manifest": "code/programs/typescript/lattice-docs/package.json",
+  "legacy_names": [
+    "jsdom",
+    "vitest"
+  ]
+}

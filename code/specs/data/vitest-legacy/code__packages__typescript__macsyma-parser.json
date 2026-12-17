@@ -1,0 +1,7 @@
+{
+  "manifest": "code/packages/typescript/macsyma-parser/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "vitest"
+  ]
+}

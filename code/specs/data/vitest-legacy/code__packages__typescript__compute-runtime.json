@@ -1,0 +1,7 @@
+{
+  "manifest": "code/packages/typescript/compute-runtime/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "vitest"
+  ]
+}
