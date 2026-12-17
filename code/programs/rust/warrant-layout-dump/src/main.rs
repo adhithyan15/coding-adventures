@@ -49,6 +49,8 @@ const DIR: &str = "code/specs/fixtures/warrant-layout-v1";
 const MAX_INPUT_BYTES: u64 = 256 * 1024;
 /// Enough for the frozen set with room to grow; a runaway list is refused.
 const MAX_INPUTS: usize = 1024;
+/// The expected answers are a few hundred KiB; anything far larger is refused.
+const MAX_EXPECTED_BYTES: u64 = 8 * 1024 * 1024;
 
 /// JSON string escaping for the subset this file can contain. Token text is
 /// valid UTF-8 (admission guarantees it), so only quotes, backslashes and
@@ -181,11 +183,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     json.push_str("]}\n");
 
-    let expected = root.join(DIR).join("expected.json");
+    let expected_rel = format!("{DIR}/expected.json");
+    let expected = root.join(&expected_rel);
     if check {
-        let on_disk = fs::read_to_string(&expected)
-            .map_err(|e| format!("cannot read {}: {e}", expected.display()))?;
-        if on_disk != json {
+        // The same guarded read as the inputs: no symlinks, a regular file,
+        // bounded in size.
+        let on_disk = read_fixture(root, &expected_rel, MAX_EXPECTED_BYTES)?;
+        if on_disk != json.as_bytes() {
             return Err(format!(
                 "{} is stale: run `cargo run --release` in code/programs/rust/warrant-layout-dump and review the diff",
                 expected.display()
@@ -194,6 +198,13 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
         }
         println!("warrant-layout-v1: {} cases match", names.len());
     } else {
+        // Never write through a link: refuse unless the path is absent or a
+        // plain file.
+        if let Ok(meta) = fs::symlink_metadata(&expected) {
+            if !meta.file_type().is_file() {
+                return Err(format!("{} is not a regular file", expected.display()).into());
+            }
+        }
         fs::write(&expected, json)?;
         println!("warrant-layout-v1: wrote {} cases", names.len());
     }

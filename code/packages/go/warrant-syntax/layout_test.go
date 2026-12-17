@@ -115,7 +115,7 @@ func TestLayoutErrorsAreClosedAndQuiet(t *testing.T) {
 	if le.Range == nil || *le.Range != (ByteRange{7, 8}) {
 		t.Fatalf("range %v", le.Range)
 	}
-	for k := LayoutInvalidLimits; k <= LayoutInconsistentDedent; k++ {
+	for k := LayoutInvalidLimits; k <= LayoutNoDocument; k++ {
 		if k.String() == "Unknown" || k.message() == "unknown layout error" {
 			t.Errorf("kind %d has no name", k)
 		}

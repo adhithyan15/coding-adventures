@@ -3,6 +3,7 @@ package warrantsyntax
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -205,9 +206,15 @@ func ownedFor(lines, stringBytes int) (int, *SourceError) {
 //  7. the buffer charge         → OwnedBytes
 //
 // Nothing is allocated for the document until steps 1 to 7 have passed.
+//
 // Admit copies src, so changing src afterwards cannot change the document.
+// That defensive copy is not part of the owned-bytes charge: the charge
+// mirrors the reference reader, which borrows the original instead. The
+// copy is bounded by MaxSourceBytes, so a document holds at most
+// MaxSourceBytes (the copy) plus OwnedBufferBytes.
 func Admit(src []byte, limits SourceLimits) (*SourceDocument, error) {
-	if limits.MaxSourceBytes > sourceCeiling ||
+	if limits.MaxSourceBytes < 0 || limits.MaxOwnedBytes < 0 || limits.MaxScanWork < 0 ||
+		limits.MaxSourceBytes > sourceCeiling ||
 		limits.MaxOwnedBytes > ownedCeiling ||
 		limits.MaxScanWork > sourceWorkCeiling {
 		return nil, sourceBudget(SourceInvalidLimits)
@@ -259,9 +266,12 @@ func Admit(src []byte, limits SourceLimits) (*SourceDocument, error) {
 	// Build the line table and, only if there was a CRLF, the folded text.
 	original := string(src)
 	lines := make([]lineStart, 1, lineCount)
-	var folded []byte
+	// The folded text is built in place, at its exact final size, so no
+	// second copy is made when it becomes a string.
+	var folded *strings.Builder
 	if removed > 0 {
-		folded = make([]byte, 0, normalizedLen)
+		folded = &strings.Builder{}
+		folded.Grow(normalizedLen)
 	}
 	removedSoFar := 0
 	for i := 0; i < len(src); i++ {
@@ -272,12 +282,12 @@ func Admit(src []byte, limits SourceLimits) (*SourceDocument, error) {
 			removedSoFar++
 		case '\n':
 			if folded != nil {
-				folded = append(folded, '\n')
+				folded.WriteByte('\n')
 			}
 			lines = append(lines, lineStart{original: i + 1, normalized: i + 1 - removedSoFar})
 		default:
 			if folded != nil {
-				folded = append(folded, src[i])
+				folded.WriteByte(src[i])
 			}
 		}
 	}
@@ -285,7 +295,7 @@ func Admit(src []byte, limits SourceLimits) (*SourceDocument, error) {
 	if folded == nil {
 		doc.normalized, doc.borrowed = original, true
 	} else {
-		doc.normalized = string(folded)
+		doc.normalized = folded.String()
 	}
 	return doc, nil
 }
@@ -294,7 +304,9 @@ func Admit(src []byte, limits SourceLimits) (*SourceDocument, error) {
 // original positions. It answers ok=false when the range is reversed, out of
 // bounds, or splits a multi-byte character.
 func (d *SourceDocument) OriginalSpan(start, end int) (OriginalSpan, bool) {
-	if start > end || !isCharBoundary(d.normalized, start) || !isCharBoundary(d.normalized, end) {
+	// A zero-value document (not made by Admit) has no line table; refuse
+	// rather than index into it.
+	if len(d.lines) == 0 || start > end || !isCharBoundary(d.normalized, start) || !isCharBoundary(d.normalized, end) {
 		return OriginalSpan{}, false
 	}
 	return OriginalSpan{Start: d.position(start), End: d.position(end)}, true

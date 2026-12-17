@@ -52,6 +52,11 @@ const (
 
 // LayoutLimits bounds the tokens, the nesting and the work of CaptureLayout.
 // Every limit must be at least 1 and at most its ceiling.
+//
+// The ceilings are generous on purpose, and the token ceiling is costly: a
+// million tokens means a few hundred MiB of token values. The default
+// profile (65,536 tokens) is small. Go cannot report a failed allocation as
+// an error, so callers that raise MaxTokens should size their memory for it.
 type LayoutLimits struct {
 	MaxTokens      int
 	MaxIndentDepth int
@@ -78,6 +83,10 @@ const (
 	LayoutIndentDepth                                   // indentation nested too deep
 	LayoutTabInIndentation                              // a tab in a line's indentation
 	LayoutInconsistentDedent                            // a dedent to a column no block opened
+	// LayoutNoDocument is Go-only: CaptureLayout was handed nil or a
+	// document that Admit did not make. The reference reader's types make
+	// that impossible, so it never appears in the shared fixtures.
+	LayoutNoDocument
 )
 
 // String gives the kind's stable name, shared with the reference reader.
@@ -95,6 +104,8 @@ func (k LayoutErrorKind) String() string {
 		return "TabInIndentation"
 	case LayoutInconsistentDedent:
 		return "InconsistentDedent"
+	case LayoutNoDocument:
+		return "NoDocument"
 	}
 	return "Unknown"
 }
@@ -113,6 +124,8 @@ func (k LayoutErrorKind) message() string {
 		return "tabs are forbidden in indentation"
 	case LayoutInconsistentDedent:
 		return "inconsistent dedent level"
+	case LayoutNoDocument:
+		return "no admitted document"
 	}
 	return "unknown layout error"
 }
@@ -245,6 +258,9 @@ func CaptureLayout(doc *SourceDocument, limits LayoutLimits) ([]LayoutToken, err
 		limits.MaxIndentDepth < 1 || limits.MaxIndentDepth > indentDepthCeiling ||
 		limits.MaxScanWork < 1 || limits.MaxScanWork > layoutWorkCeiling {
 		return nil, &LayoutError{Kind: LayoutInvalidLimits}
+	}
+	if doc == nil || len(doc.lines) == 0 {
+		return nil, &LayoutError{Kind: LayoutNoDocument}
 	}
 	s := &layoutScanner{doc: doc, src: doc.Normalized(), limits: limits, indents: []int{0}}
 	if err := s.run(); err != nil {

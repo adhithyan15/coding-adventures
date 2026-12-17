@@ -4705,8 +4705,6 @@ func isFTLNANDRelocationFixture(changed string) bool {
 		changed == ftlEvacuationFixturePath
 }
 
-// isBiquadSosFixture selects files in the versioned shared DSP fixture while
-// excluding adjacent lookalike versions.
 // isWarrantLayoutFixture selects the VER04z shared source/layout fixtures.
 // Both readers check them: rust/programs/warrant-layout-dump regenerates
 // expected.json from the inputs with the Rust reader, and go/warrant-syntax
@@ -4715,6 +4713,8 @@ func isWarrantLayoutFixture(changed string) bool {
 	return strings.HasPrefix(changed, "code/specs/fixtures/warrant-layout-v1/")
 }
 
+// isBiquadSosFixture selects files in the versioned shared DSP fixture while
+// excluding adjacent lookalike versions.
 func isBiquadSosFixture(changed string) bool {
 	return strings.HasPrefix(changed, "code/specs/fixtures/biquad-sos-v1/")
 }

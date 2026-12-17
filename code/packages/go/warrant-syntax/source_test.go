@@ -33,6 +33,9 @@ func TestAdmitLimitsAreCheckedFirstAndInOrder(t *testing.T) {
 		{"source ceiling", nil, SourceLimits{sourceCeiling + 1, d.MaxOwnedBytes, d.MaxScanWork}, SourceInvalidLimits},
 		{"owned ceiling", nil, SourceLimits{d.MaxSourceBytes, ownedCeiling + 1, d.MaxScanWork}, SourceInvalidLimits},
 		{"work ceiling", nil, SourceLimits{d.MaxSourceBytes, d.MaxOwnedBytes, sourceWorkCeiling + 1}, SourceInvalidLimits},
+		{"negative source", nil, SourceLimits{-1, d.MaxOwnedBytes, d.MaxScanWork}, SourceInvalidLimits},
+		{"negative owned", nil, SourceLimits{d.MaxSourceBytes, -1, d.MaxScanWork}, SourceInvalidLimits},
+		{"negative work", nil, SourceLimits{d.MaxSourceBytes, d.MaxOwnedBytes, -1}, SourceInvalidLimits},
 		// Limits are checked before the bytes, so even invalid UTF-8 is
 		// refused for its length first.
 		{"too long beats bad UTF-8", []byte{0xFF, 0xFF}, SourceLimits{1, d.MaxOwnedBytes, d.MaxScanWork}, SourceBytes},
@@ -127,6 +130,18 @@ func TestOriginalSpanRefusesBadRanges(t *testing.T) {
 	}
 	if _, ok := doc.OriginalSpan(0, 2); !ok {
 		t.Error("the whole character should map")
+	}
+}
+
+func TestZeroValueDocumentsAreRefusedNotPanicked(t *testing.T) {
+	if _, ok := (&SourceDocument{}).OriginalSpan(0, 0); ok {
+		t.Fatal("a zero document has no positions")
+	}
+	for _, doc := range []*SourceDocument{nil, {}} {
+		_, err := CaptureLayout(doc, DefaultLayoutLimits())
+		if le, ok := err.(*LayoutError); !ok || le.Kind != LayoutNoDocument {
+			t.Fatalf("got %v, want NoDocument", err)
+		}
 	}
 }
 
