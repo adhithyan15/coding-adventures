@@ -68,7 +68,11 @@ checksum: pass `-c core.commitGraph=false` and set
 `GIT_TEST_COMMIT_GRAPH=0`, which would otherwise turn it back on. Each of
 these was found by a review, after the previous round "passed": list the
 repository's info files (`info/grafts`, `objects/info/*`, `shallow`) as
-inputs, not just its config. A test that only checks "full rebuild" cannot
+inputs, not just its config. Know where that stops: pack `.idx` and
+`multi-pack-index` files, alternates and loose objects can swap objects
+too, and no setting closes them, so a `.git` written by someone else can
+always make a diff say less; what the hardening keeps is "no program, no
+fetch". A test that only checks "full rebuild" cannot
 see these when the fallback also answers "full rebuild": check that the
 patch was really read.
 
