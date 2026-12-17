@@ -42,8 +42,22 @@
     answers less and exits 0.
   - Each then shows that the adapter answers every change or, for a
     shallow repository, refuses.
-  - `forgeGraphParent` makes git's read-only commit-graph writable first,
-    so the test also runs as a non-root user.
+  - The commit-graph forger (`forgeGraphParents`) now changes only the
+    parents and keeps the rest of the file consistent with them. It
+    recomputes every commit's topological level, its corrected commit
+    date (the `GDA2` chunk, or `GDAT` in gits before 2.36) and the
+    trailing checksum. On CI's git 2.56.1 the plain git exited 128 on the
+    earlier, parents-only forgery, which proved nothing.
+  - The test first forges with no changes and requires the file to come
+    back byte for byte as git wrote it. That checks the recomputation
+    against git's own values.
+  - The forger fails the test on any chunk it would leave stale (such as
+    Bloom filters or a split chain), on a corrected date that needs the
+    overflow chunk, and on a truncated file.
+  - The forger also makes git's read-only file writable first, so the
+    test runs as a non-root user.
+  - A negative control that fails now shows git's stderr. The grafts test
+    creates `.git/info` itself, for a git installed without templates.
 - The package docs now state the threat-model limit. With the shallow
   check, these settings cover repository config and info files. A `.git`
   that is rewritten outright (refs, packed-refs, loose objects, pack

@@ -26,10 +26,13 @@ package gitadapter_test
 // X adds x.txt and Y adds y.txt, so the honest answer for base...Y is both.
 
 import (
+	"bytes"
 	"context"
+	"crypto/sha1"
 	"encoding/binary"
 	"encoding/hex"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"testing"
@@ -81,15 +84,19 @@ func withoutArgs(t *testing.T, c gitadapter.Command, setting string) gitadapter.
 }
 
 // onlyY checks that a negative control was fooled: git answered, with
-// success, only Y's change.
-func onlyY(t *testing.T, label string, cmd gitadapter.Command) {
+// success, only Y's change. It runs the command itself so that a failure
+// can show git's stderr.
+func onlyY(t *testing.T, label string, c gitadapter.Command) {
 	t.Helper()
-	res, err := (execRunner{}).Run(context.Background(), cmd)
-	if err != nil || res.ExitCode != 0 {
-		t.Fatalf("%s: negative control failed to run (%v, exit %d)", label, err, res.ExitCode)
+	cmd := exec.Command(c.Program, c.Args...)
+	cmd.Dir, cmd.Env = c.Dir, c.Env
+	var stdout, stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = &stdout, &stderr
+	if err := cmd.Run(); err != nil {
+		t.Fatalf("%s: negative control failed to run (%v): %s", label, err, stderr.String())
 	}
-	if string(res.Stdout) != "A\x00y.txt\x00" {
-		t.Fatalf("%s: negative control was not fooled, so this test proves nothing: %q", label, res.Stdout)
+	if stdout.String() != "A\x00y.txt\x00" {
+		t.Fatalf("%s: negative control was not fooled, so this test proves nothing: %q", label, stdout.String())
 	}
 }
 
@@ -97,6 +104,10 @@ func TestRealGitGraftsCannotHideACommit(t *testing.T) {
 	git := gitOrSkip(t)
 	repo, base, head, g := branchRepo(t, git)
 	// base's new parent is X, so X looks like a common ancestor.
+	// A git installed without templates makes no .git/info.
+	if err := os.MkdirAll(filepath.Join(repo, ".git", "info"), 0o755); err != nil {
+		t.Fatal(err)
+	}
 	writeFile(t, filepath.Join(repo, ".git", "info", "grafts"), base+" "+g("rev-parse", "HEAD~1")+"\n")
 	adapter := gitadapter.Git{Program: git, RepoRoot: repo, Runner: execRunner{}, Limits: sc.DefaultLimits()}
 	cmd, err := adapter.Command(q(t, base, head))
@@ -115,12 +126,21 @@ func TestRealGitCommitGraphCannotHideACommit(t *testing.T) {
 	repo, base, head, g := branchRepo(t, git)
 	r, x := g("rev-parse", "HEAD~3"), g("rev-parse", "HEAD~1")
 	g("commit-graph", "write", "--reachable")
-	// The two endpoints are read from their objects, so the forgery is on
-	// commits git reaches by walking: R (base's parent) now has X as its
-	// parent, and X has none. Walking from base reaches X; walking from Y
-	// no longer reaches base. X becomes the merge base.
-	forgeGraphParent(t, repo, r, x)
-	forgeGraphParent(t, repo, x, "")
+	// Self-test of the forger: with nothing to change, what it recomputes
+	// (levels, corrected dates, checksum) must be exactly what git wrote.
+	graph := filepath.Join(repo, ".git", "objects", "info", "commit-graph")
+	honest, err := os.ReadFile(graph)
+	if err != nil {
+		t.Fatal(err)
+	}
+	forgeGraphParents(t, repo, nil)
+	if again, _ := os.ReadFile(graph); !bytes.Equal(again, honest) {
+		t.Fatal("the forger does not reproduce git's own commit-graph")
+	}
+	// The forgery: R (base's parent) now has X as its parent, and X has
+	// none. Walking from base reaches X; walking from Y no longer reaches
+	// base. X becomes the merge base.
+	forgeGraphParents(t, repo, map[string]string{r: x, x: ""})
 	adapter := gitadapter.Git{Program: git, RepoRoot: repo, Runner: execRunner{}, Limits: sc.DefaultLimits()}
 	cmd, err := adapter.Command(q(t, base, head))
 	if err != nil {
@@ -133,54 +153,150 @@ func TestRealGitCommitGraphCannotHideACommit(t *testing.T) {
 	}
 }
 
-// forgeGraphParent rewrites, in .git/objects/info/commit-graph, the first
-// parent recorded for commit to parent ("" for none). The file is a header,
-// a table of chunks, and the chunks: OIDL lists the commit ids in order,
-// and CDAT holds one 36-byte record per commit (root tree, first parent,
-// second parent, generation and date). A parent is stored as its position
-// in OIDL; 0x70000000 means none. Git does not check the file's trailing
-// checksum when it loads it, so nothing else needs to change.
-func forgeGraphParent(t *testing.T, repo, commit, parent string) {
+// forgeGraphParents rewrites, in .git/objects/info/commit-graph, the first
+// parent recorded for each commit in parents ("" for none), and leaves a
+// file that is valid in every other respect, as an attacker would.
+//
+// The file is a header, a table of chunks, the chunks, and a trailing
+// SHA-1 of everything before it. The chunks used here:
+//
+//	OIDF  256 big-endian counts; the last is the number of commits, N
+//	OIDL  the N commit ids, sorted
+//	CDAT  36 bytes per commit: root tree (20), first parent (4), second
+//	      parent (4), then 30 bits of topological level and 34 bits of
+//	      commit date. A parent is its position in OIDL; 0x70000000 is none.
+//	GDA2  4 bytes per commit: corrected commit date minus commit date
+//	      (GDAT in gits before 2.36; an offset with the top bit set would
+//	      point into GDO2, which this forger refuses)
+//
+// Any other chunk (Bloom filters, a split chain's BASE) is refused rather
+// than left stale.
+//
+// A changed parent changes the levels and corrected dates of every commit
+// above it, so both are recomputed for all commits, and so is the
+// checksum. A git that checks any of them on load still sees a consistent
+// file. (Only `git commit-graph verify`, which compares the graph with the
+// commit objects themselves, can tell; git does not do that when reading.)
+func forgeGraphParents(t *testing.T, repo string, parents map[string]string) {
 	t.Helper()
+	const none, chunkEntry, record = 0x70000000, 12, 36
 	path := filepath.Join(repo, ".git", "objects", "info", "commit-graph")
 	data, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
-	chunks := map[string]int{}
-	count := int(data[6])
-	for k := 0; k <= count; k++ {
-		entry := data[8+12*k : 20+12*k]
-		chunks[string(entry[:4])] = int(binary.BigEndian.Uint64(entry[4:]))
+	// Every slice below is checked first, so an unexpected file fails the
+	// test with a reason instead of panicking.
+	if len(data) < 8+sha1.Size || len(data) < 8+chunkEntry*(int(data[6])+1)+sha1.Size {
+		t.Fatal("the commit-graph is too short for its chunk table")
 	}
-	oidl, cdat := chunks["OIDL"], chunks["CDAT"]
-	if oidl == 0 || cdat == 0 {
-		t.Fatal("the commit-graph has no OIDL or CDAT chunk")
+	end := len(data) - sha1.Size
+	chunks := map[string]int{}
+	size := map[string]int{}
+	var last string
+	for k := 0; k <= int(data[6]); k++ {
+		entry := data[8+chunkEntry*k : 8+chunkEntry*(k+1)]
+		id, at := string(entry[:4]), binary.BigEndian.Uint64(entry[4:])
+		if at > uint64(end) {
+			t.Fatalf("chunk %q starts past the end of the commit-graph", id)
+		}
+		if last != "" {
+			size[last] = int(at) - chunks[last]
+		}
+		if k == int(data[6]) {
+			break // the terminating entry marks where the last chunk ends
+		}
+		switch id {
+		case "OIDF", "OIDL", "CDAT", "GDA2", "GDAT":
+		default:
+			t.Fatalf("the commit-graph has a %q chunk, which this forger would leave stale", id)
+		}
+		chunks[id], last = int(at), id
+	}
+	oidf, oidl, cdat := chunks["OIDF"], chunks["OIDL"], chunks["CDAT"]
+	dates := "GDA2"
+	if _, ok := chunks[dates]; !ok {
+		dates = "GDAT"
+	} else if _, both := chunks["GDAT"]; both {
+		t.Fatal("the commit-graph has both GDA2 and GDAT; one would be left stale")
+	}
+	gdat, hasDates := chunks[dates]
+	if oidf == 0 || oidl == 0 || cdat == 0 || size["OIDF"] != 4*256 {
+		t.Fatal("the commit-graph lacks a well-formed OIDF, OIDL or CDAT chunk")
+	}
+	n := int(binary.BigEndian.Uint32(data[oidf+4*255:]))
+	if size["OIDL"] < 20*n || size["CDAT"] < record*n || (hasDates && size[dates] < 4*n) {
+		t.Fatal("a commit-graph chunk is too short for its commits")
 	}
 	position := func(id string) uint32 {
 		raw, err := hex.DecodeString(id)
 		if err != nil || len(raw) != 20 {
 			t.Fatalf("%q is not a SHA-1 commit id", id)
 		}
-		for i := 0; oidl+20*i < cdat; i++ {
-			if string(data[oidl+20*i:oidl+20*i+20]) == string(raw) {
+		for i := 0; i < n; i++ {
+			if bytes.Equal(data[oidl+20*i:oidl+20*i+20], raw) {
 				return uint32(i)
 			}
 		}
 		t.Fatalf("commit %s is not in the commit-graph", id)
 		return 0
 	}
-	value := uint32(0x70000000)
-	if parent != "" {
-		value = position(parent)
+	for commit, parent := range parents {
+		value := uint32(none)
+		if parent != "" {
+			value = position(parent)
+		}
+		binary.BigEndian.PutUint32(data[cdat+record*int(position(commit))+20:], value)
 	}
-	record := cdat + 36*int(position(commit))
-	binary.BigEndian.PutUint32(data[record+20:record+24], value)
+
+	// Recompute level and corrected date bottom-up, memoised. The forged
+	// history must still be acyclic; visiting marks a cycle.
+	level := make([]uint32, n)
+	corrected := make([]uint64, n)
+	visiting := make([]bool, n)
+	var fill func(i int)
+	fill = func(i int) {
+		if level[i] != 0 {
+			return
+		}
+		if visiting[i] {
+			t.Fatal("the forged parents make a cycle")
+		}
+		visiting[i] = true
+		r := data[cdat+record*i:]
+		date := uint64(binary.BigEndian.Uint32(r[28:])&3)<<32 | uint64(binary.BigEndian.Uint32(r[32:]))
+		lv, cd := uint32(1), date
+		for _, edge := range []uint32{binary.BigEndian.Uint32(r[20:]), binary.BigEndian.Uint32(r[24:])} {
+			if edge == none {
+				continue
+			}
+			if edge&0x80000000 != 0 || int(edge) >= n {
+				t.Fatal("the commit-graph has an octopus merge or a parent outside it")
+			}
+			fill(int(edge))
+			lv = max(lv, level[edge]+1)
+			cd = max(cd, corrected[edge]+1)
+		}
+		level[i], corrected[i] = lv, cd
+		binary.BigEndian.PutUint32(r[28:], lv<<2|uint32(date>>32))
+		if hasDates {
+			if cd-date >= 0x80000000 {
+				t.Fatal("a corrected date would need the GDO2 overflow chunk")
+			}
+			binary.BigEndian.PutUint32(data[gdat+4*i:], uint32(cd-date))
+		}
+	}
+	for i := 0; i < n; i++ {
+		fill(i)
+	}
+	sum := sha1.Sum(data[:len(data)-sha1.Size])
+	copy(data[len(data)-sha1.Size:], sum[:])
+
 	// Git writes the file read-only; only root could write over it as is.
-	if err := os.Chmod(path, 0o644); err != nil {
+	if err := os.Chmod(path, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, data, 0o644); err != nil {
+	if err := os.WriteFile(path, data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 }
