@@ -25,16 +25,16 @@ reusable package, so you can pick up just the part you need.
 <!-- readme-stats:begin -->
 | Measure | Count |
 |---|---:|
-| Commits on `main` | 18,561 |
-| Packages | 6,019 |
+| Commits on `main` | 19,140 |
+| Packages | 6,281 |
 | Host language lanes | 18 |
-| Programs and apps | 228 |
-| Specifications | 2,578 |
-| Lesson files (one per recorded mistake) | 2,393 |
-| Packages with a capability manifest | 4,029 |
+| Programs and apps | 238 |
+| Specifications | 2,874 |
+| Lesson files (one per recorded mistake) | 2,934 |
+| Packages with a capability manifest | 4,317 |
 | Grammar families | 63 |
 
-As of `43904daec380` (2026-12-01).
+As of `54041a5d0b55` (2026-12-16).
 <!-- readme-stats:end -->
 
 Agent platforms are recorded in git: of the merged pull requests, 8,872 came
@@ -164,7 +164,7 @@ Choose a path based on what you want to understand:
 | Task/project engine | [Trestle / task-app](./code/programs/mosaic/task-app/) |
 | Human-language books and practice | [Curriculum index](./code/learning/human-languages/README.md) |
 | Circuit simulation and hardware | [SPICE engine](./code/packages/rust/spice-engine/) and [silicon stack](./code/specs/silicon-stack.md) |
-| Neural networks and training | [ML Learning Lab](./code/programs/typescript/ml-learning-visualizer/) |
+| Neural networks and training | [ML Learning Lab](./code/programs/typescript/ml-learning-visualizer/) and [scalar-affine VM lifecycle](./code/programs/python/scalar-affine-vm-experiment/) |
 | Native browser pipeline | [Venture browser](./code/specs/BR01-venture-browser.md) |
 | Vault and security architecture | [Vault master spec](./code/specs/VLT00-vault-master.md) |
 | Dependency planning | [Kahn's algorithm](./code/learning/algorithms/kahns-algorithm.md) and [build-tool README](./code/programs/go/build-tool/README.md) |

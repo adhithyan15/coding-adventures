@@ -1,9 +1,11 @@
 # ADJ106 — pharmacovigilance causality: was drug X the cause of event Y?
 
-Status: **phase 3 (local open-weights LLM arms vs extractor v2, benchmark DEV split only) added in
-section 11; phase 2 (extractor) in section 9, extractor v2 (two label layers) in section 10; phases 0a-1
-below are unchanged.** `arms/` is the only code here that reads `benchmark/`, and only through a loader
-that drops test cases before opening any file. The paragraph below is the phase-0a status, kept as written.
+Status: **phase 2d (warm-start / low-weight silver fine-tune; negative, v2 stays the extractor of record) in section 13;
+phase 2c (real-narrative silver labels; negative result) in section 12;
+phase 3 (local open-weights LLM arms vs extractor v2, benchmark DEV split only) in section 11; phase 2 (extractor)
+in section 9, extractor v2 (two label layers) in section 10; phases 0a-1 below are unchanged.** `arms/` is the only
+code here that reads `benchmark/`, and only through a loader that drops test cases before opening any file
+(section 12's dev diagnostic also goes through it). The paragraph below is the phase-0a status, kept as written.
 Phase 0a was: **training data + rulebook.** Nothing here has been evaluated against
 the benchmark; `benchmark/` is owned by a separate worker and is not read by this
 directory's code. The arms below are the design; only the rulebook and the training data
@@ -216,8 +218,12 @@ README.md                  this spec
 rulebook/naranjo.py        Naranjo + WHO-UMC evaluator, abstention, interval
 rulebook/test_naranjo.py   boundary and abstention tests
 training/                  data, generators, verifier, DATASET.md
+training/silver/           phase 2c: real-narrative silver labels (section 12): fetch, benchmark wall,
+                           local-model pointer runner, deterministic acceptance, precision check
 extractor/                 phase 2: pointer extractor (v2, two label layers: section 10; v1: section 9),
-                           pipeline, verifier, evaluation; FINDINGS.md; results/v1/ holds v1's results
+                           pipeline, verifier, evaluation; FINDINGS.md; results/v1/ holds v1's results;
+                           train_silver.py / evaluate_silver.py / dev_diagnostic.py and results/silver/ (section 12)
+                           train_silver2.py / select_2d.py and results/silver2/ (section 13)
 arms/                      phase 3: local-LLM arms + extractor v2 (v1 reference) on the benchmark dev split (section 11)
 benchmark/                 owned by another worker; read only by arms/devset.py (dev split only)
 ```
@@ -755,3 +761,351 @@ validation data, never the test split). The freeze will then be regenerated with
 `freeze.py write ... --force-new-freeze`, because the new code and weights are a deliberate change. It will
 be checked with `freeze.py verify` before any test case is opened. Until then `phase4_freeze.json` records
 the phase-3 state, and verifying it is how a later change is detected.
+
+## 12. Phase 2c: real-narrative silver span labels (`training/silver/`, tier `real_silver`)
+
+Written before any of its code, data or runs (CLAUDE.md "specs first"). Section 11 (the phase-3 LLM arms, dev split
+only) lives on the `adj/106-arms` branch; this section only *uses* its dev numbers as the motivation and its
+`arms/devset.py` split guard for one diagnostic run (12.9). The numbers this phase produced are in
+`extractor/FINDINGS.md` and `training/DATASET.md`; any divergence from this section is listed in 12.12.
+
+### 12.1 Why
+
+On the 52 benchmark **dev** cases (section 11), extractor v2 abstains on 51, nearly all `key_fact_not_reported`; it
+finds `temporal_sequence` in 4 and `alternative_causes` in 9, and its Naranjo totals run about 5.7 points below the
+authors'. On the real tier's own test documents with their tables deleted it answers 0 of 17 (section 10). The cause is
+the training data: the template tier is short mined sentences, PHEE has no item labels, and the real tier labels only
+the printed Naranjo **table** rows. Worse, the real tier trains every narrative byte of its 72 documents as layer-A `O`,
+i.e. as "not evidence", including the very sentences that state the dechallenge or the time course. Nothing teaches the
+extractor where Naranjo evidence sits in real case-report prose.
+
+### 12.2 Documents, gold answers and the benchmark wall
+
+* **Documents.** Europe PMC open-access articles, first published before 2026-07-01, case-typed, with a CC BY or
+  CC BY-SA `<license>` in the XML itself (`extract_real.licence_ok`; NonCommercial / NoDerivatives refused). Sources:
+  the existing fetch (613 candidates, 602 XML cached) plus new searches run by `silver/fetch_silver.py`, which reuses
+  `fetch_real.get` / `fetch_real.search` unchanged (one request start per 0.7 s, 8 MB cap, XML guards before parsing,
+  a generic User-Agent) with these queries: `"Naranjo" AND "case report"`, `"Naranjo" AND ("case presentation" OR
+  "case description")`, `"Naranjo" AND "rechallenge"`, `"Naranjo" AND "dechallenge"`. Raw XML stays in scratch.
+* **Gold item answers** come only from the report: `extract_real.extract_doc`, unchanged (exactly one Naranjo item
+  table, answers stated in the rows, the authors' printed total equal to the recomputed one). An item yields an answer
+  exactly where the real tier would emit a fact. Prose-only item statements are not parsed (section 7's reason).
+* **Benchmark wall** (`silver/leakage.py`), applied before the local model sees a document, for dev **and** test
+  cases: (a) the PMCID is in `benchmark/MANIFEST.json` (only its `pmcid` and `doi` fields are read) or names a file in
+  the benchmark XML cache; (b) the case-folded DOI equals a manifest DOI or a DOI in a cache XML; (c) the normalised
+  title (lower-case alphanumeric words) equals a cache XML's title; (d) near-duplicate text: the word 8-gram shingles
+  of the candidate's canonical text against those of every cache XML's canonical text (`canon.canonicalize`); a
+  candidate sharing >= 5 % of either side's shingles with one cache document is excluded. Nothing read from the cache
+  is printed or committed: only counts, and the sha256 of the sorted PMCID / DOI / title exclusion sets. (a) and (b)
+  are re-checked by the verifier from the committed manifest; (c) and (d) need the cache and are reported as counts.
+
+### 12.3 The text
+
+`text = canon_tables.redact(canon.canonicalize(xml))`: the benchmark's own canonicalisation rules (title, abstract and
+body; no tables, figures or back matter) with author e-mails redacted. Every table of the article, the Naranjo table
+included, is absent **by construction**, so a quote cannot come from a table, and the text has the shape of the
+benchmark's canonical text. (The real tier's text, `canon_tables.canonicalize`, keeps the tables; the gold answers are
+read there.)
+
+### 12.4 The local model points at evidence; it writes nothing
+
+* Qwen3-8B Q4_K_M (Apache-2.0, sha256 `d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785`, the file
+  section 11 pins), llama-cpp-python 0.3.16, CPU only, `taskset -c 1-3 nice -n 10`, `n_threads` 3, seed 106,
+  `n_ctx` 12288, non-thinking chat rendering (section 11.4), greedy (temperature 0, top_k 1, top_p 1, min_p 0,
+  repeat penalty 1), at most 1024 new tokens, constrained by a JSON-schema grammar: one key per asked item, each an
+  array of at most two strings of at most 400 characters.
+* **Asked items** are those whose gold answer maps to a fact value. For each, the prompt gives the Naranjo question,
+  the authors' answer, and what evidence for that answer looks like, and asks for the sentence(s) of the report that
+  state it, copied verbatim, or an empty list. The prompt files (`silver/prompt/`) are instructions written by Claude
+  (allowed by the owner's rule); they are hashed into a bundle sha256 that every output line carries, and they may
+  change only before the full run (the pilot is a cost and format check).
+* A report too long for the context is cut to the longest head that fits, at whitespace (section 11.6); the output
+  line records `truncated`.
+* Every output line (the raw completion, token counts, timings, the prompt-token sha256, the model and prompt
+  hashes) is appended to a scratch file and copied, unchanged, into `training/data/real_silver_llm.jsonl` (pinned in
+  `data/manifest.json` `aux_sha256`), so the verifier can bind every label to the output that pointed at it. A raw
+  completion holds the model's JSON and quotes of CC BY / CC BY-SA text, never benchmark text.
+
+### 12.5 Acceptance of a quote (deterministic, `silver/build_silver.py`)
+
+A quote `q` the model gave for item (predicate, gold value) becomes a fact if and only if:
+
+1. the completion parses strictly (one JSON object; duplicate keys, NaN and over-deep nesting refused; exactly the
+   asked keys; arrays of strings) - else the whole document yields nothing (`malformed_output`);
+2. `q` with its outer whitespace stripped is 20 to 600 UTF-8 bytes and at least 4 words;
+3. it occurs **exactly once** in the text (byte search; a second occurrence is `ambiguous`, none is `absent`);
+4. it lies inside one line, and that line is not a heading (`#`);
+5. it does not name the assessment itself (`naranjo`, `causality`, `who-umc`, `probability scale`, `adverse drug
+   reaction probability`, or the word `score` / `scores` / `scored` / `scoring`; case-insensitive): a sentence that
+   reports or discusses a score is the answer key, not evidence, and is not in the benchmark's presentation.
+
+The fact's value is the **table's** answer, never the model's. Facts of different items may share bytes (the layer-A
+resolution of section 10.3 keeps one at training time; the count is reported). A document with no accepted fact is not
+emitted. The split is the real tier's: `sha256("adj106-split:" + PMCID) % 100` (15 test / 15 validation / 70 train),
+so every document sits in the same split in both real tiers.
+
+### 12.6 Record and fail-closed verification
+
+Record: `{id: "silver-<PMCID>", tier: "real_silver", split, text, text_sha256, facts, meta, provenance}`; `meta` holds
+the table's `item_answers`, `stated_total`, `computed_total`, the asked items and the per-reason quote counts;
+`provenance` holds the PMCID, DOI, title, journal, pubType, date, licence text, `xml_sha256`, the canonicaliser name,
+the canonical text sha256, the sha256 of the real-tier text the gold was read from, and the model / prompt / output
+sha256. `training/verify_dataset.py` gains a `real_silver` branch:
+
+* **always:** the id is `silver-<PMCID>` with a valid PMCID, pinned with its text sha256 and search metadata in
+  `data/real_silver_stats.json` (itself pinned by the manifest); the date is before the cut-off; neither the PMCID nor
+  the DOI is a benchmark manifest entry; the output line for this PMCID in `data/real_silver_llm.jsonl` exists, hashes
+  to `provenance.llm.output_sha256` and carries the pinned model and prompt hashes; and the record is byte-identical
+  (`common.dumps`) to `build_silver.build_record` re-run on the record's text, its `meta.item_answers` and that output
+  line: every fact is re-derived from the model's quotes by the rules of 12.5, so a span the model did not point at,
+  a moved span, a changed value or a dropped fact all fail;
+* **with `--silver-xml-dir`:** the XML has no entity declaration, hashes to `xml_sha256`, its licence is CC BY /
+  CC BY-SA, its index date is before the cut-off, the text is recomputed from it, and the gold answers are recomputed
+  by `extract_real.extract_doc` and must equal `meta`; then the whole record recomputes;
+* **without `--silver-xml-dir`** a silver record FAILS unless `--allow-unchecked-silver`;
+* real markers on a silver record, silver markers on any other tier and a silver record outside
+  `real_silver.jsonl.gz` fail; the set of silver ids must equal the stats'.
+
+### 12.7 Silver precision (measured, not assumed)
+
+A seeded sample (sha256 order, 150 facts or all if fewer) is checked by the two deterministic classifiers already in
+the tree, neither of which saw the model's output: B = `llm_synth/ls_checks.classify_item(predicate, quote)` and
+A = `phrasebank/cues.classify(quote)`. Per fact: **confirmed** (B returns the gold value), **contradicted** (B returns
+another value of the item), **silent** (B finds no cue). Reported: confirmed / n as a lower bound on precision,
+contradicted / n as an estimate of clear errors, A's verdicts beside B's, and v2's agreement (v2 admits an overlapping
+layer-A span of the same class). Cue grammars miss paraphrase, so "silent" is not "wrong"; no number is presented as
+precision without this caveat.
+
+**Stopping rule (stated before running).** If fewer than 40 documents yield an accepted fact, or B contradicts more
+than 30 % of the sample, the phase stops before training and reports what it measured.
+
+### 12.8 Training v2+silver
+
+* Architecture, `adj106_core.py` (unchanged, so the same `code_sha256`), hyper-parameters, seed 0, 4,500 steps and
+  checkpoints every 500 plus step 150: v2's (section 10.5). `extractor/train_silver.py` adds a fourth pool, the
+  `real_silver` train split, which annotates layer A only (the real tier's annotation).
+* Batch of 32 windows: template 12, PHEE 10, real 4 (2 with a table fact), silver 6 (4 with a silver fact). Fixed
+  before training, not tuned.
+* A `real_naranjo` train document that also has a `real_silver` train record contributes only its windows that
+  contain a table fact: its narrative is the silver record's, and the same sentence must not be layer-A `O` in one
+  pool and labelled in the other.
+* One pinned core (`taskset -c 0`, `nice 10`), the deterministic XLA flags, data hashes computed from the bytes read
+  and checked against the manifest, `train_silver.py` and `adj106_core.py` hashed before step 1 and after the last.
+  Replay: a 150-step run in a separate process must match the full run's step-150 weights and batch stream.
+
+### 12.9 Selection and evaluation
+
+* Checkpoint and thresholds are chosen on the **validation** splits only: maximise the mean of template item F1,
+  real item F1, PHEE other F1 and silver item F1 (overlap); the item threshold is tuned on template + real + silver
+  validation pooled.
+* **Test, once** (v2 and v2+silver on the same documents): template, PHEE, real, real with tables deleted (section 10),
+  and the **silver test slice**: span recall / precision (overlap) against the silver spans, item answers against the
+  table gold, category right / wrong / abstain against the rulebook on the table answers plus the three subject facts
+  (as the real tier), abstention reasons, how often `temporal_sequence` / `alternative_causes` are found, and the
+  rulebook total minus the authors' printed total.
+* **Benchmark dev diagnostic, once**, after selection and test: v2 and v2+silver on the 52 dev presentations through
+  `arms/devset.py` (split guard: test entries are dropped before any per-case file is opened). Reported as a
+  diagnostic; no choice depends on it. The benchmark **test** split is never touched.
+
+### 12.10 Budget
+
+A 10-document pilot (the first 10 of the seeded order `sha256("adj106-silver-order:" + PMCID)`) measures seconds per
+document. The full run is capped at about 8 hours of model time: if the eligible documents would take longer, the first
+N of that seeded order are run and the cut is reported.
+
+### 12.11 Expectations (before running)
+
+Silver precision by the cue check: confirmed well under 100 % (paraphrase), contradicted low. With silver training:
+more `temporal_sequence` / `alternative_causes` found on narrative text and fewer `key_fact_not_reported` abstentions
+on the silver slice, real-tables-deleted and dev; template item F1 may fall slightly (less weight on template); PHEE
+unchanged within noise. The silver slice and the 17 real-tables-deleted documents are small; differences of a few
+documents are not evidence.
+
+### 12.12 Divergences from this section
+
+* **Assessment words (12.5 rule 5).** `score` / `scores` / `scored` / `scoring` were added after the 2-document smoke
+  test (before the pilot and before any record was built): the smoke output quoted a sentence reporting the Naranjo
+  score under a heading that did not contain "Naranjo". The prompt bundle did not change.
+* **The search yield.** With the earlier queries, the four new ones bring the candidates to 1,600 (987 new); 602
+  XML files were reused from the earlier fetch, 945 were downloaded and 53 could not be (HTTP 503 / 500 or read
+  timeouts after the retries; not pursued). The 945 new documents added **2** eligible documents: case reports that
+  print a full item table are almost all already in the earlier fetch. Two Europe PMC queries failed
+  with HTTP 503 under `fetch_real.search`'s three tries; `fetch_silver.patient_search` repeats the same request
+  up to eight times (same rate limit).
+* **Order of the run.** The 10-document pilot and the first full pass ran on a plan frozen from a snapshot of the
+  first 785 cached documents (85 eligible) while the download was still running; the 2 eligible documents of the
+  completed download were then run with the final plan (`plan` over all 1,547). Every document of the final plan was
+  run, so the cut of 12.10 was not needed; the model's output for a document depends only on that document.
+* **The near-duplicate rule (12.2 d) is conservative.** It excluded 24 candidates. Their shared shingles are
+  boilerplate (licence sentences, the questionnaire wording, journal furniture) that also recurs in at least four of our
+  own candidates; the largest overlap was 11.7 %, far from a duplicate publication. The pre-registered 5 % rule was
+  kept, so these 24 documents are missing from the silver tier (most are in `real_naranjo`).
+* **Outcome (12.11 expectations not met).** Validation selected step 4500 (item 0.9, other 0.4). Every validation
+  score except silver item F1 (0.069 against v2's 0.000) is below v2's at every checkpoint, and the held-out tests
+  fell (FINDINGS, "Phase 2c"). Neither the mix nor anything else was tuned after the run. The dev diagnostic ran
+  once, through a copy of `arms/` taken from commit `ce4e76d3f95` (the arms worktree had been removed), with the
+  same split guard.
+* **The documents are mostly the real tier's.** 82 of the 84 admitted documents are also `real_naranjo` documents
+  (same split by construction); 2 are new. The silver tier is a second, narrative-only view of the same reports, not
+  a larger corpus.
+* **The phase-4 freeze was regenerated.** Adding `real_silver` to `training/common.py`'s `TIERS` changes a file
+  that `arms/phase4_freeze.json` pins, and `freeze.py verify` reported exactly that one mismatch after the merge with
+  section 11. Re-scoring dev on the merged tree reproduced `phase3_dev_decisions.jsonl` and `phase3_dev_raw.jsonl`
+  byte for byte, so the freeze was rewritten deliberately with `--force-new-freeze` (only that hash and
+  `freeze_sha256` changed; new `freeze_sha256` d518edd9887219de07abe299ab3b1464d73ec40c4da936f3ccc9caf44365c234).
+  Phase 4 stays on hold (11.14): v2 is still the extractor of record and still abstains on 51 of 52 dev cases.
+* **Security-review hardening (after the run; data unchanged).** The benchmark wall now fails closed: building it
+  raises unless every benchmark case has a readable cache XML that was shingled (a missing, mistyped or partial cache
+  used to leave the title and near-duplicate tests comparing against nothing), and a cache XML is shingled even when
+  no title or DOI parses. `verify_dataset.py` requires the recorded wall to be whole (`unreadable` 0, one text per
+  excluded PMCID, at least every benchmark case), and with `--silver-xml-dir` also refuses an article whose own XML DOI
+  is a benchmark DOI. `dev_diagnostic.py` pins `arms/devset.py` by sha256 before running it and recomputes the split
+  itself. Rebuilt from the same cache, the wall's fingerprint is identical to the committed one, and all 84 silver
+  records still re-derive from their XML.
+
+
+## 13. Phase 2d: warm-start / low-weight silver fine-tune (`extractor/train_silver2.py`)
+
+Written and committed before any of its code or runs. Phase 2c (section 12) trained v2+silver **from scratch** with one
+pre-registered mix and was worse than v2 on every held-out tier; its FINDINGS name two untested hypotheses: (a) a warm
+start from v2, (b) a lower silver weight. This phase tests them, once, with at most three configurations fixed here.
+Everything sections 10 and 12 say still holds unless this section changes it. The numbers go to `extractor/FINDINGS.md`
+("Phase 2d") and `extractor/results/silver2/`; any divergence from this section is listed in 13.9.
+
+### 13.1 What stays fixed
+
+* `adj106_core.py` is unchanged (sha256 `5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad`), so the
+  architecture, labels, loss, decoding and record format are v2's. `train_silver.py` is unchanged too (phase 2c's trainer
+  hash stays reproducible); `train_silver2.py` imports its pools, its covered-document rule for `real_naranjo` (12.8) and
+  its sampler, and only adds the options below. No file pinned by `arms/phase4_freeze.json` changes.
+* Training data: the existing train splits of `template`, `phee`, `real_naranjo` and `real_silver`, read through
+  `C.load_tier` (sha256 of the bytes read must equal `data/manifest.json`). No new text of any kind.
+* `real_pos_frac` 0.5, `silver_pos_frac` 0.75, optimiser `clip_by_global_norm(1.0)` + AdamW (weight decay 0.01),
+  `warmup_cosine_decay` with warmup `min(150, steps // 5)` = 150 and final value 0.05 x peak, seed 0 (data stream seed
+  1000): all as section 12.8.
+
+### 13.2 The three configurations (all fixed now)
+
+Common to C1-C3:
+
+* **Warm start** from `extractor/weights/extractor_v2_step4000.npz` (file sha256
+  `62a5a139def373027507a278f98f89068d797d3400bcc294896ac1e47f1e7505`, weights sha256
+  `eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612`). Both hashes are checked before step 1 and
+  written to the training meta. The checkpoint holds no optimiser state, so AdamW starts with zero moments; the 150-step
+  warmup is what keeps its first, badly scaled updates small.
+* **Peak learning rate 2e-4**, one tenth of v2's from-scratch peak (2e-3). Why this value: v2's own schedule had decayed
+  to about 1.6e-4 by step 4000, the checkpoint we start from, so 2e-4 makes the fine-tune's largest updates about the
+  size of v2's last ones. A from-scratch peak would let the first few hundred steps undo what the warm start keeps, which
+  is the 2c failure this phase is meant to avoid; a much lower rate would barely move the model in 1,500 steps. Chosen
+  once, not tuned.
+* **1,500 steps**, checkpoints at 250, 500, 750, 1000, 1250 and 1500 (the selection candidates) plus step 150 (replay
+  only, never a candidate).
+
+| config | mix per batch of 32 (template / PHEE / real / silver) | silver layer-A `O` labels |
+|---|---|---|
+| C1 | 12 / 10 / 4 / 6 (phase 2c's mix) | trained (as 2c) |
+| C2 | 12 / 10 / 8 / 2 | trained (as 2c) |
+| C3 | 12 / 10 / 8 / 2 (C2's mix) | **masked**: ignored by the loss |
+
+**C3** tests FINDINGS hypothesis 1: a silver document's unquoted evidence sentences (quotes the model gave but that were
+not found in the text, and items it was never asked about) are trained as layer-A `O`, i.e. as "not evidence". In C3
+every layer-A label of a silver training window that is `O` is set to -1, the label `C.loss_fn` already ignores (it marks
+bytes of a fact cut by the window edge), so a silver window trains only its quoted spans' `B` / `I` labels. Layer B of a
+silver window is unannotated already. With 2 silver windows per batch and `silver_pos_frac` 0.75,
+`round(2 x 0.75)` = 2: both silver windows of every batch contain a silver fact, as in C2. Nothing else differs from C2.
+The risk is that the model fires on more prose; the real-validation guard rail below is where that would show.
+
+All three are trained (C1, then C2, then C3) before any of their validation numbers is computed; none is changed after
+another's results are seen.
+
+### 13.3 Selection, on the VALIDATION splits only
+
+* Every candidate checkpoint of every configuration goes through `evaluate_silver.py select` unchanged: thresholds are
+  tuned per checkpoint on validation over `evaluate.GRID` (item threshold on template + real + silver validation pooled,
+  other threshold on template + PHEE), giving template item F1, real item F1, PHEE other F1 and silver item F1 (all
+  micro overlap F1).
+* **v2's reference values** are v2 put through the same command (phase 2c ran it: thresholds item 0.9 / other 0.5):
+  template item F1 **0.9032** (0.903162...), real item F1 **0.7692** (0.769230...), PHEE other F1 **0.5175**
+  (0.517475...), silver item F1 **0.0000**. Phase 2d re-runs it; the re-run must reproduce these values or the phase stops.
+* **Guard rails**, each checked against the unrounded v2 values: template item F1 >= v2 - 0.02 (0.8832),
+  real item F1 >= v2 - 0.02 (0.7492), PHEE other F1 >= v2 - 0.03 (0.4875).
+* **Primary metric:** silver validation item F1. A configuration's candidate is its guard-rail-passing checkpoint with
+  the highest silver F1 (ties: the higher mean of the four numbers, then the earlier step). A configuration **passes**
+  if that candidate's silver F1 is at least v2's + 0.05 (so >= 0.05).
+* If several pass, the one with the highest candidate silver F1 is **selected** (ties: mean of four, then C1 < C2 < C3).
+  Only the selected configuration ever sees a test split.
+* The rule is applied by `extractor/select_2d.py` (a pure function of the `select` outputs, unit-tested) and its output
+  is committed.
+
+The silver validation slice is small (11 documents, 38 resolved spans), so 0.05 F1 is about two spans. A pass is a
+reason to look further, not evidence of a real-prose gain.
+
+### 13.4 Stop rule
+
+If no configuration passes, the result is **negative**: no test split is scored, no weights are committed, and the
+benchmark dev diagnostic is **skipped** (v2's dev numbers are already in sections 11 and 12 and nothing new would be
+measured). FINDINGS records "negative" and recommends that phase 4 proceed with v2 as the extractor of record.
+
+### 13.5 If a configuration passes
+
+* **Test, once**, for the selected configuration only: `evaluate_silver.py test WEIGHTS THRESHOLDS OUT arm base,silver`
+  (template, PHEE, real, real with tables deleted, silver test slice), beside v2's committed test numbers
+  (`results/test.json`, `results/silver/test_v2_silver_slice.json`; v2 is not re-scored). Also the memorisation check of
+  phase 2c (`evaluate_silver.py silver-precision` on the 150-fact sample, split by train vs held-out).
+* **Benchmark dev diagnostic, once**: `extractor/dev_diagnostic.py` with its default `--arms-dir` (it pins
+  `arms/devset.py` by sha256 and recomputes the split) for v2 and the selected configuration. Aggregates only; nothing is
+  chosen from it. The benchmark test split is never touched.
+* The selected weights are committed under `extractor/weights/silver2/`. Whether they replace v2 as the extractor of
+  record is a later decision, not this phase's.
+
+### 13.6 Training, determinism and budget
+
+* One process per run on one pinned core: `taskset -c 0 nice -n 10`, the deterministic XLA flags of `adj106_core`.
+  `adj106_core.py`, `train_silver.py` and `train_silver2.py` are hashed before step 1 and after the last; the training
+  meta records the configuration, the init hashes, the data hashes and the batch-stream hash.
+* **Replay:** a separate 150-step run of the same schedule must reproduce the full run's step-150 weights and batch
+  stream bit for bit. It is run for the selected configuration; if none passes, for the configuration ranked first by
+  13.3's cross-configuration order without the 0.05 bar (C1 if no checkpoint meets the guard rails), so the trainer's
+  determinism is shown either way.
+* Budget: at most about 5 hours of training in total (one 4,500-step run took 90 minutes, so a 1,500-step run should take
+  about 30).
+
+### 13.7 Expectations (before running)
+
+With a low learning rate the warm start should keep template, real and PHEE validation close to v2's, so the guard rails
+are probably met at the early checkpoints and become the binding constraint later. Whether silver validation F1 reaches
+0.05 is genuinely uncertain: 58 training documents is little, and phase 2c's from-scratch model reached only 0.069 while
+memorising its training documents. C3 is the configuration most likely to raise silver recall and the one most likely to
+lose real-validation precision. A negative result is the more likely outcome.
+
+### 13.8 Non-goals
+
+No change to the architecture, the rulebook, the thresholds grid, the silver data or its acceptance rules; no new tier;
+no tuning on test or dev; no fourth configuration.
+
+### 13.9 Divergences from this section and outcome
+
+**Outcome: negative (13.4).** No configuration has a checkpoint that meets every guard rail, so none passes, nothing was
+scored on any test split, the dev diagnostic was skipped and no weights are committed. Real validation item F1 is below
+its rail (0.7492) at 17 of the 18 checkpoints; the one exception (C2 step 1000, real 0.7526) misses the template rail
+(0.8811 < 0.8832) and has silver F1 0. The highest silver validation F1 anywhere is 0.070 (C2 step 250, real 0.678).
+v2 stays the extractor of record, and phase 4 can proceed with v2 (FINDINGS, "Phase 2d").
+
+Divergences, all procedural; no pre-registered value changed:
+
+* **A smoke run before the real runs.** A 20-step C3 run with the `--steps 20` override (recorded as not
+  pre-registered) checked that the trainer started from the pinned v2 hashes and that the mask applied. It was not
+  evaluated, and its checkpoints are not results.
+* **Selection on four cores.** The four `evaluate_silver.py select` runs (v2 and C1-C3) ran at the same time, one per
+  core (`taskset -c 0` to `3`), after all three trainings had finished. 13.6 pins only the training to core 0, and
+  decoding is deterministic per process. The v2 re-run reproduced the pinned reference exactly, as `select_2d.py`
+  requires.
+* **Replay target.** No checkpoint met the guard rails, so by 13.6 the replay was of C1. It was bit-identical.
+* **Committed paths.** Scratch paths in the committed `select_*.json` and meta files were replaced with `WORKDIR`.
+* **Known limitation (security review, LOW; left unfixed on purpose).** `train_silver2.py`'s `pre_registered` flag
+  looks only at `--mix` / `--lr` / `--steps`. A run started with `--init` from weights other than the pinned v2 file
+  would still say `pre_registered: true`, although its meta does record
+  `init.pinned_v2: false`, the init path and both sha256 values, so the difference is detectable. The committed runs all start from the pinned v2 file, so they are
+  unaffected. The fix was written and then reverted: the committed `train_meta_C*.json` pin the trainer's sha256
+  (`5b30aab0…`), and changing the trainer after the runs would make the committed results fail their own replay check.
+  A later phase that edits this trainer should make a non-v2 `--init` an override.

@@ -7241,6 +7241,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-anim-tick"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-breakout"
 version = "0.1.0"
 dependencies = [
@@ -7369,6 +7378,17 @@ dependencies = [
  "game-clock",
  "paint-batch-tiles",
  "pcm-audio",
+]
+
+[[package]]
+name = "game-replay-checkpoint"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-clock",
+ "game-input-frame",
 ]
 
 [[package]]
@@ -8817,6 +8837,19 @@ name = "ingotg1-isa"
 version = "0.1.0"
 dependencies = [
  "hw-proof",
+]
+
+[[package]]
+name = "ingotg1-netlist"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
+ "hnl-builder",
+ "hw-proof",
+ "ingotg1-isa",
 ]
 
 [[package]]

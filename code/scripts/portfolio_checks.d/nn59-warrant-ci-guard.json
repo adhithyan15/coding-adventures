@@ -1,0 +1,14 @@
+{
+  "description": "NN59 primary19 and separate release4 adoption: exact owned payloads, selector closure, compiler/cwd and child failure propagation; bounded abstract models only.",
+  "commands": [
+    [
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "code/scripts/tests",
+      "-p",
+      "test_nn59_warrant_ci_gate.py"
+    ]
+  ]
+}

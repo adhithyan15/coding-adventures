@@ -1,5 +1,44 @@
 # Changelog -- ADJ106 pharmacovigilance causality
 
+## phase 2d: warm-start / low-weight silver fine-tune (2026-12-17)
+
+* README section 13 (committed before any code or run; outcome and divergences in 13.9). Three pre-registered
+  configurations, each a warm start from v2 with peak LR 2e-4, 1,500 steps and seed 0: C1 (2c's mix 12/10/4/6), C2
+  (12/10/8/2) and C3 (C2 with silver layer-A `O` labels masked).
+* `extractor/train_silver2.py`: imports `train_silver.py` and `adj106_core.py`, both unchanged. It adds the warm start
+  (pinned v2 file and weights sha256, recorded), the configurations, `--init` / `--mix` / `--lr` / `--steps` overrides
+  (recorded as not pre-registered), the C3 mask and a replay check. `extractor/select_2d.py` applies the
+  pre-registered selection and stop rule. `extractor/reproduce_silver2.sh`. `extractor/test_silver2.py`: 20 tests.
+* **Negative result.** No checkpoint of any configuration meets every validation guard rail; real item F1 is the one
+  that fails (17 of 18 checkpoints). The best silver validation F1 is 0.070, against v2's 0.000. Under the stop rule:
+  no test split scored, dev diagnostic skipped, no weights committed. The warm start keeps template and PHEE near v2,
+  unlike 2c. v2 stays the extractor of record; recommendation: phase 4 proceeds with v2.
+* 95 min of training on one pinned core; the 150-step replay of C1 is bit-identical. Results: `extractor/results/silver2/`.
+  `arms/phase4_freeze.json` is untouched and verifies.
+
+## phase 2c: real-narrative silver span labels (2026-12-17)
+
+* README section 12 (spec committed first; divergences in 12.12). New tier `real_silver`: 84 CC BY Europe PMC case
+  reports. The text is the article without tables; item values come from the authors' Naranjo table; spans are sentences
+  quoted by a local Qwen3-8B Q4_K_M (Apache-2.0, sha-pinned, greedy) and accepted only on a byte-exact, single, non-table
+  match. In total, 345 facts; 6.11 h of model time on 87 documents (+0.20 h smoke). Benchmark wall: PMCID, DOI, title
+  and 8-gram near-duplicate (24 excluded).
+* `training/silver/` (fetch, wall, prompts, runner, deterministic build, precision check, reproduce.sh);
+  `verify_dataset.py` gains a fail-closed `real_silver` branch (re-derives every record from the pinned model output, and with
+  `--silver-xml-dir` from the source XML); manifest pins the stats, model outputs and precision sample; 52 new tests.
+* Silver precision (150-fact sample, cue classifier B): 78 confirmed, 64 silent, 8 contradicted.
+* `extractor/train_silver.py`, `evaluate_silver.py`, `dev_diagnostic.py`, `reproduce_silver.sh`; results in
+  `extractor/results/silver/`, weights `extractor/weights/silver/`. One run + bit-identical 150-step replay.
+* **Negative result:** v2+silver is worse than v2 on every held-out tier. Template item F1 fell from 0.899 to 0.828,
+  PHEE ae_mention from 0.550 to 0.411 and real item F1 from 0.815 to 0.667. Category answers did not improve: 0 of 17
+  on real narrative-only and 0 of 15 on the silver slice. Dev diagnostic (once): abstentions 51 -> 50 of 52, dechallenge
+  found 5 -> 21, temporal_sequence 4 -> 4. v2 remains the extractor of record.
+* `arms/phase4_freeze.json` regenerated deliberately (`--force-new-freeze`): the only change is the hash of
+  `training/common.py` (new tier name). Dev decisions re-scored byte-identical. Phase 4 stays on hold.
+* Security review (fail closed): the benchmark wall refuses a missing / partial / unreadable cache and shingles
+  documents without metadata; the verifier requires a whole recorded wall and checks the article XML's own DOI;
+  `dev_diagnostic.py` pins `arms/devset.py` (sha256) and recomputes the split. 6 new tests. Data and results unchanged.
+
 ## phase 3 security-review fixes; phase 4 on hold (2026-12-16)
 
 * **Decision (README 11.14): phase 4 is on hold.** On dev, v2 and v1 abstain on 51/52 cases, nearly all

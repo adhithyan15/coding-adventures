@@ -1,5 +1,8 @@
 # ADJ106 extractor v2 (two label layers): findings
 
+> Phase 2c (silver spans from real narrative, README section 12) was tried and was **negative**: see the last
+> section. v2 below remains the extractor of record.
+
 Spec: README section 10 (written and committed before the code). Every number below is generated from
 `results/*.json` (full tables: `results/tables.md`). Held-out **test** splits; the checkpoint (step 4000 of 4500)
 and both thresholds (`item` 0.9, `other` 0.5) were selected on **validation** only. Trained on `phee` + the **final
@@ -163,3 +166,139 @@ Re-run on v2 with v1's protocol (`results/corrections.json`): pool of 413 held-o
 
 `./reproduce.sh WORKDIR` (one run + replay, about 2.5 h on a shared box; `./reproduce.sh WORKDIR two-runs` for two
 full runs); unit tests `python -m unittest test_extractor` (45 tests); `ruff check` clean.
+
+## Phase 2c: v2 + real-narrative silver spans (README section 12)
+
+**Result: negative.** Adding the `real_silver` tier did not fix recall on real prose, and it made every other held-out
+tier worse. v2 (`weights/extractor_v2_step4000.npz`) stays the extractor of record. Files: `results/silver/`
+(`tables.md` is the full comparison).
+
+**Data.** 84 CC BY reports (0 CC BY-SA). 82 of them are also `real_naranjo` documents, so this is mostly a second view
+of the same reports, not new ones. They carry 345 silver item spans: 58 train / 11 validation / 15 test documents.
+Qwen3-8B Q4_K_M ran locally for 6.11 h on the 87 planned documents, plus 0.20 h of smoke test. For the precision
+sample (150 facts), cue classifier B confirms 78, says nothing on 64 and contradicts 8 (5.3 %). So precision is
+between 0.52 and 0.95 by this check. Paraphrase makes the "silent" verdicts uninformative.
+
+**Training.** `train_silver.py`, seed 0, 4,500 steps on one pinned core (90 min). The batch mix was fixed before the
+run: template 12, PHEE 10, real 4 and silver 6. `adj106_core.py` is unchanged (sha256 `5d39b9ba...58ad`). The trainer's
+sha256 is `f04b12e8f8e1a4cf7f1b07ed8fd2c000e195c6c378ba080b729ccf9547d5a412` at start and at end. A 150-step replay is
+bit-identical: same weights and batches (`results/silver/repro_replay.json`). Validation selected step 4500 with
+thresholds item 0.9 / other 0.4. The weights are `weights/silver/extractor_v2silver_step4500.npz`: file sha256
+`f46bfc3c97c0f32d0df4c47a37a76f4721310f8c1686b14222a3604c8de6470d`, weights sha256
+`8f4e6cf1265c934f94b6e7429159ddb10390ac08247daa895b8b53d1e6d8e191`.
+
+The validation score was below v2's at every checkpoint, not just the selected one. At its best checkpoint:
+
+| validation | v2 (step 4000) | v2+silver (step 4500) |
+|---|---|---|
+| template item F1 | 0.903 | 0.864 |
+| real item F1 | 0.769 | 0.600 |
+| PHEE other F1 | 0.517 | 0.363 |
+| silver item F1 | 0.000 | 0.069 |
+
+**Test (scored once, same documents).**
+
+| tier | metric | v2 | v2+silver |
+|---|---|---|---|
+| template | item F1 (overlap) | 0.899 | 0.828 |
+| template | category right / wrong / abstain | 79 / 5 / 16 | 52 / 6 / 42 |
+| PHEE | ae_mention F1 / drug_mention F1 | 0.550 / 0.622 | 0.411 / 0.395 |
+| real (tables kept) | item F1 | 0.815 | 0.667 |
+| real (tables kept) | category right / wrong / abstain | 11 / 0 / 6 | 8 / 1 / 8 |
+| real narrative only (18 docs) | item F1 | 0.000 | 0.031 |
+| real narrative only | category answered | 0 of 17 | 0 of 17 |
+| silver slice (15 docs, 69 spans) | item recall / precision (overlap) | 0.014 / 0.091 | 0.029 / 0.100 |
+| silver slice | category answered | 0 of 15 | 0 of 15 |
+| silver slice | docs with `temporal_sequence` / `alternative_causes` / `dechallenge` found | 2 / 1 / 2 | 4 / 2 / 4 |
+| silver slice | rulebook total minus authors' (mean) | -6.07 | -5.60 |
+
+**It memorised instead of generalising.** This shows in the precision sample, which asks whether the extractor
+admits an overlapping span of the same class. v2+silver agrees with 82 of 104 train-split facts but only 4 of 46
+validation/test facts. v2 agrees with 3 of 150.
+
+**Benchmark dev diagnostic (run once, after selection and test, through section 11's split guard; not used for any
+choice).**
+
+| 52 dev cases | v2 | v2+silver |
+|---|---|---|
+| right / wrong / abstain | 0 / 1 / 51 | 1 / 1 / 50 |
+| abstain reasons | key_fact_not_reported 51 | key_fact_not_reported 44, no_subject 6 |
+| cases with `temporal_sequence` / `alternative_causes` | 4 / 9 | 4 / 8 |
+| cases with `dechallenge` / `rechallenge` / `objective_evidence` | 5 / 1 / 1 | 21 / 4 / 2 |
+| rulebook total minus authors' (mean, n 46) | -5.74 | -5.28 |
+
+v2's row reproduces section 11's numbers. Silver training mostly taught dechallenge sentences, which are the
+commonest silver class. It did not teach temporal sequence or alternative causes, and the new `no_subject`
+abstentions mean it lost drug/event mentions (as on PHEE).
+
+**Why, as far as the data shows** (hypotheses, untested):
+
+1. 58 training documents is very little. Each silver document also has many evidence sentences that were never
+   quoted (172 quotes were absent from the text, and unasked items are not labelled), and those are trained as
+   layer-A `O`.
+2. The shared encoder lost capacity for layer B: PHEE dropped by 0.14 to 0.23 F1 although its share of the batch
+   fell only from 11 to 10 windows.
+3. The real tier's narrative windows were removed for covered documents, and its share fell from 8 to 4.
+
+A warm start from v2 or a lower silver weight might behave differently. Neither was tried: the mix was pre-registered
+and not tuned.
+
+**Reproduce:** `training/silver/reproduce.sh` (data), then `./reproduce_silver.sh WORKDIR [ARMS_DIR BENCH_XML]`.
+
+## Phase 2d: warm-start / low-weight silver fine-tune (README section 13)
+
+**Result: negative under the pre-registered stop rule.** None of the three fine-tunes improves silver validation item F1
+by 0.05 while keeping the other validation tiers within their guard rails. So nothing was scored on test, the dev
+diagnostic was skipped and no weights were committed. v2 (`weights/extractor_v2_step4000.npz`) stays the extractor of
+record. **Recommendation, as pre-registered: phase 4 proceeds with v2.** Files: `results/silver2/` (`tables.md` has
+every checkpoint).
+
+**What was run.** Each run is a warm start from v2 (file sha256 `62a5a139...7e505`, checked before step 1), peak LR
+2e-4 (one tenth of v2's peak, about v2's own LR at step 4000), 1,500 steps, seed 0, on one pinned core:
+
+| config | mix (template / PHEE / real / silver) | silver layer-A `O` | train time |
+|---|---|---|---|
+| C1 | 12 / 10 / 4 / 6 | trained | 1,892 s |
+| C2 | 12 / 10 / 8 / 2 | trained | 1,951 s |
+| C3 | 12 / 10 / 8 / 2 | masked | 1,856 s |
+
+That is 95 minutes of training, plus a 150-step replay of C1 (bit-identical: weights, batch stream, configuration, init,
+data, code and trainer hashes) and a 20-step smoke run. `adj106_core.py` and `train_silver.py` are unchanged (sha256
+`5d39b9ba...58ad` and `f04b12e8...5a412`).
+
+**Validation** (thresholds tuned per checkpoint as in phase 2c). v2's reference is template 0.9032, real 0.7692,
+PHEE 0.5175 and silver 0.0000. The guard rails are template >= 0.8832, real >= 0.7492 and PHEE >= 0.4875; the pass bar
+is silver >= 0.05.
+
+| config | template item F1 (range) | real item F1 (range) | PHEE other F1 (range) | silver item F1 (max) | checkpoints meeting every rail |
+|---|---|---|---|---|---|
+| C1 | 0.872 - 0.912 | 0.611 - 0.705 | 0.511 - 0.514 | 0.025 | 0 of 6 |
+| C2 | 0.881 - 0.914 | 0.658 - 0.753 | 0.511 - 0.522 | 0.070 | 0 of 6 |
+| C3 | 0.877 - 0.909 | 0.667 - 0.738 | 0.510 - 0.522 | 0.035 | 0 of 6 |
+
+**What the numbers say** (descriptive; nothing was tuned on them):
+
+1. **Hypothesis (a), warm start, fixes 2c's collapse but not real prose.** Template and PHEE validation stay close to v2
+   at every checkpoint (2c from scratch fell to 0.864 and 0.363). Silver F1 barely moves: its maximum, 0.070 (C2 step
+   250), is about what 2c reached (0.069). On a 38-span slice that is two or three spans.
+2. **Real validation item F1 is the binding guard rail.** It is below v2 at all 18 checkpoints, by 0.017 to 0.159,
+   and below its rail at 17. These are the authors' printed table rows (17 documents, 105 item facts). The likely
+   causes are silver training on the same reports' narratives and the covered-document rule, which drops those
+   reports' narrative windows from the real pool; this was not separated by an ablation. The loss is smaller with the
+   real pool at 8 windows than at 4 (mean 0.700 for C2 and 0.706 for C3, against 0.665 for C1).
+3. **Hypothesis (b), lower silver weight, keeps the other tiers closer but does not add silver recall.** C2 and C3
+   beat C1 on real and template validation, but neither sustains a silver gain.
+4. **The C3 `O` mask did not raise silver recall** (max 0.035). It removed 765,247 layer-A `O` bytes from the silver
+   pool. Hypothesis 1 (unquoted evidence trained as `O`) is therefore not supported as the main obstacle at this data
+   size.
+5. **Silver F1 is non-zero only where the pooled item threshold came out at 0.8.** At 0.9, the threshold v2 uses and
+   the most common pick, no checkpoint admits a correct silver validation span. Template validation dominates the
+   pooled tuning, so silver spans with lower confidence are withheld. This is an observation about the selection rule,
+   which was kept as registered; it is not a reason to re-tune.
+
+**Conclusion.** With 58 training documents, the silver tier cannot teach v2 where Naranjo evidence sits in real prose,
+whether trained from scratch (2c), from a warm start, at lower weight, or with unquoted text unlabelled. The extractor's
+real-narrative recall needs more or different training text, not another mix of this tier. That is outside phase 2d.
+
+**Reproduce:** `./reproduce_silver2.sh WORKDIR [BENCH_XML]`. It stops after the replay on a negative verdict. Unit
+tests: `python -m unittest test_silver2` (20 tests).
