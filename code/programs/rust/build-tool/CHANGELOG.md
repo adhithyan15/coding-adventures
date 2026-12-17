@@ -4,6 +4,50 @@ All notable changes to the Rust build tool will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased - hardened git invocations (#21847)
+
+Ports the reviewed Go, Python, Ruby and TypeScript design. Every git
+command the build tool runs now goes through one module, `src/gitexec.rs`.
+
+- **Nothing in the repository can make git start a program.** Every call
+  passes `--no-pager --work-tree=.` and turns off `core.fsmonitor`,
+  `core.hooksPath`, `core.alternateRefsCommand`, `credential.helper` and
+  `core.askPass`. Diffs add `--no-ext-diff --no-textconv --submodule=short
+  --ignore-submodules=none --no-color --text --no-relative
+  --inter-hunk-context=0`. The environment sets `GIT_NO_LAZY_FETCH=1`, an
+  empty `GIT_ALLOW_PROTOCOL`, `GIT_TERMINAL_PROMPT=0`,
+  `GIT_OPTIONAL_LOCKS=0`, `GIT_NO_REPLACE_OBJECTS=1` and
+  `GIT_GRAFT_FILE=/dev/null`, and stdin is the null device. A missing
+  object is never fetched, over any transport: repository config would
+  choose where the fetch goes and which `http.*` settings it uses.
+- **Repository config cannot reshape what the diff says.** `color.diff`,
+  a `-diff` attribute, `core.worktree` with `diff.relative`,
+  `diff.interHunkContext` (which fuses a toolchain-line hunk with a nearby
+  shared `run:` edit) and `.git/info/grafts` (which moves the merge base
+  past committed changes) each made the old diffs answer "nothing shared
+  changed". Each now has a real-git test with a negative control.
+- **Diffs are tree-to-tree only.** `diff_commits` resolves each side with
+  `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes the
+  merge base itself, and diffs the two object ids. A working-tree diff
+  would run `filter.<driver>.clean`. Diff options come from an allowlist;
+  `run_git` runs only `rev-parse` and `merge-base`.
+- **An unreadable `ci.yml` patch forces a full rebuild with every
+  toolchain.** Unreadable means git failed, timed out (30 seconds; a FIFO
+  `include.path` blocks forever), printed a file header with no hunk
+  (binary attribute, mode-only edit), or printed nothing for a file it had
+  listed. Before, each of these read as "no toolchain changed", and a
+  blocked git hung the build tool. A blocked git costs one timeout, not one
+  per step: the old two-attempt fallback (`base...HEAD`, then `base HEAD`)
+  is gone, since `diff_commits` takes the merge base itself.
+- `src/gitexec_tests.rs` plants each trap in a hostile repository, checks
+  that an unhardened git falls for it, then checks that the build tool does
+  not; each layer is also tested on its own. A lexer-based ratchet (test
+  items skipped) rejects any other way of starting a program or loading
+  foreign code (`Command`, `CommandExt`, `pre_exec`, `libc`, `nix`,
+  `posix_spawn`, `execvp`, `asm`, `libloading`, `extern` blocks, a `"git"`
+  literal) outside `gitexec.rs` and `executor.rs`. `tests/hardened_git_cli.rs` runs
+  the binary on scratch repositories and reads the plan it writes.
+
 ## Unreleased - raw change paths from git
 
 - The revisions are closed with `--`, so files committed under the same names as the revisions can no longer make `git diff` refuse to answer.

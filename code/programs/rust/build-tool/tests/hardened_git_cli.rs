@@ -1,0 +1,212 @@
+//! # The CLI's change detection against a repository that lies
+//!
+//! `src/gitexec_tests.rs` checks the hardened git helpers one call at a
+//! time. These tests run the real `build-tool` binary on a scratch
+//! repository and read the build plan it writes, so they catch a caller
+//! that drops what the helpers found, for example by deciding on a full
+//! rebuild and then planning from the changed files anyway.
+//!
+//! Each repository holds two packages, `python/a` and `python/b`, and a
+//! `ci.yml`. A package changes by editing its BUILD file, which is always
+//! one of its inputs. The plan is written with `--dry-run --emit-plan`, so no BUILD
+//! command runs.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+const CI: &str = ".github/workflows/ci.yml";
+
+/// A scratch repository, removed on drop.
+struct Repo {
+    root: PathBuf,
+    dir: PathBuf,
+}
+
+impl Repo {
+    fn new(label: &str) -> Self {
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
+        let root = std::env::temp_dir().join(format!(
+            "build_tool_rust_hardened_git_{label}_{}_{nonce}",
+            std::process::id()
+        ));
+        let repo = Repo {
+            dir: root.join("repo"),
+            root,
+        };
+        fs::create_dir_all(&repo.dir).unwrap();
+        repo.git(&["init", "-q", "-b", "main"]);
+        repo.write("code/packages/python/a/BUILD", "echo a\n");
+        repo.write("code/packages/python/b/BUILD", "echo b\n");
+        repo.write(CI, "jobs:\n  build:\n    runs-on: ubuntu-latest\n");
+        repo.git(&["add", "-A"]);
+        repo.git(&["commit", "-qm", "base"]);
+        repo.git(&["branch", "base"]);
+        repo
+    }
+
+    /// git with no system or user configuration, so the test sees only the
+    /// repository's own settings.
+    fn git(&self, args: &[&str]) -> String {
+        let output = Command::new("git")
+            .current_dir(&self.dir)
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .args(["-c", "user.name=t", "-c", "user.email=t@example.invalid"])
+            .args(["-c", "commit.gpgsign=false"])
+            .args(args)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "git {args:?}: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        String::from_utf8_lossy(&output.stdout).trim().to_string()
+    }
+
+    fn write(&self, rel: &str, body: &str) {
+        let path = self.dir.join(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, body).unwrap();
+    }
+
+    fn commit(&self, message: &str) {
+        self.git(&["add", "-A"]);
+        self.git(&["commit", "-qm", message]);
+    }
+
+    /// Run the CLI against `base` and return each planned package with the
+    /// reason the plan gives for it.
+    fn plan(&self) -> Vec<(String, String)> {
+        let plan_file = self.root.join("plan.json");
+        let output = Command::new(env!("CARGO_BIN_EXE_build-tool"))
+            .args(["--root", self.dir.to_str().unwrap()])
+            .args(["--diff-base", "base", "--dry-run", "--emit-plan"])
+            .args(["--plan-file", plan_file.to_str().unwrap()])
+            .env("GIT_CONFIG_NOSYSTEM", "1")
+            .env("GIT_CONFIG_GLOBAL", "/dev/null")
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "build-tool: {}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        read_plan(&plan_file)
+    }
+}
+
+impl Drop for Repo {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.root);
+    }
+}
+
+fn read_plan(path: &Path) -> Vec<(String, String)> {
+    let plan: serde_json::Value = serde_json::from_slice(&fs::read(path).unwrap()).unwrap();
+    let mut entries: Vec<(String, String)> = plan["packages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| {
+            (
+                entry["name"].as_str().unwrap().to_string(),
+                entry["reason"].as_str().unwrap().to_string(),
+            )
+        })
+        .collect();
+    entries.sort();
+    entries
+}
+
+fn pairs(entries: &[(&str, &str)]) -> Vec<(String, String)> {
+    entries
+        .iter()
+        .map(|(name, reason)| (name.to_string(), reason.to_string()))
+        .collect()
+}
+
+#[test]
+fn a_shared_ci_workflow_edit_alone_plans_every_package() {
+    // A runs-on edit is shared by every job, so the plan must hold every
+    // package, not the (empty) set the changed files map to.
+    let repo = Repo::new("shared_ci");
+    repo.write(CI, "jobs:\n  build:\n    runs-on: ubuntu-24.04\n");
+    repo.commit("ci");
+    assert_eq!(
+        repo.plan(),
+        pairs(&[("python/a", "forced"), ("python/b", "forced")])
+    );
+}
+
+#[test]
+fn a_package_change_plans_only_that_package() {
+    // The control for the tests below: an honest repository plans just the
+    // changed package.
+    let repo = Repo::new("one_package");
+    repo.write("code/packages/python/b/BUILD", "echo b\necho b2\n");
+    repo.commit("b");
+    assert_eq!(repo.plan(), pairs(&[("python/b", "changed")]));
+}
+
+#[test]
+fn grafts_cannot_hide_a_changed_package() {
+    // .git/info/grafts gives `base` the branch's first commit as its
+    // parent. An unhardened git then takes that commit as the merge base
+    // and the change to python/a drops out of the plan.
+    let repo = Repo::new("grafts");
+    repo.write("code/packages/python/a/BUILD", "echo a\necho a2\n");
+    repo.commit("a");
+    repo.write("code/packages/python/b/BUILD", "echo b\necho b2\n");
+    repo.commit("b");
+    let graft = format!(
+        "{} {}\n",
+        repo.git(&["rev-parse", "base"]),
+        repo.git(&["rev-parse", "HEAD~1"])
+    );
+    repo.write(".git/info/grafts", &graft);
+    // Negative control: the graft really does fool a plain git.
+    assert_eq!(
+        repo.git(&["diff", "--name-only", "base...HEAD", "--"]),
+        "code/packages/python/b/BUILD"
+    );
+    assert_eq!(
+        repo.plan(),
+        pairs(&[("python/a", "changed"), ("python/b", "changed")])
+    );
+}
+
+#[test]
+fn inter_hunk_context_cannot_hide_a_shared_ci_workflow_edit() {
+    // diff.interHunkContext fuses a setup-python bump with a shared "run:"
+    // edit two lines below into one hunk that reads as python-only. The
+    // shared edit must still plan every package.
+    let repo = Repo::new("inter_hunk");
+    let steps = |version: &str, run: &str| {
+        format!(
+            "jobs:\n  a:\n    steps:\n      - uses: actions/setup-python@{version}\n        \
+             name: x\n        run: {run}\n"
+        )
+    };
+    repo.write(CI, &steps("v5", "echo hi"));
+    repo.commit("ci base");
+    repo.git(&["branch", "-f", "base"]);
+    repo.write(CI, &steps("v6", "./evil.sh"));
+    repo.commit("ci edit");
+    repo.git(&["config", "diff.interHunkContext", "5"]);
+    // Negative control: a plain git fuses the two edits into one hunk.
+    let fused = repo.git(&["diff", "--unified=0", "base...HEAD", "--", CI]);
+    assert_eq!(fused.matches("\n@@ ").count(), 1, "{fused}");
+    assert_eq!(
+        repo.plan(),
+        pairs(&[("python/a", "forced"), ("python/b", "forced")])
+    );
+}
