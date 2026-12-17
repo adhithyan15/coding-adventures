@@ -70,15 +70,22 @@ tool runs now goes through one module, `src/gitexec.ts`.
   caught), templates and regex literals apart. Since a wrong regex/division
   guess would open a phantom string and hide code, it tells postfix
   `++`/`--`, the non-null `!`, keywords used as properties and the `)` of
-  `if`/`while`/`for`/`with` apart, and refuses to guess (the test fails)
-  after a `}` and after `of`, `let`, `yield` or `await`; it also refuses an
-  unterminated literal and an identifier spelled with escapes. A requirer
+  `if`/`while`/`for`/`with` apart (a line break makes `++`/`--`/`!`
+  prefix, and a method named `for` is not a condition). It throws (the
+  test fails) where it knows it cannot decide: `/` after a `}`, after
+  `of`, `let`, `yield` or `await`, and at the start of a line after an
+  operand; and on an unterminated literal or an identifier spelled with
+  escapes. These are heuristics, so they are not the guarantee. A requirer
   (`require`, or a name declared by `const req = createRequire(...)`)
   counts anywhere but its declaration and a plain `req("string")` call, so
   `(req)(x)`, `req?.(x)` and `const r = req` are hits. `getBuiltinModule`,
-  `vm` and `inspector` are launch names too. A second check uses no lexer:
-  launch words in the raw text of every file must match an exact allowlist
-  of four lines. A third fails on any file under `src/` or `scripts/` the
+  `vm` and `inspector` are launch names too. The guarantee is a second
+  check that uses no lexer: raw lines holding launch words, any `\u`/`\x`
+  escape, any `require` or `import` other than a static form or prose,
+  `process` indexed, cast or handed on, `Reflect` other than `ownKeys`,
+  `globalThis` and `Module._load` must match an exact allowlist of seven
+  lines, so code a misread `/` hides from the token rules still shows. A
+  third fails on any file under `src/` or `scripts/` the
   scan does not read (`.tsx`, `.cts` and the rest are read; JSON is data).
 
 ## Unreleased - raw change paths from git

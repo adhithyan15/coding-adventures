@@ -213,18 +213,21 @@ const LAUNCH_NAMES = new Set([
  *
  * A lexer without a parser has one hard question: is a `/` a regex literal
  * or division? A wrong guess opens a phantom string at the next quote and
- * hides code. So `/` is a regex only where an expression must start, and
- * the lexer refuses to guess (it throws, and the test fails) where it cannot
- * know: after a `}` that may close a block or an object, and after the
- * contextual words `of`, `let`, `yield` and `await`. Postfix `++`/`--`, the
- * non-null `!`, a keyword used as a property (`stats.in`) and the `)` of
- * `if`/`while`/`for`/`with` are told apart. It also throws on an
- * unterminated string, comment, template or regex, and on an identifier
- * spelled with escapes such as `\u0065val`.
+ * hides code. So `/` is a regex only where an expression must start.
+ * Postfix and prefix `++`/`--`/`!` (a line break makes them prefix), a
+ * keyword used as a property (`stats.in`, `q.for(1)`) and the `)` of
+ * `if`/`while`/`for`/`with` are told apart. The lexer throws (and the test
+ * fails) in the places it knows it cannot decide: `/` after a `}`, after
+ * the contextual words `of`, `let`, `yield` and `await`, and at the start
+ * of a line after an operand (where a semicolon may be inserted). It also
+ * throws on an unterminated string, comment, template or regex, and on an
+ * identifier spelled with escapes such as `\u0065val`.
  *
- * Because a lexer can still be wrong, a second check that uses no lexer at
- * all (`RAW_LAUNCH_TEXT` below) scans the raw text against an exact
- * allowlist.
+ * These rules are heuristics, so they are not the guarantee. The guarantee
+ * is a second check that uses no lexer (`RAW_LAUNCH_TEXT` below): it reads
+ * raw lines, flags launch words, escapes and every indirect road to a
+ * loader, and compares them with an exact allowlist. Whatever a misread `/`
+ * hides from the token rules is still raw text.
  *
  * Known gaps, shared with a parser-based check: computed member access
  * (`process["bin" + "ding"]`), the Function constructor reached without its
@@ -244,6 +247,9 @@ type Token =
   | { kind: "template"; line: number }
   | { kind: "number"; line: number }
   | { kind: "regex"; line: number };
+// Every token also records `end`, the line it ends on, so a line break
+// between two tokens can be seen (it changes what `/`, `++` and `!` mean).
+type Placed = Token & { end?: number };
 
 // After these words an expression starts, so `/` opens a regex literal.
 const KEYWORDS_BEFORE_EXPRESSION = new Set([
@@ -259,7 +265,7 @@ const CONDITION_WORDS = new Set(["if", "while", "for", "with"]);
  * Whether the token at k ends an operand (so a following `/` divides):
  * true, false (an expression starts: `/` opens a regex), or "unknown".
  */
-function endsOperand(tokens: Token[], k: number): boolean | "unknown" {
+function endsOperand(tokens: Placed[], k: number): boolean | "unknown" {
   const t = tokens[k];
   if (t === undefined) return false;
   const before = tokens[k - 1];
@@ -285,11 +291,15 @@ function endsOperand(tokens: Token[], k: number): boolean | "unknown" {
           return true;
         case "}":
           return "unknown";
-        // Postfix after an operand (`n++`, `total!`), prefix otherwise.
+        // Postfix after an operand (`n++`, `total!`), prefix otherwise. A
+        // line break before `++`/`--` makes them prefix (a restricted
+        // production), and TypeScript reads no non-null `!` across one.
         case "++":
         case "--":
-        case "!":
-          return endsOperand(tokens, k - 1);
+        case "!": {
+          const newlineBefore = before !== undefined && t.line > (before.end ?? before.line);
+          return newlineBefore ? false : endsOperand(tokens, k - 1);
+        }
         default:
           return false;
       }
@@ -300,7 +310,11 @@ const NUMBER =
   /(?:0[xXoObB][\da-fA-F_]+n?|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?n?)/y;
 
 function tokenize(source: string): Token[] {
-  const tokens: Token[] = [];
+  const tokens: Placed[] = [];
+  // Called once a token's text is consumed, so `line` is its last line.
+  const emit = (t: Token): void => {
+    tokens.push({ ...t, end: line });
+  };
   let i = 0;
   let line = 1;
   // Brace depth in code, and the depth at which each open `${` began.
@@ -317,6 +331,14 @@ function tokenize(source: string): Token[] {
   const regexAllowed = (): boolean => {
     const ends = endsOperand(tokens, tokens.length - 1);
     if (ends === "unknown") fail("cannot tell a regex from division");
+    // After an operand and a line break, `/` divides unless JavaScript
+    // inserts a semicolon there, which turns on what came before (a
+    // declaration with no initializer, a type alias, an import, `break`).
+    // The lexer cannot follow those rules, so it refuses.
+    const prev = tokens[tokens.length - 1];
+    if (ends === true && prev !== undefined && line > (prev.end ?? prev.line)) {
+      fail("a line that starts with / after an operand");
+    }
     return ends === false;
   };
   // For each open "(", the token before it, to recognise `if (...)`.
@@ -411,15 +433,15 @@ function tokenize(source: string): Token[] {
         i += 1;
       }
       i += 1;
-      tokens.push({ kind: "string", value, line: start });
+      emit({ kind: "string", value, line: start });
     } else if (c === "`") {
       i += 1;
       const chunk = templateChunk();
       if (chunk.ended) {
-        tokens.push({ kind: "string", value: chunk.value, line: start });
+        emit({ kind: "string", value: chunk.value, line: start });
       } else {
-        tokens.push({ kind: "template", line: start });
-        tokens.push({ kind: "punct", text: "${", line });
+        emit({ kind: "template", line: start });
+        emit({ kind: "punct", text: "${", line });
         templates.push(depth);
       }
     } else if (c === "}" && templates.length > 0 && templates[templates.length - 1] === depth) {
@@ -427,9 +449,9 @@ function tokenize(source: string): Token[] {
       i += 1;
       templates.pop();
       if (templateChunk().ended) {
-        tokens.push({ kind: "punct", text: "`", line });
+        emit({ kind: "punct", text: "`", line });
       } else {
-        tokens.push({ kind: "punct", text: "${", line });
+        emit({ kind: "punct", text: "${", line });
         templates.push(depth);
       }
     } else if (c === "/" && regexAllowed()) {
@@ -449,20 +471,20 @@ function tokenize(source: string): Token[] {
       }
       i += 1;
       while (i < source.length && /[a-z]/.test(source[i])) i += 1;
-      tokens.push({ kind: "regex", line: start });
+      emit({ kind: "regex", line: start });
     } else if (c === "\\") {
       fail("an identifier spelled with escapes");
     } else if (/\d/.test(c) || (c === "." && /\d/.test(source[i + 1] ?? ""))) {
       NUMBER.lastIndex = i;
       const m = NUMBER.exec(source) ?? fail("bad number");
       i += m[0].length;
-      tokens.push({ kind: "number", line: start });
+      emit({ kind: "number", line: start });
     } else {
       NAME.lastIndex = i;
       const m = NAME.exec(source);
       if (m) {
         i += m[0].length;
-        tokens.push({ kind: "name", text: m[0], line: start });
+        emit({ kind: "name", text: m[0], line: start });
       } else {
         if (c === "{") depth += 1;
         if (c === "}") depth -= 1;
@@ -470,15 +492,23 @@ function tokenize(source: string): Token[] {
         const width = pair === "++" || pair === "--" ? 2 : c.codePointAt(0)! > 0xffff ? 2 : 1;
         const text = source.slice(i, i + width);
         const punct: Token = { kind: "punct", text, line: start };
-        if (c === "(") parens.push(tokens[tokens.length - 1]);
+        if (c === "(") {
+          // `q.for(1)` calls a method named for: not a condition.
+          const prev = tokens[tokens.length - 1];
+          const beforePrev = tokens[tokens.length - 2];
+          const property = beforePrev?.kind === "punct" && (beforePrev.text === "." || beforePrev.text === "#");
+          parens.push(property ? undefined : prev);
+        }
         if (c === ")") {
           const opener = parens.pop();
           const word = opener?.kind === "name" ? opener.text : "";
           // `for await (...)`: the word before "(" is await, after for.
-          const forAwait = word === "await" && isNameToken(tokens[tokens.indexOf(opener!) - 1], "for");
+          const at = tokens.indexOf(opener!);
+          const forAwait = word === "await" && isNameToken(tokens[at - 1], "for") &&
+            !(tokens[at - 2]?.kind === "punct" && [".", "#"].includes((tokens[at - 2] as { text: string }).text));
           punct.afterCondition = CONDITION_WORDS.has(word) || forAwait;
         }
-        tokens.push(punct);
+        emit(punct);
         i += width;
       }
     }
@@ -492,7 +522,7 @@ function isNameToken(t: Token | undefined, text: string): boolean {
 }
 
 function launchSites(source: string): number[] {
-  const tokens = tokenize(source);
+  const tokens: Token[] = tokenize(source);
   const found = new Set<number>();
   const at = (k: number): Token | undefined => tokens[k];
   const isPunct = (t: Token | undefined, text: string) => t?.kind === "punct" && t.text === text;
@@ -595,6 +625,10 @@ describe("ratchet", () => {
       ['const m = require.resolve(name);', [1]],
       ['process.getBuiltinModule(name);', [1]],
       ['import * as vm from "node:vm";', [1]],
+      // Line breaks change what ++, ! and a property named for mean.
+      ["let n = 1\n++/`/.lastIndex\neval(x)\n// `", [3]],
+      ['a\n!/`/.test("a")\neval(x)\n// `', [3]],
+      ["const y = q.for(1) / 2; eval(x); const z = r / r;", [1]],
     ];
     for (const [source, lines] of cases) {
       expect(launchSites(source), source).toEqual(lines);
@@ -614,6 +648,10 @@ describe("ratchet", () => {
       "function f() {}\n/x/.test(a);",
       "const of = 4; const h = of / 2;",
       "async function f() { await /x/.exec(a); }",
+      // A line that starts with `/` after an operand (ASI may apply).
+      'let x: string[]\n/`/.test("a")',
+      'import * as fs from "node:fs"\n/`/.test("a")',
+      "type T = string\n/x/.test(a)",
     ]) {
       expect(() => launchSites(source), source).toThrow(/ratchet lexer/);
     }
@@ -655,10 +693,36 @@ describe("ratchet", () => {
       "const x = await import(name);",
       "const p = process.getBuiltinModule;",
       'import("data:text/javascript,1");',
+      // Round-2 review: what a misread `/` could hide must still show here.
+      'import * as cp from "node:child\\u005fprocess"',
+      "const cp = req\\x75ire(name);",
+      "const cp = import",
+      "const cp = import /* x */ (name);",
+      "const cp = require",
+      "const r = (require)(name);",
+      'process["getBuiltin" + "Module"]',
+      'const p = process as unknown as Record<string, unknown>;',
+      "const p = process;",
+      "f(process, x);",
+      "const { [k]: g } = process;",
+      'Reflect.get(process, "x");',
+      "globalThis[k];",
+      "Module._load(name);",
     ]) {
       expect(RAW_LAUNCH_TEXT.test(text), text).toBe(true);
     }
-    expect(RAW_LAUNCH_TEXT.test("const data: string[] = []; // starlark-vm")).toBe(false);
+    for (const text of [
+      "const data: string[] = []; // starlark-vm",
+      'import { spawn } from "./local.js";',
+      "import type { Plan } from './plan.js';",
+      "import * as fs from 'node:fs';",
+      "const here = dirname(fileURLToPath(import.meta.url));",
+      "process.exit(code); process.env.X; process.argv.slice(2); process.cwd();",
+      "const keys = Reflect.ownKeys(value);",
+      "// a child process, or a process that runs; tests require BUILD maps",
+    ]) {
+      expect(RAW_LAUNCH_TEXT.test(text), text).toBe(false);
+    }
   });
 });
 
@@ -675,22 +739,48 @@ function scannedFiles(): string[] {
     !(path.dirname(file) === path.join(packageRoot, "src") && LAUNCHERS.has(path.basename(file))));
 }
 
-// Launch words as raw text: a module, a name, a load call, git as a string.
+/**
+ * Launch text in a raw line, read with no lexer, so no misread `/` can hide
+ * it. It names what could start a program, and also what could spell or
+ * reach one indirectly:
+ *
+ * ```
+ * child_process, eval, getBuiltinModule...  launch modules and names
+ * \u, \x                                     an escape could spell one
+ * require( require. (require) =require       any require but prose
+ * import not followed by a static form      a dynamic import, however spaced
+ * process[ process) process; process as     process handed on or indexed
+ * Reflect other than Reflect.ownKeys,       reflection
+ * globalThis, Module._load, "node:module"
+ * ```
+ *
+ * A rule may end at the end of the line (`require` then a line break), so a
+ * call split across lines is still a hit.
+ */
 const RAW_LAUNCH_TEXT = new RegExp([
   "child_process", "worker_threads", "cluster", "\\beval\\b", "\\bFunction\\b",
   "binding", "dlopen", "getBuiltinModule", "createRequire", "\\bBun\\b", "\\bDeno\\b",
-  "\\brequire\\s*\\(", "\\bimport\\s*\\(", "[\"'`]git[\"'`]",
-  "[\"'`](?:node:)?(?:vm|inspector)[\"'`]", "[\"'`]data:", "\\.constructor\\b",
+  "[\"'`]git[\"'`]", "[\"'`](?:node:)?(?:vm|inspector|module)[\"'`]", "[\"'`]data:",
+  "\\.constructor\\b", "\\\\[ux]",
+  "\\brequire\\s*(?:[(/?.,;=\\[)!]|$)", "[=(,]\\s*require\\b",
+  "\\bimport\\b(?!\\s*\\.\\s*meta\\b)(?!\\s+(?:type\\s+)?[{*A-Za-z_$\"'])",
+  "\\bprocess\\s*(?:\\[|\\?\\.\\s*\\[|!|\\)|\\bas\\b|;|$)", "[=(,{:]\\s*process\\b(?!\\s*\\.)",
+  "\\.\\.\\.\\s*process\\b", "\\bReflect\\b(?!\\.ownKeys\\b)", "\\bglobalThis\\b",
+  "\\b_load\\b", "_resolveFilename", "_compile\\b",
 ].join("|"));
 
-// Every line outside the launchers that holds a launch word, as
-// "file: trimmed line". Two are prose about Go's go.mod `require`; two are
-// the starlark evaluator's createRequire, which the token rules follow.
+// Every line outside the launchers that holds launch text, as
+// "file: trimmed line": prose about Go's go.mod `require`, the starlark
+// evaluator's createRequire (which the token rules follow), and the
+// validator's Unicode escapes.
 const RAW_ALLOWED = [
   "src/resolver.ts: * Handles both single-line `require` directives and `require (...)` blocks.",
   'src/resolver.ts: if (stripped === "require (") {',
   'src/starlark-evaluator.ts: import { createRequire } from "node:module";',
   "src/starlark-evaluator.ts: const req = createRequire(import.meta.url);",
+  "src/validator.ts: encoded += `\\\\u${high.toString(16)}\\\\u${low.toString(16)}`;",
+  'src/validator.ts: encoded += `\\\\u${scalar.toString(16).padStart(4, "0")}`;',
+  "src/validator.ts: return /^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$/u.test(",
 ];
 
 // -- Hostile repository fixture ----------------------------------------------
