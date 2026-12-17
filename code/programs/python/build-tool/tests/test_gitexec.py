@@ -430,6 +430,13 @@ def test_no_diff_reads_the_working_tree(tmp_path):
         make_stale()
         h.plain("diff", "--name-only", *shape)
         assert h.tripped(), f"negative control: {shape} did not reach the work tree"
+    for subcommand in ("status", "ls-files", "add", "checkout", "fetch"):
+        raised = False
+        try:
+            gitexec.run_git(h.dir, subcommand)
+        except ValueError:
+            raised = True
+        assert raised, f"run_git accepted {subcommand}"
     for args in (
         ("--name-only",),
         ("--cached", "--"),
@@ -465,8 +472,9 @@ def test_no_diff_reads_the_working_tree(tmp_path):
                 h.dir, base, "HEAD", "--name-only", merge_base=merge_base
             )
             assert not h.tripped(), f"diff_commits({base!r}) ran the clean filter"
-    result = gitexec.diff_commits(h.dir, "-G", "HEAD", "--name-only")
-    assert result.returncode != 0, "an option-like revision must not resolve"
+    for option_like in ("-G", "--default=HEAD", "--all"):
+        result = gitexec.diff_commits(h.dir, option_like, "HEAD", "--name-only")
+        assert result.returncode != 0, f"{option_like!r} must not resolve"
     result = gitexec.diff_commits(h.dir, "base", "HEAD", "--name-only", text=True)
     assert result.returncode == 0 and "ci.txt" in result.stdout
 
@@ -479,7 +487,7 @@ def test_run_git_closes_standard_input(monkeypatch):
         return subprocess.CompletedProcess(argv, 0, b"", b"")
 
     monkeypatch.setattr(gitexec.subprocess, "run", fake_run)
-    gitexec.run_git(Path("."), "ls-files", "-z")
+    gitexec.run_git(Path("."), "rev-parse", "HEAD")
     assert seen["stdin"] is subprocess.DEVNULL
 
 

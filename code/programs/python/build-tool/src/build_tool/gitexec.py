@@ -165,6 +165,11 @@ def git_env() -> dict[str, str]:
     return env
 
 
+# The only subcommands run_git runs: they read refs and objects, never the
+# working tree or the index, so no clean filter or fsmonitor can run.
+# Anything else (status, ls-files, diff) needs its own reviewed entry point.
+_OBJECT_ONLY_SUBCOMMANDS = frozenset({"rev-parse", "merge-base"})
+
 # The only options diff_commits passes on. Anything else could take a
 # separate value (-G x, -O file, --output file) and change how git reads
 # the arguments after it.
@@ -176,8 +181,11 @@ _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 def _resolve_commit(cwd: Path, revision: str, timeout: float | None) -> str | None:
     """Return the commit id ``revision`` names, or None.
 
-    ``--end-of-options`` keeps a revision spelled like an option ("-G")
-    from being read as one; ``^{commit}`` refuses anything but a commit.
+    ``^{commit}`` refuses anything but a commit, and, appended to every
+    revision, already keeps one spelled like an option ("-G",
+    "--default=HEAD") from matching an option on git 2.43.
+    ``--end-of-options`` is a second layer for gits that parse options
+    differently; no test can isolate it while the suffix is there.
     """
     result = run_git(
         cwd,
@@ -255,13 +263,16 @@ def run_git(
 ) -> subprocess.CompletedProcess:
     """Run one hardened git command in ``cwd`` and capture its output.
 
-    ``diff`` is refused with ``ValueError``: use diff_commits. Raises
+    Only ``rev-parse`` and ``merge-base`` are allowed; any other
+    subcommand raises ``ValueError`` (diffs use diff_commits). Raises
     ``FileNotFoundError`` when git is not installed and
     ``subprocess.TimeoutExpired`` when ``timeout`` passes, exactly as
     ``subprocess.run`` does; callers decide how to fall back.
     """
-    if subcommand == "diff":
-        raise ValueError("run_git: use diff_commits for diffs")
+    if subcommand not in _OBJECT_ONLY_SUBCOMMANDS:
+        raise ValueError(
+            f"run_git: {subcommand!r} is not allowed; diffs use diff_commits"
+        )
     return _run(cwd, subcommand, *args, timeout=timeout, text=text)
 
 
