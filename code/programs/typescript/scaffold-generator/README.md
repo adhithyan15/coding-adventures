@@ -75,6 +75,7 @@ npx tsx src/index.ts my-package --dry-run
 bash BUILD
 ```
 
-The generated TypeScript packages enforce an 80% line coverage threshold in
-`vitest.config.ts`, and the C#/F# templates run `dotnet test` with Coverlet
+The generated TypeScript packages run on Node's built-in test runner with
+`@coding-adventures/test-bootstrap` and enforce an 80% line coverage threshold
+in their `npm test` script (no Vitest or Jest), and the C#/F# templates run `dotnet test` with Coverlet
 and an 80% line threshold by default.

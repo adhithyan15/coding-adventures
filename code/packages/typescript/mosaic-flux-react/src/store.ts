@@ -30,7 +30,7 @@
 //      action.ts).
 
 import type { MosaicAction } from "./action.js";
-import type { Middleware } from "./middleware.js";
+import type { Middleware, MiddlewareLog } from "./middleware.js";
 import { composeMiddleware } from "./middleware.js";
 
 /**
@@ -64,6 +64,9 @@ export interface MosaicStoreOptions<State> {
    * the store works without any.
    */
   middleware?: ReadonlyArray<Middleware<State>>;
+
+  /** Where isolated middleware failures are reported (default: `console`). */
+  log?: MiddlewareLog;
 }
 
 /**
@@ -78,7 +81,7 @@ export class MosaicStore<State> {
 
   constructor(options: MosaicStoreOptions<State>) {
     this.#state = options.initialState;
-    this.#middleware = composeMiddleware(options.middleware ?? []);
+    this.#middleware = composeMiddleware(options.middleware ?? [], options.log);
   }
 
   /**

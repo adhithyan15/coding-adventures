@@ -29,23 +29,40 @@
  * ```
  */
 
-import { getBrowserAPI } from "../lib/browser-api";
+import type { BrowserAPI } from "../lib/browser-api";
+
+/**
+ * The only part of the popup's DOM that `initPopup` writes to.
+ *
+ * A real `HTMLElement` satisfies this structurally, and so does the plain
+ * `{ textContent: "" }` object the tests pass.  Keeping the contract this
+ * narrow means the popup logic never touches `document` itself.
+ */
+export interface InfoTarget {
+  textContent: string | null;
+}
+
+/**
+ * Resolves the extension API, or throws when running outside an extension.
+ * The real implementation (`selectBrowserAPI` over `globalThis`) is wired in
+ * `main.ts`; tests pass fakes.
+ */
+export type ApiResolver = () => BrowserAPI;
 
 /**
  * Initialize the popup by populating the browser info element.
  *
- * We export this function so it can be tested independently of the
- * DOMContentLoaded event. The test can call `initPopup()` directly
- * after setting up the DOM.
+ * Both collaborators are injected: `info` is the element to fill (or `null`
+ * when popup.html has no such element) and `resolveApi` finds the browser
+ * extension API.  Neither `document` nor `globalThis` is read here.
  */
-export function initPopup(): void {
-  const info = document.getElementById("browser-info");
+export function initPopup(info: InfoTarget | null, resolveApi: ApiResolver): void {
   if (!info) return;
 
   try {
     // Use the cross-browser shim to access the extension API.
     // This works identically on Chrome, Firefox, and Safari.
-    const api = getBrowserAPI();
+    const api = resolveApi();
     const manifest = api.runtime.getManifest();
 
     // Display which extension is running and its version.
@@ -58,7 +75,3 @@ export function initPopup(): void {
     info.textContent = "Running outside extension context";
   }
 }
-
-// Wait for the DOM to be fully loaded before running our code.
-// This ensures all HTML elements exist when we try to access them.
-document.addEventListener("DOMContentLoaded", initPopup);
