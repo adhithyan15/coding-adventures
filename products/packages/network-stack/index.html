@@ -63,6 +63,23 @@ fd = mgr.socket(SocketType.DGRAM)
 mgr.bind(fd, 0, 12345)
 mgr.sendto(fd, b"hello", 0x08080808, 53)
 </code></pre></figure>
+<h3>Replaying a Link Impairment</h3>
+<figure class="code"><figcaption>python</figcaption><pre tabindex="0" role="region" aria-label="python code sample, scrolls horizontally"><code class="language-python">from network_stack import DeterministicLink, LinkImpairment
+
+link = DeterministicLink()
+link.send_a(b"first", LinkImpairment(delay=5))
+link.send_a(b"second", LinkImpairment(delay=1, copies=2))
+link.advance_to(1)
+assert link.receive_b() == b"second"
+assert link.receive_b() == b"second"  # the scripted duplicate
+assert link.receive_b() is None
+link.advance_to(5)
+assert link.receive_b() == b"first"
+</code></pre></figure>
+<p>Every impairment is caller supplied and deterministic. See
+<a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/NET08-network-simulation.md"><code>NET08-network-simulation.md</code></a>
+and the shared vectors in <code>code/specs/fixtures/network-simulation-v1/</code> for
+ordering, resource limits, validation, and trace semantics.</p>
 </div></section>
     <section aria-labelledby="lanes"><h2 id="lanes">Lanes and floor checks</h2><p>Each cell is <strong>met</strong>, <strong>not met</strong> or <strong>not yet</strong> (not computed yet), computed from that lane's files; lanes with the same results share a row. The checks are explained on the <a href="/coding-adventures/products/packages/#ledger">packages page</a>. F1 to F3, F11 and F12 are not computed yet in any lane: no CI job records them.</p>
     <div class="table-wrap" role="region" aria-label="Floor checks per lane" tabindex="0"><table><caption>VER31 floor checks per lane</caption>
@@ -70,9 +87,9 @@ mgr.sendto(fd, b"hello", 0x08080808, 53)
       <tbody><tr><th scope="row">elixir (network_stack), go, lua (network_stack), python, ruby (network_stack), rust, typescript</th><td class="ok">met</td><td class="no">not met</td><td class="no">not met</td><td class="no">not met</td><td class="ok">met</td><td class="ok">met</td><td class="no">not met</td><td class="no">not met</td></tr><tr><th scope="row">perl</th><td class="ok">met</td><td class="no">not met</td><td class="no">not met</td><td class="no">not met</td><td class="ok">met</td><td class="nc">not yet</td><td class="no">not met</td><td class="no">not met</td></tr></tbody></table></div></section>
     <section aria-labelledby="ladder"><h2 id="ladder">Claim ladder</h2><p><strong>Not on the ladder yet.</strong> No lane has an <code>assurance_report.json</code>, so no rung is computed or implied.</p></section>
     <section aria-labelledby="pending"><h2 id="pending">What is pending</h2><h3>Floor checks not met</h3><ul><li><strong>F4</strong> A recorded security review that still matches the code: no security-review.json. <span class="muted">all 8 lanes</span></li><li><strong>F5</strong> Fuzz and property evidence: no assurance report. <span class="muted">all 8 lanes</span></li><li><strong>F6</strong> Recorded benchmarks: no evidence/bench-manifest.json. <span class="muted">all 8 lanes</span></li><li><strong>F9</strong> Licence: manifest says MIT and the package has a LICENSE file: no LICENSE file in the package. <span class="muted">all 8 lanes</span></li><li><strong>F10</strong> Assurance report, checked and fresh: no assurance report. <span class="muted">all 8 lanes</span></li></ul><h3>Not documented yet</h3><ul><li>A <code>## Install</code> section in the README</li><li>A <code>## Limitations</code> section in the README</li></ul><h3>Missing host lanes</h3><p>no c implementation; no cpp implementation; no csharp implementation; no dart implementation; no fsharp implementation; no haskell implementation; no java implementation; no kotlin implementation; no ocaml implementation; no swift implementation.</p></section>
-    <section aria-labelledby="docs"><h2 id="docs">Limitations, docs and specs</h2><h3>Limitations</h3><p class="empty">No <code>## Limitations</code> section in the README: not documented yet.</p><h3>Specs</h3><ul class="plain"><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/D17-network-stack.md"><code>D17-network-stack.md</code></a></li></ul></section>
+    <section aria-labelledby="docs"><h2 id="docs">Limitations, docs and specs</h2><h3>Limitations</h3><p class="empty">No <code>## Limitations</code> section in the README: not documented yet.</p><h3>Specs</h3><ul class="plain"><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/D17-network-stack.md"><code>D17-network-stack.md</code></a></li><li><a href="https://github.com/adhithyan15/coding-adventures/blob/main/code/specs/NET08-network-simulation.md"><code>NET08-network-simulation.md</code></a></li></ul></section>
     <section aria-labelledby="lego"><h2 id="lego">Built from and used by</h2><p><strong>Built from:</strong> no in-repo package.</p><p><strong>Used by:</strong> no in-repo package.</p><p><strong>Products:</strong> no product page names this package yet.</p></section>
-    <p class="asof">Generated from the repository at <code>b68f68b9e05</code>, 2026-12-01; nothing here is written by hand.</p>
+    <p class="asof">Generated from the repository at <code>54041a5d0b5</code>, 2026-12-16; nothing here is written by hand.</p>
     </article>
   </main>
   </div>
