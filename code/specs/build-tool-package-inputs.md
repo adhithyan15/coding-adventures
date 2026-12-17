@@ -1294,6 +1294,11 @@ remaining central policy from the Go tool itself.
 This document covers one namespace of the per-package log, `@inputs:`, and
 it stops there on purpose. The end state it is built to reach is wider:
 
+[`build-tool-language-rules.md`](build-tool-language-rules.md) specifies the
+next step: language rules and toolchains as documented, changelogged units;
+dependencies scanned from manifests; the `@recipe:` namespace; and BUILD
+fronts rendered at build time, retired one language at a time.
+
 - **Every change to a package's build facts is its own log file.** There is
   no single shared log and no hot file, so there is no contention: each
   update adds one new, content-named shard to that package's
