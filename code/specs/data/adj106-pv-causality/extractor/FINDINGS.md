@@ -244,3 +244,61 @@ A warm start from v2 or a lower silver weight might behave differently. Neither 
 and not tuned.
 
 **Reproduce:** `training/silver/reproduce.sh` (data), then `./reproduce_silver.sh WORKDIR [ARMS_DIR BENCH_XML]`.
+
+## Phase 2d: warm-start / low-weight silver fine-tune (README section 13)
+
+**Result: negative under the pre-registered stop rule.** None of the three fine-tunes improves silver validation item F1
+by 0.05 while keeping the other validation tiers within their guard rails. So nothing was scored on test, the dev
+diagnostic was skipped and no weights were committed. v2 (`weights/extractor_v2_step4000.npz`) stays the extractor of
+record. **Recommendation, as pre-registered: phase 4 proceeds with v2.** Files: `results/silver2/` (`tables.md` has
+every checkpoint).
+
+**What was run.** Each run is a warm start from v2 (file sha256 `62a5a139...7e505`, checked before step 1), peak LR
+2e-4 (one tenth of v2's peak, about v2's own LR at step 4000), 1,500 steps, seed 0, on one pinned core:
+
+| config | mix (template / PHEE / real / silver) | silver layer-A `O` | train time |
+|---|---|---|---|
+| C1 | 12 / 10 / 4 / 6 | trained | 1,892 s |
+| C2 | 12 / 10 / 8 / 2 | trained | 1,951 s |
+| C3 | 12 / 10 / 8 / 2 | masked | 1,856 s |
+
+That is 95 minutes of training, plus a 150-step replay of C1 (bit-identical: weights, batch stream, configuration, init,
+data, code and trainer hashes) and a 20-step smoke run. `adj106_core.py` and `train_silver.py` are unchanged (sha256
+`5d39b9ba...58ad` and `f04b12e8...5a412`).
+
+**Validation** (thresholds tuned per checkpoint as in phase 2c). v2's reference is template 0.9032, real 0.7692,
+PHEE 0.5175 and silver 0.0000. The guard rails are template >= 0.8832, real >= 0.7492 and PHEE >= 0.4875; the pass bar
+is silver >= 0.05.
+
+| config | template item F1 (range) | real item F1 (range) | PHEE other F1 (range) | silver item F1 (max) | checkpoints meeting every rail |
+|---|---|---|---|---|---|
+| C1 | 0.872 - 0.912 | 0.611 - 0.705 | 0.511 - 0.514 | 0.025 | 0 of 6 |
+| C2 | 0.881 - 0.914 | 0.658 - 0.753 | 0.511 - 0.522 | 0.070 | 0 of 6 |
+| C3 | 0.877 - 0.909 | 0.667 - 0.738 | 0.510 - 0.522 | 0.035 | 0 of 6 |
+
+**What the numbers say** (descriptive; nothing was tuned on them):
+
+1. **Hypothesis (a), warm start, fixes 2c's collapse but not real prose.** Template and PHEE validation stay close to v2
+   at every checkpoint (2c from scratch fell to 0.864 and 0.363). Silver F1 barely moves: its maximum, 0.070 (C2 step
+   250), is about what 2c reached (0.069). On a 38-span slice that is two or three spans.
+2. **Real validation item F1 is the binding guard rail.** It is below v2 at all 18 checkpoints, by 0.017 to 0.159,
+   and below its rail at 17. These are the authors' printed table rows (17 documents, 105 item facts). The likely
+   causes are silver training on the same reports' narratives and the covered-document rule, which drops those
+   reports' narrative windows from the real pool; this was not separated by an ablation. The loss is smaller with the
+   real pool at 8 windows than at 4 (mean 0.700 for C2 and 0.706 for C3, against 0.665 for C1).
+3. **Hypothesis (b), lower silver weight, keeps the other tiers closer but does not add silver recall.** C2 and C3
+   beat C1 on real and template validation, but neither sustains a silver gain.
+4. **The C3 `O` mask did not raise silver recall** (max 0.035). It removed 765,247 layer-A `O` bytes from the silver
+   pool. Hypothesis 1 (unquoted evidence trained as `O`) is therefore not supported as the main obstacle at this data
+   size.
+5. **Silver F1 is non-zero only where the pooled item threshold came out at 0.8.** At 0.9, the threshold v2 uses and
+   the most common pick, no checkpoint admits a correct silver validation span. Template validation dominates the
+   pooled tuning, so silver spans with lower confidence are withheld. This is an observation about the selection rule,
+   which was kept as registered; it is not a reason to re-tune.
+
+**Conclusion.** With 58 training documents, the silver tier cannot teach v2 where Naranjo evidence sits in real prose,
+whether trained from scratch (2c), from a warm start, at lower weight, or with unquoted text unlabelled. The extractor's
+real-narrative recall needs more or different training text, not another mix of this tier. That is outside phase 2d.
+
+**Reproduce:** `./reproduce_silver2.sh WORKDIR [BENCH_XML]`. It stops after the replay on a negative verdict. Unit
+tests: `python -m unittest test_silver2` (20 tests).

@@ -3,8 +3,9 @@
 //! sweep. Modelled on `ingot4-netlist/tests/common`.
 #![allow(dead_code)]
 
-use gate_netlist_format::Netlist;
+use gate_netlist_format::{Direction, Netlist, BUILTIN_CELL_TYPES};
 use hardware_vm::hnl::HnlSimulator64;
+use std::collections::HashSet;
 
 /// Assert `nl` validates cleanly, and so does its flattened form.
 pub fn assert_valid(nl: &Netlist) {
@@ -235,4 +236,75 @@ impl Rng {
     pub fn below(&mut self, n: u64) -> u64 {
         self.next() % n
     }
+}
+
+/// The names of the (flattened) cells in the **backward cone** of the output ports named in
+/// `ports` (`None` = every output port): a cell is in the cone if one of its output pins drives
+/// a net bit that is needed, and then every one of its input pins (flip-flop `D` and reset pins
+/// included) becomes needed in turn. Nothing else is computed: no value, no don't-care analysis,
+/// only structural reachability.
+pub fn cone(nl: &Netlist, ports: Option<&[&str]>) -> HashSet<String> {
+    let flat = nl.flatten().expect("flatten");
+    let m = &flat.modules[&flat.top];
+    let mut need: HashSet<(String, u32)> = HashSet::new();
+    for p in m.ports.iter().filter(|p| {
+        p.direction == Direction::Output && ports.is_none_or(|l| l.contains(&p.name.as_str()))
+    }) {
+        for b in 0..p.width {
+            need.insert((p.name.clone(), b));
+        }
+    }
+    let mut live: HashSet<usize> = HashSet::new();
+    loop {
+        let mut changed = false;
+        for (i, inst) in m.instances.iter().enumerate() {
+            if live.contains(&i) {
+                continue;
+            }
+            let Some(sig) = BUILTIN_CELL_TYPES.get(inst.cell_type.as_str()) else {
+                continue;
+            };
+            let drives_needed = sig.outputs.iter().any(|pin| {
+                inst.connections
+                    .get(*pin)
+                    .is_some_and(|s| s.bits.iter().any(|&b| need.contains(&(s.net.clone(), b))))
+            });
+            if drives_needed {
+                live.insert(i);
+                for pin in sig.inputs {
+                    if let Some(s) = inst.connections.get(*pin) {
+                        for &b in &s.bits {
+                            need.insert((s.net.clone(), b));
+                        }
+                    }
+                }
+                changed = true;
+            }
+        }
+        if !changed {
+            break;
+        }
+    }
+    m.instances
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| live.contains(i))
+        .map(|(_, inst)| inst.name.clone())
+        .collect()
+}
+
+/// The names of the cells of `nl` (flattened) that are **not** in [`cone`] of all output ports:
+/// the backward cone is computed from the output ports through every input pin of every cell,
+/// flip-flop `D` pins included, and a cell outside it drives nothing that any output port, or
+/// any flip-flop that reaches one, can see. Mutating such a cell cannot change any port, so a
+/// check on the ports cannot kill the mutant. This is structural reachability only.
+pub fn dead_cells(nl: &Netlist) -> HashSet<String> {
+    let live = cone(nl, None);
+    let flat = nl.flatten().expect("flatten");
+    flat.modules[&flat.top]
+        .instances
+        .iter()
+        .map(|i| i.name.clone())
+        .filter(|n| !live.contains(n))
+        .collect()
 }
