@@ -230,6 +230,24 @@ A package migrated in this program, and any new package, follows rules 16 to
   are never acceptable. A test that has to mock a module has found a missing
   capability. `vi.fn` and `vi.spyOn` used as spies on an injected collaborator
   become recording fakes provided by the simulated host.
+- **Invert the dependency instead.** Code that needs a collaborator takes a
+  dependency on a narrow interface, and a factory or constructor parameter
+  supplies the implementation. Production code passes the real one at the
+  application boundary; tests pass a fake implementation of the same
+  interface through the same factory. test-bootstrap therefore never gains
+  module mocking, import interception or module-registry hooks.
+- **No fake timers.** `vi.useFakeTimers`, `jest.useFakeTimers`,
+  `advanceTimersByTime`, `runAllTimers` and any patching of `setTimeout`,
+  `setInterval` or `Date` are out, for the same reason. Code that needs time
+  takes an injected clock or scheduler interface (the `clock` capability once
+  D21a provides it, a narrow interim bridge until then), and tests pass a
+  deterministic fake that the test steps explicitly.
+- **Isolation first, ordering second.** Each component is tested in isolation
+  against fakes of its collaborators. When components are composed, tests use
+  spies on the injected collaborators to check that the components call each
+  other in the right order. test-bootstrap provides this as a global
+  invocation sequence recorded on every spy call, plus a call-order assertion
+  across spies.
 
 ### Interim bridges
 
@@ -351,10 +369,12 @@ migration `be5e369bdb7bd` (Wave 36).
    the inventory and fixes the six recently created `vitest` manifests. They
    do not need the capability lane.
 2. **`vi.*` rewrites. Can start now for packages without host access.** The 27
-   packages whose tests use `vi.*`. Fake timers, `vi.fn` and `vi.spyOn` become
-   hand-written recording fakes or, where they stand for a host capability,
-   wait for wave 3; the 3 `vi.mock` packages are rewritten by adding the
-   missing parameter or wait for wave 3.
+   packages whose tests use `vi.*`. `vi.fn` and `vi.spyOn` become test-bootstrap
+   spies on injected collaborators. Fake timers become an injected clock or
+   scheduler with a deterministic fake, and the 3 `vi.mock` packages are
+   rewritten by adding the missing interface parameter and factory. Where the
+   interface stands for a host capability, the package either takes a narrow
+   interim bridge or waits for wave 3.
 3. **Host-capability waves. After the lane's first slices.** The 35 packages
    with direct host access move onto the TypeScript capability lane once its
    generator and simulated fs, clock and rand land (D21a). Order: filesystem,
