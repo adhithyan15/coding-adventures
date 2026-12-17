@@ -1,13 +1,13 @@
 //! # I8-01b: the oracle differential fuzz
 //!
 //! `intel8008-simulator` against `intel8008-gatelevel`, **every one of the 256 first bytes**,
-//! from many randomised starting states, one instruction each, everything compared: the
-//! `Ok`/`Err` kind and the whole `Trace`, all eight register slots, the flags, all eight stack
-//! words and the depth, `halted`, the PC, all 16 384 memory bytes, all input and all output
-//! latches (ING07 section 5, "Differential oracles").
+//! from many starting states, one instruction each, everything compared: the `Ok`/`Err` kind
+//! and the whole `Trace`, all eight register slots, the flags, all eight stack words and the
+//! depth, `halted`, the PC, all 16 384 memory bytes, all input and all output latches (ING07
+//! section 5, "Differential oracles").
 //!
 //! Evidence rung: **exhaustive over the first byte, sampled over the state**.  A clean run means
-//! "no difference in these [`RANDOM_PER_BYTE`] + [`corners`] states per byte", not "none exist".
+//! "no difference in these states", not "none exist".
 //!
 //! The starting states are built by running a short scaffold of real instructions on both
 //! machines (neither oracle has setters); `fuzz.rs` explains how, and which states that can and
@@ -16,36 +16,46 @@
 //! ## Shape of the run
 //!
 //! A *state* is built once per oracle (`prepare`) and then each of the 256 first bytes is run
-//! from a clone of it, so `STATES` states give `256 * STATES` cases.  The states are divided
-//! among worker threads (`std::thread::scope`, no dependency); the result does not depend on
-//! how many, because every state's randomness comes from its own seed.
+//! from a clone of it, so `STATES` states give `256 * STATES` cases.  The states are the
+//! `FUZZ_STATES` random ones (default 28) followed by the 64 forced corners of `fuzz::corners`
+//! (five stack shapes crossed with the ten reachable flag states, plus page-end and `H`-high
+//! and halted states).  The states are divided among worker threads (`std::thread::scope`, no
+//! dependency); the result does not depend on how many, because every state's randomness comes
+//! from its own seed, and a corner's seed does not depend on `FUZZ_STATES` either.
 //!
 //! ## Reproducing a failure
 //!
 //! A failure message prints the run seed, the random-state count (`FUZZ_STATES`), the state
 //! index, the byte and the three instruction bytes.  `replay(seed, state, byte, random)` runs
-//! exactly that case.  The count matters: states below it are random and the 18 forced corners
-//! follow, so a corner's meaning depends on it.  `FUZZ_STATES=n` runs `n` random states instead
-//! of the default; a value that is not a number, or above 100 000, is an error.
+//! exactly that case; a state index that does not fit the count is reported as such.
+//! `FUZZ_STATES=n` runs `n` random states instead of the default (`0` is allowed: the corners
+//! alone satisfy every coverage assertion); a value that is not a number, or above 100 000, is
+//! an error.
 //!
 //! ## What the run must also show (coverage of the *inputs*)
 //!
-//! A clean comparison is worth little if the inputs never reach the code under test.  Two bugs
-//! that an earlier version of this fuzz missed (a zero flag that was never set in any state,
-//! and an `INR` that never produced zero) came from exactly that, so the run also asserts:
-//! every conditional jump, call and return byte (31 of them, aliases included) is seen both
-//! taken and not taken, and every byte that writes the zero flag is seen producing `Z = 1`
-//! and `Z = 0`.
+//! A clean comparison is worth little if the inputs never reach the code under test.  Bugs that
+//! earlier versions of this fuzz missed (a zero flag never set in any state; an `INR` that never
+//! produced zero; a conditional return at stack depth 0 that does not shift the stack) came
+//! from exactly that, so the run also asserts, with a targeted negative control for each:
+//!
+//! * every conditional jump, call and return byte (31, aliases included) is seen both taken and
+//!   not taken **at stack depth 0 and at stack depth 7**, in cases that really executed;
+//! * every byte that writes the zero flag (the 72 ALU bytes and the 16 `INR`/`DCR` bytes) is seen
+//!   with `Z = 1` and with `Z = 0`, except `SUB A`, `XRA A` and `CMP A`, which always give zero
+//!   and are asserted to be seen with `Z = 1` only.
 //!
 //! ## The test of the test
 //!
 //! A comparison that never fails proves nothing, so the `mutation_controls_*` tests plant one
-//! fault of each kind into a real outcome and demand that `compare` reports it, and
-//! `planted_fault_*` sends a fault through the *same runner and accounting* the real run uses.
+//! fault of each kind (registers, flags, stack, depth, memory, latches, `halted`, result kind,
+//! and two trace-content faults) into a real outcome and demand that `compare` reports it, and
+//! `planted_fault_*` and the allow-list tests send a fault through the *same runner and
+//! accounting* the real run uses.
 
 use ingot8_oracle_ledger::fuzz::{
-    case_seed, compare, condition_taken, corners, describe, prepare, related, run_case, Class,
-    Corner, FlagName, Mutation, Outcome, Plan, SplitMix64, Stats,
+    case_seed, compare, condition_taken, corner_seed_index, corners, describe, prepare, related,
+    run_case, Class, Corner, FlagName, Mutation, Outcome, Plan, SplitMix64, Stats,
 };
 use ingot8_oracle_ledger::{Flags, GateLevelCpu, Intel8008Error, Simulator};
 
@@ -57,25 +67,35 @@ const NO_FLAGS: Flags = Flags {
     parity: false,
 };
 
-/// The run seed.  Changing it changes every state; it is printed on failure.
+/// The run seed.  Changing it changes every random state; it is printed on failure.
 const SEED: u64 = 0x1D60_8008_F022_0001;
 
-/// Random states by default (on top of the forced corners); `FUZZ_STATES` overrides.
-const DEFAULT_RANDOM_STATES: usize = 43;
+/// Random states by default (on top of the 64 forced corners); `FUZZ_STATES` overrides.
+const DEFAULT_RANDOM_STATES: usize = 28;
 
 /// The most random states `FUZZ_STATES` may ask for (a typo must not start a day-long run).
 const MAX_RANDOM_STATES: usize = 100_000;
 
-/// The known, explicitly asserted disagreements between the oracles: `(byte, field)` pairs,
-/// matched **exactly** (`"register[3]"` allows that one register, not `"register"` in general).
+/// A known, explicitly asserted disagreement between the oracles.
 ///
-/// Empty today: the fuzz found none.  If a future run finds one, it is recorded as a finding
-/// in ING07 section 3.4 and listed here, so that a change is noticed.  Allowed differences are
-/// counted in `Stats::allowed` and never in `Stats::disagreements`.
-const KNOWN_DISAGREEMENTS: &[(u8, &str)] = &[];
+/// It matches a difference only if **all four** fields are equal: the first byte, the field
+/// (`"register[3]"`, not `"register"`), and the simulator and gate-level values.  An entry that
+/// never fires in a run fails the run, so the list cannot go stale.
+struct Known {
+    byte: u8,
+    field: &'static str,
+    left: &'static str,
+    right: &'static str,
+}
 
-/// Flag-writing bytes that are allowed to miss `Z = 1` or `Z = 0` in the run, with the reason.
-const Z_EXCEPTIONS: &[(u8, &str)] = &[
+/// Empty today: the fuzz found no disagreement.  If a future run finds one, it is recorded as a
+/// finding in ING07 section 3.4 and listed here with its values.  Allowed differences are
+/// counted in `Stats::allowed` and never in `Stats::disagreements`.
+const KNOWN_DISAGREEMENTS: &[Known] = &[];
+
+/// Flag-writing bytes that always give zero, so they are asserted to be seen with `Z = 1` and
+/// never with `Z = 0`: the reason is the value.
+const ALWAYS_ZERO: &[(u8, &str)] = &[
     (0x97, "SUB A: A - A is always zero"),
     (0xAF, "XRA A: A ^ A is always zero"),
     (0xBF, "CMP A: A - A is always zero"),
@@ -99,20 +119,23 @@ fn random_states() -> usize {
     }
 }
 
-/// State `state` is random below `random`, then each forced corner in turn.
+/// State `state` is random below `random`, then each forced corner in turn.  Its seed is
+/// `corner_seed_index`, so a corner is the same state whatever `random` is.
 fn state_plan(seed: u64, state: usize, random: usize) -> Plan {
+    let index = corner_seed_index(state, random);
     let corner = if state < random {
         Corner::default()
     } else {
         corners()[state - random]
     };
-    Plan::random(&mut SplitMix64::new(case_seed(seed, 0, state)), corner)
+    Plan::random(&mut SplitMix64::new(case_seed(seed, 0, index)), corner)
 }
 
 /// The instruction under test: the first byte and two operand bytes, biased towards the
 /// accumulator and the boundary values so immediates can produce zero and carry.
-fn instruction(seed: u64, state: usize, byte: u8, plan: &Plan) -> [u8; 3] {
-    let mut rng = SplitMix64::new(case_seed(seed.rotate_left(32), byte, state));
+fn instruction(seed: u64, state: usize, random: usize, byte: u8, plan: &Plan) -> [u8; 3] {
+    let index = corner_seed_index(state, random);
+    let mut rng = SplitMix64::new(case_seed(seed.rotate_left(32), byte, index));
     [byte, related(&mut rng, plan.a), related(&mut rng, plan.a)]
 }
 
@@ -137,7 +160,7 @@ fn replay(seed: u64, state: usize, byte: u8, random: usize) -> (Plan, Outcome, O
     let plan = state_plan(seed, state, random);
     let (mut sim, mut gate) = (Simulator::new(), GateLevelCpu::new());
     let (base_left, base_right) = prepare_both(seed, state, &plan, &mut sim, &mut gate);
-    let bytes = instruction(seed, state, byte, &plan);
+    let bytes = instruction(seed, state, random, byte, &plan);
     let left = run_case(&mut sim, &base_left, bytes);
     let right = run_case(&mut gate, &base_right, bytes);
     (plan, left, right)
@@ -154,23 +177,23 @@ fn no_fault(_byte: u8, _outcome: &mut Outcome) {}
 struct Found {
     per_byte: Vec<Stats>,
     failures: Vec<String>,
+    /// How many differences each allow-list entry matched.
+    fired: Vec<usize>,
 }
 
 /// Run the listed states, every first byte from each, and report.
-///
-/// A difference is *allowed* only if `(byte, field)` is in `allowed` exactly; everything else is
-/// a failure.
 fn run_states(
     seed: u64,
     states: &[usize],
     random: usize,
     inject: &Injector,
-    allowed: &[(u8, &str)],
+    allowed: &[Known],
 ) -> Found {
     let (mut sim, mut gate) = (Simulator::new(), GateLevelCpu::new());
     let mut found = Found {
         per_byte: vec![Stats::default(); 256],
         failures: Vec::new(),
+        fired: vec![0; allowed.len()],
     };
     for &state in states {
         let plan = state_plan(seed, state, random);
@@ -180,11 +203,10 @@ fn run_states(
             "seed {seed:#X} state {state}: oracles disagree on the prepared state"
         );
         for byte in 0..=255u8 {
-            let bytes = instruction(seed, state, byte, &plan);
+            let bytes = instruction(seed, state, random, byte, &plan);
             let left = run_case(&mut sim.clone(), &base_left, bytes);
             let mut right = run_case(&mut gate.clone(), &base_right, bytes);
             inject(byte, &mut right);
-            let diffs = compare(&left, &right);
             // An erroring step (undefined byte, truncated, halted) must leave state unchanged.
             if let Err(e) = &left.result {
                 assert_eq!(
@@ -192,10 +214,21 @@ fn run_states(
                     "{e:?} changed state: seed {seed:#X} state {state} byte {byte:#04X}"
                 );
             }
-            let (ok, unexpected): (Vec<_>, Vec<_>) = diffs
-                .into_iter()
-                .partition(|d| allowed.iter().any(|(b, f)| *b == byte && d.field == *f));
-            found.per_byte[byte as usize].record(byte, &left, &unexpected, ok.len());
+            let mut unexpected = Vec::new();
+            let mut allowed_count = 0;
+            for d in compare(&left, &right) {
+                let hit = allowed.iter().position(|k| {
+                    k.byte == byte && k.field == d.field && k.left == d.left && k.right == d.right
+                });
+                match hit {
+                    Some(i) => {
+                        found.fired[i] += 1;
+                        allowed_count += 1;
+                    }
+                    None => unexpected.push(d),
+                }
+            }
+            found.per_byte[byte as usize].record(byte, &left, &unexpected, allowed_count);
             if !unexpected.is_empty() && found.failures.len() < 4 {
                 found.failures.push(format!(
                     "FAIL seed {seed:#X} FUZZ_STATES={random} state {state} byte {byte:#04X} instruction {bytes:02X?} (replay(seed, state, byte, random))\nplan: {plan:?}\ndifferences (first 6): {:?}\nsimulator: {:?} / {}\ngatelevel: {:?} / {}",
@@ -222,15 +255,22 @@ fn run_states(
     found
 }
 
-/// Run `total_states` states on `workers` threads and merge the per-byte counters.
+/// Everything a finished run reports.
+struct Report {
+    per_byte: Vec<Stats>,
+    failures: Vec<String>,
+    fired: Vec<usize>,
+}
+
+/// Run `total_states` states on `workers` threads and merge the counters.
 fn run_all(
     seed: u64,
     total_states: usize,
     random: usize,
     workers: usize,
     inject: &Injector,
-    allowed: &[(u8, &str)],
-) -> (Vec<Stats>, Vec<String>) {
+    allowed: &[Known],
+) -> Report {
     let found: Vec<Found> = std::thread::scope(|scope| {
         let handles: Vec<_> = (0..workers)
             .map(|w| {
@@ -243,21 +283,34 @@ fn run_all(
             .map(|h| h.join().expect("worker panicked"))
             .collect()
     });
-    let mut per_byte = vec![Stats::default(); 256];
-    let mut failures = Vec::new();
+    let mut report = Report {
+        per_byte: vec![Stats::default(); 256],
+        failures: Vec::new(),
+        fired: vec![0; allowed.len()],
+    };
     for f in &found {
-        for (total, mine) in per_byte.iter_mut().zip(&f.per_byte) {
+        for (total, mine) in report.per_byte.iter_mut().zip(&f.per_byte) {
             total.add(mine);
         }
-        failures.extend(f.failures.iter().cloned());
+        report.failures.extend(f.failures.iter().cloned());
+        for (total, mine) in report.fired.iter_mut().zip(&f.fired) {
+            *total += mine;
+        }
     }
-    (per_byte, failures)
+    report
 }
 
-/// The accounting every run goes through: no unallowed difference, the right case count, the
-/// F8 split into 193 defined and 63 undefined bytes.  Returns the totals, or what is wrong.
-fn account(per_byte: &[Stats], failures: &[String], total_states: usize) -> Result<Stats, String> {
-    if !failures.is_empty() {
+/// The accounting every run goes through: no unallowed difference, every allow-list entry used,
+/// the right case count, the F8 split into 193 defined and 63 undefined bytes.  Returns the
+/// totals, or what is wrong.
+fn account(
+    seed: u64,
+    report: &Report,
+    allowed: &[Known],
+    total_states: usize,
+) -> Result<Stats, String> {
+    let per_byte = &report.per_byte;
+    if !report.failures.is_empty() {
         let bytes: Vec<String> = per_byte
             .iter()
             .enumerate()
@@ -269,9 +322,9 @@ fn account(per_byte: &[Stats], failures: &[String], total_states: usize) -> Resu
             .map(|s| s.disagreements + s.error_payload_only)
             .sum();
         return Err(format!(
-            "oracle disagreement(s), seed {SEED:#X}: {fields} differing fields over {} bytes {bytes:?}; first failures:\n{}",
+            "oracle disagreement(s), seed {seed:#X}: {fields} differing fields over {} bytes {bytes:?}; first failures:\n{}",
             bytes.len(),
-            failures.join("\n\n")
+            report.failures.join("\n\n")
         ));
     }
     let mut totals = Stats::default();
@@ -305,41 +358,74 @@ fn account(per_byte: &[Stats], failures: &[String], total_states: usize) -> Resu
             "{defined} defined and {undefined} undefined first bytes"
         ));
     }
-    // Expected-by-design differences: counted, and none allowed unless listed.
+    // Expected-by-design differences: counted, and none unallowed.
     if totals.error_payload_only != 0 || totals.disagreements != 0 {
         return Err(format!("unallowed differences: {totals:?}"));
     }
-    if totals.allowed != 0 && KNOWN_DISAGREEMENTS.is_empty() {
-        return Err("allowed differences without an allow-list".into());
+    for (entry, fired) in allowed.iter().zip(&report.fired) {
+        if *fired == 0 {
+            return Err(format!(
+                "allow-list entry {:#04X} {} ({} vs {}) never fired: remove it or look at the oracles",
+                entry.byte, entry.field, entry.left, entry.right
+            ));
+        }
+    }
+    if totals.allowed != report.fired.iter().sum::<usize>() {
+        return Err("allowed-difference counters disagree with the allow-list".into());
     }
     Ok(totals)
 }
 
-/// Is `byte` an ALU byte (register, memory or immediate form), whose flags the run must see
-/// written with both `Z = 1` and `Z = 0`?
+/// Is `byte` an ALU byte (register, memory or immediate form)?
 fn is_alu(byte: u8) -> bool {
     (0x80..=0xBF).contains(&byte)
         || [0xC4, 0xCC, 0xD4, 0xDC, 0xE4, 0xEC, 0xF4, 0xFC].contains(&byte)
 }
 
-/// The input-coverage assertions of the real run.
+/// Is `byte` one of the 16 `INR` / `DCR` bytes (`00 DDD 00x`)?
+fn is_inr_dcr(byte: u8) -> bool {
+    byte >> 6 == 0 && byte & 7 < 2
+}
+
+/// The input-coverage assertions of the real run (each has a negative control below).
 fn account_coverage(per_byte: &[Stats], totals: &Stats) -> Result<(), String> {
     let mut missing = Vec::new();
     for byte in 0..=255u8 {
         let s = &per_byte[byte as usize];
-        if condition_taken(byte, NO_FLAGS).is_some() && (s.taken == 0 || s.not_taken == 0) {
-            missing.push(format!(
-                "conditional {byte:#04X}: taken {} / not taken {}",
-                s.taken, s.not_taken
-            ));
+        if condition_taken(byte, NO_FLAGS).is_some() {
+            if s.taken == 0 {
+                missing.push(format!("conditional {byte:#04X}: never taken"));
+            }
+            if s.not_taken == 0 {
+                missing.push(format!("conditional {byte:#04X}: never not taken"));
+            }
+            for depth in [0, 7] {
+                if s.taken_at[depth] == 0 {
+                    missing.push(format!(
+                        "conditional {byte:#04X}: never taken at depth {depth}"
+                    ));
+                }
+                if s.not_taken_at[depth] == 0 {
+                    missing.push(format!(
+                        "conditional {byte:#04X}: never not taken at depth {depth}"
+                    ));
+                }
+            }
         }
-        let writes_z = is_alu(byte) || s.z_changed > 0;
-        let excused = Z_EXCEPTIONS.iter().any(|(b, _)| *b == byte);
-        if writes_z && !excused && (s.z_set == 0 || s.z_clear == 0) {
-            missing.push(format!(
-                "flag writer {byte:#04X}: Z=1 in {} cases, Z=0 in {}",
-                s.z_set, s.z_clear
-            ));
+        if is_alu(byte) || is_inr_dcr(byte) {
+            if ALWAYS_ZERO.iter().any(|(b, _)| *b == byte) {
+                if s.z_set == 0 || s.z_clear != 0 {
+                    missing.push(format!(
+                        "always-zero byte {byte:#04X}: Z=1 in {} cases, Z=0 in {} (expected only Z=1)",
+                        s.z_set, s.z_clear
+                    ));
+                }
+            } else if s.z_set == 0 || s.z_clear == 0 {
+                missing.push(format!(
+                    "flag writer {byte:#04X}: Z=1 in {} cases, Z=0 in {}",
+                    s.z_set, s.z_clear
+                ));
+            }
         }
     }
     if !missing.is_empty() {
@@ -368,7 +454,7 @@ fn fuzz_all_256_first_bytes_agree_on_both_oracles() {
     let workers = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
         .min(8);
-    let (per_byte, failures) = run_all(
+    let report = run_all(
         SEED,
         total_states,
         random,
@@ -376,24 +462,28 @@ fn fuzz_all_256_first_bytes_agree_on_both_oracles() {
         &no_fault,
         KNOWN_DISAGREEMENTS,
     );
-    let totals = account(&per_byte, &failures, total_states).unwrap_or_else(|e| panic!("{e}"));
+    let totals =
+        account(SEED, &report, KNOWN_DISAGREEMENTS, total_states).unwrap_or_else(|e| panic!("{e}"));
     let conditional: Vec<&Stats> = (0..=255u8)
         .filter(|b| condition_taken(*b, NO_FLAGS).is_some())
-        .map(|b| &per_byte[b as usize])
+        .map(|b| &report.per_byte[b as usize])
         .collect();
-    let writers = (0..=255usize)
-        .filter(|b| is_alu(*b as u8) || per_byte[*b].z_changed > 0)
-        .count();
+    let min = |f: &dyn Fn(&Stats) -> usize| conditional.iter().map(|s| f(s)).min().unwrap_or(0);
+    let writers = (0..=255u8).filter(|b| is_alu(*b) || is_inr_dcr(*b)).count();
     println!(
-        "I8-01b: seed {SEED:#X}: {total_states} states ({random} random + {} corners) x 256 first bytes = {} cases on {workers} thread(s) in {:?}\n  {totals:?}\n  {} conditional bytes, min taken {} / min not taken {}; {writers} Z-writing bytes",
+        "I8-01b: seed {SEED:#X}: {total_states} states ({random} random + {} corners) x 256 first bytes = {} cases on {workers} thread(s) in {:?}\n  {totals:?}\n  {} conditional bytes; minimum taken / not taken: overall {} / {}, at depth 0 {} / {}, at depth 7 {} / {}; {writers} Z-writing bytes",
         corners().len(),
         totals.cases,
         started.elapsed(),
         conditional.len(),
-        conditional.iter().map(|s| s.taken).min().unwrap_or(0),
-        conditional.iter().map(|s| s.not_taken).min().unwrap_or(0),
+        min(&|s| s.taken),
+        min(&|s| s.not_taken),
+        min(&|s| s.taken_at[0]),
+        min(&|s| s.not_taken_at[0]),
+        min(&|s| s.taken_at[7]),
+        min(&|s| s.not_taken_at[7]),
     );
-    account_coverage(&per_byte, &totals).unwrap_or_else(|e| panic!("{e}"));
+    account_coverage(&report.per_byte, &totals).unwrap_or_else(|e| panic!("{e}"));
 }
 
 /// One real, agreeing pair of outcomes to plant faults into: `MOV M,A` (writes memory and
@@ -505,17 +595,24 @@ fn planted_fault_is_caught_by_the_real_runner_and_accounting() {
             Mutation::Register { index: 7, bit: 0 }.apply(o);
         }
     };
-    let (per_byte, failures) = run_all(SEED, 1, 1, 1, &flip_a, &[]);
-    assert_eq!(failures.len(), 1);
+    let report = run_all(SEED, 1, 1, 1, &flip_a, &[]);
+    assert_eq!(report.failures.len(), 1);
     assert!(
-        failures[0].contains("byte 0x80") && failures[0].contains("register[7]"),
+        report.failures[0].contains("byte 0x80") && report.failures[0].contains("register[7]"),
         "{}",
-        failures[0]
+        report.failures[0]
     );
-    assert_eq!(per_byte[0x80].disagreements, 1);
-    assert_eq!(per_byte.iter().map(|s| s.disagreements).sum::<usize>(), 1);
-    let verdict = account(&per_byte, &failures, 1);
-    assert!(verdict.is_err());
+    assert_eq!(report.per_byte[0x80].disagreements, 1);
+    assert_eq!(
+        report
+            .per_byte
+            .iter()
+            .map(|s| s.disagreements)
+            .sum::<usize>(),
+        1
+    );
+    let verdict = account(SEED, &report, &[], 1).unwrap_err();
+    assert!(verdict.contains("oracle disagreement"), "{verdict}");
 }
 
 /// A trace-only fault (the final state is identical) is caught the same way.
@@ -526,35 +623,77 @@ fn planted_trace_fault_is_caught_by_the_real_runner() {
             Mutation::TraceMnemonic.apply(o);
         }
     };
-    let (per_byte, failures) = run_all(SEED, 1, 1, 1, &flip, &[]);
-    assert_eq!(per_byte[0x80].disagreements, 1, "{failures:?}");
-    assert!(account(&per_byte, &failures, 1).is_err());
+    let report = run_all(SEED, 1, 1, 1, &flip, &[]);
+    assert_eq!(
+        report.per_byte[0x80].disagreements, 1,
+        "{:?}",
+        report.failures
+    );
+    assert!(account(SEED, &report, &[], 1)
+        .unwrap_err()
+        .contains("oracle disagreement"));
 }
 
-/// An allow-listed difference is matched exactly, counted, and never hidden; a near miss on the
-/// field name does not mask anything.
+/// An allow-listed difference matches on byte, field **and both values**, is counted and never
+/// hidden, and an entry that does not fire fails the run.
 #[test]
-fn allow_list_is_exact_and_counted() {
+fn allow_list_is_exact_counted_and_must_fire() {
     let flip_a = |byte: u8, o: &mut Outcome| {
         if byte == 0x80 {
             Mutation::Register { index: 7, bit: 0 }.apply(o);
         }
     };
-    // Exact match: counted as allowed, not as a disagreement.  (`account` still refuses an
-    // allowed difference while `KNOWN_DISAGREEMENTS` is empty, which is what keeps this list
-    // honest: it must be edited together with the spec.)
-    let (per_byte, failures) = run_all(SEED, 1, 1, 1, &flip_a, &[(0x80, "register[7]")]);
-    assert!(failures.is_empty());
+    // The values the fault produces: A before the flip, and A with its low bit flipped.
+    let (_, left, _) = replay(SEED, 0, 0x80, 1);
+    let a = left.after.registers[7];
+    let leak = |v: u8| -> &'static str { Box::leak(v.to_string().into_boxed_str()) };
+    let entry = |byte: u8, field: &'static str, l: u8, r: u8| Known {
+        byte,
+        field,
+        left: leak(l),
+        right: leak(r),
+    };
+
+    // Exact entry: counted as allowed, not as a disagreement, and the run accounts cleanly.
+    let exact = [entry(0x80, "register[7]", a, a ^ 1)];
+    let report = run_all(SEED, 1, 1, 1, &flip_a, &exact);
+    assert!(report.failures.is_empty(), "{:?}", report.failures);
+    assert_eq!(report.fired, vec![1]);
     assert_eq!(
-        (per_byte[0x80].allowed, per_byte[0x80].disagreements),
+        (
+            report.per_byte[0x80].allowed,
+            report.per_byte[0x80].disagreements
+        ),
         (1, 0)
     );
-    assert!(account(&per_byte, &failures, 1).is_err());
-    // A prefix, or the wrong byte, masks nothing.
-    for list in [&[(0x80u8, "register")][..], &[(0x81, "register[7]")][..]] {
-        let (per_byte, failures) = run_all(SEED, 1, 1, 1, &flip_a, list);
-        assert_eq!(per_byte[0x80].disagreements, 1);
-        assert!(!failures.is_empty());
+    let totals = account(SEED, &report, &exact, 1).expect("an exact, used entry is accepted");
+    assert_eq!(totals.allowed, 1);
+
+    // An entry that never fires fails the run, with that specific error (and not through some
+    // other check: the 0x80 fault is itself allowed).
+    let with_unused = [
+        entry(0x80, "register[7]", a, a ^ 1),
+        entry(0x81, "register[7]", 0, 1),
+    ];
+    let report = run_all(SEED, 1, 1, 1, &flip_a, &with_unused);
+    assert_eq!(report.fired, vec![1, 0]);
+    let verdict = account(SEED, &report, &with_unused, 1).unwrap_err();
+    assert!(
+        verdict.contains("never fired") && verdict.contains("0x81"),
+        "{verdict}"
+    );
+
+    // Near misses mask nothing: a field prefix, another byte, or a different value.
+    for list in [
+        [entry(0x80, "register", a, a ^ 1)],
+        [entry(0x81, "register[7]", a, a ^ 1)],
+        [entry(0x80, "register[7]", a, a ^ 2)],
+        [entry(0x80, "register[7]", a ^ 1, a)],
+    ] {
+        let report = run_all(SEED, 1, 1, 1, &flip_a, &list);
+        assert_eq!(report.per_byte[0x80].disagreements, 1);
+        assert!(!report.failures.is_empty());
+        assert_eq!(report.fired, vec![0]);
     }
 }
 
@@ -562,16 +701,132 @@ fn allow_list_is_exact_and_counted() {
 /// the fault, not because of the accounting).
 #[test]
 fn clean_single_state_passes_accounting() {
-    let (per_byte, failures) = run_all(SEED, 1, 1, 1, &no_fault, &[]);
-    let totals = account(&per_byte, &failures, 1).expect("clean run accounts");
+    let report = run_all(SEED, 1, 1, 1, &no_fault, &[]);
+    let totals = account(SEED, &report, &[], 1).expect("clean run accounts");
     assert_eq!((totals.disagreements, totals.allowed), (0, 0));
 }
 
-/// The input-coverage assertions fail when a state never reaches the code: one state cannot
-/// have seen every conditional both ways.
+/// A corner state is the same state for any random-state count; a wrong count is a clear error.
 #[test]
-fn coverage_assertions_fail_on_too_few_states() {
-    let (per_byte, failures) = run_all(SEED, 1, 1, 1, &no_fault, &[]);
-    let totals = account(&per_byte, &failures, 1).unwrap();
-    assert!(account_coverage(&per_byte, &totals).is_err());
+fn corner_states_do_not_depend_on_the_random_count() {
+    assert_eq!(state_plan(SEED, 10 + 5, 10), state_plan(SEED, 3 + 5, 3));
+    assert_eq!(state_plan(SEED, 5, 5), state_plan(SEED, 0, 0));
+    assert_ne!(state_plan(SEED, 10 + 5, 10), state_plan(SEED, 10 + 6, 10));
+}
+
+#[test]
+#[should_panic(expected = "wrong FUZZ_STATES")]
+fn replay_with_a_wrong_random_count_says_so() {
+    let _ = state_plan(SEED, 1000, 10);
+}
+
+// ---- negative controls for the input-coverage assertions -------------------------------------
+
+/// Hand-built counters that satisfy every coverage assertion, to knock one hole in at a time.
+fn complete_stats() -> (Vec<Stats>, Stats) {
+    let mut per_byte = vec![Stats::default(); 256];
+    for byte in 0..=255u8 {
+        let s = &mut per_byte[byte as usize];
+        if condition_taken(byte, NO_FLAGS).is_some() {
+            s.taken = 8;
+            s.not_taken = 8;
+            s.taken_at = [1; 8];
+            s.not_taken_at = [1; 8];
+        }
+        if is_alu(byte) || is_inr_dcr(byte) {
+            s.z_set = 1;
+            s.z_clear = usize::from(!ALWAYS_ZERO.iter().any(|(b, _)| *b == byte));
+        }
+    }
+    let totals = Stats {
+        truncated: 1,
+        halted: 256,
+        ..Stats::default()
+    };
+    (per_byte, totals)
+}
+
+/// Knock one hole in the complete counters and return the coverage error.
+fn gap(edit: impl FnOnce(&mut Vec<Stats>, &mut Stats)) -> String {
+    let (mut per_byte, mut totals) = complete_stats();
+    edit(&mut per_byte, &mut totals);
+    account_coverage(&per_byte, &totals).expect_err("a deliberate gap must be reported")
+}
+
+#[test]
+fn coverage_control_complete_counters_pass() {
+    let (per_byte, totals) = complete_stats();
+    assert_eq!(account_coverage(&per_byte, &totals), Ok(()));
+}
+
+#[test]
+fn coverage_control_conditional_never_taken() {
+    let e = gap(|p, _| {
+        p[0x4C].taken = 0;
+        p[0x4C].taken_at = [0; 8];
+    });
+    assert!(
+        e.contains("0x4C: never taken\n") || e.ends_with("0x4C: never taken"),
+        "{e}"
+    );
+    assert!(e.contains("0x4C: never taken at depth 0"), "{e}");
+}
+
+#[test]
+fn coverage_control_conditional_never_taken_at_depth_7_only() {
+    let e = gap(|p, _| p[0x4E].taken_at[7] = 0);
+    assert_eq!(e.lines().count(), 2, "{e}");
+    assert!(e.contains("0x4E: never taken at depth 7"), "{e}");
+}
+
+#[test]
+fn coverage_control_conditional_never_not_taken_at_depth_0_only() {
+    let e = gap(|p, _| p[0x0F].not_taken_at[0] = 0);
+    assert_eq!(e.lines().count(), 2, "{e}");
+    assert!(e.contains("0x0F: never not taken at depth 0"), "{e}");
+}
+
+#[test]
+fn coverage_control_alias_return_is_checked_too() {
+    let e = gap(|p, _| p[0x2F].taken_at[0] = 0);
+    assert!(e.contains("0x2F: never taken at depth 0"), "{e}");
+}
+
+#[test]
+fn coverage_control_flag_writer_never_zero() {
+    let e = gap(|p, _| p[0x84].z_set = 0);
+    assert!(e.contains("flag writer 0x84: Z=1 in 0 cases"), "{e}");
+}
+
+#[test]
+fn coverage_control_inr_never_zero_even_without_z_changes() {
+    // INR B (0x00): the check must not depend on having been seen changing Z.
+    let e = gap(|p, _| {
+        p[0x00].z_set = 0;
+        p[0x00].z_changed = 0;
+    });
+    assert!(e.contains("flag writer 0x00"), "{e}");
+}
+
+#[test]
+fn coverage_control_flag_writer_never_nonzero() {
+    let e = gap(|p, _| p[0xFC].z_clear = 0);
+    assert!(
+        e.contains("flag writer 0xFC: Z=1 in 1 cases, Z=0 in 0"),
+        "{e}"
+    );
+}
+
+#[test]
+fn coverage_control_always_zero_byte_must_not_show_nonzero() {
+    let e = gap(|p, _| p[0xAF].z_clear = 1);
+    assert!(e.contains("always-zero byte 0xAF"), "{e}");
+    let e = gap(|p, _| p[0x97].z_set = 0);
+    assert!(e.contains("always-zero byte 0x97"), "{e}");
+}
+
+#[test]
+fn coverage_control_page_end_and_halted() {
+    assert!(gap(|_, t| t.truncated = 0).contains("truncated"));
+    assert!(gap(|_, t| t.halted = 255).contains("255 Halted"));
 }

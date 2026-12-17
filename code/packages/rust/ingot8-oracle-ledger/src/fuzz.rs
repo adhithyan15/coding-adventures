@@ -113,28 +113,73 @@ pub fn case_seed(run_seed: u64, byte: u8, index: usize) -> u64 {
 pub struct Corner {
     /// Force this stack depth (0, 6 or 7).
     pub depth: Option<usize>,
+    /// With `depth == Some(0)`: leave words above the empty stack (calls then as many returns)
+    /// instead of an all-zero stack.
+    pub leftover: bool,
     /// Force the program counter (`0x3FFC..=0x3FFF`).
     pub pc: Option<u16>,
+    /// Keep the program counter where a 3-byte instruction is **not** truncated
+    /// (`0..0x3FF0`), so the instruction really executes.
+    pub safe_pc: bool,
     /// Force `H` to have bits 7:6 set (the address wrap of `M`).
     pub h_high: bool,
     /// Force the machine to be halted before the instruction under test.
     pub halted: bool,
     /// Force nine calls, so the shift register has overflowed (F12).
     pub overflow: bool,
+    /// Force the `(Z,S,P)` class of the flags: `0` zero, `1..=4` non-zero with `(S,P)`.
+    pub flag_class: Option<u64>,
+    /// Force the carry flag.
+    pub carry: Option<bool>,
 }
 
-/// The 18 forced corner states: depth 0, 6 and 7, each at a random PC and at `0x3FFC`,
-/// `0x3FFD`, `0x3FFE`, `0x3FFF` (15 states), then `H` with bits 7:6 set, halted, and nine calls
-/// (3 states).  Every one of them is run for all 256 first bytes.
+/// The 64 forced corner states, each run for all 256 first bytes:
+///
+/// * **50 stack-by-flag states**: five stack shapes (depth 0 clean, depth 0 with leftover
+///   words, depth 6, depth 7, overflowed by nine calls) times the ten reachable flag states
+///   (five `(Z,S,P)` classes times `CY`), all at a PC where 3-byte instructions are not
+///   truncated.  Every conditional byte is therefore taken and not taken at every stack shape
+///   (the four conditions are each true in some flag state and false in another);
+/// * **12 page-end states**: depth 0, 6 and 7 at PC `0x3FFC`, `0x3FFD`, `0x3FFE`, `0x3FFF`,
+///   with a flag state cycling through the classes;
+/// * `H` with bits 7:6 set; halted.
+///
+/// Corner seeds do not depend on the number of random states ([`corner_seed_index`]).
 pub fn corners() -> Vec<Corner> {
     let mut list = Vec::new();
+    let shapes = [
+        (Some(0), false, false),
+        (Some(0), true, false),
+        (Some(6), false, false),
+        (Some(7), false, false),
+        (None, false, true),
+    ];
+    for (depth, leftover, overflow) in shapes {
+        for class in 0..5u64 {
+            for carry in [false, true] {
+                list.push(Corner {
+                    depth,
+                    leftover,
+                    overflow,
+                    safe_pc: true,
+                    flag_class: Some(class),
+                    carry: Some(carry),
+                    ..Corner::default()
+                });
+            }
+        }
+    }
+    let mut n = 0u64;
     for depth in [0usize, 6, 7] {
-        for pc in [None, Some(0x3FFC), Some(0x3FFD), Some(0x3FFE), Some(0x3FFF)] {
+        for pc in [0x3FFC, 0x3FFD, 0x3FFE, 0x3FFF] {
             list.push(Corner {
                 depth: Some(depth),
-                pc,
+                pc: Some(pc),
+                flag_class: Some(n % 5),
+                carry: Some(n & 1 == 0),
                 ..Corner::default()
             });
+            n += 1;
         }
     }
     list.push(Corner {
@@ -145,11 +190,28 @@ pub fn corners() -> Vec<Corner> {
         halted: true,
         ..Corner::default()
     });
-    list.push(Corner {
-        overflow: true,
-        ..Corner::default()
-    });
     list
+}
+
+/// Corner states are numbered after this offset when they are seeded, so their seeds do not
+/// depend on how many random states the run uses (the cap on random states is below it).
+pub const CORNER_SEED_BASE: usize = 1 << 20;
+
+/// The index a state is seeded with: itself when random, `CORNER_SEED_BASE + k` for corner `k`.
+///
+/// Panics with a clear message if `state` is neither (a wrong `random` count when replaying).
+pub fn corner_seed_index(state: usize, random: usize) -> usize {
+    if state < random {
+        state
+    } else {
+        let k = state - random;
+        assert!(
+            k < corners().len(),
+            "state {state} is out of range for {random} random states and {} corners (wrong FUZZ_STATES?)",
+            corners().len()
+        );
+        CORNER_SEED_BASE + k
+    }
 }
 
 /// Everything needed to rebuild one starting state, and the instruction run from it.
@@ -209,9 +271,9 @@ pub fn edge(rng: &mut SplitMix64) -> u8 {
     }
 }
 
-/// A byte *related to the accumulator* `a`: an [`edge`] value in half of the draws, otherwise
-/// `a` itself (so `CMP`/`SUB`/`XRA` give zero), `-a` (so `ADD` gives zero), `a - 1` or `a + 1`
-/// in equal parts, or uniform.
+/// A byte *related to the accumulator* `a`, from eight equally likely draws: an [`edge`] value
+/// (two), `a` itself (so `CMP`/`SUB`/`XRA` give zero), `-a` (so `ADD` gives zero), `a - 1`,
+/// `a + 1`, and a uniform byte (two).
 pub fn related(rng: &mut SplitMix64, a: u8) -> u8 {
     match rng.below(8) {
         0 | 1 => edge(rng),
@@ -228,6 +290,12 @@ pub fn related(rng: &mut SplitMix64, a: u8) -> u8 {
 /// zero-flag state is one state in five rather than one in 256.
 pub fn flag_value(rng: &mut SplitMix64) -> u8 {
     let class = rng.below(5);
+    flag_value_of_class(rng, class)
+}
+
+/// A byte of the given `(Z,S,P)` class: `0` is zero, `1..=4` are non-zero with
+/// `(sign, odd parity) = ((class-1) / 2, (class-1) % 2)`.
+pub fn flag_value_of_class(rng: &mut SplitMix64, class: u64) -> u8 {
     if class == 0 {
         return 0;
     }
@@ -303,8 +371,13 @@ impl Plan {
             (false, None) => rng.below(8) as usize,
         };
         let mut returns = rng.below(8 - depth as u64) as usize;
-        if corner.depth.is_some() && depth == 0 && rng.coin() {
-            returns = 0; // clean depth 0 half the time, leftovers the other half
+        if corner.depth == Some(0) {
+            // A forced depth 0 is clean (no returns) or has leftovers (1 to 7 returns).
+            returns = if corner.leftover {
+                1 + rng.below(7) as usize
+            } else {
+                0
+            };
         }
         let mut calls = depth + returns;
         if corner.overflow {
@@ -327,7 +400,13 @@ impl Plan {
             }
         }
 
-        let pc = corner.pc.unwrap_or_else(|| rng.below(0x4000) as u16);
+        let pc = corner.pc.unwrap_or_else(|| {
+            if corner.safe_pc {
+                rng.below(0x3FF0) as u16
+            } else {
+                rng.below(0x4000) as u16
+            }
+        });
         // `A` first (the other registers are drawn relative to it); zero gets an extra share
         // because `ORA r` only gives zero when both operands are.
         let a = if rng.below(8) == 0 { 0 } else { edge(rng) };
@@ -355,8 +434,11 @@ impl Plan {
             h,
             l,
             a,
-            flag_value: flag_value(rng),
-            carry: rng.coin(),
+            flag_value: match corner.flag_class {
+                Some(class) => flag_value_of_class(rng, class),
+                None => flag_value(rng),
+            },
+            carry: corner.carry.unwrap_or_else(|| rng.coin()),
             latch17: rng.byte(),
             latch21: rng.byte(),
             inputs: std::array::from_fn(|_| rng.byte()),
@@ -843,6 +925,11 @@ pub struct Stats {
     pub taken: usize,
     /// Conditional-branch cases whose condition did not hold.
     pub not_taken: usize,
+    /// `taken`, split by the stack depth (0..=7) before the step.  Only `Ok` (so not
+    /// truncated) cases are counted.
+    pub taken_at: [usize; 8],
+    /// `not_taken`, split by the stack depth before the step.
+    pub not_taken_at: [usize; 8],
 }
 
 impl Stats {
@@ -861,6 +948,10 @@ impl Stats {
         self.z_changed += other.z_changed;
         self.taken += other.taken;
         self.not_taken += other.not_taken;
+        for d in 0..8 {
+            self.taken_at[d] += other.taken_at[d];
+            self.not_taken_at[d] += other.not_taken_at[d];
+        }
     }
 
     /// Count one finished case.  `diffs` are the differences **not** on the allow-list and
@@ -884,13 +975,20 @@ impl Stats {
             if before.zero != after.zero {
                 self.z_changed += 1;
             }
+            let depth = left.before.stack_depth.min(7);
             match condition_taken(first_byte, before) {
-                Some(true) => self.taken += 1,
-                Some(false) => self.not_taken += 1,
+                Some(true) => {
+                    self.taken += 1;
+                    self.taken_at[depth] += 1;
+                }
+                Some(false) => {
+                    self.not_taken += 1;
+                    self.not_taken_at[depth] += 1;
+                }
                 None => {}
             }
         }
-        if diffs.is_empty() && allowed == 0 {
+        if diffs.is_empty() {
             match &left.result {
                 Ok(_) => self.ok += 1,
                 Err(Intel8008Error::UnknownOpcode { .. }) => self.unknown_opcode += 1,
@@ -934,9 +1032,9 @@ mod tests {
     }
 
     #[test]
-    fn there_are_eighteen_corners_and_each_forces_something() {
+    fn there_are_sixty_four_corners_and_each_forces_something() {
         let all = corners();
-        assert_eq!(all.len(), 18);
+        assert_eq!(all.len(), 64);
         assert!(all.iter().all(|c| *c != Corner::default()));
     }
 
@@ -1045,7 +1143,7 @@ mod tests {
                 stats.disagreements,
                 stats.error_payload_only
             ),
-            (6, 1, 1, 1, 1, 1)
+            (6, 2, 1, 1, 1, 1)
         );
         assert_eq!(stats.allowed, 2);
         let mut twice = Stats::default();
@@ -1142,5 +1240,66 @@ mod tests {
                 .count(),
             31
         );
+    }
+
+    /// A synthetic `Ok` outcome with the given flags before and after and stack depth before.
+    fn ok_outcome(before: Flags, after: Flags, depth: usize) -> Outcome {
+        let mut o = Outcome {
+            result: Ok(Trace {
+                address: 0,
+                raw: vec![],
+                mnemonic: String::new(),
+                a_before: 0,
+                a_after: 0,
+                flags_before: before,
+                flags_after: after,
+                mem_address: None,
+                mem_value: None,
+            }),
+            after: crate::Simulator::new().snapshot(),
+            before: crate::Simulator::new().snapshot(),
+        };
+        o.before.flags = before;
+        o.before.stack_depth = depth;
+        o.after.flags = after;
+        o
+    }
+
+    #[test]
+    fn record_counts_taken_not_taken_and_zero_flag_correctly() {
+        let none = Flags {
+            carry: false,
+            zero: false,
+            sign: false,
+            parity: false,
+        };
+        let zero = Flags { zero: true, ..none };
+        let mut s = Stats::default();
+        // JTZ (0x4C) with Z set before: taken, at depth 7; after: Z clear.
+        s.record(0x4C, &ok_outcome(zero, none, 7), &[], 0);
+        assert_eq!(
+            (s.taken, s.not_taken, s.taken_at[7], s.not_taken_at[7]),
+            (1, 0, 1, 0)
+        );
+        assert_eq!((s.z_set, s.z_clear, s.z_changed), (0, 1, 1));
+        // JTZ with Z clear before: not taken, at depth 0; after: Z set (no change claimed
+        // from the byte, only counted).
+        s.record(0x4C, &ok_outcome(none, zero, 0), &[], 0);
+        assert_eq!(
+            (s.taken, s.not_taken, s.taken_at[0], s.not_taken_at[0]),
+            (1, 1, 0, 1)
+        );
+        assert_eq!((s.z_set, s.z_clear, s.z_changed), (1, 1, 2));
+        // A non-conditional byte changes neither branch counter; Z unchanged is not "changed".
+        s.record(0x80, &ok_outcome(zero, zero, 3), &[], 0);
+        assert_eq!((s.taken, s.not_taken, s.z_set, s.z_changed), (1, 1, 2, 2));
+        // An error result counts none of them.
+        let mut e = ok_outcome(zero, zero, 7);
+        e.result = Err(Intel8008Error::Halted);
+        s.record(0x4C, &e, &[], 0);
+        assert_eq!((s.taken, s.not_taken, s.z_set, s.halted), (1, 1, 2, 1));
+        let mut t = Stats::default();
+        t.add(&s);
+        assert_eq!((t.taken_at[7], t.not_taken_at[0]), (1, 1));
     }
 }
