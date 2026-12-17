@@ -4,6 +4,12 @@
 writer emits it and no reader accepts it; every live implementation keeps
 `schema_version` 1 as its current and maximum version.
 
+> **Pending generalization.** On activation of
+> [`build-tool-package-inputs.md`](build-tool-package-inputs.md) (its
+> phase 4), the reserved `site_input_policy` member generalizes to
+> `package_input_policy`: the profile identity plus a per-graph-key digest of
+> each package's compacted declaration frame (that document's §9).
+
 > **Reconstruction notice.** This amendment is a *reconstruction* of a lost,
 > previously accepted local draft (see the notice at the top of
 > [`build-tool-site-inputs.md`](build-tool-site-inputs.md); lost contract
