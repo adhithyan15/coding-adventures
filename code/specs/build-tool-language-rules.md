@@ -114,7 +114,12 @@ This refines KILN00 §6.3's flat `code/kiln/rules/<name>.rule` into one
 directory per rule, so that each rule can carry its own documentation and
 changelog. `load("python_library")` resolves a rule by name to
 `code/kiln/rules/<name>/<name>.rule`. This answers KILN01 §9 open question 3
-in favour of names only, so a BUILD cannot name an arbitrary file.
+in favour of names only. The mechanism is a grammar: rule, scanner and tool
+names MUST match `^[a-z][a-z0-9_]{0,63}$`, wherever they appear (`load`,
+`use`, `@recipe:rule`, `defaults.json`, `tools:`). Anything else, including
+`/`, `\` or `..`, is refused with `BUILD_RULES_BAD_NAME`, so no name can
+reach a file outside its unit. Platform overlays (KILN00 §6.2) live in the
+same directory as `<name>.<host>.rule` and belong to the unit.
 
 **Rule versioning.** A rule file's first non-comment line is
 `kiln-rule 1`, as KILN01 §2 proposes (answering its §9 open question 1).
@@ -139,15 +144,21 @@ becomes the first shard of each new rule's `CHANGELOG.d/`.
 
 A rule's **identity** is the SHA-256 of a domain-separated frame over:
 
-1. the rule file's exact bytes;
+1. the exact bytes of the rule file and of every platform overlay in its
+   unit;
 2. the identity of every rule it `use`s, recursively (cycles are an error);
 3. for every tool it declares in `tools:`, the **toolchain identity** (§4);
 4. for every scanner it invokes in `deps: scan ...`, the scanner's identity
    (its pinned binary or source digest, §5.2).
 
-So a rule's identity changes when its text changes, when a rule it builds on
-changes, or when one of its tools is upgraded. Documentation and changelog
-files are not part of the identity: editing the README rebuilds nothing.
+So a rule's identity changes when its text or an overlay changes, when a
+rule it builds on changes, or when one of its tools is upgraded.
+Documentation and changelog files are not part of the identity: editing the
+README rebuilds nothing.
+
+Rule identity drives **selection** (§6). It is not the whole cache key: the
+bytes that actually run come out of a renderer that lives in the build tool,
+so the key also binds the rendered front and the renderer's identity (§6).
 
 ### 3.4 What a rule may do
 
@@ -157,6 +168,23 @@ computation. Anything that needs to look at the world (which packages a
 manifest depends on) is a scanner tool (§5.2), run as a step and keyed like
 any other input. This keeps a rule's expansion a pure function of its
 inputs, which is what makes the identity in §3.3 meaningful.
+
+### 3.5 Capture
+
+Every rule-side input is admitted under the same rules as log shards
+(build-tool-package-inputs.md §4.4 and §8.1). That covers rule and overlay
+files, scanner units, `defaults.json`, `mise.toml` and `toolchain-pins.json`.
+Each must be:
+
+- tracked in the index;
+- a regular file, read without following links;
+- strictly parsed, within bounds; and
+- captured once, at plan time, in the run's single capture.
+
+Identity, expansion and rendering all use the captured bytes. Nothing is
+re-read from the checkout later in the run, so an earlier build step that
+rewrites a rule file in the checkout cannot change what a later package
+runs.
 
 ## 4. Toolchains in one place
 
@@ -187,6 +215,29 @@ composite action that outputs the pinned versions. `toolchain_pins.py` then
 checks that no workflow carries a literal version at all, except the
 reasoned deviations already listed in `toolchain-pins.json`. An upgrade
 becomes a one-line change plus a changelog shard.
+
+### 4.3 The tool that runs must be the tool that was declared
+
+A rule MUST declare in `tools:` every tool its expansion invokes. Before a
+package's first step, the build tool resolves each declared tool and probes
+the resolved binary's version (KILN00 §15.1 item 5). It then compares that
+version with the one in the toolchain identity:
+
+- **Tool missing or a different version:** the package fails with
+  `BUILD_RULES_TOOL_MISMATCH`.
+- **Host excluded by the rule's `hosts:` line:** the package is reported as
+  `skipped`. A skipped result is never cached and never reported as a pass.
+
+Rules MUST NOT render today's `if command -v cabal ...; else echo
+skipping; fi` pattern. 198 of the 220 Haskell BUILD files contain it, and it
+exits 0. A missing or failed tool install that turns into a cached pass is
+exactly how an upgrade ends up testing nothing.
+
+From phase 5, rendered fronts run with a `PATH` built for the run. It holds a
+shim directory with only the declared tools, plus a fixed, documented base
+set (the shell and its core utilities); that set is part of the renderer
+identity (§6). A tool the rule did not declare then fails to resolve,
+instead of running outside the key.
 
 ## 5. From rule, manifest and log to a BUILD
 
@@ -232,39 +283,89 @@ Most packages have none of these. A package whose BUILD today differs from
 its language's common template gets exactly the keys that express the
 difference, generated mechanically during migration (§10).
 
+Recipe values are bounded and typed so that none of them can carry
+authority:
+
+- **Values.** A rule declares each parameter's type as string, boolean or
+  list of strings. Each string is at most 1,024 bytes, and each list (and
+  each `extend` argv) has at most 256 entries. A value fills only a
+  parameter the rule declares. No value can reach `pass`, `env`, `tools`,
+  `network`, `isolation`, `pinned-by` or `state`. The `pass` allowlist and
+  the secret-name lint run on the expanded result, not on the rule text.
+- **Rule switches.** `@recipe:rule` may name only a rule that declares the
+  package's language and kind.
+- **No `fetch` extensions.** `@recipe:extend:fetch:*` is not allowed in this
+  version. Fetch belongs to rules, so a package cannot route around a rule's
+  fetch design (for example `npm ci --ignore-scripts`). Only `build` and
+  `test` extensions exist.
+
 ### 5.4 Rendering and running
 
-At build time the tool:
+At plan time the tool, for each selected package:
 
 1. replays the package's log (inputs and recipe namespaces);
-2. resolves its rule and the rule's identity;
+2. resolves its rule and the rule's identity from the capture (§3.5);
 3. runs the rule's scanners to get dependencies;
 4. expands the rule with the package's parameters and extensions; and
 5. renders the result as the BUILD front for the current host (`BUILD` or
    `BUILD_windows` today; a `kiln 1` BUILD when native Kiln execution
    arrives).
 
-The rendered BUILD is written to a tool-private directory **outside the
-checkout** and executed from there, with the package directory as its working
-directory exactly as today. It is never committed. `build-tool render <package>
-[--host linux|darwin|windows]` prints exactly what would run, so reading the
-build logic of a package stays one command away.
+**Rendering never splices text into a shell line.** Every command in an
+expansion is an argv. The renderer quotes each word for the target shell
+with a specified escaper, one per host, covered by golden vectors. Some
+words are refused with `BUILD_RULES_UNSAFE_WORD`:
 
-Windows is not a separate file to maintain. A rule renders both shells, and
-a rule that cannot express a Windows build says so explicitly
-(`hosts: linux darwin`) instead of a stale `BUILD_windows` drifting silently.
+- on every host, any word containing NUL, CR or LF, because the executor
+  reads fronts line by line and a newline would add a command;
+- on Windows, any word containing `%`, `!`, `"` or `^`, because `cmd.exe`
+  expands or reinterprets these even inside quotes.
+
+A package directory name used as `$package` must match `[A-Za-z0-9._-]+`.
+
+**The executed bytes are the keyed bytes.** The rendered front is held in
+memory as part of the plan. Its SHA-256 is part of the package's key (§6).
+For the shell's sake the tool writes it to a per-run directory created with
+mode 0700 outside the checkout. It checks the digest immediately before and
+immediately after running it. A mismatch is `CHANGED_DURING_READ`
+(build-tool-package-inputs.md §8.1), and the result is not stored. The
+package directory stays the working directory, exactly as today. The
+rendered front is never committed and never written into the checkout.
+
+`build-tool render <package> [--host linux|darwin|windows]` prints exactly
+those bytes, so reading the build logic of a package stays one command away.
+
+Windows is not a separate file to maintain. A rule renders both shells. A
+rule that cannot express a Windows build says so explicitly with
+`hosts: linux darwin`, instead of a stale `BUILD_windows` drifting silently.
+Such a package is still discovered and validated on every platform's run;
+only its execution is skipped, as §4.3 describes.
 
 ## 6. Selection and keys
 
-- A package's key includes its **rule identity** (§3.3), and therefore the
-  identities of its tools.
-- A changed rule file, a rule it `use`s, a scanner, the defaults table, or a
-  toolchain version in `mise.toml` or `toolchain-pins.json` selects **every
-  package bound to an affected rule**, as changed, with normal dependent
-  propagation.
-- `build-tool rules impact <rule | tool>` lists those packages, so the blast
-  radius of an upgrade is visible before the PR is opened. The PR check prints
-  the same list in its summary.
+**Keys.** A package's key includes:
+
+- the SHA-256 of its exact rendered front for the host (§5.4); and
+- the **renderer identity**: the digest of the build tool's renderer,
+  escaper and base tool set. It is computed at runtime, as the profile
+  identity is in build-tool-package-inputs.md §8.2, and never pinned.
+
+The rendered front already reflects the rule, its overlays, the package's
+recipe, the scanned dependencies and the declared tools. Because the
+toolchain identity sits in the rule identity and the probe in §4.3 checks it,
+the key covers what will run, and with what.
+
+**Selection.** A package is selected as changed, with normal dependent
+propagation, if any of these changes:
+
+- its rule, an overlay, a rule it `use`s, one of its scanners, the defaults
+  table, or the version of a tool its rule declares (in `mise.toml` or
+  `toolchain-pins.json`);
+- the renderer, which selects every package whose front it renders.
+
+`build-tool rules impact <rule | tool>` lists the affected packages, so the
+blast radius of an upgrade is visible before the PR is opened. The PR check
+prints the same list in its summary.
 
 That is the deliberate cost of principle 3. A Python upgrade selects every
 Python package. Today the same cost is paid a day later, in the daily full
@@ -279,39 +380,104 @@ step is an ordinary, changelogged rule or log change.
 
 ## 7. Discovery
 
-Today a package exists because a BUILD file exists. After migration a
-package exists because its directory has a manifest that a rule's `detect`
-clause recognizes (for example a `*.cabal` file for `haskell_library`), or a
-log with an `@recipe:rule` key. The canonical root and graph key still come
-from the tool's own traversal, never from log content
-(build-tool-package-inputs.md §17).
+Today a package exists because a BUILD file exists. After migration, a
+package exists if either:
 
-During migration a package may have exactly one carrier: a committed BUILD
-front, or a rule binding. Both at once is a validator error once its
-language has migrated, so a stale committed BUILD can never run in place of
-the rendered one.
+- a tracked manifest that a rule's `detect` clause recognizes sits in its
+  directory under a language root (for example a `*.cabal` file for
+  `haskell_library`); or
+- a tracked log in its directory binds `@recipe:rule`.
+
+The canonical root and graph key still come from the tool's own traversal,
+never from log content (build-tool-package-inputs.md §17). The following are
+rules, and they MUST be conformance cases that pass before phase 5:
+
+- **Only tracked files count.** Untracked manifests do not create packages.
+- **Excluded locations.** A language root is never a package, even though
+  some hold manifests (`code/packages/rust/Cargo.toml`,
+  `code/packages/python/pyproject.toml`, `code/packages/ruby/Gemfile`).
+  Nothing under a `tests/fixtures`, `testdata` or `fixtures` directory is a
+  package. At least 22 tracked fixture manifests exist today, some shaped like real
+  package paths.
+- **No nesting.** A manifest inside another package's directory is an error
+  (`BUILD_RULES_NESTED_PACKAGE`), not a new package. It therefore cannot
+  carve files out of its parent's inputs.
+- **No ambiguity.** If more than one `detect` clause matches one directory,
+  that is an error unless the package's log names its rule.
+- **No silent disappearance.** Discovery runs on base and head. A package
+  present at base and gone at head must meet the removal conditions below;
+  otherwise the run refuses (`BUILD_RULES_PACKAGE_VANISHED`). This catches a
+  `detect` or `defaults.json` change that quietly drops packages.
+
+**One carrier.** A BUILD front means any variant: `BUILD`, `BUILD_windows`,
+`BUILD_linux`, `BUILD_mac`, `BUILD_mac_and_linux`, and Kiln overlays.
+
+- **From phase 2, in every language:** a directory with both a BUILD front
+  and a rule binding is an error. Precedence is never in question.
+- **Once a language has migrated:** any BUILD front anywhere under that
+  language's roots is an error, tracked or untracked, on every platform's
+  validation. A front cannot survive by deleting the manifest beside it or
+  by moving into a subdirectory.
+
+**Removal.** build-tool-package-inputs.md §4.7 defines package removal by
+BUILD fronts. For a migrated language, "has a BUILD front of any variant"
+reads "is discovered", on base and head. That spec is amended when the first
+language migrates.
 
 ## 8. Security
 
-- **Rules are executable authority.** A rule's expanded commands run in
-  every bound package's build. Rule changes are therefore reviewed like
-  code: the PR check lists every rule whose identity changed and the number
-  of packages each affects (§6).
-- **Expansion is pure.** Tier-2 rules have no I/O and no environment reads
-  (§3.4). Scanners are pinned tools that read only their named manifest,
-  under bounded, strict parsing, and are keyed by identity.
-- **Environment.** Only KILN00's `pass` allowlist reaches a build step;
-  `fetch` receives none, as KILN00 already requires.
-- **Generated files never land in the checkout.** Rendering writes only to a
-  tool-private directory outside the checkout.
-- **Isolation is per host as qualified.** The KILN05 sandbox is qualified on
-  Linux/amd64 only. Nothing in this document implies sandboxing elsewhere;
-  other hosts run generated BUILD fronts with exactly today's legacy
-  isolation until qualified.
+**What a rendered front is allowed to do.** Until native `kiln 1` execution
+runs a package, a rendered front runs exactly as a committed BUILD runs
+today, on every host, Linux included:
+
+- each line goes through `sh -c` or `cmd /C`;
+- the full host environment is inherited;
+- the network is available throughout;
+- there is no fetch/build/test split; and
+- there is no sandbox.
+
+KILN00's `pass` allowlist, fetch-only network and KILN05 isolation apply only
+to packages executed natively, and only on hosts where that is qualified
+(Linux/amd64 today).
+
+This document does not make a rendered front safer to run than the BUILD it
+replaces. What it changes is where the commands come from, how they are
+keyed, and how visible a change to them is. Review must therefore treat every
+command as running with today's full authority.
+
+- **Rules, scanners, toolchain files and the defaults table are executable
+  authority.** CODEOWNERS covers `code/kiln/rules/`, `code/kiln/scanners/`,
+  `code/kiln/toolchains/` and `defaults.json`.
+- **Recipe changes are executable too, and must be visible as commands.** A
+  reviewer should review commands, not JSON in a directory named
+  `CHANGELOG.d`. So the PR check:
+  - prints, per host, the diff of the rendered front for every package whose
+    rendering changed;
+  - flags every test phase that became empty or shorter; and
+  - lists every rule whose identity changed, with its impact count (§6).
+- **Expansion is pure; inputs are captured once.** No I/O in rules (§3.4).
+  Rule-side inputs are tracked, read without following links, and captured
+  once (§3.5). Names follow a grammar (§3.1). Words are escaped or refused
+  (§5.4). The executed bytes are the keyed bytes (§5.4).
+- **Scanner results fail closed.** A dependency that resolves outside the
+  repository, or to a directory that is not a discovered package, refuses
+  the package; it is never dropped. Dependencies resolve by path, never by a
+  name the manifest declares. "Reads only its named manifest" is enforced
+  only where a scanner runs sandboxed. Elsewhere it is a property of
+  reviewed scanner code (§12).
+- **Workflows read versions safely.** The composite action of §4.2:
+  - validates each version against `^[0-9A-Za-z.+-]{1,64}$`;
+  - passes versions to scripts through `env:`, never through `${{ }}` inside
+    `run:`.
+
+  `toolchain_pins.py` checks both.
 - **Logs keep their guarantees.** `@recipe:` keys inherit every rule of
-  build-tool-package-inputs.md: tracked shards only, content-addressed
-  names, no deletion outside package removal, conflicts refuse, global
-  validation on every run.
+  build-tool-package-inputs.md:
+  - tracked shards only;
+  - content-addressed names;
+  - no deletion outside package removal;
+  - conflicts refuse;
+  - global validation on every run.
 
 ## 9. Guards
 
@@ -319,12 +485,18 @@ Each guard has a negative control that MUST trip it.
 
 | Guard | Fails when | Negative control |
 |---|---|---|
-| Rule changelog | a `.rule` file changes without a new shard in that rule's `CHANGELOG.d/` | edit a rule with no shard |
+| Rule changelog | a rule or overlay file changes without a new shard in that rule's `CHANGELOG.d/` | edit a rule with no shard |
 | Toolchain changelog | a version in `mise.toml` or `toolchain-pins.json` changes without a new shard in `code/kiln/toolchains/CHANGELOG.d/` | bump a version with no shard |
-| No literal versions (phase 4) | a workflow carries a toolchain version literal outside the listed deviations | add `python-version: '3.13.17'` to a workflow |
+| No literal versions (phase 4) | a workflow carries a toolchain version literal outside the listed deviations, or interpolates one into `run:` | add `python-version: '3.13.17'` to a workflow |
 | Rule purity | a rule file uses I/O, environment or recursion | a fixture rule that reads `$HOME` |
-| One carrier | a migrated-language package has both a committed BUILD front and a rule binding | commit a `BUILD` into a migrated Haskell package |
-| Upgrade selects users | a toolchain bump's PR selects fewer packages than `rules impact` lists | bump `ghc` and drop the Haskell rule's tool declaration |
+| Name grammar | a rule, scanner or tool name falls outside §3.1's grammar | `@recipe:rule` naming `../x/evil` |
+| Unsafe words | a rendered word contains NUL, CR or LF, or a Windows-unsafe character | a parameter containing a newline; one containing `%PATH%` |
+| One carrier | a BUILD front coexists with a binding, or any front exists under a migrated language | commit a `BUILD` into a migrated Haskell package; add one in a subdirectory with no manifest; delete a manifest and keep its `BUILD` |
+| Discovery | a nested, ambiguous, fixture or vanished package is accepted | a manifest inside another package; a `detect` change that drops a package |
+| Undeclared tool | an expansion invokes a tool its rule does not declare | a fixture rule that runs `cabal` but declares only `ghc` |
+| Tool mismatch | the resolved tool is missing or its version differs from the toolchain identity | run with an older `ghc` on `PATH`; run with none |
+| Renderer in key | a renderer-only change leaves any package key unchanged | change only the escaper; every package's cache path must miss |
+| Executed bytes | the rendered front changes between keying and execution without `CHANGED_DURING_READ` | rewrite the per-run copy during a parallel step |
 
 ## 10. Migration, one language at a time
 
@@ -332,17 +504,27 @@ For each language:
 
 1. **Write the rule unit(s)** for the language's common BUILD shapes, with
    README, changelog and vectors.
-2. **Generate the exceptions.** A one-time tool compares each committed BUILD
+2. **Convert cross-package front invocations.** Some packages run another
+   package's BUILD front directly (`pkgmeta.ScanBuildFrontReferences` and
+   validator V3 track them). Each such invocation into or out of the
+   language becomes a graph dependency first. Otherwise, once fronts are
+   rendered, the call either breaks or runs a stale committed stand-in, and
+   the selection edge is lost.
+3. **Generate the exceptions.** A one-time tool compares each committed BUILD
    with the rule's rendering and writes the `@recipe:` keys that express the
    difference as a genesis log shard. Anything it cannot express is reported
    for a person to handle.
-3. **Prove equivalence.** A required parity job renders every package of the
+4. **Prove equivalence.** A required parity job renders every package of the
    language on every host and compares the result with the committed BUILD
-   fronts, after normalizing comments and whitespace. It must match, or the
-   difference must be listed in a reviewed, shrinking exceptions file. Each
-   listed difference must be shown not to change what runs, for example a
-   reordered but independent dependency install.
-4. **Delete the committed BUILD fronts** for that language in one change,
+   fronts. Normalization removes only whole comment lines and blank lines;
+   whitespace inside lines is significant, because quoting, heredocs and
+   line continuations make it so. The two must match, or the difference must
+   be listed in a reviewed, shrinking exceptions file. Each listed
+   difference must be shown either not to change what runs (a reordered but
+   independent dependency install, for example) or to be an intended fix.
+   Dropping a tool-missing skip clause (§4.3) is an intended fix: parity
+   MUST NOT require keeping one.
+5. **Delete the committed BUILD fronts** for that language in one change,
    once parity is green. From then on the one-carrier guard (§9) applies.
 
 **Pilot: Haskell.** 220 packages, 24 distinct BUILD bodies, so a handful of
@@ -361,11 +543,11 @@ fronts.
 | Phase | What lands | Acceptance evidence |
 |---|---|---|
 | **0** | This specification | Review |
-| **1: Toolchains connected** | Toolchain identities; every package's key and selection bind the identity of its language's toolchain through the current BUILD language (a bridge before rules exist). `code/kiln/toolchains/` unit and its changelog guard. | A PR that changes only `python` in `mise.toml` selects every Python package (not just Kiln's tests), and its summary lists them. |
+| **1: Toolchains connected** | Toolchain identities. Every package's key and selection bind every toolchain it uses (a bridge before rules exist). That means both tools of a two-tool language (ghc and cabal, python and uv), plus the extra toolchains the Go tool already reads per package (`parseExtraToolchains`). `code/kiln/toolchains/` unit and its changelog guard. | A PR that changes only `python` in `mise.toml` selects every Python package (not just Kiln's tests), and its summary lists them. |
 | **2: Rule units** | Rule-unit layout, identity, purity checker and changelog guard. `library-rules/*.star` migrated into units. `rules impact` and `render`. | Golden vectors for every rule; negative controls for every §9 guard. |
 | **3: Scanners** | Manifest scanners for the pilot language, with vectors. | Scanner output equals today's `# build-tool: deps=` headers for every pilot package. |
 | **4: Workflows read versions** | The composite action that reads `mise.toml`; workflows stop carrying literal versions. | `toolchain_pins.py` reports zero literals outside the deviations list. |
-| **5: Haskell pilot** | Haskell rule unit, exception generator, parity job, then deletion of Haskell's committed BUILD fronts. | Parity green on Linux, macOS and Windows; Haskell CI green after deletion; `render` output matches the deleted files. |
+| **5: Haskell pilot** | Discovery conformance cases (§7), version probe and declared-tool `PATH` (§4.3), rendered-front diff in the PR check (§8). Then the Haskell rule unit, exception generator, parity job, and deletion of Haskell's committed BUILD fronts. | Parity green on Linux, macOS and Windows; Haskell CI green after deletion; `render` output matches the deleted files. |
 | **6: Remaining languages** | One language per wave, in the order of §10. | Same evidence per language. |
 
 Phase 1 is independent of everything else and fixes the "an upgrade tests
@@ -373,14 +555,21 @@ nothing" problem on its own, so it should land first.
 
 ## 12. Non-claims and open items
 
-- Rule identity covers rule text and tool versions, not the full closure of
-  what a tool does at run time (for example, packages that a toolchain
-  downloads). Lockfiles and `fetch` pinning (KILN00) cover that separately.
+- Rendered fronts carry today's full legacy authority on every host:
+  environment, network, no sandbox (§8). Nothing here narrows that before
+  native Kiln execution.
+- Scanner confinement ("reads only its manifest") is enforced only where
+  scanners run sandboxed. Elsewhere it rests on scanner code review.
+- The declared-tool `PATH` (§4.3) stops accidental use of undeclared tools.
+  It does not stop a command from invoking a binary by absolute path; only
+  a sandbox does that.
+- The key covers the rendered bytes, rule text and tool versions. It does
+  not cover the full closure of what a tool does at run time (for example,
+  packages that a toolchain downloads). Lockfiles and `fetch` pinning
+  (KILN00) cover that separately.
 - Selecting every bound package on a toolchain upgrade is intentionally
   expensive. Whether the macOS and Windows legs should also run in full on
   an upgrade PR is a CI-cost decision for phase 1, not settled here.
-- The `@recipe:extend` key gives packages an escape hatch. If it is used
-  widely, that is a sign the rule is missing a parameter, and the rule
-  should grow one. The phase 2 report counts its use per rule.
-- Discovery from manifests (§7) needs its own conformance cases before any
-  language migrates.
+- The `@recipe:extend` key gives packages an escape hatch. Wide use is a
+  sign that the rule is missing a parameter, and the rule should grow one.
+  The phase 2 report counts its use per rule.
