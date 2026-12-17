@@ -2,7 +2,7 @@
  * Tests for type conversion instruction handlers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { makeVm, runUnary, i32, i64, f32, f64 } from "./helpers.js";
 import { registerConversion } from "../src/instructions/conversion.js";
 import { TrapError } from "../src/host_interface.js";

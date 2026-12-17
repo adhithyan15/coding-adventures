@@ -1,0 +1,1 @@
+static s: u8 = 0; static t: u8 = 0; fn main() -> u8 { for x: u8 in 0..255 { s = s +% widen(lo(x)); t = t +% widen(hi(x)); } return s; }

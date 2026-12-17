@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/play-tactics2d",
+  "capabilities": [
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "bounded scripted or interactive command lines from standard input",
+      "justification": "Reads bounded tactical dungeon command lines in --scripted or interactive ASCII/headless modes with hard byte and retry limits."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "process stdout and stderr",
+      "justification": "Writes bounded ASCII dungeon viewports, deterministic telemetry summaries, help text, and typed error diagnostics while handling BrokenPipe cleanly."
+    },
+    {
+      "category": "ui",
+      "action": "write",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Creates a platform window and updates its live HUD title bar when --mode window is selected on Windows or macOS."
+    },
+    {
+      "category": "ui",
+      "action": "event",
+      "target": "native platform window host via window-core/window-win32/window-appkit",
+      "justification": "Polls bounded keyboard and pointer events from the platform window when --mode window is selected on Windows or macOS."
+    }
+  ],
+  "justification": "Playable 2D top-down tactical roguelike dungeon crawler composing all six Phase 3 2D engine bricks with bounded stdio interaction, deterministic GRC1 replay verification, 320x180 software RGBA8 rendering, and optional native window input/HUD presentation."
+}

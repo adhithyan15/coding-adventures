@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Migrated off Vitest + jsdom onto Node's built-in test runner plus `@coding-adventures/test-bootstrap` (spec B06 Phase 1). `vitest.config.ts` and the `jsdom` devDependency removed; `tests/resolve-ts.mjs` added.
+- Dependency inversion: `initPopup(info, resolveApi)` now receives the popup element (narrow `InfoTarget` contract) and the browser-API resolver as parameters instead of reading `document` and the `chrome`/`browser` globals. The DOM/global wiring (`DOMContentLoaded` listener) moved to the new boundary module `src/popup/main.ts`, which `popup.html` now loads; Vite still bundles it to `popup.js`.
+- New pure `src/lib/select-api.ts` (`selectBrowserAPI(scope)`) holds the `browser`-over-`chrome` precedence rule so tests pass plain objects instead of mutating globals.
+- Tests: 5 before, 7 after (all 5 original assertions kept against fakes; 2 added for `selectBrowserAPI`). Line coverage of `src/` (excluding the service worker and `main.ts` boundary) 100% against an 80% gate. BUILD runs `npm test`; `BUILD_windows` added.
+
 ## 0.1.1 — 2026-03-29
 
 ### Added
