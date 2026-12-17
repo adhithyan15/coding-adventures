@@ -762,6 +762,30 @@ describe("generateRuby", () => {
   });
 });
 
+const TS_TEST_SCRIPT =
+  "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs " +
+  "--experimental-test-coverage --test-coverage-exclude=../** " +
+  "--test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts";
+
+const TS_PROGRAM_TEST_SCRIPT = TS_TEST_SCRIPT.replace(
+  "--test-coverage-exclude=../**",
+  "--test-coverage-include=src/**",
+);
+
+/** Negative control: no generated file may mention vitest or jest. */
+function expectNoLegacyRunner(dir: string): void {
+  const walk = (d: string): string[] =>
+    fs.readdirSync(d, { withFileTypes: true }).flatMap((e) =>
+      e.isDirectory() ? walk(path.join(d, e.name)) : [path.join(d, e.name)],
+    );
+  const files = walk(dir);
+  expect(files.length).toBeGreaterThan(0);
+  for (const f of files) {
+    const text = fs.readFileSync(f, "utf-8");
+    expect(/vitest|jest/i.test(text)).toBe(false);
+  }
+}
+
 describe("generateTypeScript", () => {
   let tmpDir: string;
 
@@ -791,13 +815,16 @@ describe("generateTypeScript", () => {
     expect(content).toContain('"type": "module"');
   });
 
-  it("includes @vitest/coverage-v8 in devDependencies", () => {
+  it("declares test-bootstrap and the node:test script, not a third-party runner", () => {
     generateTypeScript(tmpDir, "my-pkg", "library", "A test package", "", [], []);
-    const content = fs.readFileSync(
-      path.join(tmpDir, "package.json"),
-      "utf-8",
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, "package.json"), "utf-8"),
     );
-    expect(content).toContain('"@vitest/coverage-v8": "^3.0.0"');
+    expect(pkg.devDependencies["@coding-adventures/test-bootstrap"]).toBe(
+      "file:../test-bootstrap",
+    );
+    expect(pkg.scripts.test).toBe(TS_TEST_SCRIPT);
+    expect(pkg.scripts["test:coverage"]).toBe(TS_TEST_SCRIPT);
   });
 
   it("creates package.json with file: deps for direct dependencies", () => {
@@ -813,30 +840,127 @@ describe("generateTypeScript", () => {
     );
   });
 
-  it("creates BUILD that chain-installs transitive deps", () => {
+  it("creates BUILD that builds test-bootstrap then chain-installs transitive deps", () => {
     generateTypeScript(tmpDir, "my-pkg", "library", "A test", "", ["logic-gates"], [
       "directed-graph",
       "logic-gates",
     ]);
     const content = fs.readFileSync(path.join(tmpDir, "BUILD"), "utf-8");
-    expect(content).toContain("npm ci --quiet");
-    expect(content).toContain("npx vitest run --coverage");
+    expect(content).toBe(
+      [
+        "# build-tool: deps=typescript/test-bootstrap",
+        "npm ci --prefix ../test-bootstrap --silent",
+        "npm run build --prefix ../test-bootstrap",
+        "npm ci --prefix ../directed-graph --silent",
+        "npm run build --prefix ../directed-graph",
+        "npm ci --prefix ../logic-gates --silent",
+        "npm run build --prefix ../logic-gates",
+        "npm ci --silent",
+        "npm run build",
+        "npm test",
+        "",
+      ].join("\n"),
+    );
+    expect(
+      fs.readFileSync(path.join(tmpDir, "BUILD_windows"), "utf-8"),
+    ).toBe(content);
   });
 
   it("creates simple BUILD when no deps", () => {
     generateTypeScript(tmpDir, "my-pkg", "library", "A test", "", [], []);
     const content = fs.readFileSync(path.join(tmpDir, "BUILD"), "utf-8");
-    expect(content).toBe("npm ci --quiet\nnpx vitest run --coverage\n");
+    expect(content).toBe(
+      "# build-tool: deps=typescript/test-bootstrap\n" +
+        "npm ci --prefix ../test-bootstrap --silent\n" +
+        "npm run build --prefix ../test-bootstrap\n" +
+        "npm ci --silent\nnpm run build\nnpm test\n",
+    );
   });
 
-  it("creates vitest.config.ts with v8 coverage", () => {
+  it("creates tests/resolve-ts.mjs and no runner config files", () => {
     generateTypeScript(tmpDir, "my-pkg", "library", "A test", "", [], []);
-    const content = fs.readFileSync(
-      path.join(tmpDir, "vitest.config.ts"),
+    const hook = fs.readFileSync(
+      path.join(tmpDir, "tests", "resolve-ts.mjs"),
       "utf-8",
     );
-    expect(content).toContain('provider: "v8"');
-    expect(content).toContain("lines: 80");
+    expect(hook).toContain('import { register } from "node:module";');
+    expect(hook).toContain("ERR_MODULE_NOT_FOUND");
+    expect(fs.existsSync(path.join(tmpDir, "vitest.config.ts"))).toBe(false);
+    const test = fs.readFileSync(
+      path.join(tmpDir, "tests", "my-pkg.test.ts"),
+      "utf-8",
+    );
+    expect(test).toContain('from "@coding-adventures/test-bootstrap"');
+  });
+
+  it("emits no vitest or jest anywhere for libraries", () => {
+    generateTypeScript(tmpDir, "my-pkg", "library", "A test", "", ["logic-gates"], [
+      "logic-gates",
+    ]);
+    expectNoLegacyRunner(tmpDir);
+  });
+
+  it("emits no vitest or jest anywhere for programs", () => {
+    generateTypeScript(tmpDir, "my-app", "program", "A test app", "", ["logic-gates"], [
+      "logic-gates",
+    ]);
+    expectNoLegacyRunner(tmpDir);
+  });
+
+  it("refuses a non-kebab transitive dependency before writing BUILD", () => {
+    // Transitive names come from other packages' package.json files, not the
+    // validated CLI, and every BUILD line is run by a shell in CI.
+    expect(() =>
+      generateTypeScript(tmpDir, "my-lib", "library", "A lib", "", [], ["ok-dep", "bad; rm -rf ~"]),
+    ).toThrow(/unsafe dependency path/);
+    expect(() =>
+      generateTypeScript(tmpDir, "my-app", "program", "An app", "", [], ["$(id)"]),
+    ).toThrow(/unsafe dependency path/);
+  });
+
+  it("JSON-escapes quotes and backslashes in the package.json description", () => {
+    const description = 'says "hi" and \\ back';
+    for (const kind of ["library", "program"] as const) {
+      const dir = path.join(tmpDir, kind);
+      generateTypeScript(dir, "my-pkg", kind, description, "", [], []);
+      const pkg = JSON.parse(fs.readFileSync(path.join(dir, "package.json"), "utf-8"));
+      expect(pkg.description).toBe(description);
+    }
+  });
+
+  it("program points direct dependencies at packages/typescript, not siblings", () => {
+    // A program lives in programs/typescript/<name>; a sibling `file:../dep`
+    // would resolve to another program, so libraries are three levels up.
+    generateTypeScript(tmpDir, "my-app", "program", "A test app", "", ["logic-gates"], [
+      "logic-gates",
+    ]);
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, "package.json"), "utf-8"),
+    );
+    expect(pkg.dependencies["@coding-adventures/logic-gates"]).toBe(
+      "file:../../../packages/typescript/logic-gates",
+    );
+  });
+
+  it("program uses node:test, test-bootstrap and the deeper relative paths", () => {
+    generateTypeScript(tmpDir, "my-app", "program", "A test app", "", [], ["logic-gates"]);
+    const pkg = JSON.parse(
+      fs.readFileSync(path.join(tmpDir, "package.json"), "utf-8"),
+    );
+    expect(pkg.scripts.test).toBe(TS_PROGRAM_TEST_SCRIPT);
+    expect(pkg.devDependencies["@coding-adventures/test-bootstrap"]).toBe(
+      "file:../../../packages/typescript/test-bootstrap",
+    );
+    const build = fs.readFileSync(path.join(tmpDir, "BUILD"), "utf-8");
+    expect(build.startsWith("# build-tool: deps=typescript/test-bootstrap\n")).toBe(true);
+    expect(build).toContain(
+      "npm ci --prefix ../../../packages/typescript/test-bootstrap --silent",
+    );
+    expect(build).toContain("npm ci --prefix ../../../packages/typescript/logic-gates --silent");
+    expect(fs.readFileSync(path.join(tmpDir, "BUILD_windows"), "utf-8")).toBe(build);
+    expect(fs.existsSync(path.join(tmpDir, "tests", "resolve-ts.mjs"))).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, "tests", "app-heading.test.ts"))).toBe(true);
+    expect(fs.existsSync(path.join(tmpDir, "src", "app-heading.ts"))).toBe(true);
   });
 
   it("creates tsconfig.json", () => {
@@ -1722,7 +1846,9 @@ describe("scaffoldOne", () => {
     );
     expect(fs.existsSync(path.join(pkgDir, "package.json"))).toBe(true);
     expect(fs.existsSync(path.join(pkgDir, "tsconfig.json"))).toBe(true);
-    expect(fs.existsSync(path.join(pkgDir, "vitest.config.ts"))).toBe(true);
+    expect(fs.existsSync(path.join(pkgDir, "tests", "resolve-ts.mjs"))).toBe(true);
+    expect(fs.existsSync(path.join(pkgDir, "vitest.config.ts"))).toBe(false);
+    expect(fs.existsSync(path.join(pkgDir, "BUILD_windows"))).toBe(true);
     expect(fs.existsSync(path.join(pkgDir, "src", "index.ts"))).toBe(true);
     expect(
       fs.existsSync(path.join(pkgDir, "tests", "test-pkg.test.ts")),
