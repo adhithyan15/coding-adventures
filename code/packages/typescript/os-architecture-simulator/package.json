@@ -19,12 +19,13 @@
   },
   "scripts": {
     "build": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/core.test.ts tests/machine.test.ts && vitest run tests/isa-adapter.test.ts"
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@types/node": "^22.20.7",
-    "typescript": "~5.9.3",
-    "vitest": "~4.1.11"
+    "typescript": "~5.9.3"
   },
   "dependencies": {
     "@coding-adventures/cpu-simulator": "file:../cpu-simulator",

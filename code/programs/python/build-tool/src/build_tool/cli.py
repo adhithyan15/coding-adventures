@@ -407,7 +407,12 @@ def main(argv: list[str] | None = None) -> int:
                 if f != CI_WORKFLOW_PATH
                 for prefix in SHARED_PREFIXES
             )
-            if shared_changed:
+            if args.force:
+                # ci.yml already asked for a full rebuild. Mapping the
+                # remaining files to packages would replace that answer with
+                # a narrower one (an empty set when ci.yml changed alone).
+                pass
+            elif shared_changed:
                 print("Git diff: shared files changed -- rebuilding everything")
                 args.force = True
                 affected_set = None

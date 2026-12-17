@@ -4,5 +4,5 @@
     "strict": true, "esModuleInterop": true, "noEmit": true,
     "skipLibCheck": true, "resolveJsonModule": true
   },
-  "include": ["src/**/*.ts", "tests/**/*.ts", "examples/**/*.ts", "vitest.config.ts"]
+  "include": ["src/**/*.ts", "tests/**/*.ts", "examples/**/*.ts"]
 }

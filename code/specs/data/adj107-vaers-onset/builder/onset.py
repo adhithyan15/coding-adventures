@@ -78,9 +78,18 @@ PHRASE = re.compile(
     re.I)
 
 
+#: A digit run longer than this is read as BIG, not converted: int() of a 4,300-digit string
+#: raises (CPython's conversion limit) and a long run costs quadratic time. No onset interval
+#: has ten digits, so BIG only has to be larger than any real one (security review round 2).
+MAX_DIGITS = 9
+BIG = 10**MAX_DIGITS
+
+
 def _num(s: str) -> int:
     s = s.lower()
-    return int(s) if s.isdigit() else NUM[s]
+    if s.isdigit():
+        return int(s) if len(s) <= MAX_DIGITS else BIG
+    return NUM[s]
 
 
 def _unit_interval(k: int, u: str) -> tuple[int, int]:

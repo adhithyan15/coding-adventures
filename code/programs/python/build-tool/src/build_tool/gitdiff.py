@@ -34,6 +34,7 @@ from __future__ import annotations
 import subprocess
 from pathlib import Path
 
+from build_tool.gitexec import diff_commits
 from build_tool.glob_match import match_path, validate_pattern
 
 
@@ -71,22 +72,16 @@ def get_changed_files(
         List of changed file paths relative to repo_root.
         Empty list if the diff command fails (e.g., no common ancestor).
     """
-    command = ["git", "diff", "--no-renames", "--name-only", "-z"]
+    # diff_commits hardens the command (see gitexec.py): the repository's own
+    # .git/config cannot make it run a program, fetch, or read the work tree.
+    options = ("--no-renames", "--name-only", "-z")
     try:
-        result = subprocess.run(
-            [*command, f"{diff_base}...HEAD", "--"],
-            capture_output=True,
-            cwd=repo_root,
-            timeout=30,
-        )
+        result = diff_commits(repo_root, diff_base, "HEAD", *options, timeout=30)
         if result.returncode != 0:
             # Fallback: try two-dot diff (for when three-dot fails,
             # e.g., shallow clones or missing remote refs)
-            result = subprocess.run(
-                [*command, diff_base, "HEAD", "--"],
-                capture_output=True,
-                cwd=repo_root,
-                timeout=30,
+            result = diff_commits(
+                repo_root, diff_base, "HEAD", *options, merge_base=False, timeout=30
             )
             if result.returncode != 0:
                 return []
