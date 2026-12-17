@@ -1,6 +1,0 @@
-{
-  "manifest": "code/programs/typescript/forme-hello-world/package.json",
-  "legacy_names": [
-    "vitest"
-  ]
-}

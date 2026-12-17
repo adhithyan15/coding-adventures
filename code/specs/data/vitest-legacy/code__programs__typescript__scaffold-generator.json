@@ -1,7 +1,0 @@
-{
-  "manifest": "code/programs/typescript/scaffold-generator/package.json",
-  "legacy_names": [
-    "@vitest/coverage-v8",
-    "vitest"
-  ]
-}

@@ -1,8 +1,0 @@
-{
-  "manifest": "code/programs/typescript/hello-world-extension/package.json",
-  "legacy_names": [
-    "@vitest/coverage-v8",
-    "jsdom",
-    "vitest"
-  ]
-}
