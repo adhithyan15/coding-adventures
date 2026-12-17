@@ -84,6 +84,8 @@ export const NOW_BUILDING_LIMITS = {
   inProgressBytes: 5 * 1024,
   /** Bytes of rows in the open-PR list. */
   openPrsBytes: 7 * 1024,
+  /** "Applied later" PR links kept per lesson on a capped lesson list. */
+  laterPrs: 3,
   /**
    * The compact form shown on /factory/ (a `perGroup` cap).  The front page is
    * scored by Lighthouse on document bytes, and the full feed already has its
@@ -92,8 +94,6 @@ export const NOW_BUILDING_LIMITS = {
    * at most `compactFeedBytes` of rows, plus `compactInProgress` backlog rows in
    * at most `compactInProgressBytes`.  Everything else is one link away.
    */
-  /** "Applied later" PR links kept per lesson on a capped lesson list. */
-  laterPrs: 3,
   compactGroups: 3,
   compactFeedBytes: 4 * 1024,
   compactInProgress: 3,
