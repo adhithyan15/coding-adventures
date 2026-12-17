@@ -20,7 +20,8 @@
  * strips "__sort_" columns from the final result.
  */
 
-import type { ASTNode, Token } from "@coding-adventures/parser";
+import type { ASTNode } from "@coding-adventures/parser";
+import type { Token } from "@coding-adventures/lexer";
 import { isASTNode } from "@coding-adventures/parser";
 import type {
   AggregateSpec,
@@ -793,7 +794,7 @@ function parseColDef(node: ASTNode): ColumnDefinition {
   return { name, dataType, notNull, primaryKey, unique, defaultValue };
 }
 
-function parseValueList(node: ASTNode | (readonly (ASTNode | Token)[])): Expr[] {
+function parseValueList(node: ASTNode | Token | (readonly (ASTNode | Token)[])): Expr[] {
   if (Array.isArray(node) || (node && typeof (node as ASTNode).ruleName === "undefined")) {
     // It's already children array
     const exprs: Expr[] = [];

@@ -13,3 +13,6 @@ export * from "./pbt.js";
 export * from "./fuzz.js";
 export * from "./warrant.js";
 export * from "./sat.js";
+export * from "./equality.js";
+export * from "./mock.js";
+export * from "./each.js";

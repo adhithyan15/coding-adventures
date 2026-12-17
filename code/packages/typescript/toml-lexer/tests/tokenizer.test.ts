@@ -31,7 +31,7 @@
  *  11. **Error cases** -- invalid characters
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { tokenizeTOML } from "../src/tokenizer.js";
 
 /**
@@ -152,12 +152,14 @@ describe("multi-line basic strings (triple double-quoted)", () => {
     expect(tokens[0].value).toBe("hello");
   });
 
-  it.each([
+  for (const [source, expected] of [
     ['"""x""""', 'x"'],
     ['"""x"""""', 'x""'],
-  ])("retains delimiter-adjacent quotes in %s", (source, expected) => {
-    expect(tokenizeTOML(source)[0].value).toBe(expected);
-  });
+  ] as const) {
+    it(`retains delimiter-adjacent quotes in ${source}`, () => {
+      expect(tokenizeTOML(source)[0].value).toBe(expected);
+    });
+  }
 
   it("rejects a lone carriage return in a multi-line basic string", () => {
     expect(() => tokenizeTOML('"""x\ry"""')).toThrow();
@@ -175,12 +177,14 @@ describe("multi-line literal strings (triple single-quoted)", () => {
     expect(tokens[0].value).toBe("hello\nworld");
   });
 
-  it.each([
+  for (const [source, expected] of [
     ["'''x''''", "x'"],
     ["'''x'''''", "x''"],
-  ])("retains delimiter-adjacent quotes in %s", (source, expected) => {
-    expect(tokenizeTOML(source)[0].value).toBe(expected);
-  });
+  ] as const) {
+    it(`retains delimiter-adjacent quotes in ${source}`, () => {
+      expect(tokenizeTOML(source)[0].value).toBe(expected);
+    });
+  }
 
   it("rejects a lone carriage return in a multi-line literal string", () => {
     expect(() => tokenizeTOML("'''x\ry'''")).toThrow();

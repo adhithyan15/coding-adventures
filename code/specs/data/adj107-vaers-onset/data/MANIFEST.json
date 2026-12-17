@@ -1,0 +1,15 @@
+{
+  "comment": "Digests and sizes of owner-supplied VAERS yearly zips. No data. The builder refuses any zip not listed here (README 2.2).",
+  "zips": {
+    "2019VAERSData.zip": {
+      "year": "2019",
+      "bytes": 12329658,
+      "sha256": "76a3690ea224a69067217e694f7a39e0e045d87e2ed86168218c0e9f7051e1dd",
+      "members": {
+        "2019VAERSDATA.csv": 45917834,
+        "2019VAERSSYMPTOMS.csv": 5208317,
+        "2019VAERSVAX.csv": 4925316
+      }
+    }
+  }
+}
