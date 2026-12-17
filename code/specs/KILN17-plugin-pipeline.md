@@ -139,10 +139,11 @@ hooks are added by amending this table, with a changelog shard in the
 | `expand` | `waterfall`, **owning pack only** | declaration, deps, tools → graph fragment (§5) | The pack's rule produces the package's steps |
 | `extend` | `append` | graph fragment → added fragments | Cross-cutting plugins add steps to the packages they declare |
 | `render` | `one` | graph fragment, host → `kiln.front/1` | Legacy BUILD front rendering, on legacy hosts only |
-| `verify` | `parallel`, cross-cutting, additive | package graph → evidence steps | Add steps producing `kiln.evidence/1`: Warrant-generated tests, property and fuzz runs, proofs, capability audits (KILN18 §5) |
+| `verify` | `parallel`, cross-cutting, additive | package graph → evidence steps | Add steps producing `kiln.evidence/1`: Warrant-generated tests, property and fuzz runs, proofs, capability audits (KILN18 §5). Same rules as `extend`: additive, scoped by the host, no edges into existing nodes. The core stamps each piece of evidence's subject and producer |
 | `assure` | `series`, core-owned | evidence → VER01 assurance report | Fold evidence into the package's report |
-| `gate` | `one`, core-owned, `required` | assurance report → verdict | Fail closed, with policy read from a protected ref |
-| `cutoff` | `one`, **reserved and disabled** | — | The future certificate-based dependency cutoff (KILN-BACKLOG D0). The core answers "no cutoff" and refuses taps until an owner-accepted spec enables it |
+| `gate` | `one`, core-owned, `required` | assurance report, policy → verdict | Fail closed. The policy is a keyed input artifact read from a protected ref, and names which producers may satisfy each claim (KILN18 §5.2) |
+| `cutoff` | `one`, **reserved and disabled** | — | The future certificate-based dependency cutoff (KILN-BACKLOG D0). The core answers "no cutoff" and refuses taps. Enabling it takes a core code change and a KILN02 semantics bump, never a flag or configuration |
+| `export` | `one` per format | planned graph → CI configuration | Exporters such as GitHub Actions YAML; generated files are reviewed, drift-checked and never committed by Kiln (KILN18 §5.3) |
 | `run:done` | `event` | redacted event snapshot → reports | Timing, summaries, dashboards |
 
 **Who may tap what.** Kiln enforces the restrictions in the type column.
@@ -649,6 +650,10 @@ Each guard has a negative control that MUST trip it.
 | Memo verification | a hit is used without CAS presence and verification | corrupt one CAS object; the hit must miss |
 | Observe isolation | an observer's output becomes an input, or an observer affects the build | a step declaring an `observe` report as input; an observer that writes a tracked file |
 | Bounds | any cap is exceeded without an error | an infinite loop; a 1 GiB output; a `map` over a million elements |
+| Evidence producer | evidence from a producer the gate policy does not name satisfies a claim | a cross-cutting `verify` tap emitting "capability audit: pass" for every package |
+| Evidence subject | evidence counts for inputs its invocation did not consume | a step whose claim names an artifact it never read |
+| Gate policy key | a memoized verdict survives a policy change | tighten the policy; the next run must re-gate |
+| Cutoff disabled | a tap on `cutoff` registers, or the planner's skip path reads the hook | a plugin tapping `cutoff`; a configuration value that tries to enable it |
 
 ## 12. Amendments to existing specs
 
