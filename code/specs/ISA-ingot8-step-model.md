@@ -407,7 +407,12 @@ from the text above, each recorded here because the contract is amended in the s
    program counters (`63 * 500` cases). For states the oracles cannot reach (arbitrary stacks and
    flags), `tests/model.rs` asserts *frame conditions* derived from the table class (nothing
    changes but what the class says), halted and halted+fault stutters, and loops the ALU forms over
-   all 16 prior `CY z s p` patterns. Nothing is claimed at `checked`.
+   all 16 prior `CY z s p` patterns; `step_lanes` is compared lane by lane with `step` over 64
+   distinct cases; every `OpInfo` column equals the table's. **Program counter on illegal states:**
+   every running instruction ends with the program counter masked to 14 bits (a popped wide return
+   address included), the other stack words pass through unchanged, and a halted or faulting step
+   returns the state as it was; this changes nothing on reachable states. Nothing is claimed at
+   `checked`.
 7. **Disagreements found with the oracles: none unplanned.** The by-design differences (section 4
    "Undefined", "Halted"; section 6, F13) are tagged and counted by the harness, not hidden. No oracle
    crate was edited.

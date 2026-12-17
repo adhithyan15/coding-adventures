@@ -107,6 +107,12 @@ impl Duo {
     /// Run `n` instructions from reset and compare.
     fn run_from_reset(&mut self, n: usize, name: &str) {
         self.reset();
+        self.step_n(n);
+        self.compare(name);
+    }
+
+    /// Execute `n` instructions on every machine.
+    fn step_n(&mut self, n: usize) {
         for _ in 0..n {
             self.m.step();
             self.sim.step().expect("simulator");
@@ -114,6 +120,9 @@ impl Duo {
                 g.step().expect("gate-level");
             }
         }
+    }
+
+    fn compare(&self, name: &str) {
         light!(self.m, self.sim, format!("{name} (simulator)"));
         if let Some(g) = self.gate.as_ref() {
             light!(self.m, **g, format!("{name} (gate-level)"));
@@ -342,19 +351,27 @@ impl Duo {
         }
     }
 
-    /// Load `prelude(regs) ++ tail`, optionally put `mem` at `M`, run the seven `MVI`s and the
-    /// instruction, and compare registers, flags, memory at `M` and the output latches.
+    /// Load `prelude(regs) ++ tail` at `0x1000` behind a `JMP 0x1000` at address 0, run the jump,
+    /// **then** put `mem` at `M` (so every address, `0x0000` included, really receives it: the
+    /// program is nowhere near), run the seven `MVI`s and the instruction, and compare registers,
+    /// flags, memory at `M` and the output latches.
     fn one(&mut self, regs: [u8; 7], tail: &[u8], mem: Option<u8>, name: &str) {
         let mut p = prelude(regs);
         p.extend_from_slice(tail);
-        self.load(&p);
+        for (i, &v) in [0x7Cu8, 0x00, 0x10].iter().enumerate() {
+            self.poke(i as u16, v);
+        }
+        for (i, &v) in p.iter().enumerate() {
+            self.poke(0x1000 + i as u16, v);
+        }
+        self.reset();
+        self.step_n(1);
         let m_at = (u16::from(regs[4] & 0x3F) << 8) | u16::from(regs[5]);
         if let Some(v) = mem {
-            if usize::from(m_at) >= p.len() {
-                self.poke(m_at, v);
-            }
+            self.poke(m_at, v);
         }
-        self.run_from_reset(8, name);
+        self.step_n(8);
+        self.compare(name);
         self.assert_memory_byte(m_at, name);
         self.assert_latches(name);
     }

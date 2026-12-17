@@ -493,9 +493,11 @@ fn target(e: &Ext) -> u16 {
 
 /// One instruction. Total: every state and every [`Ext`] gives a result; there is no panic path
 /// and no error. (A state that breaks the invariants of [`State::check`] is the caller's
-/// responsibility; the result is still computed. A running instruction masks the program counter
-/// it computes to 14 bits, but a halted or faulting step returns the state unchanged, so a wide
-/// word stays wide there.)
+/// responsibility; the result is still computed. **Every running instruction ends with the
+/// program counter masked to 14 bits**, a popped return address included; the other stack words
+/// pass through the shifts unchanged, and a halted or faulting step returns the state unchanged,
+/// so a wide word stays wide there. On reachable states every word is already 14 bits, so the
+/// mask changes nothing.)
 ///
 /// Rules, in the order the contract states them:
 ///
@@ -640,6 +642,8 @@ pub fn step(s: &State, e: &Ext) -> Step {
         Op::Hlt => n.halted = true,
     }
 
+    // A popped return address may be wide only on an illegal state; the program counter never is.
+    n.stack[0] &= ADDR_MASK;
     Step { next: n, fx }
 }
 

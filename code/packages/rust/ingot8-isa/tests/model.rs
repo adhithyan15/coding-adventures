@@ -626,21 +626,28 @@ fn the_63_undefined_bytes_fault_atomically_from_a_rich_state() {
 
 #[test]
 fn a_halted_state_ignores_every_byte() {
-    let mut s = st(0x40, 7, flags(true, true, true, true));
-    s.halted = true;
-    for b in 0..=255u8 {
-        let r = step(
-            &s,
-            &Ext {
-                b0: b,
-                b1: 1,
-                b2: 2,
-                mval: 3,
-                pin: 4,
-            },
-        );
-        assert_eq!(r.next, s);
-        assert_eq!(r.fx, Fx::default());
+    for depth in 0..=7u8 {
+        for fault in [false, true] {
+            let mut s = st(0x40, 7, flags(true, true, true, true));
+            s.stack[1] = 0x123;
+            s.depth = depth;
+            s.halted = true;
+            s.fault = fault;
+            for b in 0..=255u8 {
+                let r = step(
+                    &s,
+                    &Ext {
+                        b0: b,
+                        b1: 1,
+                        b2: 2,
+                        mval: 3,
+                        pin: 4,
+                    },
+                );
+                assert_eq!(r.next, s, "{b:#04x} depth {depth} fault {fault}");
+                assert_eq!(r.fx, Fx::default(), "{b:#04x} depth {depth} fault {fault}");
+            }
+        }
     }
 }
 
@@ -706,14 +713,47 @@ fn state_checks_and_hostile_constructors() {
 
 #[test]
 fn step_never_panics_on_illegal_states() {
-    // Depth 200, wide words, fault without halt: the result is computed, nothing panics.
-    let mut s = st(0xFFFF, 1, Flags::default());
-    s.depth = 200;
-    s.stack = [0xFFFF; 8];
-    s.fault = true;
-    for b in 0..=255u8 {
-        let _ = step(&s, &ext(b, 0xFF, 0xFF));
+    // Depth 200, wide words, fault without halt: the result is computed, nothing panics. Every
+    // running (defined) instruction ends with the program counter masked to 14 bits, a popped wide
+    // return address included; an undefined byte returns the state unchanged, wide word and all.
+    for depth in [0u8, 3, 7, 200] {
+        for wide in 0..=8usize {
+            // wide = 8: every word wide; otherwise only word `wide`
+            let mut s = st(0x1234, 1, Flags::default());
+            s.depth = depth;
+            s.fault = true;
+            for (i, w) in s.stack.iter_mut().enumerate() {
+                *w = if wide == 8 || i == wide {
+                    0xFFFF
+                } else {
+                    0x0100 + i as u16
+                };
+            }
+            for b in 0..=255u8 {
+                let r = step(&s, &ext(b, 0xFF, 0xFF));
+                if decode(b).is_defined() {
+                    assert!(
+                        r.next.pc() <= 0x3FFF,
+                        "{b:#04x} depth {depth} wide {wide}: pc {:#06x}",
+                        r.next.pc()
+                    );
+                } else {
+                    assert_eq!(
+                        r.next.stack, s.stack,
+                        "{b:#04x}: undefined leaves the stack"
+                    );
+                }
+            }
+        }
     }
+    // The case the masking exists for: a taken return pops a wide word 1 into the program counter.
+    let mut s = st(0x10, 0, Flags::default());
+    s.stack[1] = 0xFFFF;
+    assert_eq!(step(&s, &ext(0x3F, 0, 0)).next.pc(), 0x3FFF);
+    // A halted state is returned as it is, wide word included.
+    s.halted = true;
+    s.stack[0] = 0xFFFF;
+    assert_eq!(step(&s, &ext(0x3F, 0, 0)).next, s);
 }
 
 #[test]
@@ -834,6 +874,45 @@ fn lanes_step_independent_cases() {
         assert_eq!(r.next.a(), 1u8.wrapping_add(i as u8));
     }
     assert_eq!(step_lanes(&[]).unwrap().len(), 0);
+    // Distinct states and bytes per lane, halted and faulting lanes among them: each lane is
+    // exactly `step` of its own case, and no lane influences another.
+    let mut mixed = Vec::new();
+    for i in 0..LANES_FOR_TEST {
+        let mut t = st(
+            0x40 + i as u16,
+            (i * 7) as u8,
+            flags(i % 2 == 0, i % 3 == 0, i % 5 == 0, i % 7 == 0),
+        );
+        t.set_reg(H, (i * 3) as u8);
+        t.set_reg(L, (i * 11) as u8);
+        t.depth = (i % 8) as u8;
+        t.stack[1] = 0x200 + i as u16;
+        if i % 7 == 3 {
+            t.halted = true;
+        }
+        if i % 11 == 5 {
+            t.halted = true;
+            t.fault = true;
+        }
+        mixed.push(Case {
+            state: t,
+            ext: Ext {
+                b0: ((i * 37 + 11) % 256) as u8,
+                b1: (i * 5) as u8,
+                b2: (i * 13) as u8,
+                mval: (i * 17) as u8,
+                pin: (i * 19) as u8,
+            },
+        });
+    }
+    let out = step_lanes(&mixed).unwrap();
+    assert_eq!(out.len(), mixed.len());
+    assert!(mixed.iter().any(|c| c.state.halted && !c.state.fault));
+    assert!(mixed.iter().any(|c| c.state.fault));
+    assert!(mixed.iter().any(|c| !c.state.halted));
+    for (i, (c, r)) in mixed.iter().zip(&out).enumerate() {
+        assert_eq!(*r, step(&c.state, &c.ext), "lane {i}");
+    }
     let too_many = vec![cases[0]; 65];
     assert_eq!(step_lanes(&too_many), Err(MachineError::TooManyLanes(65)));
 }
@@ -891,7 +970,7 @@ fn effect_record_of_every_byte_is_the_table_derived_canonical_form() {
             let mut h = s;
             h.halted = true;
             h.fault = fault;
-            for b in [0x00u8, 0x04, 0x7C, 0x76, 0x3F, 0xFF] {
+            for b in 0..=255u8 {
                 let r = step(&h, &Ext { b0: b, ..e });
                 assert_eq!(r.next, h, "halted stutter (fault {fault}) of {b:#04x}");
                 assert_eq!(
@@ -1075,4 +1154,131 @@ fn machine_load_at_a_start_run_bounds_and_error_text() {
         StateError::FaultWithoutHalt.to_string(),
         "fault is set but halted is not"
     );
+}
+
+#[test]
+fn from_parts_returns_exactly_what_it_was_given() {
+    let f = flags(true, false, true, false);
+    let stack = [0x3FFF, 1, 2, 3, 4, 5, 6, 7];
+    let regs = [1, 2, 3, 4, 5, 6, 7];
+    let s = State::from_parts(regs, f, stack, 5, true, true).unwrap();
+    assert_eq!(*s.regs(), regs);
+    assert_eq!(s.flags, f);
+    assert_eq!(s.stack, stack);
+    assert_eq!((s.depth, s.halted, s.fault), (5, true, true));
+    let s = State::from_parts(regs, f, stack, 0, false, false).unwrap();
+    assert_eq!((s.depth, s.halted, s.fault), (0, false, false));
+}
+
+/// `check` reports the wide word first (the lowest index), then the depth, then fault-without-halt.
+#[test]
+fn state_check_error_precedence() {
+    let mut s = State::reset();
+    s.stack[3] = 0x4000;
+    s.stack[6] = 0x8000;
+    s.depth = 9;
+    s.fault = true;
+    assert_eq!(
+        s.check(),
+        Err(StateError::WideStackWord {
+            index: 3,
+            value: 0x4000
+        })
+    );
+    s.stack = [0; 8];
+    assert_eq!(s.check(), Err(StateError::DepthTooLarge(9)));
+    s.depth = 7;
+    assert_eq!(s.check(), Err(StateError::FaultWithoutHalt));
+    s.halted = true;
+    assert_eq!(s.check(), Ok(()));
+}
+
+/// `run` counts the faulting step (as it counts a `HLT`), and stops there.
+#[test]
+fn run_counts_a_faulting_step() {
+    let mut m = Machine::new();
+    m.poke(0, 0x00); // INR B
+    m.poke(1, 0x04); // undefined
+    assert_eq!(m.run(10), 2);
+    assert!(m.state.halted && m.state.fault);
+    assert_eq!(m.state.pc(), 1, "the program counter is not advanced");
+    assert_eq!(m.run(10), 0);
+}
+
+/// Every `OpInfo` column is the committed table's column, byte by byte (spec 11.4: `OpInfo`
+/// carries every column).
+#[test]
+fn opinfo_passes_every_table_column_through() {
+    let t = ingot8_isa_table_check::committed();
+    let mut with_port = 0;
+    let mut with_cond = 0;
+    let mut with_src = 0;
+    for b in 0..=255u8 {
+        let (i, r) = (info(b), t.row(b));
+        assert_eq!(i.byte, r.byte);
+        assert_eq!(i.defined, r.defined, "{b:#04x}");
+        assert_eq!(usize::from(i.length), r.length, "{b:#04x}");
+        assert_eq!(i.mnemonic, r.mnemonic, "{b:#04x}");
+        assert_eq!(i.class.name(), r.class, "{b:#04x}");
+        assert_eq!(i.dst, r.dst, "{b:#04x} dst");
+        assert_eq!(i.src, r.src, "{b:#04x} src");
+        assert_eq!(i.cond, r.cond, "{b:#04x} cond");
+        assert_eq!(i.sense, r.sense, "{b:#04x} sense");
+        assert_eq!(i.port, r.port, "{b:#04x} port");
+        assert_eq!(i.mem, r.mem, "{b:#04x} mem");
+        assert_eq!(usize::from(i.cycles), r.cycles, "{b:#04x} cycles");
+        assert_eq!(i.bus, r.bus, "{b:#04x} bus");
+        with_port += usize::from(r.port.is_some());
+        with_cond += usize::from(r.cond.is_some());
+        with_src += usize::from(r.src.is_some() && r.class == "ALU");
+        // a port only on IN and OUT, a condition only on conditional transfers
+        assert_eq!(
+            i.port.is_some(),
+            matches!(i.class, Class::In | Class::Out),
+            "{b:#04x}: port only on IN/OUT"
+        );
+    }
+    assert_eq!(with_port, 12, "8 IN + 4 OUT");
+    assert!(with_cond >= 31 && with_src >= 56);
+    // all four flag letters occur as a condition, `P` included
+    for letter in ['C', 'Z', 'S', 'P'] {
+        assert!(
+            (0..=255u8).any(|b| info(b).cond == Some(letter)),
+            "condition {letter}"
+        );
+    }
+}
+
+/// F10: `IN` and `OUT` are port-decoded in the opcode: 8 `IN` opcodes (ports 0..7) and 4 `OUT`
+/// (fields 17, 21, 25, 29), of which two write a latch (F4).
+#[test]
+fn f10_ports_are_decoded_in_the_opcode() {
+    let ins: Vec<u8> = (0..=255u8)
+        .filter(|&b| decode(b).class() == Class::In)
+        .collect();
+    let ports: Vec<u8> = ins.iter().map(|&b| info(b).port.unwrap()).collect();
+    assert_eq!(ports, (0..8).collect::<Vec<u8>>());
+    for &b in &ins {
+        let mut e = ext(b, 0, 0);
+        e.pin = 0xA5 ^ b;
+        assert_eq!(step(&State::reset(), &e).next.a(), 0xA5 ^ b, "{b:#04x}");
+    }
+    let outs: Vec<u8> = (0..=255u8)
+        .filter(|&b| decode(b).class() == Class::Out)
+        .collect();
+    let fields: Vec<u8> = outs.iter().map(|&b| info(b).port.unwrap()).collect();
+    assert_eq!(fields, vec![17, 21, 25, 29]);
+    let mut writing = 0;
+    for &b in &outs {
+        let r = step(&State::reset(), &ext(b, 0, 0));
+        if r.fx.io_we {
+            writing += 1;
+            assert_eq!(
+                info(b).port.unwrap(),
+                r.fx.io_port,
+                "{b:#04x}: latch = field"
+            );
+        }
+    }
+    assert_eq!(writing, 2);
 }

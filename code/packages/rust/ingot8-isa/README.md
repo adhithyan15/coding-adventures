@@ -103,7 +103,7 @@ Nothing here is claimed at `checked`: that needs the symbolic form and the miter
 | a 2- or 3-byte instruction crossing `0x3FFF` (F13) | `TruncatedInstruction`, state unchanged | wraps modulo 2^14 |
 | a halted state | `Halted`, state unchanged | the same state, `fx` zero, one stutter clock |
 
-The oracle-ledger facts F4, F7 to F13 of ING07 are each pinned by a named test.
+The oracle-ledger facts F4 and F7 to F13 of ING07 are each pinned by a named test (F10 by `f10_ports_are_decoded_in_the_opcode`; the others in `tests/oracles.rs`).
 
 ## Limits, stated
 
@@ -114,8 +114,10 @@ The oracle-ledger facts F4, F7 to F13 of ING07 are each pinned by a named test.
   against the contract's formulas, not against an oracle. The same holds for the *frame
   conditions* on such states: they are asserted from the table class (`tests/model.rs`), not from
   an oracle.
-* A wide stack word (above 14 bits) is outside the invariants; a running instruction masks the
-  program counter it computes, a halted or faulting step returns the state unchanged.
+* A wide stack word (above 14 bits) is outside the invariants. Every running instruction ends with
+  the program counter masked to 14 bits (a popped wide return address included); the other stack
+  words pass through unchanged, and a halted or faulting step returns the state unchanged, so a
+  wide word stays wide there. Pinned by `step_never_panics_on_illegal_states`.
 * **Not bit-sliced.** `step_lanes` loops over the scalar `step`; the bit-sliced evaluation over
   `hw_proof::Concrete` belongs to the symbolic slice.
 * The table is **not independent of the decoder it will feed** (ING07 section 5).
