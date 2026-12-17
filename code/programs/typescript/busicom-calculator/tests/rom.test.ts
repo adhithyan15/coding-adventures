@@ -7,9 +7,9 @@
  * check the display buffer in RAM.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Intel4004GateLevel } from "@coding-adventures/intel4004-gatelevel";
-import { getBusicomROM, buildBusicomROM, ROM_ADDRESSES } from "./busicom-rom.js";
+import { getBusicomROM, buildBusicomROM, ROM_ADDRESSES } from "../src/rom/busicom-rom.js";
 
 describe("Busicom ROM", () => {
   // ==========================================================================

@@ -1,6 +1,6 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Intel4004GateLevel } from "@coding-adventures/intel4004-gatelevel";
-import { getBusicomROM } from "./busicom-rom.js";
+import { getBusicomROM } from "../src/rom/busicom-rom.js";
 
 describe("ROM debug", () => {
   it("should complete initialization and reach KEY_SCAN", () => {

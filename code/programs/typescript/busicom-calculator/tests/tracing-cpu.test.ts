@@ -8,9 +8,9 @@
  *   - Detects memory access
  */
 
-import { describe, it, expect } from "vitest";
-import { TracingCPU } from "./tracing-cpu.js";
-import { getBusicomROM } from "../rom/busicom-rom.js";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { TracingCPU } from "../src/cpu/tracing-cpu.js";
+import { getBusicomROM } from "../src/rom/busicom-rom.js";
 
 describe("TracingCPU", () => {
   // ==========================================================================
