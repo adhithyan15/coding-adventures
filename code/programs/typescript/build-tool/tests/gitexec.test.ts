@@ -221,9 +221,13 @@ function insideScannedRoots(target: string): boolean {
   });
 }
 
-// The members of process the tree may use. Like the module list, an
-// allowlist: Node adds members that start programs (execve, in 22.15).
-const PROCESS_MEMBERS = ["argv", "cwd", "env", "exit", "exitCode", "pid", "platform", "stdout", "stderr"];
+// Ambient objects whose every use is a hit, allowed only on exactly listed
+// lines (TOKEN_ALLOWED, RAW_ALLOWED). Recognising "safe" shapes failed
+// twice: Node adds launching members (process.execve), and JavaScript has
+// more assignment targets than a rule can list (`(process.env.PATH) = x`,
+// `process.env.PATH! = x`, destructuring and for-of targets). An exact line
+// allowlist makes every new use a reviewed change, whatever its syntax.
+const AMBIENT_NAMES = new Set(["process", "global", "Reflect"]);
 // Keys that reach the Function constructor or rewrite objects; as string
 // literals (`f["constructor"]`) they are hits like the names below.
 const REFLECTIVE_KEYS = new Set(["constructor", "prototype", "__proto__"]);
@@ -231,6 +235,7 @@ const REFLECTIVE_KEYS = new Set(["constructor", "prototype", "__proto__"]);
 // constructor without naming it (security review round 6).
 const ENUMERATING_NAMES = new Set([
   "getOwnPropertyNames", "getOwnPropertyDescriptors", "getOwnPropertySymbols", "setPrototypeOf",
+  "ownKeys",
 ]);
 // Names that reach a program or code by another road.
 const LAUNCH_NAMES = new Set([
@@ -285,9 +290,11 @@ const LAUNCH_NAMES = new Set([
  * on tokens and on raw text, so a builtin that runs code (repl,
  * inspector/promises, the test runner) cannot be imported unreviewed. A
  * relative path must resolve (through symlinks) under src/ or scripts/, so
- * `../../node_modules/...` cannot load code the ratchet never reads. And
- * `process` may be used only through `PROCESS_MEMBERS`, since Node adds
- * members that start programs (`process.execve`).
+ * `../../node_modules/...` cannot load code the ratchet never reads.
+ * `process`, `global` and `Reflect` are hits wherever they appear, and so
+ * is importing executor.ts (which runs arbitrary shell commands): the few
+ * uses the tree needs are listed line by line in TOKEN_ALLOWED and
+ * RAW_ALLOWED, so every new one is a reviewed change, whatever its syntax.
  *
  * Known gap: a property key computed in another statement
  * (`const k = "constr" + "uctor"; f[k](code)`) reaches the Function
@@ -579,25 +586,6 @@ function tokenize(source: string): Token[] {
   return tokens;
 }
 
-/** Whether the tokens from k on start an assignment (`=`, `+=`, `??=`, `++`). */
-function isAssignment(tokens: Token[], k: number): boolean {
-  const ops: string[] = [];
-  for (let j = k; j < tokens.length && j < k + 4; j += 1) {
-    const t = tokens[j];
-    if (t.kind !== "punct") break;
-    if (t.text === "++" || t.text === "--") return ops.length === 0;
-    if (t.text === "=") {
-      const comparison = tokens[j + 1]?.kind === "punct" && (tokens[j + 1] as { text: string }).text === "=";
-      // `<=` and `>=` compare; `<<=`, `>>=` and the rest assign.
-      const relational = ops.length === 1 && (ops[0] === "<" || ops[0] === ">");
-      return !comparison && !relational && !ops.includes("!") && !ops.includes("=");
-    }
-    if (!"+-*/%&|^?<>!".includes(t.text)) break;
-    ops.push(t.text);
-  }
-  return false;
-}
-
 function isNameToken(t: Token | undefined, text: string): boolean {
   return t?.kind === "name" && t.text === text;
 }
@@ -647,27 +635,14 @@ function launchSites(source: string, file = path.join(packageRoot, "src", "case.
       : (t.text === "import" || requirers.has(t.text)) && isPunct(next, "(") && at(k + 2)?.kind === "string"
         ? at(k + 2) : undefined;
     if (loaded?.kind === "string" && !allowedSpecifier(loaded.value, file)) found.add(t.line);
-    // process (and global) only as `process.<member>` or `process?.<member>`
-    // with a listed member: aliased, indexed, wrapped or handed on, it is a
-    // hit. A property named process (`x.process`) is not the global.
+    // process, global and Reflect anywhere (a property named process,
+    // `x.process`, is not the global). Listed lines live in TOKEN_ALLOWED.
     const property = isPunct(at(k - 1), ".") || isPunct(at(k - 1), "#");
-    if ((t.text === "process" || t.text === "global") && !property) {
-      const dot = isPunct(next, ".") ? k + 1
-        : isPunct(next, "?") && isPunct(at(k + 2), ".") ? k + 2 : -1;
-      const member = dot < 0 ? undefined : at(dot + 1);
-      const listed = t.text === "process" && member?.kind === "name" &&
-        PROCESS_MEMBERS.includes(member.text);
-      if (!listed) found.add(t.line);
-      // process.env only as a read of a named variable: a write (PATH,
-      // NODE_OPTIONS, GIT_*) steers the launchers, which inherit it.
-      if (listed && member?.kind === "name" && member.text === "env") {
-        const envAt = dot + 1;
-        const after = at(envAt + 1);
-        const named = (isPunct(after, ".") && at(envAt + 2)?.kind === "name") ||
-          (isPunct(after, "?") && isPunct(at(envAt + 2), ".") && at(envAt + 3)?.kind === "name");
-        const end = isPunct(after, ".") ? envAt + 3 : envAt + 4;
-        if (!named || isAssignment(tokens, end) || isName(at(k - 1), "delete")) found.add(t.line);
-      }
+    if (AMBIENT_NAMES.has(t.text) && !property) found.add(t.line);
+    // executor.ts runs arbitrary commands in a shell, so importing it is a
+    // launch too; only index.ts may (listed in TOKEN_ALLOWED).
+    if (loaded?.kind === "string" && /(?:^|\/)executor(?:\.[cm]?[jt]s)?$/.test(loaded.value)) {
+      found.add(t.line);
     }
     // `name("plain string")` or `name("plain string",)`.
     const plainCall = () => isPunct(at(k + 1), "(") && at(k + 2)?.kind === "string" &&
@@ -750,7 +725,7 @@ describe("ratchet", () => {
       ['const req = createRequire(import.meta.url);\nreq("../../lib/evil.mjs");', [2]],
       ['process.execve?.("/bin/sh", ["sh"]);', [1]],
       ['process?.execve("/bin/sh", ["sh"]);', [1]],
-      ['process.exit(1); process.env.X; process.stdout.write("x");', []],
+      ['process.exit(1); process.env.X; process.stdout.write("x");', [1]],
       // Round-5 review: process aliased or indexed, a literal reflective key.
       ["const p = [process][0];", [1]],
       ["const p = /**/process/**/ as unknown;", [1]],
@@ -770,8 +745,14 @@ describe("ratchet", () => {
       ["delete process.env.X;", [1]],
       ["Object.assign(process.env, extra);", [1]],
       ['process.env["PATH"] = dir;', [1]],
-      ["const out = process.env.GITHUB_OUTPUT;", []],
-      ["if (process.env.X === y || process.env.Y >= z) {}", []],
+      ["const out = process.env.GITHUB_OUTPUT;", [1]],
+      // Round-7 review: writes no operator list can recognise.
+      ["(process.env.PATH) = value;", [1]],
+      ["process.env.PATH! = value;", [1]],
+      ["({ PATH: process.env.PATH } = { PATH: value });", [1]],
+      ["for (process.env.PATH of [value]) break;", [1]],
+      ['import { executeBuilds } from "./executor.js";', [1]],
+      ["const keys = Reflect.ownKeys(value);", [1]],
       ["const x = obj.process;", []],
       ['import proc from "process";', [1]],
       ['import { Session } from "node:inspector/promises";', [1]],
@@ -816,11 +797,14 @@ describe("ratchet", () => {
   });
 
   it("finds launches only in gitexec.ts and executor.ts", () => {
-    const offenders = scannedFiles().flatMap((file) =>
-      launchSites(fs.readFileSync(file, "utf-8"), file).map(
-        (line) => `${path.relative(packageRoot, file)}:${line}`,
-      ));
-    expect(offenders, "start git through gitexec.ts").toEqual([]);
+    // Every hit outside the launchers must be an exactly listed line.
+    const offenders = scannedFiles().flatMap((file) => {
+      const lines = fs.readFileSync(file, "utf-8").split("\n");
+      return launchSites(lines.join("\n"), file).map(
+        (line) => `${path.relative(packageRoot, file)}: ${lines[line - 1].trim()}`,
+      );
+    });
+    expect([...offenders].sort(), "start git through gitexec.ts").toEqual([...TOKEN_ALLOWED].sort());
   });
 
   it("holds only source and data files the ratchet reads", () => {
@@ -898,6 +882,11 @@ describe("ratchet", () => {
       'Reflect.get(process, "x");',
       "globalThis[k];",
       "Module._load(name);",
+      // Round-7 review.
+      "(process.env.PATH) = value;",
+      "for (process.env.PATH of [value]) break;",
+      'import { executeBuilds } from "./executor.js";',
+      "const keys = Reflect.ownKeys(value);",
       // Round-6 review.
       "const { constructor: make } = (() => 0) as unknown as { constructor: Body };",
       "Object.values(Object.getOwnPropertyDescriptors(Object.getPrototypeOf(() => 0)))",
@@ -933,12 +922,8 @@ describe("ratchet", () => {
       "import type { Plan } from './plan.js';",
       "import * as fs from 'node:fs';",
       "const here = dirname(fileURLToPath(import.meta.url));",
-      "process.exit(code); process.env.X; process.argv.slice(2); process.cwd();",
-      "const keys = Reflect.ownKeys(value);",
       "// tests require BUILD maps; a processor; process_count",
       "import { x } from './x.js'; export * from './y.js';",
-      "process.exit(code); process?.env.X; process.argv.length;",
-      "const out = process.env.GITHUB_OUTPUT; if (process.env.A === b) {}",
       "class A { constructor(readonly code: string) {} }",
       "!Object.prototype.hasOwnProperty.call(packageSnapshot.buildFiles, \"BUILD\")",
     ]) {
@@ -1005,20 +990,17 @@ const RAW_LAUNCH_TEXT = new RegExp([
   "\\.constructor\\b", "\\\\[ux]",
   "\\brequire\\s*(?:[(/?.,;=\\[)!]|$)", "[=(,]\\s*require\\b",
   "\\bimport\\b(?!\\s*\\.\\s*meta\\b)(?!\\s+(?:type\\s+)?[{*A-Za-z_$\"'])",
-  "\\bReflect\\b(?!\\.ownKeys\\b)", "\\bglobalThis\\b",
+  "\\bReflect\\b", "\\bglobalThis\\b",
   "\\b_load\\b", "_resolveFilename", "_compile\\b",
   // process anywhere but directly before a listed member (so aliased,
   // indexed, wrapped in comments, spaced, or process.execve); global anywhere.
-  `\\bprocess\\b(?!\\??\\.(?:${PROCESS_MEMBERS.join("|")})\\b)`, "\\bglobal\\b", "node_modules[/\\\\]",
+  "\\bprocess\\b", "\\bglobal\\b", "node_modules[/\\\\]",
   // constructor except a class constructor, prototype except
   // Object.prototype, __proto__, and own-key enumeration.
   "\\bconstructor\\b(?!\\s*\\()", "(?<!\\bObject\\.)\\bprototype\\b", "\\b__proto__\\b",
   `\\b(?:${[...ENUMERATING_NAMES].join("|")})\\b`,
-  // process.env other than a read of a named variable: handed on, indexed,
-  // assigned, updated or deleted.
-  "\\bprocess\\??\\.env\\b(?!\\s*\\??\\.\\s*[A-Za-z_$])",
-  "\\bprocess\\??\\.env\\s*\\??\\.\\s*[A-Za-z_$][\\w$]*\\s*(?:(?:\\*\\*|<<|>>>?|&&|\\|\\||\\?\\?|[-+*/%&|^])?=(?!=)|\\+\\+|--)",
-  "\\bdelete\\s+process\\b",
+  // Importing executor, which runs arbitrary shell commands.
+  "executor(?:\\.[cm]?[jt]s)?[\"'`]",
   // Launch names and reflective keys as string literals (f["constructor"]).
   `[\"'\`](?:${[...LAUNCH_NAMES, ...REFLECTIVE_KEYS].join("|")})[\"'\`]`,
   // The process object by another name, and keys built by concatenation.
@@ -1028,6 +1010,27 @@ const RAW_LAUNCH_TEXT = new RegExp([
   `\\b(?:from|import)\\s*(["'])(?!\\.\\.?/)(?!(?:${[...ALLOWED_SPECIFIERS]
     .map((name) => name.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&")).join("|")})\\1)`,
 ].join("|"));
+
+// Every line outside the launchers that the token rules flag, as
+// "file: trimmed line": the process uses the CLI needs, the reflection
+// graph-diff uses on plain data, and index.ts's (and reporter.ts's type-only)
+// import of executor.
+const TOKEN_ALLOWED = [
+  "scripts/sync-source-input-registry.mjs: const mode = process.argv.slice(2);",
+  "scripts/sync-source-input-registry.mjs: const temp = `${packaged}.${process.pid}.tmp`;",
+  'src/index.ts: import { executeBuilds } from "./executor.js";',
+  "src/index.ts: const outputPath = process.env.GITHUB_OUTPUT;",
+  "src/index.ts: let current = path.resolve(start ?? process.cwd());",
+  "src/index.ts: args: argv ?? process.argv.slice(2),",
+  "src/index.ts: process.exit(code);",
+  "src/index.ts: process.exit(2);",
+  "src/index.ts: process.exit(1);",
+  "src/reporter.ts: process.stdout.write(report);",
+  'src/reporter.ts: import type { BuildResult } from "./executor.js";',
+  "src/graph-diff.ts: const keys = Reflect.ownKeys(value);",
+  "src/graph-diff.ts: const keys = Reflect.ownKeys(value);",
+  "src/graph-diff.ts: const keys = Reflect.ownKeys(value);",
+];
 
 // Every line outside the launchers that holds launch text, as
 // "file: trimmed line": prose about Go's go.mod `require`, the starlark
@@ -1040,6 +1043,7 @@ const RAW_ALLOWED = [
   "src/starlark-evaluator.ts: const req = createRequire(import.meta.url);",
   "src/starlark-evaluator.ts: const { StarlarkInterpreter: Interpreter } = req(",
   "src/resolver.ts: * Trim only spaces and tabs (`String.prototype.trim` also eats NBSP, ...).",
+  ...TOKEN_ALLOWED,
   // Prose that names a process or a global (comments, not code).
   "src/cache.ts: * To prevent corruption if the process is interrupted mid-write, we write to",
   "src/cache.ts: * corruption if the process is interrupted mid-write.",

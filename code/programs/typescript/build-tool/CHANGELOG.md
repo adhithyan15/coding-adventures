@@ -82,8 +82,7 @@ tool runs now goes through one module, `src/gitexec.ts`.
   `vm` and `inspector` are launch names too. The guarantee is a second
   check that uses no lexer: raw lines holding launch words, any `\u`/`\x`
   escape, any `require` or `import` other than a static form or prose,
-  `process` indexed, cast or handed on, `Reflect` other than `ownKeys`,
-  `globalThis`, `global`, `"process"`, a computed key built by `+`, and
+  every `process`, `Reflect` and `global`, `globalThis`, `"process"`, a computed key built by `+`, and
   `Module._load` must match an exact allowlist of lines, so code a
   misread `/` hides from the token rules still shows. Modules load only
   from an allowlist (seven `node:` builtins, the Starlark interpreter and
@@ -91,18 +90,20 @@ tool runs now goes through one module, `src/gitexec.ts`.
   code (`node:repl`, `node:inspector/promises`, `node:test`) cannot be
   imported unreviewed; a relative path must resolve, through symlinks,
   under `src/` or `scripts/`, so `../../node_modules/...` is refused; every
-  line naming a `createRequire`-bound name is raw launch text; and
-  `process` is reachable only through a list of members, since Node adds
-  members that start programs (`process.execve`). `process.env` may only
-  be read by name outside the launchers: a write (PATH, NODE_OPTIONS,
-  GIT_*), `delete`, `Object.assign(process.env, ...)` or indexing is a hit,
-  because the launchers inherit the environment at call time (the
-  hardening guards against a hostile repository, not in-process code; see
-  `gitEnv`). `constructor` other than a class constructor, `prototype`
-  other than `Object.prototype`, `__proto__`, and own-key enumeration
-  (`getOwnPropertyDescriptors` and friends) are hits, as names and as
-  strings, since each reaches the Function constructor. `graph-diff.ts`
-  renames two locals from `prototype` to `proto`. Known gap: a property key computed in another
+  line naming a `createRequire`-bound name is raw launch text.
+  `process`, `global`, `Reflect` and imports of `executor.ts` (which runs
+  arbitrary shell commands) are hits wherever they appear; the fourteen
+  uses the tree needs are listed line by line (`TOKEN_ALLOWED`, compared
+  as an exact multiset), so a new use, including any write to
+  `process.env` that would steer the launchers' PATH, is a reviewed
+  change whatever its syntax. Recognising safe shapes failed twice:
+  Node adds launching members (`process.execve`), and JavaScript has more
+  assignment targets than a rule can list. `constructor` other than a
+  class constructor, `prototype` other than `Object.prototype`,
+  `__proto__`, and own-key enumeration (`getOwnPropertyDescriptors`,
+  `ownKeys` and friends) are hits, as names and as strings, since each
+  reaches the Function constructor. `graph-diff.ts` renames two locals
+  from `prototype` to `proto`. Known gap: a property key computed in another
   statement (`f[k]` with `k = "constr" + "uctor"`) is invisible to any text
   rule; the static check is friction, not a proof. A
   third fails on any file under `src/` or `scripts/` the
