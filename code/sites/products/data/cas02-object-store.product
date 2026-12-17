@@ -1,0 +1,126 @@
+{
+  "slug": "cas02-object-store",
+  "name": "Verified object store (CAS02)",
+  "line": "Systems & Data",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/python/content_addressable_storage/tests/test_verified_cas.py",
+      "note": "Python: 53 test functions in the three CAS02 test files (27 in test_verified_cas.py, 7 in test_backends_factory.py, 19 in test_macos_backend.py), counted as def test_ lines, not run for this page. The package BUILD file at that commit runs test_content_addressable_storage.py and test_verified_cas.py and names neither of the other two files"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/content_addressable_storage/tests",
+      "note": "Rust: 52 test functions (50 in tests/cas02_core, memory, file, factory, conformance and hostile .rs, plus 2 inline in src/cas02.rs), counted as #[test] lines, not run for this page"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/go/content_addressable_storage/cas02_file_test.go",
+      "note": "Go: 38 test functions (20 in cas02_test.go, 18 in cas02_file_test.go), counted as func Test lines, not run for this page. Two further files, cas02_fifo_unix_test.go and cas02_fifo_other_test.go, only define a mkfifo helper under build tags"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/typescript/content_addressable_storage/tests/cas02_file.test.ts",
+      "note": "TypeScript: 46 it or test declarations (20 in cas02.test.ts, 26 in cas02_file.test.ts), counted by pattern, not run for this page; a declaration inside an each-table would run more than once"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/dart/content-addressable-storage/test/file_backend_test.dart",
+      "note": "Dart: 33 test declarations in the four CAS02 test files (6 backends, 6 memory_backend, 20 file_backend, 1 conformance), counted by pattern, not run for this page; content_addressable_storage_test.dart also mentions CAS02 and was not counted"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/specs/fixtures/cas-addresses-v1/vectors.json",
+      "note": "12 frozen SHA-256 vectors generated with Python hashlib. The Rust, Dart, Go and TypeScript CAS02 tests read them (Go and TypeScript skip the check when the file is not on the checkout); the Rust and Dart READMEs cite them. The Python package does not reference them. Not run for this page"
+    }
+  ],
+  "pitch": "A small content-addressed object store that does not trust its storage: every put and get re-hashes the bytes against the address. The spec is one page, and five language packages implement some or all of it.",
+  "why": "A build cache, a Git-like object database and a document store all need the same primitive: bytes stored under the hash of those bytes. Many implementations make that primitive depend on a particular file layout or on one consumer's data model. CAS02 keeps the contract small enough to check by reading. The store knows opaque bytes, an address and a two-method backend; the hash function is injected, and the facade re-verifies what a backend hands back every time, so a corrupt or swapped object is an error, not a cache hit. Kiln's declared-package pilot is the first consumer that depends on it.",
+  "how": [
+    "The spec (CAS02) is an additive profile on the older cas.md. A Digest is an algorithm name plus 1 to 64 digest bytes. A HashAlgorithm is an explicitly injected, pure description of a hash; none is chosen implicitly.",
+    "The ObjectBackend contract has two methods: read(address), which reports absence as a missing key, and put_if_absent(address, data), which returns the bytes actually stored and never overwrites an addressed object. It has no list, delete, clock, environment or network operation.",
+    "VerifiedCAS(backend, algorithm) offers put and get. put derives the address, inserts without replacing, then checks that the returned bytes equal the payload and hash to the address. get re-hashes on every read. A wrong algorithm or digest length fails before any backend call. Errors are InvalidDigest, MissingObject, CorruptObject, BackendError and ObjectTooLarge.",
+    "MemoryBackend is the in-memory backend. The spec's file backend is LinuxFileBackend: it takes an existing root and an explicit positive byte bound, uses descriptor-relative no-follow opens, writes a private .pending-* temporary and publishes it without replacing an existing object, under <root>/<algorithm>/<hex>. The spec says this is not a hostile-host sandbox.",
+    "Python is the reference implementation (#21137 added the spec and the Verified CAS tests; #21740 completed the profile). Rust, Go, TypeScript and Dart use the same <root>/<algorithm>/<hex> layout. Their file backends are path-based rather than descriptor-held; the Dart, Go, TypeScript and Rust source comments describe the differences from the Linux profile."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/python/content_addressable_storage && PYTHONPATH=\"src:../sha1/src\" python3 -m unittest discover -s tests -p test_verified_cas.py",
+      "expected": "Taken from the package BUILD file and not run for this page. A passing run exits 0 with no failures; the expected count is the 27 test functions counted in test_verified_cas.py."
+    },
+    {
+      "cmd": "cd code/packages/rust/content_addressable_storage && cargo test --locked -p coding_adventures_content_addressable_storage",
+      "expected": "Taken from the package BUILD file and not run for this page. A passing run exits 0 and includes the cas02_core, cas02_memory, cas02_file, cas02_factory, cas02_conformance and cas02_hostile test binaries."
+    },
+    {
+      "cmd": "cd code/packages/go/content_addressable_storage && go test ./...",
+      "expected": "Not run for this page. A passing run exits 0. The cas-addresses-v1 vector test skips itself if the fixture file is missing, so check the verbose output for a SKIP line."
+    }
+  ],
+  "limitations": [
+    "The test counts above were counted from the source, not run. No test, build or lint was run for this page, so this page does not claim that any of the five ports passes on any host.",
+    "The spec describes only the Linux/POSIX file backend, and says unsupported hosts refuse explicitly. Behaviour of the file backends on macOS and Windows was not checked for this page. Python has a separate macos.py backend, and an open_backend factory with auto, linux, macos and memory profiles; the spec describes neither, so they are unspecified extras. Python's macOS test file is counted above but its behaviour was not checked.",
+    "Only the Python LinuxFileBackend is written to the spec's descriptor-held profile. The Rust, Go, TypeScript and Dart file backends say in their source headers that they differ from it: Dart re-checks the root on each operation and publishes by check-then-rename, with no no-follow open or hard link; Go's header says it verifies the root is a directory on every operation, and Go and TypeScript check for symlinks before opening and then fstat or re-hash; where the platform has no O_NOFOLLOW (Go off Unix, Rust off Linux and macOS) the no-follow flag is dropped and the pre-open check and the facade re-hash carry the refusal. Those ports have not been shown to meet the spec's file-backend requirements. Each also asks the deployer to restrict store-root writes to the owner.",
+    "Not covered by the spec: crash recovery, directory-fsync durability, write-ahead logs, packing, compaction, prefix lookup, enumeration, deletion and garbage collection, streaming of large objects, remote backends and concurrent graph transactions.",
+    "The spec claims no parity for ports that have not adopted it. Only Python, Rust, Go, TypeScript and Dart have CAS02 code (no CAS02 mention in the other lanes' content-addressable-storage packages). The C#, F#, Haskell, Elixir, Lua, Perl, Ruby and Swift packages keep the older SHA-1 cas.md design; other language directories have no such package.",
+    "Collision resistance is assumed from the injected hash, not proved. The store does not stop a consumer from injecting a weak hash.",
+    "Kiln's declared-package pilot uses only the Python package; the other four ports have no consumer in this repository that this page checked.",
+    "The shared address vectors are 12 SHA-256 cases that pin input-to-address agreement. They do not test the file-backend safety behaviour, and the Python package does not read them."
+  ],
+  "timeline": [
+    {
+      "pr": 21137,
+      "date": "2026-12-12",
+      "note": "Kiln's declared-package pilot is composed from the reusable store. The same commit adds the CAS02 spec and the Python Verified CAS tests."
+    },
+    {
+      "pr": 21409,
+      "date": "2026-12-14",
+      "note": "Rust CAS02 profile: core, file backend, factory and conformance. This commit also adds the cas-addresses-v1 vectors."
+    },
+    {
+      "pr": 21718,
+      "date": "2026-12-16",
+      "note": "Go CAS02 profile: core, file backend, factory and conformance."
+    },
+    {
+      "pr": 21725,
+      "date": "2026-12-16",
+      "note": "TypeScript CAS02 profile: core, file backend, factory and conformance."
+    },
+    {
+      "pr": 21733,
+      "date": "2026-12-16",
+      "note": "Dart CAS02 profile: core, file backend, factory and conformance."
+    },
+    {
+      "pr": 21740,
+      "date": "2026-12-16",
+      "note": "Python CAS02 profile: core, file backends, factory and conformance."
+    }
+  ],
+  "paths": [
+    "code/specs/CAS02-reusable-verified-object-store.md",
+    "code/specs/cas.md",
+    "code/specs/fixtures/cas-addresses-v1",
+    "code/packages/python/content_addressable_storage",
+    "code/packages/rust/content_addressable_storage",
+    "code/packages/go/content_addressable_storage",
+    "code/packages/typescript/content_addressable_storage",
+    "code/packages/dart/content-addressable-storage",
+    "code/programs/go/kiln/ci/DECLARED_PACKAGE.md"
+  ],
+  "builtFrom": [],
+  "usedBy": ["kiln"],
+  "posts": [],
+  "measuredAt": {
+    "sha": "89a3dfebc2c",
+    "date": "2026-12-17"
+  }
+}

@@ -1,9 +1,12 @@
 # ADJ107: VAERS onset evidence, with real-narrative spans checked against structured fields
 
-Status: **phase 0 (spec only).** No code, no labels and no model exist yet. The feasibility
-numbers in section 3 come from two scratch scripts run on one year (2019). Their digests
-are pinned in 3.1. Phase 1 commits those scripts with tests and must re-derive every
-number in section 3 exactly; until then the numbers are **provisional**.
+Status: **phase 1 done (builder, labels, audit gate passed; sections 4.5-4.7, 5.4, 11).**
+The section-3 numbers are re-derived exactly by the committed scripts (`feasibility/`,
+`results/2019/`). The pre-registered precision gate failed on round 1, passed on round 2
+after the one allowed filter revision, and the later grammar revision passed its own
+audit. No model has been trained and no LLM arm has been run. The phase-0 status, kept
+as written: no code, no labels and no model existed, and the feasibility numbers were
+provisional until phase 1 re-derived them.
 
 ## 1. Why this experiment
 
@@ -131,7 +134,7 @@ code receives a reader for exactly that zip and a writer for exactly that direct
 are declared in `required_capabilities.json` and injected at the program boundary. Library
 code never opens paths or reads the environment, clock or network.
 
-## 3. Feasibility (2019, provisional until phase 1 re-derives it)
+## 3. Feasibility (2019; re-derived exactly in phase 1)
 
 ### 3.1 Provenance of the numbers
 
@@ -197,6 +200,24 @@ myocarditis/pericarditis, syncope) would allow a rulebook stage like ADJ106's Na
 stage. In 2019 the coded counts are small. With a narrative of at least 30 words there
 are 120 anaphylaxis, 182 GBS, 17 myocarditis, 21 pericarditis and 714 syncope reports.
 That stage waits until enough years are on hand (section 8).
+
+### 3.6 Re-derivation (phase 1)
+
+`feasibility/feasibility.py` and `feasibility/interval_agreement.py` are committed
+byte-identical to the digests in 3.1. Run on the unpacked 2019 CSVs, their outputs
+(`results/2019/feasibility.json`, `results/2019/interval_agreement.txt`) are
+byte-identical to the scratch outputs that gave section 3.2. These two scripts read the
+unpacked CSV directory, not the zip. The builder (`builder/build.py`) is the one that
+checks the zip against the manifest.
+
+### 3.7 A report can have several rows (found in phase 1)
+
+Section 3 says "reports"; the scripts counted **rows**. The 2019 data CSV has 50,742 rows
+but 49,786 distinct `VAERS_ID`s: 896 IDs appear on 2 to 9 rows that differ in the
+`ORDER` column and in other fields, the narrative and the coded dates included. These
+are versions of one report. Phase 1 makes the row the unit, keyed `VAERS_ID#ORDER`, and
+puts every row of one `VAERS_ID` into the same group (5.1), so versions never straddle a
+split.
 
 ## 4. Labels
 
@@ -289,6 +310,109 @@ committed.
 The audit is a sample review, not label writing. Claude judges an existing label and
 writes no text that enters training.
 
+### 4.5 Phase-1 result: the precision gate (filter v1 failed, v2 passed)
+
+The audit sampler (`builder/audit.py`, seed `adj107-audit-v1`) was committed before any
+sample was drawn (commit ba29453). Verdict counts are in `results/2019/audit_round*.json`.
+
+| Round | Rules | Pool | Clean / partial / wrong | Wilson 95% on clean | Gate (lower ≥ 0.85) |
+|---|---|---|---|---|---|
+| 1 | filter v1 | 200 train labels (of 5,248) | 175 / 9 / 16 | 0.822 to 0.914 | **fail** |
+| 2 | filter v2 | a fresh 200 train labels (round 1 excluded; of 4,606) | 186 / 10 / 4 | 0.886 to 0.958 | **pass** |
+
+**Round 1 failure categories (wrong).** They group as follows:
+
+* 6: a same-day co-administration or another event ("also received", "was vaccinated
+  with", "left the room");
+* 5: duration, persistence or recovery ("lasted", "persisting", "went away", "better",
+  "for 15 minutes after");
+* 2: an interval timed from another event;
+* 2: a decimal read as an integer ("3.5 hours" as "5 hours");
+* 1: advice.
+
+**Filter v2** (`builder/onset.py`, section 2 of the file) adds one rule per wrong category.
+The list of rules and the category each answers is in the module. The one revision
+README 4.4 allows was used here.
+
+**Round 2 residual errors.** The 4 wrong labels were:
+
+* 2: "later" timed from another event;
+* 1: a recovery where an onset verb was nearer;
+* 1: a drug start read as an onset.
+
+The 10 partial labels were mostly observation times ("called the pharmacy 3 days
+post"), a recurrence, or a progression.
+
+### 4.6 The A0 error diagnostic, grammar G2 and the oracle
+
+Arm A0 answered wrongly on 18-28% of its dev answers (6.1). To see why, Claude read 50
+seeded train rows where A0's interval excluded `NUMDAYS`
+(`results/2019/a0_wrong_diagnostic.json`):
+
+| Category | Count | Meaning |
+|---|---|---|
+| grammar mis-reading | 21 | "less than a day after" read as exactly 1 day; "2 to 3 days" read as 3; "within 24 hrs" not allowed to cross midnight |
+| text vs coded dates | 12 | the narrative is read correctly but states a different onset than `NUMDAYS` |
+| reader error | 17 | the phrase times a visit, a call, a progression or a persisting symptom |
+
+The 21 grammar mis-readings affect the labels as well as A0. So the grammar was revised
+to **G2**: every phrase states an interval of days `[lo, hi]`, and "less than/under",
+ranges and midnight crossing are parsed (table in `builder/onset.py`, section 1).
+
+This is a revision of step 2 of 4.2, which 4.4 did not provide for. It is reported as a
+divergence (section 11) and was checked by its own audit:
+
+| Round | Rules | Pool | Clean / partial / wrong | Wilson 95% | Gate |
+|---|---|---|---|---|---|
+| 3 | filter v2 + G2 | 100 train labels that G2 added (814 overall) or whose span it changed (234 overall) | 96 / 1 / 3 | 0.902 to 0.984 | pass |
+
+G2 also removed 124 labels (mostly reports where a second phrase now agrees). Weighting
+round 2 (unchanged labels) and round 3 (added or changed labels) by their share of the
+final 5,296 labels, the estimated clean rate of the label set is **0.94**.
+
+**The oracle is imperfect.** In the diagnostic, 12 of 50 A0 "wrongs" (24%, Wilson 95%
+14% to 37%) were narratives that state a different onset than the coded dates: a
+correct reading scored as wrong. So the P-all right/wrong metric (5.2) is a *lower bound*
+on correctness for every arm. Section 6.7 (pre-registered before any arm-A or LLM run)
+adds an adjudication of each arm's wrongs, so the noise is measured rather than assumed.
+
+### 4.7 Label counts (2019, filter v2 + G2)
+
+| | train | dev | test | total |
+|---|---|---|---|---|
+| rows | 40,429 | 5,209 | 5,104 | 50,742 |
+| P-all (valid `NUMDAYS`) | 30,928 | 3,933 | 3,927 | 38,788 |
+| `onset_interval` labels | 4,235 | 506 | 555 | 5,296 |
+
+Rows without a label, by reason:
+
+| Reason | Rows |
+|---|---|
+| no valid `NUMDAYS` | 11,954 |
+| no phrase | 27,038 |
+| no phrase agrees | 2,918 |
+| several agree | 1,635 |
+| context filter | 1,901 |
+
+Families of the 5,296 labels:
+
+| days | relative day | sub-day | weeks | within |
+|---|---|---|---|---|
+| 2,243 | 893 | 1,514 | 266 | 380 |
+
+Date labels (secondary): 3,208 `vax_date` and 1,990 `onset_date`.
+
+Arm A0 on **dev** P-all (the rule, frozen at filter v2 + G2), against `NUMDAYS`:
+
+* 545 right, 121 wrong, 3,267 abstain;
+* coverage 16.9%;
+* wrong rate on answered 18.2% (Wilson 95% 15.4% to 21.3%).
+
+On the dev labels A0 is right on 477 of 506 and abstains on 29.
+
+A0 is a baseline, not a candidate. Its error rate is the bar the learned extractor is
+compared against (6.4.5).
+
 ## 5. Splits and evaluation design
 
 ### 5.1 Grouping before splitting
@@ -328,6 +452,14 @@ Two evaluation populations are drawn from each of dev and test:
 P-all is the important one. For a report with no agreeing phrase, the correct behaviour
 is usually to **abstain**. An answer that does not match `NUMDAYS` within tolerance is
 **wrong**, and that is exactly the hallucination this project exists to measure.
+
+### 5.4 Phase-1 grouping result (2019)
+
+49,786 `VAERS_ID`s on 50,742 rows form **47,303 groups**. 45,740 groups are a single
+`VAERS_ID`; the largest has 80 members. The full size histogram is in
+`results/2019/build_summary.json`. Manufacturer templates did not collapse into one
+giant group, because the free-text slots (dates, symptoms) keep most of them below 0.8
+estimated Jaccard.
 
 ### 5.3 Year hold-out (once two or more years exist)
 
@@ -376,6 +508,11 @@ and M are scored on the same 400 **and** on the full split. Head-to-head claims 
 use only the shared 400. Narratives are truncated to 2,000 bytes for every arm, and the
 truncation is recorded per report. If a pilot of 20 dev reports shows more than 60 s per
 report for an arm, that arm's subsample is cut to 200 and the cut is recorded here.
+
+### 6.2b The P-all metric is scored against an imperfect oracle (added in phase 1, before any arm ran)
+
+See 4.6. Every arm's P-all "wrong" count includes readings that are correct but disagree
+with `NUMDAYS`. 6.7 measures this per arm.
 
 ### 6.3 Expectations (stated before any training or LLM run)
 
@@ -426,6 +563,24 @@ public, every decision is pre-registered here, and the run is reproducible from 
 pinned input. So the single test run follows automatically once dev is done and the
 freeze is committed. The owner can stop it by saying so before then.
 
+### 6.7 Adjudicated wrongs (pre-registered in phase 1, before any arm-A or LLM run)
+
+For each arm, on **dev**, Claude reads a seeded sample of up to 50 of the arm's P-all
+wrong answers and sorts each into the 4.6 categories:
+
+* **reader error**: the cited span is not the onset statement;
+* **grammar**: the span is right but the stated interval was mis-parsed;
+* **oracle disagreement**: the span is the onset statement and states an interval the
+  coded dates contradict;
+* **uncitable**: LLM arms only, where the quote fails the byte check.
+
+The adjudicated wrong rate on answered, (wrong − oracle disagreement) / answered, is
+reported next to the raw one, with the sample-based correction and its interval. The
+success criteria in 6.4 stay on the **raw** rate, as pre-registered. The adjudicated rate
+is reported, never substituted.
+
+On test, the same adjudication runs once, after the single test run, on the same terms.
+
 ### 6.6 Weights
 
 Trained weights are not committed: they are learned from health narratives, and the
@@ -462,8 +617,11 @@ section before any code.
 README.md                  this spec
 CHANGELOG.md
 data/MANIFEST.json         digests and sizes of owner-supplied zips (no data)
-builder/                   phase 1: zip reader, grammar, labels, grouping, split, A0;
-                           feasibility/ (section 3 scripts + tests); audit/ (counts only)
+builder/                   phase 1 (built): onset.py (grammar, filter, labels, A0, dates),
+                           groups.py (MinHash grouping, split), build.py (zip -> local
+                           records + committed counts), audit.py (sampler, tally), tests
+feasibility/               the section-3 scripts, byte-identical to their pinned digests
+results/2019/              committed counts only: feasibility, build summary, audits
 extractor/                 phase 2: arm A (ADJ106 v2 architecture, new predicates), resolver, gate
 arms/                      phase 2: LLM arms, majority, evaluator, phase_freeze.json
 required_capabilities.json
@@ -482,3 +640,27 @@ repository and are never committed (2.4).
   open-weights models run locally as published.
 * **Abstention over hallucination.** The primary metric counts a wrong answer against an
   arm and treats an abstention as neutral (6.4.2).
+
+## 11. Divergences from this spec (phase 1)
+
+* **The unit is the row, not the report (3.7).** 896 `VAERS_ID`s have several versions.
+  Rows of one ID share a group and so a split.
+* **Context filter v2 (4.5)** is the one revision 4.4 allows, made after round 1 failed.
+  It also adds onset-verb forms seen in clean round-1 labels (appeared, broke out,
+  became, occurred, felt, complained) and the anchor word "administration".
+* **Grammar G2 (4.6)** is a second revision, of step 2, which 4.4 did not provide for. It
+  was made because the A0 diagnostic showed the grammar, not the filter, mis-read 21 of
+  50 sampled errors. It changed 1,048 labels (added or widened), and those got their own
+  100-label audit (round 3, passed). The filter-v2 / pre-G2 label set is reproducible
+  from commit c70494c if G2 is ever questioned.
+* **Intervals are `[lo, hi]`, not `(days, tolerance)`.** Same information, but a bound
+  ("less than a week") is not symmetric.
+* **Test outcomes in the builder.** In two phase-1 builder runs (filter v2 before G2, and
+  G2), `build.py` also printed arm A0's right/wrong/abstain counts on the *test* split.
+  No decision used them: filter v2 came from the round-1 train audit and G2 from the
+  train-only A0 diagnostic. The builder no longer computes any outcome on test, and a
+  test asserts that. A0's test result is reported only from the single frozen run
+  (6.5).
+* **Audits are by Claude.** The spec allowed this (4.4). Every verdict is a judgement on
+  a real label, never a written sentence. Verdicts are committed as counts with
+  categories, not as text.

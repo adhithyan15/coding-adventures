@@ -2,7 +2,7 @@
  * Tests for RuntimeInstance and device discovery.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { NvidiaGPU, AppleANE } from "@coding-adventures/device-simulator";
 import {
   RuntimeInstance,

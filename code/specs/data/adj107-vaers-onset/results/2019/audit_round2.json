@@ -1,0 +1,27 @@
+{
+ "clean": 186,
+ "clean_wilson95": [
+  0.8859,
+  0.9578
+ ],
+ "filter": "v2",
+ "gate_lower_bound_ge_0.85": true,
+ "n": 200,
+ "partial": 10,
+ "partial_categories": {
+  "observation_or_call_time": 4,
+  "persistence": 1,
+  "recurrence_or_progression": 3,
+  "truncated_compound_interval": 1,
+  "unclear_reference_event": 1
+ },
+ "reviewer": "Claude (sample review; README 4.4)",
+ "round": 2,
+ "sample": "fresh 200 train labels, round-1 items excluded",
+ "wrong": 4,
+ "wrong_categories": {
+  "drug_start_read_as_onset": 1,
+  "later_relative_to_another_event": 2,
+  "recovery_with_onset_verb_nearer": 1
+ }
+}
