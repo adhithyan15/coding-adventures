@@ -1,6 +1,0 @@
-{
-  "manifest": "code/programs/typescript/xor-hidden-layer-trainer/package.json",
-  "legacy_names": [
-    "vitest"
-  ]
-}
