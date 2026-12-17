@@ -4,4 +4,4 @@ npm run build --prefix ../../../packages/typescript/test-bootstrap
 (cd ../../../packages/typescript/state-machine && npm ci --silent)
 (cd ../../../packages/typescript/cli-builder && npm ci --silent)
 npm ci --quiet
-npx vitest run --coverage
+npm test

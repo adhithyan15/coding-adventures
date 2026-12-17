@@ -285,7 +285,7 @@ describe("Harness options, args, and utilities", () => {
     expect(toValue(123n).kind).toBe("int");
     expect(toValue(new Uint8Array([1, 2])).kind).toBe("bytes");
     expect(toValue([1, 2]).kind).toBe("list");
-    expect(toValue(new Set([1, 2])).kind).toBe("list");
+    expect(toValue(new Set([1, 2])).kind).toBe("map"); // unordered: see TF01a section 7.4
     expect(toValue(new Map([["a", 1]])).kind).toBe("map");
     expect(toValue({ a: 1, b: 2 }).kind).toBe("map");
   });
