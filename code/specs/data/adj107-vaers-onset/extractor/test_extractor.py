@@ -98,7 +98,7 @@ def test_resolve_and_the_copy_agree(spans, tau, why, answer):
 def test_cites_valid():
     d = E.resolve(RAW, [_sp(b"2 days after", 0.9)], 0.5)
     assert E.cites_valid(RAW, d["cites"])
-    assert not E.cites_valid(RAW, [dict(byte_start=0, byte_end=3, quote="Fev")])
+    assert not E.cites_valid(RAW, [dict(byte_start=0, byte_end=3, quote="Fxx")])
     assert not E.cites_valid(RAW, [dict(byte_start=0, byte_end=999, quote="x")])
 
 

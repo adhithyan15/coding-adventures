@@ -61,10 +61,8 @@ def arm_rows(arm: str, recs: list[dict], decisions: str | None) -> dict[str, dic
             out[d["id"]] = dict(answer=d["answer"], spans=[(c["byte_start"], c["byte_end"]) for c in d["cites"]])
         elif d.get("model") == arm:
             out[d["id"]] = dict(answer=d["answer"], spans=None, cited=d["cited"])
-    for rid in out:
-        if by_id[rid]["numdays"] is None:
-            raise SystemExit(f"{rid}: not in P-all")
-    return out
+    # arm A's decision file covers every dev row; only P-all rows (a valid NUMDAYS) are scored
+    return {rid: d for rid, d in out.items() if by_id[rid]["numdays"] is not None}
 
 
 def wrongs(rows: dict[str, dict], recs: list[dict]) -> list[str]:
