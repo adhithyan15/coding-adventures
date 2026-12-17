@@ -48,7 +48,7 @@ from render import TOKEN  # noqa: E402
 
 DATA = HERE / "data"
 BANK = Bank.load()
-ALLOWED_TIERS = {"phee", "template", "real_naranjo", "llm_synth"}
+ALLOWED_TIERS = {"phee", "template", "real_naranjo", "llm_synth", "real_silver"}
 LICENCE_OK = re.compile(r"^(?:MIT|CC BY|CC BY-SA|CC BY/CC BY-SA.*)$")
 
 
@@ -246,9 +246,11 @@ def test_provenance_scan_every_training_tier_file():
             elif r["tier"] == "phee":
                 if r["provenance"].get("licence") != "MIT":
                     problems.append((r["id"], "phee_licence"))
-            elif r["tier"] == "real_naranjo":
+            elif r["tier"] in ("real_naranjo", "real_silver"):
                 if not re.search(r"creativecommons.org/licenses/by(?:-sa)?/|Creative Commons Attribution", r["provenance"]["licence_text"], re.I):
                     problems.append((r["id"], "real_licence"))
+                if r["tier"] == "real_silver" and r["provenance"]["llm"]["licence"] != "Apache-2.0":
+                    problems.append((r["id"], "silver_pointer_model_licence"))
     assert n_template >= 1000
     assert not problems, problems[:10]
 
