@@ -38,6 +38,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import onset  # noqa: E402
+import paths  # noqa: E402
 
 SEED = "adj107-audit-v1"
 
@@ -127,6 +128,7 @@ def main(argv: list[str] | None = None) -> int:
                           "gate_lower_bound_ge_0.85": lo >= 0.85}, indent=1))
         return 0
 
+    paths.refuse_inside_repo(a.out, "--out")      # the sheet holds narrative excerpts and ids
     recs = load(a.reports)
     lines = []
     if a.cmd == "sample":

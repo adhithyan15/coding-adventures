@@ -22,6 +22,7 @@ import audit  # noqa: E402
 import build  # noqa: E402
 import groups  # noqa: E402
 import onset  # noqa: E402
+import paths  # noqa: E402
 
 
 def one(text: str) -> onset.Phrase:
@@ -305,7 +306,7 @@ def test_main_writes_two_files_and_checks_out(tmp_path):
     t.mkdir()
     with pytest.raises(SystemExit):
         build.main(["--zip", str(z), "--manifest", str(m), "--out", str(t)])
-    z.write_bytes(data + b"x")
+    z.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))          # same size, different digest
     with pytest.raises(SystemExit, match="refused"):
         build.main(["--zip", str(z), "--manifest", str(m), "--out", str(out)])
 
@@ -351,3 +352,51 @@ def test_audit_cli_end_to_end(tmp_path, capsys):
     v.write_text(json.dumps({"verdicts": {"1": "maybe"}}))
     with pytest.raises(SystemExit):
         audit.main(["tally", "--verdicts", str(v)])
+
+
+# --- security-review regressions -----------------------------------------------------------
+
+def test_long_dash_run_after_a_phrase_is_fast():
+    import time
+    t = time.time()
+    onset.phrases("2 days after " + "-" * 30000)
+    assert time.time() - t < 2.0
+
+
+def test_too_many_phrases_is_a_typed_abstention():
+    text = "the next day " * (onset.MAX_PHRASES + 1)
+    assert onset.phrases(text) is None
+    assert onset.onset_label(text, 1) == (None, "too_many_phrases")
+    assert onset.a0_answer(text) is None
+    assert onset.phrases("the next day " * onset.MAX_PHRASES) is not None
+
+
+def test_outputs_inside_a_git_tree_are_refused(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    inside = repo / "results"
+    inside.mkdir()
+    assert paths.inside_git_tree(inside) and not paths.inside_git_tree(tmp_path)
+    data, manifest = make_zip(ROWS)
+    z = tmp_path / "in.zip"
+    z.write_bytes(data)
+    m = tmp_path / "m.json"
+    m.write_text(json.dumps(manifest))
+    with pytest.raises(SystemExit, match="git working tree"):
+        build.main(["--zip", str(z), "--manifest", str(m), "--out", str(inside)])
+    rp = tmp_path / "r.jsonl"
+    rp.write_text("")
+    with pytest.raises(SystemExit, match="git working tree"):
+        audit.main(["sample", "--reports", str(rp), "--out", str(inside / "s.txt")])
+
+
+def test_zip_size_is_checked_before_reading(tmp_path):
+    data, manifest = make_zip(ROWS)
+    z = tmp_path / "in.zip"
+    z.write_bytes(data + b"pad")
+    m = tmp_path / "m.json"
+    m.write_text(json.dumps(manifest))
+    out = tmp_path / "out"
+    out.mkdir()
+    with pytest.raises(SystemExit, match="size matches no manifest entry"):
+        build.main(["--zip", str(z), "--manifest", str(m), "--out", str(out)])

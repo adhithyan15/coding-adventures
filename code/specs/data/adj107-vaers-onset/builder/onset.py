@@ -191,7 +191,11 @@ DRUG_RE = re.compile(
     rf"(?!(?:\s+\S+){{0,3}}?\s+{_VACCINE}\b)", re.I)
 VACCINE_RE = re.compile(rf"\b{_VACCINE}\b", re.I)
 # R2: the words right after an "after/post/following/from" phrase must name the vaccination
-ANCHOR_AFTER_RE = re.compile(rf"^[\s\-]*(?:\S+\s+){{0,3}}?\S*?{_VACCINE}\b", re.I)
+# Bounded on purpose: the prefix allows at most 20 spaces/dashes and the search only ever
+# sees ANCHOR_WINDOW characters (security review: an unbounded "[\s-]*" before "\S*?"
+# backtracks quadratically on a long run of dashes).
+ANCHOR_AFTER_RE = re.compile(rf"^[\s\-]{{0,20}}(?:\S+\s+){{0,3}}?\S*?{_VACCINE}\b", re.I)
+ANCHOR_WINDOW = 200
 DURATION_BEFORE_RE = re.compile(r"\bfor\s+(?:about\s+|approximately\s+|approx\.?\s+|around\s+)?$", re.I)
 
 # A sentence ends at . ! ? or ; followed by whitespace and then a capital or a digit, or at
@@ -200,14 +204,19 @@ DURATION_BEFORE_RE = re.compile(r"\bfor\s+(?:about\s+|approximately\s+|approx\.?
 SENTENCE_END = re.compile(r"[.!?;](?=\s+[A-Z0-9])|\n")
 
 
-def sentence_bounds(text: str, start: int, end: int) -> tuple[int, int]:
+def sentence_ends(text: str) -> list[tuple[int, int]]:
+    """Every sentence break as (start, end), computed once per text."""
+    return [(b.start(), b.end()) for b in SENTENCE_END.finditer(text)]
+
+
+def sentence_bounds(text: str, start: int, end: int, ends: list[tuple[int, int]] | None = None) -> tuple[int, int]:
     """The [lo, hi) character bounds of the sentence holding text[start:end]."""
     lo, hi = 0, len(text)
-    for b in SENTENCE_END.finditer(text):
-        if b.end() <= start:
-            lo = b.end()
-        elif b.start() >= end:
-            hi = b.start()
+    for bs, be in (sentence_ends(text) if ends is None else ends):
+        if be <= start:
+            lo = be
+        elif bs >= end:
+            hi = bs
             break
     return lo, hi
 
@@ -221,10 +230,10 @@ def kind(m: re.Match) -> str:
     return "later" if m.group(0).lower().rstrip().endswith("later") else "after"
 
 
-def context_ok(text: str, m: re.Match) -> bool:
+def context_ok(text: str, m: re.Match, ends: list[tuple[int, int]] | None = None) -> bool:
     """README 4.2 steps 5-6 (v2, README 4.5): is this phrase an onset statement?"""
     start, end = m.start(), m.end()
-    lo, hi = sentence_bounds(text, start, end)
+    lo, hi = sentence_bounds(text, start, end, ends)
     sent = text[lo:hi]
     s0, s1 = start - lo, end - lo
     k = kind(m)
@@ -240,7 +249,7 @@ def context_ok(text: str, m: re.Match) -> bool:
     if DURATION_BEFORE_RE.search(sent[:s0]):
         return False
     # R2: "after/post/following/from" must be followed by the vaccination
-    if k == "after" and not ANCHOR_AFTER_RE.search(sent[s1:]):
+    if k == "after" and not ANCHOR_AFTER_RE.search(sent[s1:s1 + ANCHOR_WINDOW]):
         return False
 
     def dist(c: re.Match) -> int:
@@ -280,11 +289,25 @@ class Phrase:
     context: bool
 
 
-def phrases(text: str) -> list[Phrase]:
-    out = []
+# More phrases than this in one narrative is not a narrative a reader can resolve (the 2019
+# maximum is 13); the row gets no label and A0 abstains. The cap also bounds the work per
+# row, which is otherwise (phrases x sentence length) (security review).
+MAX_PHRASES = 50
+
+
+def phrases(text: str) -> list[Phrase] | None:
+    """Every grammar phrase with its interval, family and context verdict; None if there are
+    more than MAX_PHRASES."""
+    ms = []
     for m in PHRASE.finditer(text):
+        ms.append(m)
+        if len(ms) > MAX_PHRASES:
+            return None
+    ends = sentence_ends(text) if ms else []
+    out = []
+    for m in ms:
         lo, hi = stated(m)
-        out.append(Phrase(m.start(), m.end(), lo, hi, family(m), context_ok(text, m)))
+        out.append(Phrase(m.start(), m.end(), lo, hi, family(m), context_ok(text, m, ends)))
     return out
 
 
@@ -333,15 +356,19 @@ class OnsetLabel:
     family: str
 
 
-def onset_label(text: str, numdays: int | None) -> tuple[OnsetLabel | None, str]:
+def onset_label(text: str, numdays: int | None, ps: list[Phrase] | None = None) -> tuple[OnsetLabel | None, str]:
     """The README 4.2 label for one report, and the reason when there is none.
 
-    Reasons (counted in the build summary): no_numdays, no_phrase, none_agree,
-    several_agree, context_filtered, labelled.
+    Reasons (counted in the build summary): no_numdays, too_many_phrases, no_phrase,
+    none_agree, several_agree, context_filtered, labelled. ps: phrases(text), if the caller
+    already has them.
     """
     if numdays is None:
         return None, "no_numdays"
-    ps = phrases(text)
+    if ps is None:
+        ps = phrases(text)
+    if ps is None:
+        return None, "too_many_phrases"
     if not ps:
         return None, "no_phrase"
     ag = [p for p in ps if agrees(p, numdays)]
@@ -356,13 +383,17 @@ def onset_label(text: str, numdays: int | None) -> tuple[OnsetLabel | None, str]
     return OnsetLabel(b0, b1, p.lo, p.hi, p.family), "labelled"
 
 
-def a0_answer(text: str) -> tuple[int, int, int, int] | None:
+def a0_answer(text: str, ps: list[Phrase] | None = None) -> tuple[int, int, int, int] | None:
     """Arm A0 (README 6.1): the label rules *without* NUMDAYS.
 
     Exactly one phrase that passes the context filter -> (lo, hi, byte_start, byte_end);
     otherwise None (abstain). It cites its span, like every arm must.
     """
-    cand = [p for p in phrases(text) if p.context]
+    if ps is None:
+        ps = phrases(text)
+    if ps is None:
+        return None
+    cand = [p for p in ps if p.context]
     if len(cand) != 1:
         return None
     p = cand[0]

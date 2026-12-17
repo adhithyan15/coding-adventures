@@ -14,7 +14,8 @@ The program boundary (README 2.5). It is the only code here that opens files:
 Fail-closed rules:
   * the zip's sha256 and size must match a manifest entry, and so must each CSV member's size;
   * two rows with the same (VAERS_ID, ORDER) are an error (it would make a row id ambiguous);
-  * --out must be an existing directory that is not inside the repository's tests/ tree.
+  * --out must be an existing directory outside any git working tree (builder/paths.py),
+    because reports.jsonl holds narratives; the zip's size is checked before it is read.
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import groups  # noqa: E402
 import onset  # noqa: E402
+import paths  # noqa: E402
 
 csv.field_size_limit(10_000_000)
 ENC = "latin-1"     # VAERS CSVs are not UTF-8 (README 3.1); latin-1 never fails, so no row drops
@@ -96,8 +98,9 @@ def build(zip_bytes: bytes, manifest: dict) -> tuple[list[dict], dict]:
     c: Counter = Counter()
     for r, uid, text, key in zip(rows, ids, texts, keys, strict=True):
         nd = onset.valid_numdays(r.get("NUMDAYS"), r.get("VAX_DATE"), r.get("ONSET_DATE"))
-        label, reason = onset.onset_label(text, nd)
-        a0 = onset.a0_answer(text)
+        ps = onset.phrases(text)
+        label, reason = onset.onset_label(text, nd, ps)
+        a0 = onset.a0_answer(text, ps)
         split = groups.split_of(key)
         vd, od = onset.parse_date(r.get("VAX_DATE")), onset.parse_date(r.get("ONSET_DATE"))
         same = vd is not None and vd == od
@@ -162,8 +165,12 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit(f"--out {out} must be an existing directory")
     if "tests" in out.parts:
         raise SystemExit("--out must not be under a tests/ directory")
-    zip_bytes = a.zip.read_bytes()
+    paths.refuse_inside_repo(out, "--out")
     manifest = json.loads(a.manifest.read_text(encoding="utf-8"))
+    sizes = {ent.get("bytes") for ent in manifest.get("zips", {}).values()}
+    if a.zip.stat().st_size not in sizes:
+        raise SystemExit("build refused: the zip's size matches no manifest entry")
+    zip_bytes = a.zip.read_bytes()
     try:
         records, summary = build(zip_bytes, manifest)
     except BuildError as e:
