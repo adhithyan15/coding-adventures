@@ -393,12 +393,28 @@ func run(t *testing.T, dir string, env []string, name string, args ...string) {
 }
 
 // fetchRefused are git's reasons for refusing a lazy fetch: the first from
-// GIT_NO_LAZY_FETCH, the second from an empty GIT_ALLOW_PROTOCOL.
+// GIT_NO_LAZY_FETCH (gits 2.44 to 2.55 print it), the second from an empty
+// GIT_ALLOW_PROTOCOL. Newer gits refuse under GIT_NO_LAZY_FETCH without a
+// word and report only the missing object, so a test proving *why* git
+// failed also accepts stderr naming the object it dropped
+// (failedOnMissing).
 var fetchRefused = []string{"lazy fetching disabled", "not allowed"}
 
+// failedOnMissing reports whether git's stderr shows it failed on the
+// dropped object: a stated fetch refusal, or the object's id.
+func failedOnMissing(stderr, dropped string) bool {
+	for _, reason := range fetchRefused {
+		if strings.Contains(stderr, reason) {
+			return true
+		}
+	}
+	return strings.Contains(stderr, dropped)
+}
+
 // partialCloneWithTrappedUploadPack claims a partial clone with the demo
-// tree missing and upload-pack planted, and checks the trap is live.
-func partialCloneWithTrappedUploadPack(t *testing.T) hostileRepo {
+// tree missing and upload-pack planted, checks the trap is live, and returns
+// the dropped tree's id.
+func partialCloneWithTrappedUploadPack(t *testing.T) (hostileRepo, string) {
 	h, trap := newHostileRepo(t)
 	tree := h.git("rev-parse", "HEAD:code/packages/go/demo")
 	h.git("config", "core.repositoryformatversion", "1")
@@ -415,15 +431,16 @@ func partialCloneWithTrappedUploadPack(t *testing.T) hostileRepo {
 	if !h.tripped() {
 		t.Fatal("negative control: a plain diff did not lazy-fetch")
 	}
-	return h
+	return h, tree
 }
 
 // TestBuildToolGitFetchRefusalIsTheReason: the hardened diff fails because
 // the fetch was refused, not for some other reason, and each of the two
 // fetch-blocking variables refuses it on its own. GIT_NO_LAZY_FETCH needs
-// git 2.44 or a backport; an empty GIT_ALLOW_PROTOCOL works on every git.
+// git 2.44 or a backport, and this test requires it; an empty
+// GIT_ALLOW_PROTOCOL works on every git.
 func TestBuildToolGitFetchRefusalIsTheReason(t *testing.T) {
-	h := partialCloneWithTrappedUploadPack(t)
+	h, tree := partialCloneWithTrappedUploadPack(t)
 	diff := func(extraEnv ...string) string {
 		cmd := gitexec.Command(h.dir, "diff", "--name-only", "base...HEAD", "--")
 		cmd.Env = append(cmd.Env, extraEnv...)
@@ -437,17 +454,28 @@ func TestBuildToolGitFetchRefusalIsTheReason(t *testing.T) {
 		}
 		return stderr.String()
 	}
+	// Control: with both layers off, the rest of the hardening does not stop
+	// the fetch. So a refusal below is that one layer's own.
+	control := gitexec.Command(h.dir, "diff", "--name-only", "base...HEAD", "--")
+	control.Env = append(control.Env, "GIT_NO_LAZY_FETCH=0", "GIT_ALLOW_PROTOCOL=file")
+	_ = control.Run()
+	if !h.tripped() {
+		t.Fatal("control: the hardened git with both layers off did not fetch")
+	}
 	both := diff()
-	if !strings.Contains(both, fetchRefused[0]) && !strings.Contains(both, fetchRefused[1]) {
+	if !failedOnMissing(both, tree) {
 		t.Fatalf("hardened diff failed for another reason: %s", both)
 	}
 	// Protocol layer alone (lazy fetch re-enabled).
 	if got := diff("GIT_NO_LAZY_FETCH=0"); !strings.Contains(got, "not allowed") {
 		t.Fatalf("empty GIT_ALLOW_PROTOCOL alone: %s", got)
 	}
-	// Lazy-fetch layer alone (file transport re-allowed), where git has it.
-	if got := diff("GIT_ALLOW_PROTOCOL=file"); !strings.Contains(got, "lazy fetching disabled") {
-		t.Logf("this git predates GIT_NO_LAZY_FETCH; only the protocol layer protects it: %s", got)
+	// Lazy-fetch layer alone (file transport re-allowed). diff has already
+	// required failure with the trap untouched, so a git without
+	// GIT_NO_LAZY_FETCH (before 2.44, unless backported) fails here. Gits
+	// from 2.56 refuse without a word and name only the missing tree.
+	if got := diff("GIT_ALLOW_PROTOCOL=file"); !strings.Contains(got, "lazy fetching disabled") && !strings.Contains(got, tree) {
+		t.Fatalf("GIT_NO_LAZY_FETCH alone failed for another reason: %s", got)
 	}
 }
 
@@ -631,7 +659,12 @@ func forgeCommitGraphTree(h hostileRepo, from, to string) {
 	if bytes.Count(data, oldID) != 1 {
 		h.t.Fatalf("tree %s is not recorded exactly once in the commit-graph", from)
 	}
-	if err := os.WriteFile(path, bytes.Replace(data, oldID, newID, 1), 0o644); err != nil {
+	// Git writes the file read-only. Root writes over that anyway; a CI
+	// runner's user cannot, so make it writable first.
+	if err := os.Chmod(path, 0o600); err != nil {
+		h.t.Fatal(err)
+	}
+	if err := os.WriteFile(path, bytes.Replace(data, oldID, newID, 1), 0o600); err != nil {
 		h.t.Fatal(err)
 	}
 }

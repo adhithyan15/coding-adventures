@@ -106,6 +106,14 @@ Tests:
     times out (Unix only); `core.worktree` aimed at the parent plus
     `diff.relative=true`, which empties a plain git's change list, `ci.yml`
     patch and `ls-files`.
+- The hardening tests hold on newer gits and for non-root users.
+  - Git 2.56 refuses a lazy fetch under `GIT_NO_LAZY_FETCH` without
+    printing "lazy fetching disabled", and reports only the missing object.
+    The fetch tests now prove why git failed either by a stated refusal or
+    by stderr naming the dropped tree.
+  - The commit-graph forger makes git's read-only file writable before
+    writing it, so it works as a CI runner's user, not only as root. This
+    was checked by running the test binary as `nobody`.
 - A ratchet test fails if any non-test file outside `internal/gitexec` calls
   `exec.Command("git", ...)`. A planted call confirmed it works.
 
