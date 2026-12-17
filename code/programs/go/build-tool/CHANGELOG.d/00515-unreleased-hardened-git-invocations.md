@@ -28,6 +28,14 @@ A repository's own `.git/config` could make those commands run programs:
   - `-c core.alternateRefsCommand=`, which a lazy fetch in a repository with
     alternates otherwise runs
   - `-c credential.helper=` and `-c core.askPass=`
+  - `-c core.commitGraph=false`, so a planted
+    `.git/objects/info/commit-graph` cannot swap the tree git uses for a
+    commit (git reads it from the graph, not the commit object, and does
+    not check the graph's checksum on load). In the two-dot fallback
+    (`base HEAD`, used when the base shares no history) that made the
+    change list come back empty with exit 0.
+  - `-c advice.graftFileDeprecated=false`, because `GIT_GRAFT_FILE` makes
+    git print a deprecation hint on every call
 - It adds `--no-ext-diff --no-textconv --submodule=short` to every `diff`,
   plus:
   - `--ignore-submodules=none`, so repository config cannot hide a changed
@@ -52,6 +60,13 @@ A repository's own `.git/config` could make those commands run programs:
   - `GIT_GRAFT_FILE=/dev/null`, so `.git/info/grafts` cannot rewrite
     ancestry and move the merge base past committed changes
   - `GIT_OPTIONAL_LOCKS=0`
+  - `GIT_TEST_COMMIT_GRAPH=0`, because an inherited truthy value turns the
+    commit-graph back on over `core.commitGraph=false`
+
+These cover what repository configuration and info files can do. Someone
+who can rewrite `.git` outright (refs, `packed-refs`, loose objects, which
+git does not re-hash on read) can still make a diff say less; even then
+git starts no program and fetches nothing.
 
 Command-line `-c` settings and these variables take precedence over
 repository configuration. The `-c` settings also reach the child processes

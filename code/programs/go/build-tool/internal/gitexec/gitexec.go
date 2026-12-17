@@ -41,6 +41,14 @@
 //	-c credential.helper=             (empty) clears the helper list, so a
 //	                                  fetch runs no configured helper
 //	-c core.askPass=                  no configured password program
+//	-c core.commitGraph=false         a planted .git/objects/info/commit-graph
+//	                                  cannot swap the root tree (or the
+//	                                  parents) git uses for a commit, which
+//	                                  would make a diff between two commit
+//	                                  ids list fewer files
+//	-c advice.graftFileDeprecated=false
+//	                                  GIT_GRAFT_FILE (below) makes git print
+//	                                  a deprecation hint on every call
 //
 // Command-line -c settings take precedence over every configuration file,
 // so the repository cannot turn them back on; they also reach the child
@@ -73,6 +81,14 @@
 //	GIT_GRAFT_FILE=/dev/null   .git/info/grafts cannot rewrite ancestry,
 //	                           which would move the merge base forward and
 //	                           hide committed changes from the change list
+//	GIT_TEST_COMMIT_GRAPH=0    an inherited truthy value would turn the
+//	                           commit-graph back on over core.commitGraph
+//
+// These settings cover what repository configuration and info files can
+// do. They are not a defence against someone who can rewrite .git outright:
+// refs, packed-refs and loose objects (git does not re-hash an object when
+// it reads one) can make any diff say less. What stays true even then is
+// that git starts no program and fetches nothing.
 //
 // No fetch at all, not even over https. A fetch's destination is chosen by
 // the repository (remote.<name>.url, url.<base>.insteadOf), and its http.*
@@ -118,6 +134,8 @@ var globalArgs = []string{
 	"-c", "core.alternateRefsCommand=",
 	"-c", "credential.helper=",
 	"-c", "core.askPass=",
+	"-c", "core.commitGraph=false",
+	"-c", "advice.graftFileDeprecated=false",
 }
 
 // diffArgs go right after "diff".
@@ -135,6 +153,7 @@ var hardenedEnv = []string{
 	"GIT_OPTIONAL_LOCKS=0",
 	"GIT_NO_REPLACE_OBJECTS=1",
 	"GIT_GRAFT_FILE=" + nullDevice,
+	"GIT_TEST_COMMIT_GRAPH=0",
 }
 
 // Args returns the full argument list for running git in dir with the
@@ -142,7 +161,8 @@ var hardenedEnv = []string{
 // exact command.
 //
 //	Args("diff", "--name-only", "a...b")
-//	  → --no-pager --work-tree=. -c core.fsmonitor=false … -c core.askPass=
+//	  → --no-pager --work-tree=. -c core.fsmonitor=false …
+//	    -c advice.graftFileDeprecated=false
 //	    diff --no-ext-diff --no-textconv --submodule=short
 //	    --ignore-submodules=none --no-color --text --no-relative
 //	    --inter-hunk-context=0 --name-only a...b

@@ -8,6 +8,7 @@ package gitdiff
 
 import (
 	"bytes"
+	"encoding/hex"
 	"fmt"
 	"net"
 	"os"
@@ -607,5 +608,107 @@ func TestGraftsCannotHideCommittedChanges(t *testing.T) {
 	}
 	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
 		t.Fatal("a graft hid the shared ci.yml edit")
+	}
+}
+
+// forgeCommitGraphTree rewrites the root tree that
+// .git/objects/info/commit-graph records for a commit, from one tree id to
+// another. Git takes a commit's tree from the graph instead of reading the
+// commit object, and does not check the file's trailing checksum when it
+// loads it, so swapping the 20 bytes is enough.
+func forgeCommitGraphTree(h hostileRepo, from, to string) {
+	h.t.Helper()
+	path := filepath.Join(h.dir, ".git", "objects", "info", "commit-graph")
+	data, err := os.ReadFile(path)
+	if err != nil {
+		h.t.Fatal(err)
+	}
+	oldID, err1 := hex.DecodeString(from)
+	newID, err2 := hex.DecodeString(to)
+	if err1 != nil || err2 != nil || len(oldID) != 20 || len(newID) != 20 {
+		h.t.Fatalf("tree ids %q %q are not SHA-1 ids", from, to)
+	}
+	if bytes.Count(data, oldID) != 1 {
+		h.t.Fatalf("tree %s is not recorded exactly once in the commit-graph", from)
+	}
+	if err := os.WriteFile(path, bytes.Replace(data, oldID, newID, 1), 0o644); err != nil {
+		h.t.Fatal(err)
+	}
+}
+
+// layerOutput runs one hardening layer by itself: git with the given
+// arguments and the hardened environment plus extra entries (which win,
+// being last).
+func layerOutput(h hostileRepo, args []string, extraEnv ...string) string {
+	h.t.Helper()
+	cmd := exec.Command("git", args...)
+	cmd.Dir = h.dir
+	cmd.Env = append(append(gitexec.Env(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null"), extraEnv...)
+	out, err := cmd.Output()
+	if err != nil {
+		h.t.Fatalf("git %v: %v", args, err)
+	}
+	return string(out)
+}
+
+// TestCommitGraphCannotSwapACommitsTree: a planted commit-graph that
+// records the base's tree for HEAD makes a diff between two commits ("git
+// diff base HEAD") list nothing, while git exits 0. A three-dot diff reads
+// HEAD from its object and is not fooled, but the build tool falls back to
+// the two-dot form when the base shares no history with HEAD, so the base
+// here is an orphan commit with the original base's tree.
+func TestCommitGraphCannotSwapACommitsTree(t *testing.T) {
+	h := ciEditRepo(t)
+	h.git("branch", "-f", "base", h.git("commit-tree", "base^{tree}", "-m", "orphan base"))
+	baseID, headID := h.git("rev-parse", "base"), h.git("rev-parse", "HEAD")
+	headTree, baseTree := h.git("rev-parse", "HEAD^{tree}"), h.git("rev-parse", "base^{tree}")
+	if out := plainOutput(h, "merge-base", "base", "HEAD"); out != "" {
+		t.Fatalf("the orphan base shares history with HEAD: %q", out)
+	}
+	h.git("commit-graph", "write", "--reachable")
+	forgeCommitGraphTree(h, headTree, baseTree)
+	if out := plainOutput(h, "diff", "--name-only", baseID, headID, "--"); out != "" {
+		t.Fatalf("negative control: the forged commit-graph did not hide ci.yml: %q", out)
+	}
+	files, err := GetChangedFiles(h.dir, "base")
+	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
+		t.Fatalf("changed files = %q, %v; want [%s]", files, err, CIWorkflowPath)
+	}
+	patch, err := getFileDiff(h.dir, "base", CIWorkflowPath)
+	if err != nil || !strings.Contains(patch, "+    runs-on: ubuntu-24.04\n") {
+		t.Fatalf("hardened patch = %q, %v", patch, err)
+	}
+	if !AnalyzeCIWorkflowChanges(h.dir, "base").RequiresFullRebuild {
+		t.Fatal("a forged commit-graph hid the shared ci.yml edit")
+	}
+	// Each layer is needed. Without the -c setting the graph is on by
+	// default; with an inherited GIT_TEST_COMMIT_GRAPH=1 winning over the
+	// environment override, git ignores core.commitGraph=false.
+	full := gitexec.Args("diff", "--name-only", baseID, headID, "--")
+	var withoutConfig []string
+	for i := 0; i < len(full); i++ {
+		if full[i] == "-c" && i+1 < len(full) && full[i+1] == "core.commitGraph=false" {
+			i++
+			continue
+		}
+		withoutConfig = append(withoutConfig, full[i])
+	}
+	if len(withoutConfig) != len(full)-2 {
+		t.Fatal("core.commitGraph=false is not among the hardened arguments")
+	}
+	if out := layerOutput(h, withoutConfig); out != "" {
+		t.Fatalf("without core.commitGraph=false the graph was not read: %q", out)
+	}
+	if out := layerOutput(h, full, "GIT_TEST_COMMIT_GRAPH=1"); out != "" {
+		t.Fatalf("GIT_TEST_COMMIT_GRAPH=1 did not override core.commitGraph=false: %q", out)
+	}
+	if out := layerOutput(h, full); out != CIWorkflowPath+"\n" {
+		t.Fatalf("hardened diff = %q", out)
+	}
+	// The build tool's own environment override wins over an inherited one.
+	t.Setenv("GIT_TEST_COMMIT_GRAPH", "1")
+	files, err = GetChangedFiles(h.dir, "base")
+	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
+		t.Fatalf("with GIT_TEST_COMMIT_GRAPH=1 inherited, changed files = %q, %v", files, err)
 	}
 }

@@ -17,6 +17,7 @@ func TestArgs(t *testing.T) {
 		"--no-pager", "--work-tree=.", "-c", "core.fsmonitor=false", "-c", "core.hooksPath=/dev/null",
 		"-c", "diff.submodule=short", "-c", "core.alternateRefsCommand=",
 		"-c", "credential.helper=", "-c", "core.askPass=",
+		"-c", "core.commitGraph=false", "-c", "advice.graftFileDeprecated=false",
 	}
 	cases := []struct {
 		sub  string
@@ -51,7 +52,7 @@ func TestEnvOverridesInheritedValues(t *testing.T) {
 	}
 	for k, want := range map[string]string{
 		"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0",
-		"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": "/dev/null",
+		"GIT_NO_REPLACE_OBJECTS": "1", "GIT_GRAFT_FILE": "/dev/null", "GIT_TEST_COMMIT_GRAPH": "0",
 	} {
 		if got, ok := last[k]; !ok || got != want {
 			t.Errorf("%s = %q, want %q", k, got, want)

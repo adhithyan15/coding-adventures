@@ -62,7 +62,13 @@ nearby hunks even under `--unified=0`, so a toolchain line in one hunk
 vouches for a shared edit in the next; pass `--inter-hunk-context=0`. And
 `.git/info/grafts` rewrites ancestry, so the merge base moves past committed
 changes and the diff drops them; set `GIT_GRAFT_FILE=/dev/null` next to
-`GIT_NO_REPLACE_OBJECTS=1`. A test that only checks "full rebuild" cannot
+`GIT_NO_REPLACE_OBJECTS=1`. A planted `.git/objects/info/commit-graph`
+records a commit's tree, and git believes it without checking the file's
+checksum: pass `-c core.commitGraph=false` and set
+`GIT_TEST_COMMIT_GRAPH=0`, which would otherwise turn it back on. Each of
+these was found by a review, after the previous round "passed": list the
+repository's info files (`info/grafts`, `objects/info/*`, `shallow`) as
+inputs, not just its config. A test that only checks "full rebuild" cannot
 see these when the fallback also answers "full rebuild": check that the
 patch was really read.
 
