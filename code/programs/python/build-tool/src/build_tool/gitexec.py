@@ -28,6 +28,12 @@ How
 Every command gets, before the subcommand::
 
     --no-pager
+    --work-tree=.                     the command's directory is the work
+                                      tree: core.worktree in the repository's
+                                      config cannot move it to a parent, which
+                                      would make every path a subdirectory
+                                      path and empty every answer (callers
+                                      always pass the repository root)
     -c core.fsmonitor=false           no file-system monitor program
     -c core.hooksPath=/dev/null       no hooks
     -c diff.submodule=short           a submodule diff never starts a child
@@ -51,6 +57,8 @@ right after ``diff``::
     --no-color --text               color.diff=always or a "-diff" / binary
                                     attribute cannot turn a patch into text
                                     the caller reads as "no changed lines"
+    --no-relative                   diff.relative cannot cut the change
+                                    list down to the current subdirectory
 
 The environment is the inherited one, overridden by::
 
@@ -79,9 +87,10 @@ include of ``/dev/stdin`` cannot read the build tool's input.
 Example::
 
     git_args("diff", "--name-only", "a...b")
-    -> ["--no-pager", "-c", "core.fsmonitor=false", ..., "-c", "core.askPass=",
+    -> ["--no-pager", "--work-tree=.", "-c", "core.fsmonitor=false", ...,
         "diff", "--no-ext-diff", "--no-textconv", "--submodule=short",
-        "--ignore-submodules=none", "--no-color", "--text", "--name-only", "a...b"]
+        "--ignore-submodules=none", "--no-color", "--text", "--no-relative",
+        "--name-only", "a...b"]
 """
 
 from __future__ import annotations
@@ -96,6 +105,7 @@ _NULL_DEVICE = "/dev/null"
 
 GLOBAL_ARGS: tuple[str, ...] = (
     "--no-pager",
+    "--work-tree=.",
     "-c",
     "core.fsmonitor=false",
     "-c",
@@ -117,6 +127,7 @@ DIFF_ARGS: tuple[str, ...] = (
     "--ignore-submodules=none",
     "--no-color",
     "--text",
+    "--no-relative",
 )
 
 HARDENED_ENV: dict[str, str] = {

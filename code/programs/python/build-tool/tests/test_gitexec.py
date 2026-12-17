@@ -53,6 +53,7 @@ SRC = Path(__file__).resolve().parent.parent / "src" / "build_tool"
 
 GLOBAL = [
     "--no-pager",
+    "--work-tree=.",
     "-c",
     "core.fsmonitor=false",
     "-c",
@@ -78,6 +79,7 @@ def test_git_args_diff_gets_diff_hardening():
         "--ignore-submodules=none",
         "--no-color",
         "--text",
+        "--no-relative",
         "--name-only",
         "a...b",
         "--",
@@ -650,3 +652,23 @@ def test_mode_only_ci_workflow_change_selects_every_toolchain(tmp_path):
     assert _get_file_diff(h.dir, "base", CI_WORKFLOW_PATH) is None
     change = analyze_ci_workflow_changes(h.dir, "base")
     assert change.toolchains == frozenset(_TOOLCHAIN_MARKERS)
+
+
+def test_relocated_work_tree_cannot_empty_answers(tmp_path):
+    # core.worktree aimed at the checkout's parent makes git treat the
+    # checkout as a subdirectory; diff.relative then cuts every diff down to
+    # that prefix. Exit 0 with nothing would read as "nothing changed".
+    h = _hostile_ci_edit(tmp_path)
+    h.git("config", "core.worktree", str(h.dir.parent))
+    h.git("config", "diff.relative", "true")
+    plain = subprocess.run(
+        ["git", "diff", "--name-only", "base...HEAD", "--"],
+        cwd=h.dir,
+        env=h.env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert plain.returncode == 0 and plain.stdout == "", "negative control"
+    assert get_changed_files(h.dir, "base") == [CI_WORKFLOW_PATH]
+    assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
