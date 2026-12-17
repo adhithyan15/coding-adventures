@@ -31,7 +31,6 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { promisify } from "node:util";
-import { parse } from "@babel/parser";
 
 import {
   DIFF_ARGS,
@@ -190,99 +189,263 @@ const LAUNCH_NAMES = new Set([
  * Line numbers where TypeScript or JavaScript source could start a program:
  *
  * ```
- * import/export ... from "child_process"   a launching module (also
- * "child_process" anywhere as a string     worker_threads, cluster)
+ * "child_process" anywhere as a string     a launching module (also
+ *   (import/export ... from, require,      worker_threads, cluster)
+ *   import x = require)
  * require(x), import(x), req(x)            x not a plain string; req is
- *                                          any name bound from
- *                                          createRequire(...)
+ *                                          any name bound by
+ *                                          `const req = createRequire(...)`
+ * createRequire in any other shape         a loader the ratchet cannot follow
  * eval, Function, process.binding,         code or a program by
  * process.dlopen, Bun, Deno                another road
  * "git", `git`                             git named as a whole string
  * ```
- * Babel's parser (TypeScript 7 ships no
- * parser API) keeps comments and string contents apart, so a word in a
- * comment or a message is not a hit, and `RegExp#exec` is not mistaken for
- * child_process.exec.
+ *
+ * The rules run over tokens, not text, so a word in a comment or a message
+ * is not a hit, and `RegExp#exec` is not mistaken for child_process.exec.
+ * The lexer is written here rather than taken from a parser package: the
+ * repository admits a new npm dependency only after review, and TypeScript 7
+ * ships no parser API. It fails loudly (the test fails) on anything it does
+ * not read with certainty: an unterminated string, comment, template or
+ * regex, or an identifier spelled with escapes such as `\u0065val`.
+ *
+ * Known gap, shared with a parser-based check: a requirer copied into
+ * another name (`const r = req; r(x)`) is not followed.
  */
-type AstNode = { type: string; loc?: { start: { line: number } } | null; [key: string]: unknown };
+type Token =
+  | { kind: "name"; text: string; line: number }
+  /** A quoted string, or a template with no `${}`; `value` is cooked. */
+  | { kind: "string"; value: string; line: number }
+  /** A template with at least one `${}`. */
+  | { kind: "template"; line: number }
+  | { kind: "punct"; text: string; line: number }
+  | { kind: "number"; line: number }
+  | { kind: "regex"; line: number };
 
-function launchSites(source: string): number[] {
-  const file = parse(source, {
-    sourceType: "module",
-    plugins: ["typescript"],
-    errorRecovery: false,
-  }) as unknown as AstNode;
-  const found = new Set<number>();
-  const hit = (node: AstNode) => found.add(node.loc?.start.line ?? 0);
-  // Every name bound from createRequire(...) loads modules like require.
-  const requirers = new Set(["require"]);
-  const collect = (node: AstNode): void => {
-    const init = node.init as AstNode | undefined;
-    const id = node.id as AstNode | undefined;
-    if (node.type === "VariableDeclarator" && init?.type === "CallExpression" &&
-      (init.callee as AstNode).type === "Identifier" &&
-      (init.callee as AstNode).name === "createRequire" && id?.type === "Identifier") {
-      requirers.add(id.name as string);
-    }
-    forEachChild(node, collect);
-  };
-  collect(file);
-  const literal = (node: unknown): string | null => {
-    const n = node as AstNode | undefined;
-    if (n?.type === "StringLiteral") return n.value as string;
-    if (n?.type === "TemplateLiteral" && (n.expressions as unknown[]).length === 0) {
-      return ((n.quasis as AstNode[])[0].value as { cooked: string }).cooked;
-    }
-    return null;
-  };
-  const launching = (name: string | null) => name === null || LAUNCH_MODULES.has(name);
+// After these words an expression starts, so `/` opens a regex literal.
+const KEYWORDS_BEFORE_EXPRESSION = new Set([
+  "return", "typeof", "instanceof", "in", "of", "new", "delete", "void",
+  "throw", "case", "do", "else", "yield", "await",
+]);
+const NAME = /[\p{ID_Start}$_][\p{ID_Continue}$\u200c\u200d]*/uy;
+const NUMBER =
+  /(?:0[xXoObB][\da-fA-F_]+n?|(?:\d[\d_]*\.?[\d_]*|\.\d[\d_]*)(?:[eE][+-]?\d[\d_]*)?n?)/y;
 
-  const visit = (node: AstNode): void => {
-    switch (node.type) {
-      case "ImportDeclaration":
-      case "ExportNamedDeclaration":
-      case "ExportAllDeclaration": {
-        const name = literal(node.source);
-        if (name !== null && LAUNCH_MODULES.has(name)) hit(node);
-        break;
+function tokenize(source: string): Token[] {
+  const tokens: Token[] = [];
+  let i = 0;
+  let line = 1;
+  // Brace depth in code, and the depth at which each open `${` began.
+  let depth = 0;
+  const templates: number[] = [];
+  const fail = (why: string): never => {
+    throw new Error(`ratchet lexer: ${why} at line ${line}`);
+  };
+  // JavaScript ends a line at \n, \r (alone or before \n), U+2028, U+2029.
+  const newlineAt = (k: number): boolean => {
+    const c = source[k];
+    return c === "\n" || (c === "\r" && source[k + 1] !== "\n") || c === "\u2028" || c === "\u2029";
+  };
+  const regexAllowed = (): boolean => {
+    const prev = tokens[tokens.length - 1];
+    if (prev === undefined) return true;
+    if (prev.kind === "name") return KEYWORDS_BEFORE_EXPRESSION.has(prev.text);
+    // ")", "]", "}" and a template's closing "`" end an operand: "/" divides.
+    if (prev.kind === "punct") return ![")", "]", "}", "`"].includes(prev.text);
+    return false;
+  };
+  // Reads one escape after a backslash at i; returns the cooked text.
+  const escape = (): string => {
+    const c = source[i + 1];
+    if (c === undefined) fail("unterminated escape");
+    const simple: Record<string, string> = {
+      n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", "0": "\0",
+    };
+    if (c === "x") {
+      const hex = source.slice(i + 2, i + 4);
+      if (!/^[\da-fA-F]{2}$/.test(hex)) fail("bad \\x escape");
+      i += 4;
+      return String.fromCodePoint(parseInt(hex, 16));
+    }
+    if (c === "u") {
+      const braced = /^\{([\da-fA-F]{1,6})\}/.exec(source.slice(i + 2, i + 10));
+      if (braced) {
+        i += 2 + braced[0].length;
+        return String.fromCodePoint(parseInt(braced[1], 16));
       }
-      case "TSExternalModuleReference":
-        if (launching(literal(node.expression))) hit(node);
-        break;
-      case "ImportExpression":
-        if (launching(literal(node.source))) hit(node);
-        break;
-      case "CallExpression": {
-        const callee = node.callee as AstNode;
-        const required = callee.type === "Identifier" && requirers.has(callee.name as string);
-        if (callee.type === "Import" || required) {
-          if (launching(literal((node.arguments as unknown[])[0]))) hit(node);
+      const hex = source.slice(i + 2, i + 6);
+      if (!/^[\da-fA-F]{4}$/.test(hex)) fail("bad \\u escape");
+      i += 6;
+      return String.fromCharCode(parseInt(hex, 16));
+    }
+    if (newlineAt(i + 1) || c === "\r") {
+      // A line continuation: the escaped line break is dropped.
+      i += source.startsWith("\r\n", i + 1) ? 3 : 2;
+      line += 1;
+      return "";
+    }
+    i += 2;
+    return simple[c] ?? c;
+  };
+  // Reads template text from i up to "`" (end) or "${" (an expression).
+  const templateChunk = (): { value: string; ended: boolean } => {
+    let value = "";
+    for (;;) {
+      const c = source[i];
+      if (c === undefined) fail("unterminated template");
+      if (c === "`") {
+        i += 1;
+        return { value, ended: true };
+      }
+      if (c === "$" && source[i + 1] === "{") {
+        i += 2;
+        return { value, ended: false };
+      }
+      if (c === "\\") {
+        value += escape();
+        continue;
+      }
+      if (newlineAt(i)) line += 1;
+      value += c;
+      i += 1;
+    }
+  };
+
+  if (source.startsWith("#!")) {
+    while (i < source.length && !newlineAt(i) && source[i] !== "\r") i += 1;
+  }
+  while (i < source.length) {
+    const c = source[i];
+    const start = line;
+    if (newlineAt(i)) {
+      line += 1;
+      i += 1;
+    } else if (/\s/u.test(c)) {
+      i += 1;
+    } else if (source.startsWith("//", i)) {
+      while (i < source.length && !newlineAt(i) && source[i] !== "\r") i += 1;
+    } else if (source.startsWith("/*", i)) {
+      const close = source.indexOf("*/", i + 2);
+      if (close < 0) fail("unterminated comment");
+      for (let k = i; k < close; k += 1) if (newlineAt(k)) line += 1;
+      i = close + 2;
+    } else if (c === '"' || c === "'") {
+      let value = "";
+      i += 1;
+      for (;;) {
+        const d = source[i];
+        if (d === undefined || d === "\n" || d === "\r") fail("unterminated string");
+        if (d === c) break;
+        if (d === "\\") {
+          value += escape();
+          continue;
         }
-        break;
+        value += d;
+        i += 1;
       }
-      case "Identifier":
-        if (LAUNCH_NAMES.has(node.name as string)) hit(node);
-        break;
-      case "StringLiteral":
-        if (node.value === "git" || LAUNCH_MODULES.has(node.value as string)) hit(node);
-        break;
-      case "TemplateLiteral":
-        if (literal(node) === "git") hit(node);
-        break;
-    }
-    forEachChild(node, visit);
-  };
-  visit(file);
-  return Array.from(found).sort((a, b) => a - b);
-}
-
-function forEachChild(node: AstNode, fn: (child: AstNode) => void): void {
-  for (const [key, child] of Object.entries(node)) {
-    if (key === "loc" || key === "extra") continue;
-    for (const c of Array.isArray(child) ? child : [child]) {
-      if (c && typeof c === "object" && typeof (c as AstNode).type === "string") fn(c as AstNode);
+      i += 1;
+      tokens.push({ kind: "string", value, line: start });
+    } else if (c === "`") {
+      i += 1;
+      const chunk = templateChunk();
+      if (chunk.ended) {
+        tokens.push({ kind: "string", value: chunk.value, line: start });
+      } else {
+        tokens.push({ kind: "template", line: start });
+        tokens.push({ kind: "punct", text: "${", line });
+        templates.push(depth);
+      }
+    } else if (c === "}" && templates.length > 0 && templates[templates.length - 1] === depth) {
+      // The end of a `${...}`: back into the template's text.
+      i += 1;
+      templates.pop();
+      if (templateChunk().ended) {
+        tokens.push({ kind: "punct", text: "`", line });
+      } else {
+        tokens.push({ kind: "punct", text: "${", line });
+        templates.push(depth);
+      }
+    } else if (c === "/" && regexAllowed()) {
+      let inClass = false;
+      i += 1;
+      for (;;) {
+        const d = source[i];
+        if (d === undefined || newlineAt(i) || d === "\r") fail("unterminated regex");
+        if (d === "\\") {
+          i += 2;
+          continue;
+        }
+        if (d === "[") inClass = true;
+        else if (d === "]") inClass = false;
+        else if (d === "/" && !inClass) break;
+        i += 1;
+      }
+      i += 1;
+      while (i < source.length && /[a-z]/.test(source[i])) i += 1;
+      tokens.push({ kind: "regex", line: start });
+    } else if (c === "\\") {
+      fail("an identifier spelled with escapes");
+    } else if (/\d/.test(c) || (c === "." && /\d/.test(source[i + 1] ?? ""))) {
+      NUMBER.lastIndex = i;
+      const m = NUMBER.exec(source) ?? fail("bad number");
+      i += m[0].length;
+      tokens.push({ kind: "number", line: start });
+    } else {
+      NAME.lastIndex = i;
+      const m = NAME.exec(source);
+      if (m) {
+        i += m[0].length;
+        tokens.push({ kind: "name", text: m[0], line: start });
+      } else {
+        if (c === "{") depth += 1;
+        if (c === "}") depth -= 1;
+        const width = c.codePointAt(0)! > 0xffff ? 2 : 1;
+        tokens.push({ kind: "punct", text: source.slice(i, i + width), line: start });
+        i += width;
+      }
     }
   }
+  if (templates.length > 0) fail("unterminated template expression");
+  return tokens;
+}
+
+function launchSites(source: string): number[] {
+  const tokens = tokenize(source);
+  const found = new Set<number>();
+  const at = (k: number): Token | undefined => tokens[k];
+  const isPunct = (t: Token | undefined, text: string) => t?.kind === "punct" && t.text === text;
+  const isName = (t: Token | undefined, text?: string) =>
+    t?.kind === "name" && (text === undefined || t.text === text);
+
+  // Every name declared by `const|let|var name = createRequire(` loads
+  // modules like require. Any other use of createRequire (an alias, a typed
+  // binding, an assignment) is a hit.
+  const requirers = new Set(["require"]);
+  tokens.forEach((t, k) => {
+    if (!isName(t, "createRequire")) return;
+    const importedPlain = isPunct(at(k - 1), "{") && isPunct(at(k + 1), "}") &&
+      isName(at(k - 2), "import");
+    const declared = ["const", "let", "var"].some((word) => isName(at(k - 3), word));
+    const bound = declared && isPunct(at(k + 1), "(") && isPunct(at(k - 1), "=") &&
+      isName(at(k - 2));
+    if (bound) requirers.add((at(k - 2) as { text: string }).text);
+    else if (!importedPlain) found.add(t.line);
+  });
+
+  tokens.forEach((t, k) => {
+    if (t.kind === "string" && (t.value === "git" || LAUNCH_MODULES.has(t.value))) {
+      found.add(t.line);
+    }
+    if (t.kind !== "name") return;
+    if (LAUNCH_NAMES.has(t.text)) found.add(t.line);
+    // A load whose first argument is not a plain string.
+    if ((t.text === "import" || requirers.has(t.text)) && isPunct(at(k + 1), "(")) {
+      const first = at(k + 2);
+      const plain = first?.kind === "string" && (isPunct(at(k + 3), ")") || isPunct(at(k + 3), ","));
+      if (!plain) found.add(t.line);
+    }
+  });
+  return Array.from(found).sort((a, b) => a - b);
 }
 
 describe("ratchet", () => {
@@ -313,9 +476,37 @@ describe("ratchet", () => {
       ["const m = /x/.exec(line);", []],
       ['import * as fs from "node:fs";', []],
       ['const x = await import("./local.js");', []],
+      // The lexer keeps regexes, division, templates and escapes apart.
+      ['const re = /["\'`]/;\nconst argv = ["git"];', [2]],
+      ['const half = a / b; const m = "child_process";', [1]],
+      ["const s = `a${ `${x}` }b`;\nconst t = \"git\";", [2]],
+      ["const s = `${eval(x)}`;", [1]],
+      ['const s = `${a}${/["]/.source}`;\n"git";', [2]],
+      ['const n = `${a}` / 2; const m = "cluster";', [1]],
+      ['const m = "child\\u005fprocess";', [1]],
+      ["const m = 'child\\x5fprocess';", [1]],
+      ["/* git\n\n */\neval(x);", [4]],
+      ['const r = { x: "}" };\nconst s = `${r}`;\n"git";', [3]],
+      ['import { createRequire as load } from "node:module";', [1]],
+      ['const req: NodeRequire = createRequire(import.meta.url);', [1]],
+      ['let req;\nreq = createRequire(import.meta.url);', [2]],
     ];
     for (const [source, lines] of cases) {
       expect(launchSites(source), source).toEqual(lines);
+    }
+  });
+
+  it("refuses source it cannot read with certainty", () => {
+    for (const source of [
+      'const s = "abc',
+      "const s = 'abc\n';",
+      "const s = `abc",
+      "const s = `${x`;",
+      "/* never closed",
+      "const re = /abc",
+      "\\u0065val(x);",
+    ]) {
+      expect(() => launchSites(source), source).toThrow(/ratchet lexer/);
     }
   });
 

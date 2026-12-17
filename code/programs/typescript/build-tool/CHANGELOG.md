@@ -62,10 +62,15 @@ tool runs now goes through one module, `src/gitexec.ts`.
 - `tests/gitexec.test.ts` plants each trap in a hostile repository, checks
   that an unhardened git falls for it (the negative control), then checks
   that the build tool does not; each layer is also tested on its own. A
-  ratchet built on `@babel/parser` (now an explicit dev dependency, already
-  in the lockfile through the coverage tooling; TypeScript 7 ships no parser
-  API) rejects any other way of starting a program outside `gitexec.ts` and
-  `executor.ts`.
+  ratchet rejects any other way of starting a program outside `gitexec.ts`
+  and `executor.ts`. It runs over tokens from a small lexer in the test
+  rather than a parser package: TypeScript 7 ships no parser API, and the
+  repository admits a new npm dependency only after review. The lexer keeps
+  comments, strings (escapes decoded, so `"child\u005fprocess"` is still
+  caught), templates and regex literals apart, and fails the test on
+  anything it cannot read with certainty (an unterminated literal or an
+  identifier spelled with escapes). `createRequire` counts only in a plain
+  `const|let|var name = createRequire(...)`; any other use is a hit.
 
 ## Unreleased - raw change paths from git
 
