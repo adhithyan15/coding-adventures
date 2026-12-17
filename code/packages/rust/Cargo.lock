@@ -700,6 +700,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "audio-edit-core"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "pcm-audio",
+]
+
+[[package]]
 name = "audio-mixer-realtime"
 version = "0.1.0"
 dependencies = [
@@ -9886,6 +9896,8 @@ name = "logic-core"
 version = "0.2.1"
 dependencies = [
  "bignum-core",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]

@@ -36,7 +36,11 @@ import groups  # noqa: E402
 import onset  # noqa: E402
 import paths  # noqa: E402
 
-csv.field_size_limit(10_000_000)
+# The longest field in the pinned 2019 files is 26,639 characters. A field past 64 KiB is not
+# the pinned data: csv raises and the build fails closed instead of feeding a huge narrative
+# to the grammar.
+MAX_FIELD = 65_536
+csv.field_size_limit(MAX_FIELD)
 ENC = "latin-1"     # VAERS CSVs are not UTF-8 (README 3.1); latin-1 never fails, so no row drops
 
 
@@ -175,10 +179,11 @@ def main(argv: list[str] | None = None) -> int:
         records, summary = build(zip_bytes, manifest)
     except BuildError as e:
         raise SystemExit(f"build refused: {e}") from None
-    with open(out / "reports.jsonl", "w", encoding="utf-8") as fh:
+    with paths.open_private(out / "reports.jsonl", "--out") as fh:
         for rec in records:
             fh.write(json.dumps(rec, ensure_ascii=False, sort_keys=True) + "\n")
-    (out / "summary.json").write_text(json.dumps(summary, indent=1, sort_keys=True) + "\n", encoding="utf-8")
+    with paths.open_private(out / "summary.json", "--out") as fh:
+        fh.write(json.dumps(summary, indent=1, sort_keys=True) + "\n")
     print(json.dumps(summary["counts"], indent=1))
     return 0
 

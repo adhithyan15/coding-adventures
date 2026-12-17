@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test } from "@coding-adventures/test-bootstrap";
 import { BOARD_CONFIGS } from "../src/board.ts";
 import { RISCV_PROGRAM_WORDS, RiscVBoardMachine, runRiscVBoard, wordsToBytes } from "../src/riscv-adapter.ts";
 
@@ -24,7 +24,7 @@ test("RISC-V adapter rejects invalid instruction budgets", () => {
   }
 });
 
-test.each(BOARD_CONFIGS)("stateful RV32I stepping continues on board $id", board => {
+for (const board of BOARD_CONFIGS) test(`stateful RV32I stepping continues on board ${board.id}`, () => {
   const whole = runRiscVBoard(board, 16);
   const stepped = new RiscVBoardMachine(board);
 

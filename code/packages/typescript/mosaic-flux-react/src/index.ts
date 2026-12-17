@@ -24,7 +24,7 @@ export type {
 } from "./store.js";
 export { MosaicStore } from "./store.js";
 
-export type { Middleware } from "./middleware.js";
+export type { Middleware, MiddlewareLog, LoggerSink } from "./middleware.js";
 export { composeMiddleware, loggerMiddleware } from "./middleware.js";
 
 export { createSelector } from "./selector.js";
@@ -33,6 +33,7 @@ export type {
   ActionEvent,
   DevToolsEvent,
   DevToolsOptions,
+  DevToolsTransport,
   SubscriptionEvent,
 } from "./devtools.js";
 export { devToolsMiddleware } from "./devtools.js";

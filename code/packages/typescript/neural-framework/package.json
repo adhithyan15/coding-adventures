@@ -7,17 +7,18 @@
   "types": "src/index.ts",
   "scripts": {
     "build": "node node_modules/typescript/bin/tsc --noEmit",
-    "test": "node node_modules/vitest/vitest.mjs run",
-    "test:coverage": "node node_modules/vitest/vitest.mjs run --coverage",
+    "test": "node --test --conditions=compiled --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=85 tests/*.test.ts",
+    "test:coverage": "node --test --conditions=compiled --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=95 --test-coverage-functions=95 --test-coverage-branches=85 tests/*.test.ts",
     "example": "node node_modules/tsx/dist/cli.mjs examples/xor.ts"
   },
-  "dependencies": {"matrix": "file:../matrix"},
+  "dependencies": {
+    "matrix": "file:../matrix"
+  },
   "devDependencies": {
-    "typescript": "^5.0.0",
-    "vitest": "^4.1.12",
-    "@vitest/coverage-v8": "^4.1.12",
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
     "@types/node": "^22.20.1",
-    "tsx": "^4.20.0"
+    "tsx": "^4.20.0",
+    "typescript": "^5.0.0"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT"
