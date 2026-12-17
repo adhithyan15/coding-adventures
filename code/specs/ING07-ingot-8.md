@@ -1297,6 +1297,10 @@ Build with `unset JAVA_TOOL_OPTIONS _JAVA_OPTIONS JDK_JAVA_OPTIONS`, a private `
 `cargo run --offline -q -- <out-dir> hex` (the Python images) and `cargo run --offline -q --
 <out-dir> ir` (the Rust back-half port).
 
+Cargo does not expand environment variables in `path =`, so replace the literal `$REPO` with the
+absolute path of your checkout before building, for example
+`sed -i "s#\$REPO#$(git -C /path/to/coding-adventures rev-parse --show-toplevel)#g" Cargo.toml`.
+
 ```toml
 [package]
 name = "ing8-measure"
