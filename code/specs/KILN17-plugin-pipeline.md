@@ -170,8 +170,8 @@ every build tool.
   capability gate) can be removed by no plugin, the owning pack included.
   A fragment that omits one is refused. The policy lives in
   `code/kiln/plugins/required.json`, under CODEOWNERS. Like KILN00's
-  `lint.toml`, it is read from the base branch on trusted runs, so a PR
-  cannot unmark its own gate.
+  `lint.toml`, it is read from the base branch, on trusted runs and on PR
+  runs alike, so a PR cannot unmark its own gate.
 
 ## 5. The steps API: graph fragments and combinators
 
@@ -410,7 +410,7 @@ earlier legacy step in the same run could have rewritten
 | Built-in | Digest of the plugin's Go package source, its in-repo dependencies, the `go.sum` module closure and the Go toolchain version. Recorded when Kiln is built, and checked against the running binary when Kiln starts |
 | Rule file | The rule unit's identity (build-tool-language-rules.md §3.3) plus `rule-expand`'s identity |
 | WebAssembly | Module bytes, plus the identity of `wasm-runtime` and its dependencies, plus the ABI version |
-| stdio | The launcher argv, plus the digest of the **captured closure tree that is actually mounted**: interpreter, SDK, plugin source and installed dependencies, byte for byte. If any part of that tree was built on the host (a native gem or wheel, for example), the host fingerprint is included too |
+| stdio | The launcher argv, plus the digest of the **captured closure tree that is actually mounted**: interpreter, SDK, plugin source and installed dependencies, byte for byte. The host fingerprint is included too, unless every part of the tree came from verified Managed downloads (fail closed) |
 | C ABI | `embedded:` + digest of `plugin_json` + per-run nonce (§7.3) |
 
 The binding and its confinement class (confined or unconfined) enter every
