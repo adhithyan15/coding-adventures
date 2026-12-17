@@ -1090,3 +1090,9 @@ Packages are expected to carry tests, a README, a changelog (often sharded),
 and publishable ecosystem metadata. Libraries target at least 80% coverage, with 95% preferred
 for most package code.
 
+
+## Site declaration Stage A
+
+`internal/siteinputs` is a pure, inactive Stage A declaration package for two closed site rows. Its root constructors select table data only. Any future caller must independently establish and match the actual no-link canonical root and independently compute and join the package graph key before activation.
+
+The package has no production caller and no filesystem, carrier/sidecar, CLI, SDK, cache, plan, Warrant, or activation authority. Local validation recorded seven top-level tests and 49 named nodes passing, zero skips, 95.4% package statement coverage, vet success, and Windows/amd64 plus Darwin/arm64 compile-only success. These results do not establish native execution, SDK qualification, or whole-repository coverage.

@@ -4,7 +4,11 @@
   "description": "System board: complete simulated computer with boot-to-hello-world",
   "type": "module",
   "main": "src/index.ts",
-  "scripts": { "build": "tsc", "test": "vitest run" },
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-lines=80 tests/*.test.ts"
+  },
   "author": "Adhithya Rajasekaran",
   "license": "MIT",
   "dependencies": {
@@ -15,5 +19,8 @@
     "@coding-adventures/rom-bios": "file:../rom-bios",
     "@coding-adventures/os-kernel": "file:../os-kernel"
   },
-  "devDependencies": { "typescript": "^5.0.0", "vitest": "^4.1.11", "@vitest/coverage-v8": "^4.1.11" }
+  "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../test-bootstrap",
+    "typescript": "^5.0.0"
+  }
 }
