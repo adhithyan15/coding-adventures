@@ -464,3 +464,9 @@ def test_excerpt_escapes_terminal_controls():
     b0 = raw.index(b"2 days")
     out = audit.excerpt(t, b0, b0 + 12)
     assert "\x1b" not in out and "\\x1b" in out and "\\x9b" in out
+
+
+def test_excerpt_escapes_bidi_controls():
+    t = "Fever \u202e2 days after the shot."
+    b0 = t.encode().index(b"2 days")
+    assert "\\u202e" in audit.excerpt(t, b0, b0 + 12)

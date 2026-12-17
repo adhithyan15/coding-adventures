@@ -69,7 +69,8 @@ def allocate(sizes: dict[tuple, int], n: int) -> dict[tuple, int]:
     return {k: min(alloc[k], sizes[k]) for k in sizes}
 
 
-_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
+# C0/C1 controls, plus the Unicode format and bidi controls that can reorder what a reader sees
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u200b-\u200f\u202a-\u202e\u2066-\u2069]")
 
 
 def excerpt(text: str, b0: int, b1: int, width: int = 400) -> str:
@@ -82,7 +83,7 @@ def excerpt(text: str, b0: int, b1: int, width: int = 400) -> str:
     out = (text[lo:c0] + "[[" + text[c0:c1] + "]]" + text[c1:hi]).replace("\n", " ").strip()
     # narratives are untrusted: show control characters (ESC, CSI, ...) escaped, never raw,
     # so printing a reading sheet in a terminal cannot run escape sequences
-    return _CONTROL.sub(lambda m: f"\\x{ord(m.group()):02x}", out)
+    return _CONTROL.sub(lambda m: f"\\u{ord(m.group()):04x}" if ord(m.group()) > 0xFF else f"\\x{ord(m.group()):02x}", out)
 
 
 def load(path: Path) -> list[dict]:

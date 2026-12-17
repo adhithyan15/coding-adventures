@@ -121,7 +121,8 @@ def _cues(sent: str) -> list[tuple[int, int, str]]:
     return out
 
 
-def role(sent: str, a: int, b: int, lo: int = 0, hi: int | None = None) -> str | None:
+def role(sent: str, a: int, b: int, lo: int = 0, hi: int | None = None,
+         cues: list[tuple[int, int, str]] | None = None) -> str | None:
     """"vax", "onset", "visit", "drug" or None for the date at sentence offsets [a, b).
 
     The date owns the stretch of its sentence between the neighbouring dates, [lo, hi).  A
@@ -133,7 +134,7 @@ def role(sent: str, a: int, b: int, lo: int = 0, hi: int | None = None) -> str |
     hi = len(sent) if hi is None else hi
     if VAX_NOUN_BEFORE.search(sent[lo:a]):
         return "vax"
-    cues = _cues(sent)
+    cues = _cues(sent) if cues is None else cues   # read() passes them in: once per sentence, not per date
     left = [(a - e, c) for s, e, c in cues if lo <= s and e <= a]
     if left:
         d = min(x for x, _ in left)
@@ -152,12 +153,15 @@ def read(text: str) -> dict:
     ends = G.sentence_ends(text)
     found: dict[str, dict[dt.date, tuple[int, int]]] = {"vax": {}, "onset": {}, "visit": {}, "drug": {}}
     ms = [m for m in DATE_RE.finditer(text) if parse_date(m) and not NOT_EVENT.search(text[max(0, m.start() - 60): m.start()])]
+    cue_cache: dict[tuple[int, int], list[tuple[int, int, str]]] = {}
     for k, m in enumerate(ms):
         d = parse_date(m)
         s0, s1 = G.sentence_bounds(text, m.start(), m.end(), ends)
         lo = max(s0, ms[k - 1].end()) if k > 0 else s0
         hi = min(s1, ms[k + 1].start()) if k + 1 < len(ms) else s1
-        r = role(text[s0:s1], m.start() - s0, m.end() - s0, lo - s0, max(hi - s0, m.end() - s0))
+        if (s0, s1) not in cue_cache:
+            cue_cache[(s0, s1)] = _cues(text[s0:s1])
+        r = role(text[s0:s1], m.start() - s0, m.end() - s0, lo - s0, max(hi - s0, m.end() - s0), cue_cache[(s0, s1)])
         if r:
             found[r].setdefault(d, G.byte_span(text, m.start(), m.end()))
     if not found["vax"]:
