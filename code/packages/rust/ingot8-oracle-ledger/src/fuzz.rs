@@ -30,8 +30,9 @@
 //!   depth is 0 but the words above it are the leftovers of the shift register, the case a
 //!   naive "depth 0 means everything is zero" model gets wrong.
 //! * `ORI 0` after an `MVI A,v` sets `Z`, `S`, `P` from `v` and clears `CY`; `MVI A,0x80; RLC`
-//!   then sets `CY` and touches nothing else.  So the **reachable flag states** are the ten
-//!   `(Z,S,P)` triples some byte produces, times `CY`.  (`Z` with `S` set cannot exist; a state
+//!   then sets `CY` and touches nothing else.  So the **reachable flag states** are the five
+//!   `(Z,S,P)` triples some byte produces, times `CY`: ten states, drawn uniformly
+//!   ([`flag_value`]).  (`Z` with `S` set cannot exist; a state
 //!   no program can reach is not a state the model has to agree on.)
 //! * `OUT 17` and `OUT 21` are the only latches an instruction can write (F4, F10), so only
 //!   those two output latches are randomised; the other 22 stay 0 and are still compared.
@@ -47,8 +48,10 @@
 //!
 //! Randomness is [`SplitMix64`], 20 lines, no dependency.  Every case has its own seed
 //! ([`case_seed`]) derived from the run seed, the first byte and the case index, and every case
-//! starts from zeroed memory and a `reset()`, so a failure can be replayed on its own from
-//! `(seed, byte, index)`.
+//! starts from zeroed memory and a `reset()`.  A *state* is identified by its absolute index;
+//! indices below the number of random states are random, the next 18 are the [`corners`] in
+//! order, so replaying a corner needs the random-state count too (`FUZZ_STATES`).  A failure
+//! message prints the run seed, that count, the state index, the byte and the operand bytes.
 
 use crate::{Flags, Intel8008Error, Intel8008State, Oracle, Trace};
 
@@ -120,8 +123,9 @@ pub struct Corner {
     pub overflow: bool,
 }
 
-/// The forced corners every first byte is run under: 15 depth-by-PC combinations (18 corners with the next three), `H` high,
-/// halted, overflow.
+/// The 18 forced corner states: depth 0, 6 and 7, each at a random PC and at `0x3FFC`,
+/// `0x3FFD`, `0x3FFE`, `0x3FFF` (15 states), then `H` with bits 7:6 set, halted, and nine calls
+/// (3 states).  Every one of them is run for all 256 first bytes.
 pub fn corners() -> Vec<Corner> {
     let mut list = Vec::new();
     for depth in [0usize, 6, 7] {
@@ -191,6 +195,80 @@ pub struct Plan {
     pub memory: Vec<(u16, u8)>,
 }
 
+/// A byte with a bias towards the values where 8-bit arithmetic changes behaviour: half the
+/// draws are one of `0x00 0x01 0x7F 0x80 0xFF`, the rest uniform.
+///
+/// Uniform bytes almost never hit the wrap `0xFF + 1`, the equality `x - x` or the sign edge,
+/// so without this bias the zero-flag-producing paths of `INR`, `DCR`, `SUB`, `CMP` and friends
+/// would run in about 1 state in 256.
+pub fn edge(rng: &mut SplitMix64) -> u8 {
+    if rng.coin() {
+        [0x00, 0x01, 0x7F, 0x80, 0xFF][rng.below(5) as usize]
+    } else {
+        rng.byte()
+    }
+}
+
+/// A byte *related to the accumulator* `a`: an [`edge`] value in half of the draws, otherwise
+/// `a` itself (so `CMP`/`SUB`/`XRA` give zero), `-a` (so `ADD` gives zero), `a - 1` or `a + 1`
+/// in equal parts, or uniform.
+pub fn related(rng: &mut SplitMix64, a: u8) -> u8 {
+    match rng.below(8) {
+        0 | 1 => edge(rng),
+        2 => a,
+        3 => a.wrapping_neg(),
+        4 => a.wrapping_sub(1),
+        5 => a.wrapping_add(1),
+        _ => rng.byte(),
+    }
+}
+
+/// The byte whose `Z S P` the flags are made to show: **uniform over the five reachable
+/// `(Z,S,P)` triples** (zero; and non-zero with each of the four `(S,P)` combinations), so a
+/// zero-flag state is one state in five rather than one in 256.
+pub fn flag_value(rng: &mut SplitMix64) -> u8 {
+    let class = rng.below(5);
+    if class == 0 {
+        return 0;
+    }
+    loop {
+        let v = rng.byte();
+        let (sign, odd) = (v & 0x80 != 0, v.count_ones() & 1 == 1);
+        if v != 0 && (u64::from(sign) * 2 + u64::from(odd)) + 1 == class {
+            return v;
+        }
+    }
+}
+
+/// Is `opcode` a conditional jump, call or return, and would it be taken with `flags`?
+///
+/// An independent restatement of the 8008 condition rules (ING07 3.5, F9), used to count
+/// whether each conditional byte was seen both taken and not taken.  `None` for everything
+/// else, including the unconditional `RET` (`0x3F`).
+///
+/// ```text
+/// jump  01 CCC T00      call  01 CCC T10      CCC 0..3 = CY Z S P, T = branch if flag set
+/// ret   00 DDD F11 / T11  (sss 3 = if clear, sss 7 = if set), CCC = DDD & 3  (F9)
+/// ```
+pub fn condition_taken(opcode: u8, flags: Flags) -> Option<bool> {
+    let ddd = (opcode >> 3) & 7;
+    let sss = opcode & 7;
+    let (ccc, sense) = match (opcode >> 6, sss) {
+        (1, 0 | 2) if ddd <= 3 => (ddd, false),
+        (1, 4 | 6) if ddd <= 3 => (ddd, true),
+        (0, 3) => (ddd & 3, false),
+        (0, 7) if opcode != 0x3F => (ddd & 3, true),
+        _ => return None,
+    };
+    let flag = match ccc {
+        0 => flags.carry,
+        1 => flags.zero,
+        2 => flags.sign,
+        _ => flags.parity,
+    };
+    Some(flag == sense)
+}
+
 /// `JMP`, `CAL`, `RET` and the other opcodes the scaffold uses (all from the oracles' map, F8).
 const JMP: u8 = 0x7C;
 const CAL: u8 = 0x7E;
@@ -250,29 +328,34 @@ impl Plan {
         }
 
         let pc = corner.pc.unwrap_or_else(|| rng.below(0x4000) as u16);
+        // `A` first (the other registers are drawn relative to it); zero gets an extra share
+        // because `ORA r` only gives zero when both operands are.
+        let a = if rng.below(8) == 0 { 0 } else { edge(rng) };
         let h = if corner.h_high {
-            0xC0 | (rng.byte() & 0x3F)
+            0xC0 | (related(rng, a) & 0x3F)
         } else {
-            rng.byte()
+            related(rng, a)
         };
-        let l = rng.byte();
+        let l = related(rng, a);
         let mut memory: Vec<(u16, u8)> = (0..48)
             .map(|_| (rng.below(0x4000) as u16, rng.byte()))
             .collect();
-        memory.push((hl_address(h, l), rng.byte())); // the byte `M` will read
+        // The byte `M` will read: boundary values and A-related values, so `CMP M`, `SUB M`
+        // and `ADD M` can produce zero.
+        memory.push((hl_address(h, l), related(rng, a)));
         Plan {
             calls,
             returns,
             nodes,
             code,
-            b: rng.byte(),
-            c: rng.byte(),
-            d: rng.byte(),
-            e: rng.byte(),
+            b: related(rng, a),
+            c: related(rng, a),
+            d: related(rng, a),
+            e: related(rng, a),
             h,
             l,
-            a: rng.byte(),
-            flag_value: rng.byte(),
+            a,
+            flag_value: flag_value(rng),
             carry: rng.coin(),
             latch17: rng.byte(),
             latch21: rng.byte(),
@@ -639,7 +722,7 @@ pub fn compare(left: &Outcome, right: &Outcome) -> Vec<Difference> {
     diffs
 }
 
-/// A deliberate fault planted in an outcome, to prove [`compare`] would notice it.
+/// A deliberate fault planted in an outcome, to test that [`compare`] notices it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Mutation {
     /// Flip bit `bit` of register slot `index` (0..8).
@@ -660,6 +743,10 @@ pub enum Mutation {
     Halted,
     /// Replace the `Ok`/`Err` result by the other kind.
     ResultKind,
+    /// Flip the low bit of `a_after` in an `Ok` trace (the final state stays identical).
+    TraceAAfter,
+    /// Change the mnemonic of an `Ok` trace (the final state stays identical).
+    TraceMnemonic,
 }
 
 /// The four flags, for [`Mutation::Flag`].
@@ -678,6 +765,20 @@ pub enum FlagName {
 impl Mutation {
     /// Apply the fault to `outcome` (the "after" state or the result).
     pub fn apply(self, outcome: &mut Outcome) {
+        match (self, &mut outcome.result) {
+            (Mutation::TraceAAfter, Ok(t)) => {
+                t.a_after ^= 1;
+                return;
+            }
+            (Mutation::TraceMnemonic, Ok(t)) => {
+                t.mnemonic.push('?');
+                return;
+            }
+            (Mutation::TraceAAfter | Mutation::TraceMnemonic, Err(_)) => {
+                panic!("a trace fault needs an Ok result")
+            }
+            _ => {}
+        }
         let s = &mut outcome.after;
         match self {
             Mutation::Register { index, bit } => s.registers[index] ^= 1 << bit,
@@ -691,6 +792,7 @@ impl Mutation {
             Mutation::OutputLatch(index) => s.output_ports[index] ^= 1,
             Mutation::InputLatch(index) => s.input_ports[index] ^= 1,
             Mutation::Halted => s.halted = !s.halted,
+            Mutation::TraceAAfter | Mutation::TraceMnemonic => unreachable!("handled above"),
             Mutation::ResultKind => {
                 outcome.result = match &outcome.result {
                     Ok(_) => Err(Intel8008Error::Halted),
@@ -724,10 +826,23 @@ pub struct Stats {
     pub truncated: usize,
     /// Cases where both returned `Halted`.
     pub halted: usize,
-    /// Differences classed [`Class::ErrorPayloadOnly`].
+    /// Differences classed [`Class::ErrorPayloadOnly`] (and not on the allow-list).
     pub error_payload_only: usize,
-    /// Differences classed [`Class::Disagreement`].
+    /// Differences classed [`Class::Disagreement`] (and not on the allow-list).
     pub disagreements: usize,
+    /// Differences that matched the allow-list of known disagreements exactly: counted here,
+    /// never hidden, and never in the two counters above.
+    pub allowed: usize,
+    /// `Ok` cases (left oracle) whose flags after the step have `Z = 1`.
+    pub z_set: usize,
+    /// `Ok` cases whose flags after the step have `Z = 0`.
+    pub z_clear: usize,
+    /// `Ok` cases in which the step changed `Z` (so the byte writes `Z`).
+    pub z_changed: usize,
+    /// Conditional-branch cases (see [`condition_taken`]) whose condition held.
+    pub taken: usize,
+    /// Conditional-branch cases whose condition did not hold.
+    pub not_taken: usize,
 }
 
 impl Stats {
@@ -740,18 +855,42 @@ impl Stats {
         self.halted += other.halted;
         self.error_payload_only += other.error_payload_only;
         self.disagreements += other.disagreements;
+        self.allowed += other.allowed;
+        self.z_set += other.z_set;
+        self.z_clear += other.z_clear;
+        self.z_changed += other.z_changed;
+        self.taken += other.taken;
+        self.not_taken += other.not_taken;
     }
 
-    /// Count one finished case.
-    pub fn record(&mut self, left: &Outcome, diffs: &[Difference]) {
+    /// Count one finished case.  `diffs` are the differences **not** on the allow-list and
+    /// `allowed` is how many were; `first_byte` is the opcode that ran.
+    pub fn record(&mut self, first_byte: u8, left: &Outcome, diffs: &[Difference], allowed: usize) {
         self.cases += 1;
+        self.allowed += allowed;
         for d in diffs {
             match d.class {
                 Class::Disagreement => self.disagreements += 1,
                 Class::ErrorPayloadOnly => self.error_payload_only += 1,
             }
         }
-        if diffs.is_empty() {
+        if left.result.is_ok() {
+            let (before, after) = (left.before.flags, left.after.flags);
+            if after.zero {
+                self.z_set += 1;
+            } else {
+                self.z_clear += 1;
+            }
+            if before.zero != after.zero {
+                self.z_changed += 1;
+            }
+            match condition_taken(first_byte, before) {
+                Some(true) => self.taken += 1,
+                Some(false) => self.not_taken += 1,
+                None => {}
+            }
+        }
+        if diffs.is_empty() && allowed == 0 {
             match &left.result {
                 Ok(_) => self.ok += 1,
                 Err(Intel8008Error::UnknownOpcode { .. }) => self.unknown_opcode += 1,
@@ -870,21 +1009,21 @@ mod tests {
             before: crate::Simulator::new().snapshot(),
         };
         let mut stats = Stats::default();
-        stats.record(&empty, &[]);
+        stats.record(0, &empty, &[], 0);
         let mut unknown = empty.clone();
         unknown.result = Err(Intel8008Error::UnknownOpcode {
             address: 0,
             opcode: 4,
         });
-        stats.record(&unknown, &[]);
+        stats.record(0, &unknown, &[], 0);
         unknown.result = Err(Intel8008Error::TruncatedInstruction {
             address: 0,
             expected: 3,
             available: 1,
         });
-        stats.record(&unknown, &[]);
+        stats.record(0, &unknown, &[], 0);
         unknown.result = Err(Intel8008Error::InputPortOutOfRange { port: 9 });
-        stats.record(&unknown, &[]);
+        stats.record(0, &unknown, &[], 0);
         let bad = Difference {
             class: Class::Disagreement,
             field: "x".into(),
@@ -895,7 +1034,8 @@ mod tests {
             class: Class::ErrorPayloadOnly,
             ..bad.clone()
         };
-        stats.record(&empty, &[bad, soft]);
+        stats.record(0, &empty, &[bad, soft], 0);
+        stats.record(0, &empty, &[], 2);
         assert_eq!(
             (
                 stats.cases,
@@ -905,12 +1045,13 @@ mod tests {
                 stats.disagreements,
                 stats.error_payload_only
             ),
-            (5, 1, 1, 1, 1, 1)
+            (6, 1, 1, 1, 1, 1)
         );
+        assert_eq!(stats.allowed, 2);
         let mut twice = Stats::default();
         twice.add(&stats);
         twice.add(&stats);
-        assert_eq!(twice.cases, 10);
+        assert_eq!(twice.cases, 12);
         assert_eq!(twice.truncated, 2);
     }
 
@@ -932,5 +1073,74 @@ mod tests {
         plan.pc = 0x1000;
         let mut sim = crate::Simulator::new();
         assert!(prepare(&mut sim, &plan).is_err());
+    }
+
+    #[test]
+    fn flag_values_cover_the_five_reachable_triples_and_edges_are_hit() {
+        let mut rng = SplitMix64::new(11);
+        let mut seen = std::collections::BTreeSet::new();
+        for _ in 0..500 {
+            let v = flag_value(&mut rng);
+            seen.insert((v == 0, v & 0x80 != 0, v.count_ones() & 1 == 0));
+        }
+        assert_eq!(seen.len(), 5, "{seen:?}");
+        let mut hit = std::collections::BTreeSet::new();
+        for _ in 0..400 {
+            hit.insert(edge(&mut rng));
+        }
+        for edge_value in [0x00u8, 0x01, 0x7F, 0x80, 0xFF] {
+            assert!(hit.contains(&edge_value));
+        }
+        let mut rel = std::collections::BTreeSet::new();
+        for _ in 0..400 {
+            rel.insert(related(&mut rng, 0x42));
+        }
+        for v in [0x42u8, 0xBE, 0x41, 0x43] {
+            assert!(rel.contains(&v), "{v:#X}");
+        }
+    }
+
+    #[test]
+    fn condition_taken_restates_the_branch_rules() {
+        let flags = |carry, zero, sign, parity| Flags {
+            carry,
+            zero,
+            sign,
+            parity,
+        };
+        let clear = flags(false, false, false, false);
+        let z = flags(false, true, false, false);
+        // JFZ 0x48 / JTZ 0x4C, CFZ 0x4A / CTZ 0x4E, RFZ 0x0B / RTZ 0x0F and its alias 0x2F.
+        assert_eq!(condition_taken(0x48, clear), Some(true));
+        assert_eq!(condition_taken(0x48, z), Some(false));
+        assert_eq!(condition_taken(0x4C, z), Some(true));
+        assert_eq!(condition_taken(0x4E, clear), Some(false));
+        assert_eq!(condition_taken(0x0B, clear), Some(true));
+        assert_eq!(condition_taken(0x0F, z), Some(true));
+        assert_eq!(condition_taken(0x2F, z), Some(true));
+        // Carry, sign and parity columns.
+        assert_eq!(
+            condition_taken(0x44, flags(true, false, false, false)),
+            Some(true)
+        );
+        assert_eq!(
+            condition_taken(0x54, flags(false, false, true, false)),
+            Some(true)
+        );
+        assert_eq!(
+            condition_taken(0x5C, flags(false, false, false, true)),
+            Some(true)
+        );
+        // Not conditional: RET, JMP, CAL, MOV, an undefined byte, an ALU byte.
+        for byte in [0x3F, 0x7C, 0x7E, 0x78, 0x04, 0x80] {
+            assert_eq!(condition_taken(byte, z), None, "{byte:#04X}");
+        }
+        // 31 conditional bytes: 8 jumps, 8 calls, 15 returns.
+        assert_eq!(
+            (0..=255u8)
+                .filter(|b| condition_taken(*b, z).is_some())
+                .count(),
+            31
+        );
     }
 }
