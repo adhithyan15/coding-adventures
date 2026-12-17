@@ -126,6 +126,9 @@ def build(zip_bytes: bytes, manifest: dict) -> tuple[list[dict], dict]:
             c[f"label_family_{label.family}"] += 1
         if nd is not None:
             c[f"p_all_{split}"] += 1
+        # Outcome metrics are never computed on test here: test is scored once, by the
+        # evaluator, under the freeze (README 6.5). Counts of rows and labels are not outcomes.
+        if nd is not None and split != "test":
             res = onset.score(None if a0 is None else (a0[0], a0[1]), nd)
             c[f"a0_{split}_{res}"] += 1
             if label is not None:
