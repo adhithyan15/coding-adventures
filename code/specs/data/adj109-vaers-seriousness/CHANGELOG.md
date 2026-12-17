@@ -12,6 +12,9 @@
     as O. Disability is the one criterion where A beats A0.
   * Replay: identical on all 5,209 dev reports. `results/2019/dev_armA.json` and
     `train_meta.json` hold counts and digests only.
+* README 17 pre-registers phase 2c before any 2c code or training: flag-N criterion
+  mentions are ignored in the loss instead of O. `train.py --flag-n ignore` selects it;
+  the default stays arm A.
 
 * README 15.5 pre-registers the LLM arms before any model call:
   * B-direct: the model decides and quotes;
