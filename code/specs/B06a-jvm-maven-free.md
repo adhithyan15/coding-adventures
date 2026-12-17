@@ -285,13 +285,136 @@ declare `mavenCentral()` at all. Removing the declaration is what makes a
 future accidental dependency fail loudly offline, instead of quietly
 downloading.
 
-The policy script (`code/scripts/third_party_dependency_policy.py`) has no
-JVM support today (verified by grep, above), so this is new parser work:
-Gradle Kotlin DSL has to be parsed without executing it, which means accepting
-only literal coordinate strings and rejecting dynamic ones, in the same
-spirit as the Ruby Gemfile rule in B06. Once the JVM set reaches the Tier 3
+The policy script (`code/scripts/third_party_dependency_policy.py`) parses
+Gradle Kotlin DSL (Groovy `*.gradle` is refused) without executing it,
+accepting only literal coordinate strings and rejecting dynamic ones, in the
+same spirit as the Ruby Gemfile rule in B06. Once the JVM set reaches the Tier 3
 residue, Dependabot's Gradle entry should be narrowed to those apps rather than
 left configured against nothing.
+
+**Status and threat model.** Slice 1 has landed: `check --ecosystem maven`
+enforces `maven-allowlist.json` (43 names today: 32 `group:name` coordinates,
+9 `plugin:<id>` entries and 2 `gradle-dist:<version>` entries, 8.11.1 and
+9.1.0) and is wired into the same CI step as the other
+ecosystems.
+
+Waves (b) and (c) are complete outside the Android apps. When the last Java
+package moved its tests to `test-bootstrap` and `json-value`
+(`java/microbenchmark`), the gate reported four names as no longer declared
+anywhere, and each was deleted from the allowlist:
+- `com.fasterxml.jackson.core:jackson-databind`;
+- `org.junit.jupiter:junit-jupiter`;
+- `org.junit.platform:junit-platform-launcher`;
+- `org.jetbrains.kotlin:kotlin-test`.
+
+The JUnit names still listed (`junit:junit`, `androidx.test.ext:junit`,
+`androidx.compose.ui:ui-test-junit4`) are JUnit 4 instrumentation dependencies
+of the Android programs, which belong to the Tier 3 residue. The inventory
+tables above record the starting point and are left as history.
+
+What this gate is: a fail-closed inventory of **declared** dependencies. It
+never executes Gradle. Inside `plugins { }`, `dependencies { }` and
+`repositories { }` blocks it accepts one small, strict subset of the Kotlin DSL
+and turns every other spelling into an error naming file and line. Code
+outside those three block kinds is accepted unless it hits the ban list, so
+accidental drift is stopped and every addition is reviewable. On top of that
+it carries a best-effort ban list of well-known ways to add dependencies or
+change resolution from code.
+
+What it is not: a boundary against a deliberately hostile build script. A
+`build.gradle.kts` is a Kotlin program and Gradle Kotlin DSL is Turing
+complete, so no static reader of the text can promise to see everything it
+does (this follows CLAUDE.md principle 19: capability checks are defence in
+depth, never an absolute claim). Known residual gaps:
+
+- arbitrary code in task bodies (a task can download or run anything);
+- reflection and other spellings the ban list does not name;
+- the allowlist is name-only: it does not pin versions (including the JaCoCo
+  `toolVersion` literal, which is only checked to be a literal);
+- plugins and DSL helpers can add artifacts the inventory cannot see (an
+  applied plugin's own dependencies, `kotlin-dsl`, the foojay resolver); only
+  the plugin id is recorded;
+- `gradlew` and `gradle-wrapper.jar` contents are not inspected; only the
+  wrapper properties are (URL, required `distributionSha256Sum`);
+- code outside the `plugins`/`dependencies`/`repositories` blocks is checked
+  only by the ban list;
+- local `com.codingadventures:<name>` names are repo-global: a name made local
+  by one settings tree is treated as local everywhere, not scoped to the
+  including tree;
+- no offline or verification-metadata backstop.
+
+Documented usability limits (spellings the ban list rejects even though they
+are usually harmless, so they must be rewritten or a reviewed exception
+added): lambdas and `->`, `for` loops, `fun`/`object`/`class`, `uri(`, `exec`,
+`the<...>()`, `configurations.*`, `extensions.configure` (except the JaCoCo
+forms), `java.net.URI`, `google { content { ... } }` repository forms,
+`enableFeaturePreview("TYPESAFE_PROJECT_ACCESSORS")`, `compose.material3`
+style accessors, and the `kotlin-dsl` plugin. Plugins such as the foojay
+toolchain resolver are not rejected but recorded (as
+`plugin:org.gradle.toolchains.foojay-resolver-convention`), so they need an
+allowlist entry. `projectDir` assignments are not checked at all (see the
+gaps above: code outside the three block kinds is accepted unless banned).
+Also banned because they add artifacts implicitly: `useJUnitJupiter(`,
+`useJUnit(`, `useKotlinTest(`, `useSpock(`, `useTestNG(`,
+`kotlinCompilerExtensionVersion`, `ktlint(`, and any `toolVersion` except the
+reviewed `jacoco { toolVersion = "<literal>" }` form. `useJUnitPlatform()` stays
+allowed.
+
+What the parser does. It reads every tracked `*.gradle.kts`,
+`libs.versions.toml`, `gradle-wrapper.properties` and `gradle.properties`
+from the Git index (never the working tree). It refuses Groovy `*.gradle`,
+`buildSrc/`, `build-logic/`, precompiled script plugins, symlinks, non-UTF-8
+text, files over 1 MiB, nesting deeper than 48, control and format characters
+(lone CR, U+0085, U+2028/9, ...), raw strings, `#`, and backtick identifiers
+with exotic content. It never resolves identifiers: inside `dependencies { }`
+only literals, `libs.*` aliases, `platform(...)`, `enforcedPlatform(...)`,
+`testFixtures(...)`, `kotlin("x")`, `project(...)` and `files/fileTree` are
+accepted, versions must be literals (no `$ident`, `+`, `latest.*` or ranges),
+and every statement is parsed whatever the configuration is called. The ban
+list covers resolution and substitution hooks, `apply`, `pluginManager`,
+`versionCatalogs`, the Java-bean forms (`getDependencies`, ...),
+`sourceControl`, `buildCache`, toolchain repositories, feature previews,
+reflection (`javaClass`, `::class`, `Class.forName`, `invoke`), network and
+process APIs (`URL`, `URI`, `ProcessBuilder`, `Runtime`, `exec`), lambdas
+(`->`), `for` loops, and `object`/`class`/`fun`. `plugins`, `dependencies` and
+`repositories` blocks must sit at file top level or directly inside
+`buildscript`, `pluginManagement`, `dependencyResolutionManagement`,
+`allprojects` or `subprojects`. `repositories` may hold only `mavenCentral()`,
+`google()` and `gradlePluginPortal()`. `includeBuild` must be a literal
+relative path that stays inside the repository and names a tracked Gradle
+build. A `com.codingadventures:<name>` coordinate is local only when a tracked
+settings script `includeBuild`s a directory whose `build.gradle.kts` declares
+a top-level `group = "com.codingadventures"` and is named `<name>` (by
+directory or its own `rootProject.name`); `org.mosaic.flux:mosaic-flux-compose`
+is a reviewed constant (`visicalc-compose` includes it). The wrapper must
+download from `services.gradle.org/distributions/gradle-N-(bin|all).zip`, and
+`distributionSha256Sum` is required, and the Gradle version is recorded as
+`gradle-dist:<version>`. `gradle-daemon-jvm.properties` may not carry
+`toolchainUrl.*`. `gradle.properties` may not contain backslashes, add JVM
+agents, boot classpath entries, proxy, TLS or repo/url system properties, java
+installation paths, or `org.gradle.dependency.verification`.
+
+Reviewed exceptions, each pinned to an exact file or form in the script: the
+JetBrains compose dev `maven(...)` repository in
+`code/programs/kotlin/visicalc-compose/build.gradle.kts`; `allprojects` and
+`subprojects` in `code/programs/dart/visicalc-flutter/android/build.gradle.kts`;
+the Flutter SDK `includeBuild("$flutterSdkPath/...")` in
+`code/programs/dart/visicalc-flutter/android/settings.gradle.kts`; the JaCoCo
+`extensions.configure<JacocoTaskExtension>` / `getByType` lookups and the
+`JavaExec`/`Sync` class literals used across the builds; and
+`from(configurations.runtimeClasspath)` in `kotlin/test-bootstrap`. Six
+Android build files were edited to match the rule that identifiers are not
+resolved: `01-hello-world`, `02-water-counter` and `visicalc-android`
+(`val composeBom`) and `04-persistence`, `06-notifications` and `07-wearos`
+(`val roomVersion`) now use literals; no behaviour change.
+
+**Next slice (the structural backstop).** CI resolves dependencies with
+`--offline` against a pre-seeded, checksum-verified dependency cache (or with
+`gradle/verification-metadata.xml` under strict verification), so a download
+nobody declared fails structurally instead of depending on this parser. After
+that: `maven-release-allowlist.json` (publishing confined to release
+workflows) and the "no `repositories` block when a build has no allowlisted
+external dependency" rule.
 
 ## Decisions required
 
