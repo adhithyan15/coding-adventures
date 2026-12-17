@@ -648,4 +648,29 @@ documents are not evidence.
 
 ### 12.12 Divergences from this section
 
-(Filled in after the run.)
+* **Assessment words (12.5 rule 5).** `score` / `scores` / `scored` / `scoring` were added after the 2-document smoke
+  test (before the pilot and before any record was built): the smoke output quoted a sentence reporting the Naranjo
+  score under a heading that did not contain "Naranjo". The prompt bundle did not change.
+* **The search yield.** With the earlier queries, the four new ones bring the candidates to 1,600 (987 new); 602
+  XML files were reused from the earlier fetch, 945 were downloaded and 53 could not be (HTTP 503 / 500 or read
+  timeouts after the retries; not pursued). The 945 new documents added **2** eligible documents: case reports that
+  print a full item table are almost all already in the earlier fetch. Two Europe PMC queries failed
+  with HTTP 503 under `fetch_real.search`'s three tries; `fetch_silver.patient_search` repeats the same request
+  up to eight times (same rate limit).
+* **Order of the run.** The 10-document pilot and the first full pass ran on a plan frozen from a snapshot of the
+  first 785 cached documents (85 eligible) while the download was still running; the 2 eligible documents of the
+  completed download were then run with the final plan (`plan` over all 1,547). Every document of the final plan was
+  run, so the cut of 12.10 was not needed; the model's output for a document depends only on that document.
+* **The near-duplicate rule (12.2 d) is conservative.** It excluded 24 candidates. Their shared shingles are
+  boilerplate (licence sentences, the questionnaire wording, journal furniture) that also recurs in at least four of our
+  own candidates; the largest overlap was 11.7 %, far from a duplicate publication. The pre-registered 5 % rule was
+  kept, so these 24 documents are missing from the silver tier (most are in `real_naranjo`).
+* **Outcome (12.11 expectations not met).** Validation selected step 4500 (item 0.9, other 0.4). Every validation
+  score except silver item F1 (0.069 against v2's 0.000) is below v2's at every checkpoint, and the held-out tests
+  fell (FINDINGS, "Phase 2c"). Neither the mix nor anything else was tuned after the run. The dev diagnostic ran
+  once, through a copy of `arms/` taken from commit `ce4e76d3f95` (the arms worktree had been removed), with the
+  same split guard.
+* **The documents are mostly the real tier's.** 82 of the 84 admitted documents are also `real_naranjo` documents
+  (same split by construction); 2 are new. The silver tier is a second, narrative-only view of the same reports, not
+  a larger corpus.
+
