@@ -2,6 +2,25 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — hostile-input sweep (#21870)
+
+### Added
+
+- `tests/hostile_input.rs`: a hostile-input sweep of `GrammarLexer` over a tiny
+  in-test grammar (with an `on_token` group callback) and the embedded `nib`,
+  `json`, `python3.12` (indentation mode), `es2025` (flat-mode transitions,
+  templates) and `haskell2010` (layout mode) grammars. Classes: every ASCII
+  character, NUL/DEL/BOM/NEL/U+2028/U+2029/U+FFFD/astral/combining/ZWJ, CRLF/CR/
+  mixed line endings, tab/space mixes, dedent to an unmatched column, unterminated
+  strings/comments/templates, 1e6-character identifier/string/comment, 1e6 tokens,
+  1e5 open and balanced brackets, 1e5 template and pattern-group nesting levels,
+  and every prefix of a realistic program. Asserts: no panic, no stack overflow on
+  the default test thread, token and error positions 1-based, monotonic and inside
+  the source, and token counts that scale exactly with input size.
+- No engine change was needed: the sweep found no panic, overflow, quadratic
+  scan or wrong position. The indentation- and layout-stack `last().unwrap()`
+  sites are covered by `indent_stack_*` and `layout_stack_*` tests.
+
 ## Unreleased — indentation progress
 
 ### Fixed
