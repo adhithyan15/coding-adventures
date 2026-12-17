@@ -8,9 +8,43 @@
  *   4. Transactions (commit/rollback)
  */
 
-import { describe, it, expect, beforeEach } from "vitest";
-import { MemoryStorage } from "../memory-storage.js";
-import type { Storage } from "../types.js";
+import { describe, it, expect, beforeEach } from "@coding-adventures/test-bootstrap";
+import { MemoryStorage } from "../src/memory-storage.js";
+import type { Storage } from "../src/types.js";
+
+// test-bootstrap has no `.rejects` or `toContainEqual`; these tiny helpers
+// express the same assertions with the matchers it does provide.
+async function expectRejects(promise: Promise<unknown>, message?: string): Promise<void> {
+  let rejection: unknown;
+  let rejected = false;
+  try {
+    await promise;
+  } catch (error) {
+    rejected = true;
+    rejection = error;
+  }
+  expect(rejected).toBe(true);
+  const rethrow = () => {
+    throw rejection;
+  };
+  if (message === undefined) {
+    expect(rethrow).toThrow();
+  } else {
+    expect(rethrow).toThrow(message);
+  }
+}
+
+function expectContainsEqual(items: unknown[], wanted: unknown): void {
+  const found = items.some((item) => {
+    try {
+      expect(item).toEqual(wanted);
+      return true;
+    } catch {
+      return false;
+    }
+  });
+  expect(found).toBe(true);
+}
 
 // ── Test fixtures ──────────────────────────────────────────────────────────
 
@@ -85,15 +119,11 @@ describe("CRUD", () => {
     });
 
     it("throws if record is missing the keyPath field", async () => {
-      await expect(
-        storage.put("users", { name: "No ID" }),
-      ).rejects.toThrow('Record missing key field "id"');
+      await expectRejects(storage.put("users", { name: "No ID" }), 'Record missing key field "id"');
     });
 
     it("throws for unknown store", async () => {
-      await expect(
-        storage.put("unknown", { id: "1" }),
-      ).rejects.toThrow("Unknown store: unknown");
+      await expectRejects(storage.put("unknown", { id: "1" }), "Unknown store: unknown");
     });
   });
 
@@ -110,9 +140,7 @@ describe("CRUD", () => {
     });
 
     it("throws for unknown store", async () => {
-      await expect(storage.get("unknown", "1")).rejects.toThrow(
-        "Unknown store: unknown",
-      );
+      await expectRejects(storage.get("unknown", "1"), "Unknown store: unknown");
     });
   });
 
@@ -127,8 +155,8 @@ describe("CRUD", () => {
       await storage.put("users", { id: "2", name: "Bob", age: 25 });
       const users = await storage.getAll("users");
       expect(users).toHaveLength(2);
-      expect(users).toContainEqual({ id: "1", name: "Alice", age: 30 });
-      expect(users).toContainEqual({ id: "2", name: "Bob", age: 25 });
+      expectContainsEqual(users, { id: "1", name: "Alice", age: 30 });
+      expectContainsEqual(users, { id: "2", name: "Bob", age: 25 });
     });
 
     it("different stores are independent", async () => {
@@ -242,7 +270,7 @@ describe("SQL Querying", () => {
   });
 
   it("throws for unknown table", async () => {
-    await expect(storage.query("SELECT * FROM nonexistent")).rejects.toThrow();
+    await expectRejects(storage.query("SELECT * FROM nonexistent"));
   });
 
   it("query on empty store returns no rows", async () => {
@@ -282,13 +310,11 @@ describe("Transactions", () => {
   it("failed transaction rolls back all changes", async () => {
     const usersBefore = await storage.getAll("users");
 
-    await expect(
-      storage.transaction(async (tx) => {
+    await expectRejects(storage.transaction(async (tx) => {
         await tx.put("users", { id: "4", name: "Dave", age: 40 });
         await tx.delete("users", "1");
         throw new Error("Simulated failure");
-      }),
-    ).rejects.toThrow("Simulated failure");
+      }), "Simulated failure");
 
     // All changes should be rolled back
     const usersAfter = await storage.getAll("users");
@@ -310,25 +336,21 @@ describe("Transactions", () => {
     // Modify a record, then roll back
     const aliceBefore = await storage.get("users", "1");
 
-    await expect(
-      storage.transaction(async (tx) => {
+    await expectRejects(storage.transaction(async (tx) => {
         await tx.put("users", { id: "1", name: "Alice Modified", age: 99 });
         throw new Error("rollback");
-      }),
-    ).rejects.toThrow("rollback");
+      }), "rollback");
 
     const aliceAfter = await storage.get("users", "1");
     expect(aliceAfter).toEqual(aliceBefore);
   });
 
   it("multiple stores are rolled back together", async () => {
-    await expect(
-      storage.transaction(async (tx) => {
+    await expectRejects(storage.transaction(async (tx) => {
         await tx.put("users", { id: "5", name: "Eve", age: 28 });
         await tx.put("posts", { id: "p3", userId: "5", title: "Eve's Post" });
         throw new Error("rollback");
-      }),
-    ).rejects.toThrow("rollback");
+      }), "rollback");
 
     const users = await storage.getAll("users");
     const posts = await storage.getAll("posts");

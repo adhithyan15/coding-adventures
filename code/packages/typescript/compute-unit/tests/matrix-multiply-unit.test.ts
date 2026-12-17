@@ -2,7 +2,7 @@
  * Tests for MatrixMultiplyUnit -- Google TPU MXU simulator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 
 import {
   Architecture,
