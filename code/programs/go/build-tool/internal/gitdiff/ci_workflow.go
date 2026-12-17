@@ -1,9 +1,10 @@
 package gitdiff
 
 import (
-	"os/exec"
 	"sort"
 	"strings"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 )
 
 // CIWorkflowPath is the main monorepo CI workflow whose changes can affect
@@ -328,13 +329,12 @@ func mergeToolchainSet(dst, src map[string]bool) {
 }
 
 func getFileDiff(repoRoot, diffBase, relativePath string) string {
-	cmd := exec.Command("git", "diff", "--unified=0", diffBase+"...HEAD", "--", relativePath)
-	cmd.Dir = repoRoot
-	out, err := cmd.Output()
+	// gitexec adds --no-ext-diff and --no-textconv: a patch-mode diff would
+	// otherwise run diff.external or a textconv driver named by the
+	// repository's own config (issue #21793).
+	out, err := gitexec.Command(repoRoot, "diff", "--unified=0", diffBase+"...HEAD", "--", relativePath).Output()
 	if err != nil {
-		cmd = exec.Command("git", "diff", "--unified=0", diffBase, "HEAD", "--", relativePath)
-		cmd.Dir = repoRoot
-		out, err = cmd.Output()
+		out, err = gitexec.Command(repoRoot, "diff", "--unified=0", diffBase, "HEAD", "--", relativePath).Output()
 		if err != nil {
 			return ""
 		}
