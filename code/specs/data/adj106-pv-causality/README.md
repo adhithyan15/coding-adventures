@@ -1,6 +1,7 @@
 # ADJ106 — pharmacovigilance causality: was drug X the cause of event Y?
 
-Status: **phase 2c (real-narrative silver labels; negative result, v2 stays the extractor of record) in section 12;
+Status: **phase 2d (warm-start / low-weight silver fine-tune; negative, v2 stays the extractor of record) in section 13;
+phase 2c (real-narrative silver labels; negative result) in section 12;
 phase 3 (local open-weights LLM arms vs extractor v2, benchmark DEV split only) in section 11; phase 2 (extractor)
 in section 9, extractor v2 (two label layers) in section 10; phases 0a-1 below are unchanged.** `arms/` is the only
 code here that reads `benchmark/`, and only through a loader that drops test cases before opening any file
@@ -222,6 +223,7 @@ training/silver/           phase 2c: real-narrative silver labels (section 12): 
 extractor/                 phase 2: pointer extractor (v2, two label layers: section 10; v1: section 9),
                            pipeline, verifier, evaluation; FINDINGS.md; results/v1/ holds v1's results;
                            train_silver.py / evaluate_silver.py / dev_diagnostic.py and results/silver/ (section 12)
+                           train_silver2.py / select_2d.py and results/silver2/ (section 13)
 arms/                      phase 3: local-LLM arms + extractor v2 (v1 reference) on the benchmark dev split (section 11)
 benchmark/                 owned by another worker; read only by arms/devset.py (dev split only)
 ```
@@ -1081,6 +1083,22 @@ lose real-validation precision. A negative result is the more likely outcome.
 No change to the architecture, the rulebook, the thresholds grid, the silver data or its acceptance rules; no new tier;
 no tuning on test or dev; no fourth configuration.
 
-### 13.9 Divergences from this section
+### 13.9 Divergences from this section and outcome
 
-(Filled in after the runs.)
+**Outcome: negative (13.4).** No configuration has a checkpoint that meets every guard rail, so none passes, nothing was
+scored on any test split, the dev diagnostic was skipped and no weights are committed. Real validation item F1 is below
+its rail (0.7492) at 17 of the 18 checkpoints; the one exception (C2 step 1000, real 0.7526) misses the template rail
+(0.8811 < 0.8832) and has silver F1 0. The highest silver validation F1 anywhere is 0.070 (C2 step 250, real 0.678).
+v2 stays the extractor of record, and phase 4 can proceed with v2 (FINDINGS, "Phase 2d").
+
+Divergences, all procedural; no pre-registered value changed:
+
+* **A smoke run before the real runs.** A 20-step C3 run with the `--steps 20` override (recorded as not
+  pre-registered) checked that the trainer started from the pinned v2 hashes and that the mask applied. It was not
+  evaluated, and its checkpoints are not results.
+* **Selection on four cores.** The four `evaluate_silver.py select` runs (v2 and C1-C3) ran at the same time, one per
+  core (`taskset -c 0` to `3`), after all three trainings had finished. 13.6 pins only the training to core 0, and
+  decoding is deterministic per process. The v2 re-run reproduced the pinned reference exactly, as `select_2d.py`
+  requires.
+* **Replay target.** No checkpoint met the guard rails, so by 13.6 the replay was of C1. It was bit-identical.
+* **Committed paths.** Scratch paths in the committed `select_*.json` and meta files were replaced with `WORKDIR`.
