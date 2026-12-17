@@ -426,3 +426,10 @@ def test_open_private_refuses_inside_a_repo(tmp_path):
     (tmp_path / ".git").mkdir()
     with pytest.raises(SystemExit):
         paths.open_private(tmp_path / "x.jsonl", "--out")
+
+
+def test_a_huge_digit_run_does_not_raise():
+    text = "Rash " + "9" * 5000 + " days after the vaccine."
+    ps = onset.phrases(text)
+    assert ps is not None and ps[0].lo >= onset.BIG - 1
+    assert onset._num("12") == 12 and onset._num("1234567890") == onset.BIG
