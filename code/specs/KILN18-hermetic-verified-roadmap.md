@@ -120,6 +120,20 @@ Until it retires:
    building a layer completely first. A package moves to the new path only
    once it matches the old path, and it can move back with a one-line
    change.
+8. **Everything Kiln depends on is swappable.** Anything outside Kiln's own
+   code sits behind an interface with more than one adapter, so that it
+   can be replaced without touching the core. That includes:
+   - the CI system;
+   - source control;
+   - storage;
+   - where downloads come from;
+   - the sandbox;
+   - toolchains; and
+   - the plugin host.
+
+   Kiln does not need to *own* a service to depend on it safely. It needs
+   to name the service through an interface and check what the service
+   hands back.
 
 ## 3. Capabilities, injection and the simulated host
 
@@ -149,7 +163,7 @@ target is exact, never `*` (CLAUDE.md item 18).
 | `WorkRoots` | Create, populate and remove private directories under one Kiln-owned root |
 | `Exec` | Run declared tools inside a work root, through the sandbox port |
 | `Sandbox` | The per-host isolation primitive (§4.2) |
-| `Fetch` | Download pinned artifacts (toolchains, and later package-manager dependencies) from declared hosts, verify each by digest and place it in the CAS (§6.3). The only port with network access during a build |
+| `Fetch` | Obtain pinned artifacts (toolchains, and later package-manager dependencies), either from what the CI system already provided or by downloading from allowlisted hosts, verify each by digest and place it in the CAS (§6.3). With the remote store adapters (§6.1), the only network access Kiln has; actions themselves get none |
 | `Tools` | Unpack verified tool archives from the CAS into the tool store |
 | `Stores` | The CAS, memo and ledger backends (§6) |
 | `Clock` | Monotonic time for deadlines; wall time only for ledger provenance stamps |
@@ -175,11 +189,36 @@ no change to the core. Every answer is validated before use: paths are
 relative, normalized, free of `..` and NUL, inside the root and within a
 count bound.
 
-**A change set can only add work.** It is a planning hint. Whether a
-package's tests are skipped is decided by its key and the ledger (KILN00
-§10), never by the change set. If the provider fails, times out or answers
-with anything malformed, Kiln treats every path as changed. A wrong or
-missing change set therefore costs time, never correctness.
+**A change set can only add work.** It is a hint, used to order and
+explain work, never to narrow it:
+
+- Every package's key is computed on every run, whatever the change set
+  says. Whether its tests are skipped is decided by that key and the
+  ledger (KILN00 §10).
+- If the provider fails, times out or answers with anything malformed,
+  Kiln treats every path as changed.
+- A well-formed but incomplete change set is therefore harmless too: the
+  omitted package is still keyed and planned.
+- On trusted runs, `Tracked` and `Resolve` come only from the pinned
+  version-control adapter, or from the index read through `SourceTree`.
+  The change-list adapter implements `Changes` and nothing else, because
+  an under-reporting `Tracked` would make packages vanish from discovery.
+
+A wrong or missing change set therefore costs time, never correctness.
+
+**Git's configuration is not trusted.** The repository's `.git/config` can
+make `git` run arbitrary commands (`core.fsmonitor`, `core.hooksPath`,
+external diff and textconv drivers, `core.sshCommand`, the pager). Legacy
+actions run with the checkout writable (KILN00 §9.6), so an earlier action
+could plant one. The git adapter therefore:
+
+- runs `git` in a scrubbed environment with `GIT_CONFIG_NOSYSTEM=1`, an
+  empty global configuration, `GIT_OPTIONAL_LOCKS=0` and no pager;
+- passes `-c core.fsmonitor=false -c core.hooksPath=/dev/null` (`NUL` on
+  Windows), `--no-ext-diff` and `--no-textconv`;
+- gives `git` read-only access; and
+- asks every `SourceControl` question once, at plan time, before any
+  action runs. Later stages use the captured answers.
 
 ### 3.2 A Go generator that narrows (VER23b)
 
@@ -233,6 +272,10 @@ fails if any of these rises above the last committed baseline:
   (§7, row 12);
 - tests that touch the real host outside the integration tier.
 
+The baseline is a **set of sites**, not just counts. Each site is a file,
+its enclosing function and the callee. A moved or renamed site counts as
+new, so removing one harmless use cannot pay for adding a different one.
+
 The counts come from `ca-capability-analyzer`, which becomes a failing step
 in Kiln's own build. Lowering a baseline is an ordinary commit. Raising one
 needs the reviewed exemption process of VER00 §9.2.
@@ -246,7 +289,22 @@ reviewer would notice (VER00 §8.6.2): Go's `print` and `println`, `os`,
 `__import__` and `subprocess`; Ruby's `Kernel#system`, backticks, `spawn`
 and `open("|cmd")`. These are **banned**. The only exceptions are the
 generated runtime layer and, during migration, the call sites recorded in
-the ratchet baseline.
+the ratchet baseline (§3.4).
+
+A list of names is not enough in dynamic languages. A Python call such as
+`getattr(__builtins__, "op" + "en")`, `importlib`, `ctypes` or
+`sys.modules`, or a Ruby `send(:system, …)`, `public_send`, `method(…)`,
+`instance_eval` or `const_get`, reaches a banned member without naming
+it. The analyzers therefore treat these as banned or unresolved:
+
+- dynamic dispatch on a name that is not a literal;
+- reflective lookup; and
+- foreign-function interfaces.
+
+An unresolved site fails, as CLAUDE.md item 19 requires. Each evasion form
+has a negative control. Until a language's analyzer has those controls,
+its report says `stdlib-ban: not-live` for that language. "Banned" means
+the policy; the report says how much of it is enforced.
 
 Bans are removed piece by piece, not all at once:
 
@@ -273,7 +331,7 @@ item 5: no enforcement, no trust).
 | **H0 · legacy** | Runs in place with ambient authority | nothing | none; today's state for most packages |
 | **H1 · declared** | Every input, tool and environment variable is declared. Undeclared reads are found by tracing. | package-inputs and language-rules specs; KILN04 traces; toolchain probe | traced read sets equal the declarations; the environment is scrubbed to an allowlist |
 | **H2 · isolated** | Each action runs in a private work root containing only its declared inputs and tools. The network is available only in a pinned `fetch`. | `Sandbox` port, qualified per host (§4.2) | negative controls: an undeclared read, a write outside the work root, and a connection all fail |
-| **H3 · sealed toolchain** | Every tool is a Managed download, verified by digest; no host-provided tools; SDK closures are complete | KILN00 §11, KILN16, KILN-BACKLOG N2x | the host fingerprint drops out of the key; the same key on two runner images gives the same result |
+| **H3 · sealed toolchain** | Every tool is pinned and its whole closure verified by digest, whether the CI system provided it or Kiln downloaded it (§6.3); no unverified host tools; SDK closures are complete | KILN00 §11, KILN16, KILN-BACKLOG N2x | the host fingerprint drops out of the key; the same key on two runner images gives the same result |
 | **H4 · reproducible** | Every rule's outputs are bit-for-bit identical across two builds on different hosts | double builds per rule, sampled in CI | a reproducibility report per rule. That evidence is what the owner needs before deciding on cross-run product reuse (KILN00 §7.3, KILN17 §14) |
 | **H5 · observed** | Actions' observed effects equal their declared effects | VER22 box; KILN04 traces cross-checked against declarations | the VER00 §8.5.7 three-way cross-check passes |
 
@@ -345,10 +403,19 @@ producers allowed to make it, and to the rung each producer earns. Then:
 
 **Tests skipped by the ledger.** `exec` products are never reused across
 runs (KILN00 §7.3; KILN17 §8.3), so a test skipped by a ledger hit
-produces no fresh evidence. The core bridges this explicitly: a verified,
-signed ledger pass for key K (§6.2) becomes evidence whose subject is K's
-inputs, whose producer is the ledger, and whose rung the policy sets. No
-`exec` product is reused to do it.
+produces no fresh evidence. The core bridges this explicitly. A verified,
+signed ledger pass for key K (§6.2) becomes evidence with:
+
+- as its subject, K's inputs;
+- as its producer, the original step's identity (rule, step name and
+  plugin identity, from K's preimage), marked `via-ledger`;
+- as its claim, the claim that step declared, which the signed pass
+  records; and
+- the rung the policy sets.
+
+The policy grants `via-ledger` per producer and claim, never globally. A
+pass of a cross-cutting lint step therefore cannot satisfy "the tests
+pass". No `exec` product is reused.
 
 Warrant enters as plugins on these hooks:
 
@@ -379,12 +446,23 @@ Buildkite or anything else with a schema.
   re-implement selection, keys or caching in YAML, so the CI file cannot
   drift from what Kiln would run.
 - **Workflows are high-privilege, so exporters are conservative.**
-  Exported YAML pins every third-party action by commit SHA, grants the
-  least `permissions:` per job, never uses `pull_request_target`, never
-  interpolates untrusted event fields into `run:` lines, and gives no
-  signing or store-write identity to any job but the signer (§6.2).
-  Kiln writes the file; a person reviews and commits it, under
-  CODEOWNERS. Kiln never commits or pushes it.
+  - Exported YAML pins every third-party action by commit SHA.
+  - It grants the least `permissions:` per job.
+  - It never uses `pull_request_target`.
+  - It never interpolates event fields into `run:` lines.
+  - It gives no signing or store-write identity to any job but the signer
+    (§6.2).
+  - Permissions and action pins come from a base-branch policy, never from
+    the graph.
+- **Graph strings are data, never YAML.** Package paths, step names and
+  arguments come from files a PR controls. An exporter emits a fixed
+  template through a structured YAML encoder. Values from the graph reach
+  the workflow only as data: `env:` values or a JSON matrix, each
+  validated against the name grammar. They never reach `run:`, `if:`, job
+  names or keys by concatenation. A name containing a newline, `${{` or a
+  `:` is refused.
+- **People commit it.** Kiln writes the file; a person reviews and commits
+  it, under CODEOWNERS. Kiln never commits or pushes it.
 - **Bounded.** Exporters are pure plugins (KILN17 §7.3), so they inherit
   the same import check, determinism vectors and bounds.
 
@@ -480,6 +558,12 @@ environment reads in the core. The `Env` port does not include them.
 - **Bounds.** Object size, records per response, response bytes,
   concurrency and total transfer per run are all declared and enforced.
   Responses are strictly decoded.
+- **Only sandboxed jobs feed the shared memo.** The signer's validation
+  is structural. It cannot tell an honest memo delta from a forged one
+  produced by code that ran with host authority. A build job that ran
+  unsandboxed rendered fronts (build-tool-language-rules.md §8)
+  therefore uploads no memo delta, only ledger deltas for its keyed
+  tests.
 - **Contents.** The ledger stays hashes-only. The memo and CAS hold
   artifact bytes (declarations, expansions, rendered fronts, later
   products), which may be source-derived. Each adapter therefore declares
@@ -488,10 +572,25 @@ environment reads in the core. The `Env` port does not include them.
 - **Remote execution** stays out of scope (KILN00 §3). The `Exec` port does
   not preclude it.
 
-### 6.3 Downloads are Kiln's job
+### 6.3 Downloads go through an interface
 
-Anything a build needs from outside the repository arrives through the
-`Fetch` port, never through a tool reaching the network on its own:
+Kiln does not always control downloads. On GitHub Actions, `setup-go`,
+`setup-python`, `actions/cache` and the runner image already fetch
+toolchains and caches before Kiln starts. Other CI systems do the same in
+their own ways. So the `Fetch` port has two kinds of adapter:
+
+- **provided**, where something outside Kiln has already placed the
+  artifact, such as a GitHub Actions setup step, a runner image or a
+  mirror directory. Kiln locates it, verifies it against the pin, and
+  imports it into the CAS. The CI system decides how the bytes arrived;
+  Kiln decides whether they are the right bytes.
+- **managed**, where Kiln downloads the artifact itself under the network
+  rules below. This serves hosts and CI systems that provide nothing, and
+  the hermetic levels that need it.
+
+Swapping between them, or adding an adapter for another CI system, never
+changes the core. Either way, a build's outside inputs reach actions only
+through `Fetch`, never through a tool reaching the network on its own:
 
 - **Toolchains** first, as KILN00 §11 and KILN16 already pin them.
 - **Package-manager dependencies** later, language by language: npm, PyPI,
@@ -503,9 +602,22 @@ Anything a build needs from outside the repository arrives through the
 - **One cache for everything.** Fetched bytes go into the CAS, so the same
   local, remote, tiered and signed stores serve source products, tool
   archives and dependencies alike. A mirror is just another store adapter.
-- **The network is scoped per fetch.** Each `fetch` step's grant names its
-  exact host. A digest mismatch is a hard failure, never a retry from
-  another host.
+- **For managed downloads, the network is scoped per fetch, and a PR
+  cannot choose the host.**
+  - A lockfile is PR-controlled. Each `fetch` step's host must therefore
+    be on a per-ecosystem registry allowlist read from the base branch,
+    as KILN00 §12's `lint.toml` already is.
+  - Every redirect hop is checked against the same allowlist, or the
+    redirect is refused.
+  - DNS answers are resolved once and pinned. Private, loopback,
+    link-local and metadata addresses are refused.
+- **Strong pins only.** A pin must be SHA-256 or stronger. A lockfile
+  entry pinned only by SHA-1 (older npm and Yarn v1) is a declaration
+  error. Go's `h1:` value hashes the extracted module tree, not the
+  downloaded file, so the Go scanner verifies it by re-hashing the
+  extracted tree with the same algorithm before anything uses it.
+- **A digest mismatch is a hard failure,** never a retry from another
+  host.
 
 This is what H2 and H3 (§4.1) need: once every outside input is a `fetch`,
 the actions themselves run with no network at all.
@@ -518,7 +630,14 @@ Each guard has a negative control that MUST trip it.
 |---|---|---|
 | Signer isolation | any job other than the signer job obtains the signing identity | a build step that requests the job's identity token |
 | Record domain | a record verifies under a different kind, repository or schema version | replay a signed ledger pass as a memo entry; replay a fork's record |
-| Rollback | a reader accepts a record set older than its high-water mark, or one missing records the checkpoint names | serve an older signed snapshot; delete one tombstone |
+| Rollback | a reader accepts a record set older than its high-water mark, or one missing records the checkpoint names, or a checkpoint past its freshness window | serve an older signed snapshot; delete one tombstone; keep serving the newest checkpoint after it goes stale |
+| Ledger bridge | a `via-ledger` pass satisfies a claim its original step did not make | a signed pass of an `extend` lint step offered for "the tests pass" |
+| Git configuration | `git` runs a command from repository configuration | a `.git/config` that sets `core.fsmonitor` to a script that writes a file |
+| Incomplete change set | a well-formed change set that omits a changed package reduces the keyed or planned set | a change list that leaves out one changed package |
+| Fetch host | a fetch reaches a host off the base-branch allowlist | a lockfile URL on another host; a redirect to the metadata address; a SHA-1-only pin |
+| Workflow injection | a graph string changes the exported workflow's structure | a package named with a newline or `${{` |
+| Engine marker | a PR's own gate uses the PR's marker, or an invalid transition is accepted | a PR moving its own package back to legacy; promoting a package with shadow differences |
+| Banned dispatch | a dynamically dispatched banned call is not flagged | `getattr(__builtins__, "op" + "en")`; `send(:system, …)` |
 | Change set | a malformed or failing change set skips work | a provider that times out; one that answers `../x` |
 | Fetch | an action reaches the network, or a fetched artifact is used without its digest matching | a test that opens a socket; a mirror serving altered bytes |
 | Exported workflow | a committed exported file differs from a fresh export, or an export uses an unpinned action or broader `permissions:` | hand-edit an exported job; an exporter emitting `uses: x@main` |
@@ -661,6 +780,16 @@ A port with no simulated host yet reports `fault-corpus: not-live`, never
 
 Every migrated package goes through the same four states. Its state lives
 in KILN-BACKLOG C0's native marker. Moving it back is a one-line change.
+
+**A PR cannot choose its own engine.** The marker decides which engine
+gates a package, so it is protected like `required.json` (KILN17 §4.2):
+
+- it lives under CODEOWNERS;
+- a PR's own gate reads it from the base branch;
+- the PR check lists every state change the PR makes; and
+- transitions are validated. Moving back to legacy needs the old carrier
+  to still exist. Moving forward is refused while the shadow comparison
+  still has unresolved differences.
 
 1. **Legacy.** The old tool builds it. This is every package today.
 2. **Shadow.** The old tool still decides. Kiln also builds the package and
