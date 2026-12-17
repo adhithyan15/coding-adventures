@@ -297,9 +297,10 @@ fn infer_var_ref(
 /// 4. Pop the frame.
 /// 5. Return `Function { arity: params.len() }`.
 ///
-/// The return kind of the lambda body is not yet propagated — in TW05-B we
-/// don't track declared return types in the kind system.  TW05-C will use the
-/// `return_annotation` field for that.
+/// An explicit return annotation creates a bounded obligation on the final
+/// body expression. The checker intentionally proves only literals and
+/// same-frame annotated parameter identities; arbitrary expressions remain
+/// unknown.
 fn infer_lambda(
     lam: &Lambda,
     env: &TypeEnv,
@@ -321,20 +322,81 @@ fn infer_lambda(
         scope.bind(param_name, kind);
     }
 
-    // Infer body; take the kind of the last expression.
+    // Infer every body expression (for its ordinary diagnostics), but retain
+    // the final expression for the bounded return obligation.
     let mut body_kind = TwigKind::Any;
     for e in &lam.body {
         body_kind = infer_expr(e, env, scope, mode, errors);
+    }
+
+    if !matches!(mode, TypedMode::Off) {
+        if let (Some(annotation), Some(final_expr)) = (lam.return_annotation.as_ref(), lam.body.last()) {
+            check_return_obligation(annotation, final_expr, &lam.body[..lam.body.len() - 1], &body_kind, lam, mode, errors);
+        }
     }
 
     scope.pop_frame();
 
     // The lambda itself is a callable — its kind is Function, regardless of
     // what the body evaluates to.
-    let _ = body_kind; // Not propagated in TW05-B.
     TwigKind::Function {
         arity: lam.params.len(),
     }
+}
+
+fn check_return_obligation(
+    annotation: &twig_parser::TypeAnnotation,
+    expr: &Expr,
+    prefix: &[Expr],
+    actual: &TwigKind,
+    lam: &Lambda,
+    mode: &TypedMode,
+    errors: &mut Vec<TypeErrorDiagnostic>,
+) {
+    use twig_parser::TypeAnnotation as A;
+    if matches!(annotation, A::Any) { return; }
+    let prefix_is_pure = prefix.iter().all(|e| matches!(e, Expr::IntLit(_) | Expr::BoolLit(_)));
+    let mut safe = false;
+    let mut unsafe_result = false;
+    match annotation {
+        A::RangeInt { lo, hi } => match expr {
+            Expr::IntLit(lit) => { let n = i128::from(lit.value); safe = *lo <= n && n < *hi; unsafe_result = !safe; }
+            Expr::BoolLit(_) => unsafe_result = true,
+            Expr::VarRef(v) if prefix_is_pure => if let Some(i) = unique_param_index(lam, &v.name) { if let Some(Some(A::RangeInt { lo: p_lo, hi: p_hi })) = lam.param_annotations.get(i) { if p_lo < p_hi { safe = *p_lo >= *lo && *p_hi <= *hi; unsafe_result = !safe; } } },
+            _ => {}
+        },
+        A::MembershipInt { values } => match expr {
+            Expr::IntLit(lit) => { safe = values.contains(&i128::from(lit.value)); unsafe_result = !safe; }
+            Expr::BoolLit(_) => unsafe_result = true,
+            Expr::VarRef(v) if prefix_is_pure => if let Some(i) = unique_param_index(lam, &v.name) { if let Some(Some(A::MembershipInt { values: p })) = lam.param_annotations.get(i) { if !p.is_empty() { safe = p.iter().all(|x| values.contains(x)); unsafe_result = !safe; } } },
+            _ => {}
+        },
+        A::UnrefinedInt => { safe = matches!(actual, TwigKind::Int | TwigKind::RefinedInt(_)); unsafe_result = !safe && !matches!(actual, TwigKind::Any); }
+        A::UnrefinedBool => { safe = matches!(actual, TwigKind::Bool); unsafe_result = !safe && !matches!(actual, TwigKind::Any); }
+        A::Opaque(_) => {}
+        A::Any => unreachable!(),
+    }
+    if safe { return; }
+    if unsafe_result && matches!(mode, TypedMode::Lenient) {
+        let (line, column) = match expr { Expr::IntLit(x) => (x.line,x.column), Expr::BoolLit(x) => (x.line,x.column), Expr::VarRef(x) => (x.line,x.column), _ => (0,0) };
+        push_bounded(errors, TypeErrorDiagnostic { message: format!("return obligation is unsafe for annotation {annotation:?}"), line, column });
+        return;
+    }
+    if unsafe_result || matches!(mode, TypedMode::Strict) {
+        let (line, column) = match expr { Expr::IntLit(x) => (x.line,x.column), Expr::BoolLit(x) => (x.line,x.column), Expr::VarRef(x) => (x.line,x.column), _ => (0,0) };
+        push_bounded(errors, TypeErrorDiagnostic { message: format!("return obligation is {} for annotation {annotation:?}", if unsafe_result {"unsafe"} else {"unknown"}), line, column });
+    }
+}
+
+fn unique_param_index(lam: &Lambda, name: &str) -> Option<usize> {
+    let mut found = None;
+    for (i, param) in lam.params.iter().enumerate() {
+        if param == name {
+            if found.is_some() { return None; }
+            found = Some(i);
+        }
+    }
+    found
 }
 
 // ---------------------------------------------------------------------------
