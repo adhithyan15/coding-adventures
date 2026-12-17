@@ -224,6 +224,9 @@ function insideScannedRoots(target: string): boolean {
 // The members of process the tree may use. Like the module list, an
 // allowlist: Node adds members that start programs (execve, in 22.15).
 const PROCESS_MEMBERS = ["argv", "cwd", "env", "exit", "exitCode", "pid", "platform", "stdout", "stderr"];
+// Keys that reach the Function constructor or rewrite objects; as string
+// literals (`f["constructor"]`) they are hits like the names below.
+const REFLECTIVE_KEYS = new Set(["constructor", "prototype", "__proto__"]);
 // Names that reach a program or code by another road.
 const LAUNCH_NAMES = new Set([
   "eval", "Function", "binding", "_linkedBinding", "dlopen", "getBuiltinModule", "execve",
@@ -599,7 +602,8 @@ function launchSites(source: string, file = path.join(packageRoot, "src", "case.
   });
 
   tokens.forEach((t, k) => {
-    if (t.kind === "string" && (t.value === "git" || LAUNCH_MODULES.has(t.value))) {
+    if (t.kind === "string" && (t.value === "git" || LAUNCH_MODULES.has(t.value) ||
+      LAUNCH_NAMES.has(t.value) || REFLECTIVE_KEYS.has(t.value))) {
       found.add(t.line);
     }
     if (t.kind !== "name") return;
@@ -610,10 +614,17 @@ function launchSites(source: string, file = path.join(packageRoot, "src", "case.
       : (t.text === "import" || requirers.has(t.text)) && isPunct(next, "(") && at(k + 2)?.kind === "string"
         ? at(k + 2) : undefined;
     if (loaded?.kind === "string" && !allowedSpecifier(loaded.value, file)) found.add(t.line);
-    // process.<member> only for listed members.
-    if (t.text === "process" && (isPunct(next, ".") || isPunct(next, "?"))) {
-      const member = isPunct(next, "?") ? at(k + 3) : at(k + 2);
-      if (!(member?.kind === "name" && PROCESS_MEMBERS.includes(member.text))) found.add(t.line);
+    // process (and global) only as `process.<member>` or `process?.<member>`
+    // with a listed member: aliased, indexed, wrapped or handed on, it is a
+    // hit. A property named process (`x.process`) is not the global.
+    const property = isPunct(at(k - 1), ".") || isPunct(at(k - 1), "#");
+    if ((t.text === "process" || t.text === "global") && !property) {
+      const dot = isPunct(next, ".") ? k + 1
+        : isPunct(next, "?") && isPunct(at(k + 2), ".") ? k + 2 : -1;
+      const member = dot < 0 ? undefined : at(dot + 1);
+      const listed = t.text === "process" && member?.kind === "name" &&
+        PROCESS_MEMBERS.includes(member.text);
+      if (!listed) found.add(t.line);
     }
     // `name("plain string")` or `name("plain string",)`.
     const plainCall = () => isPunct(at(k + 1), "(") && at(k + 2)?.kind === "string" &&
@@ -697,6 +708,14 @@ describe("ratchet", () => {
       ['process.execve?.("/bin/sh", ["sh"]);', [1]],
       ['process?.execve("/bin/sh", ["sh"]);', [1]],
       ['process.exit(1); process.env.X; process.stdout.write("x");', []],
+      // Round-5 review: process aliased or indexed, a literal reflective key.
+      ["const p = [process][0];", [1]],
+      ["const p = /**/process/**/ as unknown;", [1]],
+      ['const p = process ?? x; p["execve"]("/bin/sh", []);', [1]],
+      ["const g = global;", [1]],
+      ['f["constructor"]("code")();', [1]],
+      ['const k = "execve";', [1]],
+      ["const x = obj.process;", []],
       ['import proc from "process";', [1]],
       ['import { Session } from "node:inspector/promises";', [1]],
       ['import * as repl from "node:repl";', [1]],
@@ -822,6 +841,12 @@ describe("ratchet", () => {
       'Reflect.get(process, "x");',
       "globalThis[k];",
       "Module._load(name);",
+      // Round-5 review.
+      "const p = [process][0] as unknown as Record<string, Exec>;",
+      "const p = /**/process/**/ as unknown;",
+      "x = [global][0];",
+      'f["constructor"]("glo" + "bal")();',
+      'p["execve"]("/bin/sh", []);',
       // Round-4 review.
       'process.execve?.("/bin/sh", ["sh", "-c", "x"]);',
       "process .execve(file, args);",
@@ -845,11 +870,9 @@ describe("ratchet", () => {
       "const here = dirname(fileURLToPath(import.meta.url));",
       "process.exit(code); process.env.X; process.argv.slice(2); process.cwd();",
       "const keys = Reflect.ownKeys(value);",
-      "// a child process, or a process that runs; tests require BUILD maps",
+      "// tests require BUILD maps; a processor; process_count",
       "import { x } from './x.js'; export * from './y.js';",
-      "process.exit(code); process?.env.X; // the process. Then",
-      "/** Resolve all roles without treating a scoped selector as global. */",
-      " * append a dict to the global ``_targets`` list. After evaluation, we read",
+      "process.exit(code); process?.env.X; process.argv.length;",
     ]) {
       expect(RAW_LAUNCH_TEXT.test(text), text).toBe(false);
     }
@@ -914,14 +937,15 @@ const RAW_LAUNCH_TEXT = new RegExp([
   "\\.constructor\\b", "\\\\[ux]",
   "\\brequire\\s*(?:[(/?.,;=\\[)!]|$)", "[=(,]\\s*require\\b",
   "\\bimport\\b(?!\\s*\\.\\s*meta\\b)(?!\\s+(?:type\\s+)?[{*A-Za-z_$\"'])",
-  "\\bprocess\\s*(?:\\[|\\?\\.\\s*\\[|!|\\)|\\bas\\b|;|$)", "[=(,{:]\\s*process\\b(?!\\s*\\.)",
-  "\\.\\.\\.\\s*process\\b", "\\bReflect\\b(?!\\.ownKeys\\b)", "\\bglobalThis\\b",
+  "\\bReflect\\b(?!\\.ownKeys\\b)", "\\bglobalThis\\b",
   "\\b_load\\b", "_resolveFilename", "_compile\\b",
-  // process members outside the list (process.execve), however spaced.
-  `\\bprocess\\??\\.(?!\\s)(?!(?:${PROCESS_MEMBERS.join("|")})\\b)`, "\\bprocess\\s+\\??\\.", "node_modules[/\\\\]",
+  // process anywhere but directly before a listed member (so aliased,
+  // indexed, wrapped in comments, spaced, or process.execve); global anywhere.
+  `\\bprocess\\b(?!\\??\\.(?:${PROCESS_MEMBERS.join("|")})\\b)`, "\\bglobal\\b", "node_modules[/\\\\]",
+  // Launch names and reflective keys as string literals (f["constructor"]).
+  `[\"'\`](?:${[...LAUNCH_NAMES, ...REFLECTIVE_KEYS].join("|")})[\"'\`]`,
   // The process object by another name, and keys built by concatenation.
   "[\"'`](?:node:)?process[\"'`]",
-  "\\bglobal\\s*(?:\\[|\\?|\\)|;|,|=|$|\\.\\s*[A-Za-z_$])", "[=(,{:]\\s*global\\b",
   "\\[\\s*[\"'`][^\"'`]*[\"'`]\\s*\\+",
   // A module named after from or import that is not relative or allowed.
   `\\b(?:from|import)\\s*(["'])(?!\\.\\.?/)(?!(?:${[...ALLOWED_SPECIFIERS]
@@ -931,13 +955,26 @@ const RAW_LAUNCH_TEXT = new RegExp([
 // Every line outside the launchers that holds launch text, as
 // "file: trimmed line": prose about Go's go.mod `require`, the starlark
 // evaluator's createRequire (which the token rules follow), and the
-// validator's Unicode escapes.
+// validator's Unicode escapes, and comments that say "process" or "global".
 const RAW_ALLOWED = [
   "src/resolver.ts: * Handles both single-line `require` directives and `require (...)` blocks.",
   'src/resolver.ts: if (stripped === "require (") {',
   'src/starlark-evaluator.ts: import { createRequire } from "node:module";',
   "src/starlark-evaluator.ts: const req = createRequire(import.meta.url);",
   "src/starlark-evaluator.ts: const { StarlarkInterpreter: Interpreter } = req(",
+  // Prose that names a process or a global (comments, not code).
+  "src/cache.ts: * To prevent corruption if the process is interrupted mid-write, we write to",
+  "src/cache.ts: * corruption if the process is interrupted mid-write.",
+  "src/graph-diff.ts: * launches a process, consults a clock, uses randomness, or accesses a network.",
+  "src/graph-diff.ts: * process-free seam underneath them: callers supply already-materialized",
+  "src/hasher.ts: /** Resolve all seven registry roles without treating a scoped selector as global. */",
+  "src/plan.ts: * process is interrupted.",
+  "src/resolver.ts: * This helper is used by parsePythonDeps to process individual lines",
+  "src/starlark-evaluator.ts: * append a dict to a global ``_targets`` list. Each dict has these keys:",
+  "src/starlark-evaluator.ts: * append a dict to the global ``_targets`` list. After evaluation, we read",
+  "src/toolchain-detection.ts: * Keeping the boundary process-free has two useful consequences.  Tests can",
+  "src/validator.ts: * path, reads the environment, launches a process, or accesses the network.",
+  "src/validator.ts: * process, reads the environment, or accesses the network.",
   "src/validator.ts: encoded += `\\\\u${high.toString(16)}\\\\u${low.toString(16)}`;",
   'src/validator.ts: encoded += `\\\\u${scalar.toString(16).padStart(4, "0")}`;',
   "src/validator.ts: return /^[\\u0009-\\u000d\\u001c-\\u0020\\u0085\\u00a0\\u1680\\u2000-\\u200a\\u2028\\u2029\\u202f\\u205f\\u3000]*$/u.test(",
