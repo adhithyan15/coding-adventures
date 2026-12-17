@@ -244,6 +244,25 @@ jobs:
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           echo "Diff base: $BASE"
 
+      # The build tool never fetches (issue #21793): its git runs with
+      # GIT_NO_LAZY_FETCH=1 and no allowed transport, because a fetch's
+      # destination and https session are steered by repository config. This
+      # checkout is a blob:none partial clone, so fetch here, under the
+      # workflow's own authority, the blobs the build tool's patch diffs read:
+      # ci.yml (toolchain selection) and BUILD fronts (the platform-marker -G
+      # pass). Missing blobs never cause a missed build: the build tool then
+      # selects every toolchain / treats every changed BUILD as ordinary,
+      # which only costs runner time.
+      - name: Prefetch blobs for the build tool's diffs
+        shell: bash
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+        run: |
+          paths=(-- .github/workflows/ci.yml ':(glob)**/BUILD*')
+          git diff --no-ext-diff --no-textconv --stat "$DIFF_BASE...HEAD" "${paths[@]}" >/dev/null ||
+            git diff --no-ext-diff --no-textconv --stat "$DIFF_BASE" HEAD "${paths[@]}" >/dev/null ||
+            echo "::warning::could not prefetch diff blobs; the build tool will fall back to a wider build"
+
       # full_build selects the forced, sharded full build (15 shards).
       # It runs periodically on a schedule (every 6 hours) or via workflow_dispatch,
       # or when a pull request carries the `ci-full-build` label.

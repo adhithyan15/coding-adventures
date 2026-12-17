@@ -38,12 +38,17 @@ in the Go tool). The helper:
   Command-line `-c` outranks every config file and reaches child gits; flags
   do not reach them.
 - adds `--no-ext-diff --no-textconv --submodule=short` to every `diff`;
-- sets `GIT_ALLOW_PROTOCOL=https`.
+- sets `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`.
 
-Do not simply forbid lazy fetch with `GIT_NO_LAZY_FETCH=1`. CI checks out a
-`blob:none` partial clone, so a patch diff needs one. The first version of
-the fix did forbid it, and the CI-workflow patch then silently came back
-empty. Allow https only, and blank the fetch-time programs.
+Do not allow even an https-only lazy fetch. The second version of the fix
+did, because CI checks out a `blob:none` partial clone and a patch diff
+needs the blobs. Review then showed the repository still picks the fetch's
+destination and steers the https session through `http.*` keys:
+`http.cookieFile` plus `http.saveCookies` overwrote an arbitrary file, and
+`http.curloptResolve` plus `http.sslVerify=false` sent the operator's
+global `extraHeader` token to another host. Forbid every fetch, and have
+the workflow fetch the needed blobs (a plain `git diff --stat` over the
+needed paths) before the build tool runs, under the workflow's authority.
 
 Also make callers fail closed when git cannot answer. The empty patch read
 as "no toolchain changed".

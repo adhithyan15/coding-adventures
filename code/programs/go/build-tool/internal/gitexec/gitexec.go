@@ -44,13 +44,27 @@
 //
 // right after "diff". The environment is the inherited one, plus:
 //
-//	GIT_ALLOW_PROTOCOL=https   a lazy fetch (CI checks out a blob:none
-//	                           partial clone, so a patch diff needs one) may
-//	                           use https only: no file, ssh or ext transport,
-//	                           so no remote.*.uploadpack or core.sshCommand
-//	                           runs. Repository config cannot widen this.
+//	GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
+//	GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
+//	                           older gits; repository config cannot widen it
 //	GIT_TERMINAL_PROMPT=0      never wait for a password
 //	GIT_OPTIONAL_LOCKS=0       do not write the index while reading
+//
+// No fetch at all, not even over https. A fetch's destination is chosen by
+// the repository (remote.<name>.url, url.<base>.insteadOf), and its http.*
+// keys steer the https session: http.cookieFile with http.saveCookies
+// overwrites any file the build tool can write, http.curloptResolve with
+// http.sslVerify=false sends the operator's own credentials (an
+// http.<url>.extraHeader in their global config) to another host, and the
+// request itself is an outbound channel. Pinning those keys one by one
+// cannot keep up, so the build tool never fetches. A partial clone (CI
+// checks out with "filter: blob:none") must therefore have the blobs a
+// patch diff needs before the build tool runs; CI's detect job fetches them
+// under the workflow's own authority. When a blob is still missing, the diff
+// fails and every caller falls back to building more, never less.
+//
+// The -c settings that blank fetch-time programs stay as a second layer, in
+// case a later change lets a fetch through.
 //
 // Later entries win in Go's exec, so these override anything inherited.
 //
@@ -85,7 +99,8 @@ var diffArgs = []string{"--no-ext-diff", "--no-textconv", "--submodule=short"}
 
 // hardenedEnv is appended to the inherited environment.
 var hardenedEnv = []string{
-	"GIT_ALLOW_PROTOCOL=https",
+	"GIT_NO_LAZY_FETCH=1",
+	"GIT_ALLOW_PROTOCOL=",
 	"GIT_TERMINAL_PROMPT=0",
 	"GIT_OPTIONAL_LOCKS=0",
 }

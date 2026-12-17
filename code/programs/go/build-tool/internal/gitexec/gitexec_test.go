@@ -38,6 +38,7 @@ func TestArgs(t *testing.T) {
 func TestEnvOverridesInheritedValues(t *testing.T) {
 	t.Setenv("GIT_ALLOW_PROTOCOL", "file:https:ext")
 	t.Setenv("GIT_TERMINAL_PROMPT", "1")
+	t.Setenv("GIT_NO_LAZY_FETCH", "0")
 	env := Env()
 	// Go's exec keeps the last value of a duplicated key, so the hardening
 	// must come after the inherited entries.
@@ -46,7 +47,9 @@ func TestEnvOverridesInheritedValues(t *testing.T) {
 		k, v, _ := strings.Cut(kv, "=")
 		last[k] = v
 	}
-	for k, want := range map[string]string{"GIT_ALLOW_PROTOCOL": "https", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0"} {
+	for k, want := range map[string]string{
+		"GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": "", "GIT_TERMINAL_PROMPT": "0", "GIT_OPTIONAL_LOCKS": "0",
+	} {
 		if got, ok := last[k]; !ok || got != want {
 			t.Errorf("%s = %q, want %q", k, got, want)
 		}

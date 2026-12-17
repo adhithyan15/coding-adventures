@@ -27,10 +27,13 @@ A repository's own `.git/config` could make those commands run programs:
   - `-c credential.helper=` and `-c core.askPass=`
 - It adds `--no-ext-diff --no-textconv --submodule=short` to every `diff`.
 - It appends these variables to the inherited environment:
-  - `GIT_ALLOW_PROTOCOL=https`: CI's `blob:none` partial clone still
-    lazy-fetches the blobs a patch diff needs, but only over https, never
-    the file, ssh or ext transports that run `remote.*.uploadpack` or
-    `core.sshCommand`
+  - `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`: git never
+    fetches, not even over https, because the repository chooses a fetch's
+    destination and steers its https session through `http.*` keys (a
+    cookie file that overwrites any path; a resolver that sends the
+    operator's credentials to another host). CI's detect job, a `blob:none`
+    partial clone, now fetches the `ci.yml` and BUILD-front blobs in a
+    workflow step before the build tool runs.
   - `GIT_TERMINAL_PROMPT=0`
   - `GIT_OPTIONAL_LOCKS=0`
 
@@ -52,9 +55,13 @@ Tests:
     `getFileDiff`;
   - a partial clone with a missing tree and a planted upload-pack over the
     file transport;
-  - a lazy fetch that is allowed to proceed while
-    `core.alternateRefsCommand`, `credential.helper` and `core.askPass` are
-    planted;
+  - a missing blob behind an https promisor remote pointed at a local
+    listener, with `http.cookieFile`/`http.saveCookies` aimed at a victim
+    file: an unhardened git connects, the build tool's git makes no
+    connection and leaves the file alone;
+  - a second layer: with fetching re-enabled in the test, a lazy fetch still
+    runs none of the planted `core.alternateRefsCommand`,
+    `credential.helper` and `core.askPass`;
   - `diff.submodule=diff` with a planted `diff.external` in the submodule's
     own config;
   - fail-closed toolchain selection when the patch cannot be read.

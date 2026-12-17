@@ -8,11 +8,13 @@ package gitdiff
 
 import (
 	"bytes"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
@@ -162,20 +164,19 @@ func TestBuildToolGitDoesNotLazyFetch(t *testing.T) {
 	if !h.tripped() {
 		t.Fatal("negative control: a plain diff did not lazy-fetch")
 	}
-	// The build tool may lazy-fetch, but over https only, so this file
-	// remote is refused: the diff fails (callers fall back conservatively)
-	// and upload-pack never runs.
+	// The build tool never lazy-fetches: the diff fails (callers fall back
+	// to building more) and upload-pack never runs.
 	if _, _, err := GetChangedFilesWithStatus(h.dir, "base"); err == nil {
 		t.Fatal("expected the diff to fail without the missing object")
 	}
 	if h.tripped() {
-		t.Fatal("the build tool's git fetched over a non-https transport, running remote.origin.uploadpack")
+		t.Fatal("the build tool's git lazy-fetched, running remote.origin.uploadpack")
 	}
 	if _, err := getFileDiff(h.dir, "base", "code/packages/go/demo/ci.txt"); err == nil {
 		t.Fatal("getFileDiff answered without the missing object")
 	}
 	if h.tripped() {
-		t.Fatal("getFileDiff fetched over a non-https transport")
+		t.Fatal("getFileDiff lazy-fetched")
 	}
 	// A CI-workflow patch that cannot be read (here, git fails outright
 	// because the directory is not a repository) selects every toolchain,
@@ -190,11 +191,85 @@ func TestBuildToolGitDoesNotLazyFetch(t *testing.T) {
 	}
 }
 
-// TestBuildToolGitFetchRunsNoConfiguredProgram: when a lazy fetch is
-// allowed (CI's partial clone needs one over https), the fetch must still
-// run no program the repository's config names. A file remote stands in for
-// https here, by allowing the file transport in this test only; the -c
-// overrides are what is under test.
+// TestBuildToolGitMakesNoHTTPSRequest: the build tool does not lazy-fetch
+// even over https. The repository chooses where a fetch goes and steers
+// the https session through http.* keys (http.cookieFile with
+// http.saveCookies overwrites a file; http.curloptResolve with
+// http.sslVerify=false sends the operator's credentials elsewhere), so the
+// only safe fetch is none. A local listener stands in for the remote: the
+// negative control, a plain git allowed https, connects to it; the build
+// tool's git must not.
+func TestBuildToolGitMakesNoHTTPSRequest(t *testing.T) {
+	for _, key := range []string{"HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "ALL_PROXY", "all_proxy"} {
+		t.Setenv(key, "")
+		os.Unsetenv(key)
+	}
+	h, _ := newHostileRepo(t)
+	h.env = append(os.Environ(), "GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null")
+	listener, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("cannot listen on loopback: %v", err)
+	}
+	defer listener.Close()
+	var connections atomic.Int32
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			connections.Add(1)
+			conn.Close()
+		}
+	}()
+	victim := filepath.Join(filepath.Dir(h.dir), "victim")
+	if err := os.WriteFile(victim, []byte("victim-original"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	blob := h.git("rev-parse", "base:code/packages/go/demo/ci.txt")
+	h.git("config", "--unset", "diff.external")
+	h.git("config", "--unset", "core.fsmonitor")
+	h.git("config", "--unset", "diff.trap.textconv")
+	h.git("config", "core.repositoryformatversion", "1")
+	h.git("config", "extensions.partialClone", "origin")
+	h.git("config", "remote.origin.promisor", "true")
+	h.git("config", "remote.origin.url", "https://"+listener.Addr().String()+"/repo")
+	h.git("config", "http.cookieFile", victim)
+	h.git("config", "http.saveCookies", "true")
+	h.git("config", "http.sslVerify", "false")
+	if err := os.Remove(filepath.Join(h.dir, ".git", "objects", blob[:2], blob[2:])); err != nil {
+		t.Fatal(err)
+	}
+
+	// Negative control: a plain git allowed https lazy-fetches the missing
+	// blob, connecting to the listener.
+	plain := exec.Command("git", "diff", "--unified=0", "base...HEAD", "--", "code/packages/go/demo/ci.txt")
+	plain.Dir = h.dir
+	plain.Env = append(append([]string{}, h.env...), "GIT_ALLOW_PROTOCOL=https", "GIT_TERMINAL_PROMPT=0")
+	_ = plain.Run()
+	if connections.Load() == 0 {
+		t.Fatal("negative control: a plain diff did not try to fetch over https")
+	}
+	connections.Store(0)
+
+	if _, err := getFileDiff(h.dir, "base", "code/packages/go/demo/ci.txt"); err == nil {
+		t.Fatal("getFileDiff answered without the missing blob")
+	}
+	if n := connections.Load(); n != 0 {
+		t.Fatalf("the build tool's git made %d https connection(s)", n)
+	}
+	if body, err := os.ReadFile(victim); err != nil || string(body) != "victim-original" {
+		t.Fatalf("victim file = %q, %v", body, err)
+	}
+}
+
+// TestBuildToolGitFetchRunsNoConfiguredProgram checks the second layer.
+// The build tool never fetches (TestBuildToolGitDoesNotLazyFetch and
+// TestBuildToolGitMakesNoHTTPSRequest), but if a later change let a lazy
+// fetch through, the -c overrides must still stop it running any program
+// the repository's config names. This test re-enables fetching over the
+// file transport by overriding the environment, so only the -c overrides
+// are under test.
 func TestBuildToolGitFetchRunsNoConfiguredProgram(t *testing.T) {
 	h, trap := newHostileRepo(t)
 	h.git("config", "--unset", "diff.external")
@@ -218,7 +293,7 @@ func TestBuildToolGitFetchRunsNoConfiguredProgram(t *testing.T) {
 
 	diffArgs := []string{"diff", "--no-ext-diff", "--no-textconv", "--unified=0", "base...origin/main", "--", "code/packages/go/demo/ci.txt"}
 	withFile := func(c *exec.Cmd) *exec.Cmd {
-		c.Env = append(c.Env, "GIT_ALLOW_PROTOCOL=file")
+		c.Env = append(c.Env, "GIT_ALLOW_PROTOCOL=file", "GIT_NO_LAZY_FETCH=0")
 		return c
 	}
 	// Negative control: a lazy fetch without the overrides runs the
