@@ -12,7 +12,7 @@ use coding_adventures_warrant_grammar::{
     parser::{parse_document, Declaration, ParserLimits, WarrantFile},
     source::{SourceDocument, SourceLimits},
 };
-use twig_parser::{parse, Expr, Form, TypeAnnotation, TypedMode};
+use twig_parser::{parse, Expr, Form, TypeAnnotation, TypeExpr, TypedMode};
 use twig_type_checker::check_program;
 
 const POLICY: &str = include_str!("../../../../specs/twig-return-admission.warrant");
@@ -278,7 +278,7 @@ fn opaque_unknown_optout_and_known_kind_cases_bind_in_every_mode() {
             file,
             "-> Any",
             "0",
-            TypeAnnotation::Opaque("Any".into()),
+            TypeAnnotation::Opaque(TypeExpr::Name("Any".into())),
             Outcome::Unknown,
             false,
         );
