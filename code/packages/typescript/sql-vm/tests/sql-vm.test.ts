@@ -1,4 +1,4 @@
-import { describe, expect, test, beforeEach } from "vitest";
+import { describe, expect, test, beforeEach } from "@coding-adventures/test-bootstrap";
 import { parseSQL } from "coding-adventures-sql-parser";
 import { plan } from "@coding-adventures/sql-planner";
 import { optimize } from "@coding-adventures/sql-optimizer";
