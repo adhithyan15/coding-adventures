@@ -193,15 +193,14 @@ How to re-run, with the scripts and the commands: Appendix A.
 **Read the run row with care.** "178 reached `HLT`, 0 errors" says **nothing about whether the
 compiled programs are correct**. The 20 programs that use `out` execute a derailed instruction
 stream (finding F4: `OUT 0`, `OUT 1`, `OUT 3`, `OUT 8` execute as `INR B`, `RLC`, `MVI B,imm` and
-`INR D`; the last swallows the next byte), so their run only shows that the simulator is
+`INR D`; `OUT 3` assembles to `MVI B,imm` and swallows the next byte), so their run only shows that the simulator is
 total. The static sweep also **desynchronises after `OUT 3`** (assembled as `MVI B`, a two-byte
 instruction, whose operand the assembler emitted as the next instruction), so its "0 undefined"
 holds for the byte stream the tool walks, not for the program the author wrote. The two stimuli
 and the 200,000-step bound are choices of the tool.
 
-Census of the sources themselves: 20 of the 93 use `out`; 11 declare a `static` (7 of these read
-or write it and are the 7 that cannot assemble); **62 use neither** (so nothing in the corpus
-exercises the port or data-layout paths on 62 of 93 programs, and the 20 `out` programs are
+Census of the sources themselves: 20 of the 93 use `out`; 13 declare a `static` (7 of these access it and are the 7 that cannot assemble); **61 use neither** (so nothing in the corpus
+exercises the port or data-layout paths on 61 of 93 programs, and the 20 `out` programs are
 miscompiled, so the corpus cannot serve as an end-to-end correctness test of those paths today).
 
 ### 3.3 Result: the opcode set
@@ -275,8 +274,8 @@ itself decodes the byte to). Bytes marked ^ are the four the Rust port cannot pr
   "needed" tier below. `0x02` and `0x06` are partly mis-encoded `OUT 1` and `OUT 3` too (and
   partly real `RLC`, `MVI B`).
 * Dynamic counts are dominated by a few busy `loop {}` programs and are not a profile.
-* **Minus the four F4 artefacts, the opcode bytes a correct Oct compiler needs from this corpus are
-  49** (`0x00`, `0x10` removed; `0x02` and `0x06` kept because real uses exist).
+* **Minus the two F4 artefact bytes (`0x00` and `0x10`), the opcode bytes a correct Oct compiler needs
+  from this corpus are 49** (51 minus 2; `0x02` and `0x06` kept because real uses exist).
 
 ### 3.4 Findings: where the existing code surprised us
 
@@ -337,7 +336,7 @@ rejected because it would silently run a program the oracles refuse.
 | Tier | Bytes | Why it is there | Evidence status |
 |---|---|---|---|
 | **M, measured (Oct-emitted)** | the 49 bytes of section 3.3 that a correct compiler needs, covering 26 mnemonics | the Python Route A emits them over the corpus | **measured** (Route A) |
-| **N, needed** | `ORA r`, `XRA r`, `XRI`, `ANI`, `ORI`, `ADI`, `SUI`, `SBI` and the remaining conditions for jumps, `CAL` and returns | Oct's `\|` (`ORA`), `^` (`XRA`), `~` (`XRI 0xFF`; **measured**: `p025` compiles to `XRI` in the Python route), unsigned compare and borrow; the immediate forms are emit sites the corpus does not reach (`ADI`) or that a better compiler will use | `XRA`, `ORA`, `XRI`: measured. `ANI`, `ORI`, `SUI`, `SBI`, other conditions: **inferred** |
+| **N, needed** | `ANI`, `ORI`, `ADI`, `SUI`, `SBI` and the remaining conditions for jumps, `CAL` and returns | Oct's `\|` (`ORA`), `^` (`XRA`), `~` (`XRI 0xFF`; **measured**: `p025` compiles to `XRI` in the Python route), unsigned compare and borrow; the immediate forms are emit sites the corpus does not reach (`ADI`) or that a better compiler will use | `ORA`, `XRA`, `XRI` are already in tier M (measured); the rest (`ANI`, `ORI`, `SUI`, `SBI`, other conditions) is **inferred** |
 | **O, oracle-only** | `INR`/`DCR` (all 16 incl. `M`), `RST` (8), conditional calls and returns, `MOV r,M`/`MOV M,r` forms the compiler avoids, all 8 `IN` ports, all 4 `OUT` opcodes | defined by both oracles; hand-written directed tests and the constrained-random stream use them; implementing them is one table row each | **oracle-defined**, none measured |
 
 **Implemented: 193 of 193 oracle-defined first bytes.**
@@ -426,7 +425,7 @@ chip does not know the split.
 
 * **Why not on die.** The oracle's own flop count is dominated by 131,072 memory flops (F15).
   ING05 caps `ram-flops` at 1,024 state bits (`MAX_STATE_BITS`, 2.9), so a checked on-die RAM is
-  at most 128 bytes. In the corpus 11 of 93 programs declare statics at all. The honest default is
+  at most 128 bytes. In the corpus 13 of 93 programs declare statics at all. The honest default is
   **no RAM and no ROM on die**.
 * **The cut.** Memory is a *port cut* (ING00 section 2, rung 2): the proof sees the netlist's bus
   outputs and takes the read data as a free input constrained only by the contract. The contract
@@ -476,7 +475,7 @@ two-flop synchroniser would delay it by two clocks, and then "T3 repeats while `
 would be false by two clocks. The protocol therefore **requires `READY` to change only just after
 a rising clock edge** (assumption `gate.bus.ready-synchronous`, a board contract). A board with an
 asynchronous wait source puts an `input-sync` brick (ING05 B4, not on `main`) in its wrapper and
-accepts the two-clock delay in its own timing, outside the core's claims.
+accepts the two-clock delay in its own timing, outside the core's claims. Because `READY` is declared synchronous, ING05 rule 8 (every asynchronous pin passes through `input-sync`) does not flag it; the rule applies only to a board that cannot meet the synchronous contract.
 
 *Design rule, inherited from ING04 section 5.2 rule 2:* **no bus output depends combinationally
 on `ui_in`**; read data reaches only registered state or state-enable logic. The one allowed
@@ -585,7 +584,7 @@ means no builder exists. Brick names are ING05's (sections 4.1, 4.4).
 | PC incrementer | `incrementer` | reuse | width 14 | 30 | 0 |
 | condition select | `mux_tree`, `equals_const` | reuse | 4:1 + sense | 12 | 0 |
 | instruction decode | `decode-pla` from `isa-table` | **new**, generated | 256 entries, about 25 control lines | 200 | 0 |
-| sequencer | `seq-fsm` | **new**, generated from a state table | 3 phases x 3 cycles | 80 | 4 |
+| sequencer (phase 2, cycle 2) and the `HALTED`, `FAULT` flops | `seq-fsm` | **new**, generated from a state table | 3 phases x 3 cycles | 80 | 6 |
 | bus multiplexer | `bus-mux8` | **new**; 0 flops, pure logic | 14-bit address, 2-bit type, W | 60 | 0 |
 | operand paths: ALU `B` select, write-data mux, `dec_in` mux, `IR` and operand latch | `mux_tree`, `register` | reuse | 8-bit | 130 | 16 |
 | **Total (estimate)** | | | | **about 1,250** (range 1,100 to 1,650) | **about 197** |
@@ -813,7 +812,7 @@ The VER18 5.6 form. **The ingredients** (using the single execute point of 4.4):
   each its own CNF and certificate, with the coverage obligation (`partition`) of 6.3. Classes
   (named on the specification side): `halted` (K = 1), `fault`, `MOV r,r`, `MOV r,M`, `MOV M,r`,
   `MVI`, `ALU r`, `ALU M`, `ALU imm`, `INR/DCR r`, `INR/DCR M`, `rotate`, `IN`, `OUT`, `JMP/Jcc`,
-  `CAL/Ccc/RST`, `RET/Rcc`, `HLT`: about 18, under `MAX_CASES = 256`. **The engine support is not
+  `CAL/Ccc/RST`, `RET/Rcc`, `HLT`: about 18 (a class may mix lengths, for example `CAL/Ccc/RST` has 9-clock and 3-clock members; **its `K` is the class maximum**, and `done_k` selects the completion clock per member), under `MAX_CASES = 256`. **The engine support is not
   there**: the `refine.rs` module comment says the 11.2 case split "is **pending**" and `K` is one
   number per claim. So slice I8-21 does two things, the limit raise and the split in the engine,
   and **the per-class `K` is then set by the class** (3, 6 or 9; only classes of 9 clocks need
@@ -824,8 +823,7 @@ The VER18 5.6 form. **The ingredients** (using the single execute point of 4.4):
   fits `max_refine_ands <= 2^22`, but node count is not the risk. The risk is **SAT hardness**: the
   miter contains an 8-bit add/subtract and a parity tree, XOR-heavy structures that are known to
   be hard for CDCL, repeated nine times. Mitigations, in order: the class split (each miter then
-  contains one ALU operation); proving the ALU, flags and decoder blocks separately (6.3) and
-  citing them with `contains` so the refinement need not re-derive them; a **spike at the start
+  contains one ALU operation); a **spike at the start
   of I8-21** that measures the conflicts of the `MOV r,r` and `ADD r` classes before the rest is
   built. If the ALU classes exceed the 50,000-conflict budget, the budget raise is a second owner
   question and must be recorded, not assumed.
@@ -869,24 +867,38 @@ closed. A 16 KiB `ram-model` is about **131,000 state bits, far beyond `MAX_STAT
 and even the 128-byte `ram-flops` of B3 is the whole budget, so the composition **cannot use the
 whole memory**. Parameters instead:
 
-* **A write-log memory model** (`ram-log-model`, a small chip-local model in I8-25a): state is the
-  last write `(valid, addr 14, data 8)` (23 bits) and the contract "a read of the logged address
-  returns the logged data, any other read returns a free input". With the core's about 197 state
-  bits, the composite machine has about 220 state bits, inside the 1,024 bound.
-* **The claim** is that the pair (core, `ram-log-model`, `port-model`) refines "ISA step composed
-  with the same write-log machine" over **two consecutive instructions** (a store, then a load of
-  the same address, then a load of a different one). By the ING00 rung-2 argument the full-memory
-  statement follows from this one-write bounded property plus the memory contract; **that last
-  step is argued, not machine-checked**, and the README says so. Rung: `checked` for the
-  two-instruction composition; the general statement is `bounded(2)`, labelled as such.
+* **A watched-address memory model** (`ram-watch-model`, a small chip-local model in I8-25a):
+  state is one **symbolic address** `wa` (14 bits, a free value at reset that never changes), a
+  `valid` bit and a `data` byte: 23 bits. Contract: a write bus cycle (`type = 10`, `W = 1`)
+  **sampled at the end of `T3` with `READY = 1`** to address `wa` sets `valid` and `data`; a read bus
+  cycle to `wa` with `valid` returns `data`, every other read returns a free input. With the
+  core's about 197 state bits the composite machine has about 220 state bits, inside the 1,024
+  bound.
+* **The claim** is a **single-step refinement, `K = 9`, of (core + model) against (ISA step +
+  the same model)**: the abstraction is the identity on the 177 architectural bits plus the
+  model's 23, and the specification side feeds the *same model* the instruction's
+  `mem_we/mem_addr/mem_wdata` and takes `mval` from it. It is inductive, so **no two-instruction
+  argument is needed**: whatever earlier instructions did, the model state at the boundary is
+  related by `abs`. Because `wa` is free, the claim holds for every address; the step from "one
+  watched address" to "all 16 KiB" is an **address-symmetry argument** (the contract is per
+  address and the core treats all addresses alike). **That reduction is argued, not
+  machine-checked, and carries no rung word; the README says so.** Rung for the refinement
+  itself: `checked`. (An earlier draft said "two consecutive instructions", which would need
+  `K = 18`, and called the general statement `bounded(2)`, a misuse: VER18 `bounded(N)` means
+  bmc(N) clocks from reset.)
 * **`port-model`** is not an ING05 brick. **Home: ING05 B4 (`port-latch`, `input-sync`,
   `gpio`) is amended to add `port-model`** (ING04 section 13.2 already lists "`port-latch` and
   `port-model`" together); until that lands, slice I8-25a builds the chip-local version. The
   assumptions are exactly the cited brick claims and the contract ids of 4.2.
-* **Controls** (each fails the composition, not an earlier block claim): a `ram-log-model` that
-  returns stale data after a second write to a different address; a core mutant that drives the
-  write address from `H:L` of the *previous* instruction; a `port-model` that latches `OUT` on
-  port 25 (the oracles drop it, F4).
+* **Controls** (the composition's added value over 6.5 is that **the model's state must agree**:
+  a write that lands at the wrong bus point or with the wrong byte leaves a different
+  `valid/data` than the specification side). Neither mutant sits on both sides of the miter, so
+  both can fail: (a) a core that drives `W` (and the write data) **one T-state late**, so the model,
+  which samples at the specified end of `T3`, misses the write; (b) a core whose `INR M` write-back
+  stores the *old* value (the model holds `data` = old, the specification side holds `old + 1`).
+  A third: a `port-model` that latches `OUT` on port 25 (the oracles drop it, F4). Some of these
+  are also visible to the `obs_k` of 6.5; the composition claim is what shows the *model* state
+  agrees, which `obs_k` alone does not.
 
 ### 6.7 Evidence ids (proposals, ING00 6.3 grammar)
 
@@ -916,7 +928,7 @@ until a netlist is bound to it by digest (#20812).
 
 | Path | Content |
 |---|---|
-| `census/p000.oct` ... `p092.oct` | **the 93 census sources of section 3, committed as `.oct` fixtures** (extracted verbatim by the Appendix A script; `p079` is the register-pressure case). Each has a `<name>.expect.json`: the **source-level expected result** |
+| `census/p000.oct` ... `p092.oct` | **the 93 census sources of section 3, committed as `.oct` fixtures** (extracted by the Appendix A script, then **the 20 `out` programs are rewritten to the Q1 ports**: each uses one port, which becomes 17 or 21, and the original-to-committed port mapping is recorded in its `expect.json`; the other 73 are verbatim; `p079` is the register-pressure case). Each has a `<name>.expect.json`: the **source-level expected result** |
 | `programs/O*.oct` | the twelve named programs below, each with `.expect.json` |
 | `*.hex` | the compiled image of each program, a committed *input* (plain hex text, decoded and re-encoded canonically by the driver; no packager dependency) |
 | `directed/U*.asm` | directed assembly tests for opcodes Oct never emits, with an Ingot-8 assembler (section 5) |
@@ -1039,7 +1051,7 @@ LANG106 removes the hybrids.
   at most the RAM region) **and its four-way run reproduces the source-level expected result**
   (section 7): the port log and the final statics in `expect.json`, on the ISA model, both
   oracles and (once I8-20) the netlist. `gen` and `check` are byte-stable.
-* **No "parity with Route A" criterion.** There is nothing comparable to compare against: 62 of
+* **No "parity with Route A" criterion.** There is nothing comparable to compare against: 61 of
   the 93 programs have neither `out` nor a static (trivial); all 20 programs that use `out` use
   ports 0, 1, 3 or 8 and are miscompiled by Route A (F4); the 7 programs with a static address do
   not assemble (F5); and the register assignment differs between allocators. An earlier draft's
@@ -1082,7 +1094,7 @@ depends on K4, B1a and B3.
 | I8-03 | **`ISA-ingot8-step-model.md` and the `isa-table` data**: the written contract (state, `step` signature, fault rule, CPI function, `0x3FFF` rule) and the 256-row table | the table matches **both oracles** per byte on **length, mnemonic, register, condition and port fields, memory access and bus-cycle count** (not just length and "implemented"), and the assembler's encoder per mnemonic; reviewed before any I8-04 code | M | D |
 | I8-04a | **`ingot8-isa`, model**: `state`, `opcodes`, `step` (own `match`, section 5), `concrete` | unit tests 95%+; the model equals both oracles on all 193 defined bytes with randomised state (full state effect), the 63 undefined tagged | L | D |
 | I8-04b | **`ingot8-isa`, symbolic form and `defect` set** | AND count reported; every `defect` caught by the fuzz | M | D |
-| I8-04c | **`ingot8-isa` assembler** | assembles every `U*.asm` of section 7; round-trips with the table | S | H |
+| I8-04c | **`ingot8-isa` assembler** | its own directed tests: every mnemonic of the 193 assembles to the table's bytes and round-trips through disassembly; hostile text is a typed error (the `U*.asm` files themselves are created by I8-10, which uses this assembler) | S | H |
 | I8-05 | **`cpu-lockstep` made chip-generic** (F14): a state type for 8-bit chips (7 registers, stack words, depth, flags, memory digest, port log), old Ingot-4 tuples unchanged. **Shared crate: serialise against other chips** | Ingot-4 and Ingot-G1 lock-step results byte-identical; a planted aliased-RAM bug is caught at its first read-back | M | D |
 | I8-06a | **Encoding fixes before ING03 H1 emits calls and returns**: correct the encoder `RET = 0x07` (it decodes as `RTC`) and the assembler `RET` alias (`= RFC`) (#21761) and decide and fix the `OUT` port encoding (#21760, Q1) | the oracle ledger (I8-01) shows `RET` is `0x3F` everywhere; `OUT 17/21` encode and decode round-trip | S | D |
 | I8-06 | **Pointer: ING03 H0 and H1** (the matrix harness; the 8008 backend growing `mov`, arithmetic, compare, branch, call). ING03 owns the common ops | ING03 H1 acceptance met; **starts after I8-06a** | (ING03) | D |
@@ -1098,7 +1110,7 @@ depends on K4, B1a and B3.
 | I8-12 | **Pointer: ING05 B12a** `alu-slice` and `flags-unit` **[K3, K4, B1a, B3]** | brick claims per ING05 2: the 20-bit ALU `domain: full`, the flags unit full; five sabotages each rejected; twin | L | D |
 | I8-13 | **Pointer: ING05 B12b** `rotate-unit` and the condition select **[K3, K4, B3]** | exhaustive, controls rejected | S | H |
 | I8-14 | **Pointer: ING05 B12c** `isa-table` and `decode-pla` (generated from the I8-03 data) **[K3, K4, B3, I8-03]** | decoder equals the table on all 256 bytes; the `partition` claim; module name carries the table digest (ING05 2.3) | M | D |
-| I8-15a | **Pointer: ING05 B12d** `seq-fsm` and `bus-mux8` (the two bricks only) **[K3, K4, B3, B4 for the `READY` path]** | `step-equiv` and `comb-equiv` per 6.3; the sequencer's `READY` rule tested | M | D |
+| I8-15a | **Pointer: ING05 B12d** `seq-fsm` and `bus-mux8` (the two bricks only) **[K3, K4, B3]** | `step-equiv` and `comb-equiv` per 6.3; the sequencer's `READY` rule tested | M | D |
 | I8-15b | **Bus protocol monitor** and `bus8` contract (ING01 3.4), separate from the bricks **[I8-15a]** | the monitor accepts a reference master and rejects a planted slave (wrong phase, data after `T3`) | M | D |
 | I8-16 | **Pointer: ING05 `B-pds`** (new) `pushdown-stack` **[K3, K4, B1b, B3]** | refines the rotating-stack model of F12; the invariant of 6.4 if needed | M | D |
 | I8-17a | **`ingot8-netlist`: ALU, flags, rotate blocks** (one PR) | each block equals `ingot8-isa` on random inputs (64 per call) | M | D |
@@ -1114,8 +1126,8 @@ depends on K4, B1a and B3.
 | I8-22 | **`ingot8-proofs`, blocks**: the 6.3 table, citing brick claims, with controls and receipts **[I8-17a to e; bricks or re-run]** | `gen` and `check` byte-stable; every control SAT with replay | L | D |
 | I8-23 | **Reset and invariants** (6.4) **[I8-18]** | UNSAT with accepted certificates; all controls SAT | M | D |
 | I8-24 | **Whole-CPU refinement per class** (6.5) with `READY = 1`, the `halted` and `wait-stutter` claims **[I8-18, I8-21a, I8-21b, I8-23]** | `checked` per class; coverage `partition`; the stuttering gap recorded in the README | L | D |
-| I8-25a | **`port-model`** (home: ING05 B4 amendment; chip-local until it lands) and the **write-log memory model** `ram-log-model` (6.6) | each equals `block-ram` / the oracle port latches on random streams; controls rejected | M | D |
-| I8-25b | **Composition proof** (6.6) **[I8-24, I8-25a, B2 (`rom-cut`), B3 (`sram-port`, `ram-model` contract)]** | `checked` for two instructions; assumptions exactly the cited claims and the contract ids; the general step recorded as argued | L | D |
+| I8-25a | **`port-model`** (home: ING05 B4 amendment; chip-local until it lands) and the **watched-address memory model** `ram-watch-model` (6.6) | each equals `block-ram` / the oracle port latches on random streams; controls rejected | M | D |
+| I8-25b | **Composition proof** (6.6) **[I8-24, I8-25a, B2 (`rom-cut`), B3 (`sram-port`, `ram-model` contract)]** | `checked`, single step `K = 9`; the all-addresses reduction recorded as argued; assumptions exactly the cited claims and the contract ids; the general step recorded as argued | L | D |
 | I8-26 | **Mutation sweep** over every chip-local block, **sharded per class** **[K4, I8-24]** | each mutant caught or shown equivalent under `Env`/`Inv`; `MAX_REFINE_SOLVES` and `MAX_CANDIDATES` measured | M | H |
 | I8-27 | **Warrant `ingot8-isa` machine and `contract.ingot8-isa.step`** (VER29) **[#20810 to #20813; I8-24]** | the Warrant machine and the Rust model equal by one miter; the contract published; or **recorded pending** | L | D |
 | I8-27b | **First software consumer** (ING01 I8-M4, ING00 M3): the O2 `count` program proved per run **[I8-27, I8-10]** | the run emits a receipt binding the image, the netlist digest and the contract | M | D |
@@ -1138,12 +1150,11 @@ depends on K4, B1a and B3.
 
 Two tracks start at once and need no kit: the **oracle and model track** (I8-01, I8-01b, I8-03,
 I8-04a to c, then I8-05) and the **encoding fixes** (I8-06a, which must precede ING03 H1's first
-call and return). The **Oct driver track** follows: I8-06 is ING03's, I8-07 runs in parallel;
+call and return; it needs the I8-01 ledger and the Q1 decision of I8-02, but no kit). The **Oct driver track** follows: I8-06 is ING03's, I8-07 runs in parallel;
 I8-08a to e need both and the Q1 decision for e; **I8-09 needs I8-04a, I8-05 and I8-08a to e**
 (it runs the model through the lock-step runner and compiles through the backend); I8-10 and
 I8-11 follow. The **brick track** (I8-12 to I8-16) is ING05's: it waits for K3 and K4 and **for B3
-as ING05 requires for B12** (B1a and B1b where marked); I8-14 also waits for I8-03; I8-15a also
-for B4 (`input-sync`) on its `READY` path; the five bricks are independent of one another, so two
+as ING05 requires for B12** (B1a and B1b where marked); I8-14 also waits for I8-03; the five bricks are independent of one another, so two
 can be in CI at a time (ING05 7.3 pacing). The **chip track** I8-17a to e needs I8-04a (the model
 to compare with); **ordering and rebuild cost:** if a block lands *before* its brick, it is built
 with the existing kit builders and must be **re-expressed as a brick instance** when the brick
@@ -1155,7 +1166,7 @@ track** needs the netlist: I8-22 needs I8-17a to e (and the bricks, or re-runs t
 itself); **I8-23 and I8-24 need the assembled top, I8-18** (invariants and refinement are claims
 about the whole core); I8-24 also needs I8-21a, I8-21b and I8-23; I8-25b needs I8-24, I8-25a,
 **B2 and B3**; I8-26 needs I8-24 and K4; I8-27 needs #20810 to #20813 and I8-24; I8-27b needs I8-27
-and I8-10. The **hardware path**: I8-28 needs I8-18; I8-29 needs I8-28 and B4; I8-30 needs I8-28,
+and I8-10. The **hardware path**: I8-28 needs I8-18; I8-29 needs I8-28 and B4 (`input-sync` in the board wrapper); I8-30 needs I8-28,
 B9 and #21022. The collision points are the shared kit and tool crates (`hnl-builder`, `hw-proof`,
 `cpu-lockstep`, the brick-claim format): I8-05, I8-21a and I8-21b touch them, so **serialise
 those against other chips' slices**; chip crates are free. Quality gates of ING00 section 9 apply
