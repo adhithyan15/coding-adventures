@@ -19,3 +19,19 @@
 - `tests/boundary.rs`: the `0x3FFF` rule (F13), the halt rule and the reset state (F11) on both
   oracles.
 - BUILD, BUILD_windows, `required_capabilities.json` (no capabilities).
+
+### Changed (review round 1)
+
+- Shape rules in `parse`: every column is enforced both where it applies and where it does not
+  (`cond`/`sense`, `port` bound to the mnemonic, `src`, `dst`, `mem`, `dst = M` iff a write, an
+  undefined row blank with one `IF` cycle). Per-class counts asserted one class at a time.
+- `tests/oracles.rs`: reads use the table's `src` for `INR`, `DCR`, rotates and `OUT`; `class` is
+  compared with the class of the oracle's mnemonic; the bus is built from observations only
+  (consumed bytes, observed `M` read and write, the oracle's own `IN`/`OUT`); the gate-level rows
+  run as four parallel tests (suite time about 120 s to about 30 s); the setup flags are asserted.
+- `tests/encoders.rs`: the assembler's whole encoding length must equal the row length.
+- A unit test `include_str!`s `ISA-ingot8-step-model.md` and requires the current digest in it.
+- `#![forbid(unsafe_code)]`, generated `src/capabilities.rs`, `effect_certificate.json`, and the
+  module, certificate and coverage lines in BUILD.
+- The Go build tool schedules this crate when the TSV or the contract changes
+  (`repository_inputs.go`, `ingot8_isa_table_inputs_test.go`).

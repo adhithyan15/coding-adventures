@@ -655,8 +655,11 @@ they are deliberately written differently:
 
 1. `Isa::step` **decodes by its own `match`** on opcode fields (written once, by hand, from the
    oracle behaviour; it does *not* read the table).
-2. The `isa-table` data (feeds `decode-pla`), derived from the oracles' `Trace` output per byte
-   (length, mnemonic, memory access, port, condition field), not from item 1.
+2. The `isa-table` data (feeds `decode-pla`), written from the opcode-field rules of 3.5 and 3.6
+   and **checked** against the oracles' behaviour per byte (length, memory access, port,
+   condition field, bus cycles; slice I8-03), not from item 1. The one column copied from the
+   oracles is `mnemonic`, a transcription of the oracle's own `Trace` string with the operand
+   data removed.
 3. The two oracles.
 
 The anchors are: (a) the differential of item 1 against **both oracles** over all 256 first bytes

@@ -1,0 +1,57 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/ingot8-isa-table-check",
+  "source_digest": "59418bc7058c300600cf62294368e47f8d227330bc3e8fbd7493ee9e90419a31",
+  "manifest_digest": "6e420fad067b97cbdb5b4f0de82e3765dd9cf1f7bc1aa22ee5c982cf3488379a",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "reads",
+      "signature": "pub fn reads(self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "writes",
+      "signature": "pub fn writes(self) -> bool",
+      "effects": []
+    },
+    {
+      "name": "row",
+      "signature": "pub fn row(&self, byte: u8) -> &Row",
+      "effects": []
+    },
+    {
+      "name": "rows",
+      "signature": "pub fn rows(&self) -> &[Row]",
+      "effects": []
+    },
+    {
+      "name": "defined",
+      "signature": "pub fn defined(&self) -> impl Iterator<Item = &Row>",
+      "effects": []
+    },
+    {
+      "name": "committed",
+      "signature": "pub fn committed() -> IsaTable",
+      "effects": []
+    },
+    {
+      "name": "digest",
+      "signature": "pub fn digest(text: &str) -> String",
+      "effects": []
+    },
+    {
+      "name": "digest_prefix",
+      "signature": "pub fn digest_prefix(text: &str) -> String",
+      "effects": []
+    },
+    {
+      "name": "parse",
+      "signature": "pub fn parse(text: &str) -> Result<IsaTable, TableError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

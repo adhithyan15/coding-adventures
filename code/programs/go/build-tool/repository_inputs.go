@@ -118,6 +118,13 @@ var (
 		"code/packages/rust/perl-bridge/build.rs",
 		"code/packages/rust/perl-bridge/src",
 	}
+	// ingot8IsaTableInputPaths are the two files rust/ingot8-isa-table-check
+	// embeds with include_str!: the isa-table data and the contract whose digest
+	// paragraph a unit test pins.
+	ingot8IsaTableInputPaths = []string{
+		"code/specs/data/ingot8/isa-table.tsv",
+		"code/specs/ISA-ingot8-step-model.md",
+	}
 	ctCompareInputPaths = []string{
 		"code/specs/fixtures/ct-compare-v1",
 		"code/scripts/ct_compare_tfv.py",
@@ -2030,6 +2037,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the CT01 corpus, L0 transport and independent projection",
 		matches:  isCtCompareInput,
 		paths:    ctCompareInputPaths,
+	},
+	{
+		name:     "rust/ingot8-isa-table-check",
+		language: "rust",
+		inputs:   "the Ingot-8 isa-table data and its step-model contract (embedded with include_str!)",
+		matches:  isIngot8IsaTableInput,
+		paths:    ingot8IsaTableInputPaths,
 	},
 	{
 		name:     "dart/ct-compare",
@@ -4213,6 +4227,12 @@ func isCtCompareInput(changed string) bool {
 		changed == "code/scripts/ct_compare_tfv.py" ||
 		changed == "code/scripts/ct_compare_conformance.py" ||
 		changed == "code/scripts/tfv.py"
+}
+
+// isIngot8IsaTableInput reports whether a changed path is one of the two files
+// rust/ingot8-isa-table-check embeds. Exact paths only: no lookalike file.
+func isIngot8IsaTableInput(changed string) bool {
+	return slices.Contains(ingot8IsaTableInputPaths, changed)
 }
 
 // isPifGrammarInput reports whether a changed path is one rust/pif-grammar

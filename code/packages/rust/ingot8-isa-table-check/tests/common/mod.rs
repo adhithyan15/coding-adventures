@@ -250,6 +250,19 @@ pub fn run(cpu: &mut Cpu, byte: u8, s: &Setup) -> Outcome {
         cpu.step().expect("the prologue must execute");
     }
     let pre = cpu.snapshot();
+    // The prologue must have produced the flags the setup intends (z, s, p of `v`; cy as asked),
+    // or the condition checks would silently weaken.
+    let want = Flags {
+        carry: s.cy,
+        zero: s.v == 0,
+        sign: s.v & 0x80 != 0,
+        parity: s.v.count_ones().is_multiple_of(2),
+    };
+    assert_eq!(
+        pre.flags, want,
+        "prologue flags for v={:#04x} cy={}",
+        s.v, s.cy
+    );
     assert_eq!(pre.stack[0], PC_UNDER_TEST);
     assert_eq!(pre.stack_depth, 1);
     let result = cpu.step();

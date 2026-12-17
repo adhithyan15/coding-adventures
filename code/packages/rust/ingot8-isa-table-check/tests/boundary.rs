@@ -1,6 +1,6 @@
 //! The `0x3FFF` address rule and the halt rule, observed on both oracles (ING07 F13, 4.1).
 //!
-//! The rule the contract (`ISA-ingot8-step-model.md` section 5) records:
+//! The rule the contract (`ISA-ingot8-step-model.md` section 6) records:
 //!
 //! * the program counter is 14 bits and **wraps**: a one-byte instruction at `0x3FFF` leaves
 //!   `PC = 0x0000`;

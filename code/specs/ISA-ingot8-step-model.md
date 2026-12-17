@@ -1,4 +1,4 @@
-# ISA-ingot8-step-model - the Ingot-8 ISA step model (the specification side of the refinement proof)
+# ISA-ingot8-step-model - the Ingot-8 ISA step model (the specification side of the refinement check, ING07 6.5, rung `checked`)
 
 **Status:** Written before the code (ING07 slice I8-03, issue #21799; epic #20816). The crate it
 specifies is `code/packages/rust/ingot8-isa` (slice I8-04a, **not written yet**). The data half of
@@ -29,7 +29,7 @@ written **once**, against the `hw_proof::BvDomain` trait (as `ingot4-isa` is). R
 6.5). The memory and the I/O ports are **not** part of the state: they appear only as `ext`, the
 bytes the bus returned, and as `fx`, the writes the bus must carry. The same function is therefore
 the specification side of the refinement (ING07 6.5) and, composed with a RAM model, of the
-composition proof (ING07 6.6).
+composition check (ING07 6.6).
 
 ```text
                          +-------------------------------------------+
@@ -118,20 +118,20 @@ the table; section 7); the register letters and the condition come from the row.
 | **Halted** | If `halted`, nothing changes: `state' = state`, `fx` all zero, `cycles = 0`, **clocks = 1** (a one-clock stutter, ING07 6.5 `done_1 = halted`). The oracles return `Halted` and change nothing. | `tests/boundary.rs` `*_halt_rule` |
 | **Undefined** | If `defined(b0)` is false (the 63 undefined first bytes): **`halted <- 1`, `fault <- 1`, everything else unchanged, `pc` NOT advanced**, `cycles = 1`, `fx.fault = 1`. The oracles return `UnknownOpcode` and change nothing; the model's `fault` is the same event. Atomic: no register, flag, stack word, depth or `fx` write happens. | `tests/oracles.rs` `*_undefined_bytes_fault_atomically` |
 | `MOV d,s` | `d <- s` (either may be `M`, never both); no flags. 37 valid `(d,s)` slots; see F8. | table + `oracles.rs` |
-| `MVI d` | `d <- b1`; no flags. `d = M`: write `b1` to memory. | |
-| `INR d` / `DCR d` | `r = d +/- 1` (mod 256); `d <- r`; **`z s p` from `r`, `cy` unchanged**. `d = M`: read-modify-write. | |
-| `ALU s` (`ADD ADC SUB SBB ANA XRA ORA CMP`) | `b = s` (register, or `mval` for `M`); result `r` and flags as below; `A <- r` except `CMP`. | |
-| `ALUI` (`ADI ACI SUI SBI ANI XRI ORI CPI`) | the same eight operations with `b = b1`. | |
-| rotates | `RLC`: `cy <- A[7]`, `A <- {A[6:0], A[7]}`. `RRC`: `cy <- A[0]`, `A <- {A[0], A[7:1]}`. `RAL`: `cy <- A[7]`, `A <- {A[6:0], cy_old}`. `RAR`: `cy <- A[0]`, `A <- {cy_old, A[7:1]}`. **`z s p` unchanged.** | |
-| `IN p` | `A <- pin`; no flags. | |
+| `MVI d` | `d <- b1`; no flags. `d = M`: write `b1` to memory. table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
+| `INR d` / `DCR d` | `r = d +/- 1` (mod 256); `d <- r`; **`z s p` from `r`, `cy` unchanged**. `d = M`: read-modify-write. table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
+| `ALU s` (`ADD ADC SUB SBB ANA XRA ORA CMP`) | `b = s` (register, or `mval` for `M`); result `r` and flags as below; `A <- r` except `CMP`. table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
+| `ALUI` (`ADI ACI SUI SBI ANI XRI ORI CPI`) | the same eight operations with `b = b1`. table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
+| rotates | `RLC`: `cy <- A[7]`, `A <- {A[6:0], A[7]}`. `RRC`: `cy <- A[0]`, `A <- {A[0], A[7:1]}`. `RAL`: `cy <- A[7]`, `A <- {A[6:0], cy_old}`. `RAR`: `cy <- A[0]`, `A <- {cy_old, A[7:1]}`. **`z s p` unchanged.** | source-read; checked by I8-04a |
+| `IN p` | `A <- pin`; no flags. | `oracles.rs` (A equals the port value) |
 | `OUT p` | `fx.io_we <- (p < 24)`, `io_port <- p`, `io_wdata <- A`; no flags, no state change. | F4 |
-| `JMP` | `pc <- target`. | |
+| `JMP` | `pc <- target`. table + `oracles.rs` (fields); flag and value semantics: source-read, checked by I8-04a |
 | `Jcc` | `taken = (sense = T) ? flag : NOT flag`; if taken `pc <- target` else `pc <- pc'`. | `oracles.rs` over six flag setups |
-| `CAL` | push `pc'`, then `pc <- target` (below). | |
-| `Ccc` | as `Jcc`, taken pushes. | |
-| `RET` (`0x3F`) | pop. | |
-| `Rcc` | `taken` as above; if taken pop, else `pc <- pc'`. **15 bytes** (`00 DDD 011` and `00 DDD 111`, `0x3F` excepted); the flag is `DDD & 3`, so `0x23` is `RFC` like `0x03` (F9). | |
-| `RST n` | push `pc'`, then `pc <- {n, 3'b000}` (address `n * 8`, `n` = bits 5:3). | |
+| `CAL` | push `pc'`, then `pc <- target` (below). | `oracles.rs` (target, depth, return address); overflow: F12 / source-read; checked by I8-04a |
+| `Ccc` | as `Jcc`, taken pushes. | as `CAL`, over six flag setups |
+| `RET` (`0x3F`) | pop. | `oracles.rs` at depth 1; underflow: F12 / source-read; checked by I8-04a |
+| `Rcc` | `taken` as above; if taken pop, else `pc <- pc'`. **15 bytes** (`00 DDD 011` and `00 DDD 111`, `0x3F` excepted); the flag is `DDD & 3`, so `0x23` is `RFC` like `0x03` (F9). | `oracles.rs` at depth 1; underflow: F12 / source-read; checked by I8-04a |
+| `RST n` | push `pc'`, then `pc <- {n, 3'b000}` (address `n * 8`, `n` = bits 5:3). | `oracles.rs` (target, depth 2); overflow: F12 / source-read; checked by I8-04a |
 | `HLT` (`0x76`, `0xFF`) | `halted <- 1`, `pc <- pc'` (the program counter **is** advanced past the `HLT` byte). | `boundary.rs` `*_halt_rule` |
 | everything else | `pc <- pc'`. | |
 
@@ -149,13 +149,19 @@ the table; section 7); the register letters and the condition come from the row.
 `z = (r == 0)`, `s = r[7]`, `p = 1` when `r` has an **even** number of ones. The immediate forms
 are the same eight operations in the same order (`ADI ACI SUI SBI ANI XRI ORI CPI`).
 
+**Evidence gaps, stated.** Every probe of `ingot8-isa-table-check` runs at stack depth 1, with
+flags set from six values, and checks *which* registers, flags-conditions, ports and memory
+bytes an instruction touches, **not** the numeric ALU results, the flag values it produces, or
+the stack at depth 0 and 7. The ALU table above and the stack rules below are
+"F12 / source-read; checked by I8-04a" (the model against both oracles with randomised state).
+
 ### 4.1 The stack (ING07 F12)
 
 Eight 14-bit words and a 3-bit `depth`; word 0 is the program counter. **A literal push-down
 shift register** (ING07 4.1, Q6), identical to what both oracles expose:
 
 ```text
-   push v :  stack[7] <- stack[6] ; ... ; stack[1] <- stack[0] ; stack[0] <- target ;
+   push t :  stack[7] <- stack[6] ; ... ; stack[1] <- stack[0] ; stack[0] <- target ;
              depth <- min(depth + 1, 7)
              (stack[7] is lost; at the moment of the push stack[0] already holds pc')
    pop    :  stack[0] <- stack[1] ; ... ; stack[6] <- stack[7] ; stack[7] <- 0 ;
@@ -170,7 +176,7 @@ words, so the abstraction function of the refinement is the identity on these 11
 ## 5. The cycles-per-instruction (CPI) function
 
 A **bus cycle** is three clocks (`T1 T2 T3`, ING07 4.3). The number of bus cycles of an
-instruction is a function of **the first byte only**; it does not depend on any data, on whether
+instruction, **for a running core**, is a function of **the first byte only**; it does not depend on any data, on whether
 a conditional instruction is taken, or on `READY` (wait states add clocks, never cycles):
 
 ```text
@@ -249,8 +255,11 @@ cycle types `IF MR MW IO`. An undefined row is length 1, cycles 1, mnemonic `-`,
 
 **Digest** (ING05 2.3: the blob digest prefix goes in the module name of anything built from the
 table). SHA-256 over `"ingot8-isa-table 1\n"` followed by every non-comment, non-empty line of the
-file, each plus `"\n"`. Comments are excluded so rewording a header does not rename a module. At
-the time of writing:
+file, each plus `"\n"`. Precisely: lines come from `str::lines` (so a trailing CR is stripped), a
+**comment is a line whose column 0 is `#`** (an empty line is skipped too), **the column header
+line is hashed**, and the rows are hashed as written. Comments are excluded so rewording a header
+does not rename a module. **Only a table that `parse()` accepts has a meaningful digest**: the
+function does not validate. At the time of writing:
 
 ```text
 sha256  4f66cd787524fd3f7bc11e348682f7a7a52e8b0e15b522403ba741fc0ad86667
@@ -258,11 +267,19 @@ prefix  4f66cd787524        (the 12 hex digits a `decode-pla` module name carrie
 ```
 
 The crate `ingot8-isa-table-check` computes it (`digest`, `digest_prefix`) and pins it in a unit
-test, so a table edit that does not update this paragraph fails CI.
+test, **and a second test `include_str!`s this document and requires it to contain the full
+digest and the prefix**, so a table edit that does not update this paragraph fails CI.
+
+**Open item for I8-14.** ING05 2.3 calls its digest a "blob digest" (`brick-blob 1\n ...`, a
+fixed-width table encoding). The framed hash above is this crate's own; I8-14 must confirm that
+`decode-pla` uses it, or re-derive the prefix with the `brick-kit::blob` encoding.
 
 **Independence.** The table was written from the opcode-field rules of ING07 3.5 and 3.6, **not
 generated from the oracles' output**, and then checked against the oracles' *behaviour* (section
-8). It is not independent of the decoder it feeds (ING07 section 5): a row wrong in the same way
+8). (ING07 section 5 said the table is "derived from the oracles' `Trace` output"; it is amended
+to agree.) **The one exception is the `mnemonic` column, which is a transcription of the oracle's
+own string** (operand data removed, `", "` written `","`), so it is *not* independent of the
+oracles; it is checked against both for equality. It is not independent of the decoder it feeds (ING07 section 5): a row wrong in the same way
 in the table and in both oracles would survive, which is why "compatible" is defined by the oracles.
 
 ## 8. What the oracles can and cannot vote on
@@ -281,15 +298,19 @@ table field from behaviour.
 | `cond`, `sense` | taken or not over six flag setups; all eight (flag, sense) pairs told apart | yes |
 | `port` | `IN`: the port value reaches `A`; `OUT`: exactly latch `p` changes, none for 25 and 29 | yes |
 | `mem` | written: a byte changes at `M` and nowhere else; read: changing the byte at `M` changes the outcome | yes |
-| `cycles`, `bus` | **derived** from the observed length, `mem` and port (no oracle counts them), compared with the table | derived, section 5 |
+| `class` | the class of the oracle's mnemonic head word | yes |
+| `cycles`, `bus` | **built from observations** (no oracle counts them): one fetch per byte consumed, a data read if the outcome depends on the byte at `M`, a data write if it changes, an I/O cycle if the oracle's own mnemonic is `IN` or `OUT`; compared with the table | derived, section 5 |
 | `0x3FFF` rule, halt, reset | section 6, `Halted`, section 2 | yes |
 
-**The gate-level model runs fewer probes than the simulator** (it writes memory at about 25
-microseconds a byte). To keep the claim equal for both, a third test runs **both oracles side by
-side on every first byte and six setups (1,536 probes) and requires the traces, the errors and the
-full states before and after to be equal.** They were, on every probe: **no disagreement between
-the two oracles was found.** Wherever the gate-level model is not probed directly it is therefore
-shown equal to the simulator on that probe.
+**The gate-level model runs the same columns with fewer perturbations than the simulator** (it
+writes memory at about 25 microseconds a byte): two setups and three masks instead of three and
+five, and two memory candidates instead of three. A further test runs **both oracles side by side
+on every first byte and the six base setups (1,536 probes) and requires the traces, the errors
+and the full states before and after to be equal.** They were, on every probe: **no disagreement
+between the two oracles was found.** The perturbation probes the gate-level run skips (the third
+setup, masks `0x04` and `0x20`, the third memory candidate) are **not** run side by side; for
+those the gate-level model is covered only through its equality with the simulator on the six
+base setups.
 
 **Status of the claim.** `exhaustive` over the 256 first bytes for the probe states used (six flag
 and register setups; register and memory perturbations). It is a check of the table, not a proof

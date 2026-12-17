@@ -13,10 +13,12 @@
 //! | `cond`, `sense` | whether the jump, call or return is taken, over flag combinations |
 //! | `port` | which input port reaches `A`, which output latch changes |
 //! | `mem` | whether the byte at `{H[5:0],L}` is changed (write) or changes the outcome (read) |
-//! | `cycles`, `bus` | derived from the observed length, memory access and port use (no oracle counts cycles) |
+//! | `cycles`, `bus` | built from the observed length, the observed M read and write, and the oracle's own `IN`/`OUT` mnemonic (no oracle counts cycles) |
+//! | `class` | compared with the class of the oracle's mnemonic head word |
 //!
 //! "Matches the oracle" is **exhaustive over the 256 first bytes** for the probe states used
-//! (six flag/register setups plus register and memory perturbations); it is a check, not a proof.
+//! (six flag/register setups plus register and memory perturbations; the gate-level model gets
+//! the same columns with fewer perturbations); it is a check, not a proof.
 
 mod common;
 
@@ -33,6 +35,33 @@ fn normalise(m: &str) -> String {
         None => m,
     };
     cut.replace(", ", ",")
+}
+
+/// The class an oracle mnemonic belongs to, read from its head word (so the table's `class`
+/// column is compared with what the oracle *calls* the instruction, not with itself).
+fn class_of(mnemonic: &str) -> &'static str {
+    let head = mnemonic.split([' ', ',']).next().unwrap();
+    let b: Vec<char> = head.chars().collect();
+    if let Some(c) = [
+        "MOV", "MVI", "INR", "DCR", "IN", "OUT", "JMP", "CAL", "RET", "RST", "HLT",
+    ]
+    .iter()
+    .find(|c| **c == head)
+    {
+        return c;
+    }
+    match head {
+        "ADD" | "ADC" | "SUB" | "SBB" | "ANA" | "XRA" | "ORA" | "CMP" => "ALU",
+        "ADI" | "ACI" | "SUI" | "SBI" | "ANI" | "XRI" | "ORI" | "CPI" => "ALUI",
+        "RLC" | "RRC" | "RAL" | "RAR" => "ROT",
+        _ if b.len() == 3 && "FT".contains(b[1]) && "CZSP".contains(b[2]) => match b[0] {
+            'J' => "JCC",
+            'C' => "CCC",
+            'R' => "RCC",
+            _ => "?",
+        },
+        _ => "?",
+    }
 }
 
 fn slot_of(letter: char) -> usize {
@@ -80,7 +109,7 @@ fn expected_reads(row: &Row) -> BTreeSet<usize> {
             addr_only(row.dst, &mut s);
         }
         "MVI" => addr_only(row.dst, &mut s),
-        "INR" | "DCR" => operand(row.dst, &mut s),
+        "INR" | "DCR" | "ROT" => operand(row.src, &mut s),
         "ALU" => {
             s.insert(SLOT_A);
             operand(row.src, &mut s);
@@ -90,12 +119,10 @@ fn expected_reads(row: &Row) -> BTreeSet<usize> {
                 s.remove(&SLOT_A);
             }
         }
-        "ALUI" | "ROT" => {
+        "ALUI" => {
             s.insert(SLOT_A);
         }
-        "OUT" if row.port.unwrap() < 24 => {
-            s.insert(SLOT_A);
-        }
+        "OUT" if row.port.unwrap() < 24 => operand(row.src, &mut s),
         _ => {}
     }
     s
@@ -171,6 +198,8 @@ fn check_row(cpu: &mut Cpu, row: &Row, full: bool) -> Vec<String> {
     let mut written: BTreeSet<usize> = BTreeSet::new();
     let mut mem_written = false;
     let mut observed_out_ports: BTreeSet<usize> = BTreeSet::new();
+    // Observed by the oracle: M touched (trace), a port instruction (trace head), the length.
+    let (mut touched, mut io, mut len_seen) = (false, false, 0usize);
 
     for s in base_setups() {
         let o = run(cpu, row.byte, &s);
@@ -191,6 +220,17 @@ fn check_row(cpu: &mut Cpu, row: &Row, full: bool) -> Vec<String> {
         if normalise(&t.mnemonic) != row.mnemonic {
             fail(format!("mnemonic: oracle {:?}", t.mnemonic));
         }
+        if class_of(&t.mnemonic) != row.class {
+            fail(format!(
+                "class: oracle calls it {:?} ({}), table {}",
+                t.mnemonic,
+                class_of(&t.mnemonic),
+                row.class
+            ));
+        }
+        touched |= t.mem_address.is_some();
+        io |= matches!(class_of(&t.mnemonic), "IN" | "OUT");
+        len_seen = t.raw.len();
         // control flow: where the program counter and the stack went
         let pc = o.post.stack[0];
         let depth = o.post.stack_depth;
@@ -270,6 +310,9 @@ fn check_row(cpu: &mut Cpu, row: &Row, full: bool) -> Vec<String> {
         match row.class.as_str() {
             "IN" => {
                 let p = row.port.unwrap() as usize;
+                if row.mnemonic != format!("IN {p}") {
+                    fail("port column and mnemonic disagree".into());
+                }
                 if o.post.registers[SLOT_A] != s.ports[p] {
                     fail(format!(
                         "IN {p}: A = {:#x}, port holds {:#x}",
@@ -279,6 +322,9 @@ fn check_row(cpu: &mut Cpu, row: &Row, full: bool) -> Vec<String> {
             }
             "OUT" => {
                 let p = row.port.unwrap() as usize;
+                if row.mnemonic != format!("OUT {p}") {
+                    fail("port column and mnemonic disagree".into());
+                }
                 let want: BTreeSet<usize> = if p < 24 { [p].into() } else { BTreeSet::new() };
                 if observed_out_ports != want {
                     fail(format!("OUT {p}: latches changed {observed_out_ports:?}"));
@@ -292,21 +338,6 @@ fn check_row(cpu: &mut Cpu, row: &Row, full: bool) -> Vec<String> {
                     fail("an output latch changed".into());
                 }
             }
-        }
-        // cycles and bus, derived from observed facts
-        let observed_read = row.mem.reads();
-        let mut bus: Vec<&str> = vec!["IF"; t.raw.len()];
-        if observed_read {
-            bus.push("MR");
-        }
-        if changed.contains(&o.m_addr) || row.mem.writes() && mem_written {
-            bus.push("MW");
-        }
-        if matches!(row.class.as_str(), "IN" | "OUT") {
-            bus.push("IO");
-        }
-        if bus != row.bus.iter().map(String::as_str).collect::<Vec<_>>() {
-            fail(format!("bus cycles: derived {bus:?}, table {:?}", row.bus));
         }
     }
 
@@ -369,18 +400,19 @@ fn check_row(cpu: &mut Cpu, row: &Row, full: bool) -> Vec<String> {
         fail(format!("registers read {reads:?}, expected {want_reads:?}"));
     }
 
-    // M read: change the byte at M and see whether the outcome moves.
-    if row.mem != MemAccess::None {
+    // M read: change the byte at M and see whether the outcome moves. Run whenever the table
+    // says the instruction touches M *or the oracle's trace does*, so a missing `mem` shows up.
+    let mut dependent = false;
+    if row.mem != MemAccess::None || touched {
         let s = &base[0];
+        let r = run(cpu, row.byte, s);
         let at = s.m_addr();
-        let image_byte = run(cpu, row.byte, s).pre.memory[at];
-        let mut dependent = false;
+        let image_byte = r.pre.memory[at];
         let candidates = [image_byte ^ 0xFF, image_byte ^ 0x01, image_byte ^ 0x80];
         for &x in &candidates[..if full { 3 } else { 2 }] {
             let mut p = s.clone();
             p.mem_at_m = Some(x);
             let a = run(cpu, row.byte, &p);
-            let r = run(cpu, row.byte, s);
             let skip = if row.mem.writes() { None } else { Some(at) };
             if effect(&a, skip) != effect(&r, skip) {
                 dependent = true;
@@ -389,19 +421,42 @@ fn check_row(cpu: &mut Cpu, row: &Row, full: bool) -> Vec<String> {
         if dependent != row.mem.reads() {
             fail(format!("memory read {dependent}, table mem {:?}", row.mem));
         }
+        // Bits 7:6 of H never reach the address (3.5, "Register file").
+        // (`MOV M,H` writes the *value* of H, so its outcome legitimately depends on H[7:6].)
+        if row.src != Some('H') {
+            let mut p = s.clone();
+            p.regs[4] ^= 0xC0;
+            let a = run(cpu, row.byte, &p);
+            if moved(&a, &r, SLOT_H, None) {
+                fail("H[7:6] changed the outcome".into());
+            }
+        }
+    }
+    if touched != (row.mem != MemAccess::None) {
+        fail(format!(
+            "trace touches M: {touched}, table mem {:?}",
+            row.mem
+        ));
     }
 
-    // Bits 7:6 of H never reach the address (3.5, "Register file").
-    // (`MOV M,H` writes the *value* of H, so its outcome legitimately depends on H[7:6].)
-    if row.mem != MemAccess::None && row.src != Some('H') {
-        let s = &base[0];
-        let mut p = s.clone();
-        p.regs[4] ^= 0xC0;
-        let a = run(cpu, row.byte, &p);
-        let r = run(cpu, row.byte, s);
-        if moved(&a, &r, SLOT_H, None) {
-            fail("H[7:6] changed the outcome".into());
-        }
+    // Bus cycles, built from what was OBSERVED and nothing the table says: one fetch per byte the
+    // oracle consumed, a data read if the outcome depends on M, a data write if M changed, an
+    // I/O cycle if the oracle's own mnemonic is IN or OUT.
+    let mut bus: Vec<&str> = vec!["IF"; len_seen];
+    if dependent {
+        bus.push("MR");
+    }
+    if mem_written {
+        bus.push("MW");
+    }
+    if io {
+        bus.push("IO");
+    }
+    if bus != row.bus.iter().map(String::as_str).collect::<Vec<_>>() || row.cycles != bus.len() {
+        fail(format!(
+            "bus cycles: observed {bus:?}, table {:?} ({})",
+            row.bus, row.cycles
+        ));
     }
     bad
 }
@@ -432,10 +487,13 @@ fn undefined_rows_fault_atomically(cpu: &mut Cpu) {
     }
 }
 
-fn defined_rows_match(cpu: &mut Cpu, full: bool) {
+fn defined_rows_match(cpu: &mut Cpu, full: bool, bytes: std::ops::Range<usize>) {
     let table = committed();
     let mut all: Vec<String> = Vec::new();
-    for row in table.defined() {
+    for row in table
+        .defined()
+        .filter(|r| bytes.contains(&(r.byte as usize)))
+    {
         all.extend(check_row(cpu, row, full));
     }
     assert!(
@@ -458,18 +516,36 @@ fn gatelevel_undefined_bytes_fault_atomically() {
 
 #[test]
 fn simulator_matches_every_defined_row() {
-    defined_rows_match(&mut Cpu::sim(), true);
+    defined_rows_match(&mut Cpu::sim(), true, 0..256);
+}
+
+/// The gate-level model is slow, so its row check is cut into four byte ranges that the test
+/// harness runs in parallel; together they cover all 256 first bytes.
+#[test]
+fn gatelevel_matches_defined_rows_00_to_3f() {
+    defined_rows_match(&mut Cpu::gate(), false, 0x00..0x40);
 }
 
 #[test]
-fn gatelevel_matches_every_defined_row() {
-    defined_rows_match(&mut Cpu::gate(), false);
+fn gatelevel_matches_defined_rows_40_to_7f() {
+    defined_rows_match(&mut Cpu::gate(), false, 0x40..0x80);
+}
+
+#[test]
+fn gatelevel_matches_defined_rows_80_to_bf() {
+    defined_rows_match(&mut Cpu::gate(), false, 0x80..0xC0);
+}
+
+#[test]
+fn gatelevel_matches_defined_rows_c0_to_ff() {
+    defined_rows_match(&mut Cpu::gate(), false, 0xC0..0x100);
 }
 
 /// The two oracles, side by side, on every first byte and every base setup: the same result
-/// (trace or error), the same state before and after. This is what lets the gate-level run use
-/// fewer probes than the simulator run (it is slow) without weakening the claim: wherever the
-/// gate-level model is not probed directly, it is *shown equal* to the simulator on that probe.
+/// (trace or error), the same state before and after. The gate-level row check above uses the
+/// **same columns** as the simulator's but **fewer perturbations** (it is slow): two setups and
+/// three masks instead of three and five, and two memory candidates instead of three. The
+/// perturbation probes it skips are *not* run side by side; only the six base setups are.
 #[test]
 fn the_two_oracles_agree_on_every_probe() {
     let mut sim = Cpu::sim();

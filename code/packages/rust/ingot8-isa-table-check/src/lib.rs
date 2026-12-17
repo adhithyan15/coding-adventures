@@ -39,6 +39,12 @@
 //! an oracle, never by reading this file. The one exception is the bus-cycle count, which no
 //! oracle counts; it is a function of facts the oracles do show (length, memory access, port).
 
+#![forbid(unsafe_code)]
+
+/// The sealed capability witness generated from `required_capabilities.json` (no
+/// capabilities: the library is pure). The effect certificate needs it.
+pub mod capabilities;
+
 use coding_adventures_sha256::sha256_hex;
 
 /// The committed table, embedded so that the tests and any tool built on this crate read exactly
@@ -360,6 +366,7 @@ pub fn parse(text: &str) -> Result<IsaTable, TableError> {
                 why: "cond and sense come together",
             });
         }
+        check_shape(line, &row)?;
         rows.push(row);
     }
     if !seen_header {
@@ -369,6 +376,73 @@ pub fn parse(text: &str) -> Result<IsaTable, TableError> {
         return Err(TableError::RowCount { found: rows.len() });
     }
     Ok(IsaTable { rows })
+}
+
+/// ## The shape rules: which columns may be filled for which class
+///
+/// "Not applicable" is a fact too, and a column filled where it does not apply is an error the
+/// oracle comparison could never see. So the parser enforces, per class:
+///
+/// | column | present exactly when |
+/// |---|---|
+/// | `cond`, `sense` | class is `JCC`, `CCC` or `RCC` |
+/// | `port` | class is `IN` or `OUT`, and the mnemonic is `"<class> <port>"` |
+/// | `src` | class is `MOV`, `ALU`, `INR`, `DCR`, `ROT` or `OUT` |
+/// | `dst` | class is `MOV`, `MVI`, `INR`, `DCR`, `ALU`, `ALUI`, `ROT` or `IN` (a compare has none) |
+/// | `mem` | not `-` only for `MOV`, `MVI`, `INR`, `DCR`, `ALU` |
+///
+/// and `dst = M` means the instruction writes `M`, `src = M` that it reads `M`, and an undefined
+/// row has no mnemonic, no field and a single `IF` cycle.
+fn check_shape(line: usize, row: &Row) -> Result<(), TableError> {
+    let err = |why| Err(TableError::Inconsistent { line, why });
+    let class = row.class.as_str();
+    if !row.defined {
+        let blank = row.dst.is_none()
+            && row.src.is_none()
+            && row.cond.is_none()
+            && row.port.is_none()
+            && row.mem == MemAccess::None
+            && row.bus == ["IF"];
+        return if blank {
+            Ok(())
+        } else {
+            err("an undefined row has every field '-' and the single cycle IF")
+        };
+    }
+    if row.cond.is_some() != matches!(class, "JCC" | "CCC" | "RCC") {
+        return err("cond and sense belong to JCC, CCC and RCC only");
+    }
+    if row.port.is_some() != matches!(class, "IN" | "OUT") {
+        return err("port belongs to IN and OUT only");
+    }
+    if let Some(p) = row.port {
+        if row.mnemonic != format!("{class} {p}") {
+            return err("the mnemonic of IN and OUT is \"<class> <port>\"");
+        }
+    }
+    if row.src.is_some() != matches!(class, "MOV" | "ALU" | "INR" | "DCR" | "ROT" | "OUT") {
+        return err("src belongs to MOV, ALU, INR, DCR, ROT and OUT only");
+    }
+    let has_dst = matches!(
+        class,
+        "MOV" | "MVI" | "INR" | "DCR" | "ALU" | "ALUI" | "ROT" | "IN"
+    );
+    if row.dst.is_some() && !has_dst {
+        return err("this class has no destination register");
+    }
+    if row.mem != MemAccess::None && !matches!(class, "MOV" | "MVI" | "INR" | "DCR" | "ALU") {
+        return err("this class never touches M");
+    }
+    if (row.dst == Some('M')) != row.mem.writes() {
+        return err("dst = M exactly when mem writes");
+    }
+    if row.src == Some('M') && !row.mem.reads() {
+        return err("src = M requires mem to read");
+    }
+    if row.mem.reads() && row.src != Some('M') {
+        return err("a mem read needs src = M");
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -398,19 +472,30 @@ mod tests {
         assert_eq!(t.defined().count(), 193);
         assert_eq!(t.rows().iter().filter(|r| !r.defined).count(), 63);
         let count = |c: &str| t.rows().iter().filter(|r| r.class == c).count();
-        // ING07 3.6, "Implemented" table.
-        assert_eq!(count("MOV"), 37);
-        assert_eq!(count("MVI"), 8);
-        assert_eq!(count("INR") + count("DCR"), 16);
-        assert_eq!(count("ALU"), 64);
-        assert_eq!(count("ALUI"), 8);
-        assert_eq!(count("ROT"), 4);
-        assert_eq!(count("IN") + count("OUT"), 12);
-        assert_eq!(count("JMP") + count("JCC"), 9);
-        assert_eq!(count("CAL") + count("CCC"), 9);
-        assert_eq!(count("RET") + count("RCC"), 16);
-        assert_eq!(count("RST"), 8);
-        assert_eq!(count("HLT"), 2);
+        // ING07 3.6, "Implemented" table, one class at a time (a row moved between two classes
+        // of equal total would otherwise go unseen).
+        for (class, n) in [
+            ("MOV", 37),
+            ("MVI", 8),
+            ("INR", 8),
+            ("DCR", 8),
+            ("ALU", 64),
+            ("ALUI", 8),
+            ("ROT", 4),
+            ("IN", 8),
+            ("OUT", 4),
+            ("JMP", 1),
+            ("JCC", 8),
+            ("CAL", 1),
+            ("CCC", 8),
+            ("RET", 1),
+            ("RCC", 15),
+            ("RST", 8),
+            ("HLT", 2),
+            ("UNDEF", 63),
+        ] {
+            assert_eq!(count(class), n, "{class}");
+        }
     }
 
     #[test]
@@ -492,6 +577,65 @@ mod tests {
 
     fn comment_lines() -> usize {
         TABLE_TSV.lines().take_while(|l| l.starts_with('#')).count()
+    }
+
+    #[test]
+    fn shape_rules_reject_a_column_filled_where_it_does_not_apply() {
+        // Each row is a committed row with exactly one column spoiled.
+        for (prefix, row) in [
+            // src on MVI, on a jump; dst on a jump; cond on an ALU row; port on an ALU row
+            (
+                "0x0E\t",
+                "0x0E\t1\t2\tMVI C\tMVI\tC\tB\t-\t-\t-\t-\t2\tIF,IF",
+            ),
+            (
+                "0x40\t",
+                "0x40\t1\t3\tJFC\tJCC\t-\tA\tC\tF\t-\t-\t3\tIF,IF,IF",
+            ),
+            (
+                "0x7C\t",
+                "0x7C\t1\t3\tJMP\tJMP\tM\t-\t-\t-\t-\t-\t3\tIF,IF,IF",
+            ),
+            ("0x90\t", "0x90\t1\t1\tSUB B\tALU\tA\tB\tZ\tT\t-\t-\t1\tIF"),
+            ("0x91\t", "0x91\t1\t1\tSUB C\tALU\tA\tC\t-\t-\t5\t-\t1\tIF"),
+            // dst = M without a write; src = M without a read; a read without src = M
+            ("0x80\t", "0x80\t1\t1\tADD B\tALU\tM\tB\t-\t-\t-\t-\t1\tIF"),
+            ("0x80\t", "0x80\t1\t1\tADD B\tALU\tA\tM\t-\t-\t-\t-\t1\tIF"),
+            (
+                "0x80\t",
+                "0x80\t1\t1\tADD B\tALU\tA\tB\t-\t-\t-\tR\t2\tIF,MR",
+            ),
+            // an undefined row with a field filled, or a second cycle
+            ("0x04\t", "0x04\t0\t1\t-\tUNDEF\t-\t-\t-\t-\t-\t-\t1\tIO"),
+            ("0x04\t", "0x04\t0\t1\t-\tUNDEF\tA\t-\t-\t-\t-\t-\t1\tIF"),
+            // an IN or OUT whose mnemonic does not carry its port
+            (
+                "0x32\t",
+                "0x32\t1\t1\tOUT 29\tOUT\t-\tA\t-\t-\t25\t-\t2\tIF,IO",
+            ),
+        ] {
+            assert!(
+                matches!(
+                    parse(&with_line(prefix, row)),
+                    Err(TableError::Inconsistent { .. })
+                ),
+                "{row}"
+            );
+        }
+    }
+
+    /// `include_str!` of the contract, so a stale digest paragraph fails here (and the build tool
+    /// schedules this crate when either file changes).
+    const CONTRACT: &str = include_str!("../../../../specs/ISA-ingot8-step-model.md");
+
+    #[test]
+    fn the_contract_states_the_current_digest() {
+        let full = digest(TABLE_TSV);
+        assert!(
+            CONTRACT.contains(&full),
+            "ISA-ingot8-step-model.md section 7 must show the digest {full}"
+        );
+        assert!(CONTRACT.contains(&digest_prefix(TABLE_TSV)));
     }
 
     #[test]

@@ -29,8 +29,14 @@ fn source_for(row: &Row) -> String {
     }
 }
 
+/// The first byte the assembler emits for one line; the line's whole encoding must also be
+/// `expected_len` bytes (the row's `length`) when given.
 fn first_byte(src: &str) -> Result<u8, String> {
     assemble(src).map(|b| b[0]).map_err(|e| e.to_string())
+}
+
+fn assembled_len(src: &str) -> usize {
+    assemble(src).map(|b| b.len()).unwrap_or(0)
 }
 
 #[test]
@@ -41,6 +47,14 @@ fn table_to_assembler_agrees_except_for_the_pinned_findings() {
     let mut differs: BTreeMap<u8, Result<u8, ()>> = BTreeMap::new();
     for row in table.defined() {
         let src = source_for(row);
+        // The whole encoding, not just its first byte, must be as long as the row says
+        // (OUT 25 and OUT 29 cannot be assembled at all: length 0, pinned below).
+        let n = assembled_len(&src);
+        assert!(
+            n == row.length || (n == 0 && matches!(row.byte, 0x32 | 0x3A)),
+            "{src}: assembler length {n}, table {}",
+            row.length
+        );
         match first_byte(&src) {
             Ok(b) if b == row.byte => exact += 1,
             Ok(b) if table.row(b).mnemonic == row.mnemonic => {
@@ -57,7 +71,7 @@ fn table_to_assembler_agrees_except_for_the_pinned_findings() {
     // 193 defined rows: 182 reproduced exactly (193 - 8 aliases - 3 disagreements) by the assembler's own mnemonic.
     assert_eq!(exact, 182);
     // ALIASES. Eight conditional-return mnemonics own 15 bytes (F9: `00 DDD 011` and `00 DDD 111`
-    // use `DDD & 3`), and `HLT` owns two (F8). The assembler emits one byte per mnemonic, so
+    // use `DDD & 3`), and `HLT` owns two (F9). The assembler emits one byte per mnemonic, so
     // the other byte of each pair never comes out of it. Same instruction, so not a defect.
     let want_alias: BTreeMap<u8, u8> = [
         (0x23, 0x03), // RFC
@@ -67,7 +81,7 @@ fn table_to_assembler_agrees_except_for_the_pinned_findings() {
         (0x27, 0x07), // RTC
         (0x2F, 0x0F), // RTZ
         (0x37, 0x17), // RTS
-        (0x76, 0xFF), // HLT: the assembler uses 0xFF, the encoder 0x76 (F7)
+        (0x76, 0xFF), // HLT: the assembler uses 0xFF, the encoder 0x76 (F9: HLT owns two bytes)
     ]
     .into();
     assert_eq!(alias, want_alias);

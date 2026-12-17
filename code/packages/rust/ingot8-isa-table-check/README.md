@@ -13,7 +13,7 @@ contract [`ISA-ingot8-step-model.md`](../../../specs/ISA-ingot8-step-model.md).
                                     table  vs  intel8008-gatelevel          every field, 256 bytes
                                     table  vs  intel-8008-assembler         per mnemonic, both ways
                                     table  vs  intel8008-encoder            per constant
-                                    simulator vs gatelevel                   256 x 6 probes, equal
+                                    simulator vs gatelevel                   256 x 6 base probes, equal
         |
         +--> later:  I8-04a `ingot8-isa` (its own `match`), I8-14 `decode-pla` (generated from the table)
 ```
@@ -32,7 +32,7 @@ derived from behaviour, not from reading the oracle: the registers an instructio
 registers whose perturbation changes the outcome (the reads), whether a conditional transfer is
 taken over six flag combinations, which output latch moves, whether the byte at `{H[5:0],L}`
 changes or changes the outcome. Bus cycles are not observable (no oracle counts them), so they are
-*derived* from the observed length, memory access and port use, by the ING07 section 4.4 rule.
+*built from observations* (bytes consumed, an observed read of `M`, an observed write, the oracle's own `IN`/`OUT` mnemonic), by the ING07 section 4.4 rule. The gate-level model gets the same columns with fewer perturbations than the simulator.
 
 "Matches" means **exhaustive over the 256 first bytes for the probe states used**. It is a check,
 not a proof.
@@ -49,7 +49,7 @@ F9. The two oracles themselves did **not** disagree on any probe.
 ## Running
 
 ```bash
-cargo test -p ingot8-isa-table-check      # about two minutes: the gate-level model is slow
+cargo test -p ingot8-isa-table-check      # about 30 s; the gate-level rows run as four parallel tests
 ```
 
 The crate is test-only: nothing depends on it, and it needs no capability.
