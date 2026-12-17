@@ -1,7 +1,0 @@
-{
-  "manifest": "code/packages/typescript/sql-parser/package.json",
-  "legacy_names": [
-    "@vitest/coverage-v8",
-    "vitest"
-  ]
-}

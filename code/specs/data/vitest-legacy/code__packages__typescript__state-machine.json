@@ -1,7 +1,0 @@
-{
-  "manifest": "code/packages/typescript/state-machine/package.json",
-  "legacy_names": [
-    "@vitest/coverage-v8",
-    "vitest"
-  ]
-}
