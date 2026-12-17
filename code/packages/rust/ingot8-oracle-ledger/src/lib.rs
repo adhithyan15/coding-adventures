@@ -10,8 +10,9 @@
 //! Section 3.4 of the spec lists *findings*: places where the oracles (or the tools around them)
 //! behave in a way nobody would have designed.  Slice **I8-01** turns each of findings F4 and F7
 //! to F13 into a test whose name starts `observed_` and which fails if **either** oracle changes its
-//! behaviour for that finding.  Broader drift (any byte, any state) is the job of slice I8-01b,
-//! the oracle differential fuzz (#21798).
+//! behaviour for that finding.  Broader drift (any byte, any state) is the job of slice **I8-01b**,
+//! the oracle differential fuzz (#21798): the [`fuzz`] module and `tests/differential_fuzz.rs`
+//! run all 256 first bytes from randomised states on both oracles and compare everything.
 //!
 //! ## What "observed" means here
 //!
@@ -60,6 +61,8 @@
 /// The sealed capability witness generated from `required_capabilities.json` (no capabilities:
 /// the crate is pure computation).
 pub mod capabilities;
+
+pub mod fuzz;
 
 pub use coding_adventures_intel8008_gatelevel::GateLevelCpu;
 pub use coding_adventures_intel8008_simulator::{

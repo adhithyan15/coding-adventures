@@ -2,6 +2,22 @@
 
 ## Unreleased
 
+### Added (I8-01b)
+
+- **Oracle differential fuzz** (slice I8-01b, #21798): `tests/differential_fuzz.rs` and the new
+  public module `fuzz` (`SplitMix64`, `Plan`, `Corner`, `prepare`, `run_case`, `compare`,
+  `Mutation`, `Stats`). `intel8008-simulator` against `intel8008-gatelevel` over **all 256
+  first bytes** from 61 randomised states (43 random + 18 forced corners: stack depth 0, 6, 7
+  at random PC and at `0x3FFC..=0x3FFF`; `H` bits 7:6 set; halted; nine-call overflow), 15 616
+  cases, every field of the result and of the full `Intel8008State` compared. Evidence rung:
+  exhaustive over the first byte, sampled over the state. Result: **no disagreement**; the 193
+  defined and 63 undefined bytes of F8 re-found by running them; errors leave state unchanged.
+- Mutation controls (the test of the test) for register, flag, stack word, depth, memory byte,
+  output and input latch, `halted` and result kind; error-payload-only differences are tagged
+  and counted (none occur).
+- Unit tests for the harness (SplitMix64 reference outputs, plan well-formedness, counters, a
+  scaffold that misses its plan is reported).
+
 ### Added
 
 - New test-only crate, Ingot-8 slice **I8-01** (`code/specs/ING07-ingot-8.md`, section 9.1): the

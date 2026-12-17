@@ -31,6 +31,38 @@ test together, say why in the commit. The evidence rung is `tested`, not more.
 | F12 | `tests/f12_rotating_stack.rs` | `CAL` loses entry 7, `RET` writes 0 into it, depth saturates, underflow still shifts |
 | F13 | `tests/f13_page_end.rs` | `TruncatedInstruction` across `0x3FFF`; 14-bit PC wrap; 14-bit jump targets |
 
+## The differential fuzz (slice I8-01b)
+
+`tests/differential_fuzz.rs` (with the harness in `src/fuzz.rs`) runs **all 256 first bytes** on
+both oracles from **randomised starting states** and compares everything either oracle can
+show: the `Ok`/`Err` kind and the whole `Trace`, all eight register slots, the flags, all
+eight stack words, the depth, `halted`, the PC, all 16 384 memory bytes and all 8 + 24 port
+latches. Evidence: **exhaustive over the first byte, sampled over the state** (a clean run is
+"no difference in these states", not "no difference").
+
+* **States.** Neither oracle has setters, so each state is built by a scaffold of real
+  instructions (`JMP`, `CAL` x k, `RET` x r, `OUT 17`/`OUT 21`, `ORI`, `RLC`, `MVI`, `JMP P`)
+  run on both machines, then verified against the plan before anything is compared. Random:
+  registers, flags (the reachable `Z S P` triples times `CY`), stack depth 0..7 and words
+  (k up to 9 so the shift register overflows; k = r leaves words above depth 0), `H:L`,
+  48 scattered memory bytes plus the byte `M` reads, 8 input latches, output latches 17 and 21
+  (the only writable ones, F4/F10), the PC, and two random operand bytes per case.
+* **Forced corners (18 states, each run for all 256 bytes).** Depth 0, 6, 7 each at a random
+  PC and at `0x3FFC`, `0x3FFD`, `0x3FFE`, `0x3FFF`; `H` with bits 7:6 set; halted; nine calls.
+* **Size.** 43 random + 18 corner states = 61 states x 256 bytes = **15 616 cases**, about
+  38 s on four cores in a debug build (about 95 s of CPU). `FUZZ_STATES=n` runs `n` random
+  states instead.
+* **Deterministic and replayable.** SplitMix64 (`fuzz::SplitMix64`, checked against its
+  published outputs), fixed run seed `0x1D60_8008_F022_0001`, one derived seed per state and
+  per case. A failure prints the seed, state index, byte, plan and both states.
+* **Tagged, not hidden.** Differences are classed `Disagreement` or `ErrorPayloadOnly` and
+  counted; today both counts are 0. The 63 undefined bytes show up as `UnknownOpcode` with
+  state unchanged; the halted corner shows `Halted` for every byte.
+* **Test of the test.** `mutation_controls_*` plant a flipped register bit, each of the four
+  flags, a stack word (PC and slot 7), the depth, a memory byte, an output and an input latch,
+  `halted` and the result kind into either side of a real agreeing pair; every one must be
+  reported.
+
 Where the two oracles disagreed the tests would branch on `oracle.label()` and say so in the file
 header. At the time of writing they agree on every pinned point.
 
