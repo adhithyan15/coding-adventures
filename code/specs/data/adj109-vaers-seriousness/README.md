@@ -295,3 +295,138 @@ first.
   oracle errors (flags not ticked when the narrative clearly says so).
 
 Failure on any of these is reported, not hidden.
+
+## 13. Phase 1 results (dev, 2019; Python rulebook, A0 and K)
+
+Phase 1 is split in two. **1a** (this section) covers the builder, the lexicon, the cue
+rules, the Python rulebook, the precision audits, A0 and K on dev, and the whole-year
+scale run. **1b** covers the Adj-Lang rulebook and the 5.3 equivalence test, and follows
+in its own PR. Counts are in `results/2019/dev_arms_p1.json` and
+`results/2019/scale_a0.json`.
+
+### 13.1 Inputs and a change from section 2
+
+The 2019 zip was no longer on disk, so phase 1 pins what it reads instead
+(`data/MANIFEST.json`):
+
+* the extracted `2019VAERSDATA.csv` (sha256 `7278c62c...`, 45,917,834 bytes);
+* ADJ107's `reports.jsonl` (sha256 `87468ea0...`, equal to ADJ107's committed
+  `train_meta`).
+
+Section 2's zip digest still names the source. `builder/build.py` joins the flags to
+ADJ107's rows by `VAERS_ID#ORDER`. Dev has 5,209 reports, 391 of them serious (train
+40,429 / 2,502; test 5,104 / 303).
+
+### 13.2 Serious against the flags, all 5,209 dev reports
+
+| Arm | TP | FP | FN | Abstain (pos / neg) | Sensitivity [95% CI] | PPV [95% CI] | F1 | Specificity |
+|---|---:|---:|---:|---:|---|---|---:|---:|
+| K (keywords) | 228 | 54 | 163 | 0 / 0 | 0.583 [0.534, 0.631] | 0.809 [0.759, 0.850] | 0.678 | 0.9888 |
+| **A0** (lexicon + cues + rulebook) | 221 | 20 | 167 | 3 / 1 | 0.565 [0.516, 0.614] | **0.917** [0.875, 0.946] | **0.699** | **0.9956** |
+| M (always not serious) | 0 | 0 | 391 | 0 / 0 | 0 | n/a | 0 | 1 |
+
+* **The rules remove 63% of K's false positives** (54 to 20), at a cost of 7 true positives
+  (1.8 points of sensitivity).
+* **Death** shows the 1.1 problem most clearly. Death words without a ticked death flag
+  are mostly history, fear and other people. K: 19 TP, 60 FP, PPV 0.24. A0: 18 TP, 6 FP,
+  PPV 0.75.
+* **Congenital anomaly.** K: 30 FP from pregnancy-registry boilerplate ("no birth defects")
+  against one true report. A0: 1 FP, and it misses the true one.
+* **Hospitalised.** PPV 0.910 under K, 0.952 under A0 (FP 20 to 10). Sensitivity is 0.698
+  under K and 0.687 under A0.
+* **Narratives rarely state the rarer criteria.** Disability is found in 9 of 98 reports
+  with the flag, and life-threatening in 2 of 36. The flag carries information the
+  narrative does not. That caps any narrative-only reader, LLMs included.
+
+### 13.3 Ablation (A0, one gate off at a time)
+
+| Gate removed | FP | PPV | Change in PPV |
+|---|---:|---:|---:|
+| none (A0) | 20 | 0.917 | |
+| negation | 37 | 0.857 | -6.0 |
+| timing (history) | 23 | 0.907 | -1.1 |
+| setting (ER, observation) | 22 | 0.910 | -0.8 |
+| uncertainty | 21 | 0.914 | -0.3 |
+| subject | 20 | 0.917 | 0 |
+| all five | 54 | 0.809 | -10.8 (equal to K) |
+
+The gates interact: the single drops add to 8.1 points, against 10.8 for all five at once.
+Across dev, the gates rejected these criterion facts (positive / negative reports):
+
+| Gate | Positive reports | Negative reports |
+|---|---:|---:|
+| negation | 26 | 137 |
+| uncertainty | 60 | 3 |
+| timing | 2 | 4 |
+| subject | 2 | 3 |
+| setting | 0 | 2 |
+
+### 13.4 The owner's bar
+
+All 219 answerable dev reports are right under A0 and under K. There are no abstentions and
+no wrong answers: the wrong-rate upper bound is 1.7% overall and 1.9% for hospitalisation.
+This holds **by construction**: answerable means A0 found a fact that passes every gate,
+and the flag is ticked (`evaluate.py` docstring). It becomes a test only for arm A and the
+LLM arms (phase 2).
+
+### 13.5 Precision audit of verified spans (train; gate 95%, section 10)
+
+Two seeded samples of 60 verified train spans were read by Claude, in the role 6.4 gives
+the reader.
+
+| Audit | When | Result |
+|---|---|---|
+| 1 (seed 109) | before the fixes below | about 54/60: fails the gate |
+| 2 (seed 110) | after the fixes | 60/60 if outcomes alleged in legal-claim lists count; 49/60 if they do not |
+
+* **Fixes made on train after audit 1:**
+  * the negation window widened to 8 tokens;
+  * "history" and "pre-existing" added as history cues (pregnancy boilerplate);
+  * bare "paralysed" dropped from disability (mostly transient on train);
+  * simile cues added ("felt like dying");
+  * "considered" removed from the uncertainty cues ("reporter considered it
+    life-threatening" is an assertion).
+* **Legal-claim lists.** These are lists of the form "including but not limited to death,
+  disability...". Seriousness is assessed as reported, and the reporter ticked the flags.
+  So the rule keeps such mentions affirmed and records a `claim` cue on the fact.
+* **This decision was made after reading audit 2. Under the stricter reading the gate
+  fails (82%).**
+* **Phase 2 will train only on verified spans without the `claim` cue.** That sample was
+  49/49, and the extractor needs no claim spans: the cue rules see the claim either way.
+
+### 13.6 Scale, replay and the byte check (all 50,742 reports of 2019, one core)
+
+| Measure | A0 |
+|---|---|
+| Wall time | 10.44 s (0.206 ms per report, 4,859 reports/s) |
+| Peak RSS | 212.5 MB |
+| Outputs | 1,643 serious, 49,060 not serious, 39 insufficient evidence |
+| Rulebook replay | two passes byte-identical (decisions sha256 `3bf69c37...`) |
+| Cited spans that pass the byte check | 3,079 of 3,079 |
+
+The byte check re-reads each cited byte range of the shown cut and requires it to be a
+lexicon mention of the criterion it is cited for. In ADJ107's runs, Qwen3-8B
+took 16-25 s per report on 3 cores: 9-15 days of wall time for the same year.
+
+### 13.7 Against the expectations (section 12)
+
+| Expectation | Result |
+|---|---|
+| K sensitivity about 75% with PPV well below 70% | **missed both ways**: 0.583 and 0.809. The narratives state fewer criteria than the crude section-3 regex suggested, and what they state is more often true |
+| A0 raises PPV by at least 15 points | **missed**: +10.8 |
+| A0 costs under 5 points of sensitivity | **met**: -1.8 |
+| Most of the gain comes from timing and the non-criteria kinds | **wrong**: negation gives most of it (6.0 points); timing gives 1.1; the non-criteria kinds give none beyond K |
+| All of 2019 in under an hour on one core | **met** for A0: 10.4 s |
+
+### 13.8 Disclosures
+
+* **Dev was looked at during development.** Dev numbers were read once mid-phase. After
+  that, one cue fix landed: pseudo-negation ("not limited to", "not only" are not
+  negations). It came from a failing unit test, not from dev rows. On dev it turned one
+  positive abstention into a true positive (TP 220 to 221, FP unchanged). Dev is still a
+  development set; the test split is untouched.
+* **Other choices fixed on train.** All lexicon and cue choices were made on train. The
+  disability and claim decisions in 13.5 are post-hoc and stated as such.
+* **What a sensitivity of 0.565 means.** It is measured against flags the narrative often
+  does not support (13.2), so it is not a recall of stated facts. The phase-2 disagreement
+  reading (6.4) splits the misses into oracle, reader, rule and not stated.
