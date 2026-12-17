@@ -400,3 +400,29 @@ def test_zip_size_is_checked_before_reading(tmp_path):
     out.mkdir()
     with pytest.raises(SystemExit, match="size matches no manifest entry"):
         build.main(["--zip", str(z), "--manifest", str(m), "--out", str(out)])
+
+
+# -- open_private (security review round 2: symlinks) -----------------------------------
+def test_open_private_refuses_a_symlink_and_creates_0600(tmp_path, monkeypatch):
+    monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
+    f = tmp_path / "out.jsonl"
+    with paths.open_private(f, "--out") as fh:
+        fh.write("a\n")
+    with paths.open_private(f, "--out", "a") as fh:
+        fh.write("b\n")
+    assert f.read_text() == "a\nb\n" and (f.stat().st_mode & 0o777) == 0o600
+    target = tmp_path / "target"
+    target.write_text("keep")
+    link = tmp_path / "link"
+    link.symlink_to(target)
+    with pytest.raises(SystemExit):
+        paths.open_private(link, "--out")
+    assert target.read_text() == "keep"
+    with pytest.raises(ValueError):
+        paths.open_private(f, "--out", "r")
+
+
+def test_open_private_refuses_inside_a_repo(tmp_path):
+    (tmp_path / ".git").mkdir()
+    with pytest.raises(SystemExit):
+        paths.open_private(tmp_path / "x.jsonl", "--out")

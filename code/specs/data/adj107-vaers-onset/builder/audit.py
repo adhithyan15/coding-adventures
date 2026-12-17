@@ -140,7 +140,8 @@ def main(argv: list[str] | None = None) -> int:
             lines.append(f"#{i} family={lab['family']} mfr={int(r['manufacturer'])} varzos={int(r['varzos'])} "
                          f"stated=[{lab['lo']},{lab['hi']}] NUMDAYS={r['numdays']}\n   "
                          + excerpt(r["text"], lab["byte_start"], lab["byte_end"]))
-        a.out.with_suffix(".ids.json").write_text(json.dumps([r["id"] for r in items]))
+        with paths.open_private(a.out.with_suffix(".ids.json"), "--out") as fh:
+            fh.write(json.dumps([r["id"] for r in items]))
     else:
         pool = sorted((r for r in recs if r["split"] == "train" and r["numdays"] is not None and r["a0"] is not None
                        and onset.score((r["a0"]["lo"], r["a0"]["hi"]), r["numdays"]) == "wrong"),
@@ -150,7 +151,8 @@ def main(argv: list[str] | None = None) -> int:
             x = r["a0"]
             lines.append(f"#{i} stated=[{x['lo']},{x['hi']}] NUMDAYS={r['numdays']} words={r['words']}\n   "
                          + excerpt(r["text"], x["byte_start"], x["byte_end"]))
-    a.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    with paths.open_private(a.out, "--out") as fh:
+        fh.write("\n".join(lines) + "\n")
     print(f"wrote {len(lines)} items to {a.out}")
     return 0
 

@@ -234,7 +234,7 @@ def cmd_run(args) -> None:
     spec = MODELS[args.model]
     m = LocalModel(spec, args.models_dir).load()
     prompts = load_prompts()
-    with open(out, "a", encoding="utf-8") as fh:
+    with paths.open_private(out, "--out", "a") as fh:
         for i, r in enumerate(rows):
             if r["id"] in done:
                 continue

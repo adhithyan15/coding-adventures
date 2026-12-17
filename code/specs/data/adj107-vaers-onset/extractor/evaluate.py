@@ -66,7 +66,7 @@ def cmd_tag(a) -> None:
     paths.refuse_inside_repo(out.parent, "--out directory")
     p = C.load_weights(a.weights)
     rows = [r for r in read_reports(a.reports) if r["split"] == "dev"]
-    with open(out, "w", encoding="utf-8") as fh:
+    with paths.open_private(out, "--out") as fh:
         for i, r in enumerate(rows):
             shown, cut = S.truncate(r["text"])
             spans, lsha = C.tag(p, shown.encode("utf-8"))
@@ -244,7 +244,7 @@ def cmd_select(a) -> None:
         d2 = hashlib.sha256(canon([resolve(views[r["id"]], tags[chosen[0]][r["id"]], chosen[1])
                                    for r in dev]).encode()).hexdigest()
         rep["replay"] = {"decisions_sha256": d1, "replayed_sha256": d2, "identical": d1 == d2}
-    with open(dec_out, "w", encoding="utf-8") as fh:
+    with paths.open_private(dec_out, "--decisions") as fh:
         for rid in sorted(decisions, key=S._row_key):
             fh.write(canon(dict(id=rid, **decisions[rid])) + "\n")
     with open(a.out, "w", encoding="utf-8") as fh:

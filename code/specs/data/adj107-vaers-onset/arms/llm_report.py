@@ -118,7 +118,7 @@ def main(argv=None) -> None:
         parsed = sum(S.parse_llm(x["raw"])[0] is not None for x in pr)
         rep["pilot"][model] = dict(cost(pr), parsed=parsed, over_60s_budget=bool(pr) and statistics.fmean(
             x["wall_s"] for x in pr) > 60)
-    with open(a.decisions, "w", encoding="utf-8") as fh:
+    with paths.open_private(a.decisions, "--decisions") as fh:
         for model, dec in all_dec.items():
             for rid in sorted(dec, key=S._row_key):
                 fh.write(json.dumps(dict(model=model, id=rid, **dec[rid]), sort_keys=True) + "\n")

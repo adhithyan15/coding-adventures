@@ -87,7 +87,7 @@ def cmd_sheet(a) -> None:
     if a.completions:
         llm = {x["id"]: x for x in read_jsonl(a.completions)}
     picked = draw(a.arm, wrongs(rows, recs))
-    with open(out, "w", encoding="utf-8") as fh:
+    with paths.open_private(out, "--out") as fh:
         for rid in picked:
             r, d = by_id[rid], rows[rid]
             shown = S.truncate(r["text"])[0]
