@@ -12,7 +12,8 @@ FunctionBody _body(List<int> code, {List<ValueType> locals = const []}) {
 
 WasmModule _module() => WasmModule();
 
-MemoryType _memory(int min, [int? max]) => MemoryType(Limits(min: min, max: max));
+MemoryType _memory(int min, [int? max]) =>
+    MemoryType(Limits(min: min, max: max));
 
 TableType _table(int min, [int? max]) => TableType(
       elementType: funcRef,
@@ -35,7 +36,8 @@ void main() {
 
   test('validates a simple i32.add function and caches locals', () {
     final module = _module();
-    module.types.add(makeFuncType([ValueType.i32, ValueType.i32], [ValueType.i32]));
+    module.types
+        .add(makeFuncType([ValueType.i32, ValueType.i32], [ValueType.i32]));
     module.functions.add(0);
     module.code.add(
       _body([0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b], locals: [ValueType.i32]),
@@ -55,10 +57,17 @@ void main() {
     module.functions.add(0);
     module.code.add(
       _body([
-        0x02, 0x7f,
-        0x41, 0x07,
-        0x0c, 0x00,
-        0x43, 0x00, 0x00, 0x00, 0x00,
+        0x02,
+        0x7f,
+        0x41,
+        0x07,
+        0x0c,
+        0x00,
+        0x43,
+        0x00,
+        0x00,
+        0x00,
+        0x00,
         0x7c,
         0x0b,
         0x0b,
@@ -78,7 +87,8 @@ void main() {
       ExportEntry(name: 'main', kind: ExternalKind.function, index: 0),
     ]);
 
-    _expectValidationError(() => validate(module), ValidationErrorKind.duplicateExportName);
+    _expectValidationError(
+        () => validate(module), ValidationErrorKind.duplicateExportName);
   });
 
   test('rejects multiple memories', () {
@@ -125,12 +135,17 @@ void main() {
     module.code.add(
       _body(
         [
-          0x41, 0x05,
-          0x21, 0x00,
-          0x41, 0x07,
-          0x22, 0x00,
+          0x41,
+          0x05,
+          0x21,
+          0x00,
+          0x41,
+          0x07,
+          0x22,
+          0x00,
           0x1a,
-          0x20, 0x00,
+          0x20,
+          0x00,
           0x0b,
         ],
         locals: [ValueType.i32],
@@ -158,8 +173,11 @@ void main() {
     module.functions.add(0);
     module.code.add(
       _body([
-        0x41, 0x00,
-        0x28, 0x02, 0x00,
+        0x41,
+        0x00,
+        0x28,
+        0x02,
+        0x00,
         0x1a,
         0x0b,
       ]),
@@ -178,16 +196,26 @@ void main() {
     module.functions.add(0);
     module.code.add(
       _body([
-        0x41, 0x00,
-        0x41, 0x2a,
-        0x36, 0x02, 0x00,
-        0x41, 0x00,
-        0x28, 0x02, 0x00,
+        0x41,
+        0x00,
+        0x41,
+        0x2a,
+        0x36,
+        0x02,
+        0x00,
+        0x41,
+        0x00,
+        0x28,
+        0x02,
+        0x00,
         0x1a,
-        0x3f, 0x00,
+        0x3f,
+        0x00,
         0x1a,
-        0x41, 0x00,
-        0x40, 0x00,
+        0x41,
+        0x00,
+        0x40,
+        0x00,
         0x1a,
         0x0b,
       ]),
@@ -204,7 +232,8 @@ void main() {
         moduleName: 'env',
         name: 'flag',
         kind: ExternalKind.global,
-        typeInfo: GlobalType(valueType: ValueType.i32, mutable: false),
+        typeInfo: const ImportGlobal(
+            GlobalType(valueType: ValueType.i32, mutable: false)),
       ),
     );
     module.functions.add(0);
@@ -226,9 +255,13 @@ void main() {
     module.functions.add(1);
     module.code.add(
       _body([
-        0x41, 0x29,
-        0x41, 0x00,
-        0x11, 0x00, 0x00,
+        0x41,
+        0x29,
+        0x41,
+        0x00,
+        0x11,
+        0x00,
+        0x00,
         0x0b,
       ]),
     );
