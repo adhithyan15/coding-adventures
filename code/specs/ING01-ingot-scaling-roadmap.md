@@ -160,7 +160,9 @@ rung-7 cache bricks. Section 4.5 lists which bricks each branch takes.
 
 This is the next chip, so it is specified most concretely. It becomes its own
 spec (`PF47-ingot-8-cpu.md`, or the next free PF number) when started; this
-section is the input to that spec, not a replacement for it.
+section is the input to that spec, not a replacement for it. The spec now
+exists as [ING07](ING07-ingot-8.md) (ING06 is reserved for the Level 2 bus
+adapter).
 
 ### 3.1 Goal and done-when
 
