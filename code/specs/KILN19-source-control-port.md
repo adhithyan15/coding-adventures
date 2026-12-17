@@ -1,0 +1,270 @@
+# KILN19 — The source-control port
+
+**Status:** Draft, implemented with `go/source-control` (the port) and
+`go/source-control-git` (the first adapter), issue #21780.
+**Parent:** KILN18 §3.1 (the `SourceControl` port and "a change set can only
+add work"), proposed in PR #21768.
+**Consumers:** the Go build tool's change detection (issue #21781), and Kiln.
+
+## 1. Why
+
+Both build tools ask git "what changed?" by running `git` themselves and
+parsing its output inline. That causes four problems:
+
+- **The question is tied to one storage system.** Kiln should not care
+  where the data comes from. It might be git, Mercurial, a version-control
+  system that does not exist yet, or something that only pretends to be
+  version control while storing files in a cloud drive. Supporting any of
+  them should mean writing one adapter, not editing Kiln.
+- **Callers come to depend on the details (Hyrum's Law).** "With enough
+  users, every observable behaviour of a system will be depended on by
+  somebody." If the interface shows git's revision syntax, git's change
+  kinds, git's output format or git's error text, some caller will rely on
+  them. After that, no other adapter can be a drop-in replacement.
+- **The repository's own configuration can run commands.** `.git/config`
+  can name an fsmonitor hook, external diff drivers or textconv filters. An
+  earlier build step with write access to the checkout could plant one, and
+  the next `git diff` would run it with the build tool's authority.
+- **It cannot be tested without a real repository.**
+
+## 2. Leave nothing to depend on
+
+The port is built so that nothing about any adapter is observable through
+it.
+
+| Rule | How it is enforced |
+|---|---|
+| **Revisions are opaque** | A `Revision` is a bounded, single-line token with no whitespace, control or invisible format characters. The port never parses it. Each adapter decides its own syntax and refuses what it cannot handle safely. |
+| **Three kinds of change** | `Added`, `Modified`, `Deleted`. Renames, copies and type changes exist in some systems and not others. Adapters translate them: a rename becomes deleted-old plus added-new, a copy becomes added-new, and a type change becomes modified. |
+| **One canonical answer** | `NewChangeSet` is the only constructor. It validates every path, sorts bytewise and merges duplicates (same kind twice keeps that kind; any two different kinds become modified). Two adapters that see the same history return identical values, whatever order their store reports in. |
+| **Hidden fields** | `ChangeSet` has unexported fields. Its accessors return copies, so callers can neither depend on nor alter its storage. |
+| **Outcomes, not messages** | Fallbacks are reported as a closed `Outcome` enum. Refusals are `*Error` values that carry a closed `Problem` enum plus an index. Error text never includes paths or revisions, which come from outside. Callers branch with `errors.Is(err, ProblemOutOfOrder)`, never on text. |
+| **Adapters live apart** | The port imports no adapter. Each adapter is its own Go module (`go/source-control-git`), imported only by the composer at the application boundary. A consumer that imported one would be visible in review. |
+| **One neutral exchange format** | Answers computed elsewhere arrive as a `kiln.change-list/1` document (§4), which names no storage system. |
+
+## 3. The contract
+
+```go
+type ChangeProvider interface {
+    Changes(ctx context.Context, q Query) (ChangeSet, error)
+}
+
+func ChangesOrEverything(ctx, p ChangeProvider, q Query, l Limits, rec Recorder) (ChangeSet, Outcome)
+```
+
+- `Query{From, To}` asks: which paths differ on `To` compared with the
+  point it shares with `From`? For a store with ancestry, that point is the
+  common ancestor. For a store without ancestry, it is `From` itself.
+- **Paths are validated** before anyone sees them. Each must be:
+  - non-empty;
+  - at most `MaxPathBytes`;
+  - valid UTF-8;
+  - relative, with `/` separators;
+  - free of empty, `.` and `..` segments, backslashes, colons and control
+    characters;
+  - **portable** (`ProblemNotPortable`), meaning the same file on every
+    operating system a build might check the tree out on. So no segment:
+    - ends in a dot or a space;
+    - is a Windows device name (`NUL`, `con.txt`, `COM1`, …);
+    - contains `< > " | ? *`;
+    - contains `~` followed by a digit (a possible Windows short name);
+    - contains a combining mark, an invisible format character, Hangul
+      jamo, or a compatibility character that normalizes to a different
+      character (OHM SIGN, CJK compatibility ideographs). These are signs
+      that a name is not in NFC, or that macOS would ignore part of it.
+
+    Windows device names include `CONIN$`, `CONOUT$`, `CLOCK$` and the
+    superscript forms `COM¹`–`COM³` and `LPT¹`–`LPT³`. Trailing spaces
+    before the extension are ignored when matching them.
+
+  An answer holds at most `MaxChanges` paths. Refusing a path is safe: the
+  port turns it into "everything changed".
+- **Letter case, and full Unicode normalization, are the consumer's job.**
+  The portability table is a cheap screen, not a normalizer. Two paths that differ only in case
+  are both valid. Whether they name one file depends on the host. A consumer
+  that maps changed paths to packages must therefore compare without case on
+  a case-insensitive host. Comparing without case everywhere is also
+  acceptable, since selecting extra packages is safe. Otherwise an added
+  `Code/pkg/x_test.go` could land inside `code/pkg/` on disk while selecting
+  nothing (issue #21781).
+- **Fail closed means rebuild.** `ChangesOrEverything` is the only path from
+  a provider to code that skips work. It returns `EverythingChanged` when:
+  - there is no provider;
+  - the query is incomplete;
+  - the limits are invalid;
+  - the provider returns an error;
+  - the context ended before the answer arrived;
+  - the answer exceeds the caller's own limits.
+
+  A change set can only add work, never remove it.
+
+## 4. The change list (`kiln.change-list/1`)
+
+```text
+kiln.change-list/1
+from <revision>
+to <revision>
+added code/new.go
+deleted code/old.go
+modified docs/a b.md
+```
+
+When the producer could not tell what changed, the body is the single line
+`everything` instead.
+
+There is exactly one spelling for each answer:
+
+- every line ends with a single LF;
+- there are no CRs and no blank lines;
+- the header is exactly three lines, in the order shown;
+- a change line is a kind word, one space, then the path. The path may
+  contain spaces.
+- paths appear in strictly increasing byte order, so none repeats.
+
+Decoding refuses anything else. Encoding a decoded list reproduces the same
+bytes, which a fuzz target checks.
+
+The `from` and `to` lines bind the list to one query. A list presented for
+another query is refused with `ProblemQueryMismatch`, so a stale list cannot
+be reused.
+
+## 5. No formatting and no inline text in the library
+
+Some hosts, such as a browser running WebAssembly or a small runtime, may
+not offer Go's `fmt`. They may also want diagnostics to go somewhere other
+than a text stream. So the libraries do no text formatting at all:
+
+- **No fmt.** Errors are values (`Problem`, `*Error`). A test checks every
+  shipped file's imports against an allowlist that excludes `fmt`, `os`,
+  `io`, `net`, `time` and `syscall`.
+- **Diagnostics go to an injected `Recorder`.** `ChangesOrEverything` hands
+  one structured `Event` (outcome, problem, change count, the provider's
+  error) to a `Recorder` that the composer supplies. That could be a log
+  collector, a structured store, a test double, or `Discard`.
+  `RenderEvent` gives one `key=value` line using only `strconv`, for
+  composers that want text.
+- **Every string has one home.**
+  - `tokens.go` holds stable machine tokens: format keywords, kind words,
+    problem and outcome codes, and git's arguments. These are never
+    translated, and changing one is a format change.
+  - `messages.go` holds every sentence a person reads, in a `Messages`
+    catalog. To add a language, copy `English()` and replace its entries.
+    `MessagesComplete` checks that the copy has no gaps.
+  - A test fails on any sentence-like string literal outside these two
+    files.
+
+## 6. Adapters
+
+| Adapter | Module | Answers from |
+|---|---|---|
+| `ChangeList` | `go/source-control` | a `kiln.change-list/1` document someone handed over |
+| `simulated.Provider` | `go/source-control` (subpackage) | a scripted answer, error, hang or late answer; tests only |
+| `gitadapter.Git` | `go/source-control-git` | a `git` binary run through an injected `Runner` |
+
+Adapters for Mercurial, cloud-drive stores and others are future modules.
+They need no change to the port. A shared conformance suite (backlog) will
+run the same histories through every adapter and require identical
+`ChangeSet` values.
+
+### 6.1 How the git adapter runs git (KILN18 R6-3)
+
+- **The library starts no process.** It builds a `Command` and hands it to a
+  `Runner` that the composer injects. The Runner must:
+  - run that absolute program;
+  - in that directory;
+  - with exactly that environment, inheriting nothing;
+  - and fail rather than return more than `MaxStdoutBytes`.
+
+  `MaxStdoutBytes` is `MaxInput + 1`. The adapter refuses output that fills
+  it, so a Runner that silently truncates instead of failing cannot yield a
+  precise but incomplete answer.
+- **The environment** contains only:
+  - `GIT_CONFIG_NOSYSTEM=1`;
+  - `GIT_CONFIG_GLOBAL=/dev/null` (Git for Windows maps this spelling to
+    `NUL`);
+  - `GIT_OPTIONAL_LOCKS=0`;
+  - `GIT_TERMINAL_PROMPT=0`;
+  - `GIT_PAGER=cat`;
+  - `LC_ALL=C`;
+  - `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`. A repository
+    that claims to be a partial clone, and is missing an object, would
+    otherwise make `git diff` fetch it. A fetch runs programs that the
+    repository's config names, such as `remote.*.uploadpack`,
+    `core.sshCommand` and credential helpers. Either variable alone stops
+    this. Repository config cannot override the empty allow-list, and older
+    gits honour it too. The missing object then becomes a git failure, and
+    the port falls back;
+  - `GIT_NO_REPLACE_OBJECTS=1`, so that `refs/replace/*` cannot swap which
+    trees are compared;
+  - `GIT_CEILING_DIRECTORIES` set to the parent of `RepoRoot`, so that git
+    fails rather than climbing to an enclosing repository. Git ignores a
+    ceiling that is not a true ancestor, so `RepoRoot` must already be
+    clean. The adapter refuses as configuration any `RepoRoot` that:
+    - is a filesystem root;
+    - ends in a separator;
+    - has an empty, `.` or `..` segment;
+    - contains `:` or `;` after the drive (both separate ceiling lists).
+- **The arguments:**
+  - global options: `--no-pager -c core.fsmonitor=false -c core.hooksPath=/dev/null`;
+  - diff options: `--no-ext-diff --no-textconv --no-color --no-renames --no-relative --ignore-submodules=none -O/dev/null --name-status -z`;
+  - then `--end-of-options FROM...TO --`.
+- **Revisions** must start with a letter or digit, use only letters,
+  digits and `. _ / ~ ^ -`, contain no `..`, and be at most 255 bytes.
+  Reflog syntax (`@{…}`), paths (`a:b`) and globs are refused. Git resolves
+  a ref name before an abbreviated object id, so callers should pass full
+  object ids or fully qualified `refs/...` names. A tag named like a short
+  hash would otherwise be read in its place.
+- **The parser** reads `--name-status -z` strictly:
+  - `A`, `M`, `D` and `T` stand alone;
+  - `R` and `C` carry a score from 0 to 100 and two paths;
+  - `U`, `X`, `B` and unknown letters are refused;
+  - the final NUL is required.
+
+  Statuses then become the three neutral kinds (§2). Both parsers (this one
+  and the change-list decoder) read one field or line at a time and stop at
+  `MaxChanges`. Their memory use is therefore bounded by the limits, not by
+  the input size. Tests measure this on 16 MiB of hostile input.
+- **Integration test with a negative control.** A real repository plants
+  `diff.external`, `core.fsmonitor` and a textconv driver in `.git/config`,
+  each pointing at a script that leaves a marker file.
+  - A plain `git diff A B` must leave the marker. This proves the trap is
+    live.
+  - The adapter's command must then answer correctly and leave no marker.
+
+  Two more real-git tests use the same pattern:
+  - **Partial clone.** A partial clone with a missing object and a planted
+    `remote.origin.uploadpack`: the adapter's command, with the fetch
+    blockers removed, runs the program. With either blocker present, nothing
+    runs.
+  - **Ceiling.** A `RepoRoot` inside a repository: without the ceiling, git
+    climbs out and answers; with it, git fails.
+
+## 7. Non-claims
+
+- The flags close the configuration hooks git runs during `diff`. They do
+  not make `git` itself trustworthy. Pinning the binary by digest belongs
+  to KILN18's `Tools` port.
+- The adapter does not yet decide the three-dot versus two-dot fallback
+  that the Go build tool uses for shallow clones. That stays in the build
+  tool until issue #21781 moves it.
+- The integration test's trap is a POSIX shell script, so it skips on
+  Windows. The arguments and environment are identical on every platform
+  and are checked by unit tests everywhere.
+- The import allowlist and inline-text checks are tests over this
+  package's own files. They are not yet the repository-wide stdlib ban in
+  KILN18 §3.5.
+
+## 8. Changes from the first draft
+
+The first draft of this spec exposed several git specifics:
+
+- a git-shaped revision pattern;
+- six change kinds with an old path for renames;
+- a change list in git's `--name-status -z` format;
+- error text built with `fmt`.
+
+All four would have let callers depend on git (§2). This revision makes
+revisions opaque, reduces the kinds to three, makes `ChangeSet` canonical and
+opaque, and replaces the git-format list with `kiln.change-list/1`. It also
+moves the git adapter into its own module and removes all formatting and
+inline text from the libraries (§5).
