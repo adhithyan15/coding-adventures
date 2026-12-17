@@ -212,8 +212,9 @@ class PureStoreTests(unittest.TestCase):
                 if (name in denied or name.endswith('.filesystem')
                         or name.endswith('._legacy')
                         or name in {'filesystem', '_legacy'}
-                        or any(item in {'filesystem', '_legacy', 'FileBackend',
-                                        'LocalDiskStore'} for item in requested)):
+                        or any(item in {'filesystem', '_legacy', 'LinuxFileBackend',
+                                        'FileBackend', 'LocalDiskStore'}
+                               for item in requested)):
                     raise AssertionError('native resource provider selected')
                 return original_import(name, globals, locals, fromlist, level)
 
@@ -322,12 +323,12 @@ class PureStoreTests(unittest.TestCase):
 )
 class FileStoreTests(unittest.TestCase):
     def setUp(self) -> None:
-        from coding_adventures_content_addressable_storage import FileBackend
+        from coding_adventures_content_addressable_storage import LinuxFileBackend
 
         self.tmp = tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         self.root = pathlib.Path(self.tmp.name)
-        self.backend = FileBackend(self.root, max_object_bytes=1 << 20)
+        self.backend = LinuxFileBackend(self.root, max_object_bytes=1 << 20)
         self.addCleanup(self.backend.close)
         self.cas = VerifiedCAS(self.backend, SHA256)
 
@@ -358,14 +359,14 @@ class FileStoreTests(unittest.TestCase):
             self.cas.put(bytes((1 << 20) + 1))
 
     def test_root_and_descendant_symlinks_do_not_redirect(self) -> None:
-        from coding_adventures_content_addressable_storage import FileBackend
+        from coding_adventures_content_addressable_storage import LinuxFileBackend
 
         outside = self.root / "outside"
         outside.mkdir()
         link = self.root / "root-link"
         link.symlink_to(outside, target_is_directory=True)
         with self.assertRaises(OSError):
-            FileBackend(link, max_object_bytes=100)
+            LinuxFileBackend(link, max_object_bytes=100)
         (self.root / "sha256").symlink_to(outside, target_is_directory=True)
         with self.assertRaises(BackendError):
             self.cas.put(b"must stay inside")
@@ -414,23 +415,23 @@ class FileStoreTests(unittest.TestCase):
         self,
     ) -> None:
         from coding_adventures_content_addressable_storage import (
-            FileBackend,
+            LinuxFileBackend,
             filesystem,
         )
 
         for limit in [True, 0, -1]:
             with self.subTest(limit=limit), self.assertRaises(ValueError):
-                FileBackend(self.root, max_object_bytes=limit)
+                LinuxFileBackend(self.root, max_object_bytes=limit)
         missing = self.root / "not-created-implicitly"
         with self.assertRaises(FileNotFoundError):
-            FileBackend(missing, max_object_bytes=10)
+            LinuxFileBackend(missing, max_object_bytes=10)
         self.assertFalse(missing.exists())
         with (
             mock.patch.object(filesystem.sys, "platform", "unsupported"),
             self.assertRaises(BackendError),
         ):
-            FileBackend(self.root, max_object_bytes=10)
-        with FileBackend(self.root, max_object_bytes=100) as selected:
+            LinuxFileBackend(self.root, max_object_bytes=10)
+        with LinuxFileBackend(self.root, max_object_bytes=100) as selected:
             cas = VerifiedCAS(selected, SHA256)
             self.assertEqual(cas.get(cas.put(b"selected")), b"selected")
         with self.assertRaises(BackendError):

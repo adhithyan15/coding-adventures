@@ -141,23 +141,35 @@ fn for_loop_variable_is_visible_in_the_body() {
 }
 
 #[test]
-fn for_bounds_may_be_variables_and_are_read_once() {
-    // The end bound is evaluated once: shrinking `hi` inside the loop must not
-    // end it early.
-    let regs = run(
+fn for_bounds_are_constants_so_the_trip_count_ignores_the_body() {
+    // NIB00 N8: a `for` bound is a constant expression, so the trip count
+    // cannot depend on the body: this loop runs 6 - 2 = 4 times however the
+    // body treats other variables.  (This test used to give the loop variable
+    // bounds `lo..hi` and assign `hi = 0` inside it to show the end bound was
+    // read once; NIB00 refuses variable bounds, `nib.E18-for-bound-nonconst`,
+    // so the same property now holds by construction and is pinned with
+    // literal bounds; the IR compiler does not read `const`s yet.)
+    let regs = run("fn main() { let hi: u4 = 6; let n: u4 = 0; \
+         for i: u4 in 2..6 { n = n +% 1; hi = 0; } }");
+    assert_eq!(regs[3], 4);
+}
+
+#[test]
+fn variable_for_bounds_are_refused() {
+    // The program the test above used to compile: NIB00 N8 refuses it.
+    let error = compile_source(
         "fn main() { let lo: u4 = 2; let hi: u4 = 6; let n: u4 = 0; \
          for i: u4 in lo..hi { n = n +% 1; hi = 0; } }",
-    );
-    assert_eq!(regs[4], 4);
+    )
+    .expect_err("a variable bound must be refused");
+    assert!(error.contains("nib.E18-for-bound-nonconst"), "{error}");
 }
 
 #[test]
 fn nested_loops_and_conditionals() {
     // Count pairs (i, j) in 0..4 x 0..4 with i < j: 6.
-    let regs = run(
-        "fn main() { let n: u4 = 0; \
-         for i: u4 in 0..4 { for j: u4 in 0..4 { if i < j { n = n +% 1; } } } }",
-    );
+    let regs = run("fn main() { let n: u4 = 0; \
+         for i: u4 in 0..4 { for j: u4 in 0..4 { if i < j { n = n +% 1; } } } }");
     assert_eq!(regs[2], 6);
 }
 
@@ -185,9 +197,12 @@ fn stale_carry_does_not_leak_into_a_loop() {
 
 #[test]
 fn unimplemented_statements_are_still_errors() {
+    // NIB00 N13: `while` is not in v1, so the type checker refuses it as
+    // `nib.E25-not-in-v1` before the IR compiler is reached (the IR
+    // compiler's own `while_stmt` refusal is pinned in its unit tests).
     let error = compile_source("fn main() { let x: u4 = 1; while x < 3 { x = x +% 1; } }")
-        .expect_err("while is not implemented");
-    assert!(error.contains("while_stmt"), "{error}");
+        .expect_err("while is not in v1");
+    assert!(error.contains("nib.E25-not-in-v1"), "{error}");
 }
 
 #[test]

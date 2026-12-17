@@ -1,6 +1,10 @@
 # ADJ106 — pharmacovigilance causality: was drug X the cause of event Y?
 
-Status: **phase 2 (extractor) added in section 9, extractor v2 (two label layers) in section 10, real-narrative silver labels (phase 2c) in section 12; phases 0a-1 below are unchanged.**
+Status: **phase 2c (real-narrative silver labels; negative result, v2 stays the extractor of record) in section 12;
+phase 3 (local open-weights LLM arms vs extractor v2, benchmark DEV split only) in section 11; phase 2 (extractor)
+in section 9, extractor v2 (two label layers) in section 10; phases 0a-1 below are unchanged.** `arms/` is the only
+code here that reads `benchmark/`, and only through a loader that drops test cases before opening any file
+(section 12's dev diagnostic also goes through it). The paragraph below is the phase-0a status, kept as written.
 Phase 0a was: **training data + rulebook.** Nothing here has been evaluated against
 the benchmark; `benchmark/` is owned by a separate worker and is not read by this
 directory's code. The arms below are the design; only the rulebook and the training data
@@ -218,7 +222,8 @@ training/silver/           phase 2c: real-narrative silver labels (section 12): 
 extractor/                 phase 2: pointer extractor (v2, two label layers: section 10; v1: section 9),
                            pipeline, verifier, evaluation; FINDINGS.md; results/v1/ holds v1's results;
                            train_silver.py / evaluate_silver.py / dev_diagnostic.py and results/silver/ (section 12)
-benchmark/                 owned by another worker; not read here
+arms/                      phase 3: local-LLM arms + extractor v2 (v1 reference) on the benchmark dev split (section 11)
+benchmark/                 owned by another worker; read only by arms/devset.py (dev split only)
 ```
 
 ## 9. Phase 2: extractor (`extractor/`)
@@ -486,6 +491,274 @@ the threshold groups, the window cutter or the training mix. No `drug_ae_link` a
 * Success bars: hard requirements met (citation validity 1.0, replay, 95 negative controls). Template category right /
   answered 0.940 (met) and PHEE `drug_mention` overlap F1 0.622 (met). **Not met:** template item span F1 0.8989
   (< 0.9) and PHEE `ae_mention` overlap F1 0.550 (< 0.6). See `extractor/FINDINGS.md`.
+
+## 11. Phase 3: local open-weights LLM comparison arms (`arms/`, dev split only)
+
+Written before any benchmark case was run (CLAUDE.md "specs first"). Section 10 is left to the
+extractor v2 work running in parallel. Numbers are in `arms/results/phase3_dev.md`; any divergence
+from this section is listed in 11.13.
+
+### 11.1 Scope and the split guard
+
+Phase 3 runs every arm on the benchmark's **dev** split only (52 cases). The **test** split (113) is
+reserved for one frozen run in phase 4. Nothing in phase 3 may run an arm on a test case, read its
+gold, or print anything about it. This is enforced in code, not by care: `arms/devset.py` parses
+`MANIFEST.json`, recomputes the split from the PMCID (`int(sha256(PMCID)[:8],16) % 100 < 30`; the
+manifest's own `split` field is only cross-checked) and drops every test entry **before any per-case
+file is opened**. The XML reader is injected and itself refuses a non-dev PMCID; a test spies on the
+reader. Every hash in the chain (XML, canonical text via `benchmark/canon.py`, presentation) is
+re-checked; a mismatch refuses the case.
+
+### 11.2 The arms
+
+| Arm | What answers | Abstains when |
+|---|---|---|
+| `majority` | always `probable` (dev majority, 38/52) | never |
+| `v2` (ours, primary) | extractor v2 (section 10; `extractor/weights/extractor_v2_step4000.npz`, thresholds item 0.9 / other 0.5 from its validation selection) -> gate -> rulebook | rulebook's typed reasons (`no_subject`, `contradiction`, `key_fact_not_reported`) |
+| `v1` (ours, reference) | the PR #21709 extractor (`extractor/weights/v1/extractor_step4000.npz`, v1's own code at git c18254ff7df, thresholds item 0.9 / other 0.2), run by `arms/v1_dev.py` in its own process | same |
+| `qwen-A`, `phi-A` | the model, asked for the category directly | the model's top option is `abstain`; or a malformed record |
+| `qwen-B`, `phi-B` | the model fills ten Naranjo answers with verbatim quotes -> `QuoteJsonExtractor` -> gate -> rulebook | `malformed_output` (strict parse failed), else the rulebook's typed reasons |
+
+Models (same pinned files as ADJ105, `adj105-.../training/MODELS.md`): Qwen3-8B Q4_K_M
+(Apache-2.0, sha256 `d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785`) and Phi-4-mini-instruct
+Q4_K_M (MIT, sha256 `88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a`), run with llama-cpp-python 0.3.16 on the CPU. Both models were released
+before the benchmark's 2026-07-01 publication cutoff, so they cannot have seen these papers. No cloud
+or Claude model is an arm or is called by any arm.
+
+Pre-registered secondary analysis (not an arm, not frozen for test): `<model>-B-firstocc`, the same
+recorded mode-B outputs with an *ambiguous* quote (one that occurs more than once) pinned to its first
+occurrence instead of rejected. It measures how much of mode B's abstention is the uniqueness rule.
+
+### 11.3 Input and question
+
+Each arm sees the **presentation** (the curated case narrative; no title, abstract, discussion or
+the authors' assessment sentences; README of `benchmark/`). The LLM arms are also told the question:
+the manifest's `suspect_drug` and `adverse_event` strings (the question, not the answer). The
+extractors (v1, v2) are not given them (it has no input for them; its rulebook needs only that some drug and
+event were mentioned).
+
+### 11.4 Prompts (written by Claude as instructions; frozen by sha256)
+
+Files in `arms/prompts/`: `system.txt` (role, the Naranjo table with points and banding, a note that
+the narrative has been cut, and the full instructions of both modes), `user_head.txt` (drug, event,
+report between `<<<` and `>>>`), and the one-line `task_a.txt` / `task_b.txt` that select the mode. The chat wrappers (`llm_arms.CHAT_FORMATS`, transcribed from each GGUF's
+template; Qwen3 in its non-thinking rendering with an empty think block) and the mode-B JSON schema
+are hashed with them into one `bundle` sha256. The runner refuses to run when the live bundle does not
+match `--expect-prompts`. That option defaults to the bundle recorded in `arms/prompts/FROZEN.json`, never
+to a value recomputed from the live files. The scorer keeps only run records that carry that bundle.
+Neither check can be skipped, but an explicit `--expect-prompts SHA` replaces the expected value, so the authority is whoever chooses that argument: phase 4 must use the default (`FROZEN.json`) and `freeze.py verify`, which compares `FROZEN.json` with the reviewed freeze. The prompts may change only before the full dev run (the 5-case pilot is a cost
+measurement); after that they are frozen for both the dev run and phase 4.
+
+Layout: system (identical for every case, so evaluated once per model run), then the shared user head
+(drug, event, report), then the one-line mode selector. Modes A and B of one model run back to back on
+a case, so the report is evaluated once per model (KV-prefix reuse).
+Template control tokens are tokenized as specials; every other segment (instructions, names, report)
+is tokenized with `special=False`, so report text cannot inject a control token.
+
+Mode B asks for `suspect_drug_quote`, `adverse_event_quote` and, for each of the ten Naranjo questions,
+`{"answer", "quote"}` with the rulebook's closed values plus `not_reported`. Rules in the prompt: quotes
+are verbatim, one phrase or sentence, occur exactly once (quote more of the sentence otherwise),
+`not_reported` with `""` when the report is silent, and report-only answers (also for question 1).
+Mode A allows general literature knowledge for question 1 only and asks for the category or
+`abstain`.
+
+### 11.5 Decoding
+
+* Common: seed 106, `n_ctx` 8192, `n_threads` = `n_threads_batch` = 3, `n_batch` = `n_ubatch` 2048; process pinned to
+  cores 1-3 with `taskset -c 1-3 nice -n 10` (core 0 runs the v2 training job).
+* **Mode A: option scoring.** After the forced assistant prefix `{"category": "` the total
+  log-probability of each option string (definite, probable, possible, doubtful, abstain) is computed
+  token by token. Answer = arg-max (ties: earlier option); confidence = its probability renormalised over
+  the five options. Deterministic; no sampling.
+* **Mode B: greedy, grammar-constrained.** The JSON schema in `parse.schema_b()` (fixed keys in fixed
+  order; closed answer lists; `not_reported` forces `""`, any other answer forces a non-empty quote; every
+  quote at most 300 characters) is compiled to a GBNF grammar. Temperature 0, top_k 1, top_p 1, min_p 0,
+  repeat_penalty 1.0, max 1200 new tokens. A completion cut by the token cap is invalid JSON and therefore
+  an abstention.
+
+### 11.6 Context handling (stated before running)
+
+If the mode-B prompt plus 1200 output tokens plus a 32-token margin exceeds 8192 tokens, the report is
+cut to the longest **head** that fits, at a whitespace boundary, and `\n[... report truncated ...]`
+is appended. Both modes see the same text. No chunking. Quotes are verified against the full
+presentation (the truncated text is a prefix of it). Every record carries `truncated`, and the number
+of truncated cases is reported per model.
+
+### 11.7 Untrusted output, the gate, abstention
+
+Model output is untrusted. `arms/parse.py` caps it at 16,000 characters, parses it with `json.loads`
+(duplicate keys, NaN/Infinity and over-deep nesting refused, `RecursionError` caught), and requires the
+exact schema shape (exact key set, closed answers, string quotes within the cap). Anything else is the
+typed abstention `malformed_output`: never a crash and never a guess. Nothing is ever evaluated or
+executed. A valid mode-B object becomes candidate facts: `drug_mention` (value `suspect`) from
+`suspect_drug_quote`, `ae_mention` from `adverse_event_quote`, and one item fact per answered question.
+These go through the existing `pipeline.QuoteJsonExtractor` (locates each quote in the input bytes and
+rejects an absent or ambiguous one), then the verifier gate (closed vocabulary; strict byte check of
+section 5), then the Naranjo rulebook with its abstentions (section 6.2). An item whose quote fails is
+dropped (becomes `not_reported`), never repaired.
+
+Consequence, stated in advance: Naranjo question 1 (previous conclusive reports) is answered from the
+literature, which the narrative-only presentation rarely contains. Mode B and the extractors will usually score it
+`not_reported` (0 points), while authors usually give +1. This biases rulebook totals down by up to 1
+point relative to the authors and is reported in the score-error metric.
+
+### 11.8 Metrics
+
+All on the dev cases each arm ran; also on the set of cases common to every arm.
+
+* right / wrong / abstain; **coverage** = answered / n; **selective accuracy** = right / answered;
+  **accuracy (all)** = right / n (abstain counts as not right). 95 % Wilson intervals throughout.
+* **Majority baseline:** every arm is shown next to `majority`; the paired difference in accuracy (all)
+  vs `majority` with a 95 % paired percentile bootstrap (10,000 resamples of cases, seed 106); and the
+  majority's accuracy on the cases the arm chose to answer (selective accuracy is only informative
+  against that).
+* **Per category:** for each gold category, n / right / wrong / abstain and recall with a Wilson
+  interval; the confusion table; **balanced recall** (mean per-category recall over the gold categories
+  present; majority = 1/3).
+* **Risk-coverage:** a curve for arms with a confidence (mode A: renormalised option probability; `v1` / `v2`:
+  the weakest admitted item-fact score); a single point for mode B.
+* **Citation validity (mode B):** admitted / emitted quoted facts, pooled, with the rejection reasons
+  (`quote_absent`, `quote_ambiguous`, `span_not_input_bytes`, vocabulary); and the number of
+  `malformed_output` cases. For `v1` / `v2` it is 1.0 by construction.
+* **Score error** (mode B, `v1`, `v2`): |rulebook total - author total| where the author stated a total.
+* **Cost:** wall seconds per document, prompt tokens (total and evaluated after KV reuse) and generated
+  tokens, model load time; for `v1` / `v2` CPU seconds per document, parameters and peak RSS. Mode A runs first
+  on a case and pays the shared report evaluation; mode B's prompt time is only its task tail.
+* **Replay:** every decision is recomputed from the recorded raw outputs by `arms/score_dev.py`; the
+  sha256 of the per-case decision file is reported and must reproduce.
+
+52 cases give wide intervals (a Wilson interval on 38/52 is about +-12 points). Differences between arms
+of a few cases are not evidence; the report says so.
+
+### 11.9 Cost budget and scope cuts (decided by the pilot, stated before it)
+
+A pilot on 5 dev cases (the first 5 of the seeded order sha256(`adj106-phase3-order:` + PMCID)) measures
+seconds per document per arm. If the full run of all four LLM arms on the 52 dev cases is projected
+above about 10 hours, scope is cut in this order and the cut is reported: (a) longer prompt-eval batch and
+better context packing; (b) Phi on all of dev, Qwen on the first N of the same seeded order; (c) drop
+Qwen mode A. The pilot cases are part of the full run (same prompts, same code).
+
+### 11.10 Runs and records
+
+`arms/run_arms.py` appends one fsync-ed JSON line per (case, model, mode) and skips lines already
+present with the same prompt bundle and model sha256, so a killed run resumes. Each line carries the
+raw completion (mode B) or the option log-probabilities (mode A), token counts, timings, the report
+sha256, `truncated`, the sha256 of the exact prompt token list, and a provenance block (model repo,
+revision, file, sha256, licence; prompt shas; decoding parameters; llama-cpp-python version, its sdist
+sha256 and `llama_print_system_info()`; CPU affinity and nice value). `arms/results/phase3_dev_raw.jsonl`
+commits, per record, the sha256 of the raw output, the token counts and timings, never the raw text: a
+mode-B completion quotes the case report, and the repository's benchmark content policy
+(`code/specs/data/BENCHMARK-CONTENT-POLICY.md`) keeps benchmark item text out of git. The full raw lines
+stay in scratch. Hashes in committed files are full 64-hex digests (the content guard rejects shorter hex
+prefixes that look like item IDs).
+
+### 11.11 Freeze for phase 4
+
+`arms/phase4_freeze.json` records, before any test case is touched: the prompt bundle and per-file
+sha256, the chat formats, the mode-B schema, the decoding parameters, the model files and sha256, the
+llama-cpp-python version, the `v2` (and reference `v1`) weights sha256 and thresholds, and the sha256 of every code file on
+the path (arms, pipeline, rulebook, extractor core, canon, and `freeze.py` itself). Phase 4 may change
+exactly one thing: the split predicate that selects cases (a separate, reviewed test loader). Phase 3 does
+not run test.
+
+Writing and checking the freeze are separate, deliberate steps (`reproduce.sh` does neither):
+
+* `freeze.py write OUT --dev-results results/phase3_dev.json` refuses to replace an existing file unless
+  `--force-new-freeze` is given, and verifies what it wrote.
+* `freeze.py verify phase4_freeze.json --model-dir MODELS --v1-dir V1_EXTRACTOR_DIR` (the function
+  `freeze.verify_freeze`) recomputes every recorded value and raises on any difference. It covers:
+  * the prompts (also against `prompts/FROZEN.json`), the chat formats, the A prefix and schema_b;
+  * the parse limits and decoding parameters;
+  * the model pins and, with `--model-dir`, the GGUF bytes (hashed in 1 MiB chunks);
+  * every code and selector sha256;
+  * the v2 and v1 weights (file bytes, and the parameter digest recomputed from the `.npz` arrays),
+    train_meta and thresholds. `thresholds.json` must agree with `score_dev.V2_THRESHOLDS`;
+  * with `--v1-dir`, v1's code;
+  * the dev results and decision files the freeze refers to, and the freeze file's own digest.
+
+  A check that cannot run (no `--model-dir`, no `--v1-dir`, no `llama_cpp`) is listed as not checked,
+  never as passed, and the CLI then exits 3 unless `--allow-partial` is given. Called as a function,
+  `verify_freeze` raises on a partial check unless `allow_partial=True`. A changed selector is an error
+  unless it now hashes to the exact, pre-reviewed sha256 given with `--expect-selector`. The CLI always
+  checks the files next to `freeze.py` (no `--root`, so a pristine copy cannot vouch for a tampered
+  checkout) and prints the root and freeze path it checked. **Phase 4 calls `verify_freeze` first**,
+  before it loads a model or opens a case, and must also check that `phase4_freeze.json` is the
+  reviewed, committed file (the freeze is anchored by git: its own sha only detects edits after writing).
+* `test_arms.py` holds the negative controls. One changed byte in a prompt, a code file, the thresholds,
+  train_meta, the decision file or the freeze itself is refused, and the untouched freeze verifies.
+
+### 11.12 Expectations (stated before running; reported whatever happens)
+
+* The majority baseline is strong (73 % accuracy on dev) and no arm is expected to beat it with a
+  bootstrap interval excluding zero on 52 cases.
+* Mode B is expected to abstain often: the gate drops paraphrased or non-unique quotes, and a missing
+  `temporal_sequence` or `alternative_causes` makes the rulebook abstain.
+* `v1` is expected to abstain on most cases (phase 2 found low item recall on narrative-only real text).
+  (No expectation was written for `v2` before the LLM run; see 11.13.)
+* Mode A is expected to answer almost always and to over-predict `probable` and `definite`.
+
+### 11.13 Divergences from this section
+
+* **Pilot-driven prompt packing (scope cut (a)).** The first pilot (prompt bundle `a4282a27...`) ran with each
+  mode's long instructions in its task file, so every case re-evaluated ~600 instruction tokens for mode B.
+  With the v2 training job and other sessions sharing the box, Phi-4-mini mode B took ~450 s per case
+  (1.1 generated tokens/s), projecting far beyond 10 hours. Its 1.5 cases of output were discarded unscored.
+  Both modes' full instructions moved into `system.txt` (identical for every case, so evaluated once per
+  run); the task files became one-line mode selectors; `n_batch` 512 -> 2048. The second pilot (bundle
+  `b020f592...`, frozen in `arms/prompts/FROZEN.json` and committed before the full run) projected about
+  6 hours for all four arms, so cuts (b) and (c) were not needed. The instructions' wording is unchanged
+  except that "{drug}" / "{event}" inside the moved text became "the suspect drug" / "the adverse event"
+  and the mode-A sentence order was kept.
+* **Post-hoc diagnostic added:** `category_if_forced` (the rulebook's band with abstention switched off) is
+  reported for `v1`, `v2` and mode B as a labelled diagnostic, because both abstain on most cases. It is not an
+  arm and not frozen.
+* **Raw outputs are not committed** (11.10 first said: committed for redistributable licences). The
+  repository's benchmark content guard forbids benchmark item text in committed files, and quotes are item
+  text; only hashes, token counts and timings are committed.
+* `score_dev.py` was exercised once on the 5 pilot cases as a code check before the full run; those
+  numbers were not used for any decision (the prompts were already frozen).
+* **Extractor v2 became the primary arm after the LLM runs.** Extractor v2 (section 10, PR #21722) merged
+  while the LLM arms were running. On the coordinator's instruction it is scored on the same 52 dev cases as
+  our primary arm, with the thresholds from its own validation selection (item 0.9 / other 0.5); v1 is kept
+  as a reference row. v1's code cannot load in v2's `extractor/`, so `arms/v1_dev.py` imports v1's code from a
+  `git archive` of c18254ff7df (as `extractor/v1_baseline.py` does). Neither extractor was tuned on dev, and
+  the LLM arms, prompts and decoding were not changed.
+* **Freeze enforcement hardened after a security review (no decision changed).**
+  * `--expect-prompts` now defaults to `prompts/FROZEN.json` in `run_arms.py` and `score_dev.py` and
+    cannot be skipped. Before, it was optional, and `reproduce.sh` recomputed the expected value from the
+    live prompts, which compared the prompts with themselves.
+  * `reproduce.sh` no longer writes the freeze. `freeze.py` gained `verify` and an overwrite guard (11.11).
+  * `parse.parse_b` now refuses a quote that has no UTF-8 form, returning `bad_quote:<key>`. Such a quote
+    is a lone UTF-16 surrogate, e.g. from a `\ud800` escape; before, it crashed the scorer instead of
+    becoming `malformed_output`. `parse_b` also refuses a number that overflows to infinity.
+  * `devset.py` hashes `benchmark/canon.py` and checks it against the manifest pin before it executes
+    those same bytes.
+  * `v1_dev.py` imports `devset` before v1's directory is on `sys.path`, and checks where `devset` and
+    `pipeline` were loaded from.
+  * `reproduce.sh` makes WORKDIR an absolute path and refuses one inside the repository.
+
+  Re-scoring the recorded outputs gives a byte-identical `phase3_dev_decisions.jsonl` (sha256
+  `8fa2c13a894210d8ac7259c08c760591caf8cb7e4fded0a077565fb276ae6fcf`). The code shas changed, so
+  `phase4_freeze.json` was regenerated once, deliberately, with `--force-new-freeze`.
+
+### 11.14 Decision: phase 4 on hold
+
+Phase 4 (the one-shot test run) is **not** being run now. The dev results say why:
+
+* On dev, our extractors abstain on 51 of 52 cases, v2 and v1 alike, nearly all with "key fact not
+  reported" (`key_fact_not_reported`: all 51 for v2, 49 of 51 for v1). Each answers one case, and gets it
+  wrong.
+* The v2 extractor admits a `temporal_sequence` fact (Naranjo question 2) in only 4 of the 52 real case
+  narratives. The rulebook cannot answer without it.
+* No LLM arm beats the majority baseline. The best, `qwen-A`, is right on 35 of 52 against majority's 38
+  (difference -5.8 points, paired bootstrap 95 % CI -15.4 to +3.9).
+
+The test split can be used once. Running it now would spend it on an arm that dev already shows is broken.
+So phase 4 waits until the extractor's recall on real case narratives is fixed (using training and
+validation data, never the test split). The freeze will then be regenerated with
+`freeze.py write ... --force-new-freeze`, because the new code and weights are a deliberate change. It will
+be checked with `freeze.py verify` before any test case is opened. Until then `phase4_freeze.json` records
+the phase-3 state, and verifying it is how a later change is detected.
 
 ## 12. Phase 2c: real-narrative silver span labels (`training/silver/`, tier `real_silver`)
 

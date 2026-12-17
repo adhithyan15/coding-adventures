@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import pytest
-
 from starlark_ast_to_bytecode_compiler.opcodes import (
     AUGMENTED_ASSIGN_MAP,
     BINARY_OP_MAP,

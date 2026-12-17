@@ -283,6 +283,16 @@ impl<'a> Claim<'a> {
         c
     }
 
+    /// A `refine` claim over a system with no reset pin (VER04y 6.1, 7.2): it cites no other
+    /// claim. The driver proves two rows, `<id>/init` and `<id>/refine`, the second citing the
+    /// first. Run it with [`crate::prove_system`]; over a netlist it is refused (`HW10`: a
+    /// netlist claim cites its invariant and its second-form reset).
+    pub fn refine_of_system(id: &str, r: &'a crate::Refinement<'a>) -> Claim<'a> {
+        let mut c = Claim::transition(Kind::Refine, id, &r.source);
+        c.refinement = Some(r);
+        c
+    }
+
     /// An `invariant` claim (VER18 5.5, 1-induction). Add its conjuncts with
     /// [`PredicateClaim::with_conjunct`] (at least one). `rst` is the reset predicate of the
     /// base case (over input bits only). Every conjunct `P_j` gets a `base_j` row and a

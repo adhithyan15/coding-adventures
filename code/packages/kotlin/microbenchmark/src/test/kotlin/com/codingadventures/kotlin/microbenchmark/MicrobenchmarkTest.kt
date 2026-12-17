@@ -17,6 +17,17 @@ fun main(args: Array<String>) {
     suite.test("collectorScheduleAndFailures", t::collectorScheduleAndFailures)
     suite.test("reportCodecKeepsInt64AndRejectsTampering", t::reportCodecKeepsInt64AndRejectsTampering)
     suite.test("canonicalFixtureAndNativeCli", t::canonicalFixtureAndNativeCli)
+    // ReportCodecFormatTest pins the report writer's exact bytes and the reader's limits.
+    val f = ReportCodecFormatTest()
+    suite.test("format/writesTheJacksonPrettyPrinterLayoutWithEscapedStrings", f::writesTheJacksonPrettyPrinterLayoutWithEscapedStrings)
+    suite.test("format/writesEmptyArraysIntervalsExponentsAndQuotedNonFiniteNumbers", f::writesEmptyArraysIntervalsExponentsAndQuotedNonFiniteNumbers)
+    suite.test("format/rejectsRepeatedKeysAtAnyDepthIncludingEscapedSpellings", f::rejectsRepeatedKeysAtAnyDepthIncludingEscapedSpellings)
+    suite.test("format/refusesInputJacksonAlsoRefusedAndWhatJsonValueCannotRepresent", f::refusesInputJacksonAlsoRefusedAndWhatJsonValueCannotRepresent)
+    suite.test("format/refusesTooManyValuesBeforeParsingNegativeControl", f::refusesTooManyValuesBeforeParsingNegativeControl)
+    suite.test("format/refusesTokenDenseInvalidTextBeforeLexingNegativeControl", f::refusesTokenDenseInvalidTextBeforeLexingNegativeControl)
+    suite.test("format/refusesRunsTheLexerWouldSplitBeforeLexingNegativeControl", f::refusesRunsTheLexerWouldSplitBeforeLexingNegativeControl)
+    suite.test("format/valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings", f::valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings)
+    suite.test("format/repeatedKeysAreFoundWhateverEscapesSpellThem", f::repeatedKeysAreFoundWhateverEscapesSpellThem)
     exitProcess(L0Runner.runMain(suite, args))
 }
 

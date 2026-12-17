@@ -1,0 +1,149 @@
+{
+  "slug": "unix-history",
+  "name": "Unix History Simulator",
+  "line": "Machines",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/unix-history-simulator/tests/replay.rs",
+      "note": "3 integration tests (lowest_slot_and_independent_offsets, invalid_lookup_and_syscalls, shared_traces) passed when run for this page, exit code 0, about 16 seconds including compilation. shared_traces includes the shared fixture file at compile time and replays it. The library, binary and doc-test targets hold 0 tests"
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/specs/HOS-BACKLOG.md",
+      "note": "the lanes share one oracle, specs/fixtures/historical-unix-v1/file-read.json: 9 cases of shell command, console output and ordered syscall events. Each lane implements the transitions itself and replays them. 19 lane directories exist (counted with ls). The backlog records replays of all 9 cases for the C, C++, Java, Lua, C#, F#, Dart, Kotlin, Elixir, Haskell, OCaml and Swift lanes, some with CI or Windows validation still pending; only the Rust lane was run for this page, so lane agreement is read from the backlog, not re-measured"
+    },
+    {
+      "badge": "Property/Fuzz",
+      "path": "code/packages/typescript/unix-history-simulator/tests/core.test.ts",
+      "note": "10 test cases (counted with grep for it( at the start of a line), including one that checks 128 seeded longer histories against an independent descriptor model and one that fuzzes 1024 mutated commands with deterministic bytes, plus a SAT-solver check imported from the repository's own solver. These were read, not run: the npm dependencies are not installed in the checkout used for this page"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/programs/typescript/unix-history-simulator/tests/browser.test.ts",
+      "note": "5 test cases for the browser controls in a DOM environment (counted with grep, not run for this page)"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/typescript/os-architecture-simulator",
+      "note": "the reusable semantic OS engine, synthetic board and bounded RV32I machine behind the workbench's profile and CPU panels. Its README says package unit tests stay self-contained and the shared profile, board and RV32I fixtures are replayed by build-only verifiers; not run for this page"
+    }
+  ],
+  "pitch": "An original, step-by-step model of a First Edition Unix file read, from path lookup through inode, descriptor, offset and end-of-file, with a browser workbench and 19 language-lane directories that replay one shared 9-case fixture.",
+  "why": "Unix existed on the PDP-7 before its first published manual, and that manual (November 1971) describes the PDP-11/20 system. HOS00 picks the smallest scene that shows why the design mattered: reading a file through a directory entry, an inode, a descriptor, an offset and a read that returns zero bytes at the end. Every transition is deterministic and visible, so a learner can step through one modeled syscall at a time, and a second implementation in any language can be checked against the same recorded trace. It is a teaching model, not a Unix: it does not execute PDP-11 instructions or recreate a disk format, a historical shell or a syscall ABI.",
+  "how": [
+    "Three small components with written contracts. A read-only file system resolves paths from the root (repeated slashes, dot and dot-dot are supported, and walking through a regular file fails). A descriptor table hands out the lowest free slot, starts each offset at zero and keeps independent offsets for concurrent opens of the same inode. A kernel sequences open, read, close and list, and a shell layer maps command text to those operations.",
+    "A portable fixture. file-read.json holds 9 cases: cat /hello (reads of 8, 5 and then 0 bytes), cat /empty, ls /etc, a missing path (ENOENT), a path with doubled slashes and dot-dot, a path through a file (ENOTDIR), cat on a directory (EISDIR), a missing argument and a blank line. A lane is complete for the milestone only when its own code replays the cases; the shell, kernel and component transitions are kept separate in each lane.",
+    "Evidence beyond examples. HOS00 asks for unit cases, bounded exhaustive descriptor histories, seeded longer histories compared with an independent model, deterministic fuzzing of the shell and kernel, and a bounded SAT-solver check of lowest-free allocation with a deliberately faulty control. The TypeScript library tests contain the seeded-history, fuzz and SAT pieces. Its own words: these checks cover the named domains, not full Unix compatibility.",
+    "A browser workbench. A Vite app renders the console, syscall trace and open descriptors. Step executes one modeled syscall and Run completes the command. Further panels step two synthetic OS policies (a batch monitor and a protected message scheduler) and a bounded RV32I machine on synthetic boards, with an optional mode that advances the repository's real five-stage TypeScript Core one cycle at a time.",
+    "Reuse. The file system, descriptor table and kernel are separate libraries, so a caller can use them without the shell. Rust, Go, Perl and Ruby also ship a command-line adapter that prints the same JSON trace; the Rust one was run for this page. The WebAssembly lane is a guest module run by a host engine, with the Node adapter being test infrastructure only.",
+    "Deployment. A workflow builds, tests and publishes the app to GitHub Pages under unix-history/ on pushes to main, pull requests only build and test, and a relocatable-bundle check fails on root-absolute or missing asset URLs. The products site already lists the route /unix-history/ among its deployed routes."
+  ],
+  "demo": {
+    "kind": "app",
+    "href": "/coding-adventures/unix-history/",
+    "label": "Open the Unix History Simulator"
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p unix-history-simulator",
+      "expected": "Exit code 0. The tests/replay.rs target prints three tests ok and test result: ok. 3 passed; 0 failed. The library, binary and doc-test targets report 0 tests. About 16 seconds on a first build."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo run --offline -q -p unix-history-simulator -- cat /hello",
+      "expected": "Exit code 0. Prints a JSON object with five events (open /hello as inode 2 on descriptor 0; reads of 8, 5 and 0 bytes taking the offset 0 to 8 to 13 and staying at 13; close of descriptor 0) and the output field \"Hello, Unix!\\n\"."
+    },
+    {
+      "cmd": "cd code/specs/fixtures/historical-unix-v1 && python3 -c \"import json;print(len(json.load(open('file-read.json'))))\"",
+      "expected": "Prints 9, the number of shared replay cases."
+    },
+    {
+      "cmd": "ls -d code/packages/*/unix-history-simulator code/packages/*/unix_history_simulator | wc -l",
+      "expected": "Prints 19: one directory per lane (c, cpp, csharp, dart, elixir, fsharp, go, haskell, java, kotlin, lua, ocaml, perl, python, ruby, rust, swift, typescript, wasm). A directory existing is not evidence that the lane passes."
+    }
+  ],
+  "limitations": [
+    "It is a semantic teaching model of one scenario, not Unix. HOS00 says it does not execute PDP-11 instructions or recreate a disk format, historical shell, syscall ABI or exact utility output, and its ls is a teaching directory-list request rather than a historical syscall.",
+    "The scope is a read-only in-memory image and the commands cat and ls. Process IDs, fork, exec, wait, descriptor inheritance and pipes are listed in the backlog as queued (HOS-004) and are not in the 9-case fixture; DOS-style operations (HOS-006) are queued too. HOS04a and HOS05 write contracts for a process table and a GM-NAA batch monitor, which are separate from this fixture.",
+    "The backlog describes its own acceptance claims as unverified until reviewed, and several lane rows say Windows execution or ordered CI validation is pending. Only the Rust lane was run for this page, and the TypeScript tests were not run because their dependencies are not installed here.",
+    "The deployed app was not opened for this page: the environment used could not reach github.io, so only the deploy workflow and the site's route list were checked. Whether the page is up today is unconfirmed.",
+    "The RV32I machine is a synthetic board, not a PDP-11, and the optional Core-cycle mode uses the TypeScript Core's own timing; the program README says it is not a claim of historical cycle fidelity. The spec HOS07b1 still says specification only, while the program README and source describe the mode as present, so its status should be rechecked.",
+    "The program README links to a spec named HOS03b2-browser-workbench.md that is not tracked in code/specs, so that link is dead.",
+    "The C, C++, Java and Lua lanes ship no command-line adapter by design (HOS-002a deferred output capabilities), and the library packages hold in-memory images with empty capability profiles.",
+    "There is no hosted documentation and no screenshot yet, and nothing is published to a package registry."
+  ],
+  "timeline": [
+    {
+      "pr": 20158,
+      "date": "2026-11-27",
+      "note": "HOS00 foundation: reusable First Edition Unix simulator, portable fixtures and the TypeScript browser demo."
+    },
+    {
+      "pr": 20202,
+      "date": "2026-11-27",
+      "note": "C, C++, Java and Lua library ports."
+    },
+    {
+      "pr": 20214,
+      "date": "2026-11-27",
+      "note": "C# and F# library ports."
+    },
+    {
+      "pr": 20215,
+      "date": "2026-11-27",
+      "note": "Dart and Kotlin library ports."
+    },
+    {
+      "pr": 20216,
+      "date": "2026-11-27",
+      "note": "Elixir and Haskell library ports."
+    },
+    {
+      "pr": 20223,
+      "date": "2026-11-27",
+      "note": "OCaml and Swift library ports."
+    },
+    {
+      "pr": 20253,
+      "date": "2026-11-28",
+      "note": "Bounded WebAssembly Unix guest."
+    },
+    {
+      "pr": 20273,
+      "date": "2026-11-28",
+      "note": "Unix and RISC-V simulations run in the browser."
+    },
+    {
+      "pr": 20561,
+      "date": "2026-12-01",
+      "note": "Canonical OS profiles replay in the browser workbench."
+    },
+    {
+      "pr": 20594,
+      "date": "2026-12-01",
+      "note": "Deployment of the app to GitHub Pages (PF-032)."
+    }
+  ],
+  "paths": [
+    "code/specs/HOS00-historical-os-simulator.md",
+    "code/specs/HOS-BACKLOG.md",
+    "code/specs/HOS03-modular-os-simulation.md",
+    "code/specs/HOS03e-wasm-unix-guest.md",
+    "code/specs/HOS07b1-browser-live-core-cycle-view.md",
+    "code/packages/rust/unix-history-simulator",
+    "code/packages/typescript/unix-history-simulator",
+    "code/packages/go/unix-history-simulator",
+    "code/packages/wasm/unix-history-simulator",
+    "code/packages/typescript/os-architecture-simulator",
+    "code/programs/typescript/unix-history-simulator",
+    ".github/workflows/deploy-unix-history.yml"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": [],
+  "measuredAt": {
+    "sha": "8c0683c5d06",
+    "date": "2026-12-15"
+  }
+}

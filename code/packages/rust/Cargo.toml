@@ -747,6 +747,7 @@ members = [
     "swf-conformance-corpus",
     "sprite-oam",
     "tilemap2d",
+    "camera2d-viewport",
     "rpg-grid-world",
     "paint-vm-ascii",
     "paint-vm-cairo",
@@ -1364,6 +1365,7 @@ members = [
     "ingot4-netlist",
     "ingot4-oracles",
     "ingot4-isa",
+    "ingotg1-isa",
     "hnl-flat",
     "hnl-verilog",
     "hnl-aig",
@@ -1626,4 +1628,5 @@ members = [
   "sim-gba-ppu-dma",
   "sim-gba-audio-timer",
   "physics2d-kinematic",
+  "game-anim-tick",
 ]
