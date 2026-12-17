@@ -26,6 +26,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   spelled like an option is refused. Git reads the null device as standard
   input and starts without a shell, and every call has a 30-second deadline.
   A blocked git costs one deadline, not one per step.
+- On Unix, git starts in a session of its own, with no controlling
+  terminal, and every inherited descriptor above 2 is closed. So a config
+  include of `/dev/tty` or `/dev/fd/N` cannot read the build tool's input.
+  Python's `close_fds=True` does the same.
 
 ### Fixed
 
@@ -37,6 +41,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 - **An unreadable `ci.yml` patch now means a full rebuild with every
   toolchain.** This covers no answer, an empty patch for a listed file, a
   timeout, or a header with no hunk (binary, mode-only).
+- **A changed `ci.yml` line that looks like a file header is now
+  classified.** Inside a hunk, a removed `-- x` reads `--- x` and an added
+  `++ x` reads `+++ x`. These were skipped as headers, so the edit went
+  unread. Only lines between `diff --git` and the first `@@` are skipped
+  now.
 - **No change list now means a full rebuild.** Before, a git failure (an
   unknown `--diff-base`, a missing object) printed "No packages changed"
   and built nothing. The new `GitDiff::change_list` returns undef for "no
@@ -45,7 +54,7 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ### Added
 
-- `t/18-gitexec.t` adds 30 tests. Each trap is planted in a real repository
+- `t/18-gitexec.t` adds 33 tests. Each trap is planted in a real repository
   and first fools a plain git (the negative control). Layer tests show each
   setting holds on its own, and a ratchet allows only `GitExec.pm` and
   `Executor.pm` to start programs.

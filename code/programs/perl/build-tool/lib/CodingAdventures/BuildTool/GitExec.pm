@@ -99,10 +99,13 @@ package CodingAdventures::BuildTool::GitExec;
 # of a revision or option can turn it into a working-tree diff. Its options
 # come from a fixed list.
 #
-# Git starts without a shell (the list form of IPC::Open3), with the null
-# device as standard input, so a configuration include of /dev/stdin cannot
-# read the build tool's input. Every call has a deadline; a git that blocks
-# (a FIFO include, say) is killed and the call reports timed_out.
+# Git starts without a shell, with the null device as standard input, so a
+# configuration include of /dev/stdin cannot read the build tool's input.
+# On Unix it also starts in a session of its own (no controlling terminal,
+# so an include of /dev/tty reads nothing) with every inherited descriptor
+# above 2 closed (so an include of /dev/fd/3 reads nothing either). Every
+# call has a deadline; a git that blocks (a FIFO include, say) is killed and
+# the call reports timed_out.
 #
 # Every call returns a result hash:
 #
@@ -111,16 +114,19 @@ package CodingAdventures::BuildTool::GitExec;
 # ok is true only when git exited 0 within the deadline. Callers treat
 # anything else as "no answer" and build more, never less.
 #
-# Known gap: the deadline uses select() on pipes, which native Windows Perl
-# does not support. CI does not run the Perl build tool on Windows
-# (ci.yml skips it); there the call has no deadline.
+# Known gap: native Windows Perl has no fork() worth the name and no
+# select() on pipes. There git starts through IPC::Open3 (no new session,
+# inherited descriptors kept), and select() most likely reports nothing
+# ready, so each call would spin to its deadline and report timed_out: a
+# full rebuild, slowly. CI does not run the Perl build tool on Windows
+# (ci.yml skips it).
 
 use strict;
 use warnings;
 use File::Spec ();
 use IO::Select ();
 use IPC::Open3 qw(open3);
-use POSIX qw(WNOHANG);
+use POSIX ();
 use Symbol qw(gensym);
 use Time::HiRes ();
 
@@ -186,6 +192,8 @@ my %MESSAGE = (
     no_merge_base    => 'no merge base',
     no_null_device   => 'cannot open the null device: %s',
     start_failed     => 'cannot start git: %s',
+    no_pipe          => 'cannot make a pipe: %s',
+    no_fork          => 'cannot fork: %s',
 );
 
 # git_args -- git's full argument list after `git -C <root>`.
@@ -279,6 +287,73 @@ sub _resolve_commit {
     return ($result->{ok} && $oid =~ $OBJECT_ID) ? $oid : _failure($MESSAGE{unresolved});
 }
 
+# _spawn -- start @argv with the null device as standard input and two
+# fresh pipes as standard output and error. Returns ($pid, $out, $err) or
+# dies.
+#
+# On Unix the child, before it execs git:
+#
+#   setsid()                    leaves the build tool's session, so git has
+#                               no controlling terminal to open as /dev/tty
+#   dup2 null, out, err → 0-2   its only standard streams
+#   close every fd above 2      nothing the build tool inherited (a pipe, a
+#                               file its own parent passed down) reaches git
+#   %ENV = git_env()            the hardened environment
+#   exec { 'git' } ...          no shell; on failure, _exit(127) at once, so
+#                               no END block or test harness runs twice
+sub _spawn {
+    my (@argv) = @_;
+    open(my $null, '<', File::Spec->devnull())
+        or die sprintf($MESSAGE{no_null_device}, $!) . "\n";
+
+    if ($^O eq 'MSWin32') {
+        my ($out, $err) = (gensym, gensym);
+        local %ENV = git_env();
+        my $pid = open3('<&' . fileno($null), $out, $err, @argv);
+        close($null);
+        return ($pid, $out, $err);
+    }
+
+    pipe(my $out, my $out_w) or die sprintf($MESSAGE{no_pipe}, $!) . "\n";
+    pipe(my $err, my $err_w) or die sprintf($MESSAGE{no_pipe}, $!) . "\n";
+    my %env = git_env();
+    my $pid = fork();
+    die sprintf($MESSAGE{no_fork}, $!) . "\n" unless defined $pid;
+
+    if ($pid == 0) {
+        eval {
+            POSIX::setsid();
+            POSIX::dup2(fileno($null),  0) // die;
+            POSIX::dup2(fileno($out_w), 1) // die;
+            POSIX::dup2(fileno($err_w), 2) // die;
+            POSIX::close($_) for _open_descriptors_above_2();
+            %ENV = %env;
+            exec { $argv[0] } @argv;
+        };
+        POSIX::_exit(127);
+    }
+
+    close($null);
+    close($out_w);
+    close($err_w);
+    return ($pid, $out, $err);
+}
+
+# _open_descriptors_above_2 -- the child's open descriptors above 2, from
+# /proc/self/fd (Linux) or /dev/fd (macOS, BSD); without either, every
+# number up to the descriptor limit (at most 65536).
+sub _open_descriptors_above_2 {
+    for my $dir ('/proc/self/fd', '/dev/fd') {
+        next unless opendir(my $dh, $dir);
+        my @fds = grep { /\A[0-9]+\z/ && $_ > 2 } readdir($dh);
+        closedir($dh);
+        return @fds;
+    }
+    my $max = POSIX::sysconf(POSIX::_SC_OPEN_MAX()) || 1024;
+    $max = 65536 if $max > 65536;
+    return 3 .. $max - 1;
+}
+
 sub _failure {
     my ($reason) = @_;
     return { stdout => '', stderr => $reason, ok => 0, timed_out => 0 };
@@ -298,15 +373,8 @@ sub _capture {
     my ($cwd, $subcommand, $args, $timeout) = @_;
     $timeout = $DEFAULT_TIMEOUT unless defined $timeout;
 
-    open(my $null, '<', File::Spec->devnull())
-        or return _failure(sprintf($MESSAGE{no_null_device}, $!));
-    my ($out, $err) = (gensym, gensym);
-    my $pid = eval {
-        local %ENV = git_env();
-        open3('<&' . fileno($null), $out, $err,
-            'git', '-C', $cwd, git_args($subcommand, @{$args}));
-    };
-    close($null);
+    my @argv = ('git', '-C', $cwd, git_args($subcommand, @{$args}));
+    my ($pid, $out, $err) = eval { _spawn(@argv) };
     return _failure(sprintf($MESSAGE{start_failed}, $@ || 'unknown error'))
         unless $pid;
 

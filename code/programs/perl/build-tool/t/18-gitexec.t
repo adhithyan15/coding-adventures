@@ -326,6 +326,31 @@ hostile 'git reads the null device, not the build tool standard input' => sub {
     ok($result->{ok}, 'git answered');
 };
 
+hostile 'git gets no descriptor the build tool inherited' => sub {
+    # A descriptor the build tool inherited from its own parent is not
+    # close-on-exec. A config include of /dev/fd/N would read it. Here it
+    # holds a line git cannot parse, so reading it makes git fail.
+    my ($h) = @_;
+    skip_all('no /dev/fd') unless -d '/dev/fd';
+    my $file = $h->root . '/inherited';
+    $h->write_abs($file, "this is [not config\n");
+    my $inherited;
+    {
+        local $^F = 10_000;    # descriptors opened here stay open across exec
+        open($inherited, '<', $file) or die "open: $!";
+    }
+    my $fd = fileno($inherited);
+    $h->git('config', 'include.path', "/dev/fd/$fd");
+    my (undef, $err, $status) = $h->plain(['rev-parse', '--git-dir']);
+    isnt($status, 0, "negative control: a plain git read descriptor $fd");
+    like($err, qr/bad config|config/i, 'negative control: it failed on the inherited line');
+    seek($inherited, 0, 0);
+    my $result = CodingAdventures::BuildTool::GitExec::run_git(
+        $h->dir, 'rev-parse', ['--git-dir'], timeout => 5);
+    ok($result->{ok}, "the build tool's git never saw descriptor $fd: $result->{stderr}");
+    close($inherited);
+};
+
 subtest 'a missing git or directory is a failure, not a crash' => sub {
     my $result = CodingAdventures::BuildTool::GitExec::run_git(
         "$Bin/no-such-directory", 'rev-parse', ['HEAD'], timeout => 5);
@@ -379,7 +404,7 @@ subtest 'the ratchet detects planted launches' => sub {
         'system "ls";', 'exec("ls");', 'my $pid = fork();', 'open3($i, $o, $e, "ls");',
         'open(my $fh, "-|", "ls");', "open(my \$fh, '|-', 'ls');", 'open(my $fh, "ls |");',
         'open(my $fh, "| ls");', 'IPC::Run::run(["ls"]);', 'eval "system 1";',
-        'my @cmd = ("git", "status");',
+        'my @cmd = ("git", "status");', 'POSIX::_exit(0) unless fork;',
     ) {
         is([ launch_sites("use strict;\n$planted\n") ], [2], $planted);
     }

@@ -127,8 +127,17 @@ sub analyze_patch {
     my %toolchains;
     my @hunk;
 
+    # A file header runs from "diff --git" to the first "@@". Only its lines
+    # are skipped: inside a hunk, a removed line "-- x" reads "--- x" and an
+    # added line "++ x" reads "+++ x", and those are changes to classify.
+    my $in_header = 0;
     for my $line (split /\n/, $patch // q{}) {
+        if ($line =~ /^diff --git /) {
+            $in_header = 1;
+            next;
+        }
         if ($line =~ /^@@/) {
+            $in_header = 0;
             my ($hunk_toolchains, $unsafe) = _classify_hunk(\@hunk);
             return { toolchains => {}, requires_full_rebuild => 1 } if $unsafe;
             %toolchains = (%toolchains, %{$hunk_toolchains});
@@ -136,7 +145,7 @@ sub analyze_patch {
             next;
         }
 
-        next if $line =~ /^(?:diff --git |index |--- |\+\+\+ )/;
+        next if $in_header;
         push @hunk, $line;
     }
 

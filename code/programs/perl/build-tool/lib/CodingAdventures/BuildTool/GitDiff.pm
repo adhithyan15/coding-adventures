@@ -97,7 +97,8 @@ sub change_list {
 }
 
 # changed_files -- The files changed since diff_base, as a list; empty when
-# there is no change list. Use change_list to tell the two apart.
+# there is no change list. Never decide anything from it: an empty list
+# here can mean "git gave no answer". Decisions use change_list.
 sub changed_files {
     my ($self) = @_;
     my $files = $self->change_list();
@@ -111,6 +112,8 @@ sub changed_files {
 #   "a/x.pm\0b/y"       ->  ()              (cut short; see below)
 #
 # Nothing is trimmed: spaces and newlines are legal parts of a file name.
+# Like changed_files, the empty list here can mean "cut short"; decisions use
+# parse_nul_paths_or_undef.
 sub parse_nul_paths {
     my ($output) = @_;
     my $paths = parse_nul_paths_or_undef($output);

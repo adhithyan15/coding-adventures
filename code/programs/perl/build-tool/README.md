@@ -306,7 +306,7 @@ t/13-resolution-utf8.t shared fixtures — strict Lua rockspec UTF-8, CLI diagno
 t/14-toolchain-detection.t all 11 neutral extra-CI toolchain snapshots and limits
 t/15-graph-diff.t  exact eight graph and twelve diff-selection fixtures plus bounds
 t/17-cargo-link-tables.t 46 Cargo manifest shapes, byte BOM/CRLF, duplicate and rename edges
-t/18-gitexec.t     30 cases — hardened git: planted programs, no fetch, hidden
+t/18-gitexec.t     33 cases — hardened git: planted programs, no fetch, hidden
                    changes, fail-closed answers, deadlines, launch ratchet
 ```
 
