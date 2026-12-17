@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "pipeline": "coding-adventures-products",
   "reproducible": true,
-  "contentId": "sha256:b68fc3b68fa0e9a55467a6622dedbe7e6fb6e261a6445312d1fa6dbe02607a45",
+  "contentId": "sha256:193023f3f529e4faccb31a0e803ebda3029cce277eb87bb09325ca81f5d011da",
   "stages": [
     {
       "id": "source",
@@ -41,18 +41,18 @@
     },
     {
       "path": "factory/index.html",
-      "bytes": 61658,
-      "sha256": "ae69053a268957470afc1cddbbfb617b11df26ee03e40dd67f0dcef8e4ae48ea"
+      "bytes": 61963,
+      "sha256": "86b241882f3856370ee28179b400470b0fc18ae11f2750583d752e58a8580b01"
     },
     {
       "path": "factory/lessons/index.html",
-      "bytes": 63362,
-      "sha256": "ef55379f95d35b5018a49d4b107f86ca8a60b228ec5ec1d9165117200feb0c5d"
+      "bytes": 63248,
+      "sha256": "a3268f05ba5357566fa51f01b500c55ee66355172052e2f3fa1ab20994601db3"
     },
     {
       "path": "factory/now-building/index.html",
-      "bytes": 41593,
-      "sha256": "30a2e856c36f33bc948db4498e5d3a59fd777633f020c5c563a6e86a716dfb5a"
+      "bytes": 42117,
+      "sha256": "b2e3603e2ebb7e95c499fe98887d67cb7fbac4ff4cc03966cca374a985ea542b"
     },
     {
       "path": "factory/playbook/index.html",
@@ -171,8 +171,8 @@
     },
     {
       "path": "products/crypto-primitives/index.html",
-      "bytes": 32350,
-      "sha256": "f3a6e94cbb3f4802d736ec709873d180975edb76c69fbeb294d934c19447ef1e"
+      "bytes": 32866,
+      "sha256": "2656b5d4e8abc5602252270776e5469b1da5c935e1b37d2afec9d346426c09fd"
     },
     {
       "path": "products/dartmouth-basic/index.html",
@@ -276,8 +276,8 @@
     },
     {
       "path": "products/kiln/index.html",
-      "bytes": 31738,
-      "sha256": "a73e6d7e4270461199dd5a590e1d6d3e331addbbdb59b365ab634277156a176a"
+      "bytes": 31936,
+      "sha256": "b2b706af6d7fd489d76358b24035e2bbec7242bca3ac05d13893031a69e4c7dc"
     },
     {
       "path": "products/lang-platform/docs/compiler-paths/index.html",
@@ -331,13 +331,13 @@
     },
     {
       "path": "products/nib/index.html",
-      "bytes": 36755,
-      "sha256": "993511ff8f5a64d72d98cdf0e5f3836a53ee790a025b44582f3ce45638faba2e"
+      "bytes": 36782,
+      "sha256": "98aa23b115ba19b5112ba2b27d174c0bbcbde7752a765b60d280c5ba6dd98c29"
     },
     {
       "path": "products/nibble-4/index.html",
-      "bytes": 45313,
-      "sha256": "56be387d90917ff5571cd1be0c03d32e7b50e86a5d5fc7c22be1a253cabdd22c"
+      "bytes": 45543,
+      "sha256": "7cf65eb45850f733ae2e0ccfd2b2f95111c3fc2d77e576f595f3710771de7978"
     },
     {
       "path": "products/package-index/a/index.html",
@@ -10846,8 +10846,8 @@
     },
     {
       "path": "products/release-pipeline/index.html",
-      "bytes": 34699,
-      "sha256": "b082cc5cdc5425a1a37e4ce6aaf52a8412ffb2a4d6196dd02b7cd787cad49234"
+      "bytes": 34189,
+      "sha256": "60d6586b31176065b2323ada44ebd134b8d623913fd734a3e2d28a0c86a480c5"
     },
     {
       "path": "products/safex/index.html",
@@ -10876,8 +10876,8 @@
     },
     {
       "path": "products/tls-x509/index.html",
-      "bytes": 30255,
-      "sha256": "63a4b18d118ad8ce86730cecfa39c94d0a43e675f9d06a5bb44c6650cf3de772"
+      "bytes": 31044,
+      "sha256": "275fbf80c833d03a72ed3c0cfd64408b7d626e40340e0e762bfada84fac3cf99"
     },
     {
       "path": "products/trestle/index.html",
