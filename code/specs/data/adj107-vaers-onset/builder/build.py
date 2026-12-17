@@ -109,7 +109,7 @@ def build(zip_bytes: bytes, manifest: dict) -> tuple[list[dict], dict]:
             "numdays": nd,
             "label": None if label is None else label.__dict__,
             "reason": reason,
-            "a0": None if a0 is None else {"days": a0[0], "tol": a0[1], "byte_start": a0[2], "byte_end": a0[3]},
+            "a0": None if a0 is None else {"lo": a0[0], "hi": a0[1], "byte_start": a0[2], "byte_end": a0[3]},
             "vax_date_span": None if same else onset.date_label(text, vd),
             "onset_date_span": None if same else onset.date_label(text, od),
             "manufacturer": bool((r.get("SPLTTYPE") or "").strip()),
@@ -126,11 +126,10 @@ def build(zip_bytes: bytes, manifest: dict) -> tuple[list[dict], dict]:
             c[f"label_family_{label.family}"] += 1
         if nd is not None:
             c[f"p_all_{split}"] += 1
-            res = onset.score(None if a0 is None else a0[0], 0 if a0 is None else a0[1], nd)
+            res = onset.score(None if a0 is None else (a0[0], a0[1]), nd)
             c[f"a0_{split}_{res}"] += 1
             if label is not None:
-                res_l = onset.score(None if a0 is None else a0[0], 0 if a0 is None else a0[1], nd)
-                c[f"a0_label_{split}_{res_l}"] += 1
+                c[f"a0_label_{split}_{res}"] += 1
         if rec["vax_date_span"] is not None:
             c["vax_date_labels"] += 1
         if rec["onset_date_span"] is not None:

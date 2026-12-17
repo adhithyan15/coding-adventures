@@ -15,14 +15,14 @@ network or randomness, so the same report always gives the same bytes (README 2.
 
 The pipeline for one report, as a picture:
 
-    narrative --PHRASE--> candidate phrases --stated()--> (days, tolerance) each
+    narrative --PHRASE--> candidate phrases --stated()--> [lo, hi] days each
                                  |
                                  +-- context filter (same sentence; nearest cue decides)
                                  |
     NUMDAYS ----agrees?----------+--> exactly one agreeing phrase that passes the filter
                                          => onset_interval label (UTF-8 byte span)
 
-    A0 (no NUMDAYS):  exactly one candidate that passes the filter => answer its days
+    A0 (no NUMDAYS):  exactly one candidate that passes the filter => answer its [lo, hi]
                       anything else                                 => abstain
 """
 
@@ -33,60 +33,98 @@ import re
 from dataclasses import dataclass
 
 # ---------------------------------------------------------------------------------------
-# 1. The interval grammar (README 4.2 step 2).
+# 1. The interval grammar (README 4.2 step 2), revision G2 (README 4.6).
 #
-# The three alternatives are those of feasibility/interval_agreement.py (whose digest is
-# pinned in README 3.1), so the label counts can be traced back to the feasibility counts.
-# One change, from the round-1 audit (README 4.5): a number right after "<digit>." is the
-# fraction of a decimal ("3.5 hours from" is not "5 hours from"), so it does not start a
-# phrase. Each match is turned into (days, tolerance):
+# The three alternatives start from those of feasibility/interval_agreement.py (whose
+# digest is pinned in README 3.1). Each match states an *interval of days* [lo, hi]: the
+# onset happened lo to hi calendar days after vaccination. A phrase agrees with NUMDAYS
+# when lo <= NUMDAYS <= hi.
 #
-#     phrase                                  days        tolerance
-#     "N days after/post/following/..."       N           0
-#     "next/following day|morning|..."        1           0
-#     "same day|morning|..."                  0           0
-#     "within N minutes/hours"                0           0
-#     "N minutes ..."                         0           1
-#     "N hours ...", N < 24                   0           1
-#     "N hours ...", N >= 24                  N div 24    1
-#     "N weeks ..."                           7N          3
+#     phrase                                      [lo, hi]
+#     "N days after/post/following/later/from"    [N, N]
+#     "A to B days after" (also "A-B", "A or B")  [A, B]
+#     "less than / under N days after"            [0, N]
+#     "next/following day|morning|..."            [1, 1]
+#     "same day|morning|..."                      [0, 0]
+#     "within N minutes"                          [0, 0]
+#     "within N hours", "within a few hours"      [0, 1]     (can cross midnight)
+#     "N minutes ..."                             [0, 1]
+#     "N hours ...", N < 24                       [0, 1]
+#     "N hours ...", N >= 24                      [N div 24 - 1, N div 24 + 1], lo >= 0
+#     "less than N hours ..."                     [0, ceil(N / 24)]
+#     "N weeks ..."                               [7N - 3, 7N + 3]
+#     "less than N weeks ..."                     [0, 7N]
+#
+# Changes from the feasibility grammar, each found by an audit, never by tuning on dev:
+#   * a number right after "<digit>." is a decimal fraction ("3.5 hours from" is not
+#     "5 hours from"): round-1 label audit (README 4.5);
+#   * "less than/under", ranges, and "within N hours" crossing midnight: the A0 error
+#     diagnostic (README 4.6), where 21 of 50 sampled A0 "wrongs" were these mis-readings.
+# (lo, hi) is the same information as the spec's (days, tolerance), written as two ends
+# because a bound ("less than a week") is not symmetric.
 # ---------------------------------------------------------------------------------------
 
 NUM = {"one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8,
        "nine": 9, "ten": 10, "a": 1}
+_N = r"\d+|one|two|three|four|five|six|seven|eight|nine|ten|a"
 
 PHRASE = re.compile(
-    r"(?<!\d\.)\b(?P<n>\d+|one|two|three|four|five|six|seven|eight|nine|ten|a)\s+"
+    rf"(?:\b(?P<lt>less\s+than|under)\s+)?"
+    rf"(?<!\d\.)\b(?:(?P<a>\d+|one|two|three|four|five|six|seven|eight|nine|ten)\s*(?:-|to|or)\s*)?"
+    rf"(?P<n>{_N})\s+"
     r"(?P<u>minutes?|mins?|hours?|hrs?|days?|weeks?)\s+(?:after|post|following|later|from)\b"
     r"|\b(?:the\s+)?(?P<rel>next|following|same)\s+(?:day|morning|evening|night)\b"
     r"|\bwithin\s+(?:\d+|one|two|a\s+few|a)\s+(?P<wu>minutes?|mins?|hours?|hrs?)\b",
     re.I)
 
 
-def stated(m: re.Match) -> tuple[int, int] | None:
-    """(days, tolerance) a phrase states, or None if it states no day count.
+def _num(s: str) -> int:
+    s = s.lower()
+    return int(s) if s.isdigit() else NUM[s]
+
+
+def _unit_interval(k: int, u: str) -> tuple[int, int]:
+    """[lo, hi] days for "k <unit> after"."""
+    if u.startswith("min"):
+        return (0, 1)
+    if u.startswith(("hour", "hr")):
+        return (0, 1) if k < 24 else (max(0, k // 24 - 1), k // 24 + 1)
+    if u.startswith("day"):
+        return (k, k)
+    return (max(0, 7 * k - 3), 7 * k + 3)    # weeks
+
+
+def stated(m: re.Match) -> tuple[int, int]:
+    """[lo, hi]: the interval of days a phrase states.
 
     >>> stated(PHRASE.search("3 days after"))
-    (3, 0)
-    >>> stated(PHRASE.search("2 weeks later"))
-    (14, 3)
+    (3, 3)
+    >>> stated(PHRASE.search("less than a week after"))
+    (0, 7)
+    >>> stated(PHRASE.search("2 to 3 days post"))
+    (2, 3)
     """
     if m.group("rel"):
-        return (0 if m.group("rel").lower() == "same" else 1, 0)
+        return (0, 0) if m.group("rel").lower() == "same" else (1, 1)
     if m.group("wu"):
-        return (0, 0)                       # within minutes/hours: same day
-    n = m.group("n").lower()
-    k = int(n) if n.isdigit() else NUM.get(n)
-    if k is None:                           # unreachable with this grammar; kept fail-closed
-        return None
+        return (0, 0) if m.group("wu").lower().startswith("min") else (0, 1)
+    k = _num(m.group("n"))
     u = m.group("u").lower()
-    if u.startswith(("min", "hour", "hr")):
-        return (0, 1) if k < 24 or u.startswith("min") else (k // 24, 1)
-    if u.startswith("day"):
-        return (k, 0)
-    if u.startswith("week"):
-        return (7 * k, 3)
-    return None                             # unreachable: the unit alternatives are exhaustive
+    if m.group("lt"):
+        if u.startswith("min"):
+            return (0, 1)
+        if u.startswith(("hour", "hr")):
+            return (0, -(-k // 24))
+        return (0, k) if u.startswith("day") else (0, 7 * k)
+    hi_lo, hi_hi = _unit_interval(k, u)
+    if m.group("a"):
+        lo_lo, _ = _unit_interval(_num(m.group("a")), u)
+        return (min(lo_lo, hi_lo), hi_hi)
+    return (hi_lo, hi_hi)
+
+
+def overlap(x: tuple[int, int], y: tuple[int, int]) -> bool:
+    return x[0] <= y[1] and y[0] <= x[1]
 
 
 def family(m: re.Match) -> str:
@@ -196,8 +234,7 @@ def context_ok(text: str, m: re.Match) -> bool:
     for o in PHRASE.finditer(sent):
         if (o.start() + lo, o.end() + lo) == (start, end):
             continue
-        so = stated(o)
-        if so is not None and me is not None and abs(so[0] - me[0]) > max(so[1], me[1]):
+        if not overlap(stated(o), me):
             return False
     # R3: a duration ("for 15 minutes after ...")
     if DURATION_BEFORE_RE.search(sent[:s0]):
@@ -237,8 +274,8 @@ def context_ok(text: str, m: re.Match) -> bool:
 class Phrase:
     start: int          # character offsets into the decoded narrative
     end: int
-    days: int
-    tol: int
+    lo: int             # the stated interval of days, [lo, hi]
+    hi: int
     family: str
     context: bool
 
@@ -246,10 +283,8 @@ class Phrase:
 def phrases(text: str) -> list[Phrase]:
     out = []
     for m in PHRASE.finditer(text):
-        st = stated(m)
-        if st is None:                          # pragma: no cover - unreachable, see stated()
-            continue
-        out.append(Phrase(m.start(), m.end(), st[0], st[1], family(m), context_ok(text, m)))
+        lo, hi = stated(m)
+        out.append(Phrase(m.start(), m.end(), lo, hi, family(m), context_ok(text, m)))
     return out
 
 
@@ -286,15 +321,15 @@ def valid_numdays(numdays: str | None, vax: str | None, onset: str | None) -> in
 
 
 def agrees(p: Phrase, numdays: int) -> bool:
-    return abs(p.days - numdays) <= p.tol
+    return p.lo <= numdays <= p.hi
 
 
 @dataclass(frozen=True)
 class OnsetLabel:
     byte_start: int
     byte_end: int
-    days: int
-    tol: int
+    lo: int
+    hi: int
     family: str
 
 
@@ -318,13 +353,13 @@ def onset_label(text: str, numdays: int | None) -> tuple[OnsetLabel | None, str]
     if not p.context:
         return None, "context_filtered"
     b0, b1 = byte_span(text, p.start, p.end)
-    return OnsetLabel(b0, b1, p.days, p.tol, p.family), "labelled"
+    return OnsetLabel(b0, b1, p.lo, p.hi, p.family), "labelled"
 
 
 def a0_answer(text: str) -> tuple[int, int, int, int] | None:
     """Arm A0 (README 6.1): the label rules *without* NUMDAYS.
 
-    Exactly one phrase that passes the context filter -> (days, tol, byte_start, byte_end);
+    Exactly one phrase that passes the context filter -> (lo, hi, byte_start, byte_end);
     otherwise None (abstain). It cites its span, like every arm must.
     """
     cand = [p for p in phrases(text) if p.context]
@@ -332,14 +367,14 @@ def a0_answer(text: str) -> tuple[int, int, int, int] | None:
         return None
     p = cand[0]
     b0, b1 = byte_span(text, p.start, p.end)
-    return p.days, p.tol, b0, b1
+    return p.lo, p.hi, b0, b1
 
 
-def score(answer_days: int | None, answer_tol: int, numdays: int) -> str:
-    """right / wrong / abstain against the coded interval (README 6.2)."""
-    if answer_days is None:
+def score(answer: tuple[int, int] | None, numdays: int) -> str:
+    """right / wrong / abstain: does the answered interval [lo, hi] hold NUMDAYS? (README 6.2)"""
+    if answer is None:
         return "abstain"
-    return "right" if abs(answer_days - numdays) <= answer_tol else "wrong"
+    return "right" if answer[0] <= numdays <= answer[1] else "wrong"
 
 
 # ---------------------------------------------------------------------------------------

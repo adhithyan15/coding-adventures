@@ -9,7 +9,8 @@ per label with the sentence around the span, the span marked [[like this]], the 
 interval and NUMDAYS. The sheet holds narrative text, so it is written outside the
 repository and never committed (README 2.4).
 
-Strata are (manufacturer report?, VARZOS?, phrase family). The sample is allocated to strata
+Strata are (manufacturer report?, VARZOS?, phrase family). --only restricts the pool to
+given ids (README 4.6: the labels a grammar revision added or changed). The sample is allocated to strata
 in proportion to their size by the largest-remainder method, then drawn inside each
 stratum with random.Random(SEED + round). The seed is fixed in this file, which is
 committed before any sample is drawn. Round 2, if needed, excludes every round-1 item.
@@ -81,9 +82,11 @@ def load(path: Path) -> list[dict]:
         return [json.loads(line) for line in fh]
 
 
-def sample_labels(recs: list[dict], n: int, rnd: int, exclude: set[str]) -> list[dict]:
+def sample_labels(recs: list[dict], n: int, rnd: int, exclude: set[str], only: set[str] | None = None) -> list[dict]:
     strata: dict[tuple, list[dict]] = defaultdict(list)
     for r in recs:
+        if only is not None and r["id"] not in only:
+            continue
         if r["split"] == "train" and r["label"] is not None and r["id"] not in exclude:
             strata[(r["manufacturer"], r["varzos"], r["label"]["family"])].append(r)
     for v in strata.values():
@@ -104,6 +107,7 @@ def main(argv: list[str] | None = None) -> int:
     s.add_argument("--round", type=int, default=1)
     s.add_argument("--n", type=int, default=200)
     s.add_argument("--exclude", type=Path, help="an earlier round's id list (local)")
+    s.add_argument("--only", type=Path, nargs="*", help="id lists (local) to sample from, e.g. labels a revision changed")
     s.add_argument("--out", type=Path, required=True)
     w = sub.add_parser("a0wrong")
     w.add_argument("--reports", type=Path, required=True)
@@ -127,21 +131,22 @@ def main(argv: list[str] | None = None) -> int:
     lines = []
     if a.cmd == "sample":
         exclude = set(json.loads(a.exclude.read_text())) if a.exclude else set()
-        items = sample_labels(recs, a.n, a.round, exclude)
+        only = set().union(*(json.loads(p.read_text()) for p in a.only)) if a.only else None
+        items = sample_labels(recs, a.n, a.round, exclude, only)
         for i, r in enumerate(items, 1):
             lab = r["label"]
             lines.append(f"#{i} family={lab['family']} mfr={int(r['manufacturer'])} varzos={int(r['varzos'])} "
-                         f"stated={lab['days']}±{lab['tol']} NUMDAYS={r['numdays']}\n   "
+                         f"stated=[{lab['lo']},{lab['hi']}] NUMDAYS={r['numdays']}\n   "
                          + excerpt(r["text"], lab["byte_start"], lab["byte_end"]))
         a.out.with_suffix(".ids.json").write_text(json.dumps([r["id"] for r in items]))
     else:
         pool = sorted((r for r in recs if r["split"] == "train" and r["numdays"] is not None and r["a0"] is not None
-                       and onset.score(r["a0"]["days"], r["a0"]["tol"], r["numdays"]) == "wrong"),
+                       and onset.score((r["a0"]["lo"], r["a0"]["hi"]), r["numdays"]) == "wrong"),
                       key=lambda r: r["id"])
         items = random.Random(f"{SEED}|a0wrong").sample(pool, min(a.n, len(pool)))
         for i, r in enumerate(items, 1):
             x = r["a0"]
-            lines.append(f"#{i} stated={x['days']}±{x['tol']} NUMDAYS={r['numdays']} words={r['words']}\n   "
+            lines.append(f"#{i} stated=[{x['lo']},{x['hi']}] NUMDAYS={r['numdays']} words={r['words']}\n   "
                          + excerpt(r["text"], x["byte_start"], x["byte_end"]))
     a.out.write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"wrote {len(lines)} items to {a.out}")
