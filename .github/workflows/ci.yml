@@ -2456,6 +2456,17 @@ jobs:
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
 
+      # setup-chrome's install-dependencies runs its own apt index update,
+      # outside apt-install.sh, so a preinstalled vendor source that 403s
+      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
+      # libraries come from the Ubuntu archive. Prune the unused sources first
+      # with the same allowlist the wrapper uses; prune-only stops before apt.
+      - name: Prune unused apt sources before Chrome dependencies
+        if: runner.os == 'Linux'
+        timeout-minutes: 2
+        shell: bash
+        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
+
       - name: Install reviewed Chrome for Testing
         id: chrome
         uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
@@ -7362,6 +7373,18 @@ jobs:
         env:
           WARRANT_COMPILER_ENTRY: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
         run: node code/packages/python/neural-graph-vm/tests/run_nn58_warrant.mjs
+      - name: Validate NN59 lifecycle Warrant model
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node tests/validate_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test NN59 lifecycle model admission
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node --experimental-test-coverage --test-coverage-include='**/tests/warrant_admission.mjs' tests/test_warrant_admission.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Validate NN59 release descriptor Warrant model
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node tests/validate_release_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test NN59 release model admission
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node --experimental-test-coverage --test-coverage-include='**/tests/release_warrant_admission.mjs' tests/test_release_warrant_admission.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
 
   # ── Job 17: CI gate ────────────────────────────────────────────
   #

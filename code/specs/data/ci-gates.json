@@ -52,7 +52,7 @@
     },
     "torch-embedding-warrant-model": {
       "scope": "job",
-      "description": "Bounded Torch embedding, normalization and scalar VM Warrant models.",
+      "description": "Bounded Torch embedding, normalization, scalar VM and separate NN59 lifecycle/release Warrant models.",
       "packages": [
         "typescript/warrant-compiler"
       ],
@@ -90,7 +90,19 @@
         "code/programs/go/build-tool/internal/cigates/nn58_warrant_test.go",
         "code/scripts/portfolio_checks.d/nn58-warrant-ci-guard.json",
         "code/scripts/tests/test_portfolio_checks.py",
-        "code/scripts/portfolio_checks.py"
+        "code/scripts/portfolio_checks.py",
+        "code/programs/python/scalar-affine-vm-experiment/scalar-affine-vm-experiment.warrant",
+        "code/programs/python/scalar-affine-vm-experiment/release-descriptor.warrant",
+        "code/programs/python/scalar-affine-vm-experiment/tests/validate_warrant.mjs",
+        "code/programs/python/scalar-affine-vm-experiment/tests/warrant_admission.mjs",
+        "code/programs/python/scalar-affine-vm-experiment/tests/test_warrant_admission.mjs",
+        "code/programs/python/scalar-affine-vm-experiment/tests/validate_release_warrant.mjs",
+        "code/programs/python/scalar-affine-vm-experiment/tests/release_warrant_admission.mjs",
+        "code/programs/python/scalar-affine-vm-experiment/tests/test_release_warrant_admission.mjs",
+        "code/specs/NN59-scalar-affine-vm-experiment.md",
+        "code/scripts/tests/test_nn59_warrant_ci_gate.py",
+        "code/scripts/portfolio_checks.d/nn59-warrant-ci-guard.json",
+        "code/programs/go/build-tool/internal/cigates/nn59_warrant_test.go"
       ]
     },
     "phy00-phy01-fixture-consumers": {

@@ -2,16 +2,24 @@ from __future__ import annotations
 
 import base64
 import json
+import sys
 from collections.abc import Callable
 from dataclasses import FrozenInstanceError
 from functools import partial
 from pathlib import Path
 from typing import Any
 
-import pytest
-from coding_adventures_ed25519 import generate_keypair  # type: ignore[import-untyped]
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
 
-from coding_adventures_chief_of_staff_channel_crypto import (
+from _harness import assert_raises, sanitize_test_id, wrap_test  # noqa: E402
+from coding_adventures_ed25519 import (  # noqa: E402
+    generate_keypair,  # type: ignore[import-untyped]
+)
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
+
+from coding_adventures_chief_of_staff_channel_crypto import (  # noqa: E402
     MAX_MESSAGE_JSON_BYTES,
     D18Message,
     MessageFields,
@@ -63,9 +71,8 @@ def _fields_of(message: D18Message) -> MessageFields:
 
 
 def _expect_profile_error(code: str, operation: Callable[[], object]) -> None:
-    with pytest.raises(MessageProfileError) as raised:
-        operation()
-    assert raised.value.code == code
+    raised = assert_raises(MessageProfileError, operation)
+    assert raised.code == code
 
 
 def test_fixture_provenance_and_public_material_are_locked() -> None:
@@ -78,9 +85,6 @@ def test_fixture_provenance_and_public_material_are_locked() -> None:
     assert _PUBLIC_KEY == _EXPECTED_PUBLIC_KEY
 
 
-@pytest.mark.parametrize(
-    "case", _FIXTURE["positive_cases"], ids=lambda case: case["name"]
-)
 def test_positive_fixtures_are_reproduced_byte_identically(
     case: dict[str, str],
 ) -> None:
@@ -110,9 +114,6 @@ def test_positive_fixtures_are_reproduced_byte_identically(
     assert message_serialize(recreated) == binary
 
 
-@pytest.mark.parametrize(
-    "case", _FIXTURE["binary_negative_cases"], ids=lambda case: case["name"]
-)
 def test_binary_mutations_map_to_stable_errors(case: dict[str, str]) -> None:
     def operation() -> None:
         message = message_deserialize(_decode(case["d18m_b64"]))
@@ -124,9 +125,6 @@ def test_binary_mutations_map_to_stable_errors(case: dict[str, str]) -> None:
     _expect_profile_error(case["expected_error"], operation)
 
 
-@pytest.mark.parametrize(
-    "case", _FIXTURE["json_negative_cases"], ids=lambda case: case["name"]
-)
 def test_json_mutations_map_to_stable_errors(case: dict[str, str]) -> None:
     _expect_profile_error(
         case["expected_error"], lambda: message_from_json(_decode(case["json_b64"]))
@@ -205,10 +203,11 @@ def test_messages_copy_mutable_inputs_and_are_frozen() -> None:
     original = message_serialize(message)
     for value in buffers.values():
         value[:] = bytes(len(value))
-    with pytest.raises(FrozenInstanceError):
-        message.sequence = 999  # type: ignore[misc]
-    with pytest.raises(TypeError):
+    def _mutate_ciphertext() -> None:
         message.ciphertext[0] = 0  # type: ignore[index]
+
+    assert_raises(FrozenInstanceError, lambda: setattr(message, "sequence", 999))
+    assert_raises(TypeError, _mutate_ciphertext)
     assert message_serialize(message) == original
 
 
@@ -257,3 +256,61 @@ def test_uuid_v7_generator_orders_1000_values_in_one_millisecond() -> None:
         if previous is not None:
             assert previous < current
         previous = current
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all D18F fixture tests into ``suite``."""
+    suite.add(
+        "d18f/test_fixture_provenance_and_public_material_are_locked",
+        wrap_test(test_fixture_provenance_and_public_material_are_locked),
+    )
+    for case in _FIXTURE["positive_cases"]:
+        cid = sanitize_test_id(case["name"])
+        suite.add(
+            f"d18f/positive/{cid}",
+            wrap_test(
+                partial(test_positive_fixtures_are_reproduced_byte_identically, case)
+            ),
+        )
+    for case in _FIXTURE["binary_negative_cases"]:
+        cid = sanitize_test_id(case["name"])
+        suite.add(
+            f"d18f/binary_negative/{cid}",
+            wrap_test(partial(test_binary_mutations_map_to_stable_errors, case)),
+        )
+    for case in _FIXTURE["json_negative_cases"]:
+        cid = sanitize_test_id(case["name"])
+        suite.add(
+            f"d18f/json_negative/{cid}",
+            wrap_test(partial(test_json_mutations_map_to_stable_errors, case)),
+        )
+    suite.add(
+        "d18f/test_json_field_order_is_irrelevant_and_output_is_canonical",
+        wrap_test(test_json_field_order_is_irrelevant_and_output_is_canonical),
+    )
+    suite.add(
+        "d18f/test_json_rejects_unpaired_surrogates",
+        wrap_test(test_json_rejects_unpaired_surrogates),
+    )
+    suite.add(
+        "d18f/test_compact_oversize_recipes_are_enforced",
+        wrap_test(test_compact_oversize_recipes_are_enforced),
+    )
+    suite.add(
+        "d18f/test_messages_copy_mutable_inputs_and_are_frozen",
+        wrap_test(test_messages_copy_mutable_inputs_and_are_frozen),
+    )
+    suite.add(
+        "d18f/test_creation_uses_injected_uuid_and_monotonic_clock_sources",
+        wrap_test(test_creation_uses_injected_uuid_and_monotonic_clock_sources),
+    )
+    suite.add(
+        "d18f/test_uuid_v7_generator_orders_1000_values_in_one_millisecond",
+        wrap_test(test_uuid_v7_generator_orders_1000_values_in_one_millisecond),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

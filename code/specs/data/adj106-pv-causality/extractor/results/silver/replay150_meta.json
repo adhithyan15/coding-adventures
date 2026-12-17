@@ -1,0 +1,108 @@
+{
+ "arch": {
+  "D": 128,
+  "FF": 512,
+  "KCONV": 5,
+  "NC": 37,
+  "NH": 4,
+  "NL": 3,
+  "NLAB_per_layer": [
+   45,
+   31
+  ],
+  "W": 320,
+  "layers": [
+   "item",
+   "other"
+  ],
+  "version": 2
+ },
+ "checkpoint_batches_sha256": {
+  "150": "fcddf89fc30f2f4b60a1195b27fda5ab6f56daf55a189d307a1aad1e9e051683"
+ },
+ "checkpoint_weights_sha256": {
+  "150": "e3f06deb221098a72d1fbb6dd1caf9238d2588af1c3f106dc6336c72f8b63e04"
+ },
+ "code_sha256": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+ "code_sha256_at_end": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+ "data_manifest_files_sha256": {
+  "phee_test.jsonl.gz": "31f6dae47d7e38b2947e5e2f3f471bc4271a50c1a86c4b5f43542ba9807eb1d2",
+  "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+  "phee_validation.jsonl.gz": "faa7b962bb3830369588b15feadb218b5f537536c922e78c7836f96f88dec42f",
+  "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+  "real_silver.jsonl.gz": "47cb211b52245c7d3c7ebca30a018cdd14cbba9804372a364bf6001410a388a5",
+  "template.jsonl.gz": "85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e"
+ },
+ "data_manifest_json_sha256": "e30e95784a7ea323a139b3665d92692a6ee269b9ac07cb6c348249512ac67d94",
+ "data_seed": 1000,
+ "facts_lost_to_window_cut": {
+  "phee": 4,
+  "real_naranjo": 0,
+  "real_silver": 25,
+  "template": 186
+ },
+ "final_loss": 3.817187786102295,
+ "gold_overlap_dropped": {
+  "phee": 880,
+  "real_naranjo": 0,
+  "real_silver": 13,
+  "template": 0
+ },
+ "hparams": {
+  "bs": 32,
+  "clip": 1.0,
+  "final_frac": 0.05,
+  "lr": 0.002,
+  "mix": {
+   "phee": 10,
+   "real_naranjo": 4,
+   "real_silver": 6,
+   "template": 12
+  },
+  "real_pos_frac": 0.5,
+  "silver_pos_frac": 0.75,
+  "warmup": 150,
+  "wd": 0.01
+ },
+ "init_seed": 0,
+ "manifest_def": "sha256 over x bytes then y bytes of every batch, in step order",
+ "numerics": {
+  "backend": "cpu",
+  "devices": "[CpuDevice(id=0)]",
+  "dtype": "float32",
+  "jax": "0.12.1",
+  "numpy": "2.5.5",
+  "optax": "0.2.9",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+ },
+ "optimizer": "adamw+clip",
+ "param_count": 677836,
+ "real_narrative_windows_removed": 3491,
+ "schedule": "warmup_cosine_decay",
+ "steps": 4500,
+ "steps_run": 150,
+ "train_seconds": 158.1371786594391,
+ "train_windows": {
+  "phee": 2924,
+  "real_naranjo": 1400,
+  "real_silver": 3305,
+  "template": 10123
+ },
+ "trainer": "train_silver.py (README 12.8)",
+ "trainer_sha256": "f04b12e8f8e1a4cf7f1b07ed8fd2c000e195c6c378ba080b729ccf9547d5a412",
+ "trainer_sha256_at_end": "f04b12e8f8e1a4cf7f1b07ed8fd2c000e195c6c378ba080b729ccf9547d5a412",
+ "training_data_files_sha256": {
+  "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+  "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+  "real_silver.jsonl.gz": "47cb211b52245c7d3c7ebca30a018cdd14cbba9804372a364bf6001410a388a5",
+  "template.jsonl.gz": "85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e"
+ },
+ "training_data_manifest_sha256": "fcddf89fc30f2f4b60a1195b27fda5ab6f56daf55a189d307a1aad1e9e051683",
+ "weights_sha256": "e3f06deb221098a72d1fbb6dd1caf9238d2588af1c3f106dc6336c72f8b63e04",
+ "windows_with_fact": {
+  "phee": 2905,
+  "real_naranjo": 232,
+  "real_silver": 187,
+  "template": 9533
+ }
+}

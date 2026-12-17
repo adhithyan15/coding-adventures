@@ -7,7 +7,7 @@
     {
       "badge": "Tested",
       "path": "code/programs/go/kiln",
-      "note": "1,873 test functions (func Test declarations in *_test.go files; some are Linux/amd64-only)"
+      "note": "1,914 test functions at 54041a5d0b5 (func Test declarations in *_test.go files, counted with git grep, not executed for this refresh; some are Linux/amd64-only)"
     },
     {
       "badge": "Tested",
@@ -22,7 +22,7 @@
     {
       "badge": "Tested",
       "path": "code/programs/go/kiln/internal/nativeaction",
-      "note": "a pure mapper from a completed builtin-only native capture to a semantics-3 audit key for the build or test phase (KILN13, #21511), checked against a committed known-answer vector; its 10 test functions pass and were run for this page. It is not called by any command"
+      "note": "a pure mapper from a completed builtin-only native capture to a semantics-3 audit key for the build or test phase (KILN13, #21511), checked against a committed known-answer vector; its 10 test functions passed when run for the earlier page refresh at 338e8379456; the package now declares 16 (counted, not re-run), because it also holds the KILN14 request-audit encoder (#21532). Neither function is called by any kiln command"
     },
     {
       "badge": "Tested",
@@ -46,7 +46,7 @@
     "SHA-256 action keys are computed over a canonical, length-framed preimage and checked against golden vectors; the encoder refuses non-canonical input (an earlier sorting of command arguments was a bug).",
     "Secrets are scrubbed from child processes by envscrub, and only default-branch push, schedule or dispatch runs may write the ledger, so PRs cannot poison the cache. The Go code has zero third-party dependencies, enforced by TestNoThirdPartyDependencies.",
     "The engine swap is incremental: legacy-plan reads today's BUILD files, and record and record-merge shadow real legacy builds into a ledger (#19280, #19337). The native kiln plan handles a single kiln 1 package (#20397), and kiln build --check executes one such planned target on Linux/amd64 in private workspaces, with a mandatory non-empty test phase and a success receipt (#20824).",
-    "Around the native build, a declared-package pilot replays recorded changes to build the real go/bitset package, keeps the verified outputs in a reusable content-addressed store (#21137, #21251), and an opt-in version 2 receipt binds the held sources, tools and argv (#21341). A compiler-contract probe reuses an already compiled Go consumer only when the provider's compiler-facing archive bytes and the whole consumer compilation context are identical, for one fixture (#21276). Two pure helpers sit beside the build and are not wired into it: a mapper from builtin-only native captures to phase audit keys (KILN13, #21511) and a descriptor binding each change shard to its snapshot (KILN12, #21470). Both specs state that they grant no cache lookup, restore or work skipping."
+    "Around the native build, a declared-package pilot replays recorded changes to build the real go/bitset package, keeps the verified outputs in a reusable content-addressed store (#21137, #21251), and an opt-in version 2 receipt binds the held sources, tools and argv (#21341). A compiler-contract probe reuses an already compiled Go consumer only when the provider's compiler-facing archive bytes and the whole consumer compilation context are identical, for one fixture (#21276). Two pure helpers sit beside the build and are not wired into it: a mapper from builtin-only native captures to phase audit keys (KILN13, #21511) and a descriptor binding each change shard to its snapshot (KILN12, #21470). Both specs state that they grant no cache lookup, restore or work skipping. A later, separate pure encoder in the same package emits a completion-time request-audit receipt (kiln.native-request-audit.v1, KILN14, #21532) that checks caller-supplied expectations against one coherent capture; a private, default-off consumer in the main package seals those expectations from the caller's own plan and staging and compares them after cleanup and before publication (KILN15, #21636, #21648, #21728). It also grants no cache, host, SDK, site or Warrant authority."
   ],
   "demo": {
     "kind": "none",
@@ -64,14 +64,15 @@
     },
     {
       "cmd": "grep -rhE '^func Test' --include='*_test.go' code/programs/go/kiln | wc -l",
-      "expected": "Prints 1873 at the commit this page was refreshed from. This counts declarations, not executed tests: subtests are not counted and Linux/amd64-only files are not skipped by the count."
+      "expected": "Prints 1914 at the commit this page was refreshed from (it printed 1873 at 338e8379456). This counts declarations, not executed tests: subtests are not counted and Linux/amd64-only files are not skipped by the count."
     }
   ],
   "limitations": [
     "The only native build command is kiln build --check, which executes one admitted target on Linux/amd64 with a static runner and caller-pinned tools; other hosts refuse. There is no native lint command, and the full native build language is not implemented.",
     "No package has migrated to Kiln. BUILD files remain authoritative; one package, go/bitset, is built natively in a CI pilot job beside its BUILD file.",
-    "There is no cache-savings data. Verified outputs are stored in a content-addressed store (the reusable CAS02 packages, which gained a Rust file backend in #21409 that Kiln does not use), but Kiln does not yet skip work from a cache, restore artifacts or cut off dependents. KILN12 and KILN13 say in terms that their new helpers add no cache lookup, restore or skip, and the key mapper accepts only plans with no declared tools; the Go compiler probe covers one reviewed fixture in a trusted host session.",
+    "There is no cache-savings data. Verified outputs are stored in a content-addressed store (the Python CAS02 package; Kiln's declared-package pilot uses only that one, and the Rust, Go, TypeScript and Dart CAS02 ports added in #21409, #21718, #21725 and #21733 are not used by Kiln), but Kiln does not yet skip work from a cache, restore artifacts or cut off dependents. KILN12 and KILN13 say in terms that their new helpers add no cache lookup, restore or skip, and the key mapper accepts only plans with no declared tools; the Go compiler probe covers one reviewed fixture in a trusted host session.",
     "The sandbox is Linux/amd64 only and needs an AppArmor sysctl on runners.",
+    "The KILN14 request-audit receipt is produced only by a private consumer inside the kiln main package (#21728) that is off by default: KILN15 states that all CLI and public wrappers keep requestAudit=false, so no kiln command emits it. It compares caller-asserted facts with captured ones and does not prove execution. KILN16 (package-bound SDK distributions, #21714) is a proposed design with no implementation.",
     "Kiln does not solve two green PRs that squash-merge into red; that is a merge-queue problem.",
     "Remaining work, per the native-build PR description, includes SDK migration, cache and scheduling, native execution on every host, and retiring BUILD and BUILD_windows files."
   ],
@@ -137,9 +138,54 @@
       "note": "Bounded change checkpoint descriptors that bind change shards to a generated snapshot (KILN12)."
     },
     {
+      "pr": 21409,
+      "date": "2026-12-14",
+      "note": "The Rust CAS02 reusable verified object store with a file backend; Kiln does not use it."
+    },
+    {
       "pr": 21511,
       "date": "2026-12-14",
       "note": "A builtin-only mapper from native captures to build and test phase audit keys (KILN13)."
+    },
+    {
+      "pr": 21522,
+      "date": "2026-12-14",
+      "note": "KILN14 specification: a request-bound completion-time native audit receipt."
+    },
+    {
+      "pr": 21532,
+      "date": "2026-12-15",
+      "note": "The KILN14 receipt encoder (MakeNativeRequestReceipt), a pure function with no caller."
+    },
+    {
+      "pr": 21636,
+      "date": "2026-12-15",
+      "note": "Bounded scalar plan and argv identity helpers for the KILN15 caller assertions."
+    },
+    {
+      "pr": 21648,
+      "date": "2026-12-15",
+      "note": "A private native request assertion owner, not yet wired to a consumer."
+    },
+    {
+      "pr": 21685,
+      "date": "2026-12-16",
+      "note": "Specification for private request-audit selection."
+    },
+    {
+      "pr": 21714,
+      "date": "2026-12-16",
+      "note": "KILN16: a proposed design for package-bound SDK distributions; no implementation."
+    },
+    {
+      "pr": 21718,
+      "date": "2026-12-16",
+      "note": "The Go CAS02 package profile; also ported to TypeScript (#21725), Dart (#21733) and extended in Python (#21740), none used by Kiln except the Python package."
+    },
+    {
+      "pr": 21728,
+      "date": "2026-12-16",
+      "note": "A private, default-off consumer of the request-audit receipt inside the kiln main package; CLI and public wrappers keep it off."
     }
   ],
   "paths": [
@@ -162,7 +208,11 @@
     "code/specs/KILN12-change-checkpoint-descriptor.md",
     "code/specs/KILN13-native-action-mapping.md",
     "code/programs/go/kiln/internal/nativeaction",
-    "code/specs/CAS02-reusable-verified-object-store.md"
+    "code/specs/CAS02-reusable-verified-object-store.md",
+    "code/specs/KILN14-native-request-audit.md",
+    "code/specs/KILN15-native-request-caller-assertions.md",
+    "code/specs/KILN16-package-sdk-distribution-bindings.md",
+    "code/packages/python/content_addressable_storage"
   ],
   "builtFrom": [
     "grammar-engine"
@@ -170,7 +220,7 @@
   "usedBy": [],
   "posts": ["2026-12-03-swapping-the-engine-kiln"],
   "measuredAt": {
-    "sha": "338e8379456",
-    "date": "2026-12-14"
+    "sha": "54041a5d0b5",
+    "date": "2026-12-17"
   }
 }

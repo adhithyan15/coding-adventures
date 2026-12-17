@@ -164,7 +164,7 @@ Choose a path based on what you want to understand:
 | Task/project engine | [Trestle / task-app](./code/programs/mosaic/task-app/) |
 | Human-language books and practice | [Curriculum index](./code/learning/human-languages/README.md) |
 | Circuit simulation and hardware | [SPICE engine](./code/packages/rust/spice-engine/) and [silicon stack](./code/specs/silicon-stack.md) |
-| Neural networks and training | [ML Learning Lab](./code/programs/typescript/ml-learning-visualizer/) |
+| Neural networks and training | [ML Learning Lab](./code/programs/typescript/ml-learning-visualizer/) and [scalar-affine VM lifecycle](./code/programs/python/scalar-affine-vm-experiment/) |
 | Native browser pipeline | [Venture browser](./code/specs/BR01-venture-browser.md) |
 | Vault and security architecture | [Vault master spec](./code/specs/VLT00-vault-master.md) |
 | Dependency planning | [Kahn's algorithm](./code/learning/algorithms/kahns-algorithm.md) and [build-tool README](./code/programs/go/build-tool/README.md) |
