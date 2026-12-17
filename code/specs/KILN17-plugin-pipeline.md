@@ -129,13 +129,20 @@ hooks are added by amending this table, with a changelog shard in the
 |---|---|---|---|
 | `discover` | `parallel` | tracked file listing → package candidates | Each language pack proposes the directories it recognizes |
 | `claim` | `one` | a candidate → owning pack and rule | Exactly one pack may claim a directory (build-tool-language-rules.md §7) |
-| `declare` | `waterfall` | package → `kiln.declaration/1` | `changelog-log` replays the log; the owning pack adds derived inputs |
-| `dependencies` | `parallel` | declaration → `kiln.deps/1` | The owning pack's manifest scanners |
-| `tools` | `parallel` | declaration → tool names | The owning pack names tools; built-in `toolchain` steps resolve them |
+| `declare` | `waterfall`, **built-ins and owning pack only** | package → `kiln.declaration/1` | `changelog-log` replays the log; the owning pack adds derived inputs |
+| `dependencies` | `parallel`, **owning pack only** | declaration → `kiln.deps/1` | The owning pack's manifest scanners |
+| `tools` | `parallel`, **owning pack only** | declaration → tool names | The owning pack names tools; built-in `toolchain` steps resolve them |
 | `expand` | `waterfall`, **owning pack only** | declaration, deps, tools → graph fragment (§5) | The pack's rule produces the package's steps |
 | `extend` | `append` | graph fragment → added fragments | Cross-cutting plugins add steps to the packages they declare |
 | `render` | `one` | graph fragment, host → `kiln.front/1` | Legacy BUILD front rendering, on legacy hosts only |
 | `run:done` | `event` | redacted event snapshot → reports | Timing, summaries, dashboards |
+
+**Who may tap what.** Kiln enforces the restrictions in the type column.
+After `claim`, a package's `declare`, `dependencies`, `tools` and `expand`
+taps are invoked only for built-in plugins and the pack that claimed it. A
+tap from any other plugin is not invoked for that package, and its
+registration on those hooks fails unless it declares itself a language
+pack. A cross-cutting plugin acts only through `extend`.
 
 **Cross-cutting plugins.** `extend` is where webpack-style customization
 pays off. A plugin can add steps to *every* package without any language
@@ -153,13 +160,18 @@ every build tool.
 
 - **Additive only.** The host merges what a tap returns. A tap never sees a
   writable graph, so it cannot remove a test, weaken a gate or replace a
-  step.
+  step. An added fragment may consume existing nodes' outputs, but it can
+  add no input or edge *into* an existing node, because that would change
+  the existing node.
 - **Scope enforced by the host.** A plugin's `plugin.json` names the
   languages or packages it applies to, and the host invokes its taps only
   for those packages. Anything else the tap returns is refused.
 - **Required steps.** A step a policy marks `required` (for example, the
   capability gate) can be removed by no plugin, the owning pack included.
-  A fragment that omits one is refused.
+  A fragment that omits one is refused. The policy lives in
+  `code/kiln/plugins/required.json`, under CODEOWNERS. Like KILN00's
+  `lint.toml`, it is read from the base branch on trusted runs, so a PR
+  cannot unmark its own gate.
 
 ## 5. The steps API: graph fragments and combinators
 
@@ -181,7 +193,9 @@ expansion of a package is hashed and cached like everything else. A step
 whose output decides the shape of later work (a scanner, or a `map` over
 files a step generates) is resolved by evaluating the plan in stages, as
 KILN00 §14 already does for scanners. Only confined pure steps and built-in
-`source` steps may decide the graph's shape. The plan is reported as
+`source` steps may decide the graph's shape. Where a shape-deciding
+scanner is unconfined (a stdio scanner on macOS or Windows, for example),
+the run may still use it but is untrusted (§10). The plan is reported as
 incomplete until every such stage has run, and the planner caps fragment
 size, `map` width, nesting depth and the number of stages, and refuses
 cycles.
@@ -284,7 +298,7 @@ across bindings, so a step behaves identically however it is loaded.
 | Binding | How it loads | Who it is for | Confinement |
 |---|---|---|---|
 | **Go SDK** (`code/packages/go/kiln-plugin`) | Compiled into Kiln | Built-in plugins | Reviewed core code; pure built-ins take no host interfaces |
-| **stdio protocol** | Kiln starts the plugin as a process, from a captured read-only copy of its closure (§7.4), and exchanges length-prefixed `kiln.plugin-io/1` frames over stdin/stdout | **The default for every language**: Ruby, Python, TypeScript, Twig. It needs only stdin and stdout, so even a brand-new language can implement it. | Confined only under KILN00 §9.6 items 1–4 (Linux today). Elsewhere it is unconfined, and §8.3 and §10 restrict it accordingly |
+| **stdio protocol** | Kiln starts the plugin as a process, from a captured read-only copy of its closure (§7.4), and exchanges length-prefixed `kiln.plugin-io/1` frames over stdin/stdout | **The default for every language**: Ruby, Python, TypeScript, Twig. It needs only stdin and stdout, so even a brand-new language can implement it. | Confined only under the **pure-step sandbox profile** below (Linux today). Elsewhere it is unconfined, and §8.3 and §10 restrict it accordingly |
 | **C ABI** (`libkiln`, built from Go with `-buildmode=c-shared`) | A host program loads `libkiln.so`, `.dylib` or `.dll` through its own FFI | Programs that *embed* Kiln: a Ruby or Python tool that builds a graph and runs it, and registers callbacks for its own steps | None. Callbacks run inside the host process with its full authority (§10) |
 | **WebAssembly** | Run by this repository's `code/packages/go/wasm-runtime` | Pure steps (`derive`, `scan`) written in any language that compiles to WebAssembly, including Nib and, later, Twig | Full on every host **once phase 4 lands** (below) |
 
@@ -296,6 +310,19 @@ across bindings, so a step behaves identically however it is loaded.
 - It avoids a known limit of Go shared libraries: a process can hold only
   one Go runtime, and two Go-built shared libraries in one process do not
   mix.
+
+**The pure-step sandbox profile.** KILN00 §9.6 items 1–4 protect Kiln's own
+state, but they do not stop a step reading the host. A stdio `derive` or
+`scan` counts as confined only when it also runs with all of these:
+
+- a network namespace with no interfaces;
+- a root filesystem holding only its captured closure, read-only, plus a
+  minimal `/dev` (`null`, `zero`, `urandom` and nothing else);
+- no host `/etc`, `/usr`, `/proc` beyond what the closure lists;
+- a fixed locale, timezone and environment set by the SDK; and
+- §9.6 items 1–4.
+
+Anything less is unconfined.
 
 **What WebAssembly needs before it confines anything.** Today
 `wasm-runtime` has no fuel metering, and it allocates memory without limit
@@ -348,7 +375,8 @@ The rules a binding author can rely on:
     pointers.
   - Kiln tracks every `kiln_alloc` allocation. A response whose pointer it
     did not allocate, or whose length exceeds that allocation, is refused
-    and never freed (`KILN_ABI_BAD_BUFFER`).
+    and never freed (`KILN_ABI_BAD_BUFFER`). `kiln_free` refuses a pointer
+    it did not allocate, and refuses a second free of the same pointer.
   - Kiln copies what it needs before a call returns, and keeps no pointer
     into caller memory.
 - **Threads.** Callbacks run on the thread that called `kiln_plan` or
@@ -369,7 +397,9 @@ The rules a binding author can rely on:
 
 ### 7.4 Implementation identity, by binding
 
-The identity is the closure that actually executes. Kiln captures it once,
+The identity is the closure that actually executes. "Computed at run time"
+(§6.2) means Kiln derives it from bytes, never from a declared version.
+Kiln captures it once,
 into a private read-only directory or into memory, and executes only from
 that capture. A plugin's files are never loaded from the checkout, which an
 earlier legacy step in the same run could have rewritten
@@ -377,10 +407,10 @@ earlier legacy step in the same run could have rewritten
 
 | Binding | Implementation identity |
 |---|---|
-| Built-in | Digest of the plugin's Go package source and its in-repo dependencies, computed when Kiln is built and embedded in the binary |
+| Built-in | Digest of the plugin's Go package source, its in-repo dependencies, the `go.sum` module closure and the Go toolchain version. Recorded when Kiln is built, and checked against the running binary when Kiln starts |
 | Rule file | The rule unit's identity (build-tool-language-rules.md §3.3) plus `rule-expand`'s identity |
 | WebAssembly | Module bytes, plus the identity of `wasm-runtime` and its dependencies, plus the ABI version |
-| stdio | The launcher argv; the interpreter as a declared tool, with its toolchain identity; the SDK package's source digest; the plugin's source tree; the digest of its lockfile closure |
+| stdio | The launcher argv, plus the digest of the **captured closure tree that is actually mounted**: interpreter, SDK, plugin source and installed dependencies, byte for byte. If any part of that tree was built on the host (a native gem or wheel, for example), the host fingerprint is included too |
 | C ABI | `embedded:` + digest of `plugin_json` + per-run nonce (§7.3) |
 
 The binding and its confinement class (confined or unconfined) enter every
@@ -470,7 +500,7 @@ sound only where the consumer's key covers everything it can read:
 | Step | Reads | Keyed on upstream by |
 |---|---|---|
 | `derive`, `scan` in WebAssembly (after phase 4) or as a pure built-in | Confined to its inputs | artifact digest |
-| `derive`, `scan` over stdio under KILN00 §9.6 | Confined to its inputs and its captured runtime closure, mounted read-only; determinism tested, not assumed | artifact digest |
+| `derive`, `scan` over stdio under the pure-step sandbox profile (§7.2) | Confined to its inputs and its captured runtime closure, mounted read-only; determinism tested, not assumed | artifact digest |
 | `derive`, `scan` unconfined (stdio elsewhere, or the C ABI) | Anything | artifact digest; memoized for this run on this host only (§8.3) |
 | `source`, `toolchain` (built-in) | Only what their key lists | artifact digest; the toolchain probe runs on every use, memo hit or not |
 | `exec` under qualified KILN05 isolation | Its declared inputs | artifact digest (amends KILN00 §8 item 8) |
@@ -599,14 +629,16 @@ Each guard has a negative control that MUST trip it.
 |---|---|---|
 | Plugin changelog | a plugin's identity changes without a new shard | change an implementation with no shard |
 | Step name in key | two steps of one plugin share a key | two `scan` steps that differ only by name, on one input |
-| Implementation identity | a change to the executed closure leaves the key unchanged | change only the SDK, the interpreter version or `wasm-runtime` |
+| Implementation identity | a change to the executed closure leaves the key unchanged | change only the SDK, the interpreter version, an installed native gem, the Go toolchain or `wasm-runtime` |
 | Captured execution | a plugin loads code from the checkout | rewrite a plugin's source in the checkout during the run; the run must be unaffected |
 | Identity claim | a handshake claiming another plugin's identity is accepted | a stdio plugin that claims a reviewed plugin's identity |
 | Forbidden import | a WebAssembly plugin imports outside the ABI | import `fd_read`; import `clock_time_get` |
 | Capability ceiling | a step declares more than its kind allows, or a non-built-in implements `source`, `toolchain` or `exec` | a `derive` step declaring filesystem read; a stdio `toolchain` plugin |
 | Tap order | a hook's result depends on load or finish order | load two plugins in both orders; finish two parallel taps in both orders |
 | Ambiguous claim | two taps on a `one` hook both answer, at any stages, without `KILN_HOOK_AMBIGUOUS` | two packs claiming one directory at different stages |
-| Additive extend | an `extend` tap removes or changes a node, or touches a package outside its scope | a tap returning a fragment without the package's test step; a tap answering for an undeclared package |
+| Additive extend | an `extend` tap removes or changes a node, adds an edge into one, or touches a package outside its scope | a tap returning a fragment without the package's test step; a tap answering for an undeclared package; a tap adding an input to an existing test |
+| Owning pack | a non-owning, non-built-in plugin's tap runs on `declare`, `dependencies`, `tools` or `expand` | a foreign `declare` tap that drops a test input |
+| Pure sandbox | a confined stdio pure step reads the host or the network | a `derive` that reads `/etc/hostname`; one that opens a socket |
 | Required steps | a fragment omits a `required` step | an owning pack's rule that drops the capability gate |
 | Untrusted when unconfined | a trusted run executes an unconfined plugin, or an embedding process reports trusted | an unsandboxed stdio plugin that writes the memo delta; a `libkiln` host claiming trust |
 | Binding parity | a step's vectors differ between its bindings | a fixture step that behaves differently over stdio |
@@ -629,6 +661,7 @@ Each guard has a negative control that MUST trip it.
 | KILN00 §14 | The planner evaluates hooks and graph fragments (§4, §5), in stages where outputs decide the graph's shape. |
 | KILN02 | A new domain tag and preimage for invocation keys, with golden vectors before code. |
 | KILN07 | Its staged pipeline is this model. Its bitset adapter becomes the first Go language pack. Its "plugin loading and scheduling" is this document. |
+| KILN00 §9.6 item 1 | The paths no action or plugin may reach include the memo, its delta and the CAS staging area. |
 | KILN00 §11 | `toolchain` steps read the tool table: `mise.toml` and `toolchain-pins.json` until `code/kiln/TOOLS` lands, then `TOOLS`. |
 
 These amendments become normative only when the owner accepts them.
