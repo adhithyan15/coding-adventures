@@ -112,6 +112,17 @@ def pilot_sample(records: list[dict], n: int = PILOT_N) -> list[dict]:
     return sorted((by_group[k] for k in take), key=lambda r: _row_key(r["id"]))
 
 
+def extended_sample(records: list[dict], split: str = "test") -> list[dict]:
+    """README 18.1: the 400-row sample plus every answerable P-all row of the split (15.1),
+    in row-id order.  The union lets one run give both the risk-coverage curves (over the
+    400) and the owner's bar over ALL answerable rows (not only the 58 inside the 400)."""
+    rows = {r["id"]: r for r in dev_sample(records, split)}
+    for r in p_all(records, split):
+        if answerable(r, len(truncate(r["text"])[0].encode("utf-8"))):
+            rows.setdefault(r["id"], r)
+    return sorted(rows.values(), key=lambda r: _row_key(r["id"]))
+
+
 # ---------------------------------------------------------------------------------------
 # 3. LLM completions.
 # ---------------------------------------------------------------------------------------
@@ -179,6 +190,59 @@ def llm_answer(raw: str, shown: str) -> dict:
             if iv[0] <= days <= iv[1]:
                 (lo, hi), widened = iv, iv != (days, days)
     return dict(answer=[lo, hi], why="answered", cited=cited, widened=widened)
+
+
+_ANSWER_KEY = b'"answer":'
+_DAYS_KEY = b'"days":'
+
+
+def _value_span(raw: bytes, key: bytes) -> tuple[int, int] | None:
+    """Byte span of the value after ``key`` in a grammar-shaped completion: a quoted string's
+    content, or a run of digits.  ``"days":`` cannot occur inside the quote's content (a quote
+    character inside a JSON string is escaped as \\"), so its last occurrence is the key."""
+    i = raw.rfind(key)
+    if i < 0:
+        return None
+    j = i + len(key)
+    while j < len(raw) and raw[j:j + 1] == b" ":
+        j += 1
+    if raw[j:j + 1] == b'"':
+        k = raw.find(b'"', j + 1)
+        return (j + 1, k) if k > j else None
+    k = j
+    while k < len(raw) and raw[k:k + 1].isdigit():
+        k += 1
+    return (j, k) if k > j else None
+
+
+def llm_confidence(raw: str, steps: list[list]) -> float | None:
+    """README 18.2: the model's own probability of the decision it emitted.
+
+    ``steps`` is ``[[n_bytes, logprob], ...]`` for the generated tokens, in order.  The
+    confidence of an answered completion is
+
+        exp( sum of logprob over every token that overlaps the "answer" value ("known")
+             + sum of logprob over every token that overlaps the "days" digits )
+
+    i.e. the raw probability that the model says it knows AND picks this number of days.  The
+    quote is left out: its probability measures how long it is, not how sure the model is.
+    None for an abstention, an unparseable completion, or steps that do not tile the bytes."""
+    o, _ = parse_llm(raw)
+    if o is None or o["answer"] != "known":
+        return None
+    b = raw.encode("utf-8")
+    if sum(n for n, _ in steps) != len(b):
+        return None
+    spans = [_value_span(b, _ANSWER_KEY), _value_span(b, _DAYS_KEY)]
+    if None in spans:
+        return None
+    total, pos = 0.0, 0
+    for n, lp in steps:
+        a, z = pos, pos + n
+        if any(a < hi and z > lo for lo, hi in spans):
+            total += lp
+        pos = z
+    return math.exp(total)
 
 
 # ---------------------------------------------------------------------------------------
