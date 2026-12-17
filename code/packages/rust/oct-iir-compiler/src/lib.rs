@@ -251,7 +251,9 @@ pub enum OctError {
     NestingTooDeep {
         /// The parser's limit, in grammar rule frames.
         limit: usize,
-        /// 1-based line of the token being parsed when the guard fired.
+        /// 1-based line where the parser gave up.  The parser backtracks before
+        /// reporting, so this is the line of the *enclosing top-level
+        /// declaration*, not of the deepest bracket.
         line: usize,
     },
     /// (`Ingot8` profile) a `static` declared inside a function body.
@@ -269,6 +271,24 @@ pub enum OctError {
         /// The intrinsic whose operand is void.
         intrinsic: String,
         /// 1-based source line (0 if unknown).
+        line: usize,
+    },
+    /// (`Ingot8` profile) a top-level `static` whose initialiser is not a
+    /// literal: OCT00 says the initial value "must be a literal (0-255)", and
+    /// the grammar notes that no code runs before `main` to evaluate more.
+    BadStaticInitialiser {
+        /// The static's name.
+        name: String,
+        /// What is wrong.
+        reason: String,
+        /// 1-based source line (0 if unknown).
+        line: usize,
+    },
+    /// (`Ingot8` profile) a call to a function that returns nothing is used
+    /// where a value is needed (`let`, assignment, `return`, argument,
+    /// condition, ...).
+    VoidValue {
+        /// 1-based source line of the statement (0 if unknown).
         line: usize,
     },
     /// (`Ingot8` profile) an integer literal that does not fit in `i64`.
@@ -355,6 +375,14 @@ impl std::fmt::Display for OctError {
                 f,
                 "oct: line {line}: an operand of `{intrinsic}` has no value \
                  (it is a call to a function that returns nothing)"
+            ),
+            OctError::BadStaticInitialiser { name, reason, line } => {
+                write!(f, "oct: line {line}: static `{name}`: {reason}")
+            }
+            OctError::VoidValue { line } => write!(
+                f,
+                "oct: line {line}: a call to a function that returns nothing \
+                 is used as a value"
             ),
             OctError::LiteralOutOfRange { literal, line } => write!(
                 f,
@@ -516,10 +544,36 @@ pub fn compile_ast_with_profile(
         check_call_graph(ast)?;
     }
     comp.compile_program(ast)?;
+    if profile == OctProfile::Ingot8 {
+        check_no_void_values(&comp.functions)?;
+    }
     let mut module = IIRModule::new(module_name, "oct");
     module.functions = comp.functions;
     module.entry_point = Some("main".to_string());
     Ok(module)
+}
+
+/// A call to a void function lowers to the *empty* register name (the value
+/// "does not exist").  Every site that consumes a value (`let`, assignment,
+/// `return`, call argument, condition, intrinsic operand, ...) therefore
+/// shows up in the emitted IIR as an operand `Var("")`, so one scan of the
+/// finished functions refuses them all, soundly: a consumer that read the
+/// missing value cannot be emitted without naming it.  The error carries the
+/// source line of the offending instruction from the function's `source_map`.
+fn check_no_void_values(functions: &[IIRFunction]) -> Result<(), OctError> {
+    for f in functions {
+        for (i, instr) in f.instructions.iter().enumerate() {
+            if instr
+                .srcs
+                .iter()
+                .any(|o| matches!(o, Operand::Var(v) if v.is_empty()))
+            {
+                let line = f.source_map.get(i).map_or(0, |l| l.line as usize);
+                return Err(OctError::VoidValue { line });
+            }
+        }
+    }
+    Ok(())
 }
 
 /// 1-based line of a node, or 0 when the parser attached no position.
@@ -542,6 +596,67 @@ fn intrinsic_name(node: &GrammarASTNode) -> Option<String> {
     })
 }
 
+/// OCT00 ("Static Variable Declaration"): a static's initial value "must be a
+/// literal (0-255)", and `oct.grammar` repeats that expressions are not allowed
+/// in static initialisers because nothing can run code before `main`.  The
+/// type checker records only a static's name and type and never looks at the
+/// initialiser, so the Ingot-8 profile enforces it here:
+///
+/// - `u8` static: a bare decimal / hex / binary literal in `0..=255`;
+/// - `bool` static: a bare `true` or `false`.
+///
+/// A parenthesised literal such as `(3)` is refused (conservative, like ports).
+fn check_static_initialiser(decl: &GrammarASTNode) -> Result<(), OctError> {
+    let line = line_of(decl);
+    let name = first_name_token(decl).unwrap_or_default();
+    let bad = |reason: &str| OctError::BadStaticInitialiser {
+        name: name.clone(),
+        reason: reason.to_string(),
+        line,
+    };
+    let ty = child_nodes(decl)
+        .into_iter()
+        .find(|n| n.rule_name == "type")
+        .and_then(|t| {
+            t.children.iter().find_map(|c| match c {
+                ASTNodeOrToken::Token(tok) => Some(tok.value.clone()),
+                _ => None,
+            })
+        })
+        .unwrap_or_default();
+    let init = child_nodes(decl)
+        .into_iter()
+        .find(|n| n.rule_name != "type")
+        .ok_or_else(|| OctError::Malformed("static_decl missing initialiser".into()))?;
+    let mut cur = init;
+    let tok = loop {
+        if cur.children.len() != 1 {
+            return Err(bad("the initial value must be a literal"));
+        }
+        match &cur.children[0] {
+            ASTNodeOrToken::Node(n) => cur = n,
+            ASTNodeOrToken::Token(t) => break t,
+        }
+    };
+    let value = match token_kind(tok).as_str() {
+        "INT_LIT" => tok.value.parse::<i64>().ok(),
+        "HEX_LIT" => i64::from_str_radix(tok.value.trim_start_matches("0x"), 16).ok(),
+        "BIN_LIT" => i64::from_str_radix(tok.value.trim_start_matches("0b"), 2).ok(),
+        "true" | "false" if ty == "bool" => return Ok(()),
+        "true" | "false" => return Err(bad("a `true`/`false` initialiser needs a `bool` static")),
+        _ => return Err(bad("the initial value must be a literal")),
+    };
+    if ty == "bool" {
+        return Err(bad(
+            "a `bool` static must be initialised with `true` or `false`",
+        ));
+    }
+    match value {
+        Some(v) if (0..=255).contains(&v) => Ok(()),
+        _ => Err(bad("the initial value must be in 0..=255")),
+    }
+}
+
 /// Statement-shape checks the type checker does not make (Ingot-8 only).
 ///
 /// Walks the whole tree with an explicit stack (so it cannot overflow) and
@@ -551,7 +666,9 @@ fn intrinsic_name(node: &GrammarASTNode) -> Option<String> {
 ///   lowering drops it silently, which would hide e.g. a bad `in` port in its
 ///   initialiser;
 /// - an `out(..)` call that is not the whole expression of an expression
-///   statement: `out` produces no value.
+///   statement: `out` produces no value;
+/// - a top-level `static` whose initialiser is not a literal (see
+///   [`check_static_initialiser`]).
 fn check_ingot8_statements(ast: &GrammarASTNode) -> Result<(), OctError> {
     use std::collections::HashSet;
     // Pointers are only compared, never dereferenced.
@@ -564,6 +681,7 @@ fn check_ingot8_statements(ast: &GrammarASTNode) -> Result<(), OctError> {
         if n.rule_name == "top_decl" {
             for c in child_nodes(n) {
                 if c.rule_name == "static_decl" {
+                    check_static_initialiser(c)?;
                     top_statics.insert(c as *const _);
                 }
             }
@@ -615,6 +733,51 @@ fn collect_callees(node: &GrammarASTNode, into: &mut Vec<String>) {
     }
 }
 
+/// Longest call chain (in edges) below every node, with the next hop on it.
+///
+/// Returns `None` if the graph has a cycle.  An explicit on-stack mark makes
+/// the walk fail closed: reaching a node that is still being explored means a
+/// back edge, so it stops instead of looping.  Ties between equally deep
+/// callees go to the first one in source order.
+fn longest_chains(edges: &[Vec<usize>]) -> Option<(Vec<usize>, Vec<Option<usize>>)> {
+    let n = edges.len();
+    let mut depth = vec![0usize; n];
+    let mut next_on_chain: Vec<Option<usize>> = vec![None; n];
+    let mut done = vec![false; n];
+    let mut on_stack = vec![false; n];
+    for root in 0..n {
+        if done[root] {
+            continue;
+        }
+        let mut frames: Vec<(usize, usize)> = vec![(root, 0)];
+        on_stack[root] = true;
+        while let Some(&(node, ei)) = frames.last() {
+            if ei < edges[node].len() {
+                frames.last_mut().unwrap().1 += 1;
+                let next = edges[node][ei];
+                if on_stack[next] {
+                    return None;
+                }
+                if !done[next] {
+                    on_stack[next] = true;
+                    frames.push((next, 0));
+                }
+            } else {
+                for &t in &edges[node] {
+                    if depth[t] + 1 > depth[node] {
+                        depth[node] = depth[t] + 1;
+                        next_on_chain[node] = Some(t);
+                    }
+                }
+                done[node] = true;
+                on_stack[node] = false;
+                frames.pop();
+            }
+        }
+    }
+    Some((depth, next_on_chain))
+}
+
 /// F17: refuse recursion and call chains deeper than the hardware stack.
 ///
 /// Builds the static call graph (declaration order, so errors are
@@ -624,15 +787,20 @@ fn collect_callees(node: &GrammarASTNode, into: &mut Vec<String>) {
 /// Two details matter:
 ///
 /// - Top-level `static` initialisers run at the top of `main`
-///   (`compile_fn`), so any call inside one is a call *from `main`*.
+///   (`compile_fn`), so any call inside one is a call *from `main`*.  The
+///   Ingot-8 profile already requires initialisers to be literals
+///   ([`check_static_initialiser`]), so none can contain a call; the
+///   attribution stays as defence in depth.
 /// - The `_start` stub is `CAL main; HLT`, one nested call.  Like
 ///   `intel-8008-ir-validator`, which sees `_start` as a root, a chain that
 ///   starts at `main` therefore has at most `MAX_CALL_DEPTH - 1` calls below
 ///   it.  Every other function is also a root (dead code still occupies ROM)
 ///   and may nest [`MAX_CALL_DEPTH`] calls.
 ///
-/// Calls to names that are not declared are ignored (the type checker owns
-/// that error).
+/// Calls to names that are not declared are ignored here: for function bodies
+/// the type checker reports them, and static initialisers cannot contain calls
+/// (see above).  If two non-`main` roots are over the limit the deepest is
+/// reported, and between equally deep ones the first declared.
 fn check_call_graph(ast: &GrammarASTNode) -> Result<(), OctError> {
     use std::collections::{HashMap, HashSet};
     let mut names: Vec<String> = Vec::new();
@@ -719,37 +887,11 @@ fn check_call_graph(ast: &GrammarASTNode) -> Result<(), OctError> {
         }
     }
 
-    // Longest chain (in call edges) from each function, on the DAG.  A node
-    // is finished only after every callee is, so each callee's answer exists
-    // when it is needed; a callee still on the stack would be a cycle, which
-    // was refused above.
-    let mut depth = vec![0usize; n];
-    let mut next_on_chain: Vec<Option<usize>> = vec![None; n];
-    let mut done = vec![false; n];
-    for root in 0..n {
-        if done[root] {
-            continue;
-        }
-        let mut frames: Vec<(usize, usize)> = vec![(root, 0)];
-        while let Some(&(node, ei)) = frames.last() {
-            if ei < edges[node].len() {
-                frames.last_mut().unwrap().1 += 1;
-                let next = edges[node][ei];
-                if !done[next] {
-                    frames.push((next, 0));
-                }
-            } else {
-                for &t in &edges[node] {
-                    if depth[t] + 1 > depth[node] {
-                        depth[node] = depth[t] + 1;
-                        next_on_chain[node] = Some(t);
-                    }
-                }
-                done[node] = true;
-                frames.pop();
-            }
-        }
-    }
+    // Longest chain (in call edges) from each function, on the DAG.  The walk
+    // fails closed: should a cycle somehow survive the pass above it is an
+    // error, never an unbounded walk.
+    let (depth, next_on_chain) = longest_chains(&edges)
+        .ok_or_else(|| OctError::Malformed("call graph is cyclic after the cycle check".into()))?;
     let chain_from = |start: usize| -> Vec<String> {
         let mut chain = vec![names[start].clone()];
         let mut cur = start;
@@ -2621,7 +2763,10 @@ mod tests {
         // Top-level statics are lowered, and their initialisers are checked.
         i8("static s: u8 = 3; fn main() { out(17, s); }").unwrap();
         let err = i8("static s: u8 = in(9); fn main() { }").unwrap_err();
-        assert!(matches!(err, OctError::InPortOutOfRange { port: 9, .. }));
+        assert!(
+            matches!(err, OctError::BadStaticInitialiser { .. }),
+            "{err:?}"
+        );
     }
 
     #[test]
@@ -2727,26 +2872,21 @@ mod tests {
     }
 
     #[test]
-    fn ingot8_recursion_through_a_static_initialiser_is_refused() {
-        // Static initialisers run at the top of `main`: s -> f -> main -> s.
-        let err = i8("static s: u8 = f();\nfn f() -> u8 { main(); return 1; }\nfn main() { }")
-            .unwrap_err();
-        match &err {
+    fn call_graph_attributes_static_initialiser_calls_to_main() {
+        // Defence in depth: the literal rule keeps calls out of initialisers,
+        // but `check_call_graph` still treats them as calls from `main`.
+        // s -> f -> main -> s is a cycle through main.
+        let src = "static s: u8 = f();\nfn f() -> u8 { main(); return 1; }\nfn main() { }";
+        let ast = parse_oct(src).unwrap();
+        match check_call_graph(&ast).unwrap_err() {
             OctError::RecursiveCall { cycle, .. } => {
                 assert_eq!(cycle.first(), cycle.last());
-                assert!(
-                    cycle.contains(&"main".to_string()) && cycle.contains(&"f".to_string()),
-                    "{cycle:?}"
-                );
+                assert!(cycle.contains(&"main".to_string()) && cycle.contains(&"f".to_string()));
             }
             other => panic!("{other:?}"),
         }
         // Host still accepts the same program.
-        compile_source(
-            "static s: u8 = f();\nfn f() -> u8 { main(); return 1; }\nfn main() { }",
-            "t",
-        )
-        .expect("host allows it");
+        compile_source(src, "t").expect("host allows it");
     }
 
     #[test]
@@ -2833,8 +2973,8 @@ mod tests {
     }
 
     #[test]
-    fn ingot8_static_initialiser_calls_count_as_main_calls() {
-        // `static s = f1()` runs in main; f1 .. f7 is 7 calls below main.
+    fn call_graph_counts_static_initialiser_calls_as_main_calls() {
+        // `static s = f1()` runs in main: f1 .. f6 is legal, f7 is not.
         fn src(len: usize) -> String {
             let mut s = String::from("static s: u8 = f1();\n");
             for i in 1..=len {
@@ -2846,13 +2986,14 @@ mod tests {
             }
             s + "fn main() { }"
         }
-        i8(&src(6)).expect("6 below main");
+        let check = |n: usize| check_call_graph(&parse_oct(&src(n)).unwrap());
+        check(6).expect("6 below main");
         assert!(matches!(
-            i8(&src(7)).unwrap_err(),
+            check(7).unwrap_err(),
             OctError::CallDepthExceeded { depth: 8, .. }
         ));
         assert!(matches!(
-            i8(&src(8)).unwrap_err(),
+            check(8).unwrap_err(),
             OctError::CallDepthExceeded { depth: 9, .. }
         ));
         compile_source(&src(8), "t").expect("host: no limit");
@@ -2880,6 +3021,208 @@ mod tests {
             i8(&chain).unwrap_err(),
             OctError::CallDepthExceeded { .. }
         ));
+    }
+
+    // ---- static initialisers (SF1) --------------------------------------
+
+    #[test]
+    fn ingot8_static_initialiser_must_be_a_literal_in_range() {
+        // OCT00: "Initial value must be a literal (0-255)".
+        for ok in [
+            "static a: u8 = 0; fn main() { }",
+            "static a: u8 = 255; fn main() { }",
+            "static a: u8 = 0xFF; fn main() { }",
+            "static a: u8 = 0b101; fn main() { }",
+            "static a: bool = true; fn main() { }",
+            "static a: bool = false; fn main() { }",
+        ] {
+            i8(ok).unwrap_or_else(|e| panic!("{ok}: {e}"));
+        }
+        for bad in [
+            "static Y: u8 = nope(1); fn main() { }",
+            "static Z: u8 = Q; fn main() { }",
+            "static W: u8 = 999; fn main() { }",
+            "static W: u8 = 256; fn main() { }",
+            "static W: u8 = 1 + 2; fn main() { }",
+            "static W: u8 = (3); fn main() { }",
+            "static W: u8 = true; fn main() { }",
+            "static W: bool = 1; fn main() { }",
+            "static W: u8 = in(1); fn main() { }",
+            "fn v() { } static Y: u8 = v(); fn main() { }",
+            "static W: u8 = 99999999999999999999; fn main() { }",
+        ] {
+            let err = i8(&format!("\n{bad}")).unwrap_err();
+            assert!(
+                matches!(&err, OctError::BadStaticInitialiser { line: 2, .. })
+                    || matches!(&err, OctError::Type(_)),
+                "{bad}: {err:?}"
+            );
+        }
+        let err = i8("fn main() { }\nstatic k: u8 = 300;").unwrap_err();
+        match &err {
+            OctError::BadStaticInitialiser { name, line, reason } => {
+                assert_eq!((name.as_str(), *line), ("k", 2));
+                assert!(reason.contains("0..=255"), "{reason}");
+            }
+            other => panic!("{other:?}"),
+        }
+        assert!(format!("{err}").contains("static `k`"));
+        // Host: unchanged.
+        compile_source("static W: u8 = 999; fn main() { }", "t").expect("host accepts it");
+    }
+
+    // ---- void values (SF2) -----------------------------------------------
+
+    #[test]
+    fn ingot8_void_value_is_refused_at_every_consuming_site() {
+        let cases = [
+            (
+                "let",
+                "fn v() { } fn main() {\n let a: u8 = v();\n out(17, a);\n}",
+                2,
+            ),
+            (
+                "assign",
+                "fn v() { } fn main() {\n let a: u8 = 1;\n a = v();\n}",
+                3,
+            ),
+            (
+                "return",
+                "fn v() { } fn g() -> u8 {\n return v();\n} fn main() { }",
+                2,
+            ),
+            (
+                "call arg",
+                "fn v() { } fn f(x: u8) { } fn main() {\n f(v());\n}",
+                2,
+            ),
+            ("condition", "fn v() { } fn main() {\n if v() { }\n}", 2),
+            ("while", "fn v() { } fn main() {\n while v() { }\n}", 2),
+            (
+                "out operand",
+                "fn v() { } fn main() {\n out(17, v());\n}",
+                3,
+            ),
+            (
+                "adc operand",
+                "fn v() { } fn main() {\n let a: u8 = adc(1, v());\n}",
+                2,
+            ),
+            (
+                "operator",
+                "fn v() { } fn main() {\n let a: u8 = 1 + v();\n}",
+                2,
+            ),
+        ];
+        for (site, src, line) in cases {
+            let err = i8(src).unwrap_err();
+            match &err {
+                // The type checker or the intrinsic check may report first; the
+                // point is that it is refused with a typed error, and the plain
+                // consuming sites reach `VoidValue`.
+                OctError::VoidValue { line: l } => assert_eq!(*l, line, "{site}"),
+                OctError::VoidOperand { .. } | OctError::Type(_) => {}
+                other => panic!("{site}: {other:?}"),
+            }
+        }
+        // The plain sites must be VoidValue specifically.
+        for src in [
+            "fn v() { } fn main() { let a: u8 = v(); }",
+            "fn v() { } fn main() { let a: u8 = 1; a = v(); }",
+            "fn v() { } fn g() -> u8 { return v(); } fn main() { }",
+            "fn v() { } fn f(x: u8) { } fn main() { f(v()); }",
+            "fn v() { } fn main() { if v() { } }",
+            "fn v() { } fn main() { while v() { } }",
+        ] {
+            assert!(
+                matches!(i8(src).unwrap_err(), OctError::VoidValue { .. }),
+                "{src}"
+            );
+        }
+        // A void call as a statement is fine, and so is a void return.
+        i8("fn v() { } fn w() { return; } fn main() { v(); w(); }").unwrap();
+        // Host: unchanged (the gaps are tracked separately).
+        assert!(compile_source("fn v() { } fn main() { let a: u8 = v(); }", "t").is_ok());
+        assert!(format!("{}", OctError::VoidValue { line: 4 }).contains("line 4"));
+    }
+
+    // ---- diagnostics pinned (round-2 nits) -------------------------------
+
+    #[test]
+    fn ingot8_recursive_call_reports_the_cycle_head_exactly() {
+        // main -> a -> b -> a: the cycle is [a, b, a] (not starting at main),
+        // and the line is the cycle head `a`'s, not the DFS root `main`'s.
+        let src = "fn main() {\n a();\n}\nfn a() {\n b();\n}\nfn b() {\n a();\n}";
+        match i8(src).unwrap_err() {
+            OctError::RecursiveCall { cycle, line } => {
+                assert_eq!(cycle, ["a", "b", "a"]);
+                assert_eq!(line, 4, "line of `a`, the cycle head");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn ingot8_over_limit_root_choice_is_deepest_then_first_declared() {
+        // Two dead roots over the limit: `p` (8 calls) is declared before `q`
+        // (9 calls); the deeper one wins.  Between equals, the first declared.
+        fn chain(prefix: &str, n: usize) -> String {
+            let mut s = String::new();
+            for i in 0..n {
+                s += &format!("fn {prefix}{i}() {{ {prefix}{}(); }}\n", i + 1);
+            }
+            s + &format!("fn {prefix}{n}() {{ }}\n")
+        }
+        let deeper = format!("fn main() {{ }}\n{}{}", chain("p", 8), chain("q", 9));
+        assert!(matches!(i8(&deeper).unwrap_err(),
+            OctError::CallDepthExceeded { depth: 9, chain, .. } if chain[0] == "q0"));
+        let equal = format!("fn main() {{ }}\n{}{}", chain("q", 8), chain("p", 8));
+        assert!(matches!(i8(&equal).unwrap_err(),
+            OctError::CallDepthExceeded { depth: 8, chain, .. } if chain[0] == "q0"));
+    }
+
+    #[test]
+    fn longest_chains_fails_closed_on_a_cycle() {
+        // 0 -> 1 -> 0 and a self loop: no answer instead of an endless walk.
+        assert!(longest_chains(&[vec![1], vec![0]]).is_none());
+        assert!(longest_chains(&[vec![0]]).is_none());
+        let (depth, next) = longest_chains(&[vec![1, 2], vec![2], vec![]]).unwrap();
+        assert_eq!(depth, [2, 1, 0]);
+        assert_eq!(next, [Some(1), Some(2), None]);
+    }
+
+    #[test]
+    fn ingot8_nesting_error_line_is_the_enclosing_declaration() {
+        // The parser backtracks before it reports, so the line is that of the
+        // enclosing top-level declaration (here line 3), not of the deepest
+        // bracket (line 5).
+        let src = format!(
+            "fn ok() {{ }}\n\nfn main() {{\n let x: u8 =\n {}1{};\n}}",
+            "(".repeat(30),
+            ")".repeat(30)
+        );
+        match i8(&src).unwrap_err() {
+            OctError::NestingTooDeep { limit, line } => {
+                assert_eq!(limit, PARSER_RULE_DEPTH_LIMIT);
+                assert_eq!(line, 3);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn ingot8_conservative_refusals_are_pinned() {
+        assert!(matches!(
+            i8("fn main() { (out(17, 1)); }").unwrap_err(),
+            OctError::OutUsedAsValue { .. }
+        ));
+        assert!(matches!(
+            i8("fn main() { out((17), 1); }").unwrap_err(),
+            OctError::NonConstantPort { .. }
+        ));
+        // `017` is decimal 17, not octal.
+        let m = i8("fn main() { out(017, 1); }").unwrap();
+        assert_eq!(builtins(&m)[0].0, "ingot8_out_17");
     }
 
     // ---- hostile inputs (ING00 G2) --------------------------------------

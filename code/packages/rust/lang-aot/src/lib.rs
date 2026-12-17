@@ -718,11 +718,12 @@ pub fn compile_oct_source_to_iir_with_profile(
     module_name: &str,
     profile: OctProfile,
 ) -> Result<IIRModule, LangAotError> {
-    oct_iir_compiler::compile_source_with_profile(source, module_name, profile)
-        .map_err(|e| LangAotError::FrontendError {
+    oct_iir_compiler::compile_source_with_profile(source, module_name, profile).map_err(|e| {
+        LangAotError::FrontendError {
             language: Language::Oct,
             message: format!("{e}"),
-        })
+        }
+    })
 }
 
 /// Compile source text to an [`IIRModule`] against exactly one release
@@ -4324,11 +4325,17 @@ fn main() { out(PORT, 42); }
         }
         // The explicit host profile is the same entry point.
         assert!(compile_oct_source_to_iir_with_profile(
-            "fn main() { let x: u8 = in(1); }", "oct", OctProfile::Host).is_err());
+            "fn main() { let x: u8 = in(1); }",
+            "oct",
+            OctProfile::Host
+        )
+        .is_err());
     }
 
     fn builtin_names(m: &IIRModule) -> Vec<String> {
-        m.functions.iter().flat_map(|f| f.instructions.iter())
+        m.functions
+            .iter()
+            .flat_map(|f| f.instructions.iter())
             .filter(|i| i.op == "call_builtin")
             .filter_map(|i| i.srcs.first().and_then(|o| o.as_var().map(str::to_string)))
             .collect()
@@ -4337,10 +4344,14 @@ fn main() { out(PORT, 42); }
     #[test]
     fn oct_host_out_is_still_print_i64_and_ingot8_lowers_every_intrinsic() {
         let host = compile_oct_source_to_iir_with_profile(
-            "fn main() { out(1, 7); }", "oct", OctProfile::Host).unwrap();
+            "fn main() { out(1, 7); }",
+            "oct",
+            OctProfile::Host,
+        )
+        .unwrap();
         assert_eq!(builtin_names(&host), ["print_i64"]);
-        let via_default = compile_source_to_iir(
-            Language::Oct, "fn main() { out(1, 7); }", "oct").unwrap();
+        let via_default =
+            compile_source_to_iir(Language::Oct, "fn main() { out(1, 7); }", "oct").unwrap();
         assert_eq!(format!("{host:?}"), format!("{via_default:?}"));
 
         let src = "fn main() { let a: u8 = in(0); let b: u8 = adc(a, 1); \
@@ -4349,11 +4360,22 @@ fn main() { out(PORT, 42); }
                    let i: bool = parity(g); out(17, g); out(21, a); }";
         let m = compile_oct_source_to_iir_with_profile(src, "oct", OctProfile::Ingot8)
             .expect("every intrinsic lowers under the Ingot-8 profile");
-        assert_eq!(builtin_names(&m), [
-            "ingot8_in_0", "ingot8_adc", "ingot8_sbb", "ingot8_rlc", "ingot8_rrc",
-            "ingot8_ral", "ingot8_rar", "ingot8_carry", "ingot8_parity",
-            "ingot8_out_17", "ingot8_out_21",
-        ]);
+        assert_eq!(
+            builtin_names(&m),
+            [
+                "ingot8_in_0",
+                "ingot8_adc",
+                "ingot8_sbb",
+                "ingot8_rlc",
+                "ingot8_rrc",
+                "ingot8_ral",
+                "ingot8_rar",
+                "ingot8_carry",
+                "ingot8_parity",
+                "ingot8_out_17",
+                "ingot8_out_21",
+            ]
+        );
     }
 
     #[test]
@@ -4362,9 +4384,15 @@ fn main() { out(PORT, 42); }
             "fn main() { out(3, 1); }",
             "fn f() { f(); } fn main() { f(); }",
         ] {
-            let err = compile_oct_source_to_iir_with_profile(src, "oct", OctProfile::Ingot8)
-                .unwrap_err();
-            assert!(matches!(err, LangAotError::FrontendError { language: Language::Oct, .. }));
+            let err =
+                compile_oct_source_to_iir_with_profile(src, "oct", OctProfile::Ingot8).unwrap_err();
+            assert!(matches!(
+                err,
+                LangAotError::FrontendError {
+                    language: Language::Oct,
+                    ..
+                }
+            ));
         }
     }
 }

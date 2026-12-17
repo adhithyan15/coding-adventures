@@ -15,6 +15,13 @@
   `OutUsedAsValue`, `VoidOperand`, `LiteralOutOfRange`, `SourceTooLarge`
   (64 KiB) and `NestingTooDeep` (the shared parser's 200 rule-frame guard,
   mapped from its structured `is_depth_exceeded()` flag).
+- Round 2: under Ingot8, a top-level `static` initialiser must be a literal
+  (OCT00: "Initial value must be a literal (0-255)"; `BadStaticInitialiser`), and
+  a void call used as a value at any site is `VoidValue` (a scan for the empty
+  register name in the emitted IIR). The longest-chain walk now fails closed on a
+  cycle (`longest_chains`), over-limit root choice is deterministic (deepest,
+  then first declared), and `NestingTooDeep.line` is documented as the enclosing
+  declaration's line. Host behaviour is unchanged by these.
 - **Host behaviour change (intended):** a source containing a character Oct has no
   token for (`@`, `"`, `*`, `/`, `[`, `.`, NUL, non-ASCII) used to panic in the
   lexer; both profiles now return `OctError::Lex { message, line, column }`

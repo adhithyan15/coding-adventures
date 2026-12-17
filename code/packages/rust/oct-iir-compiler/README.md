@@ -54,6 +54,21 @@ arguments are registers):
   does not fit in 64 bits; the host lowers it as 0). A `bool` operand is legal
   (`adc(true, false)`, `out(17, carry())`): OCT00 lets `bool` coerce to `u8`.
 
+- `BadStaticInitialiser`: OCT00 requires a static's initial value to be a literal
+  (0..=255; `true`/`false` for `bool`). Under Ingot-8 anything else (a call, a
+  name, an expression, `(3)`, 256) is refused, so initialisers contain no calls
+  (the call-graph pass still counts any as calls from `main`, as defence in depth).
+- `VoidValue`: a call to a void function used where a value is needed (`let`,
+  assignment, `return`, call argument, condition, operator operand), found by
+  scanning the emitted IIR for the empty register name. The host keeps its
+  behaviour here (tracked in #21854).
+
+Deliberately conservative: `(out(17, 1));` as a statement is `OutUsedAsValue`;
+`out((17), 1)` is `NonConstantPort` (a port must be a bare literal); `out(017, 1)`
+reads `017` as decimal 17. Of several over-limit roots the deepest is reported,
+ties going to the first declared. `NestingTooDeep.line` is the line of the
+enclosing top-level declaration (the parser backtracks before reporting).
+
 No backend compiles the `ingot8_*` builtins yet.
 
 ### Hostile input

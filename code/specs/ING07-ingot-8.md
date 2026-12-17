@@ -1032,9 +1032,12 @@ LANG106 removes the hybrids.
    `ingot8_parity` (one arg, 0/1 result). A port must be a bare integer literal. Typed
    refusals: `NonConstantPort`, `InPortOutOfRange`, `OutPortNotEncodable`, `RecursiveCall`
    (every function is a root, as in `intel-8008-ir-validator`; calls inside top-level `static`
-   initialisers are attributed to `main`, where they run), `CallDepthExceeded`, `BodyStaticUnsupported`
-   (a `static` inside a function body, which the host silently drops), `OutUsedAsValue`,
-   `VoidOperand`, `LiteralOutOfRange` (an integer literal over 64 bits), `SourceTooLarge` (over
+   initialisers, which cannot occur under the literal rule, would be attributed to `main`), `CallDepthExceeded`, `BodyStaticUnsupported`
+   (a `static` inside a function body, which the host silently drops), `BadStaticInitialiser`
+   (OCT00: a static's initial value "must be a literal (0-255)", `true`/`false` for `bool`; the type
+   checker never looks at initialisers, so initialisers contain no calls), `OutUsedAsValue`,
+   `VoidOperand`, `VoidValue` (a void call used as a value at any site: `let`, assignment, `return`,
+   argument, condition), `LiteralOutOfRange` (an integer literal over 64 bits), `SourceTooLarge` (over
    64 KiB, before lexing) and `NestingTooDeep`. A `bool` operand to `adc`/`out`/... is legal (OCT00:
    `bool` coerces to `u8`). Both profiles return a typed `Lex` error, not a panic, for a character
    Oct has no token for (`oct-lexer` gained `try_tokenize_oct`).
