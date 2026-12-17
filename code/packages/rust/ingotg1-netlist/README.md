@@ -15,6 +15,8 @@ instance forms; exhaustive checks against a model; sabotage controls that must b
 | **G1-02** | `ig1_mask` (the mask unit) | **13** (4 shared + 9 per lane) | exhaustive over all 2^10 = 1024 inputs |
 | **G1-05** | `ig1_decoder` (the shader decoder) | **39** (spec estimate: about 70) | P2 exhaustive over all 2^9 = 512 inputs |
 | **G1-05** | `ig1_front` (`ir` + `done` + decoder) | **52** = 39 + 4 + 9 flip-flops | clocked, 64 x 400 random cycles against the ISA model |
+| **G1-04** | `ig1_lane_alu` (the lane ALU, `W = 8`) | **167** (spec 6.2 estimate: 164) | P1 exhaustive over all 2^20 `(op, a, b)` |
+| **G1-04** | `ig1_lane` (one lane, `W = 8`) | **363** = 318 gates + 45 flip-flops (spec 6.2 estimate: 352, 45 flops) | 154,880 vectors against the ISA `lane_step`, every byte x go x mask state |
 
 ## G1-02: `ig1_mask`, the chip-local mask unit
 
@@ -165,16 +167,135 @@ for the byte in `ir`. State: 9 flip-flops, all with asynchronous reset.
 * **Hostile use** (`tests/test_hostile.rs`): wrong widths and exhausted budgets are build
   errors, not panics.
 
+## G1-04: `ig1_lane_alu` and `ig1_lane`
+
+A **lane** is a register file, an ALU, a mask bit and two colour registers; the chip has four
+copies of it, all fed the same instruction byte. This slice builds one lane and its ALU, both
+width-parametric (`W` even, at least 4; `W = 8` for G1).
+
+```text
+   ir[7:0], decoder lines, nstart, go, dload (shared)          X, Y, F, lane_id (W bits each)
+        |                                                              |
+        v                                                              v
+   regfile 4 x W (2R 1W) --a--> ig1_lane_alu <-- op = f(ir)       RDS = mux_tree(X, Y, F, lane_id)
+        ^                  \--b--^   |  result, cond                    |
+        |                           |   v                                v
+        +---- wdata <-- ldi ? imm4 : rds ? RDS : result <----------------+
+        ^
+   wr_en  <-- lane_mask (G1-02, called not re-derived) <-- cond          c' = out_en ? b[5:0] : c
+                                                                         d' = dload  ? c'     : d
+```
+
+### `ig1_lane_alu`: one shared adder, ten MUX2 per bit
+
+The recipe is `ingot4-netlist`'s ALU (one adder, operand conditioning, one-hot-style routing),
+rebuilt width-parametric and with the logic ops. The 4-bit `op` is chosen so that the lane
+builds it with two multiplexers from the instruction byte:
+
+| op | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12-15 |
+|---|---|---|---|---|---|---|---|---|---|---|---|---|---|
+| result | `b` | `a+b` | `a-b` | `a&b` | `a\|b` | `a^b` | `a-b` | `a-b` | `a<<1` | `a>>1` | `~a` | swap halves | alias of 8-11 |
+| name | MOV | ADD | SUB | AND | OR | XOR | CMPEQ | CMPLT | SHL | SHR | NOT | SWP | |
+
+* `sub = op[1]`: the adder output is read only by ADD (`op[1] = 0`) and SUB/CMPEQ/CMPLT
+  (`op[1] = 1`), so no decode is needed. (A first draft decoded `op1 AND (op2 OR NOT op0)`;
+  the mutation sweep showed the extra gates were dead logic, and they were removed.)
+* Flags: `eq = (a XOR b) == 0` (valid for every op, shares the XOR with `XOR`), `lt = NOT
+  carry-out` of `a + NOT b + 1` (valid when `op[1] = 1`), `cond = op[0] ? lt : eq` (valid for
+  ops 6 and 7, where `op[0]` is the instruction's bit 4).
+* The result of ops 6 and 7 (`a - b`) and the aliases 12-15 are *not ISA results*: the lane
+  never writes a compare's result, and the ALU defines them so that P1 has a total contract.
+
+### `ig1_lane`
+
+`lane_id` is a **free input port** (P3 needs it free); `lane_id_const` ties it for one lane.
+`LaneCfg { lanes, width }` carries the spec's `lanes` and `W`; the datapath of one lane does
+not depend on `lanes` (it bounds `lane_id_const` and is what the top level instantiates).
+`moff` is clocked from `moff_next` on every clock with no enable (a no-op at slot 0 re-arms
+the mask), `we` is gated by `go` twice (decoder and `live`), and the display register `d`
+loads the **D input** of `c` at `dload` (slot 15), so the last `OUT` of a group counts.
+
+The register file is `hnl_bricks_mem::regfile` (the spec's `datapath::regfile`, which moved to
+the brick crates). The write data is a pre-allocated wire driven by the last cell of the
+result mux (`cell_into`), so the loop through the read ports costs no `BUF`; only the one-bit
+write enable needs one (`lane_mask` returns it as a fresh signal).
+
+### Cell and flip-flop counts, next to the spec's section 6.2
+
+```text
+ig1_lane_alu (W=8)   167 cells  AND2=24 CONST_0=1 MUX2=81 NOT=10 OR2=17 OR4=2 XOR2=32
+ig1_lane (W=8)       363 cells  AND2=32 AND3=4 BUF=1 CONST_0=1 DFF_R=45 MUX2=214 NAND2=1 NOR2=1
+                                NOT=13 OR2=17 OR4=2 XOR2=32
+```
+
+| part | spec 6.2 estimate | built |
+|---|---:|---:|
+| register file 4 x 8, 2R1W (64 storage + 6 write decode + 48 read trees) | 118 | 118 |
+| ALU and result mux (adder 40, conditioning 8, AND/OR/XOR 24, NOT 8, 80 MUX2, flags 9) | 164 | 167 (includes `eq`, `lt`, `cond`) |
+| `RDS` mux (X, Y, F, LANE) | 24 | 24 |
+| op build (2 MUX2), LDI/RDS/ALU result routing (8 + 4 MUX2, 4 AND2, 1 NOT) | in "ALU and result mux" | 19 |
+| compare and mask logic + write-enable and `OUT` gating (`lane_mask`) | 18 + 4 | 9 (+ 1 `BUF`) |
+| `c` (6) and `d` (6), `MUX2` + `DFF_R` per bit | 24 | 24 |
+| `moff` flop | 1 (in "compare and mask") | 1 |
+| **Lane** | **352** | **363** (45 flip-flops, spec: 45) |
+
+The counts are locked by tests (`tests/test_lane_alu.rs`, `tests/test_lane.rs`) and regenerated
+by the `cell_counts` example. At `W = 4` the ALU is 84 cells, at `W = 16` 329.
+
+### How it is checked
+
+* **P1, exhaustive** (`tests/test_lane_alu.rs`): the ALU is enumerated over all
+  `2^(op_bits + 16) = 2^20 = 1,048,576` `(op, a, b)` (asserted), 64 per simulator call, about
+  5 s in a debug build. The expectations come from the **ISA model** (`step_cases`): each op is
+  run as a real instruction byte on every `(a, b)`, `result` from `r0'`, the flags from the mask
+  the compares leave. `eq` is checked on all 16 ops, `lt` on the 8 ops with `op[1] = 1`, `cond`
+  on ops 6 and 7. The module form `ig1_lane_alu_w8` is checked the same way, and the ALU is also
+  checked exhaustively at `W = 4` and `W = 6` against a plain restatement.
+* **P3 lane step** (`tests/test_lane.rs`): the lane's 45 flip-flops are *loaded* with 64
+  independent random full states per call, the inputs are applied, one clock edge is run, and
+  the flip-flops are read back and compared with the ISA `lane_step` of a randomly chosen model
+  lane `k` (with `X = 4g + k`, `lane_id = k`). 1,700 random calls (108,800 vectors, fixed seed)
+  plus 9,216 directed vectors (every byte x both `go` values x slots 0 and 15 x both mask
+  states x three operand sets) plus 36,864 directed vectors (every byte x all 12 x 12 pairs of
+  edge values in the registers it reads): 154,880 in all, about 1.8 s in a debug build. The
+  test asserts that all 256 x 2 x 2 `(byte, go, mask)` triples were run. The harness wires the
+  real decoder and `done_gate` in front of the lane, so the check also ties the decoder's lines
+  to the lane.
+* **Sabotage controls**, each rejected *for the stated reason* (the check collects every
+  mismatch, and the test asserts which fields and which bytes fail):
+
+  | fault | what it breaks | rejected on |
+  |---|---|---|
+  | `AddCarryIn` | `ADD` carries in a 1 | `result` of op `ADD` only: all 65,536 `(a, b)` |
+  | `SwapShifts` | `SHL` and `SHR` swapped | `result` of ops 8, 9 and the aliases 12, 13 |
+  | `SignedLt` | `CMPLT` signed | `lt` (ops 2, 3, 6, 7, 10, 11, 14, 15) and `cond` of `CMPLT`; 2 x 128 x 128 vectors; `result` and `eq` untouched |
+  | `OutReadsRd` (P3's control) | `OUT` reads the destination field | lane fields `c` and `d` only, bytes `0xE1..=0xE3`, `d` only at slot 15 |
+  | `DisplayLoadsOldC` | `d` loads the old `c` | `d` only, slot 15 only, `OUT` bytes |
+  | `RdsSwapsXy` | `RDS` X and Y swapped | registers only, `RDS X` and `RDS Y` bytes |
+  | `CondInverted` | compare kind inverted | `moff` only, compare bytes |
+  | `MaskFault` x 4 | replace-not-AND, `MNOT` on raw `m`, no forcing, write ignores mask | `moff` / writes, as expected |
+
+  `MaskIgnoresFreeze` and `WriteIgnoresFreeze` are *equivalent* inside the composition (the
+  decoder already gates every state-changing line by `go`); the test asserts they pass.
+* **Single-cell mutation sweeps**: the lane ALU, **166 mutants, 166 killed**. The lane with its
+  decoder and `done_gate` harness, **365 mutants, 355 killed**; the 10 survivors are exactly the
+  10 *dead* cells of the harness (decoder lines `h_mov .. h_xor` and `end`, which the lane does
+  not consume; the test computes the cone of influence and requires every survivor to be dead).
+  Those cells are swept against their own lines in `tests/test_decoder.rs`.
+
+The evidence words are the spec's: **exhaustive** for P1 and **checked** for what is
+simulated; no claim of "proved" is made (the SAT miter of P3 is slice G1-09).
+
 ## Where this fits
 
 ```text
    ingotg1-isa  (the model: lane_step, done_step)  <--- checked against ---  ingotg1-netlist
    ingotg1-isa  (opcodes.rs: the ISA table)        <--- generates ----------  ig1_decoder
    hnl-builder  (the netlist kit)                  <--- built on ----------  ingotg1-netlist
+   hnl-bricks-comb / hnl-bricks-mem (adder, mux tree, regfile, registers)  <--- ig1_lane
 ```
 
-Later slices add the lane datapath (G1-04) and the top level (G1-06); this crate is where
-they land.
+Later slices add the top level (G1-06) and the proofs (G1-09); this crate is where they land.
 
 ## Running
 

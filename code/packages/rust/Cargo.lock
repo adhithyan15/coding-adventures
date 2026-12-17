@@ -8834,6 +8834,8 @@ version = "0.1.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
  "ingotg1-isa",
 ]

@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/ingotg1-netlist",
-  "source_digest": "68fcf47e2fbbf7cdca7ae1e9a62221e86e0aa5e6d1eab4c4372eb7a07da44d02",
+  "source_digest": "f520bde6f3911a09018e8281cb6f91e1677a86dc1b3248067d4542848da260b4",
   "manifest_digest": "23598eb4001abf37a0ded48d02b45eae8c94dacbac7d5541315d189698f6db16",
   "declared_effects": [],
   "entry_points": [],

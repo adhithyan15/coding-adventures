@@ -7,6 +7,7 @@
 //! | slice | block | what it is |
 //! |---|---|---|
 //! | G1-02 | [`mask`], [`done_gate`], [`done_next`], [`lane_mask`] | the chip-local mask unit `ig1_mask`: `moff`, forcing at slot 0, `CMP`/`MSET`/`MNOT`, `done_eff` and write-enable gating |
+//! | G1-04 | [`lane_alu`], [`lane`], [`lane_module`] | the lane datapath: the width-parametric ALU `ig1_lane_alu` and `ig1_lane` (register file, ALU, `RDS` mux, compare, colour registers `c` and `d`, this lane's mask unit) |
 //! | G1-05 | [`decode`], [`front`] | the shader decoder `ig1_decoder`, generated from the ISA opcode table, plus the `ir` capture and the `done` flop (`ig1_front`) |
 //!
 //! ```text
@@ -49,6 +50,8 @@
 pub mod capabilities;
 mod decoder;
 mod front;
+mod lane;
+mod lane_alu;
 mod mask;
 
 pub use decoder::{
@@ -56,6 +59,13 @@ pub use decoder::{
     DECODER_SINGLE_PORTS,
 };
 pub use front::{front, front_module, Front};
+pub use lane::{
+    lane, lane_id_const, lane_module, lane_module_name, LaneCfg, LaneCtl, LaneFault, LaneInputs,
+    LaneOut, COLOUR_BITS,
+};
+pub use lane_alu::{
+    alu_op, lane_alu, lane_alu_module, lane_alu_module_name, AluFault, AluOut, MIN_WIDTH,
+};
 pub use mask::{
     done_gate, done_next, lane_mask, mask, mask_inputs_from, mask_module, mask_outputs_to_vec,
     DoneGate, LaneMask, MaskFault, MaskInputs, MaskOut, MaskUnitInputs, MASK_INPUTS, MASK_OUTPUTS,

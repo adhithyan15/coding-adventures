@@ -31,6 +31,24 @@
   hostile-input tests. Library line coverage 99% under `cargo tarpaulin`.
 - `ingotg1-isa` is now a runtime dependency (the decoder is generated from its table).
 
+- Slice **G1-04**, the lane datapath: `ig1_lane_alu` (width-parametric, one shared adder with
+  `sub = op[1]`, ten `MUX2` per result bit; 167 cells at `W = 8`, 84 at `W = 4`) and `ig1_lane`
+  (`lane`, `lane_module`, `LaneCfg`, `LaneCtl`, `LaneInputs`; register file via
+  `hnl_bricks_mem::regfile`, the `RDS` mux, compare to `cond`, `c` and `d`, and the G1-02
+  `lane_mask`; 363 cells and 45 flip-flops at `W = 8`). `lane_id` is a free input port;
+  `lane_id_const` ties it for one lane. Dependencies added: `hnl-bricks-comb`, `hnl-bricks-mem`
+  (the spec's `datapath` blocks moved there).
+- `AluFault` (`AddCarryIn`, `SwapShifts`, `SignedLt`) and `LaneFault` (`OutReadsRd`,
+  `DisplayLoadsOldC`, `RdsSwapsXy`, `CondInverted`, plus ALU and mask faults) as sabotage
+  controls.
+- Tests: P1 exhaustive over all 2^20 `(op, a, b)` against the ISA model (count asserted); lane
+  step against the ISA `lane_step` on 154,880 vectors (108,800 random with a fixed seed, plus
+  directed vectors for every byte x go x mask state and every byte x edge-operand pair); each
+  sabotage asserted to fail on the stated fields and bytes; a 166-mutant ALU sweep (no
+  survivor) and a 365-mutant lane-plus-front sweep whose 10 survivors are exactly its 10
+  dead cells; locked cell and flip-flop counts; hostile-input tests.
+- The `cell_counts` example prints the ALU and lane counts.
+
 ### Fixed in review
 
 - The legal/illegal split of the mask check is 192 / 832 (not 768 / 256); docs and test names
