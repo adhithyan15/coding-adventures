@@ -123,55 +123,85 @@ _SUBPROCESS_DATA = {
 
 _OS_LAUNCH_PREFIXES = ("system", "popen", "exec", "spawn", "posix_spawn", "fork")
 
+_LAUNCH_MODULES = {"subprocess", "os", "pty", "asyncio"}
+
+
+def _is_dynamic_import(func: ast.expr) -> bool:
+    """``__import__(...)`` or ``importlib.import_module(...)``."""
+    if isinstance(func, ast.Name):
+        return func.id == "__import__"
+    return (
+        isinstance(func, ast.Attribute)
+        and func.attr == "import_module"
+        and isinstance(func.value, ast.Name)
+        and func.value.id == "importlib"
+    )
+
+
+def _is_launch_name(module: str, name: str) -> bool:
+    """Whether ``module.name`` can start a program (``*`` always can)."""
+    if name == "*":
+        return True
+    return (
+        (module == "subprocess" and name not in _SUBPROCESS_DATA)
+        or (module == "os" and name.startswith(_OS_LAUNCH_PREFIXES))
+        or (module == "pty" and name == "spawn")
+        or (module == "asyncio" and name.startswith("create_subprocess"))
+    )
+
 
 def _launch_sites(source: str) -> list[int]:
     """Line numbers where a source file could start a program.
 
-    Flags ``subprocess.<anything that is not plain data>``, ``from subprocess
-    import <same>``, ``os.system`` / ``os.popen`` / ``os.exec*`` /
-    ``os.spawn*`` / ``os.posix_spawn*`` / ``os.fork``, ``pty.spawn``,
-    ``asyncio.create_subprocess_*``, and any list or tuple literal whose
-    first item is "git". Only names are matched, so an alias
-    (``import subprocess as sp``) is flagged at its import.
+    Flags, for the modules in ``_LAUNCH_MODULES``:
+
+    * ``module.name`` and ``from module import name`` where ``name`` can
+      start a program (``subprocess.run``, ``os.system``, ``os.exec*``,
+      ``os.spawn*``, ``pty.spawn``, ``asyncio.create_subprocess_*``) or is
+      ``*``;
+    * the module under another name (``import os as o``) or handed on as a
+      value (``sp = subprocess``), so calls through it cannot hide;
+    * ``getattr(module, name)`` unless ``name`` is a constant that cannot
+      start a program (``getattr(os, "O_NOFOLLOW", None)`` is fine);
+    * ``__import__(...)`` and ``importlib.import_module(...)``;
+    * any list or tuple literal whose first item is "git".
     """
     found = []
-    for node in ast.walk(ast.parse(source)):
-        if isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
-            module, name = node.value.id, node.attr
-            if (
-                (module == "subprocess" and name not in _SUBPROCESS_DATA)
-                or (module == "os" and name.startswith(_OS_LAUNCH_PREFIXES))
-                or (module == "pty" and name == "spawn")
-                or (module == "asyncio" and name.startswith("create_subprocess"))
-            ):
-                found.append(node.lineno)
-        elif isinstance(node, ast.ImportFrom) and node.module in (
-            "subprocess",
-            "os",
-            "pty",
-            "asyncio",
+    tree = ast.parse(source)
+    allowed = {
+        id(node.value) for node in ast.walk(tree) if isinstance(node, ast.Attribute)
+    }
+    for node in ast.walk(tree):
+        if (
+            isinstance(node, ast.Call)
+            and isinstance(node.func, ast.Name)
+            and node.func.id == "getattr"
+            and len(node.args) >= 2
+            and isinstance(node.args[0], ast.Name)
+            and isinstance(node.args[1], ast.Constant)
+            and isinstance(node.args[1].value, str)
+            and not _is_launch_name(node.args[0].id, node.args[1].value)
         ):
-            for alias in node.names:
-                if (
-                    (node.module == "subprocess" and alias.name not in _SUBPROCESS_DATA)
-                    or (
-                        node.module == "os"
-                        and alias.name.startswith(_OS_LAUNCH_PREFIXES)
-                    )
-                    or (node.module == "pty" and alias.name == "spawn")
-                    or (
-                        node.module == "asyncio"
-                        and alias.name.startswith("create_subprocess")
-                    )
-                ):
-                    found.append(node.lineno)
+            allowed.add(id(node.args[0]))
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name):
+            if node.id in _LAUNCH_MODULES and id(node) not in allowed:
+                found.append(node.lineno)
+        elif isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name):
+            if _is_launch_name(node.value.id, node.attr):
+                found.append(node.lineno)
+        elif isinstance(node, ast.ImportFrom) and node.module in _LAUNCH_MODULES:
+            if any(_is_launch_name(node.module, a.name) for a in node.names):
+                found.append(node.lineno)
         elif isinstance(node, ast.Import):
             for alias in node.names:
-                if alias.name == "subprocess" and alias.asname not in (
+                if alias.name in _LAUNCH_MODULES and alias.asname not in (
                     None,
-                    "subprocess",
+                    alias.name,
                 ):
                     found.append(node.lineno)
+        elif isinstance(node, ast.Call) and _is_dynamic_import(node.func):
+            found.append(node.lineno)
         elif isinstance(node, (ast.List, ast.Tuple)) and node.elts:
             first = node.elts[0]
             if isinstance(first, ast.Constant) and first.value == "git":
@@ -190,6 +220,17 @@ def test_ratchet_detects_planted_launches():
         "import subprocess as sp\n": [1],
         'cmd = ("git", "diff")\n': [1],
         "import subprocess\nraise subprocess.TimeoutExpired('x', 1)\n": [],
+        "import os as o\n": [1],
+        "import pty as p\n": [1],
+        "from os import *\n": [1],
+        "import subprocess\nsp = subprocess\n": [2],
+        "import subprocess\ngetattr(subprocess, 'run')\n": [2],
+        "import importlib\nimportlib.import_module('subprocess')\n": [2],
+        "__import__('subprocess')\n": [1],
+        "import os\nos.path.join('a', 'b')\n": [],
+        "import os\ngetattr(os, 'O_NOFOLLOW', None)\n": [],
+        "import os\ngetattr(os, 'system')\n": [2],
+        "import os\nname = 'system'\ngetattr(os, name)\n": [3],
     }
     for source, lines in planted.items():
         assert _launch_sites(source) == lines, source
@@ -348,15 +389,65 @@ def test_commands_run_no_fsmonitor(tmp_path):
     h.git("config", "core.fsmonitor", str(h.trap))
     h.plain("diff", "--name-only")
     assert h.tripped(), "negative control: core.fsmonitor did not fire"
-    # A command that reads the working tree, through the hardened door.
-    result = gitexec.run_git(h.dir, "diff", "--name-only")
+    # run_git refuses a working-tree diff outright (see the next test), so
+    # check the -c layer by itself with the same arguments and environment.
+    result = subprocess.run(
+        ["git", *gitexec.git_args("diff", "--name-only")],
+        cwd=h.dir,
+        env=gitexec.git_env(),
+        capture_output=True,
+        check=False,
+    )
     assert result.returncode == 0
-    assert not h.tripped(), "the hardened git ran core.fsmonitor"
+    assert not h.tripped(), "the hardened arguments ran core.fsmonitor"
     assert get_changed_files(h.dir, "base") == [
         "code/packages/python/demo/BUILD",
         "code/packages/python/demo/ci.txt",
     ]
     assert not h.tripped()
+
+
+def test_run_git_refuses_diffs_that_read_the_working_tree(tmp_path):
+    # A working-tree or index diff runs filter.<driver>.clean on files whose
+    # cached stat looks stale; no -c setting can blank every driver name.
+    h = Hostile(tmp_path)
+    h.git("config", "filter.t.clean", str(h.trap))
+    h.write(".git/info/attributes", "* filter=t\n")
+    stale = h.dir / "code/packages/python/demo/ci.txt"
+    os.utime(stale, (1, 1))
+    h.plain("diff", "--name-only")
+    assert h.tripped(), "negative control: filter.t.clean did not run"
+    for args in (
+        ("--name-only",),
+        ("--name-only", "--"),
+        ("--cached", "--"),
+        ("--staged", "base", "--"),
+        ("base", "--"),
+        ("--no-index", "a", "b", "--"),
+    ):
+        raised = False
+        try:
+            gitexec.run_git(h.dir, "diff", *args)
+        except ValueError:
+            raised = True
+        assert raised, f"run_git accepted diff {args}"
+        assert not h.tripped()
+    for args in (("base...HEAD", "--"), ("base", "HEAD", "--"), ("base..HEAD", "--")):
+        assert gitexec.is_tree_to_tree_diff(args), args
+        assert gitexec.run_git(h.dir, "diff", "--name-only", *args).returncode == 0
+        assert not h.tripped(), f"a tree-to-tree diff ran the clean filter: {args}"
+
+
+def test_run_git_closes_standard_input(monkeypatch):
+    seen = {}
+
+    def fake_run(argv, **kwargs):
+        seen.update(kwargs)
+        return subprocess.CompletedProcess(argv, 0, b"", b"")
+
+    monkeypatch.setattr(gitexec.subprocess, "run", fake_run)
+    gitexec.run_git(Path("."), "ls-files", "-z")
+    assert seen["stdin"] is subprocess.DEVNULL
 
 
 # =========================================================================
@@ -557,7 +648,7 @@ def test_unreadable_ci_workflow_patch_selects_every_toolchain(tmp_path):
     not_a_repo.mkdir()
     assert _get_file_diff(not_a_repo, "base", CI_WORKFLOW_PATH) is None
     change = analyze_ci_workflow_changes(not_a_repo, "base")
-    assert not change.requires_full_rebuild
+    assert change.requires_full_rebuild
     assert change.toolchains == frozenset(_TOOLCHAIN_MARKERS)
 
 
@@ -638,6 +729,7 @@ def test_blocking_config_include_times_out_to_every_toolchain(tmp_path, monkeypa
     h.git("config", "include.path", str(fifo))
     monkeypatch.setattr(ci_workflow, "_DIFF_TIMEOUT_SECONDS", 1)
     change = analyze_ci_workflow_changes(h.dir, "base")
+    assert change.requires_full_rebuild
     assert change.toolchains == frozenset(_TOOLCHAIN_MARKERS)
 
 
@@ -651,6 +743,7 @@ def test_mode_only_ci_workflow_change_selects_every_toolchain(tmp_path):
     h.git("commit", "-qm", "mode only")
     assert _get_file_diff(h.dir, "base", CI_WORKFLOW_PATH) is None
     change = analyze_ci_workflow_changes(h.dir, "base")
+    assert change.requires_full_rebuild
     assert change.toolchains == frozenset(_TOOLCHAIN_MARKERS)
 
 
@@ -672,3 +765,42 @@ def test_relocated_work_tree_cannot_empty_answers(tmp_path):
     assert plain.returncode == 0 and plain.stdout == "", "negative control"
     assert get_changed_files(h.dir, "base") == [CI_WORKFLOW_PATH]
     assert analyze_ci_workflow_changes(h.dir, "base").requires_full_rebuild
+
+
+def test_missing_ci_workflow_blob_forces_a_full_rebuild(tmp_path):
+    # The change list needs only trees, so ci.yml is listed; its patch needs
+    # the blob, which the hardened git never fetches. The shared edit it
+    # hides must still force a full rebuild.
+    h = _hostile_ci_edit(tmp_path)
+    blob = h.git("rev-parse", f"HEAD:{CI_WORKFLOW_PATH}")
+    h.claim_partial_clone(str(h.dir))
+    h.drop_object(blob)
+    assert CI_WORKFLOW_PATH in get_changed_files(h.dir, "base")
+    change = analyze_ci_workflow_changes(h.dir, "base")
+    assert change.requires_full_rebuild
+    assert change.toolchains == frozenset(_TOOLCHAIN_MARKERS)
+
+
+def test_empty_patch_for_a_listed_ci_workflow_forces_a_full_rebuild(monkeypatch):
+    import build_tool.ci_workflow as ci_workflow
+
+    monkeypatch.setattr(ci_workflow, "_get_file_diff", lambda *_: "")
+    change = analyze_ci_workflow_changes(Path("."), "base")
+    assert change.requires_full_rebuild
+
+
+def test_shared_ci_workflow_edit_alone_plans_every_package(tmp_path):
+    # ci.yml asking for a full rebuild must survive to the plan: before, the
+    # remaining (no) files were mapped to packages and the plan said
+    # "nothing to build".
+    import json
+
+    from build_tool.cli import main
+
+    h = _hostile_ci_edit(tmp_path)
+    plan = tmp_path / "plan.json"
+    assert (
+        main(["--root", str(h.dir), "--diff-base", "base", "--emit-plan", str(plan)])
+        == 0
+    )
+    assert json.loads(plan.read_text())["affected_packages"] is None

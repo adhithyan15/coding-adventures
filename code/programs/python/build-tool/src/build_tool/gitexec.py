@@ -81,7 +81,12 @@ more, never less.
 
 The user's own system and global configuration are still read: they belong
 to whoever runs the build tool (for example ``safe.directory``), not to the
-repository being built. Standard input is closed, so a configuration
+repository being built.
+
+Only a ``diff`` between two committed trees is allowed (``run_git``
+refuses any other form): a diff against the working tree or the index runs
+``filter.<driver>.clean`` for files whose cached stat looks stale, and no
+``-c`` setting can blank every driver name. Standard input is closed, so a configuration
 include of ``/dev/stdin`` cannot read the build tool's input.
 
 Example::
@@ -155,6 +160,31 @@ def git_env() -> dict[str, str]:
     return env
 
 
+def is_tree_to_tree_diff(args: tuple[str, ...]) -> bool:
+    """Whether diff arguments compare two committed trees.
+
+    Only such a diff is safe here. A diff that reads the working tree or the
+    index runs the repository's ``filter.<driver>.clean`` (and ``process``)
+    on any file whose cached stat looks stale, and no ``-c`` setting can
+    blank every driver name. The revisions must be closed with ``--``::
+
+        ("--name-only", "a...b", "--")         -> True
+        ("--unified=0", "a", "HEAD", "--", "x")  -> True
+        ("--name-only",)                         -> False (working tree)
+        ("--cached", "--")                       -> False (index)
+        ("a", "--")                              -> False (a vs working tree)
+    """
+    if "--" not in args:
+        return False
+    before = args[: args.index("--")]
+    if any(arg in ("--cached", "--staged", "--no-index") for arg in before):
+        return False
+    revisions = [arg for arg in before if not arg.startswith("-")]
+    if len(revisions) == 2:
+        return True
+    return len(revisions) == 1 and ".." in revisions[0]
+
+
 def run_git(
     cwd: Path,
     subcommand: str,
@@ -164,10 +194,14 @@ def run_git(
 ) -> subprocess.CompletedProcess:
     """Run one hardened git command in ``cwd`` and capture its output.
 
-    Raises ``FileNotFoundError`` when git is not installed and
+    ``diff`` must compare two committed trees (see is_tree_to_tree_diff);
+    any other form raises ``ValueError`` before git starts. Raises
+    ``FileNotFoundError`` when git is not installed and
     ``subprocess.TimeoutExpired`` when ``timeout`` passes, exactly as
     ``subprocess.run`` does; callers decide how to fall back.
     """
+    if subcommand == "diff" and not is_tree_to_tree_diff(args):
+        raise ValueError(f"run_git: diff must compare two revisions, got {args!r}")
     return subprocess.run(
         ["git", *git_args(subcommand, *args)],
         cwd=cwd,

@@ -25,37 +25,83 @@ _DIFF_TIMEOUT_SECONDS = 30
 
 _TOOLCHAIN_MARKERS: dict[str, tuple[str, ...]] = {
     "python": (
-        "needs_python", "setup-python", "python-version", "setup-uv",
-        "python --version", "uv --version", "pytest",
-        "set up python", "install uv",
+        "needs_python",
+        "setup-python",
+        "python-version",
+        "setup-uv",
+        "python --version",
+        "uv --version",
+        "pytest",
+        "set up python",
+        "install uv",
     ),
     "ruby": (
-        "needs_ruby", "setup-ruby", "ruby-version", "bundler",
-        "gem install bundler", "ruby --version", "bundle --version",
-        "set up ruby", "install bundler",
+        "needs_ruby",
+        "setup-ruby",
+        "ruby-version",
+        "bundler",
+        "gem install bundler",
+        "ruby --version",
+        "bundle --version",
+        "set up ruby",
+        "install bundler",
     ),
     "go": (
-        "needs_go", "setup-go", "go-version", "go version", "set up go",
+        "needs_go",
+        "setup-go",
+        "go-version",
+        "go version",
+        "set up go",
     ),
     "typescript": (
-        "needs_typescript", "setup-node", "node-version", "npm install -g jest",
-        "node --version", "npm --version", "set up node",
+        "needs_typescript",
+        "setup-node",
+        "node-version",
+        "npm install -g jest",
+        "node --version",
+        "npm --version",
+        "set up node",
     ),
     "rust": (
-        "needs_rust", "rust-toolchain", "cargo", "rustc", "tarpaulin",
-        "wasm32-unknown-unknown", "set up rust", "install cargo-tarpaulin",
+        "needs_rust",
+        "rust-toolchain",
+        "cargo",
+        "rustc",
+        "tarpaulin",
+        "wasm32-unknown-unknown",
+        "set up rust",
+        "install cargo-tarpaulin",
     ),
     "elixir": (
-        "needs_elixir", "setup-beam", "elixir-version", "otp-version",
-        "elixir --version", "mix --version", "set up elixir",
+        "needs_elixir",
+        "setup-beam",
+        "elixir-version",
+        "otp-version",
+        "elixir --version",
+        "mix --version",
+        "set up elixir",
     ),
     "lua": (
-        "needs_lua", "gh-actions-lua", "gh-actions-luarocks", "luarocks",
-        "lua -v", "luaversion", "msvc", "set up lua", "set up luarocks", "setup_lua.py",
-        "pinned lua", "lua_bin", "lua-5.4.7", "path: .lua",
+        "needs_lua",
+        "gh-actions-lua",
+        "gh-actions-luarocks",
+        "luarocks",
+        "lua -v",
+        "luaversion",
+        "msvc",
+        "set up lua",
+        "set up luarocks",
+        "setup_lua.py",
+        "pinned lua",
+        "lua_bin",
+        "lua-5.4.7",
+        "path: .lua",
     ),
     "perl": (
-        "needs_perl", "cpanm", "perl --version", "install cpanm",
+        "needs_perl",
+        "cpanm",
+        "perl --version",
+        "install cpanm",
     ),
     "dart": (
         "needs_dart",
@@ -66,23 +112,46 @@ _TOOLCHAIN_MARKERS: dict[str, tuple[str, ...]] = {
         "verify dart",
     ),
     "haskell": (
-        "needs_haskell", "haskell-actions/setup", "ghc-version", "cabal-version",
-        "ghc --version", "cabal --version", "set up haskell",
+        "needs_haskell",
+        "haskell-actions/setup",
+        "ghc-version",
+        "cabal-version",
+        "ghc --version",
+        "cabal --version",
+        "set up haskell",
     ),
     "java": (
-        "needs_java", "setup-java", "java-version", "java --version",
-        "temurin", "set up jdk", "set up gradle", "setup-gradle",
+        "needs_java",
+        "setup-java",
+        "java-version",
+        "java --version",
+        "temurin",
+        "set up jdk",
+        "set up gradle",
+        "setup-gradle",
         "disable long-lived gradle services",
-        "gradle_opts", "org.gradle.daemon", "org.gradle.vfs.watch",
+        "gradle_opts",
+        "org.gradle.daemon",
+        "org.gradle.vfs.watch",
     ),
     "kotlin": (
-        "needs_kotlin", "setup-java", "java-version",
-        "temurin", "set up jdk", "set up gradle", "setup-gradle",
+        "needs_kotlin",
+        "setup-java",
+        "java-version",
+        "temurin",
+        "set up jdk",
+        "set up gradle",
+        "setup-gradle",
         "disable long-lived gradle services",
-        "gradle_opts", "org.gradle.daemon", "org.gradle.vfs.watch",
+        "gradle_opts",
+        "org.gradle.daemon",
+        "org.gradle.vfs.watch",
     ),
     "dotnet": (
-        "needs_dotnet", "setup-dotnet", "dotnet-version", "dotnet --version",
+        "needs_dotnet",
+        "setup-dotnet",
+        "dotnet-version",
+        "dotnet --version",
         "set up .net",
     ),
 }
@@ -123,17 +192,27 @@ class CIWorkflowChange:
     requires_full_rebuild: bool = False
 
 
+# The answer when the ci.yml patch cannot be read: build everything.
+UNREADABLE_CI_WORKFLOW_CHANGE = CIWorkflowChange(
+    toolchains=frozenset(_TOOLCHAIN_MARKERS), requires_full_rebuild=True
+)
+
+
 def analyze_ci_workflow_changes(root: Path, diff_base: str) -> CIWorkflowChange:
     """Read the current ci.yml patch and classify it.
 
-    When git cannot produce the patch (for example a blob is missing from a
-    partial clone, and the hardened git never fetches it), every toolchain
-    is selected: an unreadable patch must never read as "no toolchain
-    changed".
+    The caller asks only when ci.yml is in the change list, so an answer
+    with no lines to classify cannot be right. When git cannot produce the
+    patch (a blob missing from a partial clone, which the hardened git never
+    fetches; a timeout; a file header with no hunk), or produces an empty
+    one, the answer is the most conservative one this module has: a full
+    rebuild, with every toolchain. An unreadable patch must never read as
+    "no toolchain changed", nor as a toolchain-only edit, since the edit it
+    hides may change shared CI behaviour.
     """
     patch = _get_file_diff(root, diff_base, CI_WORKFLOW_PATH)
-    if patch is None:
-        return CIWorkflowChange(toolchains=frozenset(_TOOLCHAIN_MARKERS))
+    if not patch:
+        return UNREADABLE_CI_WORKFLOW_CHANGE
     return analyze_ci_workflow_patch(patch)
 
 
@@ -226,11 +305,33 @@ def _touches_shared_ci_behavior(content: str) -> bool:
 
 
 def _is_toolchain_scoped_structural_line(content: str) -> bool:
-    return content.startswith((
-        "if:", "if ", "run:", "id:", "uses:", "shell:", "with:", "key:", "path:", "env:",
-        "{", "}", "else", "fi", "then", "printf ", "echo ", "curl ", "brew ",
-        "sudo apt-get ", "powershell ", "call ", "cd ",
-    ))
+    return content.startswith(
+        (
+            "if:",
+            "if ",
+            "run:",
+            "id:",
+            "uses:",
+            "shell:",
+            "with:",
+            "key:",
+            "path:",
+            "env:",
+            "{",
+            "}",
+            "else",
+            "fi",
+            "then",
+            "printf ",
+            "echo ",
+            "curl ",
+            "brew ",
+            "sudo apt-get ",
+            "powershell ",
+            "call ",
+            "cd ",
+        )
+    )
 
 
 def _is_diff_line(line: str) -> bool:
