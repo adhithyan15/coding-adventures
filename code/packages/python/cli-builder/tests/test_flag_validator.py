@@ -7,11 +7,18 @@ and the _flag_display helper.
 
 from __future__ import annotations
 
+import sys
+from pathlib import Path
 from typing import Any
 
-import pytest
+_TESTS_DIR = Path(__file__).resolve().parent
+if str(_TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(_TESTS_DIR))
 
-from cli_builder.flag_validator import FlagValidator
+from _harness import register_module_tests  # noqa: E402
+from coding_adventures_test_bootstrap import Suite, run_main  # noqa: E402
+
+from cli_builder.flag_validator import FlagValidator  # noqa: E402
 
 
 # =========================================================================
@@ -378,3 +385,14 @@ def test_validate_empty_flags() -> None:
     validator = FlagValidator([], [])
     errors = validator.validate({})
     assert errors == []
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all flag-validator tests into ``suite``."""
+    register_module_tests(suite, "flag_validator", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
