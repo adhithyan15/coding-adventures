@@ -112,11 +112,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -125,11 +121,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -159,11 +151,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -172,11 +160,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -306,7 +290,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -328,7 +311,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -478,7 +460,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -500,7 +481,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -619,7 +599,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -641,7 +620,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -768,7 +746,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -790,7 +767,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -837,7 +813,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -859,7 +834,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -906,7 +880,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -928,7 +901,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -975,7 +947,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -997,7 +968,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -1029,11 +999,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n2' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1042,11 +1008,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1089,11 +1051,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1102,11 +1060,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1151,7 +1105,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -1173,7 +1126,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -1205,11 +1157,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1218,11 +1166,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1252,11 +1196,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1265,11 +1205,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1314,7 +1250,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -1336,7 +1271,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -1383,7 +1317,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -1405,7 +1338,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -1454,7 +1386,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -1476,7 +1407,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -1510,11 +1440,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i1' but expected 'i64'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -1523,11 +1449,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -1576,7 +1498,6 @@
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21476",
-            "#21478",
             "#21479"
           ]
         },
@@ -1599,7 +1520,6 @@
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
             "#21476",
-            "#21478",
             "#21479"
           ]
         }
@@ -3022,7 +2942,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -3044,7 +2963,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -6672,11 +6590,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -6685,11 +6599,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15680,11 +15590,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15693,11 +15599,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15727,11 +15629,7 @@
           "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n0' defined with type 'i64' but expected 'i1'",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15740,11 +15638,7 @@
           "class": "pass"
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
-          "issues": [
-            "#21478"
-          ]
+          "class": "pass"
         }
       },
       "expect": {
@@ -15779,10 +15673,9 @@
         },
         "llvm": {
           "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n2' defined with type 'i64' but expected 'i1'",
+          "detail": "stage llvm-clang: <path> error: instructions returning void cannot have a name",
           "issues": [
-            "#21476",
-            "#21478"
+            "#21476"
           ]
         },
         "native": {
@@ -15793,10 +15686,9 @@
         },
         "wasm": {
           "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
+          "detail": "stage wasm-validate: ValidationError: StackUnderflow: not enough operands",
           "issues": [
-            "#21476",
-            "#21478"
+            "#21476"
           ]
         }
       },
@@ -15880,7 +15772,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -15902,7 +15793,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -18897,10 +18787,10 @@
           ]
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         },
         "native": {
@@ -18918,10 +18808,10 @@
           ]
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         }
       },
@@ -19182,10 +19072,10 @@
           ]
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n1' defined with type 'i64' but expected 'i1'",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         },
         "native": {
@@ -19203,10 +19093,10 @@
           ]
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I32, found I64",
+          "class": "wrong-result",
+          "detail": "r: want 1, got 0",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         }
       },
@@ -20715,7 +20605,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -20737,7 +20626,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -21827,7 +21715,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -21849,7 +21736,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -21896,7 +21782,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -21918,7 +21803,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -21965,7 +21849,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -21987,7 +21870,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -22034,7 +21916,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -22056,7 +21937,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -22105,7 +21985,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -22127,7 +22006,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -22176,7 +22054,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -22198,7 +22075,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -22247,7 +22123,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         },
@@ -22269,7 +22144,6 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> <path> }",
           "issues": [
-            "#21478",
             "#21479"
           ]
         }
@@ -23510,10 +23384,10 @@
           ]
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: '%_n12' defined with type 'i1' but expected 'i64' (static observer variant only)",
+          "class": "wrong-result",
+          "detail": "static c differs from the oracle",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         },
         "native": {
@@ -23531,10 +23405,10 @@
           ]
         },
         "wasm": {
-          "class": "compile-error",
-          "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
+          "class": "wrong-result",
+          "detail": "static c differs from the oracle",
           "issues": [
-            "#21478"
+            "#21473"
           ]
         }
       },
