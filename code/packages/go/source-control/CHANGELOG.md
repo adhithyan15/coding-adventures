@@ -1,0 +1,28 @@
+# Changelog
+
+## [0.1.0] - 2026-12-17
+
+### Added
+
+- The `ChangeProvider` port (KILN19).
+  - Opaque `Revision` tokens, and a `Query{From, To}`.
+  - Three neutral kinds: `Added`, `Modified` and `Deleted`.
+  - A canonical, opaque `ChangeSet`, built only by `NewChangeSet`: validated,
+    sorted and deduplicated, with copy-returning accessors.
+- `ChangesOrEverything`, which fails closed. Every error, timeout, invalid
+  query or exceeded limit becomes "everything changed", with a closed
+  `Outcome`. It reports one structured `Event` to an injected `Recorder`.
+- Errors as values: a closed `Problem` enum, and `*Error` with an index.
+  There is no `fmt`, and error text never includes paths or revisions.
+- `tokens.go` for stable machine tokens, and `messages.go` for an English
+  `Messages` catalog that can be translated.
+- `RenderEvent`, which writes key=value log lines using only `strconv`.
+- The `kiln.change-list/1` format. It has a strict decoder and a canonical
+  encoder, is bound to its query, and has the `ChangeList` provider.
+- `simulated`: a scripted `Provider` (answer, error, hang, late answer) and
+  a collecting `Recorder`, for tests.
+- Tests at 100% statement coverage, plus:
+  - two fuzz targets;
+  - an import allowlist that keeps out `fmt` and host packages;
+  - a check that fails on inline sentences outside `messages.go` and
+    `tokens.go`.
