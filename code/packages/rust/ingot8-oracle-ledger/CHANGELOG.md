@@ -7,14 +7,16 @@
 - New test-only crate, Ingot-8 slice **I8-01** (`code/specs/ING07-ingot-8.md`, section 9.1): the
   **oracle ledger**. `OBSERVED:` tests pin findings **F4 and F7 to F13** of section 3.4 on both
   8008 oracles side by side (`intel8008-simulator` and `intel8008-gatelevel`), so that a change
-  to either oracle's behaviour fails a test. Neither oracle crate is edited.
+  to either oracle's behaviour for these findings fails a test (broader drift is I8-01b, the
+  differential fuzz, #21798). Neither oracle crate is edited.
 - Library: the `Oracle` trait (forwards to the two CPUs' identical public API), `for_each_oracle`,
   `boot`, `step_n`, `probe`.
-- 28 tests, one file per finding: F4 `OUT p` assembles to `p << 1` (24 ports decoded one by one;
+- 32 tests, one file per finding: F4 `OUT p` assembles to `p << 1` (24 ports decoded one by one;
   only 17 and 21 write a latch; 25 and 29 decode and write nothing); F7 `RET` is `0x07` (RTC),
   `0x03` (RFC) or `0x3F`, `HLT` is `0x76` or `0xFF`; F8 193 defined and 63 undefined bytes
   (literal list), 37 `MOV` slots (literal list), length histogram; F9 the 16 return bytes against
   an independently restated `DDD & 3` rule over 10 flag states; F10 `IN` has 8 opcodes, `OUT` 4,
-  latch bounds; F11 `reset()` versus `run()`; F12 nine nested calls and nine returns against a
+  latch bounds; F11 `reset()` versus `run()`; F12 nine nested calls and eight returns (the eighth at depth 0), seven calls then seven returns, and `RST`, against a
   restated rotating-register model; F13 `TruncatedInstruction` at `0x3FFE`/`0x3FFF`, 14-bit PC.
-- BUILD, BUILD_windows, `required_capabilities.json` (no capabilities).
+- BUILD, BUILD_windows, `required_capabilities.json` (no capabilities) and a committed effect
+  certificate.

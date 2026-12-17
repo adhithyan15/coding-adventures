@@ -5,7 +5,8 @@ The **oracle ledger** of Ingot-8 (slice I8-01 of
 the two 8008 oracles", and those oracles surprise: `OUT p` assembles to a different instruction,
 `RET` has three encodings, the opcode map has holes, the stack is a shift register. Section 3.4
 of the spec lists the surprises as findings F1 to F18. This crate turns findings **F4 and F7 to
-F13** into tests that run on **both** oracles and fail if **either** changes.
+F13** into tests that run on **both** oracles and fail if **either** oracle changes its behaviour for these findings. Broader drift is the job
+of slice I8-01b, the oracle differential fuzz (#21798).
 
 It sits beside the oracles, not in them: `intel8008-simulator` and `intel8008-gatelevel` are
 not edited (ING00 section 8). The crate is test-only apart from a tiny harness library.

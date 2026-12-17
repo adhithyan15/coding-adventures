@@ -19,12 +19,14 @@ fn observed_f10_in_has_8_opcodes_out_has_4_and_in_loads_the_latch() {
     for_each_oracle(|o| {
         let mut ins = vec![];
         let mut outs = vec![];
+        let mut out_names = vec![];
         for byte in 0..=255u8 {
             if let Ok(t) = probe(o, &[byte, 0, 0]) {
                 if t.mnemonic.starts_with("IN ") {
                     ins.push(byte);
                 } else if t.mnemonic.starts_with("OUT ") {
                     outs.push(byte);
+                    out_names.push(t.mnemonic.clone());
                 }
             }
         }
@@ -35,6 +37,13 @@ fn observed_f10_in_has_8_opcodes_out_has_4_and_in_loads_the_latch() {
             o.label()
         );
         assert_eq!(outs, vec![0x22, 0x2A, 0x32, 0x3A], "{}", o.label());
+
+        assert_eq!(
+            out_names,
+            vec!["OUT 17", "OUT 21", "OUT 25", "OUT 29"],
+            "{}",
+            o.label()
+        );
 
         for port in 0..8usize {
             for i in 0..8 {

@@ -6,10 +6,9 @@
 //! reachable (25 and 29 decode but fall outside the 24 latches and write nothing)."  Tracked as
 //! #21760.  The Python assembler is out of scope for this Rust-only ledger.
 //!
-//! **Why it is a finding.**  The 8008 opcode for `OUT` is `01 PPP P1 1`-shaped on real hardware;
-//! the repo's assembler instead emits `p << 1`.  For most ports that byte is *another
-//! instruction*.  This file pins what the byte is, on both oracles, for every port the assembler
-//! accepts (0 to 23).
+//! **Why it is a finding.**  The byte the oracles decode as `OUT` is not `p << 1`, yet that is
+//! what the assembler emits.  For most ports that byte is *another instruction*.  This file pins
+//! what the byte is, on both oracles, for every port the assembler accepts (0 to 23).
 //!
 //! **Bytes and state.**  Each probe is `[p << 1, 0x42, 0x00]` at address 0 on a freshly reset
 //! machine (the `0x42` is what an accidental `MVI` would swallow).  The writing-port test first
@@ -112,7 +111,14 @@ fn observed_f04_only_ports_17_and_21_reach_a_latch() {
         ] {
             // MVI A,0x5A ; OUT-byte
             boot(o, &[0x3E, 0x5A, byte]);
-            step_n(o, 2);
+            step_n(o, 1);
+            let trace = o.step().unwrap();
+            assert_eq!(
+                trace.mnemonic,
+                format!("OUT {port}"),
+                "{}: byte {byte:#04X} decodes as OUT {port}",
+                o.label()
+            );
             let latches: Vec<u8> = (0..24).map(|p| o.get_output_port(p).unwrap()).collect();
             for (p, v) in latches.iter().enumerate() {
                 let expected = if writes && p == port { 0x5A } else { 0x00 };
@@ -129,7 +135,7 @@ fn observed_f04_corpus_ports_0_1_3_corrupt_registers_instead_of_writing() {
     for_each_oracle(|o| {
         // OUT 0 -> 0x00 = INR B: B (the constant-zero register of the Oct codegen) becomes 1.
         boot(o, &assemble("OUT 0").unwrap());
-        assert_eq!(o.b(), 0);
+        assert_eq!(o.b(), 0, "{}", o.label());
         step_n(o, 1);
         assert_eq!(o.b(), 1, "{}: OUT 0 is INR B", o.label());
 
@@ -139,7 +145,7 @@ fn observed_f04_corpus_ports_0_1_3_corrupt_registers_instead_of_writing() {
         boot(o, &image);
         step_n(o, 2);
         assert_eq!(o.a(), 0x03, "{}: OUT 1 is RLC", o.label());
-        assert!(o.flags().carry);
+        assert!(o.flags().carry, "{}: RLC sets CY", o.label());
 
         // OUT 3 -> 0x06 = MVI B,imm: the *next byte of the program* is eaten as data.
         let mut image = assemble("OUT 3").unwrap();
@@ -147,9 +153,14 @@ fn observed_f04_corpus_ports_0_1_3_corrupt_registers_instead_of_writing() {
         boot(o, &image);
         step_n(o, 1);
         assert_eq!(o.b(), 0x42, "{}: OUT 3 swallows the next byte", o.label());
-        assert_eq!(o.pc(), 2);
+        assert_eq!(o.pc(), 2, "{}", o.label());
         for p in 0..24 {
-            assert_eq!(o.get_output_port(p).unwrap(), 0, "no latch written");
+            assert_eq!(
+                o.get_output_port(p).unwrap(),
+                0,
+                "{}: no latch written",
+                o.label()
+            );
         }
     });
 }

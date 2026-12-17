@@ -9,7 +9,9 @@
 //!
 //! Section 3.4 of the spec lists *findings*: places where the oracles (or the tools around them)
 //! behave in a way nobody would have designed.  Slice **I8-01** turns each of findings F4 and F7
-//! to F13 into a test whose name starts `observed_` and which fails if **either** oracle changes.
+//! to F13 into a test whose name starts `observed_` and which fails if **either** oracle changes its
+//! behaviour for that finding.  Broader drift (any byte, any state) is the job of slice I8-01b,
+//! the oracle differential fuzz (#21798).
 //!
 //! ## What "observed" means here
 //!

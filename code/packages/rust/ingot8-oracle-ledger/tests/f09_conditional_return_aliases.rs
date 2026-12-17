@@ -63,7 +63,19 @@ fn run_case(o: &mut dyn Oracle, byte: u8, carry: bool, result: u8) -> (bool, Fla
     step_n(o, 3);
     let flags = o.flags();
     o.step().unwrap();
-    (o.pc() == 3, flags)
+    let taken = o.pc() == 3;
+    if taken {
+        assert_eq!(o.stack_depth(), 0, "{}: taken return pops", o.label());
+    } else {
+        assert_eq!(
+            o.pc(),
+            0x15,
+            "{}: fall-through lands after the return byte",
+            o.label()
+        );
+        assert_eq!(o.stack_depth(), 1, "{}: nothing popped", o.label());
+    }
+    (taken, flags)
 }
 
 /// The rule, restated independently of the oracles.
@@ -146,7 +158,9 @@ fn observed_f09_return_behaviour_matches_the_ddd_and_3_rule_everywhere() {
     });
 }
 
-/// OBSERVED: the aliases really are identical in behaviour: `0x03`/`0x23`, `0x0B`/`0x2B`,
+/// OBSERVED: the aliases really are identical in behaviour.  (This is redundant with the rule test
+/// above, which already checks every byte against `rule`; it states the aliasing directly, and
+/// compares each oracle's two bytes, not the oracles with each other.)  Pairs: `0x03`/`0x23`, `0x0B`/`0x2B`,
 /// `0x13`/`0x33`, `0x1B`/`0x3B`, `0x07`/`0x27`, `0x0F`/`0x2F`, `0x17`/`0x37` (and `0x1F` has no
 /// alias partner because its twin `0x3F` is the unconditional `RET`).
 #[test]

@@ -6,3 +6,4 @@ cargo test --locked -q -p ingot8-oracle-ledger
 # The library is pure (no capability); the analyzer re-checks that every build.
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json
