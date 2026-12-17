@@ -385,8 +385,14 @@ def main(argv: list[str] | None = None) -> int:
 
     if not args.force:
         # Try git-diff mode first (the default)
+        # An empty list and None are different answers: an empty diff falls
+        # through the selection below to "nothing to build"; only None (git
+        # gave no usable answer) takes the hash-cache fallback, as in the Go
+        # build tool.
         changed_files = get_changed_files(root, args.diff_base)
-        if changed_files:
+        if changed_files is not None:
+            if not changed_files:
+                print(f"Git diff: no files differ from {args.diff_base}")
             if CI_WORKFLOW_PATH in changed_files:
                 ci_change = analyze_ci_workflow_changes(root, args.diff_base)
                 if ci_change.requires_full_rebuild:
@@ -430,7 +436,10 @@ def main(argv: list[str] | None = None) -> int:
                     print("Git diff: no package files changed -- nothing to build")
                     affected_set = set()
         else:
-            print("Git diff unavailable -- falling back to hash-based cache")
+            print(
+                "Git diff unavailable -- falling back to hash-based cache. On a "
+                "runner without a warm cache this rebuilds every package."
+            )
 
     # --emit-plan mode: serialize the plan and exit without building.
     # This is the fast path for CI detect jobs.
