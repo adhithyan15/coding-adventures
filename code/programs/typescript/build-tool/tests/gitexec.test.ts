@@ -257,6 +257,37 @@ describe("which git", () => {
       .toBe(systemGit());
   });
 
+  posixOnly("as anyone but root, skips a git the process could have written", () => {
+    // actions/setup-node's toolcache, nvm and volta put node's directory
+    // before /usr/bin, writable by the build user (security review round 9).
+    const root = tempDir();
+    const toolcache = path.join(root, "toolcache");
+    fs.mkdirSync(toolcache);
+    fs.writeFileSync(path.join(toolcache, "git"), "#!/bin/sh\nexit 0\n", { mode: 0o755 });
+    const planted = fs.realpathSync(path.join(toolcache, "git"));
+    const searchPath = [toolcache, path.dirname(systemGit())].join(path.delimiter);
+    // Negative control: as root the rule is off, and the planted git wins.
+    // cwd is a repository beside the toolcache, not around it.
+    const repo = path.join(root, "repo");
+    fs.mkdirSync(repo);
+    expect(resolveGit(repo, searchPath, 0)).toBe(planted);
+    const uid = process.getuid?.() ?? 0;
+    const found = resolveGit(repo, searchPath, uid === 0 ? 1000 : uid);
+    expect(found).not.toBe(planted);
+    // A non-root runner cannot write /usr/bin, so it lands on the system
+    // git; root can write everything, so asking as a user finds none.
+    if (uid !== 0) expect(found).toBe(systemGit());
+    else expect(found).toBeUndefined();
+  });
+
+  posixOnly("answers the real path, not the symlink on PATH", () => {
+    const root = tempDir();
+    const linked = path.join(root, "linked");
+    fs.mkdirSync(linked);
+    fs.symlinkSync(systemGit(), path.join(linked, "git"));
+    expect(resolveGit(path.join(root, "repo"), linked, 0)).toBe(systemGit());
+  });
+
   (process.platform === "win32" ? it : it.skip)("looks for git.exe on Windows", () => {
     const root = tempDir();
     const tools = path.join(root, "tools");
@@ -294,10 +325,17 @@ const ALLOWED_SPECIFIERS = new Set([
 function allowedSpecifier(name: string, fromFile: string): boolean {
   if (ALLOWED_SPECIFIERS.has(name)) return true;
   if (!name.startsWith("./") && !name.startsWith("../")) return false;
-  // A query or fragment (`./executor.js?fresh`) makes Node load the file
-  // under another name, so a rule matching the name no longer sees it.
-  if (/[?#]/.test(name)) return false;
-  return insideScannedRoots(path.resolve(path.dirname(fromFile), name));
+  // Node reads a relative specifier as a URL: a query or fragment
+  // (`./executor.js?fresh`) loads the file under another name, `%75` is a
+  // `u` and `%2e%2e` a `..`, and `\` is a separator. None is needed, and
+  // each lets a spelling the rules read one way load another file.
+  if (/[?#%\\]/.test(name)) return false;
+  return insideScannedRoots(nodeResolved(name, fromFile));
+}
+
+/** The file Node loads for relative specifier `name` from `fromFile`. */
+function nodeResolved(name: string, fromFile: string): string {
+  return fileURLToPath(new URL(name, pathToFileURL(fromFile)));
 }
 
 /**
@@ -315,7 +353,12 @@ function isExecutor(name: string, fromFile: string): boolean {
       return path.resolve(file);
     }
   };
-  const target = path.resolve(path.dirname(fromFile), name.replace(/[?#].*$/s, ""));
+  let target: string;
+  try {
+    target = nodeResolved(name.replace(/[?#].*$/s, ""), fromFile);
+  } catch {
+    return true; // Node cannot read it as a path either; treat it as executor.
+  }
   const executor = real(path.join(packageRoot, "src", "executor.ts"));
   return [target, target.replace(/\.([cm]?)js$/, ".$1ts"), `${target}.ts`]
     .some((candidate) => real(candidate) === executor);
@@ -880,6 +923,10 @@ describe("ratchet", () => {
       ['import { executeBuilds } from "../src/executor.js";', [1]],
       ['import { executeBuilds } from "./zz/../executor";', [1]],
       ['import { helper } from "./executor-helpers.js";', []],
+      // Round-9 review: percent escapes and backslashes Node decodes.
+      ['import { executeBuilds } from "../exec%75tor.js";', [1]],
+      ['import { x } from "./%2e%2e/%2e%2e/node_m%6fdules/tinyexec/dist/main.mjs";', [1]],
+      ["import { x } from './zz\\\\..\\\\plan.js';", [1]],
       ["const keys = Reflect.ownKeys(value);", [1]],
       ["const x = obj.process;", []],
       ['import proc from "process";', [1]],
@@ -1013,6 +1060,10 @@ describe("ratchet", () => {
       'Reflect.get(process, "x");',
       "globalThis[k];",
       "Module._load(name);",
+      // Round-9 review.
+      'import { executeBuilds } from "../exec%75tor.js";',
+      'import { x } from "./%2e%2e/%2e%2e/node_m%6fdules/tinyexec/dist/main.mjs";',
+      "import { x } from './a\\\\..\\\\b.js';",
       // Round-8 review.
       'import { executeBuilds } from "./executor.js?fresh";',
       "import { executeBuilds } from '../src/x/../executor.js';",
@@ -1139,6 +1190,9 @@ const RAW_LAUNCH_TEXT = new RegExp([
   // Importing executor, which runs arbitrary shell commands, under any
   // relative spelling (`./executor.js?fresh`).
   "executor(?:\\.[cm]?[jt]s)?[\"'`]", "[\"'`]\\.{1,2}/[^\"'`]*executor",
+  // A relative specifier with a percent escape or a backslash, which Node
+  // decodes and path.resolve does not (round-9 review).
+  "[\"'`]\\.{1,2}/[^\"'`]*[%\\\\]",
   // A type-check suppression could let a spelling the lexer reads one way
   // compile another (round-8 review); the tree has none.
   "@ts-(?:expect-error|ignore|nocheck)\\b",

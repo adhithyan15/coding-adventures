@@ -245,45 +245,76 @@ export function gitEnv(): NodeJS.ProcessEnv {
  * symlink in /usr/local/bin pointing into the repository) lands under
  * node_modules or in the repository. The first git left is the answer.
  *
- * Not refused: directories this process could write to. Builds run as root
- * in containers, and root can write everywhere, so that rule would refuse
- * every git; a process that can replace /usr/bin/git already owns the
- * machine. The repository is the work tree whose `.git` is nearest above
- * cwd (cwd itself when there is none); a repository nested in another
- * (a submodule) also refuses its parent's tree.
+ * When the process is not root, a directory it can write, or a git file it
+ * can write, is skipped as well: code running in this process could have
+ * put a git there. That covers the node toolchain directory
+ * (actions/setup-node's toolcache, nvm, volta, fnm), which comes before
+ * /usr/bin and is writable by the build user. Root can write everywhere,
+ * so that rule would refuse every git; as root, a write-then-run inside
+ * this process is left to the runtime layer (#21879). A repository is a
+ * work tree with a `.git` entry at or above cwd (cwd itself when there is
+ * none); a repository nested in another refuses both trees.
+ *
+ * The answer is the git's real path, not the PATH spelling, so a symlink
+ * cannot be repointed between the check and the start.
  *
  * ```
  * resolveGit("/repo/code", "/repo/node_modules/.bin:.:/repo/bin:/usr/bin")
  * -> "/usr/bin/git"
  * ```
  */
-export function resolveGit(cwd: string, searchPath: string): string | undefined {
+export function resolveGit(
+  cwd: string,
+  searchPath: string,
+  uid: number | undefined = process.getuid?.(),
+): string | undefined {
   const windows = process.platform === "win32";
   const program = windows ? "git.exe" : "git";
+  // The native realpath folds letter case on case-insensitive filesystems
+  // and expands Windows 8.3 names (NODE_M~1), so one directory has one
+  // spelling; comparisons also ignore case where the filesystem usually does.
   const real = (file: string): string | undefined => {
     try {
-      return fs.realpathSync(file);
+      return fs.realpathSync.native(file);
     } catch {
       return undefined;
     }
   };
-  const start = real(cwd) ?? path.resolve(cwd);
-  const repositories = repositoriesAbove(start);
-  const untrusted = (dir: string): boolean =>
-    dir.split(/[\\/]/).some((segment) => segment.toLowerCase() === "node_modules") ||
-    repositories.some((top) => {
-      const relative = path.relative(top, dir);
-      return relative === "" ||
-        (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
-    });
+  const fold = (file: string): string =>
+    windows || process.platform === "darwin" ? file.toLowerCase() : file;
+  const repositories = repositoriesAbove(real(cwd) ?? path.resolve(cwd)).map(fold);
+  const untrusted = (file: string): boolean => {
+    const folded = fold(file);
+    return folded.split(/[\\/]/).some((segment) => segment.toLowerCase() === "node_modules") ||
+      repositories.some((top) => {
+        const relative = path.relative(top, folded);
+        return relative === "" ||
+          (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative));
+      });
+  };
+  // Anyone but root (Windows has no uid): a directory or file this process
+  // can write is one that code in this process could have put a git into.
+  const writable = (file: string): boolean => {
+    if (uid === undefined || uid === 0) return false;
+    try {
+      fs.accessSync(file, fs.constants.W_OK);
+      return true;
+    } catch {
+      return false;
+    }
+  };
   for (const entry of searchPath.split(path.delimiter)) {
+    // On Windows `\\bin` counts as absolute: the root of the current drive,
+    // which the repository does not choose.
     if (entry === "" || !path.isAbsolute(entry)) continue;
     const dir = real(entry);
-    if (dir === undefined || untrusted(entry) || untrusted(dir)) continue;
-    const candidate = path.join(dir, program);
-    const target = real(candidate);
+    if (dir === undefined || untrusted(entry) || untrusted(dir) || writable(dir)) continue;
+    const target = real(path.join(dir, program));
     if (target === undefined || untrusted(target) || !executableFile(target, windows)) continue;
-    return candidate;
+    if (writable(target) || writable(path.dirname(target))) continue;
+    // The real path, so the file checked is the file started: a symlink
+    // repointed between this check and the spawn changes nothing.
+    return target;
   }
   return undefined;
 }

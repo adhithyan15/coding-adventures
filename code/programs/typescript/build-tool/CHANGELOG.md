@@ -51,10 +51,16 @@ tool runs now goes through one module, `src/gitexec.ts`.
   `node_modules` segment and entries inside the repository (every work tree
   above cwd), each before and after symlinks, and refuses a git whose real
   path lands in one of them; the build tool starts the absolute path it
-  found. With none left the call fails, and callers build more. Writable
-  directories are not refused: containers build as root, who can write
-  everywhere. Tested with planted gits in each such place and a plain
-  `git` by name as the negative control (security review, round 8).
+  found. With none left the call fails, and callers build more. When not
+  root, a directory or git file the process can write is skipped too, so
+  code in the process cannot plant a git in node's own toolchain directory
+  (setup-node's toolcache, nvm, volta), which precedes `/usr/bin` (round
+  9); root can write everywhere, so as root that case is left to the
+  runtime layer (#21879). The answer is the git's real path, so a symlink
+  cannot be repointed between check and start, and paths are compared
+  after the native realpath (case, Windows 8.3 names). Tested with planted
+  gits in each such place and a plain `git` by name as the negative
+  control (security review, rounds 8 and 9).
 - **Diffs are tree-to-tree only.** `diffCommits` resolves each side with
   `rev-parse --verify --quiet --end-of-options <rev>^{commit}`, takes the
   merge base itself, and diffs the two object ids. A working-tree diff
@@ -115,7 +121,9 @@ tool runs now goes through one module, `src/gitexec.ts`.
   `__proto__`, and own-key enumeration (`getOwnPropertyDescriptors`,
   `ownKeys` and friends) are hits, as names and as strings, since each
   reaches the Function constructor. A relative import with a query or
-  fragment (`./executor.js?fresh`) is refused, executor is matched by the
+  fragment (`./executor.js?fresh`), a percent escape (`exec%75tor.js`,
+  `%2e%2e`) or a backslash is refused, since Node reads it as a URL and
+  decodes what `path.resolve` does not; specifiers resolve as Node does, executor is matched by the
   file it resolves to, not its spelling, and `@ts-expect-error`,
   `@ts-ignore` and `@ts-nocheck` are raw hits (round 8). `graph-diff.ts` renames two locals
   from `prototype` to `proto`. Known gap: a property key computed in another
