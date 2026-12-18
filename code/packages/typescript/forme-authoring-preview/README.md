@@ -97,3 +97,27 @@ coalescing, preparation and active-build cancellation, malformed artifacts,
 last-good retention, bounded hostile diagnostics, adapter failure redaction,
 cleanup, and disposal. Coverage exceeds 95% statements and lines and 90%
 branches.
+
+## Testing time-dependent code
+
+The debounce needs a timer, but the coordinator never calls a global
+`setTimeout`. It takes a narrow `Scheduler` (`setTimeout` and `clearTimeout`,
+nothing else) through the required `scheduler` option.
+
+```ts
+// Application boundary: wire the real timer once.
+import { createAuthoringPreview, createSystemScheduler } from "@coding-adventures/forme-authoring-preview";
+const preview = createAuthoringPreview({ orchestrator, materializer, publisher, scheduler: createSystemScheduler() });
+
+// Test: pass a fake of the same interface and move virtual time by hand.
+import { ManualScheduler } from "./manual-scheduler.js";   // tests/manual-scheduler.ts
+const scheduler = new ManualScheduler();
+const preview = createAuthoringPreview({ orchestrator, materializer, publisher, scheduler, debounceMs: 25 });
+const attempt = preview.request(session);
+scheduler.pending();    // 1 live timer
+scheduler.advance(25);  // runs due callbacks in time order
+```
+
+No fake timers and no patched globals: components are tested in isolation, and
+when composed, spies from `@coding-adventures/test-bootstrap` with
+`expectCallOrder` check that they call each other in the right order.
