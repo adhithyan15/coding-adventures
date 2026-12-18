@@ -12,7 +12,7 @@
     only a verified graph.
   * `adj109_view.py` and `.adj`: ADJ109's `fact/7` as a view over the graph, in Python
     and in Adj-Lang.
-* 89 tests, 99% line coverage, with a negative control for every check. All 729 ADJ109
+* 102 tests, 99% line coverage, with a negative control for every check. All 729 ADJ109
   facts round-trip through flat -> graph -> verify -> view. The Adj-Lang view runs
   through the real engine on a fixture, and the rulebook's decision there matches
   Python's.

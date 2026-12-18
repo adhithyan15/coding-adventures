@@ -38,6 +38,12 @@ import values as VAL
 
 ValueReader = Callable[[str, bytes], dict | None]
 
+#: The longest value span V7 will read. The reader's patterns never match more than
+#: about 34 bytes ("123456789012.123456789012 mg/dL"), so a longer span cannot be a
+#: value, and refusing it first keeps a hostile graph from making V7 copy and decode
+#: the whole document once per value node.
+MAX_VALUE_SPAN = 64
+
 
 def is_word_byte(b: int) -> bool:
     """ASCII letters and digits, and every byte of a non-ASCII character (ADJ109's rule)."""
@@ -86,6 +92,56 @@ class Report:
 
     def checks_failed(self) -> set[str]:
         return {f.check for f in self.failures}
+
+
+def covered_bytes(spans) -> int:
+    """Bytes in the union of ``spans``: sort, then merge overlaps. O(S log S) in the
+    number of spans, whatever their lengths (painting a byte map per span would cost
+    O(S x |D|) on a hostile graph of many long spans).
+
+        spans                    union            covered
+        -----------------------  ---------------  -------
+        [0,4) [2,6) [8,9)        [0,6) [8,9)      7
+    """
+    total = 0
+    end = -1
+    for s, e in sorted(spans):
+        if s >= end:
+            total += e - s
+            end = e
+        elif e > end:
+            total += e - end
+            end = e
+    return total
+
+
+def reaches_document(nid: str, parent: dict[str, str], nodes: dict, memo: dict[str, bool]) -> bool:
+    """Does following Contains parents from ``nid`` end at the Document node?
+
+    Each node's answer is memoised, and a walk stops at the first node already answered,
+    so checking every node costs O(N) in total, not O(N x depth): a hostile graph with
+    one long chain of 20,000 nodes is still one pass. A walk that comes back to a node
+    already on its own path has found a cycle: the whole path is answered False.
+    """
+    path: list[str] = []
+    on_path: set[str] = set()
+    cur = nid
+    while True:
+        if cur in memo:
+            ok = memo[cur]
+            break
+        if cur in on_path:                       # a cycle
+            ok = False
+            break
+        path.append(cur)
+        on_path.add(cur)
+        if cur not in parent:                    # a root: good only if it is the Document
+            ok = nodes[cur].kind == "Document"
+            break
+        cur = parent[cur]
+    for p in path:
+        memo[p] = ok
+    return ok
 
 
 def _span_ok(doc: bytes, s: int, e: int) -> bool:
@@ -189,6 +245,7 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
         allowed = {"Document": {"Sentence", "Entity", "Discarded"}, "Sentence": P.MENTION_KINDS}.get(pk, set())
         if ck not in allowed:
             fail("V4", f"edge {e.id}: a {pk} cannot contain a {ck}")
+    reach: dict[str, bool] = {}
     for n in g.nodes:
         if n.kind == "Document":
             if n.spans:
@@ -201,12 +258,7 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
         if n.id not in parent:
             fail("V4", f"node {n.id} is not in the Contains tree")
             continue
-        seen = {n.id}
-        cur = parent[n.id]
-        while cur in parent and cur not in seen:
-            seen.add(cur)
-            cur = parent[cur]
-        if cur in seen or nodes[cur].kind != "Document":
+        if not reaches_document(n.id, parent, nodes, reach):
             fail("V4", f"node {n.id}: its Contains chain does not reach the Document")
         p = nodes[parent[n.id]]
         if not n.spans and p.kind != "Document":
@@ -228,6 +280,8 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
         if n.kind in P.VALUE_KINDS:
             if len(n.spans) != 1 or n.value is None:
                 fail("V7", f"node {n.id}: a value node has one span and a value")
+            elif n.spans[0][1] - n.spans[0][0] > MAX_VALUE_SPAN:
+                fail("V7", f"node {n.id}: a value span is longer than {MAX_VALUE_SPAN} bytes")
             elif _span_ok(doc, *n.spans[0]):
                 s, e = n.spans[0]
                 if read_value(n.kind, doc[s:e]) != n.value:
@@ -236,13 +290,8 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
             fail("V7", f"node {n.id}: only Quantity and TimeRef nodes carry values")
 
     # V9: bytes no mention accounts for (a measure, not a gate).
-    covered = bytearray(len(doc))
-    for n in g.nodes:
-        if n.kind in P.MENTION_KINDS:
-            for s, e in n.spans:
-                if 0 <= s < e <= len(doc):
-                    covered[s:e] = b"\x01" * (e - s)
-    return f, len(doc) - sum(covered)
+    spans = [sp for n in g.nodes if n.kind in P.MENTION_KINDS for sp in n.spans if 0 <= sp[0] < sp[1] <= len(doc)]
+    return f, len(doc) - covered_bytes(spans)
 
 
 def verify(raw: bytes, doc: bytes, schema: P.Schema, *, limits: P.Limits = P.Limits(),
@@ -255,7 +304,12 @@ def verify(raw: bytes, doc: bytes, schema: P.Schema, *, limits: P.Limits = P.Lim
         g = P.loads(raw, limits)
     except P.PGError as e:
         return Report(False, (Failure(e.check, e.message),), None)
-    failures, unaccounted = check_graph(g, doc, schema, read_value)
+    except Exception as e:                   # defence in depth: never crash a batch run
+        return Report(False, (Failure("V8", f"unreadable graph ({type(e).__name__})"),), None)
+    try:
+        failures, unaccounted = check_graph(g, doc, schema, read_value)
+    except Exception as e:                   # a check that cannot finish is a failure, not a pass
+        return Report(False, (Failure("V8", f"a check could not finish ({type(e).__name__})"),), None)
     try:
         canonical = P.dumps(g)
     except (TypeError, ValueError):          # cannot happen after loads; fail closed anyway

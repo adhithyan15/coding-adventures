@@ -38,9 +38,11 @@ Ids are ``n<k>`` for nodes and ``e<k>`` for edges (``k`` a decimal number withou
 leading zeros). That keeps them safe as Adj-Lang atoms when lowered (lower.py) and
 gives a numeric order.
 
-No document text ever appears in PG-JSON: only offsets, ids, closed-vocabulary words
-and parsed values. A narrative's graph is still per-report output (it is about one
-person's report), so it is written through ``open_private`` and never committed.
+No free document text appears in PG-JSON: only offsets, ids, closed-vocabulary words
+and parsed values. The parsed values are themselves content from the document in
+normalised form: dates (a vaccination or admission date is an identifier under HIPAA)
+and lab magnitudes. So PG-JSON is sensitive. A narrative's graph is per-report output,
+written through ``open_private`` and never committed.
 """
 
 from __future__ import annotations
@@ -344,7 +346,7 @@ def _keys(o, required: frozenset, optional: frozenset, what: str) -> None:
 
 
 def _value(x, lim: Limits) -> dict:
-    if not isinstance(x, dict) or x.get("t") not in VALUE_SHAPES:
+    if not isinstance(x, dict) or not isinstance(x.get("t"), str) or x["t"] not in VALUE_SHAPES:
         raise PGError("V8", "value must be an object with t in quantity/date/duration")
     _keys(x, VALUE_SHAPES[x["t"]], frozenset(), "value")
     if x["t"] == "date":

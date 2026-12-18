@@ -291,7 +291,7 @@ Each stage is its own PR: spec sync, tests, code, security review.
 
 | Stage | Content | Needs new data? |
 |---|---|---|
-| PG-1 | A Python reference: PG-JSON reader and writer, the V0–V10 verifier with a negative control per check, lowering to adj-lang facts (6.1), and the `fact/7` view (6.3). It lives in ADJ110's directory (`pgraph/`) and becomes a package once it has a second user outside ADJ109 and ADJ110. **Done:** 89 tests, 99% line coverage; the Adj-Lang view is also run through the real engine when `ADJRUN` is set. | no |
+| PG-1 | A Python reference: PG-JSON reader and writer, the V0–V10 verifier with a negative control per check, lowering to adj-lang facts (6.1), and the `fact/7` view (6.3). It lives in ADJ110's directory (`pgraph/`) and becomes a package once it has a second user outside ADJ109 and ADJ110. **Done:** 102 tests, 99% line coverage; the Adj-Lang view is also run through the real engine when `ADJRUN` is set. | no |
 | PG-2 | The equivalence proof: ADJ109's flat facts for all 5,209 dev reports go through the graph path (to PG-JSON, verify, lower, view, the unchanged rulebook), and every decision, criterion and rejection reason must match the flat path. A negative control (a view rule broken on purpose) must fail. | no (2019 dev, already local) |
 | PG-3 | A Rust reader and validator for PG-JSON into `adjudication-ir`. A cross-check: the Python and Rust verifiers agree on a generated corpus of valid and invalid graphs, as ADJ109 1b did for the rulebook. | no |
 | PG-4 | The relation head in the extractor, trained in ADJ110 phase 2. | yes (ADJ110) |

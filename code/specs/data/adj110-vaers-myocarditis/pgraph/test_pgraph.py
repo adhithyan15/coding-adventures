@@ -562,3 +562,72 @@ def test_adj_lang_view_matches_the_python_view_and_rulebook():
     ids = {tuple(f["span"]): f["id"] for f in A.view(r.verified)}
     assert {f"rejected(c0, {ids[tuple(s)]}, {g})" for _, s, g in d["rejected"]} <= out
     assert f"{d['output']}(c0)" in out
+
+
+# ---------------------------------------------------------------------------------------
+# Cost on hostile graphs: the checks stay near-linear
+# ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("spans,covered", [([], 0), ([(0, 4), (2, 6), (8, 9)], 7), ([(0, 9), (1, 2), (3, 4)], 9),
+                                           ([(5, 6), (0, 1), (5, 6)], 2), ([(0, 3), (3, 6)], 6)])
+def test_covered_bytes_is_the_union(spans, covered):
+    assert V.covered_bytes(spans) == covered
+
+
+def test_reaches_document_handles_cycles_and_orphans():
+    nodes = {"n0": P.Node("n0", "Document", "document", ()), "n1": P.Node("n1", "Sentence", "sentence", ((0, 1),)),
+             "n2": P.Node("n2", "Sentence", "sentence", ((0, 1),)), "n3": P.Node("n3", "Sentence", "sentence", ((0, 1),))}
+    parent = {"n1": "n0", "n2": "n3", "n3": "n2"}
+    memo: dict[str, bool] = {}
+    assert V.reaches_document("n1", parent, nodes, memo)
+    assert not V.reaches_document("n2", parent, nodes, memo)
+    assert memo == {"n0": True, "n1": True, "n2": False, "n3": False}
+
+
+def test_a_long_hostile_chain_is_checked_in_linear_time():
+    """20,000 Discarded nodes, each 'containing' the next, every span the whole document.
+    A per-node walk up the chain would be 2 x 10^8 steps and a per-span byte map 2 x 10^9
+    byte writes; the memoised walk and the sorted union take well under the bound."""
+    import time
+
+    doc = b"x " * 50000
+    n = 20000
+    nodes = [P.Node("n0", "Document", "document", (), origin="structural")]
+    nodes += [P.Node(f"n{i}", "Discarded", "boilerplate", ((0, len(doc)),), origin="structural") for i in range(1, n)]
+    edges = [P.Edge("e0", "Contains", "n0", "n1", origin="structural")]
+    edges += [P.Edge(f"e{i}", "Contains", f"n{i}", f"n{i + 1}", origin="structural") for i in range(1, n - 1)]
+    raw = P.dumps(graph(nodes, edges, doc))
+    assert len(raw) > P.Limits().max_bytes       # the default size cap alone would stop it ...
+    t = time.perf_counter()
+    r = V.verify(raw, doc, SCHEMA, limits=P.Limits(max_bytes=len(raw)))   # ... so lift it
+    assert time.perf_counter() - t < 10
+    assert r.checks_failed() == {"V4"}           # a Discarded cannot contain a Discarded
+    assert r.unaccounted_bytes == 0
+
+
+@pytest.mark.parametrize("t", [[], {}, 1, None])
+def test_v8_a_value_type_that_is_not_a_string(t):
+    o = json.loads(P.dumps(graph()))
+    valued(o, "quantity")["t"] = t
+    assert_only(V.verify(json.dumps(o, sort_keys=True, separators=(",", ":")).encode(), DOC, SCHEMA), "V8")
+
+
+def test_v7_refuses_long_value_spans_before_reading_them():
+    doc = DOC + b" " + b"x" * 100
+    calls = []
+
+    def reader(kind, b):
+        calls.append(len(b))
+        return VAL.read_value(kind, b)
+
+    nodes = swap_node("n3", spans=((0, len(doc)),))
+    r = V.verify(P.dumps(graph(nodes, doc=doc)), doc, SCHEMA, read_value=reader)
+    assert "V7" in r.checks_failed() and max(calls) <= V.MAX_VALUE_SPAN
+
+
+def test_an_exception_in_a_check_is_a_failure_not_a_crash():
+    def boom(kind, b):
+        raise RuntimeError("reader bug")
+
+    r = V.verify(P.dumps(graph()), DOC, SCHEMA, read_value=boom)
+    assert not r.ok and r.checks_failed() == {"V8"}

@@ -53,13 +53,15 @@ ADJRUN=/path/to/adjrun python3 -m pytest -q pgraph/test_pgraph.py
 The second command also runs the Adj-Lang view through the real engine. Build `adjrun`
 from `../adj109-vaers-seriousness/adjrun`.
 
-There are 89 tests at 99% line coverage, and every check from V0 to V10 has a negative
+There are 102 tests at 99% line coverage, and every check from V0 to V10 has a negative
 control. Where a break is clean, the test requires that *only* that check fires, which
 shows the checks are independent. Lint with
 `ruff check --config pgraph/ruff.toml pgraph`.
 
 ## Privacy
 
-PG-JSON contains offsets, ids and closed-vocabulary words, never document text. A
-graph of a VAERS narrative is still per-report output, because it describes one
-person's report. So it is written through ADJ109's `open_private` and never committed.
+PG-JSON contains offsets, ids, closed-vocabulary words and parsed values, never free
+document text. **It is still sensitive.** The parsed values come from the document:
+dates such as a vaccination or admission date, which are identifiers under HIPAA, and lab
+magnitudes. A graph of a VAERS narrative is per-report output. It is written through
+ADJ109's `open_private` and never committed.
