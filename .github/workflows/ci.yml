@@ -1352,6 +1352,12 @@ jobs:
           # edges are local. B06a: the name set may only shrink.
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
+          # B06b: the per-manifest ratchet for legacy JavaScript test tooling
+          # (vitest, jsdom, @testing-library/*, jest). One shard per manifest
+          # under code/specs/data/vitest-legacy/; the set only shrinks, so a
+          # new package cannot adopt the tooling while the name stays allowlisted.
+          python3 code/scripts/vitest_legacy_policy.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_vitest_legacy_policy.py'
           # CI-S15 phase 1: no test may turn an error from the code under test
           # into a pass or skip (print-"skip"-and-return on an error path,
           # error -> Skipped mappings, `known_bug: Some(..)` switch-offs, and
