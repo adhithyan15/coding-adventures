@@ -389,6 +389,100 @@ blast radius (11).
   2 dates per report) and requires identical outputs and derivations. A negative
   control (one rule broken on purpose) must fail it.
 
+### 6.4a The rules as implemented (phase 1b)
+
+Both implementations read the same inputs and derive the same facts. The Python
+reference is `rulebook/myocarditis.py`, and the Adj-Lang version is
+`rulebook/myocarditis.adj`.
+
+**Inputs.**
+
+* `node/6` and `edge/6` of the verified graph.
+* `age_band(C, B)`, with `B` one of `under_12`, `twelve_plus` or `unknown`. The builder
+  derives it from the structured `AGE_YRS` field.
+* `cmp(C, A, B, R)`, written by the **comparison stage** (`rulebook/compare.py`).
+
+**The comparison stage.** For every `limit_of` edge from a reference `Quantity` `L` to a
+result `Quantity` `Q`, the stage compares the two values. It does so only when both have
+the same unit, using exact decimal arithmetic, and writes `R` as `gt`, `eq` or `lt`.
+Values in different units get no `cmp` fact, so the comparison is refused rather than
+guessed.
+
+The stage exists because Adj-Lang rule bodies cannot compare numbers yet (issue
+adhithyan15/coding-adventures#21937). When they can, the comparison moves into the
+rulebook. Every derivation that uses a `cmp` fact names it.
+
+**A mention counts** when it is affirmed, its modality is `Present`, and it has no
+`about_subject` edge to an `other_person` Entity. Uncertain, denied, historical and
+family-history mentions never count.
+
+| Derived fact | Holds when |
+|---|---|
+| `symptomatic` | a counting `chest_pain`, `chest_pressure`, `dyspnea`, `pleuritic_pain`, `palpitations` or `syncope`; **or** `age_band under_12` and counting mentions of ≥ 2 *different* types among `irritability`, `vomiting`, `poor_feeding`, `tachypnea`, `lethargy` |
+| `trop_above` | a counting `troponin_test` with a `result_of` value `Q`, a `limit_of` reference `L` on `Q`, and `cmp(Q, L, gt)`; **or** a counting `troponin_test` qualified (`qualifies`) by a counting `elevated_word` |
+| `trop_unknown` | a counting `troponin_test` with a `result_of` value that has no `limit_of` reference, and that is not qualified by a counting `elevated_word` |
+| `ecg_myo` | a counting `st_elevation`, `st_t_abnormality`, `arrhythmia` or `conduction_delay` |
+| `echo_abn` | a counting `reduced_function` or `wall_motion_abnormality` |
+| `mri_myo` | a counting `mri_consistent` |
+| `mri_unclear` | a counting `lge` or `myocardial_edema`, and no counting `mri_consistent` |
+| `ecg_unclear` | an `untyped` mention with a `finding_of` edge to an `ecg` node |
+| `histology` | a counting `histology_myocarditis` |
+| `autopsy` | a counting `autopsy` |
+| `alternative` | a counting alternative-cause mention (5.1) |
+| `alternative_uncertain` | an uncertain, `Present`, non-other-subject alternative-cause mention, with no counting one |
+| `probable_finding` | `trop_above`, `ecg_myo`, `echo_abn` or `mri_myo` |
+| `confirmed_finding` | `histology`; or `mri_myo` and `trop_above` |
+
+**Myocarditis output.** The first matching line wins.
+
+| # | Condition | Output |
+|---|---|---|
+| 1 | `alternative` | `not_a_case` (another cause is documented) |
+| 2 | a case would follow (row 3, 4 or 5 would match) and `alternative_uncertain` | `insufficient(alternative_cause_uncertain)` |
+| 3 | `confirmed_finding`, and `symptomatic` or (`autopsy` and `histology`) | `confirmed` |
+| 4 | `confirmed_finding` | `subclinical_confirmed` |
+| 5 | `probable_finding` | `probable` if `symptomatic`, else `subclinical_probable` |
+| 6 | `trop_unknown` | `insufficient(troponin_limit_unknown)` |
+| 7 | `ecg_unclear` | `insufficient(finding_unclear)` |
+| 8 | `mri_unclear` | `insufficient(mri_unclear)` |
+| 9 | otherwise | `not_a_case` |
+
+Typed abstention happens only where the missing piece could move the case across the
+case / not-a-case line. When a report is already probable, a troponin with no stated
+limit cannot make it *not* a case. It could only raise the grade to confirmed (with an
+MRI). So the output stays `probable`, and the fact `upgrade_blocked(troponin_limit_unknown)`
+is recorded beside it. This keeps the owner's bar: a report with full data never
+abstains.
+
+**Pericarditis.** These are the distinct criteria:
+
+* `chest`: a counting `chest_pain`, `chest_pressure` or `pleuritic_pain` (any acute
+  chest pain, 6.5 #2);
+* `rub`: a counting `pericardial_rub`;
+* `ecg_peri`: a counting `st_elevation` or `pr_depression`;
+* `effusion`: a counting `pericardial_effusion`.
+
+The output is `case` when ≥ 2 distinct criteria are met, and `not_a_case` otherwise.
+Table 1 has no "other cause" clause for pericarditis, so the rulebook adds none.
+
+**Myopericarditis** is reported when the myocarditis output is a case (confirmed,
+probable or either subclinical grade) and pericarditis is a `case`.
+
+**Derivation.** Each output carries its support: the derived facts above, each with the
+node ids, edge ids and `cmp` facts that made it true. The equivalence test compares the
+outputs and the supporting facts.
+
+**The equivalence enumeration.** The two implementations are compared on these suites:
+
+| Suite | Content |
+|---|---|
+| singles | every mention type × polarity × modality (`Present`, `Past`, `FamilyHistory`) × subject, under each age band |
+| troponin | every troponin structure: no value, a value only, a value with a limit in each `cmp` outcome, a limit in another unit, a qualifier, and the qualifier denied |
+| pairs and triples | seeded random sets of up to 4 mentions plus a troponin structure and an age band |
+
+A negative control (the rulebook with `pleuritic_pain` removed from the pericarditis
+chest criterion) must produce mismatches.
+
 ### 6.5 What the check against the published table changed
 
 The phase-0 paraphrase was written from memory. Against MMWR Table 1:
