@@ -293,5 +293,94 @@ Each stage is its own PR: spec sync, tests, code, security review.
 |---|---|---|
 | PG-1 | A Python reference: PG-JSON reader and writer, the V0–V10 verifier with a negative control per check, lowering to adj-lang facts (6.1), and the `fact/7` view (6.3). It lives in ADJ110's directory (`pgraph/`) and becomes a package once it has a second user outside ADJ109 and ADJ110. **Done:** 102 tests, 99% line coverage; the Adj-Lang view is also run through the real engine when `ADJRUN` is set. | no |
 | PG-2 | The equivalence proof: ADJ109's flat facts for all 5,209 dev reports go through the graph path (to PG-JSON, verify, lower, view, the unchanged rulebook), and every decision, criterion and rejection reason must match the flat path. A negative control (a view rule broken on purpose) must fail. **Done** (`pgraph/pg2_equivalence.py`, `results/pg2_equivalence.json`): 5,209 of 5,209 dev graphs pass V0–V10. Python view and Adj-Lang view (real `adjrun`) agree with the flat path on 5,209 of 5,209. Each broken-view control finds 38 mismatches. | no (2019 dev, already local) |
-| PG-3 | A Rust reader and validator for PG-JSON into `adjudication-ir`. A cross-check: the Python and Rust verifiers agree on a generated corpus of valid and invalid graphs, as ADJ109 1b did for the rulebook. | no |
+| PG-3 | **The Rust implementation becomes the primary one** (10.1): a zero-dependency crate with the reader, writer, verifier, lowering and comparison stage, plus a `pgraph` executable for every platform CI builds. Python stays as the independent second implementation; a cross-check on a generated corpus of valid and invalid graphs must agree byte for byte. | no |
 | PG-4 | The relation head in the extractor, trained in ADJ110 phase 2. | yes (ADJ110) |
+
+### 10.1 PG-3: Rust is the primary implementation
+
+The owner's direction: the provenance-graph stack should be fast, free of outside
+dependencies, and shipped as executables on every platform. The engine is already Rust
+(`adj-lang`, `adjudication-ir`, `adjrun`). PG-3 moves the graph layer there too.
+
+**The crate.** `code/packages/rust/adj-provenance-graph` (library `adj_provenance_graph`)
+uses only repository crates and `std`:
+
+| Need | Repository crate |
+|---|---|
+| node kinds and edge relations (3.2, 3.3) | `adjudication-ir`: the closed `NodeKind` and `EdgeRelation` enums, so the vocabulary is not copied |
+| PG-JSON parsing with a depth cap (V8) | `coding_adventures_bounded_json`: duplicate keys are kept, so the reader rejects them itself |
+| the graph store: stable edge ids, parallel edges | `multi-directed-graph` |
+| `doc_sha256` | `coding_adventures_sha256` |
+
+The library holds no host authority (CLAUDE.md 16 and 17). It takes bytes and returns
+values, and it never opens a file, reads the clock or the environment. Its
+`required_capabilities.json` is empty.
+
+**The library's surface** mirrors the Python reference, one module each:
+
+* `model`: `Node`, `Edge`, `Graph`, `Value` (magnitudes stay decimal strings), `Limits`
+  (the same defaults);
+* `schema`: `Schema` as data, read from a schema JSON file (below), and checked as in
+  Python (type words distinct across kinds; `Contains` is not a schema relation;
+  functional groups name known relations);
+* `json`: the canonical writer (5) and the strict reader. Strict means a size check
+  before parsing, the depth cap, and refusing duplicate keys, floats and unknown fields;
+* `verify`: V0 to V10, collecting every failure. Each failure carries its check code
+  (`V0` … `V10`) and a message. A successful check returns a `Verified` graph, the only
+  input that lowering and comparison accept;
+* `lower`: the `node/6`, `value/3` and `edge/6` facts of 6.1, as Adj-Lang text;
+* `compare`: the comparison stage (ADJ110 6.4a). Exact decimal comparison on the
+  magnitude strings, with no floats, and only for limits in the same unit.
+
+**Schema files.** Each task schema is written once as JSON, then read by both
+implementations, so neither keeps its own copy:
+
+```json
+{"name": "adj110", "types": {"Fact": ["chest_pain", ...], ...},
+ "rels": {"result_of": [["result_value", "troponin_test"], ...], ...},
+ "functional": [["about_subject"], ["result_of"], ["limit_of"]]}
+```
+
+The Python `Schema` gains `from_json`, and the ADJ109 and ADJ110 schemas are generated
+into `schemas/*.json`. A test checks that each generated file equals the Python
+definition.
+
+**The executable.** `pgraph` lives in the same crate (`src/bin/pgraph.rs`) and is the
+application boundary: it reads the files named on its command line and writes to
+stdout. Its subcommands are:
+
+| Command | Output |
+|---|---|
+| `pgraph verify --schema S --doc D --graph G` | a JSON report `{"ok": …, "failures": [{"code": …, "message": …}]}`; exit status 0 or 1 |
+| `pgraph canon --schema S --doc D --graph G` | the canonical PG-JSON of a verified graph |
+| `pgraph lower --schema S --doc D --graph G --atom A` | the Adj-Lang facts |
+| `pgraph compare --schema S --doc D --graph G --atom A` | the `cmp/4` facts |
+| `pgraph batch --schema S` | JSON lines in (`{"doc_hex": …, "graph": …, "atom": …}`), one JSON result per line out |
+
+The binary's `required_capabilities.json` declares reading the named files, stdin and
+stdout. Each platform's executable is the `cargo build --release` output on the CI
+machines for Linux, macOS and Windows, which already run every Rust package. A release
+workflow that attaches the three binaries to a tag is a later step (PG-3b).
+
+**The cross-check.** `pgraph/pg3_crosscheck.py` in ADJ110 generates a seeded corpus of
+graphs over synthetic documents. Half are valid. The other half are the valid ones with
+one mutation each, at least one mutation per check, V0 to V10. Both implementations
+then run on every graph, and these must agree exactly:
+
+* the set of failure codes;
+* the canonical bytes, for a valid graph;
+* the lowered facts and the `cmp` facts, for a valid graph.
+
+Messages may differ. A negative control is a Rust build with one check disabled, chosen
+by a test-only feature. It must produce disagreements. The results file holds counts
+only.
+
+**Speed.** On the ADJ109 dev graphs from PG-2, which are local and private, the
+results record throughput for both implementations (graphs per second, one core). They
+hold counts and timings only.
+
+**What stays in Python.** The Python reference stays as the second implementation for
+the cross-check, along with the PG-2 harness and ADJ110's builders. Python remains the
+reference for the semantics, the verifier included, until the cross-check passes. After
+that, the Rust crate is the implementation that runs, and any change to the format is
+made in both implementations in the same PR, with the cross-check rerun.
