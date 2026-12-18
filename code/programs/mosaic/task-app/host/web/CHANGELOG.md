@@ -4,6 +4,14 @@ All notable changes to the `task-app-web` host are documented here.
 
 ## [0.1.0] - Unreleased
 
+### Changed — IndexedDB factory injected at the boundary
+
+- `openWorkspaceStorage` in `src/persistence.ts` now passes `globalThis.indexedDB` as the second argument to
+  `IndexedDBStorage`, which takes its IndexedDB factory by injection instead of
+  reading the global (Vitest-exit wave 41). Behaviour is unchanged: when the
+  factory is missing, `open()` still rejects and the app falls back to
+  `MemoryStorage`.
+
 ### Fixed — every typed name is trimmed as task-mosaic-app trims it (6e2b)
 
 Every place a typed name or label was trimmed with `.trim()` now uses

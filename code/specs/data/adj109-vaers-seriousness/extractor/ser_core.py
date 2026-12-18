@@ -610,23 +610,81 @@ def window_probs(p, raw: bytes, s: int, e: int) -> tuple[np.ndarray, np.ndarray]
     return pr / pr.sum(-1, keepdims=True), lg
 
 
-def viterbi(lp: np.ndarray) -> np.ndarray:
-    """Best label path with I-c only after B-c or I-c of the SAME criterion.
-    lp: (n, NLAB) log-probabilities. Ties go to the lower label id (np.argmax)."""
-    n = lp.shape[0]
-    NEG = -1e30
-    allowed_prev = np.ones((NLAB, NLAB), bool)          # allowed_prev[cur, prev]
+def _allowed_prev() -> np.ndarray:
+    """allowed_prev[cur, prev] at a word boundary: anything may follow anything, except
+    that I-c must follow B-c or I-c of the SAME criterion c."""
+    a = np.ones((NLAB, NLAB), bool)
     for k in range(len(KINDS)):
         i = 2 + 2 * k
-        allowed_prev[i, :] = False
-        allowed_prev[i, i - 1] = allowed_prev[i, i] = True
+        a[i, :] = False
+        a[i, i - 1] = a[i, i] = True
+    return a
+
+
+def _allowed_inside() -> np.ndarray:
+    """allowed_prev[cur, prev] INSIDE a word (README 18). Only two moves are left:
+
+        prev \\ cur   O    B-c   I-c   I-c' (other kind)
+        O           yes  no    no    no
+        B-c         no   no    yes   no
+        I-c         no   no    yes   no
+
+    So a span can neither start nor end between two bytes of one word."""
+    a = np.zeros((NLAB, NLAB), bool)
+    a[O_LABEL, O_LABEL] = True
+    for k in range(len(KINDS)):
+        i = 2 + 2 * k
+        a[i, i - 1] = a[i, i] = True
+    return a
+
+
+ALLOWED_PREV = _allowed_prev()
+ALLOWED_INSIDE = _allowed_inside()
+
+
+def is_word_byte(b: int) -> bool:
+    """A word byte is an ASCII letter or digit, or any byte >= 0x80. Counting every
+    non-ASCII byte as a word byte means a UTF-8 character is never split."""
+    return b >= 0x80 or (48 <= b <= 57) or (65 <= b <= 90) or (97 <= b <= 122)
+
+
+def inside_word(raw: bytes, s: int, e: int) -> np.ndarray:
+    """For the window raw[s:e], a bool array of length e - s + 1. Entry t is True when the
+    boundary just before absolute byte s + t lies inside a word: bytes s+t-1 and s+t are
+    both word bytes. Entries 0 and e - s look outside the window, so a window that starts
+    or ends mid-word is known to do so."""
+    out = np.zeros(e - s + 1, bool)
+    for t in range(e - s + 1):
+        j = s + t
+        out[t] = 0 < j < len(raw) and is_word_byte(raw[j - 1]) and is_word_byte(raw[j])
+    return out
+
+
+def viterbi(lp: np.ndarray, inside: np.ndarray | None = None) -> np.ndarray:
+    """Best label path with I-c only after B-c or I-c of the SAME criterion.
+    lp: (n, NLAB) log-probabilities. Ties go to the lower label id (np.argmax).
+
+    ``inside`` (optional, length n + 1, from ``inside_word``) turns on whole-word
+    decoding (README 18). Where inside[t] is True, the move into byte t must be allowed by
+    ALLOWED_INSIDE. inside[0] True means the window starts mid-word, so byte 0 must be O;
+    inside[n] True means it ends mid-word, so the last byte must be O. With ``inside``
+    left as None the result is exactly the decoder of README 15."""
+    n = lp.shape[0]
+    if inside is not None and inside.shape != (n + 1,):
+        raise ValueError("inside must have one entry per byte boundary (n + 1)")
+    NEG = -1e30
     s = lp[0].copy()
     s[2::2] = NEG                                       # no I at the first byte
+    if inside is not None and inside[0]:
+        s[1:] = NEG                                     # no span may start mid-word
     bp = np.zeros((n, NLAB), np.int16)
     for t in range(1, n):
-        cand = np.where(allowed_prev, s[None, :], NEG)  # (cur, prev)
+        allowed = ALLOWED_INSIDE if inside is not None and inside[t] else ALLOWED_PREV
+        cand = np.where(allowed, s[None, :], NEG)       # (cur, prev)
         bp[t] = np.argmax(cand, 1)
         s = cand[np.arange(NLAB), bp[t]] + lp[t]
+    if inside is not None and inside[n]:
+        s[1:] = NEG                                     # no span may end mid-word
     path = np.zeros(n, np.int16)
     path[-1] = int(np.argmax(s))
     for t in range(n - 1, 0, -1):
@@ -649,16 +707,62 @@ def snap_and_trim(raw: bytes, s: int, e: int) -> tuple[int, int]:
     return s, e
 
 
-def tag(p, raw: bytes) -> tuple[list[dict], str]:
+def majority_snap(raw: bytes, s: int, e: int, a: int, b: int) -> tuple[int, int] | None:
+    """Phase 2e (README 19): snap the decoded span [a, b) of window raw[s:e] (offsets
+    relative to the window) to whole words.
+
+    A word is a maximal run of word bytes (``is_word_byte``) clipped to the window. Each
+    word the span touches is kept if the span covers MORE than half of its bytes. The span
+    becomes first kept word's start .. last kept word's end; with no kept word it is
+    dropped (None). Examples, from README 19:
+
+        span        word           covered   result
+        ized        localized      4 of 9    dropped (the false-positive fragment)
+        ized        realized       4 of 8    dropped (half is not more than half)
+        hospitaliz  hospitalized   10 of 12  kept, snapped to the whole word
+    """
+    w = raw[s:e]
+    kept: list[tuple[int, int]] = []
+    t = a
+    while t < b:
+        if not is_word_byte(w[t]):
+            t += 1
+            continue
+        ws = t                                          # walk out to the word's ends
+        while ws > 0 and is_word_byte(w[ws - 1]):
+            ws -= 1
+        we = t
+        while we < len(w) and is_word_byte(w[we]):
+            we += 1
+        covered = min(b, we) - max(a, ws)
+        if 2 * covered > we - ws:
+            kept.append((ws, we))
+        t = we
+    if not kept:
+        return None
+    return kept[0][0], kept[-1][1]
+
+
+def tag(p, raw: bytes, whole_words: bool = False, majority: bool = False) -> tuple[list[dict], str]:
     """All decoded spans with their criterion, byte offsets and score = mean P(B-c or I-c)
     over the span; and the sha256 of every window's float32 logits in order (the replay
-    witness). ``raw`` is the shown cut, encoded."""
+    witness). ``raw`` is the shown cut, encoded.
+
+    Two optional word rules, each changing only what is done with the logits, never the
+    logits or their witness:
+      * ``whole_words`` (README 18) constrains the Viterbi path itself;
+      * ``majority`` (README 19) decodes as usual, then snaps each span with
+        ``majority_snap`` and rescores it over its new bytes. Spans of one criterion that
+        snap onto overlapping bytes are merged, so one word yields one fact."""
+    if whole_words and majority:
+        raise ValueError("choose one word rule: whole_words or majority")
     h = hashlib.sha256()
     spans = []
     for s, e in windows(raw):
         pr, lg = window_probs(p, raw, s, e)
         h.update(np.ascontiguousarray(lg).tobytes())
-        path = viterbi(np.log(np.maximum(pr, 1e-300))).tolist()
+        inside = inside_word(raw, s, e) if whole_words else None
+        path = viterbi(np.log(np.maximum(pr, 1e-300)), inside).tolist()
         found = []                                      # [start, end, kind index]
         for t, lab in enumerate(path):
             if lab == O_LABEL:
@@ -668,6 +772,20 @@ def tag(p, raw: bytes) -> tuple[list[dict], str]:
                 found.append([t, t + 1, k])            # B, or an I not continuing a span
             else:
                 found[-1][1] = t + 1
+        if majority:
+            snapped = []
+            for a, b, k in found:
+                ab = majority_snap(raw, s, e, a, b)
+                if ab is not None:
+                    snapped.append([ab[0], ab[1], k])
+            snapped.sort(key=lambda x: (x[2], x[0], x[1]))
+            found = []
+            for a, b, k in snapped:                     # merge overlaps within one criterion
+                if found and found[-1][2] == k and a < found[-1][1]:
+                    found[-1][1] = max(found[-1][1], b)
+                else:
+                    found.append([a, b, k])
+            found.sort(key=lambda x: (x[0], x[1], x[2]))
         for a, b, k in found:
             mass = pr[a:b, 1 + 2 * k] + pr[a:b, 2 + 2 * k]
             a2, b2 = snap_and_trim(raw, s + a, s + b)

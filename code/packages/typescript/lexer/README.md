@@ -57,6 +57,37 @@ const richTokens = grammarTokenize("  // lead\nx = 1", grammar, {
 const boundedTokens = grammarTokenize(source, grammar, { maxTokens: 50_000 });
 ```
 
+#### One token at a time (F12)
+
+`tokenize()` lexes the whole file up front, so a wrong guess about a
+context-dependent token (is `/` a regular expression or a division?) is fixed
+before the parser sees it. `GrammarLexer` can instead hand out one token at a
+time and go back, so a parser can ask for a different reading where the
+grammar needs one (spec F12, `code/specs/F12-parser-driven-lexical-goals.md`):
+
+```typescript
+import { GrammarLexer, LEX_ERROR } from "@coding-adventures/lexer";
+
+const lexer = new GrammarLexer("a / b / c", grammar);
+lexer.nextToken();                 // NAME "a"
+const before = lexer.snapshot();   // everything the next token depends on
+lexer.nextToken();                 // REGEX "/ b /"  (the grammar's first guess)
+lexer.restore(before);
+lexer.nextToken("div");            // SLASH "/"      (this token only, in mode "div")
+lexer.nextToken();                 // NAME "b"       (back in the active mode)
+```
+
+- `nextToken()` returns exactly the tokens `tokenize()` would, then EOF on
+  every later call.
+- A character that matches nothing becomes a `LEX_ERROR` token instead of an
+  exception (a reserved word becomes one for the whole word): a wrong guess
+  can run into text that only lexes under the right reading. No grammar rule
+  matches `LEX_ERROR`, so a parser that reaches one must fail. `maxTokens`
+  still throws.
+- `restore()` accepts only snapshots this lexer issued.
+- On-token callbacks, post-tokenize hooks and indentation or layout modes
+  need the whole stream, so these methods refuse them.
+
 ## Token Format
 
 Every token conforms to the `Token` interface:

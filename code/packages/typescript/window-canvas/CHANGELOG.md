@@ -5,6 +5,7 @@ this file.
 
 ## Unreleased
 
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types --experimental-test-coverage` (80% line threshold) with `tests/resolve-ts.mjs`; BUILD and BUILD_windows install and build test-bootstrap first, then run `npm run build` and `npm test`. Test count unchanged (5). `src/index.ts` now imports its type-only names from window-core with `import type` (required by Node type stripping; no behaviour change).
 - Isolated TypeScript compiler output under `dist` so clean builds no longer
   create JavaScript and declaration siblings in tracked source, test, or config
   trees. Vitest now excludes compiled copies under `dist` while retaining its

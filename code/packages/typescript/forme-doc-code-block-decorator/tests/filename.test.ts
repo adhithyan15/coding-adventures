@@ -2,7 +2,7 @@
  * filename.test.ts — filename-hint extraction tests.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { extractFilenameHint } from "../src/index.js";
 
 describe("extractFilenameHint — six comment styles", () => {

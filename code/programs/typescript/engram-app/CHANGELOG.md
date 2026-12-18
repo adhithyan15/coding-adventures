@@ -4,6 +4,11 @@
 
 ### Changed
 
+- `main.tsx` now passes `globalThis.indexedDB` as the second argument to
+  `IndexedDBStorage`, which takes its IndexedDB factory by injection instead of
+  reading the global (Vitest-exit wave 41). Behaviour is unchanged: when the
+  factory is missing, `open()` still rejects and the app falls back to
+  `MemoryStorage`.
 - Migrated the test suite from `vitest` / `@vitest/coverage-v8` /
   `@testing-library/jest-dom` to `@coding-adventures/test-bootstrap` and Node's
   native test runner (`node --import=./test/setup.mjs --test`), adding

@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "@coding-adventures/test-bootstrap";
 import { decorateCodeBlocks } from "../src/index.js";
 import type { DocumentNode } from "@coding-adventures/document-ast";
 it("decorates named and anonymous fences without losing source metadata", () => {

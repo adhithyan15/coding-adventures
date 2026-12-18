@@ -4,6 +4,29 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **F12 phase 1: one token at a time** (#21879). `GrammarLexer.nextToken(mode?)`
+  lexes a single token, `snapshot()` records every piece of state the next
+  token depends on (position, line and column, group stack, skip flag, last
+  token, bracket depths, pending trivia, token index, token count) as a frozen
+  `LexerSnapshot`, and `restore()` returns to one. A `mode` argument lexes that
+  one token in another group; the active group and the F10 transitions are
+  untouched by it. Characters that match nothing become one-code-point
+  `LEX_ERROR` tokens and a reserved word becomes one `LEX_ERROR` for the whole
+  word, so the error is the parser's to report if it needs the token; no rule
+  can consume one, so reaching it is fatal. `maxTokens` still throws, counting
+  from the restored snapshot. `restore()` accepts only snapshots this lexer
+  issued (a private `WeakSet`), so a copied or hand-built snapshot with a NaN
+  position or count cannot hang the lexer or lift the cap. The
+  methods refuse on-token callbacks, post-tokenize hooks and indentation and
+  layout modes, which work on the whole stream. `tokenize()` is unchanged,
+  except that it refuses a lexer already lexing one token at a time; a lexer
+  that ran `tokenize()` likewise refuses the one-at-a-time methods. The
+  pre-tokenize hooks apply all at once or not at all.
+  Tests check `nextToken()` against `tokenize()` on the Python, Ruby and
+  ES2025 grammars, with and without source info.
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
@@ -13,6 +36,8 @@ All notable changes to this package will be documented in this file.
 
 ### Fixed
 
+- A skip pattern that matches the empty string (for example `[ \t]*`) no
+  longer hangs `tokenize()`: an empty skip match now counts as no match.
 - Match grammar regular expressions against the original source with sticky
   offsets instead of allocating the unread suffix for every token. Add an
   optional `maxTokens` emission bound for untrusted inputs.

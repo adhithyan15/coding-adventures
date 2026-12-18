@@ -1,18 +1,18 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   LogicalSize,
   MountTargets,
   SurfacePreference,
   WindowBuilder,
 } from "@coding-adventures/window-core";
-import {
-  CanvasBackend,
+import { CanvasBackend } from "../src/index.js";
+import type {
   CanvasDocumentLike,
   CanvasElementLike,
   CanvasEnvironment,
   CanvasMountHostLike,
   CanvasWindowLike,
-} from "../src/index";
+} from "../src/index.js";
 
 class FakeEventTarget {
   private readonly listeners = new Map<string, ((event: any) => void)[]>();

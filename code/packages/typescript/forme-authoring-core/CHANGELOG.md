@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types --experimental-test-coverage` (95% line / 90% branch / 95% function thresholds) with `tests/resolve-ts.mjs`; BUILD and BUILD_windows install and build test-bootstrap first, then run `npm run build` and `npm test`. Test count unchanged (34). `src/index.ts` (barrel) and `src/types.ts` (type declarations) are excluded from coverage because node counts erased type-only lines as uncovered.
 - Imports and serializes canonical fenced nodes with existing object/string/Unicode/work budgets. Info/name must agree without a second entity/backslash decode; empty payload is valid and nonempty payload requires final LF.
 
 All notable changes to this package will be documented in this file.

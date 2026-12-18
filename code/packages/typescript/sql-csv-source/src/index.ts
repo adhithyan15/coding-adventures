@@ -10,4 +10,5 @@
  */
 
 export { CsvDataSource } from "./csv-data-source.js";
+export type { CsvTableReader } from "./csv-data-source.js";
 export { coerce } from "./csv-data-source.js";
