@@ -1018,3 +1018,61 @@ goes to test beside A0 is fixed now:
 * if none meets the bar, the arm with the highest F1.
 
 Test (9) is run once, with that choice frozen.
+
+### 19.1 Results (dev; post hoc, as stated above)
+
+* **Spans.** The selected cell is step 3,000 @ 0.3. It has 538 spans at that tau, and none
+  starts or ends inside a word.
+* **The comparison, on all 5,209 dev reports:**
+
+| Arm | TP | FP | FN | Sensitivity | PPV | F1 | Bar: wrong | Bar: abstain |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A0 (13.2) | 221 | 20 | 167 | 0.565 [0.516, 0.614] | 0.917 [0.875, 0.946] | 0.699 | 0% (by construction) | 0% |
+| A (16) | 201 | 40 | 190 | 0.514 | 0.834 | 0.636 | 22.8% | 0% |
+| 2c (17) | 249 | 108 | 139 | 0.637 | 0.698 | 0.666 | **1.8%** | **0.5%** |
+| 2d (18) | 212 | 15 | 169 | 0.542 | 0.934 | 0.686 | 5.2% | 3.7% |
+| **2e** | 231 | 22 | 157 | **0.591** [0.541, 0.638] | **0.913** [0.872, 0.942] | **0.717** | 4.6% (10 of 219) | 0.5% (1 of 219) |
+
+* **2e per criterion (TP / FP):**
+  * hospitalised 203 / 15;
+  * death 16 / 6;
+  * disability 19 / 4;
+  * life-threatening 0 / 1.
+* **Replay:** two passes over dev give byte-identical span files. The logits witnesses
+  equal 2c's.
+* **Cost:** 135 to 138 s per dev pass.
+
+**Against the expectations in 19:**
+
+| Expectation | Result | |
+|---|---|---|
+| No fragments | 0 of 538 | met |
+| PPV ≥ 0.88 | 0.913 | met |
+| Sensitivity ≥ 0.60 | 0.591 | missed, narrowly |
+| F1 ≥ 0.72 | 0.717 | missed, narrowly (above A0's 0.699) |
+| Bar met (wrong ≤ 2%, abstain ≤ 2%) | wrong 4.6%, abstain 0.5% | missed |
+| Disability TP ≥ 15 | 19 | met |
+| Replay identical | yes | met |
+
+**What 2e shows.** The learned byte-level extractor with majority snapping has the best F1
+on dev of any arm. It is also the first to beat the lexicon arm A0 on sensitivity (+2.6
+points) at about the same PPV (0.913 against 0.917). The confidence intervals overlap
+widely, so this is not a demonstrated improvement.
+
+**Where it falls short of the owner's bar.**
+
+* 2e is wrong on 10 of the 219 answerable reports; 2c is wrong on 4.
+* Counts only: 5 reports that 2c got right became wrong or abstained under 2e:
+  * 4 of them are hospitalisation and 1 is death;
+  * in all 5, 2c's only spans of that criterion were fragments that cover half a word or
+    less.
+* The majority rule drops such fragments by design: they are exactly the shape of the
+  false positives.
+
+**The arm that goes to test, by the rule fixed in 19 before this score.** Only 2c meets
+the owner's bar on dev, so **2c is the primary learned arm for the single test run**.
+
+* A0 runs beside it, as fixed.
+* A, 2d and 2e are frozen with it and reported on test as secondary arms. No claim rests
+  on them, and nothing is selected from their test numbers.
+* The decoder will not change again before test.

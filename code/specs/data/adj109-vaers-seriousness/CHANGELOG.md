@@ -47,6 +47,14 @@
   * `ser_core.majority_snap` and `tag(..., majority)`.
   * `run_a.py tag --majority-words`, which cannot be combined with `--whole-words`.
   * Tests: worked examples, partial-word merging, and a 300-case property.
+* README 19.1: phase 2e on dev (post hoc). The selected cell is step 3,000 @ 0.3:
+  * sensitivity 0.591, PPV 0.913, F1 0.717, the best F1 of any arm and above A0's 0.699
+    (the intervals overlap);
+  * no fragment spans, and replay is identical;
+  * the owner's bar is not met (wrong 4.6%).
+  * By the rule fixed beforehand, 2c (the only arm that meets the bar) is the primary
+    learned arm for the test run. A, 2d and 2e are frozen and reported as secondary arms.
+  * `results/2019/dev_arm2e.json` holds counts only.
 
 * README 15.5 pre-registers the LLM arms before any model call:
   * B-direct: the model decides and quotes;
