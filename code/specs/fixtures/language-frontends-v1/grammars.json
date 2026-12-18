@@ -994,7 +994,7 @@
       "version": "ts5.8",
       "kind": "tokens",
       "path": "code/grammars/typescript/ts5.8.tokens",
-      "sha256": "62b8ea31940c62087d0a972d5a8930ab9adf442b2f527e42845e3e2ab2bc876f"
+      "sha256": "355dd46bf8d686c68de047393953f8f969842d2043b398d841de29a62e9f2f6e"
     },
     {
       "family": "typescript",

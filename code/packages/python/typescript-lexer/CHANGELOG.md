@@ -12,7 +12,10 @@ All notable changes to the TypeScript Lexer package will be documented in this f
   substitutions lex as `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`
   instead of failing. Substitutions containing operators or braces still
   need F10 regions (#21917), which replace the `template_div` mode in a
-  later change. Python reads the grammar file at run time, so nothing is
+  later change. A bare `}` in the template modes (an unterminated
+  template) switches to `div`, so `` `${ `` followed by n braces lexes in
+  linear time instead of O(n²) (regression test included where the package
+  has one). Python reads the grammar file at run time, so nothing is
   regenerated.
 ### Changed
 

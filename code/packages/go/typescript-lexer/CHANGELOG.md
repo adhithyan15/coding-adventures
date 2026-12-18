@@ -10,7 +10,10 @@
   substitutions lex as `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`
   instead of failing. Substitutions containing operators or braces still
   need F10 regions (#21917), which replace the `template_div` mode in a
-  later change. The ts5.8 block of `grammar_data.go` is regenerated.
+  later change. A bare `}` in the template modes (an unterminated
+  template) switches to `div`, so `` `${ `` followed by n braces lexes in
+  linear time instead of O(n²) (regression test included where the package
+  has one). The ts5.8 block of `grammar_data.go` is regenerated.
 
 ## [0.3.0] - 2026-07-13
 

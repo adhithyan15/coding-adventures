@@ -12,7 +12,10 @@ All notable changes to the `coding-adventures-typescript-lexer` crate will be do
   substitutions lex as `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`
   instead of failing. Substitutions containing operators or braces still
   need F10 regions (#21917), which replace the `template_div` mode in a
-  later change. Only the `v_ts5_8` module of `_grammar.rs` is regenerated;
+  later change. A bare `}` in the template modes (an unterminated
+  template) switches to `div`, so `` `${ `` followed by n braces lexes in
+  linear time instead of O(n²) (regression test included where the package
+  has one). Only the `v_ts5_8` module of `_grammar.rs` is regenerated;
   the generator's unrelated drift (a `generic` module, wider imports) is
   left for its own change.
 
