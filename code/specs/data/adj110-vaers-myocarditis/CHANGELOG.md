@@ -30,8 +30,10 @@
 * `pgraph/test_pg3.py`: 210 tests (one needs the two Rust builds). `test_pgraph.py`
   gained 42 tests for the pinned rules and the schema files. `rulebook/test_rulebook.py`
   gained the atom check.
-* Not done: throughput on the private ADJ109 dev graphs (spec 10.1 "Speed"). This work
-  did not read private data. The synthetic throughput above stands in for it.
+* Speed and agreement on the private ADJ109 dev graphs (spec 10.1 "Speed"; timings only):
+  * Rust agrees with Python on all 5,209 graphs;
+  * on one core, Python does 7,172 graphs/s and Rust (`pgraph batch`) 36,576.
+* PG-2 reruns byte-identical after the tightened reference rules (5,209/5,209).
 
 ## phase 1b, part 2: the rulebook in two implementations (2026-12-18)
 

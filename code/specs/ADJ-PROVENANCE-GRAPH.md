@@ -377,7 +377,7 @@ only.
 
 **Speed.** On the ADJ109 dev graphs from PG-2, which are local and private, the
 results record throughput for both implementations (graphs per second, one core). They
-hold counts and timings only. *(Not done in PG-3; see "As built".)*
+hold counts and timings only. *(Done; see "As built".)*
 
 **What stays in Python.** The Python reference stays as the second implementation for
 the cross-check, along with the PG-2 harness and ADJ110's builders. Python remains the
@@ -429,10 +429,14 @@ made in both implementations in the same PR, with the cross-check rerun.
     writer omits it;
   * Rust checks the document's size after parsing the graph, not before, so that the
     rewrite is still produced. The code set is the same.
-* **Speed on the ADJ109 dev graphs: not done.** That run needs private data that this
-  work did not read. The cross-check prints synthetic throughput instead. On one core,
-  Python verified, lowered and compared 761 graphs/s in process. Rust did 4,836
-  graphs/s through `pgraph batch`, JSON-lines I/O included. The dev-graph run remains
-  to do locally.
+* **Speed on the ADJ109 dev graphs** (all 5,209 PG-2 graphs; local, timings only; one
+  core):
+  * Rust agrees with Python on every field of every graph: all 5,209 verify, 10,195
+    facts are lowered, and there are 0 disagreements.
+  * Python verifies, lowers and compares 7,172 graphs/s in process.
+  * Rust does 36,576 graphs/s through `pgraph batch`, including process start and
+    JSON-lines I/O, about 5 times faster.
+  * The synthetic cross-check corpus is denser, with mutated and heavy cases: there,
+    Python does 761 graphs/s and Rust 4,836.
 * **No release workflow yet** (PG-3b, as planned). The crate is in the Rust workspace,
   so CI builds it on Linux, macOS and Windows.
