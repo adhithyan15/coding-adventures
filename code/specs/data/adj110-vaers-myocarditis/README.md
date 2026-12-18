@@ -452,7 +452,13 @@ case / not-a-case line. When a report is already probable, a troponin with no st
 limit cannot make it *not* a case. It could only raise the grade to confirmed (with an
 MRI). So the output stays `probable`, and the fact `upgrade_blocked(troponin_limit_unknown)`
 is recorded beside it. This keeps the owner's bar: a report with full data never
-abstains.
+abstains. The fact is recorded exactly when all of these hold:
+* the output is `probable` or `subclinical_probable`;
+* `trop_unknown` holds;
+* `mri_myo` holds;
+* `trop_above` does not hold.
+
+In that state the limit alone decides between probable and confirmed.
 
 **Pericarditis.** These are the distinct criteria:
 
