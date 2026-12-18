@@ -244,7 +244,16 @@ into code.
 - The attempt cap bounds how many re-reads happen, not what each costs, so
   a **work budget** bounds the total too: tokens lexed (re-lexing included),
   memo buckets visited and entries moved may not exceed
-  `64 × (tokens seen) + 65536`. Going over fails closed.
+  `64 × (tokens seen) + 65536`. Going over fails closed. The budget is
+  checked before every re-read, after every undo and on every token read
+  once anything was re-read. Checking it only before re-reads let a nested
+  descent stack up re-reads cheaply and then spend about levels × file
+  length unwinding them: 8 s for 17 KB in the review's proof of concept.
+- **Lookahead and re-reads.** A lookahead's re-reads are undone with it, so
+  `&(X)` succeeds when the token *could* be re-read as X, even if the
+  stream the parse keeps does not have X there; `!(X)` fails in the same
+  case. Grammar authors should not use a positive lookahead as a guard
+  that a security decision depends on.
 - With the F10 guess in place, real files need re-lexing only after
   mispredicted `}`/`)` slashes, which is rare.
 

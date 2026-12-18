@@ -447,7 +447,13 @@ export class GrammarParser {
    */
   private tokenAt(index: number): Token {
     if (index > this.examined) this.examined = index;
-    if (this.source !== null) return this.source.tokenAt(index);
+    if (this.source !== null) {
+      const token = this.source.tokenAt(index);
+      // Once anything was re-read, reading on can re-lex a dropped suffix:
+      // that work counts against the budget wherever it happens.
+      if (this.relexAttempts > 0) this.checkWorkBudget(token);
+      return token;
+    }
     if (index < this.tokens.length) return this.tokens[index];
     return this.tokens[this.tokens.length - 1]; // EOF
   }
@@ -519,7 +525,9 @@ export class GrammarParser {
       this.source!.undo(undo);
       this.takeStale(undo.index);
       for (const [key, entry] of stash) this.memo.set(key, entry);
+      this.relexWork += stash.length;
       this.resetFurthest(undo.index);
+      this.checkWorkBudget(this.source!.tokenAt(undo.index));
     }
   }
 
@@ -534,7 +542,11 @@ export class GrammarParser {
     return taken;
   }
 
-  /** Fail closed once re-reading has cost more than the budget allows. */
+  /**
+   * Fail closed once re-reading has cost more than the budget allows.
+   * Checked before every re-read, after every undo and on every token read
+   * once anything was re-read, so no stretch of work escapes it.
+   */
   private checkWorkBudget(at: Token): void {
     const source = this.source!;
     const budget = RELEX_WORK_FACTOR * source.tokensSeen() + RELEX_WORK_BASE;

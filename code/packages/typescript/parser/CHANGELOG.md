@@ -28,6 +28,10 @@ All notable changes to the `@coding-adventures/parser` package will be documente
     RELEX_CAP_BASE` (4 and 64), and their total work (tokens lexed, memo
     buckets visited, entries moved) at `RELEX_WORK_FACTOR x tokens seen +
     RELEX_WORK_BASE` (64 and 65536); past either the parse fails closed.
+    The budget is checked before each re-read, after each undo and on
+    each token read once anything was re-read (second security review:
+    checking only before re-reads let a nested descent unwind at about
+    levels x file length, unchecked).
   - Each re-read costs what it changes: memo entries are also filed by
     `maxExamined` (`PackratMemo`, indexed only for lazy parsers), overrides
     are kept sorted by index and snapshots in a length-truncated array.

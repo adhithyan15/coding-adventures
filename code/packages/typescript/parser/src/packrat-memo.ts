@@ -79,11 +79,11 @@ export class PackratMemo<E extends IndexedEntry> {
       if (bucket === undefined || bucket.size === 0) continue;
       for (const key of [...bucket]) {
         const entry = this.entries.get(key)!;
+        work += 1;
         if (entry.inProgress) continue;
         bucket.delete(key);
         this.entries.delete(key);
         taken.push([key, entry]);
-        work += 1;
       }
     }
     while (this.top >= 0 && (this.byExamined[this.top]?.size ?? 0) === 0) {

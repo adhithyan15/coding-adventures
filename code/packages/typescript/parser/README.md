@@ -104,6 +104,19 @@ see the original tokens and nothing is recomputed. Attempts are capped at
 `4 x relexable tokens + 64`; past that the parse fails rather than guess.
 A grammar without relex rules parses exactly as it does from a token array.
 
+Caveats for grammar authors and callers:
+
+- Re-reads made inside a lookahead are undone with it, so `&( SLASH )`
+  succeeds where the token could be re-read as `SLASH`, even if the stream
+  the parse keeps has a `REGEX` there. Do not rely on a positive lookahead
+  as a guard that a security decision depends on.
+- Re-reading also has a work budget (`RELEX_WORK_FACTOR x tokens seen +
+  RELEX_WORK_BASE`), checked before each re-read, after each undo and on
+  each token read once anything was re-read.
+- Very deep or very long inputs can still overflow the JavaScript stack.
+  That is a plain `RangeError`, not a `GrammarParseError`, so callers that
+  must fail closed should treat any exception as a rejection.
+
 ## AST Node Types
 
 ### Hand-written parser

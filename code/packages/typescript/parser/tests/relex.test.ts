@@ -339,6 +339,42 @@ describe("cost", () => {
     expect(large / small).toBeLessThan(9);
   });
 
+  it("charges undo and the re-lexing after it against the budget", () => {
+    // Descending stacks one accepted re-read per level (QA read as QB);
+    // unwinding undoes them one by one, and at each level the fallback
+    // re-lexes and reads the whole tail again without re-reading anything.
+    // Work is levels x tail; only the checks on undo and on token reads
+    // can stop it. (Security review: 8 s for 17 KB before they existed.)
+    const tokens = parseTokenGrammar([
+      "QA = /q/",
+      "NAME = /[a-z]+/",
+      "BANG = /!/",
+      "skip:",
+      "  WS = /[ \\t]+/",
+      "group m:",
+      "  QB = /q/",
+    ].join("\n"));
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  QB from QA in mode m",
+      "program = level ;",
+      "level = QB level | alt ;",
+      "alt = rest BANG ;",
+      "rest = item { item } ;",
+      "item = NAME | QA ;",
+    ].join("\n"));
+    const source = "q ".repeat(200) + "z ".repeat(5000);
+    const start = performance.now();
+    expect(() => GrammarParser.withLexer(new GrammarLexer(source, tokens), grammar).parse())
+      .toThrow(/Re-lex work budget exceeded/);
+    expect(performance.now() - start).toBeLessThan(5000);
+
+    // Negative control: a short tail stays inside the budget and the parse
+    // simply fails for want of a BANG.
+    expect(() => GrammarParser.withLexer(new GrammarLexer("q ".repeat(5) + "z z", tokens), grammar).parse())
+      .toThrow(/Expected/);
+  });
+
   it("fails closed when re-reading costs more than the work budget", () => {
     // A token source that reports huge lexing work trips the budget on the
     // first attempt; a parse never runs past it.
