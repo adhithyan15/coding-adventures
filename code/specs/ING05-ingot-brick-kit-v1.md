@@ -587,16 +587,19 @@ no-op control):
    catalogue that must come back SAT and replay (VER18 section 7.2).
 2. **Sweep.** For a brick with an exhaustive row, **every** single-cell mutation
    of the module is run through the check with **zero unexplained survivors**
-   (the pattern of `ingot4-netlist/tests/test_sabotage.rs`). A survivor is
-   allowed only if it is **checked equivalent under the claim's own `Env` and
-   `Inv`**: a miter between mutant and original, with the claim's environment
-   and invariant as constraints, is UNSAT with DRAT. (Equivalence over *all*
-   inputs is too strict for a sequential brick that is only specified on
-   reachable states, and too weak a reading for a brick with defined-but-unused
-   inputs; the claim's own predicates are the specification of "same".) Mutation
-   score = killed / (total - checked equivalent everywhere) = 100%. (Implemented in K4 as
-   `hw_proof::sweep` and conform row 5c; the decisions where it narrows or adds to
-   this text are listed in 2.14.)
+   (the pattern of `ingot4-netlist/tests/test_sabotage.rs`). A mutant that no
+   claim kills is allowed only if it is **checked equivalent**: a miter between
+   mutant and original is UNSAT with DRAT. Two scopes, and only one is a
+   non-event. Equivalent **everywhere** (no constraint used: a redundant gate)
+   leaves the score's denominator. Equivalent **only under the claim's own `Env`
+   and `Inv`** (the claims are narrower than the design at that cell; equality
+   there is one-step equality on the constrained points) stays in the
+   denominator, so the score is below 100%, and it fails
+   `sweep-constrained-equivalent` unless the brick states, for that parameter
+   set, an expected count and a reason. Mutation score = killed / (total -
+   checked equivalent everywhere); it is 100% for a brick with no constrained
+   equivalent. (Implemented in K4 as `hw_proof::sweep` and conform row 5c; the
+   decisions where it narrows or adds to this text are listed in 2.14.)
 3. **Full SAT sweep on the real instance.** The real instance is swept in full by
    SAT, not a sample: VER18 section 12.4.2 is the precedent (2,750 edits on the
    whole-CPU netlist). The twin (small parameters, same generator) carries the
@@ -836,9 +839,12 @@ from 2.8:
   redundant gate) is the only equivalent that leaves the score's denominator. An
   equivalent **only under `Env`/`Inv`** says the claims are narrower than the design at
   that cell; it stays in the denominator, so the score is below 100%, and `conform`
-  fails it as `sweep-constrained-equivalent` unless the brick states why for that
-  parameter set, through the required `BrickProof::constrained_equivalents(params)`
-  hook (no default, as for `time_dependent`; an empty answer is no answer). Otherwise a
+  fails it as `sweep-constrained-equivalent` unless the brick states, for that
+  parameter set, an expected **count and a reason** through the required
+  `BrickProof::constrained_equivalents(params) -> Option<(usize, String)>` hook (no
+  default, as for `time_dependent`). The count pins the waiver: a different observed
+  count, an empty reason, or a statement made when the observed count is 0 (a stale
+  waiver) fails too. Otherwise a
   claim narrowed to one input point would make nearly every mutant "equivalent" and the
   score 100% of almost nothing. The current bricks (`ripple-adder`, `vga-timing` and all
   its twins) have none and give no justification.
@@ -853,11 +859,22 @@ from 2.8:
   miter is the explicit, checkable form of the transitivity step, not an extra
   assumption.
 * **The enumeration cross-check is counted and printed** (`enumeration cross-check: k of
-  n comb/step (claim, mutant) pairs enumerated`). A twin whose sweep was not enumerated
-  in full is `sweep-not-enumerated`; the real instance is SAT-only by design.
-* **An aggregate budget**, `SweepConfig::max_total_conflicts` (2^24 by default; the
-  largest measured sweep spends about 32,000), counted from the solver's conflict
-  counts: when it is spent, every remaining mutant is an `undecided` survivor.
+  n comb/step (claim, mutant) pairs enumerated ..., over r of m mutants run`; the
+  reset, invariant and bmc pairs are never enumerated and are not in the count). A twin
+  whose sweep was not enumerated in full, or was cut off by the aggregate budget before
+  every mutant ran, is `sweep-not-enumerated`; the real instance is SAT-only by design.
+* **Mutation score** = killed / (total - equivalent everywhere), per catalogue name
+  (`Sibling`, `MuxSwap`, `FlopSibling`, `ResetNetwork`, `Invert`, `Stuck`) and overall,
+  printed as `conform` notes with `killed of total`. The catalogue is restricted to the
+  cone of the compared bits (`mutate.rs`), and the whole-reset-network edit is added;
+  `SpecFlip` is a specification-side control, not a netlist edit, and `Identity` is the
+  control the sweep starts with (the unmutated design must pass). A sweep with no mutant
+  fails closed.
+* **An aggregate budget**, `SweepConfig::max_total_conflicts` (2^24 by default, ceiling
+  2^28; the largest measured sweep spends about 32,000), counted from the solver's
+  conflict counts the moment each solve ends, including a solve that ends in no verdict:
+  once the spent count reaches the budget, every remaining mutant is an `undecided`
+  survivor (a budget of 0 decides nothing).
 * Measured at K4 (release build / debug build): the whole `conform` run is about 3 s
   / 30 s; the sweep is 524 mutants on the real `vga-timing` instance and 126 to 147 on
   each twin, with no survivor and none equivalent only under `Env`/`Inv`; `ripple-adder`
@@ -1546,7 +1563,7 @@ dummy bricks in two branches and merges them without conflict.
 | **K1a** | **`brick-kit` library** (issue #21569; **implemented** as the pure crate `brick-kit`, see the K1a amendments in 2.2, 2.3 and 2.5). **Re-scoped after K1b**, which already implements `brick-claim` parsing, the `claim-sha`, the required-obligations check and `derive_claim` in `hw_proof::brick` (reuse it; do not rewrite it). K1a is now: `BrickKey`, canonical params (2.3) built on `hw_proof::brick::canonical_params`, slug **collision check at registration**, blob encodings, module-name injectivity test harness, the `bricks.lock` reader (a citation-shaped line, read with `CiteLine::parse_with_verb`), the `brick-versions.lock` test (module-sha change without `vN` bump fails), and taking each brick's **kind and declared invariants from the registration** to compare with the claim | Sonnet | M: 700 | K1b (receipt types), K2 | Every failure of 2.5 steps 1-2 has a test; hostile lock corpora at every position; two bricks with equal slugs rejected; two blob variants build as two distinct modules; a claim whose kind or invariants differ from the registration is refused |
 | **SUB** | **Abstract-block substitution in `hw-proof`** (VER18 10.1 step 3), including the 5.2 item 12 checks (dependency edges, acyclicity, digest-equal spec). **Validated on Ingot-4 against the monolithic verdict**; no brick or chip claim may depend on it until the verdicts agree | Sonnet | XL: 2,200 | K1b | Substituted `refine` of Ingot-4 agrees with `cpu.txt`'s monolithic verdict; a planted wrong spec is caught; conflicts of both runs printed side by side; the report still refuses to say "composed" for chips that have not yet run it |
 | **K3** | **Template, `brick-proofs`, `conform`** (issue #21571; **implemented**, see the K3 amendment in 2.14). Skeletons of `brick-models` and `brick-proofs`, `prove(params)` registration (one file per brick, directory-driven), independence tests, `conform` and `conform --chip`, the worked brick (`ripple-adder` at `w=4` in instance form, twin `w=2`), the dummy-bricks merge test | Sonnet | L: 1,600 | K1a, K1b, K2 | `conform` passes the worked brick and **fails** five planted defects (model imports builder, missing control, missing contract, lock not pinned, required obligation missing) |
-| **K4** | **Sweep harness** (issue #21572; **implemented** as `hw_proof::sweep` and conform row 5c; the named design sabotage stays `pending` as 5d). Generalise `ingot4-netlist/tests/test_sabotage.rs` `survivors`: every single-cell mutation, the equivalent-mutant proof *under the claim's `Env`/`Inv`*, the full SAT sweep on the real instance, mutation score from `mutate.rs` catalogue names | Sonnet | M: 800 | K3 | Reproduces "ALU: 0 survivors"; a planted equivalent mutant is `equivalent` with a DRAT-checked proof under `Env`/`Inv`; a planted live mutant fails the gate |
+| **K4** | **Sweep harness** (issue #21572; **implemented** as `hw_proof::sweep` and conform row 5c; the named design sabotage stays `pending` as 5d). Generalise `ingot4-netlist/tests/test_sabotage.rs` `survivors`: every single-cell mutation, the equivalent-mutant proof (a DRAT-checked miter, under the claim's `Env`/`Inv` where it needs them, and then counted against the score), the full SAT sweep on the real instance, mutation score from `mutate.rs` catalogue names | Sonnet | M: 800 | K3 | Reproduces "ALU: 0 survivors"; a planted equivalent mutant is `equivalent` with a DRAT-checked proof (a mutant equivalent only under `Env`/`Inv` stays in the denominator and fails row 5c without a stated reason); a planted live mutant fails the gate |
 | **K5** | **Votes for bricks.** A corpus hook; results recorded | Haiku | S: 250 | **K3** (so never in the same wave as K3) | The worked brick appears in the corpus; `check` regenerates; the existing 22 results unchanged |
 | **K6** | **Warrant contract link** (2.11) | Sonnet | M: 600 | K3 and VER04w slice 4 (PR #21537) merged | `add_c` evaluates equal to both models on all inputs; a mutated contract rejected. Not started until the dependency merges |
 
