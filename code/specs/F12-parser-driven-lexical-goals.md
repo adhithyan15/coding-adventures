@@ -394,11 +394,15 @@ reads real modules. One PR each:
   - **T3a, lexer modes:** port the ES2025 F10 modes (`div`, `template`,
     `template_div`) into `ts5.8.tokens`, using ES2025's current `template`
     patterns, not ts5.8's older `\$[^{]` variant. Every port's lexer already
-    parses groups and transitions. Before T3a, the TypeScript, Ruby and Lua
-    grammar compilers must emit `start_mode` and `transitions`, since today
-    their compiled grammars drop them and never switch modes. T3a also
-    regenerates every compiled copy and bumps the hash pins (Dart
-    conformance tests, `language-frontends-v1/grammars.json`).
+    parses groups and transitions. The TypeScript, Ruby and Lua grammar
+    compilers drop `start_mode` and `transitions`, so their compiled
+    grammars never switch modes. TypeScript's is fixed before T3a (#21915).
+    Ruby's and Lua's are fixed in their ports-track lexer PRs: fixing them
+    changes every compiled grammar with transitions in that language
+    (ES2015 to ES2025, Ruby, Rust, COBOL, strace), so it needs that
+    language's lexer tests. Until then their ts5.8 lexers keep today's
+    behaviour. T3a also regenerates every compiled copy and bumps the hash
+    pins (Dart conformance tests, `language-frontends-v1/grammars.json`).
   - **T3b, relex rules:** add the `relex:` section, including `angle` for
     `>>`, after the ports track.
   - **T3c, syntax:** extend `ts5.8.grammar` to cover module syntax (import
@@ -430,9 +434,9 @@ reads real modules. One PR each:
   | Rust | next (Decision 3); `typescript-warrant-ir` pins AST indices |
   | Go | `go/parser` golden test reads `ts5.8` at test time |
   | Python | reads `.tokens`/`.grammar` at runtime: no compiled copy |
-  | Ruby | CI's `ruby-grammar-regen-check` covers its compiled copies |
+  | Ruby | CI's `ruby-grammar-regen-check` covers its compiled copies; compiler drops transitions (fixed in its lexer PR) |
   | Dart | conformance tests pin source hashes |
-  | Lua | compiler drops transitions (fix before T3a) |
+  | Lua | compiler drops transitions (fixed in its lexer PR) |
   | Elixir | engines exist; its TypeScript packages are stubs today |
   | Perl | no grammar-driven lexer or parser; `TypescriptLexer.pm` and the TS parser are hand-written. Perl's grammar-tools only reject `relex:` by name. |
 
