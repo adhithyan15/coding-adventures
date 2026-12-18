@@ -5661,9 +5661,9 @@ jobs:
           if [ "${{ needs.detect.outputs.needs_python }}" = "true" ]; then
             uv pip install --system pytest
           fi
-          # No global jest: the one TypeScript package that runs jest
-          # (typescript/gradient-descent) installs it from its own lockfile with
-          # `npm ci`. An unpinned `npm install -g jest` resolved the newest
+          # No global jest: no TypeScript package runs jest any more (the last
+          # one, typescript/gradient-descent, moved to node:test and
+          # test-bootstrap in Vitest-exit wave 41). An unpinned `npm install -g jest` resolved the newest
           # @babel/core and broke every TypeScript job while an upstream Babel
           # release was half-published (2026-12-15, @babel/helpers@^7.29.20).
 
