@@ -59,6 +59,7 @@ use crate::lexical::{
 use regex::{Regex, RegexBuilder};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use grammar_tools::token_grammar::{
@@ -66,6 +67,7 @@ use grammar_tools::token_grammar::{
     TransitionCondition,
 };
 
+use crate::persistent_stack::PersistentStack;
 use crate::token::{
     LexerError, Token, TokenType, string_to_token_type, TOKEN_CONTEXT_KEYWORD,
     TOKEN_PRECEDED_BY_NEWLINE, TOKEN_PRECEDED_BY_SPACE,
@@ -137,7 +139,7 @@ pub struct LexerContext<'a> {
     group_names: &'a HashSet<String>,
 
     /// Read-only view of the current group stack.
-    group_stack: &'a Vec<String>,
+    group_stack: &'a PersistentStack<String>,
 
     /// The source code being tokenized (for peek operations).
     source: &'a str,
@@ -493,10 +495,14 @@ impl TokenFacts {
 /// does not lex: a character no pattern matches, or a whole reserved word.
 ///
 /// It is carried like any other grammar-defined name (`type_` is
-/// [`TokenType::Name`], `type_name` is `Some("LEX_ERROR")`), so no grammar
-/// rule can match it unless a grammar declares a token of that name. A
-/// consumer must treat reaching one as fatal; it exists so that the failure
-/// happens only if the parser actually needs the token.
+/// [`TokenType::Name`], `type_name` is `Some("LEX_ERROR")`). Being a `Name`
+/// with a value, it could look like a match to a consumer that compares
+/// values alone, so the `parser` crate's `GrammarParser` refuses it
+/// explicitly: no token reference (not even one named `LEX_ERROR`) and no
+/// `Literal` element ever consumes it. Any other consumer must do the same
+/// and treat reaching one as fatal. It exists so that the failure happens
+/// only if the parser actually needs the token, and it ends the stream:
+/// the lexer returns EOF after it until a `restore`.
 pub const LEX_ERROR: &str = "LEX_ERROR";
 
 /// Refusal: the lexer is configured for whole-stream processing (indentation
@@ -549,6 +555,7 @@ enum StandardStep {
 ///   lookbehind       last_emitted_token, bracket_depths
 ///   templates        template_entry_depths   (the `${ … }` override)
 ///   pending gap      newline_before_next, space_before_next   (F11 flags)
+///   stream end       stopped_at_lex_error   (a LEX_ERROR ended the stream)
 ///   owner            lexer_id
 /// ```
 ///
@@ -556,6 +563,10 @@ enum StandardStep {
 /// snapshot cannot be forged. It is still stamped with the id of the lexer
 /// that issued it, and any other lexer refuses it: positions are only
 /// meaningful against the source (after pre-tokenize hooks) they came from.
+///
+/// Taking, cloning and restoring one is O(1) in time and memory: the stacks
+/// are persistent (every snapshot shares their nodes) and the lookbehind
+/// token is reference counted. A parser can keep one per token.
 #[derive(Debug, Clone)]
 pub struct LexerSnapshot {
     lexer_id: u64,
@@ -563,13 +574,14 @@ pub struct LexerSnapshot {
     char_pos: usize,
     line: usize,
     column: usize,
-    group_stack: Vec<String>,
+    group_stack: PersistentStack<String>,
     skip_enabled: bool,
-    last_emitted_token: Option<Token>,
+    last_emitted_token: Option<Rc<Token>>,
     bracket_depths: BracketDepths,
-    template_entry_depths: Vec<usize>,
+    template_entry_depths: PersistentStack<usize>,
     newline_before_next: bool,
     space_before_next: bool,
+    stopped_at_lex_error: bool,
 }
 
 // ===========================================================================
@@ -619,6 +631,9 @@ pub struct GrammarLexer<'a> {
     /// F12: this lexer's id once the one-token-at-a-time API has started
     /// (`None` before). It also marks that the pre-tokenize hooks ran.
     incremental_id: Option<u64>,
+    /// F12: a LEX_ERROR was returned; `next_token_in_mode` returns EOF
+    /// until a `restore` (see the F12 block comment on why).
+    stopped_at_lex_error: bool,
 
     /// The original source string (for regex matching on slices).
     ///
@@ -674,7 +689,7 @@ pub struct GrammarLexer<'a> {
 
     /// The group stack. Bottom is always "default". Top is the active group
     /// whose patterns are tried during token matching.
-    group_stack: Vec<String>,
+    group_stack: PersistentStack<String>,
 
     /// On-token callback — `None` means no callback (zero overhead path).
     ///
@@ -721,7 +736,7 @@ pub struct GrammarLexer<'a> {
     /// Updated after each token push (including callback-emitted tokens).
     /// Reset to `None` on each `tokenize()` call. Exposed to callbacks
     /// via [`LexerContext::previous_token()`].
-    last_emitted_token: Option<Token>,
+    last_emitted_token: Option<Rc<Token>>,
 
     /// Whether a line terminator has been consumed *as trivia* since the last
     /// emitted token. Set in [`GrammarLexer::try_skip`] when the skipped text
@@ -779,7 +794,7 @@ pub struct GrammarLexer<'a> {
     /// after TEMPLATE_HEAD or TEMPLATE_MIDDLE, and popped after TEMPLATE_TAIL.
     /// TEMPLATE_MIDDLE pops then pushes at the same depth (net no-op on depth).
     /// Nested templates push additional entries, one per open substitution level.
-    template_entry_depths: Vec<usize>,
+    template_entry_depths: PersistentStack<usize>,
 
     /// Context-sensitive keywords -- words that are keywords in some
     /// syntactic positions but identifiers in others.
@@ -925,6 +940,7 @@ impl<'a> GrammarLexer<'a> {
             range_recorder: None,
             has_tokenized: false,
             incremental_id: None,
+            stopped_at_lex_error: false,
             source: Cow::Borrowed(source),
             byte_pos: 0,
             char_pos: 0,
@@ -939,7 +955,7 @@ impl<'a> GrammarLexer<'a> {
             escape_mode,
             group_patterns,
             group_names,
-            group_stack: vec![start_mode.clone()],
+            group_stack: PersistentStack::single(start_mode.clone()),
             on_token: None,
             skip_enabled: true,
             pre_tokenize_hooks: Vec::new(),
@@ -949,7 +965,7 @@ impl<'a> GrammarLexer<'a> {
             newline_before_next: false,
             space_before_next: false,
             bracket_depths: BracketDepths::default(),
-            template_entry_depths: Vec::new(),
+            template_entry_depths: PersistentStack::new(),
             context_keyword_set,
             layout_keyword_set,
             transitions: grammar.transitions.clone(),
@@ -1430,9 +1446,7 @@ impl<'a> GrammarLexer<'a> {
             for action in actions {
                 match action {
                     TransitionAction::SetMode(m) => {
-                        if let Some(top) = self.group_stack.last_mut() {
-                            *top = m;
-                        }
+                        self.group_stack.replace_top(m);
                     }
                     TransitionAction::Push(g) => self.group_stack.push(g),
                     TransitionAction::Pop => {
@@ -1500,7 +1514,7 @@ impl<'a> GrammarLexer<'a> {
 
         // Reset group stack, template depth stack, and skip_enabled for reuse.
         // F10: reset to the configured start mode, not the bare "default".
-        self.group_stack = vec![self.start_mode.clone()];
+        self.group_stack = PersistentStack::single(self.start_mode.clone());
         self.template_entry_depths.clear();
         self.skip_enabled = true;
         self.take_gap_flags();
@@ -1745,7 +1759,7 @@ impl<'a> GrammarLexer<'a> {
                     pos_after_token: self.byte_pos,
                     actions: Vec::new(),
                     suppressed: false,
-                    previous_token: self.last_emitted_token.as_ref(),
+                    previous_token: self.last_emitted_token.as_deref(),
                     bracket_depths: self.bracket_depths.clone(),
                     current_token_line: token.line,
                 };
@@ -1787,7 +1801,7 @@ impl<'a> GrammarLexer<'a> {
                         }
                         _ => {}
                     }
-                    self.last_emitted_token = Some(token.clone());
+                    self.last_emitted_token = Some(Rc::new(token.clone()));
                     tokens.push(token);
                 }
 
@@ -1823,7 +1837,7 @@ impl<'a> GrammarLexer<'a> {
                                 }
                             }
                             self.bracket_depths.update(&emitted_token.value);
-                            self.last_emitted_token = Some(emitted_token.clone());
+                            self.last_emitted_token = Some(Rc::new(emitted_token.clone()));
                             tokens.push(emitted_token);
                         }
                         ContextAction::Suppress => {
@@ -1874,7 +1888,7 @@ impl<'a> GrammarLexer<'a> {
                     next_char: self.chars.get(self.char_pos).copied(),
                 };
                 self.apply_transitions(&token, facts)?;
-                self.last_emitted_token = Some(token.clone());
+                self.last_emitted_token = Some(Rc::new(token.clone()));
                 tokens.push(token);
             }
             return Ok(StandardStep::Advanced);
@@ -2418,11 +2432,24 @@ impl<'a> GrammarLexer<'a> {
     // until a token comes out, so pulling tokens until EOF gives exactly
     // `tokenize()`'s tokens, flags and all. The one difference is what a step
     // that matches nothing means. `tokenize()` fails; here the text becomes a
-    // LEX_ERROR token (one `char`, or a whole reserved word) and lexing goes
-    // on, because a wrong guess can run into text that only lexes under the
-    // right reading: `/'/` read as division opens a string that never closes.
-    // Errors that are not about unmatched text (an E8 `refuse` transition, a
-    // refusal below) are never deferred.
+    // LEX_ERROR token (one `char`, or a whole reserved word), because a wrong
+    // guess can run into text that only lexes under the right reading:
+    // `/'/` read as division opens a string that never closes.
+    //
+    // A LEX_ERROR ends the stream. Every later call returns EOF, at the
+    // position just after the LEX_ERROR, without scanning, until a restore():
+    //
+    //   ' \ ' \ ' \ …      LEX_ERROR "'"   EOF   EOF   EOF …
+    //
+    // No grammar rule may consume a LEX_ERROR (the parser refuses it), so a
+    // parser never needs what follows one without restoring first. Lexing on
+    // would also be quadratic: in `'\'\'\…` every failed STRING attempt scans
+    // to the end of the source, and each LEX_ERROR moves on by one char.
+    //
+    // An error that is not about unmatched text (an E8 `refuse` transition,
+    // a refusal below) is never deferred, and it leaves the lexer exactly as
+    // it was before the call: asking again gives the same error rather than
+    // the token after the refused one.
     //
     // Standard mode only. Indentation and layout modes, on-token callbacks
     // and post-tokenize hooks work on the whole stream, so these methods
@@ -2431,6 +2458,9 @@ impl<'a> GrammarLexer<'a> {
     // other refuses afterwards. Source ranges (`tokenize_with_ranges`) are
     // whole-stream too and refuse a lexer that has started here.
     //
+    // Snapshots are O(1): the two stacks are persistent (shared, never
+    // copied; see `persistent_stack`) and the lookbehind token is an `Rc`.
+    //
     // There is no token cap: the crate's only limits (`LexicalLimits`) belong
     // to range capture, and `tokenize()` has none either. Each call consumes
     // at least one `char` before returning anything other than EOF (as long
@@ -2438,31 +2468,19 @@ impl<'a> GrammarLexer<'a> {
 
     /// Record every piece of state the next token depends on (F12).
     /// Restoring it and lexing again gives the same tokens, because lexing is
-    /// deterministic.
+    /// deterministic. O(1) in time and memory.
     ///
     /// # Errors
     ///
     /// The same refusals as [`next_token_in_mode`](Self::next_token_in_mode).
     pub fn snapshot(&mut self) -> Result<LexerSnapshot, LexerError> {
         let lexer_id = self.start_incremental()?;
-        Ok(LexerSnapshot {
-            lexer_id,
-            byte_pos: self.byte_pos,
-            char_pos: self.char_pos,
-            line: self.line,
-            column: self.column,
-            group_stack: self.group_stack.clone(),
-            skip_enabled: self.skip_enabled,
-            last_emitted_token: self.last_emitted_token.clone(),
-            bracket_depths: self.bracket_depths.clone(),
-            template_entry_depths: self.template_entry_depths.clone(),
-            newline_before_next: self.newline_before_next,
-            space_before_next: self.space_before_next,
-        })
+        Ok(self.capture(lexer_id))
     }
 
     /// Return to a state that [`snapshot`](Self::snapshot) recorded on this
-    /// lexer. The snapshot is unchanged and can be restored again.
+    /// lexer. The snapshot is unchanged and can be restored again. Restoring
+    /// a snapshot taken before a [`LEX_ERROR`] lexes on from there.
     ///
     /// # Errors
     ///
@@ -2473,19 +2491,7 @@ impl<'a> GrammarLexer<'a> {
         if snapshot.lexer_id != lexer_id {
             return Err(self.incremental_error(FOREIGN_SNAPSHOT_MESSAGE.to_string()));
         }
-        self.byte_pos = snapshot.byte_pos;
-        self.char_pos = snapshot.char_pos;
-        self.line = snapshot.line;
-        self.column = snapshot.column;
-        self.group_stack.clone_from(&snapshot.group_stack);
-        self.skip_enabled = snapshot.skip_enabled;
-        self.last_emitted_token
-            .clone_from(&snapshot.last_emitted_token);
-        self.bracket_depths = snapshot.bracket_depths.clone();
-        self.template_entry_depths
-            .clone_from(&snapshot.template_entry_depths);
-        self.newline_before_next = snapshot.newline_before_next;
-        self.space_before_next = snapshot.space_before_next;
+        self.reinstate(snapshot);
         Ok(())
     }
 
@@ -2500,11 +2506,16 @@ impl<'a> GrammarLexer<'a> {
     ///
     /// Text that matches nothing is returned as a [`LEX_ERROR`] token rather
     /// than an error: one `char`, or the whole word for a reserved keyword.
+    /// A LEX_ERROR ends the stream: every later call, in any mode, returns
+    /// EOF at the position just after it, until [`restore`](Self::restore).
     ///
     /// The first call of this method, [`snapshot`](Self::snapshot) or
     /// [`restore`](Self::restore) applies the pre-tokenize hooks, once.
     ///
     /// # Errors
+    ///
+    /// On any error the lexer is left as it was before the call, so the
+    /// same call fails the same way again.
     ///
     /// - [`INCREMENTAL_UNSUPPORTED_MESSAGE`]: indentation or layout mode, an
     ///   on-token callback, or post-tokenize hooks;
@@ -2512,12 +2523,28 @@ impl<'a> GrammarLexer<'a> {
     /// - [`UNKNOWN_MODE_MESSAGE`]: `mode` is not a group of this grammar;
     /// - a LANG84 E8 `refuse` transition, exactly as `tokenize()` reports it.
     pub fn next_token_in_mode(&mut self, mode: Option<&str>) -> Result<Token, LexerError> {
-        self.start_incremental()?;
+        let lexer_id = self.start_incremental()?;
         if let Some(mode) = mode {
             if !self.group_patterns.contains_key(mode) {
                 return Err(self.incremental_error(format!("{UNKNOWN_MODE_MESSAGE} {mode:?}")));
             }
         }
+        if self.stopped_at_lex_error {
+            return Ok(self.eof_token());
+        }
+        // Fail closed: a refused token must not be stepped over by asking
+        // again. The entry state is O(1) to take (persistent stacks, `Rc`).
+        let entry = self.capture(lexer_id);
+        let result = self.lex_one_token(mode);
+        if result.is_err() {
+            self.reinstate(&entry);
+        }
+        result
+    }
+
+    /// The body of [`next_token_in_mode`](Self::next_token_in_mode): step
+    /// until a token comes out, a step matches nothing, or the source ends.
+    fn lex_one_token(&mut self, mode: Option<&str>) -> Result<Token, LexerError> {
         let mut out = Vec::with_capacity(1);
         while self.char_pos < self.chars.len() {
             // No range recorder runs here, so only a `LexerError` can come back.
@@ -2539,7 +2566,12 @@ impl<'a> GrammarLexer<'a> {
                 }
             }
         }
-        Ok(Token {
+        Ok(self.eof_token())
+    }
+
+    /// The EOF token at the cursor, as `tokenize()` builds it.
+    fn eof_token(&self) -> Token {
+        Token {
             cv: None,
             type_: TokenType::Eof,
             value: String::new(),
@@ -2547,7 +2579,43 @@ impl<'a> GrammarLexer<'a> {
             column: self.column,
             type_name: None,
             flags: None,
-        })
+        }
+    }
+
+    /// The state a snapshot holds, stamped with `lexer_id`. Every field is
+    /// a copy, an `Rc` clone or a persistent-stack clone: O(1).
+    fn capture(&self, lexer_id: u64) -> LexerSnapshot {
+        LexerSnapshot {
+            lexer_id,
+            byte_pos: self.byte_pos,
+            char_pos: self.char_pos,
+            line: self.line,
+            column: self.column,
+            group_stack: self.group_stack.clone(),
+            skip_enabled: self.skip_enabled,
+            last_emitted_token: self.last_emitted_token.clone(),
+            bracket_depths: self.bracket_depths.clone(),
+            template_entry_depths: self.template_entry_depths.clone(),
+            newline_before_next: self.newline_before_next,
+            space_before_next: self.space_before_next,
+            stopped_at_lex_error: self.stopped_at_lex_error,
+        }
+    }
+
+    /// Put back the state `snapshot` holds (its owner already checked).
+    fn reinstate(&mut self, snapshot: &LexerSnapshot) {
+        self.byte_pos = snapshot.byte_pos;
+        self.char_pos = snapshot.char_pos;
+        self.line = snapshot.line;
+        self.column = snapshot.column;
+        self.group_stack = snapshot.group_stack.clone();
+        self.skip_enabled = snapshot.skip_enabled;
+        self.last_emitted_token = snapshot.last_emitted_token.clone();
+        self.bracket_depths = snapshot.bracket_depths.clone();
+        self.template_entry_depths = snapshot.template_entry_depths.clone();
+        self.newline_before_next = snapshot.newline_before_next;
+        self.space_before_next = snapshot.space_before_next;
+        self.stopped_at_lex_error = snapshot.stopped_at_lex_error;
     }
 
     /// Refuse whole-stream configurations, then, on first use, apply the
@@ -2586,7 +2654,8 @@ impl<'a> GrammarLexer<'a> {
         }
     }
 
-    /// Consume `char_count` chars as one [`LEX_ERROR`] token.
+    /// Consume `char_count` chars as one [`LEX_ERROR`] token and end the
+    /// stream (later calls return EOF until a restore).
     ///
     /// It is emitted like any token (it takes the pending F11 gap flags and
     /// becomes the lookbehind token) but changes no bracket depth and fires
@@ -2604,7 +2673,9 @@ impl<'a> GrammarLexer<'a> {
             type_name: Some(LEX_ERROR.to_string()),
             flags: (gap_bits != 0).then_some(gap_bits),
         };
-        self.last_emitted_token = Some(token.clone());
+        self.last_emitted_token = Some(Rc::new(token.clone()));
+        // The stream ends here; see the F12 block comment.
+        self.stopped_at_lex_error = true;
         token
     }
 }
@@ -4288,6 +4359,70 @@ transitions:
         assert_eq!(names(&toks), vec!["NAME", "NEWLINE"]);
         // The NEWLINE rule left the lexer in `hold` at EOF; the reset puts the
         // register back to `beg`, the declared start mode.
-        assert_eq!(lexer.group_stack, vec!["beg".to_string()]);
+        assert_eq!(lexer.group_stack.to_vec(), vec!["beg".to_string()]);
+    }
+
+    // -----------------------------------------------------------------------
+    // F12: snapshots share their stacks
+    // -----------------------------------------------------------------------
+
+    #[test]
+    fn f12_snapshots_inside_deep_nesting_share_their_stacks() {
+        // `${` pushes a group and a template depth; one snapshot per token.
+        // With `Vec` stacks every snapshot copied both (tokens × depth);
+        // persistent stacks share every node, so the distinct nodes across
+        // all snapshots are only the ones the pushes created.
+        let g = parse_token_grammar(
+            "NAME = /[a-z]+/\nTEMPLATE_HEAD = \"${\"\nskip:\n  WS = /[ ]+/\n\
+             group sub:\n  TEMPLATE_HEAD = \"${\"\n  TEMPLATE_TAIL = \"}\"\n  NAME = /[a-z]+/\n\
+             transitions:\n  on TEMPLATE_HEAD -> push sub\n  on TEMPLATE_TAIL -> pop\n",
+        )
+        .unwrap();
+        const DEPTH: usize = 200;
+        const NAMES: usize = 1_000;
+        let source = format!(
+            "{}{}{}",
+            "${".repeat(DEPTH),
+            " a".repeat(NAMES),
+            "}".repeat(DEPTH)
+        );
+        let mut lexer = GrammarLexer::new(&source, &g);
+        let mut snaps = Vec::new();
+        loop {
+            snaps.push(lexer.snapshot().unwrap());
+            if lexer.next_token_in_mode(None).unwrap().type_ == TokenType::Eof {
+                break;
+            }
+        }
+        assert_eq!(snaps.len(), 2 * DEPTH + NAMES + 1);
+        let deepest = snaps.iter().map(|s| s.group_stack.len()).max().unwrap();
+        assert_eq!(deepest, DEPTH + 1);
+        assert_eq!(
+            snaps.iter().map(|s| s.template_entry_depths.len()).max(),
+            Some(DEPTH)
+        );
+
+        let mut group_nodes = HashSet::new();
+        let mut depth_nodes = HashSet::new();
+        let mut held = 0;
+        for s in &snaps {
+            held += s.group_stack.len() + s.template_entry_depths.len();
+            group_nodes.extend(s.group_stack.node_addresses());
+            depth_nodes.extend(s.template_entry_depths.node_addresses());
+        }
+        // Every snapshot "holds" its whole stacks (over 400,000 entries), but
+        // only the DEPTH pushes (plus the start mode) ever made a node.
+        assert!(held > NAMES * 2 * DEPTH, "{held}");
+        assert_eq!(group_nodes.len(), DEPTH + 1);
+        assert_eq!(depth_nodes.len(), DEPTH);
+        // A snapshot's clone shares too.
+        let copy = snaps[DEPTH + 1].clone();
+        assert_eq!(
+            copy.group_stack.node_addresses(),
+            snaps[DEPTH + 1].group_stack.node_addresses()
+        );
+        // And the lexer's own stacks are back to the start state.
+        assert_eq!(lexer.group_stack.to_vec(), ["default"]);
+        assert!(lexer.template_entry_depths.is_empty());
     }
 }

@@ -14,7 +14,9 @@
 //!    template depths, bracket depths and pending F11 gap flags.
 //! 3. Containment. A mode override applies to one token only.
 //! 4. Deferred errors. Text that matches nothing becomes a `LEX_ERROR`
-//!    token (one `char`, or a whole reserved word) instead of an error.
+//!    token (one `char`, or a whole reserved word) instead of an error, and
+//!    the stream ends there (EOF until a restore), which keeps lexing linear.
+//!    A refusal is an error and leaves the lexer where it was.
 //! 5. Refusal. Whole-stream features, foreign snapshots, unknown modes and
 //!    mixing with `tokenize()` are errors, never a silently different lexing.
 
@@ -367,25 +369,33 @@ fn an_unknown_mode_is_refused() {
 // ---------------------------------------------------------------------------
 
 #[test]
-fn an_unmatched_char_becomes_one_lex_error_token() {
+fn an_unmatched_char_becomes_one_lex_error_token_and_ends_the_stream() {
     let g = slash_grammar(false);
     for (source, bad) in [("a é b", "é"), ("a 😀 b", "😀")] {
-        let tokens = pull_all(&mut GrammarLexer::new(source, &g));
+        let mut lexer = GrammarLexer::new(source, &g);
+        let tokens: Vec<Token> = (0..3)
+            .map(|_| lexer.next_token_in_mode(None).unwrap())
+            .collect();
         let got: Vec<(String, &str, usize, Option<u32>)> = tokens
             .iter()
             .map(|t| (kind(t), t.value.as_str(), t.column, t.flags))
             .collect();
+        // One whole char (not a byte), then EOF right after it: `b` is never
+        // lexed.
         assert_eq!(
             got,
             [
                 ("NAME".to_string(), "a", 1, None),
                 (LEX_ERROR.to_string(), bad, 3, Some(S)),
-                ("NAME".to_string(), "b", 5, Some(S)),
-                ("EOF".to_string(), "", 6, None),
+                ("EOF".to_string(), "", 4, None),
             ],
             "{source:?}"
         );
         assert_eq!(tokens[1].type_, TokenType::Name);
+        // EOF again, in any mode, at the same place.
+        for mode in [None, Some("div"), None] {
+            assert_eq!(lexer.next_token_in_mode(mode).unwrap(), tokens[2]);
+        }
         // tokenize() still fails on the same text, at the same place.
         let err = GrammarLexer::new(source, &g).tokenize().unwrap_err();
         assert_eq!((err.line, err.column), (1, 3));
@@ -396,14 +406,17 @@ fn an_unmatched_char_becomes_one_lex_error_token() {
 fn a_reserved_word_becomes_one_lex_error_token() {
     let g = grammar("NAME = /[a-z]+/\nskip:\n  WS = /[ ]+/\nreserved:\n  class\n");
     let tokens = pull_all(&mut GrammarLexer::new("class x", &g));
-    // The whole word is one error token, so "lass" never reads as a NAME.
-    let got: Vec<(String, &str)> = tokens.iter().map(|t| (kind(t), t.value.as_str())).collect();
+    // The whole word is one error token, so "lass" never reads as a NAME;
+    // the stream ends right after it.
+    let got: Vec<(String, &str, usize)> = tokens
+        .iter()
+        .map(|t| (kind(t), t.value.as_str(), t.column))
+        .collect();
     assert_eq!(
         got,
         [
-            (LEX_ERROR.to_string(), "class"),
-            ("NAME".to_string(), "x"),
-            ("EOF".to_string(), ""),
+            (LEX_ERROR.to_string(), "class", 1),
+            ("EOF".to_string(), "", 6)
         ]
     );
     let err = GrammarLexer::new("class", &g).tokenize().unwrap_err();
@@ -414,13 +427,88 @@ fn a_reserved_word_becomes_one_lex_error_token() {
     );
 }
 
+/// `/` is only a REGEX in the default mode and only SLASH in `div`, which
+/// is exclusive (no transitions make it a flat mode): `a / b` read in the
+/// default mode runs into a LEX_ERROR that the `div` reading avoids.
+fn exclusive_div_grammar() -> TokenGrammar {
+    grammar(
+        "NAME = /[a-z]+/\nREGEX = /\\/[^\\/\\n]+\\//\nskip:\n  WS = /[ ]+/\n\
+         group div:\n  SLASH = \"/\"\n  NAME = /[a-z]+/\n",
+    )
+}
+
 #[test]
-fn a_refuse_transition_is_never_deferred() {
-    let g = grammar("NAME = /[a-z]+/\nSLASH = \"/\"\nskip:\n  WS = /[ ]+/\ntransitions:\n  on SLASH -> refuse\n");
+fn restoring_before_a_lex_error_lexes_on_normally() {
+    let g = exclusive_div_grammar();
+    let mut lexer = GrammarLexer::new("a / b", &g);
+    assert_eq!(lexer.next_token_in_mode(None).unwrap().value, "a");
+    let before = lexer.snapshot().unwrap();
+    let bad = lexer.next_token_in_mode(None).unwrap();
+    assert_eq!((kind(&bad).as_str(), bad.value.as_str()), (LEX_ERROR, "/"));
+    let stopped = lexer.snapshot().unwrap();
+    assert_eq!(
+        lexer.next_token_in_mode(None).unwrap().type_,
+        TokenType::Eof
+    );
+
+    // The earlier snapshot clears the stop; the right reading goes on.
+    lexer.restore(&before).unwrap();
+    assert_eq!(
+        kind(&lexer.next_token_in_mode(Some("div")).unwrap()),
+        "SLASH"
+    );
+    assert_eq!(kinds(&pull_all(&mut lexer)), ["NAME", "EOF"]);
+
+    // A snapshot taken after the LEX_ERROR brings the stop back.
+    lexer.restore(&stopped).unwrap();
+    let eof = lexer.next_token_in_mode(Some("div")).unwrap();
+    assert_eq!((eof.type_, eof.column), (TokenType::Eof, 4));
+}
+
+#[test]
+fn an_unterminated_literal_does_not_make_lexing_quadratic() {
+    // Every `'` starts a STRING that never closes (each quote is escaped),
+    // so a failed STRING attempt scans to the end of the source. Lexing on
+    // after the first LEX_ERROR would rescan for every char: 200 KB took
+    // minutes. The stream ends at the LEX_ERROR instead.
+    let g = grammar(ES2025);
+    for unit in ["'\\", "`\\"] {
+        let source = unit.repeat(100_000);
+        assert!(source.len() >= 200_000);
+        let started = std::time::Instant::now();
+        let tokens = pull_all(&mut GrammarLexer::new(&source, &g));
+        let elapsed = started.elapsed();
+        eprintln!("{unit:?} x 100000: pulled to EOF in {elapsed:?}");
+        assert_eq!(kinds(&tokens), [LEX_ERROR, "EOF"], "{unit:?}");
+        assert!(
+            elapsed < std::time::Duration::from_secs(1),
+            "{unit:?}: {elapsed:?}"
+        );
+    }
+}
+
+#[test]
+fn a_refuse_transition_is_never_deferred_and_never_skipped() {
+    let g = grammar(
+        "NAME = /[a-z]+/\nSLASH = \"/\"\nskip:\n  WS = /[ ]+/\n\
+         group div:\n  DIV = \"/\"\n\
+         transitions:\n  on SLASH -> refuse\n",
+    );
     let whole = GrammarLexer::new("a / b", &g).tokenize().unwrap_err();
     let mut lexer = GrammarLexer::new("a / b", &g);
     lexer.next_token_in_mode(None).unwrap();
-    assert_eq!(lexer.next_token_in_mode(None).unwrap_err(), whole);
+    // The refusal is reported, and asking again cannot step past it: the
+    // lexer is back where it was before the call.
+    for _ in 0..3 {
+        assert_eq!(lexer.next_token_in_mode(None).unwrap_err(), whole);
+    }
+    // Another reading of the same text is still possible, from the same place.
+    let div = lexer.next_token_in_mode(Some("div")).unwrap();
+    assert_eq!(
+        (kind(&div).as_str(), div.column, div.flags),
+        ("DIV", 3, Some(S))
+    );
+    assert_eq!(kinds(&pull_all(&mut lexer)), ["NAME", "EOF"]);
 }
 
 // ---------------------------------------------------------------------------

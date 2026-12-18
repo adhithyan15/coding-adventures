@@ -12,18 +12,33 @@ All notable changes to this package will be documented in this file.
 - `GrammarLexer::snapshot()` / `restore(&LexerSnapshot)`. The opaque
   `LexerSnapshot` holds the byte and char position, line, column, group
   stack, skip flag, last emitted token, bracket depths, template entry
-  depths and the pending F11 gap flags, stamped with a per-lexer id from a
-  global counter; `restore` refuses a snapshot another lexer issued.
+  depths, the pending F11 gap flags and the end-of-stream flag, stamped
+  with a per-lexer id from a global counter; `restore` refuses a snapshot
+  another lexer issued. Snapshots are O(1) in time and memory: the group
+  stack and template entry depths are now persistent `Rc`-linked stacks
+  (new private `persistent_stack` module, with an iterative `Drop` so a
+  million-deep stack does not overflow the call stack), and
+  `last_emitted_token` is an `Rc<Token>`. Before this, one snapshot per
+  token inside nested `${` cost tokens × depth memory (20 KB of source
+  reached 322 MB).
 - Deferred errors: where `tokenize()` reports `Unexpected sequence`,
   `next_token_in_mode` returns a `LEX_ERROR` token (`type_` `Name`,
-  `type_name` `Some("LEX_ERROR")`) of one `char` and goes on; a reserved
-  word becomes one `LEX_ERROR` token for the whole word. E8 `refuse`
-  transitions are never deferred.
+  `type_name` `Some("LEX_ERROR")`) of one `char`; a reserved word becomes
+  one `LEX_ERROR` token for the whole word. A `LEX_ERROR` ends the stream:
+  later calls (in any mode) return EOF just after it without scanning,
+  until `restore`. Lexing on made pulling quadratic: in es2025, `'\`
+  repeated makes every failed STRING attempt scan to the end of the source
+  (40 KB took 10 s in a debug build; 200 KB now takes about 40 ms).
+- E8 `refuse` transitions are never deferred, and any error from
+  `next_token_in_mode` rolls the lexer back to its state at entry, so a
+  refused token cannot be skipped by asking again.
 - Public message constants for the new refusals: `UNKNOWN_MODE_MESSAGE`,
   `FOREIGN_SNAPSHOT_MESSAGE`, `INCREMENTAL_UNSUPPORTED_MESSAGE`,
   `INCREMENTAL_AFTER_TOKENIZE_MESSAGE`, `TOKENIZE_AFTER_INCREMENTAL_MESSAGE`.
-- New suite `tests/incremental_lexing.rs` (17 tests), including equivalence
-  with `tokenize()` on the real `es2025.tokens` and `ts5.8.tokens`.
+- New suite `tests/incremental_lexing.rs` (19 tests), including equivalence
+  with `tokenize()` on the real `es2025.tokens` and `ts5.8.tokens` and a
+  200 KB timing test; unit tests for snapshot structure sharing and the
+  persistent stack.
 
 ### Changed
 - The standard-mode loop body moved into one private step function that

@@ -4,6 +4,18 @@ All notable changes to the `parser` crate will be documented in this file.
 
 ## Unreleased
 
+### Security — never consume an F12 `LEX_ERROR` token
+
+- The lexer's one-token-at-a-time API (`GrammarLexer::next_token_in_mode`)
+  turns text it cannot lex into a token whose `type_name` is `LEX_ERROR`
+  (`lexer::grammar_lexer::LEX_ERROR`), so a parse fails only if it needs
+  that text. A `Literal` element matched tokens by value alone, so with
+  `enum` reserved, es2025's `x.enum` would have parsed with the error token
+  standing in for the keyword `"enum"`. `Literal` elements, token
+  references (even one named `LEX_ERROR`) and the `@asi` closer check
+  (`token_has_type`) now refuse a `LEX_ERROR` token.
+- New suite `tests/lex_error_tokens.rs` (3 tests, one a positive control).
+
 ### Security — fail-closed depth exhaustion (LGE-PARSER-DEPTH)
 
 - `GrammarParser::parse` now fails the whole parse once the recursion-depth cap

@@ -130,12 +130,22 @@ let b = lexer.next_token_in_mode(None)?;          // NAME b, mode unchanged
   the ES template-substitution override). The F10 transitions then run as
   usual on the real group stack.
 - A `LexerSnapshot` holds the cursor, group stack, skip flag, lookbehind
-  token, bracket depths, template-substitution depths and the pending F11
-  gap flags. It is opaque, and a snapshot from another lexer is refused.
+  token, bracket depths, template-substitution depths, the pending F11 gap
+  flags and whether a `LEX_ERROR` ended the stream. It is opaque, and a
+  snapshot from another lexer is refused. Taking or restoring one is O(1)
+  in time and memory: both stacks are persistent (snapshots share their
+  nodes) and the lookbehind token is an `Rc`, so a parser can keep one per
+  token even inside deeply nested `${ … }`.
 - Text that does not lex is not an error here: one unmatched `char`, or a
   whole reserved word, comes back as a token whose `type_name` is
-  `LEX_ERROR`, and lexing goes on. The parser fails only if it needs that
-  token. An E8 `refuse` is still an error.
+  `LEX_ERROR`. The parser fails only if it needs that token (the `parser`
+  crate never consumes one). A `LEX_ERROR` ends the stream: every later
+  call returns EOF just after it, without scanning, until a `restore`.
+  Lexing on would be quadratic: in `'\'\'\…` each failed string attempt
+  scans to the end of the source.
+- An E8 `refuse` is still an error, and any error leaves the lexer as it
+  was before the call, so asking again gives the same error instead of the
+  token after the refused one.
 - Standard mode only. Indentation and layout modes, on-token callbacks and
   post-tokenize hooks are refused, and one lexer cannot mix `tokenize()` (or
   `tokenize_with_ranges()`) with this API. Pre-tokenize hooks run once, on

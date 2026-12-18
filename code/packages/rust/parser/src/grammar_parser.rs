@@ -46,6 +46,7 @@
 //!    | AdjacencyPredicate | Test the gap before the next token (F11) |
 //!    | AutoInsert    | Insert a zero-width token at a line break, closer or end (F11 `@asi`) |
 
+use lexer::grammar_lexer::LEX_ERROR;
 use lexer::token::{
     Token, TokenType, string_to_token_type, TOKEN_PRECEDED_BY_NEWLINE, TOKEN_PRECEDED_BY_SPACE,
     TOKEN_SYNTHETIC,
@@ -1193,7 +1194,15 @@ impl GrammarParser {
                 // arbitrary string-literal content, so this can only fix
                 // previously-incorrect matches, never reject a
                 // previously-correct one.
-                if self.current().type_ != TokenType::String && self.current().value == *value {
+                //
+                // F12: a LEX_ERROR token is text the lexer could not lex.
+                // Its `value` is that raw text, so `x.enum` read with
+                // `enum` reserved would otherwise satisfy a `"enum"`
+                // literal. It must never be consumed.
+                if self.current().type_ != TokenType::String
+                    && !is_lex_error(self.current())
+                    && self.current().value == *value
+                {
                     let tok = self.current().clone();
                     self.pos += 1;
                     Some(vec![Built::Token(tok)])
@@ -1507,6 +1516,13 @@ impl GrammarParser {
 
         let token = self.current();
 
+        // F12: a LEX_ERROR token matches no reference, not even one named
+        // `LEX_ERROR`: the parser fails on it if it needs it.
+        if is_lex_error(token) {
+            self.record_failure(expected_type);
+            return None;
+        }
+
         // First, check string-based type_name for custom token types.
         if let Some(ref type_name) = token.type_name {
             if type_name == expected_type {
@@ -1625,6 +1641,9 @@ impl GrammarParser {
 /// the built-in `TokenType`, where a bare `NAME` matches only a name token
 /// with no custom `type_name`.
 fn token_has_type(token: &Token, name: &str) -> bool {
+    if is_lex_error(token) {
+        return false;
+    }
     if token.type_name.as_deref() == Some(name) {
         return true;
     }
@@ -1632,6 +1651,13 @@ fn token_has_type(token: &Token, name: &str) -> bool {
         TokenType::Name => name == "NAME" && token.type_name.is_none() && token.type_ == TokenType::Name,
         expected => token.type_ == expected,
     }
+}
+
+/// Whether `token` is an F12 [`LEX_ERROR`] token: text the lexer could not
+/// lex, deferred so the parse fails only if it needs that token. No grammar
+/// element ever consumes one, by type or by value.
+fn is_lex_error(token: &Token) -> bool {
+    token.type_name.as_deref() == Some(LEX_ERROR)
 }
 
 /// Whether a token is one a `@asi` element inserted.
