@@ -783,8 +783,8 @@ the churn r12 predicted.
 
 The source-only Range reconstruction is based on public main after PR #21943,
 commit `bb5e4216fecde0809aed67dfd33b68fc06c1969e` (tree
-`e3d4ce82e057cca90dff973d499493dbebd2220b`). It preserves all R11-R13
-Cargo and fixed-input identities. The source commit `40cd20c662bd1740c673c332f4526eff56b25e1d` adds the reviewed checked scalar
+`e3d4ce82e057cca90dff973d499493dbebd2220b`). It preserves the current R13 Cargo identities and all unaffected fixed-input
+identities. The source commit `40cd20c662bd1740c673c332f4526eff56b25e1d` adds the reviewed checked scalar
 range helper; its changed/added source identities are trusted Git blobs:
 
 | Rust source | Git blob |
