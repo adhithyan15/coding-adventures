@@ -547,6 +547,329 @@ fn hex_value(byte: u8) -> Option<u8> {
     }
 }
 
+// ---------------------------------------------------------------------------
+// Value accessors, construction, and writer output (serde-migration API)
+// ---------------------------------------------------------------------------
+
+impl JsonValue {
+    /// Look up an object member by name. Returns the LAST occurrence
+    /// (serde `Map` parity: duplicate names collapse last-wins there;
+    /// this type retains them, so readers must pick one — last).
+    /// Returns `None` for non-objects and absent names.
+    pub fn get(&self, key: &str) -> Option<&JsonValue> {
+        match self {
+            JsonValue::Object(members) => {
+                members.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v)
+            }
+            _ => None,
+        }
+    }
+
+    /// Remove the LAST occurrence of an object member, returning it.
+    /// Returns `None` for non-objects and absent names. Earlier
+    /// duplicates survive (call repeatedly to drain all).
+    pub fn remove(&mut self, key: &str) -> Option<JsonValue> {
+        match self {
+            JsonValue::Object(members) => members
+                .iter()
+                .rposition(|(k, _)| k == key)
+                .map(|i| members.remove(i).1),
+            _ => None,
+        }
+    }
+}
+
+impl From<String> for JsonValue {
+    fn from(value: String) -> Self {
+        JsonValue::String(value)
+    }
+}
+
+impl From<&str> for JsonValue {
+    fn from(value: &str) -> Self {
+        JsonValue::String(value.to_string())
+    }
+}
+
+impl From<bool> for JsonValue {
+    fn from(value: bool) -> Self {
+        JsonValue::Bool(value)
+    }
+}
+
+impl From<i64> for JsonValue {
+    fn from(value: i64) -> Self {
+        JsonValue::Number(JsonNumber::Integer(value))
+    }
+}
+
+impl From<i32> for JsonValue {
+    fn from(value: i32) -> Self {
+        JsonValue::Number(JsonNumber::Integer(i64::from(value)))
+    }
+}
+
+impl From<u32> for JsonValue {
+    fn from(value: u32) -> Self {
+        JsonValue::Number(JsonNumber::Integer(i64::from(value)))
+    }
+}
+
+impl From<u64> for JsonValue {
+    fn from(value: u64) -> Self {
+        // `JsonNumber` holds i64/f64 only (see the serde-removal spec
+        // P3): values past `i64::MAX` become the nearest f64. Exact
+        // above 2^53 is NOT preserved — extend `JsonNumber` if a real
+        // caller needs big integers.
+        if value <= i64::MAX as u64 {
+            JsonValue::Number(JsonNumber::Integer(value as i64))
+        } else {
+            JsonValue::Number(JsonNumber::Float(value as f64))
+        }
+    }
+}
+
+impl From<usize> for JsonValue {
+    fn from(value: usize) -> Self {
+        JsonValue::from(value as u64)
+    }
+}
+
+impl From<f64> for JsonValue {
+    fn from(value: f64) -> Self {
+        // Non-finite values are representable here but fail CLOSED at
+        // emit time (`NonFiniteNumber`) — unlike `serde_json::json!`,
+        // which silently maps them to null.
+        JsonValue::Number(JsonNumber::Float(value))
+    }
+}
+
+impl From<f32> for JsonValue {
+    fn from(value: f32) -> Self {
+        JsonValue::from(f64::from(value))
+    }
+}
+
+impl From<JsonNumber> for JsonValue {
+    fn from(value: JsonNumber) -> Self {
+        JsonValue::Number(value)
+    }
+}
+
+impl<T> From<Vec<T>> for JsonValue
+where
+    T: Into<JsonValue>,
+{
+    fn from(values: Vec<T>) -> Self {
+        JsonValue::Array(values.into_iter().map(Into::into).collect())
+    }
+}
+
+impl<T> From<Option<T>> for JsonValue
+where
+    T: Into<JsonValue>,
+{
+    fn from(value: Option<T>) -> Self {
+        match value {
+            Some(inner) => inner.into(),
+            None => JsonValue::Null,
+        }
+    }
+}
+
+impl<T> From<Vec<(String, T)>> for JsonValue
+where
+    T: Into<JsonValue>,
+{
+    fn from(members: Vec<(String, T)>) -> Self {
+        JsonValue::Object(members.into_iter().map(|(k, v)| (k, v.into())).collect())
+    }
+}
+
+/// Construct a [`JsonValue`] from a JSON literal with interpolations.
+///
+/// Mirrors `serde_json::json!` (same name on purpose: migrations are
+/// a mechanical path swap). Every interpolated expression converts
+/// through `Into<JsonValue>`; object keys must be string literals or
+/// expressions evaluating to strings. Trailing commas allowed.
+/// Two deliberate divergences: non-finite floats stay
+/// representable and fail closed at emit time (serde maps them to
+/// null), and duplicate keys are retained (this type's standing
+/// rule) instead of collapsing.
+///
+/// ```rust
+/// use coding_adventures_bounded_json::{json, JsonValue};
+/// let id = 7u32;
+/// let v = json!({"id": id, "tags": ["a", "b"], "meta": {"n": null}});
+/// assert!(matches!(v, JsonValue::Object(_)));
+/// ```
+#[macro_export]
+macro_rules! json {
+    (null) => {
+        $crate::JsonValue::Null
+    };
+    (true) => {
+        $crate::JsonValue::Bool(true)
+    };
+    (false) => {
+        $crate::JsonValue::Bool(false)
+    };
+    ([$($item:tt)*]) => {
+        $crate::JsonValue::Array($crate::json_array!([$($item)*]))
+    };
+    ({$($kv:tt)*}) => {
+        $crate::JsonValue::Object($crate::json_object!({$($kv)*}))
+    };
+    ($other:expr) => {
+        $crate::JsonValue::from($other)
+    };
+}
+
+/// Build the member vec for [`json!`] objects (internal). Group
+/// arms precede the expression arm (ordered choice: nested literals
+/// parse as JSON, everything else as Rust).
+#[macro_export]
+#[doc(hidden)]
+macro_rules! json_object {
+    ({}) => {
+        ::std::vec::Vec::new()
+    };
+    ({$($rest:tt)+}) => {{
+        let mut members = ::std::vec::Vec::new();
+        $crate::json_object_inner!(members, $($rest)*);
+        members
+    }};
+}
+
+/// One `key : value` pair per expansion (internal). Arms are
+/// ordered: groups, then `null`, then arbitrary expressions (which
+/// cover all literals). A captured `:expr` cannot re-match the
+/// `null` arm (fragment-comparison rule), so `null` needs its own
+/// arms here rather than routing through [`json!`]. There is
+/// deliberately no `:literal` arm: `-x` would partially match it
+/// and fail fatally instead of falling through to `:expr`.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! json_object_inner {
+    ($members:ident,) => {};
+    ($members:ident) => {};
+    ($members:ident, $key:tt : [$($arr:tt)*] $(, $($rest:tt)*)?) => {
+        $members.push((
+            ::std::string::ToString::to_string(&$crate::json_key!($key)),
+            $crate::JsonValue::Array($crate::json_array!([$($arr)*])),
+        ));
+        $($crate::json_object_inner!($members, $($rest)*);)?
+    };
+    ($members:ident, $key:tt : {$($obj:tt)*} $(, $($rest:tt)*)?) => {
+        $members.push((
+            ::std::string::ToString::to_string(&$crate::json_key!($key)),
+            $crate::JsonValue::Object($crate::json_object!({$($obj)*})),
+        ));
+        $($crate::json_object_inner!($members, $($rest)*);)?
+    };
+    ($members:ident, $key:tt : null $(, $($rest:tt)*)?) => {
+        $members.push((
+            ::std::string::ToString::to_string(&$crate::json_key!($key)),
+            $crate::JsonValue::Null,
+        ));
+        $($crate::json_object_inner!($members, $($rest)*);)?
+    };
+    ($members:ident, $key:tt : $value:expr $(, $($rest:tt)*)?) => {
+        $members.push((
+            ::std::string::ToString::to_string(&$crate::json_key!($key)),
+            $crate::JsonValue::from($value),
+        ));
+        $($crate::json_object_inner!($members, $($rest)*);)?
+    };
+}
+
+/// Build the element vec for [`json!`] arrays (internal).
+#[macro_export]
+#[doc(hidden)]
+macro_rules! json_array {
+    ([]) => {
+        ::std::vec::Vec::new()
+    };
+    ([$($rest:tt)+]) => {{
+        let mut items = ::std::vec::Vec::new();
+        $crate::json_array_inner!(items, $($rest)*);
+        items
+    }};
+}
+
+/// One element per expansion (internal). Same ordering rule as
+/// [`json_object_inner`]: groups, `null`, then expressions.
+#[macro_export]
+#[doc(hidden)]
+macro_rules! json_array_inner {
+    ($items:ident,) => {};
+    ($items:ident) => {};
+    ($items:ident, [$($arr:tt)*] $(, $($rest:tt)*)?) => {
+        $items.push($crate::JsonValue::Array($crate::json_array!([$($arr)*])));
+        $($crate::json_array_inner!($items, $($rest)*);)?
+    };
+    ($items:ident, {$($obj:tt)*} $(, $($rest:tt)*)?) => {
+        $items.push($crate::JsonValue::Object($crate::json_object!({$($obj)*})));
+        $($crate::json_array_inner!($items, $($rest)*);)?
+    };
+    ($items:ident, null $(, $($rest:tt)*)?) => {
+        $items.push($crate::JsonValue::Null);
+        $($crate::json_array_inner!($items, $($rest)*);)?
+    };
+    ($items:ident, $value:expr $(, $($rest:tt)*)?) => {
+        $items.push($crate::JsonValue::from($value));
+        $($crate::json_array_inner!($items, $($rest)*);)?
+    };
+}
+
+/// Accept a string literal or an arbitrary key expression (internal).
+#[macro_export]
+#[doc(hidden)]
+macro_rules! json_key {
+    ($key:literal) => {
+        $key
+    };
+    ($key:expr) => {
+        $key
+    };
+}
+
+/// Serialize one JSON value into a writer with [`DEFAULT_MAX_DEPTH`].
+/// Exists for the `serde_json::to_writer` call sites (7 files); the
+/// implementation serializes to a `String` first (bounded by the same
+/// depth limit), so writer errors and serialization errors stay
+/// distinct in the return type.
+pub fn serialize_to_writer<W: std::io::Write>(
+    value: &JsonValue,
+    writer: &mut W,
+) -> Result<(), SerializeOrIoError> {
+    let text = serialize(value).map_err(SerializeOrIoError::Serialize)?;
+    writer
+        .write_all(text.as_bytes())
+        .map_err(SerializeOrIoError::Io)
+}
+
+/// Either side of [`serialize_to_writer`] can fail; callers match on
+/// which one instead of losing the distinction in a string.
+#[derive(Debug)]
+pub enum SerializeOrIoError {
+    /// The value exceeded the depth bound or held a non-finite float.
+    Serialize(JsonSerializeError),
+    /// The writer failed.
+    Io(std::io::Error),
+}
+
+impl Display for SerializeOrIoError {
+    fn fmt(&self, formatter: &mut Formatter<'_>) -> fmt::Result {
+        match self {
+            SerializeOrIoError::Serialize(e) => write!(formatter, "{e}"),
+            SerializeOrIoError::Io(e) => write!(formatter, "json write: {e}"),
+        }
+    }
+}
+
+impl std::error::Error for SerializeOrIoError {}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -700,5 +1023,164 @@ mod tests {
         let rendered = format!("{error:?} {error}");
         assert!(!rendered.contains("top-secret"));
         assert!(error.offset() < secret.len());
+    }
+
+    #[test]
+    fn accessors_read_last_and_remove_last() {
+        let mut v = parse(r#"{"a": 1, "a": 2, "b": true}"#).unwrap();
+        assert_eq!(v.get("a"), Some(&JsonValue::Number(JsonNumber::Integer(2))));
+        assert_eq!(v.get("b"), Some(&JsonValue::Bool(true)));
+        assert_eq!(v.get("zzz"), None);
+        assert_eq!(JsonValue::Null.get("a"), None);
+        assert_eq!(
+            v.remove("a"),
+            Some(JsonValue::Number(JsonNumber::Integer(2)))
+        );
+        // Earlier duplicate survives.
+        assert_eq!(v.get("a"), Some(&JsonValue::Number(JsonNumber::Integer(1))));
+        assert_eq!(v.remove("zzz"), None);
+        assert_eq!(JsonValue::Bool(false).remove("a"), None);
+    }
+
+    #[test]
+    fn from_impls_cover_json_scalars_and_containers() {
+        assert_eq!(JsonValue::from("s"), JsonValue::String("s".to_string()));
+        assert_eq!(
+            JsonValue::from(String::from("o")),
+            JsonValue::String("o".to_string())
+        );
+        assert_eq!(JsonValue::from(true), JsonValue::Bool(true));
+        assert_eq!(
+            JsonValue::from(-7i64),
+            JsonValue::Number(JsonNumber::Integer(-7))
+        );
+        assert_eq!(
+            JsonValue::from(7i32),
+            JsonValue::Number(JsonNumber::Integer(7))
+        );
+        assert_eq!(
+            JsonValue::from(7u32),
+            JsonValue::Number(JsonNumber::Integer(7))
+        );
+        assert_eq!(
+            JsonValue::from(u64::from(u32::MAX) + 1),
+            JsonValue::Number(JsonNumber::Integer(4294967296))
+        );
+        // Past i64::MAX the nearest f64 wins (documented P3 rule).
+        assert_eq!(
+            JsonValue::from(u64::MAX),
+            JsonValue::Number(JsonNumber::Float(u64::MAX as f64))
+        );
+        assert_eq!(
+            JsonValue::from(0.5f64),
+            JsonValue::Number(JsonNumber::Float(0.5))
+        );
+        assert_eq!(
+            JsonValue::from(vec![1i32, 2]),
+            JsonValue::Array(vec![
+                JsonValue::Number(JsonNumber::Integer(1)),
+                JsonValue::Number(JsonNumber::Integer(2)),
+            ])
+        );
+        assert_eq!(JsonValue::from(Option::<String>::None), JsonValue::Null);
+        assert_eq!(
+            JsonValue::from(Some("x")),
+            JsonValue::String("x".to_string())
+        );
+        assert_eq!(
+            JsonValue::from(vec![("k".to_string(), 1i32)]),
+            JsonValue::Object(vec![(
+                "k".to_string(),
+                JsonValue::Number(JsonNumber::Integer(1))
+            )])
+        );
+    }
+
+    #[test]
+    fn json_macro_covers_literal_shapes_and_interpolation() {
+        assert_eq!(json!(null), JsonValue::Null);
+        assert_eq!(json!(true), JsonValue::Bool(true));
+        assert_eq!(json!(false), JsonValue::Bool(false));
+        assert_eq!(json!(42), JsonValue::Number(JsonNumber::Integer(42)));
+        assert_eq!(json!(-1), JsonValue::Number(JsonNumber::Integer(-1)));
+        assert_eq!(json!(0.5), JsonValue::Number(JsonNumber::Float(0.5)));
+        assert_eq!(json!("s"), JsonValue::String("s".to_string()));
+        assert_eq!(json!([]), JsonValue::Array(vec![]));
+        assert_eq!(json!({}), JsonValue::Object(vec![]));
+        // Nesting, trailing commas, mixed shapes.
+        let v = json!({
+            "a": [1, {"b": true},],
+            "c": {"d": [{"e": null}]},
+        });
+        assert_eq!(
+            v.get("a").and_then(|a| match a {
+                JsonValue::Array(items) => Some(items.len()),
+                _ => None,
+            }),
+            Some(2)
+        );
+        assert_eq!(
+            serialize(&v).unwrap(),
+            r#"{"a":[1,{"b":true}],"c":{"d":[{"e":null}]}}"#
+        );
+        // Interpolations: calls, binops, method chains, vars.
+        let n = 6;
+        let v = json!({
+            "call": n.to_string(),
+            "binop": n + 1,
+            "neg": -n,
+            "var": n,
+            "vec": vec![n, n],
+            "opt": Some(n),
+            "none": Option::<i32>::None,
+        });
+        assert_eq!(
+            serialize(&v).unwrap(),
+            r#"{"call":"6","binop":7,"neg":-6,"var":6,"vec":[6,6],"opt":6,"none":null}"#
+        );
+        // Duplicate keys retained (standing rule).
+        let v = json!({"a": 1, "a": 2});
+        assert_eq!(
+            v,
+            JsonValue::Object(vec![
+                ("a".to_string(), JsonValue::Number(JsonNumber::Integer(1))),
+                ("a".to_string(), JsonValue::Number(JsonNumber::Integer(2))),
+            ])
+        );
+        // Non-finite stays representable, fails closed at emit.
+        let v = json!(f64::NAN);
+        assert!(matches!(v, JsonValue::Number(JsonNumber::Float(f)) if f.is_nan()));
+        assert_eq!(
+            serialize(&v).unwrap_err().kind(),
+            JsonSerializeErrorKind::NonFiniteNumber
+        );
+    }
+
+    #[test]
+    fn writer_distinguishes_serialize_and_io_failures() {
+        let mut ok = Vec::new();
+        serialize_to_writer(&json!({"a": [1, true]}), &mut ok).unwrap();
+        assert_eq!(ok, br#"{"a":[1,true]}"#);
+        // Serialize side: non-finite float.
+        let mut sink = Vec::new();
+        let err = serialize_to_writer(&JsonValue::from(f64::INFINITY), &mut sink).unwrap_err();
+        assert!(matches!(
+            err,
+            SerializeOrIoError::Serialize(JsonSerializeError { .. })
+        ));
+        // Io side: a writer that always fails.
+        struct FailWriter;
+        impl std::io::Write for FailWriter {
+            fn write(&mut self, _: &[u8]) -> std::io::Result<usize> {
+                Err(std::io::Error::other("boom"))
+            }
+            fn flush(&mut self) -> std::io::Result<()> {
+                Ok(())
+            }
+        }
+        let mut fail = FailWriter;
+        let err = serialize_to_writer(&json!(1), &mut fail).unwrap_err();
+        assert!(matches!(err, SerializeOrIoError::Io(_)));
+        assert!(format!("{err}").contains("boom"));
     }
 }
