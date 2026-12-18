@@ -34,7 +34,7 @@ import {
   type TokenGrammar,
 } from "@coding-adventures/grammar-tools";
 
-import { GrammarLexer } from "../src/grammar-lexer.js";
+import { GrammarLexer, LEX_ERROR } from "../src/grammar-lexer.js";
 import { LexerError } from "../src/tokenizer.js";
 import type { Token } from "../src/token.js";
 
@@ -359,6 +359,70 @@ describe("F10 regions: leaving a region without its closer", () => {
     const again = new GrammarLexer("<<<(a)", grammar);
     for (let i = 0; i < 4; i++) again.nextToken();
     expect(again.snapshot().regionFrames).toHaveLength(1);
+  });
+
+  it("pops the frame even when the bracket is read by a longer token", () => {
+    // `}}` is listed before `}`: the bracket at the region's depth is never
+    // a single-character RBRACE, yet the region is still left.
+    const grammar = parseTokenGrammar(
+      [
+        "TEMPLATE_HEAD = /`[^`$]*\\$\\{/",
+        'RR = "}}"',
+        'RBRACE = "}"',
+        "group template:",
+        "  TEMPLATE_TAIL = /\\}[^`$]*`/",
+        "transitions:",
+        "  on TEMPLATE_HEAD -> open-region template on brace",
+        "  on TEMPLATE_TAIL -> close-region",
+      ].join("\n"),
+    );
+    const lexer = new GrammarLexer("`${}}", grammar);
+    expect(lexer.nextToken().type).toBe("TEMPLATE_HEAD");
+    expect(lexer.nextToken().type).toBe("RR");
+    expect(lexer.snapshot().regionFrames).toEqual([]);
+  });
+
+  it("pops the frame even when the bracket becomes a LEX_ERROR", () => {
+    // A parser-chosen mode that cannot read `}` at all.
+    const grammar = parseTokenGrammar(
+      [
+        "TEMPLATE_HEAD = /`[^`$]*\\$\\{/",
+        'RBRACE = "}"',
+        "group re:",
+        "  REGEX = /\\/[^\\/]+\\//",
+        "group template:",
+        "  TEMPLATE_TAIL = /\\}[^`$]*`/",
+        "transitions:",
+        "  on TEMPLATE_HEAD -> open-region template on brace",
+        "  on TEMPLATE_TAIL -> close-region",
+      ].join("\n"),
+    );
+    const lexer = new GrammarLexer("`${}}", grammar);
+    expect(lexer.nextToken().type).toBe("TEMPLATE_HEAD");
+    expect(lexer.nextToken("re").type).toBe(LEX_ERROR);
+    expect(lexer.snapshot().regionFrames).toEqual([]);
+  });
+
+  it("an unterminated region is linear on the one-at-a-time path too", () => {
+    const grammar = parseTokenGrammar(
+      [
+        "TEMPLATE_HEAD = /`[^`$]*\\$\\{/",
+        'RBRACE = "}"',
+        "group re:",
+        "  REGEX = /\\/[^\\/]+\\//",
+        "group template:",
+        "  TEMPLATE_TAIL = /\\}[^`$]*`/",
+        "transitions:",
+        "  on TEMPLATE_HEAD -> open-region template on brace",
+      ].join("\n"),
+    );
+    const n = 100_000;
+    const lexer = new GrammarLexer("`${" + "}".repeat(n), grammar);
+    const started = performance.now();
+    lexer.nextToken();
+    for (let i = 0; i < n; i++) lexer.nextToken("re");
+    expect(lexer.nextToken().type).toBe("EOF");
+    expect(performance.now() - started).toBeLessThan(3_000);
   });
 
   it("an unterminated template followed by many braces lexes in linear time", () => {

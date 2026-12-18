@@ -257,6 +257,13 @@ export interface RegionFrame {
   readonly depth: number;
 }
 
+/** The character that closes each bracket kind a region can be scoped to. */
+const CLOSING_BRACKET: Readonly<Record<RegionBracket, string>> = Object.freeze({
+  paren: ")",
+  bracket: "]",
+  brace: "}",
+});
+
 /**
  * Refuse an `open_region` action that `parseTokenGrammar` could never have
  * produced: no group, or a bracket kind other than paren/bracket/brace.
@@ -748,13 +755,6 @@ export class GrammarLexer {
    * region early) on text that is not a bracket at all.
    */
   private _lastLexeme: string = "";
-
-  /**
-   * Whether the last `_matchToken` result came from the innermost region's
-   * group (F10 regions). A bracket the region itself matched never counts
-   * as leaving it; see `_leaveUnclosedRegions`.
-   */
-  private _lastMatchFromRegion: boolean = false;
 
   // -- Extension: Context keywords --
 
@@ -1449,7 +1449,6 @@ export class GrammarLexer {
    */
   private _updateBracketDepth(value: string): void {
     if (value.length !== 1) return;
-    if (!this._lastMatchFromRegion) this._leaveUnclosedRegions(value);
     switch (value) {
       case "(": this._bracketDepths.paren++; break;
       case ")": if (this._bracketDepths.paren > 0) this._bracketDepths.paren--; break;
@@ -1585,29 +1584,28 @@ export class GrammarLexer {
    * exactly `_tryMatchTokenInGroup(groupName)`.
    */
   private _matchToken(groupName: string): Token | null {
-    const region = this._regionPatterns();
-    if (region !== null) {
+    for (let region = this._regionPatterns(); region !== null; region = this._regionPatterns()) {
       const token = this._tryMatchPatterns(region);
-      if (token !== null) {
-        this._lastMatchFromRegion = true;
-        return token;
-      }
+      if (token !== null) return token;
+      if (!this._leaveUnclosedRegions()) break;
     }
-    this._lastMatchFromRegion = false;
     return this._tryMatchTokenInGroup(groupName);
   }
 
   /**
-   * Pop the regions that an ordinary closing bracket leaves (F10 regions).
+   * After the innermost region's patterns failed at its own depth: pop the
+   * regions that the closing bracket here leaves (F10 regions).
    *
-   * At a frame's own depth, the region group gets the first try. If it
-   * matched nothing and the token is a plain closing bracket of the
-   * frame's kind, that bracket closes the level which contained the
-   * region, so the region can never be closed: in ECMAScript, `` `${ }``
-   * with no `` }...` `` anywhere after it. The frame is popped, along with
-   * each frame of the same kind and depth beneath it.
+   * If the next character is a closing bracket of the frame's kind, and
+   * the region group could not read it as its closer, that bracket closes
+   * the level which contained the region. The region can then never be
+   * closed: in ECMAScript, `` `${ } `` with no `` }...` `` after it. The
+   * frame is popped, along with each frame of the same kind and depth
+   * beneath it. Whatever then reads the bracket (a single-character
+   * RBRACE, a longer token such as `}}`, a LEX_ERROR, or a parser-chosen
+   * mode) makes no difference.
    *
-   * This is also what keeps lexing linear. Left open, the frame would make
+   * This is what keeps lexing linear. Left open, the frame would make
    * every later `}` retry the region's closers, and a template tail scans
    * to the end of the input looking for its backtick:
    *
@@ -1616,15 +1614,20 @@ export class GrammarLexer {
    *   without this rule:   n scans of O(n) each   -> O(n^2)
    *   with it:             one scan, frame popped -> O(n)
    * ```
+   *
+   * Each failed scan at a closer pops at least one frame, so a frame costs
+   * at most one failed scan.
+   *
+   * @returns true when frames were popped (the caller then looks at the new
+   *   innermost frame), false when the next character is no closer of the
+   *   frame's kind.
    */
-  private _leaveUnclosedRegions(lexeme: string): void {
-    const kind: RegionBracket | null =
-      lexeme === ")" ? "paren" : lexeme === "]" ? "bracket" : lexeme === "}" ? "brace" : null;
-    if (kind === null) return;
-    const depth = this._bracketDepths[kind];
+  private _leaveUnclosedRegions(): boolean {
+    const top = this._regionFrames[this._regionFrames.length - 1];
+    if (top === undefined || this._source[this._pos] !== CLOSING_BRACKET[top.kind]) return false;
     for (;;) {
       const frame = this._regionFrames[this._regionFrames.length - 1];
-      if (frame === undefined || frame.kind !== kind || frame.depth !== depth) return;
+      if (frame === undefined || frame.kind !== top.kind || frame.depth !== top.depth) return true;
       this._regionFrames.pop();
     }
   }
