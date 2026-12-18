@@ -14,6 +14,14 @@ Defines the WIR core abstract syntax tree, static well-formedness and type check
 - **Source snapshots**: A bounded `warrant-src-v1` parser validates portable
   paths, lengths, ordering, and exact frame consumption without reading the
   filesystem; source-equivalence probes add crate-root requirements separately.
+- **Retained WIR equivalence proofs**: `Prover::prove_equivalence_with_artifact`
+  returns the exact DIMACS formula and DRAT proof when a WIR miter is UNSAT.
+  `verify_equivalence_artifact` checks those bytes with the independent
+  `drat-check` kernel after comparing them with the caller's expected WIR
+  function, independently reconstructed DIMACS formula, and miter kind. This
+  is WIR-level evidence only; it does not validate Rust-to-WIR semantic
+  fidelity or source linkage. Verification admits finite function/formula/proof
+  byte sizes before parsing, and loop-cutoff paths return `Unknown`.
 
 ## Proof obligations from Warrant (VER04h)
 
