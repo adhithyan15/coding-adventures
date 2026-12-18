@@ -22,16 +22,25 @@ export {
   type DecodedUleb128,
   type Frame,
 } from "./codec.js";
-export { BoardVmError, type ProtocolErrorCode } from "./errors.js";
+export { BoardVmError, BoardVmRemoteError, type ProtocolErrorCode } from "./errors.js";
 export {
+  decodeCapabilityDescriptor,
+  decodeCapsReport,
+  decodeErrorPayload,
   decodeHello,
   decodeHelloAck,
   decodePing,
   decodePong,
+  encodeCapabilityDescriptor,
+  encodeCapsReport,
+  encodeErrorPayload,
   encodeHello,
   encodeHelloAck,
   encodePing,
   encodePong,
+  type CapabilityDescriptor,
+  type CapsReport,
+  type ErrorPayload,
   type Hello,
   type HelloAck,
   type Ping,
@@ -39,6 +48,9 @@ export {
 } from "./payload.js";
 export {
   BoardVmSession,
+  MESSAGE_CAPS_QUERY,
+  MESSAGE_CAPS_REPORT,
+  MESSAGE_ERROR,
   MESSAGE_HELLO,
   MESSAGE_HELLO_ACK,
   MESSAGE_PING,

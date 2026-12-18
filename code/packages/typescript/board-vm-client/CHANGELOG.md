@@ -2,10 +2,13 @@
 
 ## Unreleased
 
-- Require exact high-level response flags (`0x02` for successful replies) and
-  consume the shared response-exchange vectors through public session calls.
-  Valid `ERROR` replies remain typed exchange failures because this slice does
-  not decode remote error payloads.
+- Add a correlated `queryCapabilities()` operation with strict CAPS_REPORT
+  decoding, an owned immutable descriptor snapshot, and recoverable typed
+  CAPS ERROR replies. Other malformed or failed exchanges remain fatal; HELLO
+  and PING handling is unchanged.
+- Consume all existing BVM09 capability, CAPS header, and ERROR rows without
+  changing the shared corpus. Non-empty report cases compose those vectors with
+  literal descriptors in tests.
 
 ## 0.1.0
 
