@@ -2,6 +2,10 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased
+
+- Migrate test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types --experimental-test-coverage` (80% line threshold) with `tests/resolve-ts.mjs`; BUILD and BUILD_windows install and build test-bootstrap first, then run `npm run build` and `npm test`. Test count unchanged (95).
+
 ## [Unreleased]
 
 ### Fixed

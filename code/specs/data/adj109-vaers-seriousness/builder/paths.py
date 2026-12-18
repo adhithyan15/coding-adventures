@@ -28,7 +28,8 @@ def refuse_inside_repo(path: Path, what: str) -> None:
 
 
 def open_private(path: Path | str, what: str, mode: str = "w"):
-    """Open a per-report output file for writing (``"w"``) or appending (``"a"``), safely.
+    """Open a per-report output file for writing (``"w"``), appending (``"a"``) or appending
+    after reading back what is already there (``"a+"``: a resumable run), safely.
 
     * The directory it lands in must not be inside a git working tree (checked on the
       resolved path, so a symlinked parent directory cannot smuggle it into the repository).
@@ -42,12 +43,13 @@ def open_private(path: Path | str, what: str, mode: str = "w"):
     """
     p = Path(path)
     refuse_inside_repo(p.parent, what)
-    if mode not in ("w", "a", "wb"):
-        raise ValueError("mode must be 'w', 'a' or 'wb'")
+    if mode not in ("w", "a", "a+", "wb"):
+        raise ValueError("mode must be 'w', 'a', 'a+' or 'wb'")
     # No O_TRUNC here: the file is checked first and truncated only once it is known to be
     # ours to overwrite. O_NONBLOCK keeps a FIFO planted at the path from hanging the open.
-    flags = (os.O_WRONLY | os.O_CREAT | os.O_NONBLOCK | getattr(os, "O_NOFOLLOW", 0)
-             | (os.O_APPEND if mode == "a" else 0))
+    # "a+" reads through the same checked descriptor, so a resume never opens the path twice.
+    flags = ((os.O_RDWR if mode == "a+" else os.O_WRONLY) | os.O_CREAT | os.O_NONBLOCK
+             | getattr(os, "O_NOFOLLOW", 0) | (os.O_APPEND if mode in ("a", "a+") else 0))
     try:
         fd = os.open(p, flags, 0o600)
     except OSError as e:
@@ -60,7 +62,7 @@ def open_private(path: Path | str, what: str, mode: str = "w"):
         raise SystemExit(f"{what} {p}: refusing to write (not a regular file with a single link)")
     os.set_blocking(fd, True)
     os.fchmod(fd, 0o600)            # an existing file keeps its mode otherwise
-    if mode != "a":
+    if mode not in ("a", "a+"):
         os.ftruncate(fd, 0)
     if mode == "wb":
         return os.fdopen(fd, "wb")

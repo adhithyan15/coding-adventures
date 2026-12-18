@@ -504,7 +504,6 @@
     "code/packages/typescript/forme-aot-page-emitter/required_capabilities.json": "c624bdc8b7af6df8ff5036516a4f03a3fb30977cfb29b8b48d12c6a7e2051097",
     "code/packages/typescript/forme-authoring-core/required_capabilities.json": "900784d5f6f329cad1faad853f426020a839c9a3262a50bc192e1b75a4cdc00d",
     "code/packages/typescript/forme-authoring-editor/required_capabilities.json": "aa26a00426cff981fa5a7dc8f2d396fa1241d814779bfb1417ee3dfff9293570",
-    "code/packages/typescript/forme-authoring-preview/required_capabilities.json": "f21f7fff20224b51974adbf523dc5b61c21deaa82c67b72eb15af56d7c47d947",
     "code/packages/typescript/forme-authoring-publish/required_capabilities.json": "1f741834411676455e478080833bf3d829723c50d2318e4ac574458478d037b7",
     "code/packages/typescript/forme-authoring-shell/required_capabilities.json": "16721af2c646bd257e581bd9502fc4def77a3f798f04fbdcde7d73b5b9e03b74",
     "code/packages/typescript/forme-cli/required_capabilities.json": "4f93e6a53cf6c4315c8da2e2e3a6b045f303abb2d05221b23827eef8caa59541",
