@@ -1302,7 +1302,7 @@ pub fn check_roles(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> Vec<Reason> 
 ///
 /// 1. *the netlist equals the spec machine from every state*: read here from the receipt's own
 ///    rows, never from the brick's word: every `twin` needs a row enumerated over the full domain
-///    (`exhaustive`), every `real` set a functional step row proved by SAT with a DRAT certificate
+///    (`exhaustive`), every `real` set a functional step row checked by SAT with a DRAT certificate
 ///    (`checked`);
 /// 2. and 3. are **run** by the brick's [`BrickProof::pattern`] and are not receipt rows.
 ///
@@ -1364,7 +1364,7 @@ pub fn row6b_pattern(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> (Vec<Reaso
                 real += 1;
                 if !sat {
                     found.push(Reason::PatternFailed(format!(
-                        "part 1: the real set {} has no functional step row proved by SAT with a DRAT certificate",
+                        "part 1: the real set {} has no functional step row checked by SAT with a DRAT certificate",
                         s.params
                     )));
                 }

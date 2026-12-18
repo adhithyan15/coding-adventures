@@ -89,6 +89,10 @@ fn module_as_top(w: usize) -> Result<FlatNetlist, String> {
 }
 
 impl BrickProof for Brick {
+    /// A combinational brick: no sequence of clocks, so no row 6b pattern (ING05 2.10).
+    fn time_dependent(&self) -> bool {
+        false
+    }
     fn name(&self) -> &str {
         NAME
     }

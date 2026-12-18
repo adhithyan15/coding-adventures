@@ -135,10 +135,12 @@ pub trait BrickProof {
         Ok(Vec::new())
     }
     /// Whether the brick is about a sequence of clocks, so that row 6b must run (a brick declared
-    /// time-dependent whose `pattern()` has no parts fails; row 6b is never opt-in by silence).
-    fn time_dependent(&self) -> bool {
-        false
-    }
+    /// time-dependent whose `pattern()` has no parts fails).
+    ///
+    /// There is deliberately **no default**: every brick must answer this question in its own
+    /// registration, so a new time-dependent brick cannot skip row 6b by staying silent (row 6b
+    /// is never opt-in by silence).
+    fn time_dependent(&self) -> bool;
     /// Prove every registered parameter set: build, make the claims, call `engine` on the jobs.
     /// `sabotage` is `None` for the real models and `Some(i)` to substitute the `i`-th wrong
     /// model in every claim (it must then be **rejected** by the engine).
