@@ -2,6 +2,20 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — F12 phase 2: what the re-lexing parser needs
+
+### Added
+- `GrammarLexer::offset()` — the number of characters consumed so far,
+  leading trivia (skip patterns) included. The parser's re-lexing token
+  source charges source work by characters read, and a token's own
+  position does not count the skipped text before it.
+- `GrammarLexer::new_owned(String, &TokenGrammar) -> GrammarLexer<'static>`
+  — a lexer that owns its source, for `GrammarParser::with_lexer`, which
+  keeps the lexer for the whole parse and has no lifetime parameter.
+  `new` now shares a private constructor with it and is unchanged.
+- Tests (`tests/incremental_lexing.rs`): `offset` across trivia, multi-byte
+  characters, EOF and `restore`; `new_owned` lexes exactly like `new`.
+
 ## Unreleased — F12 phase 1: resumable lexing
 
 ### Added
