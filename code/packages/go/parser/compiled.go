@@ -1488,7 +1488,10 @@ func (s *parseState) match(n *node) bool {
 			s.skipNewlines()
 		}
 		t := s.tok()
-		if t.Value == n.value {
+		// F12: a LEX_ERROR token's Value is raw text the lexer could not
+		// lex, so with `enum` reserved, `x.enum` would otherwise satisfy a
+		// "enum" literal. It must never be consumed (see isLexError).
+		if t.Value == n.value && !isLexError(t) {
 			s.stack = append(s.stack, int32(s.pos))
 			s.advance()
 			return true
@@ -1607,6 +1610,9 @@ func (s *parseState) matchLeadingTokenRun(choices []*node, save int) bool {
 	if tn == "" {
 		tn = tokenTypeName(*t)
 	}
+	// F12: no choice matches a LEX_ERROR (see isLexError); each still
+	// records its failure, in order, as below.
+	lexErr := isLexError(t)
 
 	for _, choice := range choices {
 		// The run contains only kTok nodes and cannot itself set a resource
@@ -1615,7 +1621,7 @@ func (s *parseState) matchLeadingTokenRun(choices []*node, save int) bool {
 			s.pos = save
 			return false
 		}
-		if tn == choice.name || (t.Type == choice.tokType && choice.tokType != lexer.TokenName) {
+		if !lexErr && (tn == choice.name || (t.Type == choice.tokType && choice.tokType != lexer.TokenName)) {
 			s.pos = tokenPos
 			s.stack = append(s.stack, int32(tokenPos))
 			s.advance()
@@ -1634,6 +1640,13 @@ func (s *parseState) matchToken(n *node) bool {
 		s.skipNewlines()
 	}
 	t := s.tok()
+
+	// F12: a LEX_ERROR matches no token reference, not even one named
+	// LEX_ERROR: the parse fails on it if it needs it.
+	if isLexError(t) {
+		s.recordFailure(n.exp)
+		return false
+	}
 
 	// Direct string comparison (works for both enum and string types).
 	tn := t.TypeName
@@ -1655,4 +1668,21 @@ func (s *parseState) matchToken(n *node) bool {
 
 	s.recordFailure(n.exp)
 	return false
+}
+
+// isLexError reports whether t is an F12 LEX_ERROR token: text the lexer's
+// one-token-at-a-time API (lexer.GrammarLexer.NextTokenInMode) could not
+// lex, deferred so that a parse fails only if it actually needs that text.
+// It is recognised by either mark, the TokenLexError type or the
+// lexer.LexErrorTypeName type name, so a grammar that happens to declare a
+// token called LEX_ERROR cannot smuggle one in either.
+//
+// No grammar element ever consumes one: not a token reference (even one
+// spelled LEX_ERROR), not a literal (which compares values only), not a
+// leading-token alternative. Because nothing can step over it, the EOF the
+// lexer returns after a LEX_ERROR is never reached, so it can never count as
+// a successful end of input: runFlat sees the LEX_ERROR, which is not EOF,
+// and fails.
+func isLexError(t *lexer.Token) bool {
+	return t.Type == lexer.TokenLexError || t.TypeName == lexer.LexErrorTypeName
 }
