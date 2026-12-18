@@ -164,39 +164,42 @@ var (
 		boardVMProtocolVectorsPath,
 		boardVMProtocolReferencePath,
 	}
-	boardVMResponseExchangesPath         = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
-	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
-	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
-	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
-	boardVMClientResetControlsPath       = "code/scripts/board_vm_client_reset_controls.py"
-	boardVMClientResetControlsTestPath   = "code/scripts/tests/test_board_vm_client_reset_controls.py"
-	boardVMClientRustCargoConfigPath     = "code/packages/rust/.cargo/config.toml"
-	historicalUnixFixturePath            = "code/specs/fixtures/historical-unix-v1/file-read.json"
-	historicalUnixReplayPath             = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
-	historicalUnixElixirBuildPath        = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
-	historicalUnixBuildNativePath        = "code/specs/fixtures/historical-unix-v1/build_native.py"
-	historicalUnixCAdapterPath           = "code/specs/fixtures/historical-unix-v1/test-adapters/c/fixture_cli.c"
-	historicalUnixCppAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/cpp/fixture_cli.cpp"
-	historicalUnixJavaAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/java/FixtureCli.java"
-	historicalUnixLuaAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/lua/fixture_cli.lua"
-	historicalUnixCsharpAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.cs"
-	historicalUnixCsharpProjectPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.csproj"
-	historicalUnixFsharpAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fs"
-	historicalUnixFsharpProjectPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fsproj"
-	historicalUnixBuildDotnetPath        = "code/specs/fixtures/historical-unix-v1/build_dotnet.py"
-	historicalUnixDartAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/dart/fixture_cli.dart"
-	historicalUnixKotlinAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/kotlin/FixtureReplayTest.kt"
-	historicalUnixElixirAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/elixir/fixture_cli.exs"
-	historicalUnixHaskellCabalPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/historical-unix-fixture-cli.cabal"
-	historicalUnixHaskellMainPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/Main.hs"
-	historicalUnixBuildOcamlSwiftPath    = "code/specs/fixtures/historical-unix-v1/build_ocaml_swift.py"
-	historicalUnixOcamlAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/ocaml/fixture_cli.ml"
-	historicalUnixSwiftPackagePath       = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Package.swift"
-	historicalUnixSwiftMainPath          = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Sources/FixtureCLI/main.swift"
-	historicalUnixWasmAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/fixture_cli.mjs"
-	historicalUnixWasmComponentPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/component.test.mjs"
-	historicalUnixWasmCompilerRoot       = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm"
-	historicalUnixWasmCompilerFiles      = []string{
+	boardVMResponseExchangesPath          = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
+	boardVMTypeScriptBaseConfigPath       = "code/packages/typescript/tsconfig.base.json"
+	boardVMTypeScriptInputControlsPath    = "code/scripts/board_vm_typescript_input_controls.py"
+	boardVMTypeScriptInputSupervisorPath  = "code/scripts/warrant_negctl.py"
+	boardVMClientResetControlsPath        = "code/scripts/board_vm_client_reset_controls.py"
+	boardVMClientResetControlsTestPath    = "code/scripts/tests/test_board_vm_client_reset_controls.py"
+	boardVMClientResetMetadataHelperPath  = "code/scripts/board_vm_client_reset_metadata.py"
+	boardVMClientResetMetadataFixturePath = "code/scripts/tests/fixtures/board-vm-client-reset-metadata-v1.json"
+	boardVMClientResetMetadataTestPath    = "code/scripts/tests/test_board_vm_client_reset_metadata.py"
+	boardVMClientRustCargoConfigPath      = "code/packages/rust/.cargo/config.toml"
+	historicalUnixFixturePath             = "code/specs/fixtures/historical-unix-v1/file-read.json"
+	historicalUnixReplayPath              = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
+	historicalUnixElixirBuildPath         = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
+	historicalUnixBuildNativePath         = "code/specs/fixtures/historical-unix-v1/build_native.py"
+	historicalUnixCAdapterPath            = "code/specs/fixtures/historical-unix-v1/test-adapters/c/fixture_cli.c"
+	historicalUnixCppAdapterPath          = "code/specs/fixtures/historical-unix-v1/test-adapters/cpp/fixture_cli.cpp"
+	historicalUnixJavaAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/java/FixtureCli.java"
+	historicalUnixLuaAdapterPath          = "code/specs/fixtures/historical-unix-v1/test-adapters/lua/fixture_cli.lua"
+	historicalUnixCsharpAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.cs"
+	historicalUnixCsharpProjectPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.csproj"
+	historicalUnixFsharpAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fs"
+	historicalUnixFsharpProjectPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fsproj"
+	historicalUnixBuildDotnetPath         = "code/specs/fixtures/historical-unix-v1/build_dotnet.py"
+	historicalUnixDartAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/dart/fixture_cli.dart"
+	historicalUnixKotlinAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/kotlin/FixtureReplayTest.kt"
+	historicalUnixElixirAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/elixir/fixture_cli.exs"
+	historicalUnixHaskellCabalPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/historical-unix-fixture-cli.cabal"
+	historicalUnixHaskellMainPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/Main.hs"
+	historicalUnixBuildOcamlSwiftPath     = "code/specs/fixtures/historical-unix-v1/build_ocaml_swift.py"
+	historicalUnixOcamlAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/ocaml/fixture_cli.ml"
+	historicalUnixSwiftPackagePath        = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Package.swift"
+	historicalUnixSwiftMainPath           = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Sources/FixtureCLI/main.swift"
+	historicalUnixWasmAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/fixture_cli.mjs"
+	historicalUnixWasmComponentPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/component.test.mjs"
+	historicalUnixWasmCompilerRoot        = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm"
+	historicalUnixWasmCompilerFiles       = []string{
 		historicalUnixWasmCompilerRoot + "/Cargo.toml",
 		historicalUnixWasmCompilerRoot + "/Cargo.lock",
 		"code/packages/rust/wasm-wast-parser/Cargo.toml",
@@ -1137,9 +1140,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	},
 	{
 		name: "rust/board-vm-client", language: "rust",
-		inputs:  "the isolated RESET client source-control runner, its selector tests, shared process-tree supervisor, and canonical Rust Cargo config",
+		inputs:  "the isolated RESET client source-control runner, selector tests, metadata helper, metadata fixture and tests, shared process-tree supervisor, and canonical Rust Cargo config",
 		matches: isBoardVMClientResetControlInput,
-		paths:   []string{boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath},
+		paths: []string{
+			boardVMClientResetControlsPath, boardVMClientResetControlsTestPath,
+			boardVMClientResetMetadataHelperPath, boardVMClientResetMetadataTestPath, boardVMClientResetMetadataFixturePath,
+			boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath,
+		},
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -3548,7 +3555,13 @@ func repositoryFileInputsExcludingTrees(paths, trees []string) []string {
 }
 
 func isBoardVMClientResetControlInput(changed string) bool {
-	return changed == boardVMClientResetControlsPath || changed == boardVMClientResetControlsTestPath || changed == boardVMTypeScriptInputSupervisorPath || changed == boardVMClientRustCargoConfigPath
+	return changed == boardVMClientResetControlsPath ||
+		changed == boardVMClientResetControlsTestPath ||
+		changed == boardVMClientResetMetadataHelperPath ||
+		changed == boardVMClientResetMetadataTestPath ||
+		changed == boardVMClientResetMetadataFixturePath ||
+		changed == boardVMTypeScriptInputSupervisorPath ||
+		changed == boardVMClientRustCargoConfigPath
 }
 
 func isRustRiscvDmemReadyInput(changed string) bool {
@@ -3762,7 +3775,11 @@ func repositoryInputsForPackage(packageName string) []string {
 			boardVMTypeScriptInputSupervisorPath,
 		}
 	case "rust/board-vm-client":
-		return []string{boardVMResponseExchangesPath, boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath}
+		return []string{
+			boardVMResponseExchangesPath, boardVMClientResetControlsPath, boardVMClientResetControlsTestPath,
+			boardVMClientResetMetadataHelperPath, boardVMClientResetMetadataTestPath, boardVMClientResetMetadataFixturePath,
+			boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath,
+		}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
