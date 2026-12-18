@@ -1061,5 +1061,42 @@ class ReviewRepros(unittest.TestCase):
         self.assertEqual(lines("a.ts", text, "JS1"), [1])
 
 
+class ReviewRound3Repros(unittest.TestCase):
+    """Round-3 security-review evasions M-C and L-E."""
+
+    def test_m_c_whitespace_padding_between_tokens_is_found(self) -> None:
+        for pad in (" " * 4100, "\t" * 9000, "\u2003" * 5000, " \t" * 3000):
+            with self.subTest(pad=repr(pad[:2])):
+                text = "Array.prototype" + pad + ".x = 1;\n"
+                self.assertEqual(lines("a.ts", text, "JS1"), [1])
+                text = "Array.prototype.x" + pad + "= 1;\n"
+                self.assertEqual(lines("a.ts", text, "JS1"), [1])
+
+    def test_m_c_padding_inside_other_languages(self) -> None:
+        text = "os.environ" + " " * 5000 + '["X"] = "1"\n'
+        self.assertEqual(lines("a.py", text, "PY3"), [1])
+
+    def test_l_e_no_mangle_with_attributes_and_doc_comment_between(self) -> None:
+        text = (
+            "#[no_mangle]\n#[inline]\n#[allow(x)]\n/// doc\n/// more doc\n"
+            'pub extern "C" fn malloc(size: usize) -> *mut u8 { todo!() }\n'
+        )
+        self.assertEqual(lines("a.rs", text, "RS1"), [1])
+
+    def test_l_e_no_mangle_with_a_long_line_between(self) -> None:
+        text = "#[no_mangle]\n//" + "x" * 10000 + '\npub extern "C" fn malloc(n: usize) {}\n'
+        self.assertEqual(lines("a.rs", text, "RS1"), [1])
+
+    def test_l_e_fn_name_on_the_next_line(self) -> None:
+        text = '#[no_mangle]\npub extern "C" fn\nmalloc(n: usize) {}\n'
+        self.assertEqual(lines("a.rs", text, "RS1"), [1])
+
+    def test_l_e_lookahead_still_ends(self) -> None:
+        text = "#[no_mangle]\n" + "// x\n" * 40 + 'pub extern "C" fn malloc(n: usize) {}\n'
+        self.assertEqual(lines("a.rs", text, "RS1"), [])
+        text = "#[no_mangle]\npub extern \"C\" fn my_helper() {}\n"
+        self.assertEqual(lines("a.rs", text, "RS1"), [])
+
+
 if __name__ == "__main__":
     unittest.main()

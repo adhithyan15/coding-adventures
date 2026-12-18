@@ -379,8 +379,13 @@ def _read_exactly(stream, size: int) -> bytes:
 # ---------------------------------------------------------------------------
 
 
+# Any run of two or more whitespace characters other than a newline,
+# Unicode spaces included, because ``\s`` in the patterns matches those too.
+_WHITESPACE_RUN = re.compile(r"[^\S\n]{2,}")
+
+
 def code_lines(text: str) -> Iterable[tuple[int, str]]:
-    """Yield ``(line number, text)`` for every non-blank line, comments included.
+    r"""Yield ``(line number, text)`` for every non-blank line, comments included.
 
     No line is skipped as a comment.  Earlier versions skipped whole-line
     comments and tracked block comments, and both security reviews broke
@@ -400,6 +405,15 @@ def code_lines(text: str) -> Iterable[tuple[int, str]]:
     the allowlist records like any other.  That false positive is safe; a
     skipped patch is not.
 
+    Every run of two or more whitespace characters is collapsed to one space
+    first.  The patterns join tokens with ``\s*``, so without the collapse a
+    match's width is whatever padding the author chooses, and 4,000 spaces
+    between ``Array.prototype`` and ``.x = 1`` would straddle every window
+    (security review round 3, M-C).  After the collapse, the gap between two
+    tokens is at most one character, so a match is no wider than the
+    tokens it names.  The collapse cannot hide a patch, since every pattern
+    that accepts one space accepts many, and it is linear in the line.
+
     Lines longer than ``MAX_LINE_CHARS`` are yielded as overlapping windows
     that advance by half a window, so no character goes unscanned and a
     match up to half a window wide is never split, while each regex still
@@ -408,7 +422,7 @@ def code_lines(text: str) -> Iterable[tuple[int, str]]:
 
     step = MAX_LINE_CHARS // 2
     for number, raw in enumerate(text.split("\n"), 1):
-        line = raw.rstrip("\r")
+        line = _WHITESPACE_RUN.sub(" ", raw.rstrip("\r"))
         if not line.strip():
             continue
         start = 0
@@ -966,12 +980,46 @@ def detect_rs1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
         if _RS_EXPORT_NAME_LIB.search(line):
             hits.append((number, line))
             continue
-        if _RS_LIB_ATTR.search(line) and "export_name" not in line:
-            # #[no_mangle] only matters when the next few lines name a C library function.
-            window = " ".join(l for _, l in entries[index : index + 4])
-            if _RS_LIB_FN.search(window):
-                hits.append((number, line))
+        # #[no_mangle] only matters when a C library fn follows it.
+        if _RS_LIB_ATTR.search(line) and "export_name" not in line and _rs_lib_fn_follows(entries, index):
+            hits.append((number, line))
     return _findings(path, "RS1", hits)
+
+
+# How many source lines after ``#[no_mangle]`` may hold the ``fn``: room for
+# a stack of other attributes and a doc comment.
+RS1_LOOKAHEAD_LINES = 24
+# Characters kept from each side of a line break when checking for an ``fn``
+# whose name is on the next line.
+_RS1_SEAM_CHARS = 200
+
+
+def _rs_lib_fn_follows(entries: list[tuple[int, str]], index: int) -> bool:
+    """Does a C library ``fn`` follow the attribute at ``entries[index]``?
+
+    The look-ahead counts source line numbers, not entries.  Round 3 of the
+    security review showed that counting entries let a doc comment, a few
+    more attributes, or one long line (which ``code_lines`` yields as
+    several windows) push the ``fn`` out of reach.  Each entry is searched
+    on its own, so the work per attribute is bounded by the text of the next
+    ``RS1_LOOKAHEAD_LINES`` lines, and the seam between two consecutive
+    lines is searched too, for ``fn`` and its name split across a line
+    break.
+    """
+
+    first = entries[index][0]
+    previous: tuple[int, str] | None = None
+    for number, line in entries[index:]:
+        if number > first + RS1_LOOKAHEAD_LINES:
+            break
+        if _RS_LIB_FN.search(line):
+            return True
+        if previous is not None and previous[0] != number:
+            seam = previous[1][-_RS1_SEAM_CHARS:] + " " + line[:_RS1_SEAM_CHARS]
+            if _RS_LIB_FN.search(seam):
+                return True
+        previous = (number, line)
+    return False
 
 
 # ---------------------------------------------------------------------------
