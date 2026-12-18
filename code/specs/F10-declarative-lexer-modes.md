@@ -483,6 +483,20 @@ what makes `d` the depth at which the closer must appear.
 as before; the frame stack is separate from the group stack. The region's
 closer tokens fire ordinary transitions, which say what mode follows.
 
+**Leaving a region without its closer.** Suppose the lexer is at the top
+frame's depth and matches an ordinary single-character closing bracket of
+the frame's kind, because the region group matched nothing there. That
+bracket closes the level which contained the region, so the region cannot
+continue and the frame is popped. The same bracket pops each further frame
+of that kind and depth beneath it. In ECMAScript terms, a `}` where
+`` }...` `` or `` }...${ `` should be means the template was never
+terminated.
+
+This rule also bounds the work. Without it, an unterminated region would
+try its closer patterns again at every later closing bracket. Each such
+try can scan to the end of the input (a template tail looks for its
+backtick), so `` `${ `` followed by n `}` would cost O(n²).
+
 **Limits and state.**
 - Frames nest (a template inside a substitution).
 - Implementations cap the depth at 256 open frames. Opening one more is a
