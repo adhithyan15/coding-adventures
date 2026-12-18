@@ -40,6 +40,38 @@ ADJ-PROVENANCE-GRAPH PG-3: the Rust implementation becomes the primary one.
   (`tests/cli.rs`), the negative control in both builds (`tests/control.rs`)
   and unit tests. Line coverage is 98.5%.
 
+### Security (the PG-3 security review)
+
+Each item has a negative test.
+
+- Lowering re-checks every token it writes against its slot's whitelist:
+  `lower`, `lower_value`, `lower_rel` (which now returns a `Result`) and
+  `compare::lower_cmp`. It no longer trusts V5 or the other checks. Ids are
+  checked before the canonical sort, which can therefore no longer panic.
+  `AtomError` gained an `expected` field naming the whitelist. New `node_id`.
+- The `control-skip-v5` build refuses `lower` and `compare` with exit status
+  2. It marks every report, batch and error line with
+  `"control_build": true`. `BUILD` and `BUILD_windows` run its test in its own
+  target directory, `target/pg3-control`.
+- `Schema::new` caps:
+  - type words at 4,096 (`MAX_TYPE_WORDS`);
+  - relations at 1,024 (`MAX_RELATIONS`);
+  - relation pairs at 65,536 (`MAX_RELATION_PAIRS`);
+  - functional groups at 64 (`MAX_FUNCTIONAL_GROUPS`).
+
+  It refuses empty, repeated or overlapping functional groups. New
+  `Schema::functional_group`. V5's single-valued check is one walk over the
+  edges, and its failures come out in the same order.
+- `check_graph` keeps at most 64 messages per check
+  (`MAX_MESSAGES_PER_CHECK`) and then one summary message. Codes and the V9
+  measure stay exact.
+- `batch_line` checks the document and graph sizes before it decodes hex or
+  copies the graph. The answer is the full path's. New
+  `verify::{document_too_big, graph_too_big, rewrite}`, and `Report::failed`
+  is now public.
+- `covered_bytes` is crate-private and sums in `i128`.
+- `src/bin/pgraph.rs` has `#![forbid(unsafe_code)]`.
+
 ### Not used
 
 - `multi-directed-graph`, which the spec named as the graph store. Its

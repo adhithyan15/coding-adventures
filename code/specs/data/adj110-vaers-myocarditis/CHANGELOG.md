@@ -34,6 +34,17 @@
   * Rust agrees with Python on all 5,209 graphs;
   * on one core, Python does 7,172 graphs/s and Rust (`pgraph batch`) 36,576.
 * PG-2 reruns byte-identical after the tightened reference rules (5,209/5,209).
+* Security review fixes, made in both implementations (spec 10.1 "As built"):
+  * `lower.py` and `compare.lower_cmp` check every token they write against its slot's
+    whitelist, so they no longer rely on V5;
+  * `Schema` refuses empty, repeated and overlapping functional groups, and caps type
+    words at 4,096, relations at 1,024, pairs at 65,536 and groups at 64. V5 counts
+    single-valued edges in one walk over the edges;
+  * `check_graph` keeps 64 messages per check, plus a summary.
+
+  The tests are new in `test_pgraph.py` (23) and `rulebook/test_rulebook.py` (3).
+  The cross-check still agrees on 24,012 of 24,012. The control now disagrees on
+  `lowered` for 524 graphs, not 806, and its total stays at 1,246.
 
 ## phase 1b, part 2: the rulebook in two implementations (2026-12-18)
 

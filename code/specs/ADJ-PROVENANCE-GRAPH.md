@@ -427,8 +427,8 @@ made in both implementations in the same PR, with the cross-check rerun.
 * **Quirks kept for equality.** Both noted in the code:
   * a `"score": null` is read as no score, and the graph then fails V10 because the
     writer omits it;
-  * Rust checks the document's size after parsing the graph, not before, so that the
-    rewrite is still produced. The code set is the same.
+  * a document over its size limit is refused first, as in Python, and Rust then still
+    parses the graph, only to produce the `rewrite` field. The code set is the same.
 * **Speed on the ADJ109 dev graphs** (all 5,209 PG-2 graphs; local, timings only; one
   core):
   * Rust agrees with Python on every field of every graph: all 5,209 verify, 10,195
@@ -440,3 +440,55 @@ made in both implementations in the same PR, with the cross-check rerun.
     Python does 761 graphs/s and Rust 4,836.
 * **No release workflow yet** (PG-3b, as planned). The crate is in the Rust workspace,
   so CI builds it on Linux, macOS and Windows.
+* **Security review (PG-3).** Each fix has a negative test. Every fix to verification
+  is made in both implementations, and the cross-check still agrees on 24,012 of
+  24,012.
+  * *Lowering trusts no check.* `lower` (and `lower_cmp`) checks every token against
+    its slot's whitelist before writing it:
+    * atoms for the document, types, task relations and units;
+    * `n<k>`/`e<k>` for ids;
+    * the closed enums for polarity, modality, origin and IR relations;
+    * an exact decimal for a magnitude or count.
+
+    A token that fails raises an error instead of being written. A build without V5,
+    or a verifier bug, can then no longer turn a type such as `x), evil(y` into program
+    text. Ids are checked before the canonical sort, so a bad id cannot make it fail
+    (in Rust it would have panicked).
+  * *The negative control cannot pass for the real verifier.* The `control-skip-v5`
+    build refuses `lower` and `compare` with exit status 2. It marks every report and
+    batch line with `"control_build": true`. `BUILD` and `BUILD_windows` test it in its
+    own target directory (`target/pg3-control`), so the shared `target/debug/pgraph`
+    is never the V5-skipping build. In the cross-check, the control now disagrees on
+    `lowered` for 524 graphs, not 806. 282 graphs that pass only because V5 is skipped
+    are now refused by lowering, as Python refuses them at V5. The total stays at
+    1,246.
+  * *Schemas are capped, and V5 is linear.* Functional groups must be non-empty and
+    pairwise disjoint, which also rules out duplicates. V5 then counts single-valued
+    edges in one walk, through a relation-to-group map: O(E log E) where it was
+    O(groups × E). The failures come out in the same order as before. Size caps, far
+    above the real schemas:
+
+    | cap | value | adj109 | adj110 |
+    |---|---|---|---|
+    | type words (all kinds) | 4,096 | 16 | 58 |
+    | relations | 1,024 | 4 | 8 |
+    | `(from, to)` pairs (all relations) | 65,536 | 54 | 381 |
+    | functional groups | 64 | 3 | 3 |
+
+    These come on top of the schema-file caps: 1 MiB, nesting 8, no lone surrogates,
+    and a schema name that is a word.
+  * *Failure messages are capped.* Each check keeps at most 64 messages and then one
+    summary, `... and N more Vk failures (64 messages are kept per check)`. The same
+    text is used in both implementations. The set of failed checks and the V9 measure
+    stay exact.
+  * *`pgraph batch` checks sizes before decoding.* A document whose hex is over
+    `max_doc`, or a graph (`graph` or `graph_hex`) over `max_bytes`, is answered from
+    its length. Nothing is hex-decoded or copied first. The answer is the full path's,
+    which a test compares line for line. A counting-allocator test fails if the decode
+    or copy comes back.
+  * *Smaller items.*
+    * `covered_bytes` is crate-private and sums in `i128`.
+    * `src/bin/pgraph.rs` has `#![forbid(unsafe_code)]`.
+    * The fs read target `*` in `required_capabilities.json` is for paths named by
+      the operator on the command line. The reason is in the crate README (CLAUDE.md
+      rule 18).

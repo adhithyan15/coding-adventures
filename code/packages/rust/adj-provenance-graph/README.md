@@ -97,18 +97,52 @@ clock, the environment or a stream, and the value reader is injected
 `required_capabilities.json` declares only what it does: read the named
 files (each through a size cap), read stdin in `batch` mode, write stdout.
 
+The fs read target is `*` because the files are named by whoever runs
+`pgraph`, on its command line: `--schema`, `--doc` and `--graph`. The
+program itself names no path. It opens exactly those three files, read-only,
+and no directory, sibling or other file (CLAUDE.md rule 18). Scoping them any
+narrower is the caller's job, for example by running `pgraph` in a sandbox
+that holds only those files. `batch` mode opens only the schema file and
+reads everything else from stdin.
+
+## Hardening (the PG-3 security review)
+
+* **Lowering checks every token itself.** It does not rely on V5 or any
+  other check. Ids, types, relations, enums, units and magnitudes are each
+  checked against their slot's whitelist just before they are written (see
+  `src/lower.rs`). A token that fails is an `AtomError`, and nothing is
+  written.
+* **Schemas are capped, and V5 is linear.** The caps are 4,096 type words,
+  1,024 relations, 65,536 relation pairs and 64 functional groups. The groups
+  must be non-empty and disjoint, so V5 counts single-valued edges in one walk
+  over the edges.
+* **Reports are bounded.** Each check keeps at most 64 failure messages and
+  then a summary message. The set of failed checks and the V9 measure stay
+  exact.
+* **`batch` checks sizes before decoding.** An oversize document or graph is
+  answered from its length, before any hex is decoded or the graph copied.
+
 ## The negative control
 
 The cargo feature `control-skip-v5` builds a `pgraph` that never reports V5.
-It exists only so the cross-check can show it detects a disagreement. The
-binary warns on every run when it is built that way. `tests/control.rs` runs
-in both builds and pins the difference.
+It exists only so the cross-check can show it detects a disagreement. That
+build cannot pass for the real one:
+
+* it warns on stderr on every run;
+* it refuses `lower` and `compare` with exit status 2;
+* it marks every report and batch line with `"control_build": true`;
+* `BUILD` tests it in its own target directory (`target/pg3-control`), so the
+  shared `target/debug/pgraph` is never this build.
+
+`tests/control.rs` runs in both builds and pins the difference. It also lowers
+graphs that only the control build accepts, to show that lowering still
+refuses their tokens.
 
 ## Tests
 
 ```bash
 cargo test -p adj-provenance-graph
-cargo test -p adj-provenance-graph --features control-skip-v5 --test control
+cargo test -p adj-provenance-graph --features control-skip-v5 --test control --target-dir target/pg3-control
 ```
 
 * `tests/fixture.rs` ports the Python fixture: one negative control per check,
@@ -116,6 +150,8 @@ cargo test -p adj-provenance-graph --features control-skip-v5 --test control
 * `tests/cli.rs` runs the executable: every subcommand, exit statuses, usage
   errors, an oversize schema and the batch protocol.
 * `tests/control.rs` is the negative control above.
+* `tests/batch_caps.rs` counts allocations with a test-only allocator. It
+  checks that an oversize batch line is not decoded or copied.
 
 Line coverage is 98.5% (`-C instrument-coverage`, the default and control
 builds merged).
