@@ -2,6 +2,15 @@
 
 All notable changes to the `coding-adventures-typescript-parser` crate will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- Parses token streams from the updated ts5.8 lexer (F12 T3a, #21879): `/`
+  after a value is now `SLASH`, and template literals arrive as
+  `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`. No source change;
+  listed so the package is rebuilt and retested.
+
 ## [0.3.0] - 2026-05-21
 
 ### Removed

@@ -182,6 +182,34 @@ describe("CompileTokenGrammarRoundTrip", () => {
     expect(loaded.groups["tag"].definitions).toHaveLength(2);
   });
 
+  it("F10 start mode and transitions round-trip", () => {
+    // Without them a compiled grammar keeps its groups but never switches
+    // between them, so every `/` is lexed in the start mode.
+    const source = [
+      'SLASH = "/"',
+      "REGEX = /\\/[^\\/]+\\//",
+      "NAME = /[a-z]+/",
+      "start_mode: default",
+      "group div:",
+      '  DIVIDE = "/" -> SLASH',
+      "transitions:",
+      "  on NAME -> set-mode div",
+      '  on KEYWORD="return" in div -> set-mode default, push div, pop',
+      "  on (SLASH | REGEX) -> set-mode default",
+    ].join("\n");
+    const original = parseTokenGrammar(source);
+    expect(original.transitions).toHaveLength(3);
+    const loaded = evalTokenGrammar(compileTokenGrammar(original));
+    expect(loaded.startMode).toBe(original.startMode);
+    expect(loaded.transitions).toEqual(original.transitions);
+  });
+
+  it("a grammar without transitions compiles them as undefined", () => {
+    const loaded = evalTokenGrammar(compileTokenGrammar(parseTokenGrammar("NAME = /[a-z]+/")));
+    expect(loaded.startMode).toBeUndefined();
+    expect(loaded.transitions).toBeUndefined();
+  });
+
   it("special regex characters round-trip", () => {
     const source = String.raw`STRING = /"([^"\\]|\\["\\\/bfnrt]|\\u[0-9a-fA-F]{4})*"/`;
     const original = parseTokenGrammar(source);
