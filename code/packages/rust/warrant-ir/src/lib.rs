@@ -31,7 +31,10 @@ pub use lower::{
     LoweringError,
 };
 pub use sym::{
-    bitvec_concrete_u128, ObservableSymEvent, PathOutcome, Prover, SymAlloc, SymMemory, SymVal,
-    SymbolicConfig, SymbolicError, SymbolicExecutor, VerificationVerdict,
+    bitvec_concrete_u128, verify_equivalence_artifact, verify_equivalence_artifact_with_limits,
+    EquivalenceArtifactError, EquivalenceArtifactLimits, EquivalenceMiterKind,
+    EquivalenceProofArtifact, EquivalenceProofResult, ObservableSymEvent, PathOutcome, Prover,
+    SymAlloc, SymMemory, SymVal, SymbolicConfig, SymbolicError, SymbolicExecutor,
+    VerificationVerdict,
 };
 pub use trace::{AccessKind, ObservableTrace, TraceEvent};
