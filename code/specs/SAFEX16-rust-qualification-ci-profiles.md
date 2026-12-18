@@ -705,3 +705,27 @@ unchanged. The helper identities are refreshed in the implementation that
 follows this spec-first update. Actual locked metadata on the final candidate
 remains authoritative for resolved workspace members, targets, and selected
 closure; validation must run against this exact merged tree.
+
+## r11 public-main reconciliation
+
+For r11, the normative workspace inputs are from public main commit
+`503285ac60789445dbf8c64e7ce5063c5f4dfe0a` (tree
+`e7cea2390542e301f6bf953f89a8d2a8a52b32c9`), retained in the actual PR #21535
+squash commit `d7703ea778575048c377026c975648eb8b4f63cf`. The complete
+mainline workspace manifest and lock are normative. This input adds `audio-edit-core` and
+`ingot8-oracle-ledger` and the lock entries for those packages, as well as the
+two existing `logic-core` dependency edges. It preserves the previous full
+Cargo dependency union. The candidate identities are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `6616f4dabb7302a3a80ed028c63eab65c3dac0e2` | `33a636622de6255ad8d35131473d9f44ce7a5baabefdb49db2bd8c1a1433c038` |
+| `code/packages/rust/Cargo.lock` | `78ac60afb9ea4067a976dab660ac2d74c756194b` | `f807f1bec406ed28ddc2da1dec6181fc7382cdfbbe26656c8375098b7cd29930` |
+
+The helper implementation following this specification updates only these two
+fixed identities. The seven profile Rust sources, two Cargo configs, and all
+other approved PR payload identities remain unchanged. Actual full locked
+metadata on the final candidate remains authoritative for workspace members,
+targets, and selected closure. The synthetic prospective ref
+`6fda83358972e02549d5ea21366843124ba08aa3` is comparison evidence only and is
+not an input to source ancestry.
