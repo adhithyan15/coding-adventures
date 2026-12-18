@@ -5553,7 +5553,7 @@
     },
     {
       "key": "code/specs/data/adj109-vaers-seriousness/extractor/test_extractor.py::PY2",
-      "count": 6,
+      "count": 8,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
