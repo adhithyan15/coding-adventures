@@ -90,7 +90,7 @@
 //! The catalogue names are those of [`Mutation::name`]: `Sibling`, `MuxSwap`, `FlopSibling`,
 //! `ResetNetwork`, `Invert`, `Stuck` (`Identity` is the control the sweep starts with: the
 //! unmutated design must pass; `SpecFlip` is a specification-side control, not a netlist
-//! edit, and is not swept). Every report prints `killed/total` next to the score. A sweep with no
+//! edit, and is not swept). Every report prints `killed of total` next to the score. A sweep with no
 //! mutant at all fails closed: nothing was tested.
 //!
 //! ## Honest ceiling
@@ -115,7 +115,10 @@
 //! Every solve has the per-call conflict budget of [`Limits`]. The sweep adds an **aggregate**
 //! budget, [`SweepConfig::max_total_conflicts`], counted from the solver's own conflict counts
 //! over every solve in the sweep. When it is spent, every remaining mutant is an `undecided`
-//! survivor (the gate fails): a sweep is never silently truncated.
+//! survivor (the gate fails): a sweep is never silently truncated. The budget is checked before
+//! each mutant, and a spent budget is "at least the limit", so a budget of 0 decides nothing.
+//! The count of a solve is added the moment the solve ends, before its verdict is judged, so a
+//! solve that ends in no verdict or a rejected certificate is counted too.
 
 use crate::claim::{Claim, Kind, SpecIo};
 use crate::domain::{BvDomain, DomainFault, Symbolic};
@@ -172,6 +175,28 @@ pub struct SweepConfig {
 /// The measured totals of the current bricks are recorded in the hw-proof CHANGELOG; this is
 /// far above them and far below "unbounded".
 pub const DEFAULT_MAX_TOTAL_CONFLICTS: u64 = 1 << 24;
+
+/// The ceiling of [`SweepConfig::max_total_conflicts`]: a larger aggregate budget is refused
+/// (`HW01`), as a per-solve limit above its ceiling is.
+pub const MAX_TOTAL_CONFLICTS_CEILING: u64 = 1 << 28;
+
+impl SweepConfig {
+    /// Refuse a configuration above its ceilings: the solver limits ([`Limits::validate`]) and
+    /// the aggregate conflict budget.
+    pub fn validate(&self) -> Result<(), Failure> {
+        self.limits.validate()?;
+        if self.max_total_conflicts > MAX_TOTAL_CONFLICTS_CEILING {
+            return Err(hw(
+                Code::Hw01,
+                format!(
+                    "limit max_total_conflicts = {} is above its ceiling {MAX_TOTAL_CONFLICTS_CEILING}; a budget is raised only by a specification change",
+                    self.max_total_conflicts
+                ),
+            ));
+        }
+        Ok(())
+    }
+}
 
 impl Default for SweepConfig {
     fn default() -> SweepConfig {
@@ -289,12 +314,21 @@ pub struct Work {
     /// `(claim, mutant)` pairs of reset, invariant and bmc claims the engine's check ran
     /// (never enumerated).
     pub transition_pairs: usize,
+    /// The mutants of the catalogue.
+    pub mutants: usize,
+    /// Of those, the mutants that were run at all; the others were cut off by the aggregate
+    /// budget ([`SweepConfig::max_total_conflicts`]).
+    pub mutants_run: usize,
 }
 
 impl Work {
-    /// Whether every miter pair was enumerated as well as solved, and there was one.
+    /// Whether every comb/step pair was enumerated as well as solved, there was one, **and every
+    /// mutant was run** (a sweep cut off by its budget is not fully enumerated, however many
+    /// pairs it got through).
     pub fn fully_enumerated(&self) -> bool {
-        self.miter_pairs > 0 && self.enumerated == self.miter_pairs
+        self.miter_pairs > 0
+            && self.enumerated == self.miter_pairs
+            && self.mutants_run == self.mutants
     }
 }
 
@@ -305,6 +339,8 @@ struct Meter {
     miter_pairs: Cell<usize>,
     enumerated: Cell<usize>,
     transition_pairs: Cell<usize>,
+    mutants: Cell<usize>,
+    mutants_run: Cell<usize>,
 }
 
 impl Meter {
@@ -317,6 +353,8 @@ impl Meter {
             miter_pairs: self.miter_pairs.get(),
             enumerated: self.enumerated.get(),
             transition_pairs: self.transition_pairs.get(),
+            mutants: self.mutants.get(),
+            mutants_run: self.mutants_run.get(),
         }
     }
 }
@@ -468,9 +506,11 @@ impl SweepReport {
             }
         }
         out.push(format!(
-            "  enumeration cross-check: {} of {} comb/step (claim, mutant) pairs enumerated as well as solved{}; {} reset/invariant/bmc pairs solved; {} solver conflicts",
+            "  enumeration cross-check: {} of {} comb/step (claim, mutant) pairs enumerated as well as solved, over {} of {} mutants run{}; {} reset/invariant/bmc pairs solved (never enumerated); {} solver conflicts",
             self.work.enumerated,
             self.work.miter_pairs,
+            self.work.mutants_run,
+            self.work.mutants,
             if self.work.fully_enumerated() {
                 ""
             } else {
@@ -595,7 +635,7 @@ pub fn check_claims(
     net: &FlatNetlist,
     cfg: &SweepConfig,
 ) -> Result<Detected, Failure> {
-    cfg.limits.validate()?;
+    cfg.validate()?;
     check_claims_metered(claims, net, cfg, &Meter::default())
 }
 
@@ -613,10 +653,8 @@ fn check_claims_metered(
                 Outcome::Holds => None,
             }
         } else {
-            let (failing, spent) = check_transition(claim, net, &cut, &cfg.limits)?;
-            meter.spend(spent);
             meter.transition_pairs.set(meter.transition_pairs.get() + 1);
-            failing
+            check_transition(claim, net, &cut, &cfg.limits, &mut |n| meter.spend(n))?
         };
         if let Some(groups) = failing {
             return Ok(Detected::Killed {
@@ -989,6 +1027,10 @@ pub fn equivalence_certificate(
 /// [`check_claims`] is [`crate::prove`] without controls). See the module documentation for the
 /// classes and the gate.
 ///
+/// The sweep does not check the transition claims (`reset`, `invariant`, `bmc`) for
+/// non-vacuity; a standalone caller relies on [`crate::prove`] for that (conform calls the
+/// brick's own `prove` first).
+///
 /// `Err` means the sweep could not be run honestly: no miter claim, a claim that does not hold
 /// on the unmutated netlist, a constraint set that is vacuous (`HW07`), a catalogue over
 /// [`MAX_MUTANTS`] (`HW01`). Those are never reported as a clean sweep.
@@ -1043,7 +1085,7 @@ fn sweep_metered<F>(
 where
     F: FnMut(&FlatNetlist, &Mutation) -> Result<Detected, Failure>,
 {
-    cfg.limits.validate()?;
+    cfg.validate()?;
     let (run, skipped) = sweepable(claims);
     if !run
         .iter()
@@ -1083,8 +1125,9 @@ where
     let all_flops = vec![true; net.flops.len()];
     mutations.extend(reset_network_candidates(net, &all_flops));
     let mut mutants = Vec::with_capacity(mutations.len());
+    meter.mutants.set(mutations.len());
     for mutation in mutations {
-        let class = if meter.conflicts.get() > cfg.max_total_conflicts {
+        let class = if meter.conflicts.get() >= cfg.max_total_conflicts {
             Class::Survivor {
                 reason: format!(
                     "undecided: the sweep's aggregate budget of {} solver conflicts is spent",
@@ -1092,6 +1135,7 @@ where
                 ),
             }
         } else {
+            meter.mutants_run.set(meter.mutants_run.get() + 1);
             classify(
                 net,
                 &original,

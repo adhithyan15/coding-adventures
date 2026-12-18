@@ -1522,16 +1522,21 @@ fn obligations(claim: &Claim<'_>) -> Vec<(Obl, RowKind)> {
 /// is done: no controls, no non-vacuity witness, no row. This is what the sweep needs of such a
 /// claim on a mutant: does it still hold?
 ///
-/// Returns `(failing groups, conflicts spent)`. `Some(groups)` is a replayed counterexample of
-/// the first failing obligation; `None` means every obligation held. Any other failure (no
-/// verdict inside the budget, a rejected certificate, a malformed claim) is an `Err`, never a
-/// pass.
+/// Returns the failing groups: `Some(groups)` is a replayed counterexample of the first failing
+/// obligation; `None` means every obligation held. Any other failure (no verdict inside the
+/// budget, a rejected certificate, a malformed claim) is an `Err`, never a pass.
+///
+/// `spend` is told the conflicts of **every** solve right after it, before the verdict is
+/// judged, so the caller's aggregate meter counts the work of a solve that ends in an `Err`
+/// (undecided, a rejected certificate) or of an earlier obligation of a claim whose later
+/// obligation fails.
 pub(crate) fn check_transition(
     claim: &Claim<'_>,
     net: &FlatNetlist,
     cut: &CutAig,
     limits: &Limits,
-) -> Result<(Option<Vec<String>>, u64), Failure> {
+    spend: &mut dyn FnMut(u64),
+) -> Result<Option<Vec<String>>, Failure> {
     check_claim(claim, cut, limits)?;
     let list = obligations(claim);
     let reference = Ob::build(claim, cut, list[0].0, Mode::Real, limits)?.digests;
@@ -1542,7 +1547,6 @@ pub(crate) fn check_transition(
         limits,
         reference,
     };
-    let mut spent = 0u64;
     for (obl, _) in list {
         let ob = Ob::build(claim, cut, obl, Mode::Real, limits)?;
         if ob.digests != ctx.reference {
@@ -1554,18 +1558,18 @@ pub(crate) fn check_transition(
         let enc = ob.encode();
         check_checker_size(&enc.cnf)?;
         let out = solve_cnf(&enc.cnf, limits.max_conflicts, true);
-        spent += out.conflicts;
+        spend(out.conflicts);
         match judge(&enc.cnf, &out, limits)? {
             Judged::Holds(_) => {}
             Judged::Model(model) => {
                 return match counterexample(&ctx, &ob, &enc, &model, obl, &row_id(claim, obl)) {
-                    Failure::Counterexample(c) => Ok((Some(c.groups), spent)),
+                    Failure::Counterexample(c) => Ok(Some(c.groups)),
                     other => Err(other),
                 };
             }
         }
     }
-    Ok((None, spent))
+    Ok(None)
 }
 
 /// Prove a `reset`, `invariant` or `bmc` claim: every gate, fail closed. One row per
@@ -1827,6 +1831,37 @@ mod tests {
             .0;
         let e = check_claim(&c, &cut, &lim).unwrap_err();
         assert_eq!(e.code(), Some(Code::Hw10), "{e}");
+    }
+
+    /// The check a sweep runs on a mutant tells its caller the conflicts of **every** solve,
+    /// including one that ends without a verdict: the aggregate meter must not lose them.
+    #[test]
+    fn check_transition_spends_the_conflicts_of_a_solve_that_ends_in_an_error() {
+        let net = toggler(false);
+        let cut = hnl_aig::import(&net).unwrap();
+        let claim = Claim::reset("a/b/reset", "s", &Rst, &[false]);
+        // the control: with the default budget it holds, and spends what it spends
+        let mut held = 0u64;
+        let ok = check_transition(&claim, &net, &cut, &Limits::default(), &mut |n| held += n);
+        assert_eq!(ok.unwrap(), None);
+        // a budget of nothing: no verdict. Whatever the solver spent is still reported.
+        let starved = Limits {
+            max_conflicts: 0,
+            ..Limits::default()
+        };
+        let mut calls = 0usize;
+        let mut spent = 0u64;
+        let r = check_transition(&claim, &net, &cut, &starved, &mut |n| {
+            calls += 1;
+            spent += n;
+        });
+        // The solve ran (the closure was told) whether or not it reached a verdict.
+        assert_eq!(calls, 1, "{r:?}");
+        match r {
+            Err(e) => assert_eq!(e.code(), Some(Code::Hw05), "{e}"),
+            Ok(None) => assert!(spent <= held.max(1)),
+            Ok(Some(_)) => panic!("the toggler's reset claim holds"),
+        }
     }
 
     /// `check_claim` on a forged claim of every shape: each refusal names its code.

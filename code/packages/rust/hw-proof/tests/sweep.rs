@@ -950,3 +950,58 @@ fn constraint_sets_are_told_apart_by_what_they_are_not_by_their_ids() {
     let d = Claim::step("gate/t/b", "s", &spec).with_inv("gate/t/i1", "gate/t/reset", &mux);
     assert_eq!(proofs_of(&[&c, &d]), 2);
 }
+
+// -------------------------------------------------------------------- round 3 --
+
+#[test]
+fn a_budget_of_zero_decides_nothing_and_a_cut_off_sweep_is_not_fully_enumerated() {
+    let net = adder(2);
+    let spec = AdderSpec { w: 2, bug: false };
+    let claim = Claim::comb("gate/t/adder", "s", &spec);
+    let none = SweepConfig {
+        max_total_conflicts: 0,
+        ..cfg()
+    };
+    let report = sweep(&net, &[&claim], &none).unwrap();
+    assert!(!report.survivor_free());
+    assert_eq!(report.work.mutants_run, 0);
+    assert!(report.work.mutants > 0);
+    assert!(!report.work.fully_enumerated());
+    assert!(report
+        .survivors()
+        .iter()
+        .all(|(_, why)| why.contains("aggregate budget")));
+    // a partial run: every pair it did run was enumerated, yet it is not "fully enumerated"
+    let full = sweep(&net, &[&claim], &cfg()).unwrap();
+    let tight = SweepConfig {
+        max_total_conflicts: full.work.conflicts / 2,
+        ..cfg()
+    };
+    let cut = sweep(&net, &[&claim], &tight).unwrap();
+    assert!(cut.work.mutants_run < cut.work.mutants, "{:?}", cut.work);
+    assert_eq!(cut.work.enumerated, cut.work.miter_pairs);
+    assert!(!cut.work.fully_enumerated());
+    assert!(cut.lines().iter().any(|l| l.contains(&format!(
+        "over {} of {} mutants run",
+        cut.work.mutants_run, cut.work.mutants
+    ))));
+    assert!(full.work.fully_enumerated());
+}
+
+#[test]
+fn the_aggregate_budget_has_a_ceiling() {
+    let net = adder(2);
+    let spec = AdderSpec { w: 2, bug: false };
+    let claim = Claim::comb("gate/t/adder", "s", &spec);
+    let over = SweepConfig {
+        max_total_conflicts: hw_proof::sweep::MAX_TOTAL_CONFLICTS_CEILING + 1,
+        ..cfg()
+    };
+    for e in [
+        sweep(&net, &[&claim], &over).unwrap_err(),
+        check_claims(&[&claim], &net, &over).unwrap_err(),
+    ] {
+        assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+        assert!(e.to_string().contains("max_total_conflicts"), "{e}");
+    }
+}
