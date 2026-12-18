@@ -1,5 +1,5 @@
 import { get, type IncomingMessage } from "node:http";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   snapshotFromOutputs,
   startDevServer,
