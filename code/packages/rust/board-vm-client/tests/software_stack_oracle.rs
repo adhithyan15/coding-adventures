@@ -10,6 +10,9 @@ struct Adapter {
     scratch: [u8; 256],
     requests: Vec<(u8, Vec<u8>)>,
     responses: Vec<(u8, Vec<u8>)>,
+    board_responses: Vec<(u8, Vec<u8>)>,
+    board_response_envelopes: Vec<(u8, u8, u16)>,
+    response_envelopes: Vec<(u8, u8, u16)>,
     corrupt_chunk: bool,
     extra_pong: bool,
 }
@@ -28,16 +31,27 @@ impl RawFrameTransport for Adapter {
         let sent = board_vm_protocol::decode_frame(request_bytes).map_err(|_| TransportError::Io)?;
         self.requests.push((sent.message_type.0, sent.payload.to_vec()));
         let len = self.board.handle_raw_frame(request_bytes, &mut self.scratch, response).map_err(|_| TransportError::Io)?;
-        let decoded = board_vm_protocol::decode_frame(&response[..len]).map_err(|_| TransportError::Io)?;
-        if decoded.message_type.0 == 0x15 && self.extra_pong {
-            let (flags, message_type, request_id) = (decoded.flags, decoded.message_type, decoded.request_id);
-            let injected = board_vm_protocol::encode_frame(&board_vm_protocol::Frame { flags, message_type, request_id, payload:&[0xA5] }, response).map_err(|_|TransportError::Io)?;
-            let decoded = board_vm_protocol::decode_frame(&response[..injected]).map_err(|_|TransportError::Io)?;
-            self.responses.push((decoded.message_type.0, decoded.payload.to_vec()));
-            return Ok(injected);
-        }
-        self.responses.push((decoded.message_type.0, decoded.payload.to_vec()));
-        Ok(len)
+        let (flags, message_type, request_id) = {
+            let decoded = board_vm_protocol::decode_frame(&response[..len]).map_err(|_| TransportError::Io)?;
+            let payload = decoded.payload.to_vec();
+            self.board_responses.push((decoded.message_type.0, payload));
+            self.board_response_envelopes.push((decoded.flags, decoded.message_type.0, decoded.request_id));
+            (decoded.flags, decoded.message_type, decoded.request_id)
+        };
+        let relayed_len = if message_type.0 == 0x15 && self.extra_pong {
+            board_vm_protocol::encode_frame(&board_vm_protocol::Frame { flags, message_type, request_id, payload:&[0xA5] }, response).map_err(|_|TransportError::Io)?
+        } else if message_type.0 == 0x06 && self.corrupt_chunk {
+            // The board ACKs the changed request verbatim. Record that actual ACK,
+            // then relay the original request payload to isolate the board END guard.
+            let original = board_vm_protocol::decode_frame(request).map_err(|_|TransportError::Io)?;
+            board_vm_protocol::encode_frame(&board_vm_protocol::Frame { flags, message_type, request_id, payload:original.payload }, response).map_err(|_|TransportError::Io)?
+        } else {
+            len
+        };
+        let relayed = board_vm_protocol::decode_frame(&response[..relayed_len]).map_err(|_|TransportError::Io)?;
+        self.response_envelopes.push((relayed.flags, relayed.message_type.0, relayed.request_id));
+        self.responses.push((relayed.message_type.0, relayed.payload.to_vec()));
+        Ok(relayed_len)
     }
 }
 
@@ -49,7 +63,7 @@ const BLINK: [u8; 36] = [
 
 #[test]
 fn literal_blink_stack_trace_ping_stop_and_reset() {
-    let adapter = Adapter { board: LoopbackBoard::new(), scratch: [0; 256], requests: Vec::new(), responses: Vec::new(), corrupt_chunk:false, extra_pong:false };
+    let adapter = Adapter { board: LoopbackBoard::new(), scratch: [0; 256], requests: Vec::new(), responses: Vec::new(), board_responses: Vec::new(), board_response_envelopes: Vec::new(), response_envelopes: Vec::new(), corrupt_chunk:false, extra_pong:false };
     let mut client: BoardVmClient<_, 512, 768, 768> = BoardVmClient::new(adapter);
     client.reset_vm().unwrap();
     assert!(client.transport().board.fake_hal().events().is_empty(), "a fresh idle reset is a successful no-op");
@@ -125,7 +139,7 @@ fn every_run_status_byte_has_the_literal_public_client_outcome() {
 #[test]
 fn crc_guard_rejects_changed_chunk_at_program_end() {
     use board_vm_client::ClientError;
-    let mut client:BoardVmClient<_,512,768,768>=BoardVmClient::new(Adapter{board:LoopbackBoard::new(),scratch:[0;256],requests:Vec::new(),responses:Vec::new(),corrupt_chunk:true,extra_pong:false});
+    let mut client:BoardVmClient<_,512,768,768>=BoardVmClient::new(Adapter{board:LoopbackBoard::new(),scratch:[0;256],requests:Vec::new(),responses:Vec::new(),board_responses:Vec::new(),board_response_envelopes:Vec::new(),response_envelopes:Vec::new(),corrupt_chunk:true,extra_pong:false});
     client.hello(0x01020304).unwrap(); client.query_caps().unwrap();
     let original=BLINK.to_vec(); let mut sent=original.clone(); sent[10]^=1;
     assert_ne!(sent,original,"the injected PROGRAM_CHUNK differs while BEGIN CRC stays fixed");
@@ -135,6 +149,10 @@ fn crc_guard_rejects_changed_chunk_at_program_end() {
     assert_eq!(sent.1,[&[0x01,0x00,0x00,0x00,0x00,0x00,0x24][..], &BLINK[..10], &[BLINK[10]^1][..], &BLINK[11..]].concat(),"PROGRAM_CHUNK differs only at literal pin byte 10");
     assert_eq!(client.transport().requests.iter().find(|(kind,_)|*kind==0x05).unwrap().1,vec![0x01,0x00,0x01,0x24,0x00,0x00,0x00,0x9E,0x94,0xD6,0xBA],"PROGRAM_BEGIN retains independent literal CRC");
     assert_eq!(client.transport().requests.iter().map(|(kind,_)|*kind).collect::<Vec<_>>(),vec![0x01,0x03,0x05,0x06,0x07],"valid one-chunk exchange reaches PROGRAM_END");
+    assert_eq!(client.transport().board_responses[3].1,[&[0x01,0x00,0x00,0x00,0x00,0x00,0x24][..], &BLINK[..10], &[BLINK[10]^1][..], &BLINK[11..]].concat(),"board's actual CHUNK ACK echoes the changed module byte");
+    assert_eq!(client.transport().responses[3].1,[&[0x01,0x00,0x00,0x00,0x00,0x00,0x24][..], BLINK.as_slice()].concat(),"isolating relay restores only the original ACK payload");
+    assert_eq!(client.transport().board_response_envelopes[3],(board_vm_protocol::FLAG_IS_RESPONSE,0x06,4),"board CHUNK ACK has the expected response envelope");
+    assert_eq!(client.transport().response_envelopes[3],client.transport().board_response_envelopes[3],"relay preserves response flags, type, and request ID");
     match result {
         Err(ClientError::Board(error)) => { assert_eq!(error.code,0x0200); assert_eq!(error.request_id,5); assert_eq!(error.program_id,0xFFFF); assert_eq!(error.bytecode_offset,0xFFFF_FFFF); assert_eq!(error.message,"invalid program"); }
         other => panic!("PROGRAM_END CRC guard rejects changed chunk: {other:?}"),
@@ -146,7 +164,7 @@ fn crc_guard_rejects_changed_chunk_at_program_end() {
 fn ping_rejects_nonempty_legacy_pong() {
     use board_vm_client::ClientError;
     use board_vm_protocol::ProtocolError;
-    let mut client:BoardVmClient<_,512,768,768>=BoardVmClient::new(Adapter{board:LoopbackBoard::new(),scratch:[0;256],requests:Vec::new(),responses:Vec::new(),corrupt_chunk:false,extra_pong:true});
+    let mut client:BoardVmClient<_,512,768,768>=BoardVmClient::new(Adapter{board:LoopbackBoard::new(),scratch:[0;256],requests:Vec::new(),responses:Vec::new(),board_responses:Vec::new(),board_response_envelopes:Vec::new(),response_envelopes:Vec::new(),corrupt_chunk:false,extra_pong:true});
     client.hello(0x01020304).unwrap();
     assert_eq!(client.ping(),Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch)),"PING rejects extra PONG payload byte");
     assert_eq!(client.transport().responses.last().unwrap(),&(0x15,vec![0xA5]),"injected PONG is framed with a valid outer CRC");
