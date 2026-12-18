@@ -74,6 +74,8 @@ export {
   collectTokens,
   RELEX_CAP_FACTOR,
   RELEX_CAP_BASE,
+  RELEX_WORK_FACTOR,
+  RELEX_WORK_BASE,
 } from "./grammar-parser.js";
 
 // F12: tokens on demand, re-readable in another lexer mode

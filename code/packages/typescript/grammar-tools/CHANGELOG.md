@@ -15,7 +15,8 @@ All notable changes to this package will be documented in this file.
   target listed among its own sources, two rules for one (target, source)
   pair (the mode would depend on rule order), and more than
   `MAX_RELEX_RULES` (4096) rules, `MAX_RELEX_FROM` (64) sources or 4096
-  characters on a line. Parsing splits on whitespace and `|` rather than
+  characters on a line. `EOF` and `LEX_ERROR` cannot appear in a rule.
+  Parsing splits on whitespace and `|` rather than
   using a backtracking regex. `validateParserGrammar` reports undefined
   tokens; `crossValidate` reports undefined tokens and modes (own groups
   only, so `toString` is not a mode). `compileParserGrammar` emits the

@@ -20,6 +20,8 @@ import {
   LexerTokenSource,
   RELEX_CAP_BASE,
   RELEX_CAP_FACTOR,
+  RELEX_WORK_BASE,
+  RELEX_WORK_FACTOR,
   collectTokens,
   type ASTNode,
   type ResumableLexer,
@@ -246,6 +248,111 @@ describe("the re-lex cap", () => {
       ...fewer.map((name) => `${name} = SLASH NUMBER ;`),
     ].join("\n"));
     expect(leaves(parseLazily("/b/", ok))).toEqual(["REGEX:/b/"]);
+  });
+});
+
+describe("separated repetition", () => {
+  it("undoes a separator's re-read when no element follows it", () => {
+    // `.grammar` text cannot spell `{ x // sep }` yet, so build the rule.
+    // list = { NAME // SLASH }+ ; rest = REGEX SEMI | SLASH NUMBER SLASH SEMI
+    // On `a /1/;` the separator re-reads `/1/` as SLASH, then NUMBER is no
+    // NAME, so the repetition stops; `rest` must see the original REGEX.
+    const grammar: ParserGrammar = {
+      version: 0,
+      relex: [{ target: "SLASH", from: ["REGEX"], mode: "div", lineNumber: 1 }],
+      rules: [
+        {
+          name: "program",
+          lineNumber: 2,
+          body: {
+            type: "sequence",
+            elements: [
+              { type: "rule_reference", name: "list" },
+              { type: "rule_reference", name: "rest" },
+            ],
+          },
+        },
+        {
+          name: "list",
+          lineNumber: 3,
+          body: {
+            type: "separated_repetition",
+            element: { type: "token_reference", name: "NAME" },
+            separator: { type: "token_reference", name: "SLASH" },
+            atLeastOne: true,
+          },
+        },
+        {
+          name: "rest",
+          lineNumber: 4,
+          body: {
+            type: "alternation",
+            choices: [
+              {
+                type: "sequence",
+                elements: [
+                  { type: "token_reference", name: "REGEX" },
+                  { type: "token_reference", name: "SEMI" },
+                ],
+              },
+              {
+                type: "sequence",
+                elements: [
+                  { type: "token_reference", name: "SLASH" },
+                  { type: "token_reference", name: "NUMBER" },
+                  { type: "token_reference", name: "SLASH" },
+                  { type: "token_reference", name: "SEMI" },
+                ],
+              },
+            ],
+          },
+        },
+      ],
+    } as unknown as ParserGrammar;
+    const lazy = leaves(parseLazily("a /1/;", grammar));
+    const fromArray = leaves(new GrammarParser(new GrammarLexer("a /1/;", TOKENS).tokenize(), grammar).parse());
+    expect(fromArray).toEqual(["NAME:a", "REGEX:/1/", "SEMI:;"]);
+    expect(lazy).toEqual(fromArray);
+  });
+});
+
+describe("cost", () => {
+  function timeParse(statements: number): number {
+    const source = "a / b / c;\n".repeat(statements);
+    const start = performance.now();
+    const ast = parseLazily(source);
+    const elapsed = performance.now() - start;
+    expect(collectTokens(ast).filter((t) => t.type === "SLASH")).toHaveLength(2 * statements);
+    return elapsed;
+  }
+
+  it("stays linear with one correction per statement", () => {
+    // Each `/ b /` is first lexed as REGEX and corrected. Quadratic memo
+    // invalidation took 16 s for 16,000 statements; doubling the input
+    // must not come near quadrupling the time.
+    // 4x the input: linear is about 4x the time, quadratic about 16x. The
+    // best of three runs keeps a slow CI machine's noise out.
+    const best = (n: number): number => Math.min(timeParse(n), timeParse(n), timeParse(n));
+    timeParse(500); // warm up
+    const small = Math.max(best(2000), 1);
+    const large = best(8000);
+    expect(large / small).toBeLessThan(9);
+  });
+
+  it("fails closed when re-reading costs more than the work budget", () => {
+    // A token source that reports huge lexing work trips the budget on the
+    // first attempt; a parse never runs past it.
+    const inner = new LexerTokenSource(new GrammarLexer("a /b/ c;", TOKENS), ["REGEX"]);
+    const expensive = {
+      tokenAt: (i: number) => inner.tokenAt(i),
+      relexAt: (i: number, mode: string) => inner.relexAt(i, mode),
+      undo: (record: Parameters<typeof inner.undo>[0]) => inner.undo(record),
+      relexableCount: () => inner.relexableCount(),
+      tokensSeen: () => inner.tokensSeen(),
+      lexedCount: () => RELEX_WORK_FACTOR * inner.tokensSeen() + RELEX_WORK_BASE + 1,
+    };
+    const parser = new GrammarParser([], WITH_RELEX, { _source: expensive });
+    expect(() => parser.parse()).toThrow(/Re-lex work budget exceeded/);
   });
 });
 

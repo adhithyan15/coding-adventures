@@ -228,11 +228,23 @@ into code.
 
 ### 7. Cost and denial of service
 
-- One re-lex costs O(1) plus lazy re-lexing of whatever suffix the parser goes
-  on to read. A memo invalidation is O(memo size).
+- One re-lex costs a rewind, lazy re-lexing of whatever suffix the parser
+  goes on to read, and moving the memo entries it makes stale.
+- **Each re-read must cost what it changes, not what exists.** A scan of the
+  whole memo per re-read (O(rules × tokens)) made valid input with one
+  correction per statement quadratic: 16,000 statements took 16 s in the
+  TypeScript port's first draft. Memo entries are therefore also filed by
+  `maxExamined`, and invalidation visits only the buckets at or past the
+  re-read. Overrides are kept sorted by index, and snapshots in an array
+  truncated by length. The same input now parses in about 0.25 s, and a
+  test checks that 4× the input takes well under 9× the time.
 - Backtracking can re-lex the same index more than once. Cap the total at
   `4 × (relexable tokens) + 64` re-lexes. Going over the cap fails closed with
   a parse error, never a guess.
+- The attempt cap bounds how many re-reads happen, not what each costs, so
+  a **work budget** bounds the total too: tokens lexed (re-lexing included),
+  memo buckets visited and entries moved may not exceed
+  `64 × (tokens seen) + 65536`. Going over fails closed.
 - With the F10 guess in place, real files need re-lexing only after
   mispredicted `}`/`)` slashes, which is rare.
 

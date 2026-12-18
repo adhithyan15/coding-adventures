@@ -25,7 +25,17 @@ All notable changes to the `@coding-adventures/parser` package will be documente
     undoing it drops the entries computed from the new tokens and puts
     those back. Left-recursion guards are never moved.
   - Attempts are capped at `RELEX_CAP_FACTOR x relexable tokens +
-    RELEX_CAP_BASE` (4 and 64); past it the parse fails closed.
+    RELEX_CAP_BASE` (4 and 64), and their total work (tokens lexed, memo
+    buckets visited, entries moved) at `RELEX_WORK_FACTOR x tokens seen +
+    RELEX_WORK_BASE` (64 and 65536); past either the parse fails closed.
+  - Each re-read costs what it changes: memo entries are also filed by
+    `maxExamined` (`PackratMemo`, indexed only for lazy parsers), overrides
+    are kept sorted by index and snapshots in a length-truncated array.
+    Security review found the first draft quadratic (16,000 corrected
+    statements took 16 s); they now take about 0.25 s, and a test checks
+    that 4x the input stays under 9x the time.
+  - A separated repetition undoes its separator's re-read when no element
+    follows the separator.
   - `LEX_ERROR` tokens never match a token reference or a literal.
   - Pre-parse hooks are refused with `withLexer`.
   - Parsers built from token arrays behave exactly as before; their token

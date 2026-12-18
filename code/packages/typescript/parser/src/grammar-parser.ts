@@ -51,6 +51,7 @@ import type {
   ParserGrammar,
 } from "@coding-adventures/grammar-tools";
 
+import { PackratMemo } from "./packrat-memo.js";
 import {
   LexerTokenSource,
   type RelexUndo,
@@ -170,6 +171,17 @@ interface MemoEntry {
 export const RELEX_CAP_FACTOR = 4;
 export const RELEX_CAP_BASE = 64;
 
+/**
+ * F12 work budget. The attempt cap bounds how many re-reads happen, not
+ * what each costs: rewinding, re-lexing the suffix the parser goes on to
+ * read, and moving memo entries. Their total (tokens lexed, memo buckets
+ * visited, entries moved) may not exceed `RELEX_WORK_FACTOR x (tokens
+ * seen) + RELEX_WORK_BASE`. A forward parse with a correction per
+ * statement stays far below it; past it the parse fails closed.
+ */
+export const RELEX_WORK_FACTOR = 64;
+export const RELEX_WORK_BASE = 65536;
+
 // =============================================================================
 // THE GRAMMAR-DRIVEN PARSER
 // =============================================================================
@@ -218,6 +230,9 @@ export class GrammarParser {
   /** F12: re-lex attempts so far, for the cap. */
   private relexAttempts = 0;
 
+  /** F12: memo work (buckets visited, entries moved), for the work budget. */
+  private relexWork = 0;
+
   /** F12: highest token index looked at by the computation in progress. */
   private examined = 0;
   private readonly grammar: ParserGrammar;
@@ -231,7 +246,7 @@ export class GrammarParser {
   private readonly newlinesSignificant: boolean;
 
   /** Packrat memoization cache: [ruleIndex, position] -> MemoEntry. */
-  private readonly memo: Map<string, MemoEntry>;
+  private readonly memo: PackratMemo<MemoEntry>;
 
   /** Furthest position reached during parsing. */
   private furthestPos: number;
@@ -263,7 +278,7 @@ export class GrammarParser {
     this.relexModes = relexModes;
     this.grammar = grammar;
     this.pos = 0;
-    this.memo = new Map();
+    this.memo = new PackratMemo(this.source !== null);
     this.furthestPos = 0;
     this.furthestExpected = [];
     this.trace = options?.trace ?? false;
@@ -468,9 +483,10 @@ export class GrammarParser {
       );
     }
     this.relexAttempts += 1;
+    this.checkWorkBudget(found);
 
     const { token, undo } = this.source.relexAt(this.pos, mode);
-    if (token.type !== expectedType) {
+    if (token.type !== expectedType || token.type === LEX_ERROR) {
       // Not this reading either. Undoing restores the exact old tokens, and
       // nothing was computed in between, so no memo entry is affected.
       this.source.undo(undo);
@@ -513,12 +529,22 @@ export class GrammarParser {
    * them still relies on them, and its finished result replaces them.
    */
   private takeStale(index: number): Array<[string, MemoEntry]> {
-    const stale: Array<[string, MemoEntry]> = [];
-    for (const [key, entry] of this.memo) {
-      if (!entry.inProgress && entry.maxExamined >= index) stale.push([key, entry]);
+    const { taken, work } = this.memo.takeFrom(index);
+    this.relexWork += work + taken.length;
+    return taken;
+  }
+
+  /** Fail closed once re-reading has cost more than the budget allows. */
+  private checkWorkBudget(at: Token): void {
+    const source = this.source!;
+    const budget = RELEX_WORK_FACTOR * source.tokensSeen() + RELEX_WORK_BASE;
+    const spent = this.relexWork + source.lexedCount();
+    if (spent > budget) {
+      throw new GrammarParseError(
+        `Re-lex work budget exceeded (${spent} > ${budget}); the input is too ambiguous to parse`,
+        at,
+      );
     }
-    for (const [key] of stale) this.memo.delete(key);
-    return stale;
   }
 
   /** Failure information recorded at or past `index` described other tokens. */
@@ -864,6 +890,8 @@ export class GrammarParser {
         const children: Array<ASTNode | Token> = [...first];
         while (true) {
           const saveSep = this.pos;
+          // F12: a separator re-read without a following element is undone.
+          const sepMark = this.undoLog.length;
           const sep = this.matchElement(element.separator);
           if (sep === null) {
             this.pos = saveSep;
@@ -871,6 +899,7 @@ export class GrammarParser {
           }
           const next = this.matchElement(element.element);
           if (next === null) {
+            this.rollback(sepMark);
             this.pos = saveSep;
             break;
           }

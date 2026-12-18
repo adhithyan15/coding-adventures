@@ -92,6 +92,8 @@ describe("parsing the relex: section", () => {
     ["  SLASH from REGEX | REGEX in mode div", /listed twice/],
     ["  SLASH from SLASH | REGEX in mode div", /re-read as itself/],
     ["  SLASH from in mode div", /no 'in mode MODE'/],
+    ["  LEX_ERROR from REGEX in mode div", /'LEX_ERROR' cannot take part/],
+    ["  SLASH from EOF in mode div", /'EOF' cannot take part/],
   ];
   for (const [line, why] of malformed) {
     it(`rejects ${JSON.stringify(line.trim())}`, () => {

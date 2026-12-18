@@ -349,6 +349,12 @@ export const MAX_RELEX_FROM = 64;
 const MAX_RELEX_LINE = 4096;
 
 const RELEX_TERMINAL = /^[A-Z_][A-Z0-9_]*$/;
+
+/**
+ * Token types a relex rule may not name: EOF ends the stream, and
+ * LEX_ERROR (text that lexed as nothing) must never be accepted.
+ */
+const RELEX_RESERVED = new Set(["EOF", "LEX_ERROR"]);
 const RELEX_MODE = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 /**
@@ -476,6 +482,9 @@ function parseRelexLine(body: string, lineNumber: number): RelexRule {
   }
   if (from.includes(target)) {
     throw bad(`'${target}' cannot be re-read as itself`);
+  }
+  for (const name of [target, ...from]) {
+    if (RELEX_RESERVED.has(name)) throw bad(`'${name}' cannot take part in a relex rule`);
   }
   return { target, from, mode, lineNumber };
 }

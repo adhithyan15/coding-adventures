@@ -86,6 +86,10 @@ export interface TokenSource {
   undo(record: RelexUndo): void;
   /** Distinct tokens seen so far whose kind may be re-read; sizes the re-lex cap. */
   relexableCount(): number;
+  /** Distinct token indices lexed so far (one past the highest); sizes the work budget. */
+  tokensSeen(): number;
+  /** Tokens lexed so far, re-lexing included; counts against the work budget. */
+  lexedCount(): number;
 }
 
 /** A `TokenSource` that lexes lazily with a `ResumableLexer`. */
@@ -95,10 +99,21 @@ export class LexerTokenSource<S> implements TokenSource {
 
   /** Cached tokens: token[i] for i < buffer.length. */
   private readonly buffer: Token[] = [];
-  /** Lexer state before token i, for tokens that may be re-read. */
-  private readonly snapshots = new Map<number, S>();
-  /** Token index -> lexer mode to read it in. */
-  private readonly overrides = new Map<number, string>();
+  /**
+   * Lexer state before token i, for tokens that may be re-read; a sparse
+   * array, so dropping everything from i on is `length = i`.
+   */
+  private readonly snapshots: Array<S | undefined> = [];
+  /**
+   * The override map as two parallel arrays sorted by token index, so
+   * "the overrides from i on" is a binary search and a slice. (A Map plus
+   * a scan made every re-read cost O(overrides): quadratic on a file with
+   * one correction per statement.)
+   */
+  private readonly overrideAt: number[] = [];
+  private readonly overrideMode: string[] = [];
+  /** nextToken calls so far. */
+  private lexed = 0;
   /** Index of the EOF token in the buffer, or -1 if not reached. */
   private eofIndex = -1;
   /** One past the highest index ever lexed; refills below it are not new. */
@@ -123,19 +138,22 @@ export class LexerTokenSource<S> implements TokenSource {
 
   relexAt(index: number, mode: string): { token: Token; undo: RelexUndo } {
     this.fill(index);
-    if (index >= this.buffer.length || !this.snapshots.has(index)) {
+    if (index >= this.buffer.length || this.snapshots[index] === undefined) {
       throw new Error(`relexAt: token ${index} cannot be re-read`);
     }
-    const saved = this.overridesFrom(index);
-    for (const [k] of saved) this.overrides.delete(k);
-    this.overrides.set(index, mode);
+    const saved = this.cutOverridesFrom(index);
+    this.overrideAt.push(index);
+    this.overrideMode.push(mode);
     this.truncate(index);
     return { token: this.tokenAt(index), undo: { index, saved } };
   }
 
   undo(record: RelexUndo): void {
-    for (const [k] of this.overridesFrom(record.index)) this.overrides.delete(k);
-    for (const [k, mode] of record.saved) this.overrides.set(k, mode);
+    this.cutOverridesFrom(record.index);
+    for (const [k, mode] of record.saved) {
+      this.overrideAt.push(k);
+      this.overrideMode.push(mode);
+    }
     this.truncate(record.index);
   }
 
@@ -143,16 +161,26 @@ export class LexerTokenSource<S> implements TokenSource {
     return this.relexableSeen;
   }
 
+  tokensSeen(): number {
+    return this.highWater;
+  }
+
+  lexedCount(): number {
+    return this.lexed;
+  }
+
   /** Lex until the buffer holds `index` or EOF. */
   private fill(index: number): void {
     while (this.buffer.length <= index && this.eofIndex < 0) {
       const at = this.buffer.length;
       const before = this.lexer.snapshot();
-      const token = this.lexer.nextToken(this.overrides.get(at) ?? null);
+      const mode = this.modeAt(at);
+      const token = this.lexer.nextToken(mode);
+      this.lexed += 1;
       this.buffer.push(token);
       const kindRelexable = this.relexable.has(token.type);
-      if (kindRelexable || this.overrides.has(at)) {
-        this.snapshots.set(at, before);
+      if (kindRelexable || mode !== null) {
+        this.snapshots[at] = before;
       }
       if (at >= this.highWater) {
         this.highWater = at + 1;
@@ -169,22 +197,43 @@ export class LexerTokenSource<S> implements TokenSource {
    */
   private truncate(index: number): void {
     this.fill(index);
-    const before = this.snapshots.get(index);
+    const before = this.snapshots[index];
     if (before === undefined) {
       throw new Error(`relex: no lexer state recorded before token ${index}`);
     }
     this.lexer.restore(before);
     this.buffer.length = index;
-    for (const k of [...this.snapshots.keys()]) {
-      if (k >= index) this.snapshots.delete(k);
-    }
+    if (this.snapshots.length > index) this.snapshots.length = index;
     if (this.eofIndex >= index) this.eofIndex = -1;
   }
 
-  /** Override entries at `index` and after, in index order. */
-  private overridesFrom(index: number): Array<readonly [number, string]> {
-    return [...this.overrides.entries()]
-      .filter(([k]) => k >= index)
-      .sort((a, b) => a[0] - b[0]);
+  /** First position in `overrideAt` whose index is >= `index`. */
+  private overrideSearch(index: number): number {
+    let lo = 0;
+    let hi = this.overrideAt.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (this.overrideAt[mid] < index) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  }
+
+  /** The mode token `index` is read in: its override, or null. */
+  private modeAt(index: number): string | null {
+    const k = this.overrideSearch(index);
+    return k < this.overrideAt.length && this.overrideAt[k] === index ? this.overrideMode[k] : null;
+  }
+
+  /** Remove and return the overrides at `index` and after, in index order. */
+  private cutOverridesFrom(index: number): Array<readonly [number, string]> {
+    const k = this.overrideSearch(index);
+    const cut: Array<readonly [number, string]> = [];
+    for (let j = k; j < this.overrideAt.length; j++) {
+      cut.push([this.overrideAt[j], this.overrideMode[j]]);
+    }
+    this.overrideAt.length = k;
+    this.overrideMode.length = k;
+    return cut;
   }
 }
