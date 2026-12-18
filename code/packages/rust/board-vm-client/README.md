@@ -66,3 +66,15 @@ or consume another response after that refusal.
 The crate has no direct operating-system, network, process, clock, or hardware
 capabilities. Those belong to the `RawFrameTransport` implementation supplied
 by the application.
+
+## Literal upload reply oracle
+
+The integration test `tests/upload_reply_oracle.rs` covers the existing PROGRAM_CHUNK program-id, offset, and byte-length checks and the PROGRAM_END program-id check, using literal request and reply frames. It does not cover PROGRAM_BEGIN echo validation or exact PROGRAM_CHUNK byte comparison; those remain separate correctness work.
+
+Run the client integration suite and lint with:
+
+```sh
+cargo test --frozen -j1 -p board-vm-client --all-targets -- --test-threads=1
+cargo test --frozen -j1 -p board-vm-client --all-targets --release -- --test-threads=1
+cargo clippy --frozen -j1 -p board-vm-client --all-targets -- -Dwarnings -Dunknown-lints
+```

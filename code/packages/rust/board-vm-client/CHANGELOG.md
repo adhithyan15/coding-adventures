@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add a literal upload-reply integration oracle for the existing PROGRAM_CHUNK id, offset, and byte-length checks and PROGRAM_END id check. BEGIN echo fields and exact CHUNK byte comparison remain separate open correctness work. Debug and release client all-targets commands are documented in the README.
+
 - Add a public literal software-stack oracle for the Rust client and loopback board. It checks the BVM1 36-byte blink upload and CRC, HELLO/CAPS values, RUN/STOP/reset lifecycle, FakeHal events and elapsed time, and the permitted legacy empty PING/PONG exchange. Finite checks cover every selected-version byte, nonce boundaries and one-bit mismatches, every RUN status byte, and every GPIO mode byte. The isolated single-guard CRC, PONG-length, and RESET cleanup controls document their exact failure assertions; hardware and full-workspace qualification are outside this scope.
 
 - Scope the RESET source-mutant anchor to the full `RESET_VM` exchange and
