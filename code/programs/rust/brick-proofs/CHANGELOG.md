@@ -101,3 +101,17 @@ A re-review reached `validated` three ways; each is closed and has a test that f
 - `conform --chip` judges each cited brick among all registered bricks (the committed lock pins all).
 - Tests that assumed one brick (`test_chip`, `test_cli`, `test_conform`, `test_independence`,
   `test_index`) now expect two; new `tests/test_vga_timing.rs`.
+
+### B14 round 2
+
+- Third twin `8 x 5` (a power-of-two line, no back porch, front porches); sixth sabotage
+  `out-of-range-no-wrap` (only the every-state claims are run for it; the step claim under the
+  invariant accepts it, asserted in `tests/test_vga_timing.rs`).
+- `BrickProof::time_dependent()`: row 6b is declared, never opt-in; a declared brick with no
+  parts, or parts without the declaration, is `pattern-failed`.  Only parts 2 and 3 are accepted,
+  part 2 at most `exhaustive`, part 3 at most `tested`.  Part 1 prints "from every state" only with
+  the rows that earn it, else "under the invariant".
+- Part 2 also reads the porches and the picture off the machine's waveform and enumerates every
+  state of each registered set (the next `h` below `h_total`; the next `v` below `v_total` at a
+  line end).  Part 3 says it starts from the all-ones state.
+- A `kind reset` row that matches no registered set is a `spec-digest` failure.

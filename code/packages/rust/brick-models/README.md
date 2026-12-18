@@ -41,4 +41,4 @@ Evidence labels used by the receipts: tested, exhaustive, checked.
 `vga_timing` has two independent oracles besides the `BvDomain` model: a state machine of `if` chains
 (`machine_pins`, `machine_next`) and a counter-free closed form (`frame_pins`, `shape`).
 `check_sequence` runs the machine for two frames against the closed form (part 2 of the ING05 2.10
-pattern).  `Fault` selects the five named model sabotages.
+pattern).  `Fault` selects the six named model sabotages.

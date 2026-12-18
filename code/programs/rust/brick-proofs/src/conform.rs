@@ -1089,11 +1089,18 @@ pub fn check_spec_digest(b: &dyn BrickProof, text: &str) -> Vec<Reason> {
     for line in text.lines().filter(|l| l.starts_with("claim ")) {
         let id = line.split(' ').nth(1).unwrap_or("?");
         let digest = if word_after(line, "kind") == Some("reset") {
-            reset_want
-                .iter()
-                .find(|(p, _)| id.starts_with(p.as_str()))
-                .map(|(_, d)| d.as_str())
-                .unwrap_or(want.as_str())
+            // A reset row is bound to the initial state of one registered set; a row that names
+            // no registered set has nothing to be compared with, and is a failure, not a pass
+            // against the bare digest.
+            match reset_want.iter().find(|(p, _)| id.starts_with(p.as_str())) {
+                Some((_, d)) => d.as_str(),
+                None => {
+                    found.push(Reason::SpecDigest(format!(
+                        "reset row {id} matches no registered parameter set"
+                    )));
+                    continue;
+                }
+            }
         } else {
             want.as_str()
         };
@@ -1302,8 +1309,25 @@ pub fn check_roles(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> Vec<Reason> 
 /// A brick with no pattern (`pattern()` is empty) has no such row.  Returns the failures and the
 /// report lines.
 pub fn row6b_pattern(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> (Vec<Reason>, Vec<String>) {
+    let declared = b.time_dependent();
     let parts = match b.pattern() {
-        Ok(p) if p.is_empty() => return (Vec::new(), Vec::new()),
+        Ok(p) if p.is_empty() && !declared => return (Vec::new(), Vec::new()),
+        Ok(p) if p.is_empty() => {
+            return (
+                vec![Reason::PatternFailed(
+                    "the brick is declared time-dependent but its pattern has no parts".to_string(),
+                )],
+                Vec::new(),
+            )
+        }
+        Ok(_) if !declared => {
+            return (
+                vec![Reason::PatternFailed(
+                    "the brick reports a pattern but is not declared time-dependent".to_string(),
+                )],
+                Vec::new(),
+            )
+        }
         Ok(p) => p,
         Err(e) => return (vec![Reason::PatternFailed(e)], Vec::new()),
     };
@@ -1312,6 +1336,10 @@ pub fn row6b_pattern(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> (Vec<Reaso
     // Part 1, from the rows.
     let mut part1 = Rung::Checked;
     let (mut real, mut twin) = (0, 0);
+    // Whether every set has the row that earns the words "from every state": a SAT row with a
+    // DRAT certificate and neither an invariant nor an environment (real), or a row enumerated
+    // over the full domain (twin).  Otherwise the evidence is "under the invariant".
+    let mut every_state = true;
     for s in b.sets() {
         let rows: Vec<_> = claims
             .iter()
@@ -1321,6 +1349,12 @@ pub fn row6b_pattern(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> (Vec<Reaso
         let sat = rows.iter().any(|r| {
             r.method == "sat-drat"
                 && (word_after(&r.text, "kind") == Some("step-equiv") || r.id.ends_with("/miter"))
+        });
+        let sat_all = rows.iter().any(|r| {
+            r.method == "sat-drat"
+                && word_after(&r.text, "kind") == Some("block")
+                && word_after(&r.text, "inv") == Some("-")
+                && word_after(&r.text, "env") == Some("-")
         });
         let enumerated = rows
             .iter()
@@ -1334,6 +1368,7 @@ pub fn row6b_pattern(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> (Vec<Reaso
                         s.params
                     )));
                 }
+                every_state &= sat_all;
             }
             Role::Twin => {
                 twin += 1;
@@ -1343,19 +1378,46 @@ pub fn row6b_pattern(b: &dyn BrickProof, claims: &[VerifiedClaim]) -> (Vec<Reaso
                         s.params
                     )));
                 }
+                every_state &= enumerated;
                 part1 = part1.min(Rung::Exhaustive);
             }
         }
     }
+    let scope = if every_state {
+        "from every state"
+    } else {
+        "under the invariant"
+    };
     lines.push(format!(
-        "pattern part 1 [checked for the {real} real set(s), exhaustive for the {twin} twin(s)]: the netlist equals the spec machine from every state (receipt rows)"
+        "pattern part 1 [checked for the {real} real set(s), exhaustive for the {twin} twin(s)]: the netlist equals the spec machine {scope} (receipt rows)"
     ));
     let mut weakest = part1;
     let mut seen = vec![1u8];
     for part in &parts {
-        if part.part < 2 || seen.contains(&part.part) {
+        // Part 1 is read from the rows; only parts 2 and 3 are the brick's word, each once, and
+        // each at no more than the rung its method can earn: a run of a machine over a finite
+        // grid is `exhaustive` at best, a simulation from reset is `tested`.
+        let cap = match part.part {
+            2 => Some(Rung::Exhaustive),
+            3 => Some(Rung::Tested),
+            _ => None,
+        };
+        match cap {
+            None => found.push(Reason::PatternFailed(format!(
+                "part {} is not part 2 or 3",
+                part.part
+            ))),
+            Some(cap) if part.rung > cap => found.push(Reason::PatternFailed(format!(
+                "part {} claims {} but its method earns at most {}",
+                part.part,
+                part.rung.word(),
+                cap.word()
+            ))),
+            Some(_) => {}
+        }
+        if seen.contains(&part.part) {
             found.push(Reason::PatternFailed(format!(
-                "part {} is reported twice or is not part 2 or 3",
+                "part {} is reported twice",
                 part.part
             )));
         }
