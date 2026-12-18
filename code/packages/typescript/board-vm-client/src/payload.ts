@@ -29,6 +29,23 @@ export interface Ping {
 
 export type Pong = Ping;
 
+export interface ProgramBegin {
+  readonly programId: number;
+  readonly format: 1;
+  readonly totalLen: number;
+  readonly programCrc32: number;
+}
+
+export interface ProgramChunk {
+  readonly programId: number;
+  readonly offset: number;
+  readonly bytes: Uint8Array;
+}
+
+export interface ProgramEnd {
+  readonly programId: number;
+}
+
 export interface CapabilityDescriptor {
   readonly id: number;
   readonly version: number;
@@ -139,6 +156,107 @@ export function encodePong(value: Pong, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD):
 
 export function decodePong(input: Uint8Array, maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): Pong {
   return decodePing(input, maxPayload);
+}
+
+export function encodeProgramBegin(
+  value: ProgramBegin,
+  maxPayload = DEFAULT_MAX_FRAME_PAYLOAD,
+): Uint8Array {
+  const max = requireFrameLimit(maxPayload);
+  const fields = requireObjectFields(value, ["programId", "format", "totalLen", "programCrc32"], "PROGRAM_BEGIN");
+  const programId = requireU16(fields.programId, "PROGRAM_BEGIN programId");
+  const format = requireByte(fields.format, "PROGRAM_BEGIN format");
+  if (format !== 0x01) throw new BoardVmError("UnsupportedValue", "unsupported PROGRAM_BEGIN format", format);
+  const totalLen = requireU32(fields.totalLen, "PROGRAM_BEGIN totalLen");
+  const programCrc32 = requireU32(fields.programCrc32, "PROGRAM_BEGIN programCrc32");
+  if (11 > max) throw new BoardVmError("PayloadTooLarge", "PROGRAM_BEGIN payload exceeds maxFramePayload");
+  const out = new Uint8Array(11);
+  writeU16LE(out, 0, programId);
+  out[2] = format;
+  writeU32LE(out, 3, totalLen);
+  writeU32LE(out, 7, programCrc32);
+  return out;
+}
+
+export function decodeProgramBegin(
+  input: Uint8Array,
+  maxPayload = DEFAULT_MAX_FRAME_PAYLOAD,
+): ProgramBegin {
+  const reader = new PayloadReader(input, maxPayload);
+  const programId = reader.u16();
+  const format = reader.u8();
+  if (format !== 0x01) throw new BoardVmError("UnsupportedValue", "unsupported PROGRAM_BEGIN format", format);
+  const totalLen = reader.u32();
+  const programCrc32 = reader.u32();
+  reader.finish();
+  return { programId, format: 0x01, totalLen, programCrc32 };
+}
+
+export function encodeProgramChunk(
+  value: ProgramChunk,
+  maxPayload = DEFAULT_MAX_FRAME_PAYLOAD,
+): Uint8Array {
+  const max = requireFrameLimit(maxPayload);
+  const fields = requireObjectFields(value, ["programId", "offset", "bytes"], "PROGRAM_CHUNK");
+  const programId = requireU16(fields.programId, "PROGRAM_CHUNK programId");
+  const offset = requireU32(fields.offset, "PROGRAM_CHUNK offset");
+  const input = fields.bytes;
+  assertUint8Array(input, "PROGRAM_CHUNK bytes");
+  const byteLength = uint8ArrayLength(input);
+  const prefixLength = ulebByteLength(byteLength);
+  const size = 6 + prefixLength + byteLength;
+  if (size > max) throw new BoardVmError("PayloadTooLarge", "PROGRAM_CHUNK payload exceeds maxFramePayload");
+  const bytes = copyUint8Array(input, byteLength);
+  const out = new Uint8Array(size);
+  writeU16LE(out, 0, programId);
+  writeU32LE(out, 2, offset);
+  writeBytes(out, 6, bytes);
+  return out;
+}
+
+export function decodeProgramChunk(
+  input: Uint8Array,
+  maxPayload = DEFAULT_MAX_FRAME_PAYLOAD,
+): ProgramChunk {
+  const reader = new PayloadReader(input, maxPayload);
+  const programId = reader.u16();
+  const offset = reader.u32();
+  const bytes = reader.byteArray();
+  reader.finish();
+  return { programId, offset, bytes };
+}
+
+export function encodeProgramEnd(
+  value: ProgramEnd,
+  maxPayload = DEFAULT_MAX_FRAME_PAYLOAD,
+): Uint8Array {
+  const max = requireFrameLimit(maxPayload);
+  const fields = requireObjectFields(value, ["programId"], "PROGRAM_END");
+  const programId = requireU16(fields.programId, "PROGRAM_END programId");
+  if (2 > max) throw new BoardVmError("PayloadTooLarge", "PROGRAM_END payload exceeds maxFramePayload");
+  const out = new Uint8Array(2);
+  writeU16LE(out, 0, programId);
+  return out;
+}
+
+export function decodeProgramEnd(
+  input: Uint8Array,
+  maxPayload = DEFAULT_MAX_FRAME_PAYLOAD,
+): ProgramEnd {
+  const reader = new PayloadReader(input, maxPayload);
+  const result = { programId: reader.u16() };
+  reader.finish();
+  return result;
+}
+
+export function maxProgramChunkBytes(maxPayload = DEFAULT_MAX_FRAME_PAYLOAD): number | undefined {
+  const max = requireFrameLimit(maxPayload);
+  if (max < 7) return undefined;
+  let candidate = max - 7;
+  while (6 + ulebByteLength(candidate) + candidate > max) {
+    candidate -= 1;
+  }
+  return candidate;
 }
 
 export function encodeCapabilityDescriptor(
@@ -326,6 +444,14 @@ function encodedLengthPrefixSize(length: number): number {
   return encodeUleb128(length).length;
 }
 
+function ulebByteLength(value: number): number {
+  if (value < 0x80) return 1;
+  if (value < 0x4000) return 2;
+  if (value < 0x20_0000) return 3;
+  if (value < 0x1000_0000) return 4;
+  return 5;
+}
+
 function writeU16LE(out: Uint8Array, offset: number, value: number): void {
   out[offset] = value & 0xff;
   out[offset + 1] = value >>> 8;
@@ -374,6 +500,11 @@ class PayloadReader {
     const decoded = decodeUleb128(this.input, this.offset);
     this.offset += decoded.bytesRead;
     return decoded.value;
+  }
+
+  byteArray(): Uint8Array {
+    const length = this.uleb();
+    return this.read(length);
   }
 
   remaining(): number {
