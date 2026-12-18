@@ -56,9 +56,11 @@
 
 import type {
   ModeTransition,
+  RegionBracket,
   TokenGrammar,
   TransitionAction,
 } from "@coding-adventures/grammar-tools";
+import { MAX_REGION_FRAMES } from "@coding-adventures/grammar-tools";
 
 import type { Token, Trivia } from "./token.js";
 import { TOKEN_CONTEXT_KEYWORD } from "./token.js";
@@ -212,6 +214,8 @@ export const LEX_ERROR = "LEX_ERROR";
  */
 export interface LexerSnapshot {
   readonly pos: number;
+  /** F10 regions: the open region frames, innermost last. */
+  readonly regionFrames: readonly RegionFrame[];
   readonly line: number;
   readonly column: number;
   readonly groupStack: readonly string[];
@@ -221,6 +225,36 @@ export interface LexerSnapshot {
   readonly pendingTrivia: readonly Trivia[];
   readonly nextTokenIndex: number;
   readonly emittedCount: number;
+}
+
+/**
+ * One open region (F10 regions amendment), pushed by `open-region GROUP on
+ * KIND` and popped by `close-region`.
+ *
+ * `depth` is the lexer's depth for bracket kind `kind` just after the
+ * token that opened the region was counted. Whenever the lexer is back at
+ * exactly that depth, `group`'s patterns are tried first. Frozen, so a
+ * snapshot can share it.
+ *
+ * Walking through `` `a${ {x: 1}.x }b` `` with
+ * `on TEMPLATE_HEAD -> open-region template on brace`:
+ *
+ * | Input     | Brace depth | Frame applies? | Token            |
+ * |-----------|-------------|----------------|------------------|
+ * | `` `a${ ``| 0           | (opens d = 0)  | TEMPLATE_HEAD    |
+ * | `{`       | 0           | yes, no match  | LBRACE           |
+ * | `x: 1`    | 1           | no             | NAME COLON NUM   |
+ * | `}`       | 1           | no             | RBRACE           |
+ * | `.x`      | 0           | yes, no match  | DOT NAME         |
+ * | `` }b` `` | 0           | yes, matches   | TEMPLATE_TAIL    |
+ *
+ * The region's own `{`/`}` live inside multi-character tokens, so they
+ * never move the depth: that is what makes `d` the closer's depth.
+ */
+export interface RegionFrame {
+  readonly group: string;
+  readonly kind: RegionBracket;
+  readonly depth: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -676,6 +710,13 @@ export class GrammarLexer {
    */
   private _bracketDepths = { paren: 0, bracket: 0, brace: 0 };
 
+  /**
+   * F10 regions: the open region frames, innermost last. Separate from the
+   * group stack, so `set-mode`/`push`/`pop` inside a region never disturb
+   * it. Capped at `MAX_REGION_FRAMES`.
+   */
+  private _regionFrames: RegionFrame[] = [];
+
   // -- Extension: Context keywords --
 
   /**
@@ -979,6 +1020,7 @@ export class GrammarLexer {
     // Reset extension state for reuse.
     this._lastEmittedToken = null;
     this._bracketDepths = { paren: 0, bracket: 0, brace: 0 };
+    this._regionFrames = [];
     this._pendingTrivia = [];
     this._nextTokenIndex = 0;
 
@@ -1039,6 +1081,7 @@ export class GrammarLexer {
     this._startIncremental();
     const state: LexerSnapshot = Object.freeze({
       pos: this._pos,
+      regionFrames: Object.freeze([...this._regionFrames]),
       line: this._line,
       column: this._column,
       groupStack: Object.freeze([...this._groupStack]),
@@ -1066,6 +1109,7 @@ export class GrammarLexer {
       throw new Error("restore: the snapshot was not issued by this lexer");
     }
     this._pos = state.pos;
+    this._regionFrames = [...state.regionFrames];
     this._line = state.line;
     this._column = state.column;
     this._groupStack = [...state.groupStack];
@@ -1119,7 +1163,7 @@ export class GrammarLexer {
       const group = mode ?? this._groupStack[this._groupStack.length - 1];
       let token: Token | null;
       try {
-        token = this._tryMatchTokenInGroup(group);
+        token = this._matchToken(group);
       } catch (error) {
         if (!(error instanceof LexerError)) throw error;
         // A reserved word: the whole word becomes one LEX_ERROR, so the
@@ -1182,7 +1226,8 @@ export class GrammarLexer {
 
   /** Length of the first non-empty match in `group` at the current position, or 0. */
   private _firstMatchLength(group: string): number {
-    for (const { pattern } of this._patternsForGroup(group)) {
+    const region = this._regionPatterns() ?? [];
+    for (const { pattern } of region.concat(this._patternsForGroup(group))) {
       pattern.lastIndex = this._pos;
       const match = pattern.exec(this._source);
       if (match !== null && match[0].length > 0) return match[0].length;
@@ -1269,7 +1314,7 @@ export class GrammarLexer {
       // groups are defined, this is always "default" (the top-level
       // definitions), preserving backward compatibility.
       const activeGroupName = this._groupStack[this._groupStack.length - 1];
-      const token = this._tryMatchTokenInGroup(activeGroupName);
+      const token = this._matchToken(activeGroupName);
       if (token !== null) {
         // Update bracket depth tracking.
         this._updateBracketDepth(token.value);
@@ -1347,6 +1392,7 @@ export class GrammarLexer {
     // called again on the same instance). F10: reset to the configured
     // start mode, not the bare "default".
     this._groupStack = [this._startMode];
+    this._regionFrames = [];
     this._skipEnabled = true;
 
     return tokens;
@@ -1439,8 +1485,70 @@ export class GrammarLexer {
         case "disable_skip":
           this._skipEnabled = false;
           break;
+        case "open_region":
+          this._openRegion(action, token);
+          break;
+        case "close_region":
+          // A close with nothing open is a no-op, like `pop` at the bottom.
+          this._regionFrames.pop();
+          break;
       }
     }
+  }
+
+  /**
+   * Push a region frame for `open-region GROUP on KIND` (F10 regions).
+   *
+   * Runs after the triggering token's brackets were counted, so the frame
+   * remembers the depth at which the region's closer must appear. Fails
+   * closed past `MAX_REGION_FRAMES`: deeply nested templates are a lexer
+   * error, never unbounded memory.
+   */
+  private _openRegion(action: TransitionAction, token: Token): void {
+    if (action.target === undefined || action.bracket === undefined) return;
+    if (this._regionFrames.length >= MAX_REGION_FRAMES) {
+      throw new LexerError(
+        `Too many nested regions (more than ${MAX_REGION_FRAMES})`,
+        token.line,
+        token.column,
+      );
+    }
+    this._regionFrames.push(Object.freeze({
+      group: action.target,
+      kind: action.bracket,
+      depth: this._bracketDepths[action.bracket],
+    }));
+  }
+
+  /**
+   * The innermost region's patterns when the lexer is at that region's own
+   * depth, else null (F10 regions).
+   *
+   * Exclusive: only the group's own patterns, never the default
+   * fall-through, so a region group's closer cannot be shadowed by an
+   * ordinary token and an ordinary token is never read by the region.
+   * A frame naming a group this grammar lacks has no patterns.
+   */
+  private _regionPatterns(): CompiledPattern[] | null {
+    const frame = this._regionFrames[this._regionFrames.length - 1];
+    if (frame === undefined || this._bracketDepths[frame.kind] !== frame.depth) return null;
+    return Object.prototype.hasOwnProperty.call(this._groupPatterns, frame.group)
+      ? this._groupPatterns[frame.group]
+      : null;
+  }
+
+  /**
+   * Match the next token: the innermost region first, at its own depth,
+   * then `groupName` as usual (F10 regions). With no region open this is
+   * exactly `_tryMatchTokenInGroup(groupName)`.
+   */
+  private _matchToken(groupName: string): Token | null {
+    const region = this._regionPatterns();
+    if (region !== null) {
+      const token = this._tryMatchPatterns(region);
+      if (token !== null) return token;
+    }
+    return this._tryMatchTokenInGroup(groupName);
   }
 
   // -- Indentation mode tokenization --
@@ -1510,7 +1618,7 @@ export class GrammarLexer {
       }
 
       // Try token patterns (always uses default group for indentation mode)
-      const tok = this._tryMatchTokenInGroup("default");
+      const tok = this._matchToken("default");
       if (tok !== null) {
         // Track bracket depth (local for INDENT/DEDENT logic)
         if (tok.value === "(" || tok.value === "[" || tok.value === "{") {
@@ -1571,6 +1679,7 @@ export class GrammarLexer {
 
     // Reset group stack for reuse. F10: configured start mode.
     this._groupStack = [this._startMode];
+    this._regionFrames = [];
     this._skipEnabled = true;
 
     return tokens;
@@ -1885,7 +1994,12 @@ export class GrammarLexer {
    * @returns A Token if a pattern matched, null otherwise.
    */
   private _tryMatchTokenInGroup(groupName: string): Token | null {
-    for (const { name, pattern, alias } of this._patternsForGroup(groupName)) {
+    return this._tryMatchPatterns(this._patternsForGroup(groupName));
+  }
+
+  /** Try `patterns` in order at the current position; first match wins. */
+  private _tryMatchPatterns(patterns: readonly CompiledPattern[]): Token | null {
+    for (const { name, pattern, alias } of patterns) {
       pattern.lastIndex = this._pos;
       const match = pattern.exec(this._source);
       if (match !== null) {

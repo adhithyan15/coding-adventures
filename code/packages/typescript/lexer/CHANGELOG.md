@@ -6,6 +6,22 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- **F10 bracket-scoped regions.** Two transition actions,
+  `open-region GROUP on paren|bracket|brace` and `close-region`, keep a stack
+  of region frames separate from the group stack. A frame remembers the
+  bracket depth at which its region opened. Whenever the lexer is back at
+  that depth, the region group's own patterns are tried first, exclusively,
+  before the active group. That is how the `}` that ends a template
+  substitution is read as `TEMPLATE_MIDDLE`/`TEMPLATE_TAIL` whatever
+  `set-mode` rules fired inside it, while the `}` of an object literal inside
+  the substitution stays an ordinary brace. The lexer names no mode and no
+  language. `close-region` with nothing open is a no-op. More than
+  `MAX_REGION_FRAMES` (256) open frames is a `LexerError`. Frames are part of
+  `LexerSnapshot` (`regionFrames`, frozen) and are reset at the start and end
+  of `tokenize()`. Regions apply in the standard, one-at-a-time and
+  indentation paths, and before a `nextToken(mode)` override. Exports the
+  `RegionFrame` type.
+
 - **F12 phase 1: one token at a time** (#21879). `GrammarLexer.nextToken(mode?)`
   lexes a single token, `snapshot()` records every piece of state the next
   token depends on (position, line and column, group stack, skip flag, last
