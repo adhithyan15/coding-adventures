@@ -10,6 +10,7 @@ import test_cli_new_features
 import test_discovery
 import test_executor
 import test_gitdiff
+import test_gitexec
 import test_glob_match
 import test_graph_diff
 import test_hasher
@@ -37,6 +38,7 @@ def build_suite() -> Suite:
         test_discovery,
         test_executor,
         test_gitdiff,
+        test_gitexec,
         test_glob_match,
         test_graph_diff,
         test_hasher,

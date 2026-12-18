@@ -1,0 +1,42 @@
+{
+ "control": {
+  "pairs": {
+   "agree": 216153,
+   "cases": 266085,
+   "mismatch": 49932
+  },
+  "singles": {
+   "agree": 20448,
+   "cases": 23328,
+   "mismatch": 2880
+  },
+  "triples": {
+   "agree": 14507,
+   "cases": 20000,
+   "mismatch": 5493
+  }
+ },
+ "control_detected": true,
+ "equivalent": true,
+ "rulebook_sha256": "7c642c4b5208765969093400207fb535cc51df946978860d863e3879b1592b8d",
+ "suites": {
+  "pairs": {
+   "agree": 266085,
+   "cases": 266085,
+   "examples": [],
+   "mismatch": 0
+  },
+  "singles": {
+   "agree": 23328,
+   "cases": 23328,
+   "examples": [],
+   "mismatch": 0
+  },
+  "triples": {
+   "agree": 20000,
+   "cases": 20000,
+   "examples": [],
+   "mismatch": 0
+  }
+ }
+}

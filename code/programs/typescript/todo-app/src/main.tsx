@@ -83,6 +83,8 @@ async function init() {
   // stores data in a Map (lost on page reload).
   let storage: KVStorage;
   try {
+    // Application boundary: the browser's IndexedDB factory is injected
+    // here (second argument) rather than read as a global by the library.
     const idbStorage = new IndexedDBStorage({
       dbName: "todo-app",
       version: 5,
@@ -135,7 +137,7 @@ async function init() {
           ],
         },
       ],
-    });
+    }, globalThis.indexedDB);
     await idbStorage.open();
     storage = idbStorage;
   } catch {
