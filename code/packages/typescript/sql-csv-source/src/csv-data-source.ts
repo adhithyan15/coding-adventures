@@ -10,18 +10,19 @@
  * (filtering, joining, aggregation, ordering) lives in the execution engine.
  * This adapter's only jobs are:
  *
- *   1. Map a tableName to a file path: `{dir}/{tableName}.csv`
+ *   1. Ask the injected CsvTableReader for the CSV text of a tableName
  *   2. Parse the CSV text into row objects via parseCSV from csv-parser
  *   3. Coerce each string value to its natural TypeScript/SQL type
  *   4. Report missing tables as TableNotFoundError
  *
- * Directory layout assumed:
+ * Where the text comes from is not this package's business. A typical
+ * application adapter maps `tableName` to `{dir}/{tableName}.csv`:
  *
  *   data/
  *     employees.csv
  *     departments.csv
  *
- * Query: "SELECT * FROM employees" → reads data/employees.csv
+ * Query: "SELECT * FROM employees" → reader.readTable("employees")
  *
  * Type Coercion
  * -------------
@@ -52,14 +53,11 @@
  *
  * File I/O
  * --------
- * Tests run in Node.js via vitest. We use node:fs and node:path — standard
- * built-ins with no additional dependencies. readFileSync is synchronous
- * which is fine for an educational/batch query tool (no server-side concerns).
+ * This package performs no file I/O. Reading files is a host service, so the
+ * consumer injects a narrow CsvTableReader and wires the real filesystem
+ * adapter (node:fs, a virtual disk, an HTTP fetch ...) at the application
+ * boundary. Tests pass an in-memory reader.
  */
-
-import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
-import { existsSync } from "node:fs";
 
 import { parseCSV } from "@coding-adventures/csv-parser";
 import type { DataSource } from "@coding-adventures/sql-execution-engine";
@@ -69,24 +67,32 @@ import {
 import type { SqlValue, Row } from "@coding-adventures/sql-execution-engine";
 
 /**
- * A DataSource backed by CSV files in a directory.
+ * The one capability CsvDataSource needs: the CSV text of a table.
  *
- * Each `tableName.csv` file in `dir` is one queryable table.
+ * Return `undefined` when the table does not exist. The reader owns the
+ * mapping from table name to storage (for example `{dir}/{tableName}.csv`).
+ */
+export interface CsvTableReader {
+  readTable(tableName: string): string | undefined;
+}
+
+/**
+ * A DataSource backed by CSV text from an injected CsvTableReader.
+ *
+ * Each table the reader can serve is one queryable table.
  * Column names come from the CSV header row. Values are type-coerced
  * from strings to the most appropriate TypeScript/SQL type.
  *
  * @example
- *   const source = new CsvDataSource("data/");
+ *   const source = new CsvDataSource(reader); // reader wired at the app boundary
  *   const result = execute("SELECT * FROM employees WHERE active = true", source);
  *   result.rows.forEach(row => console.log(row));
  */
 export class CsvDataSource implements DataSource {
   /**
-   * @param dir - Path to the directory containing `*.csv` files.
-   *   May be relative (resolved from the current working directory)
-   *   or absolute.
+   * @param reader - Supplies the CSV text for each table name.
    */
-  constructor(private readonly dir: string) {}
+  constructor(private readonly reader: CsvTableReader) {}
 
   /**
    * Return column names for `tableName` in header order.
@@ -96,7 +102,7 @@ export class CsvDataSource implements DataSource {
    *
    * @param tableName - Bare table name (e.g. `"employees"`).
    * @returns An array of column name strings.
-   * @throws TableNotFoundError if `tableName.csv` does not exist.
+   * @throws TableNotFoundError if the reader has no such table.
    */
   schema(tableName: string): string[] {
     const content = this.readFile(tableName);
@@ -116,7 +122,7 @@ export class CsvDataSource implements DataSource {
    *
    * @param tableName - Bare table name (e.g. `"employees"`).
    * @returns Array of row objects. Empty array if no data rows.
-   * @throws TableNotFoundError if `tableName.csv` does not exist.
+   * @throws TableNotFoundError if the reader has no such table.
    */
   scan(tableName: string): Row[] {
     const content = this.readFile(tableName);
@@ -137,11 +143,11 @@ export class CsvDataSource implements DataSource {
    * @throws TableNotFoundError if the file does not exist.
    */
   private readFile(tableName: string): string {
-    const path = join(this.dir, `${tableName}.csv`);
-    if (!existsSync(path)) {
+    const content = this.reader.readTable(tableName);
+    if (content === undefined) {
       throw new TableNotFoundError(tableName);
     }
-    return readFileSync(path, "utf-8");
+    return content;
   }
 }
 

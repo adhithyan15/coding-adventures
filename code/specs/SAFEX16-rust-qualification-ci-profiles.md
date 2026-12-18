@@ -729,3 +729,30 @@ metadata on the final candidate remains authoritative for workspace members,
 targets, and selected closure. The synthetic prospective ref
 `6fda83358972e02549d5ea21366843124ba08aa3` is comparison evidence only and is
 not an input to source ancestry.
+
+## r12 public-main reconciliation
+
+r11 pinned the workspace Cargo files from #21896. Since then PR #21888
+(squash commit `12f6d07a5a`) added the `game-render-list` workspace member and
+its lock entry, so every pull request merged with main failed the profile
+preflight on these two identities. For r12 the normative workspace inputs come
+from public main commit `4788985ceebccd025b1c78513ea81f3d6d6d6c7c` (tree
+`46d9560c07713a4b4feaad0629c8911f1cc7400e`). The manifest change is one added
+member line. The lock change is one added package entry. No existing package,
+version or dependency edge changes, so the previous full Cargo dependency
+union is preserved. The candidate identities are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `aa7efb08917b5b5c473da71eebc1ce89b5250267` | `75199c2b5c3629b36f18d37af8014ade85f42f1003e91a60f0337f964e4145e8` |
+| `code/packages/rust/Cargo.lock` | `15c4613d7852ef50d966a6883bf536d9aaf9c240` | `14e833001a61e7ff118eb5ca4fa9094cf021c010dd31563c615d0202fb7ad3a6` |
+
+The helper implementation following this specification updates only these two
+fixed identities. The seven profile Rust sources, two Cargo configs, and all
+other approved PR payload identities remain unchanged. Actual full locked
+metadata on the final candidate remains authoritative for workspace members,
+targets, and selected closure.
+
+These two pins break whenever any Rust package is added to the workspace. A
+narrower input set (the regex engine's own dependency closure) would stop that
+churn; it is a profile design change and is left to a separate revision.
