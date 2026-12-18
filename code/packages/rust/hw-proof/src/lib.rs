@@ -29,6 +29,7 @@
 //!    induct  (reset / invariant / bmc obligations: one CNF each, replayed on two engines)
 //!    refine  (Machine, AbsMap, Refinement)  refine_prove (K-clock unroll, (a) (b) (b') (c) (d))
 //!    mutate + control  (sabotage: must be SAT, must replay)
+//!    sweep   (every single-cell mutant: killed, or equivalent under Env/Inv with a DRAT certificate)
 //!    prove   (all of it, fail closed)            receipt (rows, labels, gen, check)
 //! ```
 //!
@@ -103,6 +104,7 @@ pub mod receipt;
 pub mod refine;
 pub(crate) mod refine_prove;
 pub mod solve;
+pub mod sweep;
 pub mod system;
 
 pub use brick::{BrickError, BrickKind, BrickSpec, BrickTag, CiteLine, ClaimLine};

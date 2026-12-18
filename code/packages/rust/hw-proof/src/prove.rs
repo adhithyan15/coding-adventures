@@ -176,7 +176,7 @@ pub(crate) fn replayed_counterexample(
 
 /// Non-vacuity (VER18 6.4): the CNF of the constraints alone must be SAT, and its model must
 /// satisfy both predicates when replayed (the concrete domain *and* `Aig::eval`).
-fn check_nonvacuity(
+pub(crate) fn check_nonvacuity(
     claim: &Claim<'_>,
     cut: &CutAig,
     miter: &Miter,
@@ -305,7 +305,7 @@ pub(crate) fn check_assumptions(claim: &Claim<'_>) -> Result<(), Failure> {
 /// `limits.max_conjuncts`: every conjunct costs a cone digest per predicate build (the proof,
 /// each candidate control, each group control) and a concrete call per enumerated word, so
 /// [`prove`] bounds it itself instead of relying on `gen`'s job-list check.
-fn check_shape(claim: &Claim<'_>, cut: &CutAig, limits: &Limits) -> Result<(), Failure> {
+pub(crate) fn check_shape(claim: &Claim<'_>, cut: &CutAig, limits: &Limits) -> Result<(), Failure> {
     check_assumptions(claim)?;
     if claim.invs.len() > limits.max_conjuncts {
         return Err(hw(

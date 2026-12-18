@@ -356,6 +356,40 @@ chip's own `check` (K1a and K3). The label (pinned or re-run) is the chip client
 report prints it as `(claimed)`. `ca-assurance-report` reads the same lines with its own parser and labels each
 citation **pinned** or **re-run** (VER18 8.8.1).
 
+## The sweep: does every single-cell edit of a design get caught? (ING05 K4)
+
+`hw_proof::sweep` takes a netlist and the claims about it and runs **every** edit of the mutation
+catalogue (`Sibling`, `MuxSwap`, `FlopSibling`, `ResetNetwork`, `Invert`, `Stuck`) through them. Each
+mutant ends in one of three bins:
+
+```text
+  killed       a claim fails on the mutant: a SAT counterexample replayed on two engines
+  equivalent   every claim holds, and a miter mutant-vs-original under the claim's own Env and Inv
+               is UNSAT with a DRAT certificate that drat-check accepted
+  survivor     anything else (the mutant differs, or no verdict inside the budget): the gate fails
+```
+
+An *equivalent mutant* is an edit that does not change what the design does (the `AND` of
+`a | (a & b)` stuck at 0). It is judged **under the claim's `Env` and `Inv`**, not over all inputs
+and states: a counter specified only on reachable states cannot be failed for what it does in an
+unreachable one. The report says which case it was (`Scope::Everywhere` or `Scope::UnderEnvInv`).
+The mutation score is `killed / (total - equivalent)`, by catalogue name and overall.
+
+```rust,ignore
+use hw_proof::sweep::{sweep, SweepConfig};
+let report = sweep(&net, &[&claim], &SweepConfig::default())?;   // Err: the sweep could not be run
+assert!(report.passes());                                         // no survivor, at least one mutant
+for line in report.lines() { println!("{line}"); }                // score by catalogue name
+```
+
+`sweep_with` takes your own check in place of the engine's (the old per-block sabotage tests were
+that); `equivalent_under` and `equivalence_certificate` answer the single question for one pair of
+netlists, and the certificate text can be re-run through `drat-check` by anyone. Where a claim is small
+enough to enumerate (`SweepConfig::enum_work_cap`, a deterministic work count of 2^20 by default), the
+enumeration is cross-checked against the SAT verdict on every mutant; the real instance of a big brick
+is swept by SAT alone. A claim of another kind (`reset`, `invariant`) is not a miter and is named as not
+swept. No wall-clock figure is read anywhere.
+
 ## Outcomes
 
 | Outcome | Code | Where it comes from | Test |

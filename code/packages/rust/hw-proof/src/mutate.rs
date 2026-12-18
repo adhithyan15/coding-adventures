@@ -128,6 +128,25 @@ impl Mutation {
     }
 }
 
+impl Mutation {
+    /// The catalogue name of the edit, the name of its variant (`Sibling`, `MuxSwap`,
+    /// `FlopSibling`, `ResetNetwork`, `Invert`, `Stuck`, `SpecFlip`, `Identity`): what a mutation
+    /// score is reported by. [`Mutation::id`] is the coarser VER18 7.1 id (`M-sibling` covers four
+    /// of these names).
+    pub fn name(&self) -> &'static str {
+        match self {
+            Mutation::Identity => "Identity",
+            Mutation::Sibling { .. } => "Sibling",
+            Mutation::MuxSwap { .. } => "MuxSwap",
+            Mutation::FlopSibling { .. } => "FlopSibling",
+            Mutation::ResetNetwork => "ResetNetwork",
+            Mutation::Invert { .. } => "Invert",
+            Mutation::Stuck { .. } => "Stuck",
+            Mutation::SpecFlip { .. } => "SpecFlip",
+        }
+    }
+}
+
 /// The logical siblings of `kind`, in the order of the table of VER18 7.1.
 fn siblings(kind: CellKind) -> Vec<CellKind> {
     use CellKind::*;
