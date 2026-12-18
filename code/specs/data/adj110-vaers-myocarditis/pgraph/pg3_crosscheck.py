@@ -1,7 +1,6 @@
 """pg3_crosscheck.py -- PG-3: the Rust and Python implementations agree (spec 10.1).
 
-    python3 -I pgraph/pg3_crosscheck.py --build --target-dir /tmp/pg3-target \\
-        --out results/pg3_crosscheck.json
+    python3 -I pgraph/pg3_crosscheck.py --build --out results/pg3_crosscheck.json
 
 PG-3 makes the Rust crate ``adj-provenance-graph`` (its ``pgraph`` executable) the
 primary implementation of the provenance-graph stack. This Python reference stays as an
@@ -57,6 +56,7 @@ import hashlib
 import json
 import os
 import random
+import stat
 import subprocess
 import sys
 import tempfile
@@ -1083,6 +1083,23 @@ def run_batch(pgraph: str, schema_name: str, lines: list[str], workdir: str) -> 
     return out, seconds
 
 
+def safe_target_dir(path: str | None) -> str:
+    """The cargo target directory for ``--build``. The binaries built there are then
+    run, so no one else may be able to write it: a fixed name in a shared ``/tmp`` would
+    let another local user plant a ``pgraph`` that this script executes. With no
+    ``path`` this is a fresh ``mkdtemp`` (mode 700, unpredictable name). A given ``path``
+    must be a real directory (not a symlink), owned by this user, and not writable by
+    group or others; otherwise the script refuses it."""
+    if path is None:
+        return tempfile.mkdtemp(prefix="pg3-target-")
+    st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode) or not stat.S_ISDIR(st.st_mode):
+        raise SystemExit(f"--target-dir {path}: not a plain directory")
+    if os.name == "posix" and (st.st_uid != os.getuid() or st.st_mode & 0o022):
+        raise SystemExit(f"--target-dir {path}: must be owned by you and not group- or world-writable")
+    return path
+
+
 def build(target_dir: str) -> tuple[str, str]:
     """Build the release binary and the negative-control binary; returns their paths."""
     paths = []
@@ -1122,14 +1139,15 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--pgraph", help="the pgraph executable (release build)")
     ap.add_argument("--control", help="the pgraph executable built with --features control-skip-v5")
     ap.add_argument("--build", action="store_true", help="build both with cargo into --target-dir first")
-    ap.add_argument("--target-dir", default=os.path.join(tempfile.gettempdir(), "pg3-target"))
+    ap.add_argument("--target-dir", help="cargo target dir for --build: a directory you own that no one "
+                    "else can write (default: a fresh private temporary directory)")
     ap.add_argument("--seed", type=int, default=20261218)
     ap.add_argument("--per-schema", type=int, default=12000)
     ap.add_argument("--heavy", type=int, default=2)
     ap.add_argument("--out", help="results JSON (counts only)")
     a = ap.parse_args(argv)
     if a.build:
-        a.pgraph, a.control = build(a.target_dir)
+        a.pgraph, a.control = build(safe_target_dir(a.target_dir))
     if not a.pgraph or not a.control:
         ap.error("give --pgraph and --control, or --build")
     items = make_corpus(a.seed, a.per_schema, a.heavy)

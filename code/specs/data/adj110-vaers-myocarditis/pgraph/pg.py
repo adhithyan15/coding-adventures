@@ -126,6 +126,10 @@ class Limits:
     e_max: int = 40000                # edges per document
 
 
+SCHEMA_MAX_BYTES = 1 << 20     # a schema file; the Rust reader has the same caps
+SCHEMA_MAX_DEPTH = 8
+
+
 @dataclass(frozen=True)
 class Schema:
     """A task's closed vocabulary.
@@ -148,6 +152,8 @@ class Schema:
     functional: tuple[frozenset[str], ...] = ()
 
     def __post_init__(self):
+        if not WORD.fullmatch(self.name):
+            raise ValueError(f"schema name {self.name!r} is not a lowercase word")
         seen: dict[str, str] = {}
         for kind, words in self.types.items():
             if kind not in KINDS:
@@ -222,7 +228,19 @@ class Schema:
                 raise ValueError(f"schema file: {what} must be a list of distinct strings")
             return x
 
+        # The same caps as the Rust reader (1 MiB, nesting 8), checked before parsing, so
+        # a hostile file cannot reach a RecursionError; every failure is a ValueError.
+        try:
+            raw = text.encode("utf-8")
+        except UnicodeError as e:
+            raise ValueError("schema file: not UTF-8 text") from e
+        if len(raw) > SCHEMA_MAX_BYTES or nesting_depth(raw, SCHEMA_MAX_DEPTH) > SCHEMA_MAX_DEPTH:
+            raise ValueError("schema file: over the size or nesting cap")
         obj = json.loads(text, object_pairs_hook=no_dups, parse_float=_reject_float, parse_constant=_reject_constant)
+        try:                                   # a lone surrogate escape (\ud800): Rust refuses it too
+            json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        except UnicodeError as e:
+            raise ValueError("schema file: a string is not valid Unicode") from e
         if not isinstance(obj, dict) or set(obj) != {"name", "types", "rels", "functional"}:
             raise ValueError("schema file: the keys are name, types, rels and functional")
         if not isinstance(obj["name"], str) or not isinstance(obj["types"], dict) or not isinstance(obj["rels"], dict) \

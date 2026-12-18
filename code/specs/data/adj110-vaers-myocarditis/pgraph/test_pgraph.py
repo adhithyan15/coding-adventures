@@ -707,11 +707,23 @@ def test_schema_json_round_trip():
     '{"name":"x","types":{"Fact":["a"]},"rels":{},"functional":[["r","r"]]}',
     '{"name":"x","types":{"Fact":["a"]},"rels":{"Contains":[]},"functional":[]}',
     '{"name":"x","types":{"Phrase":["a"]},"rels":{},"functional":[]}',
+    '{"name":"X-1","types":{},"rels":{},"functional":[]}',
     '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[]},"functional":[]}',
 ])
 def test_schema_from_json_is_strict(text):
     if text.endswith('"rels":{"r":[]},"functional":[]}'):
         assert P.Schema.from_json(text).rels == {"r": frozenset()}         # an empty relation is allowed
         return
+    with pytest.raises(ValueError):
+        P.Schema.from_json(text)
+
+
+@pytest.mark.parametrize("text", [
+    "[" * 200000 + "]" * 200000,                                         # a RecursionError before the cap
+    '{"name":"x","types":{},"rels":{},"functional":[],"pad":"' + "a" * (1 << 20) + '"}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a","\\ud800"]]},"functional":[]}',
+    '{"name":"x\ud800","types":{},"rels":{},"functional":[]}',          # a str that is not UTF-8
+])
+def test_schema_from_json_caps_and_unicode_raise_value_error(text):
     with pytest.raises(ValueError):
         P.Schema.from_json(text)

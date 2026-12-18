@@ -72,6 +72,9 @@ impl Schema {
         functional: Vec<BTreeSet<String>>,
     ) -> Result<Schema, SchemaError> {
         let name = name.into();
+        if !is_word(&name) {
+            return err(format!("schema name {name:?} is not a lowercase word"));
+        }
         let vocab = Vocabulary::get();
         let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
         for (kind, words) in &types {
@@ -300,12 +303,13 @@ mod tests {
     #[test]
     fn from_json_is_strict() {
         // The same list as the Python test test_schema_from_json_is_strict.
-        let bad: [&str; 18] = [
+        let bad: [&str; 19] = [
             "[]",
             r#"{"name":"x"}"#,
             r#"{"name":"x","types":{},"rels":{},"functional":[],"extra":1}"#,
             r#"{"name":"x","name":"y","types":{},"rels":{},"functional":[]}"#,
             r#"{"name":1,"types":{},"rels":{},"functional":[]}"#,
+            r#"{"name":"X-1","types":{},"rels":{},"functional":[]}"#,
             r#"{"name":"x","types":[],"rels":{},"functional":[]}"#,
             r#"{"name":"x","types":{"Fact":["a","a"]},"rels":{},"functional":[]}"#,
             r#"{"name":"x","types":{"Fact":[1]},"rels":{},"functional":[]}"#,

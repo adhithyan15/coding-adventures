@@ -53,8 +53,7 @@ are injected. Nothing here touches the filesystem, the network or the clock.
 ## PG-3: the cross-check
 
 ```bash
-python3 -I pgraph/pg3_crosscheck.py --build --target-dir /tmp/pg3-target \
-    --out results/pg3_crosscheck.json
+python3 -I pgraph/pg3_crosscheck.py --build --out results/pg3_crosscheck.json
 ```
 
 `--build` runs `cargo build --release` twice: the real `pgraph`, and a negative control

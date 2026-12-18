@@ -7,11 +7,12 @@ value shape, and each mutated case really fails the check it is aimed at.
 
 The end-to-end run needs the two Rust builds. It runs when ``PGRAPH`` (a release
 ``pgraph``) and ``PGRAPH_CONTROL`` (one built with ``--features control-skip-v5``) are
-set, and is skipped otherwise:
+set, and is skipped otherwise. ``$T`` is a directory you own that no one else can
+write (not a fixed name in a shared ``/tmp``):
 
-    cargo build --release -p adj-provenance-graph --target-dir /tmp/t/main
-    cargo build --release -p adj-provenance-graph --target-dir /tmp/t/control --features control-skip-v5
-    PGRAPH=/tmp/t/main/release/pgraph PGRAPH_CONTROL=/tmp/t/control/release/pgraph \\
+    cargo build --release -p adj-provenance-graph --target-dir $T/main
+    cargo build --release -p adj-provenance-graph --target-dir $T/control --features control-skip-v5
+    PGRAPH=$T/main/release/pgraph PGRAPH_CONTROL=$T/control/release/pgraph \\
         python3 -m pytest -q test_pg3.py
 
 All documents are synthetic (made by the generator); no VAERS text is used.
@@ -282,3 +283,22 @@ def test_end_to_end_rust_agrees_and_the_control_does_not(tmp_path, capsys):
     assert set(doc["control"]["disagreeing_fields"]) >= {"codes"}
     assert all(c["aimed_check_fired"] == c["cases"] for c in doc["rust"]["per_check"].values())
     assert "graphs/s" in capsys.readouterr().out
+
+
+def test_safe_target_dir_refuses_shared_or_linked_dirs(tmp_path):
+    fresh = X.safe_target_dir(None)
+    try:
+        assert os.path.isdir(fresh) and (os.name != "posix" or stat.S_IMODE(os.stat(fresh).st_mode) == 0o700)
+    finally:
+        os.rmdir(fresh)
+    own = tmp_path / "own"
+    own.mkdir(mode=0o700)
+    assert X.safe_target_dir(str(own)) == str(own)
+    link = tmp_path / "link"
+    link.symlink_to(own)
+    with pytest.raises(SystemExit):
+        X.safe_target_dir(str(link))
+    if os.name == "posix":
+        own.chmod(0o777)
+        with pytest.raises(SystemExit):
+            X.safe_target_dir(str(own))
