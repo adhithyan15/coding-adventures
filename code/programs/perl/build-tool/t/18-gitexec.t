@@ -347,7 +347,21 @@ hostile 'git gets no descriptor the build tool inherited' => sub {
     seek($inherited, 0, 0);
     my $result = CodingAdventures::BuildTool::GitExec::run_git(
         $h->dir, 'rev-parse', ['--git-dir'], timeout => 5);
-    ok($result->{ok}, "the build tool's git never saw descriptor $fd: $result->{stderr}");
+    # What must hold is that git never *read* the inherited line, not that
+    # git succeeded. How a descriptor git did not inherit looks to git
+    # depends on the system:
+    #
+    #   system   /dev/fd/N for a closed N   git's answer to the include
+    #   Linux    ENOENT (no such file)      a missing include is skipped: ok
+    #   macOS    EBADF (bad descriptor)     any other error is fatal: not ok
+    #
+    # So accept a success, or a failure that names the descriptor as
+    # unreadable. Never accept the parse error the negative control showed:
+    # that would mean git read the line.
+    unlike($result->{stderr}, qr/bad config/i,
+        "the build tool's git never read descriptor $fd");
+    ok($result->{ok} || $result->{stderr} =~ m{/dev/fd/$fd': Bad file descriptor},
+        "git either succeeded or found descriptor $fd closed: $result->{stderr}");
     close($inherited);
 };
 

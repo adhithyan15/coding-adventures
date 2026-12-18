@@ -6,6 +6,20 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## Unreleased - the inherited-descriptor test holds on macOS (#21949)
+
+### Fixed
+
+- `t/18-gitexec.t`, hostile test `git gets no descriptor the build tool
+  inherited`: the test asserted that git *succeeds* once the descriptor is
+  not inherited. That only holds on Linux, where `/dev/fd/N` for a closed
+  descriptor is `ENOENT` and git skips a missing include. On macOS it is
+  `EBADF`, which git treats as fatal, so the test failed although the build
+  tool did exactly what the test wants. The test now asserts the property
+  itself: git never shows the inherited line's `bad config` parse error, and
+  it either succeeds or reports `/dev/fd/N` as a bad descriptor. No library
+  code changed.
+
 ## Unreleased - git runs on native Windows
 
 ### Fixed
