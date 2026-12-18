@@ -239,7 +239,7 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
             count[(i, e.src)] = count.get((i, e.src), 0) + 1
     for (i, nid), c in sorted(count.items()):
         if c > 1:
-            fail("V5", f"node {nid}: {c} edges from the single-valued group {sorted(schema.functional[i])}")
+            fail("V5", f"node {nid}: {c} edges from single-valued group {i} ({min(schema.functional[i])}, ...)")
 
     # V4: the Contains tree.
     docs = [n for n in g.nodes if n.kind == "Document"]

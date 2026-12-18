@@ -542,9 +542,15 @@ pub fn check_graph(
         for ((i, nid), c) in count.into_iter().filter(|(_, c)| *c > 1) {
             fail(
                 Check::V5,
+                // The group is named by index and its first relation, not
+                // printed whole: a hostile schema's group may hold 1,024
+                // relations, and a message per failing node must stay small.
                 format!(
-                    "node {nid}: {c} edges from the single-valued group {:?}",
+                    "node {nid}: {c} edges from single-valued group {i} ({}, ...)",
                     schema.functional()[i]
+                        .iter()
+                        .next()
+                        .map_or("", String::as_str)
                 ),
             );
         }

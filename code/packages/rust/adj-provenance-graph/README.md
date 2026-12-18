@@ -129,7 +129,7 @@ It exists only so the cross-check can show it detects a disagreement. That
 build cannot pass for the real one:
 
 * it warns on stderr on every run;
-* it refuses `lower` and `compare` with exit status 2;
+* it refuses `canon`, `lower` and `compare` with exit status 2;
 * it marks every report and batch line with `"control_build": true`;
 * `BUILD` tests it in its own target directory (`target/pg3-control`), so the
   shared `target/debug/pgraph` is never this build.

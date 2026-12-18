@@ -49,7 +49,7 @@ Each item has a negative test.
   `compare::lower_cmp`. It no longer trusts V5 or the other checks. Ids are
   checked before the canonical sort, which can therefore no longer panic.
   `AtomError` gained an `expected` field naming the whitelist. New `node_id`.
-- The `control-skip-v5` build refuses `lower` and `compare` with exit status
+- The `control-skip-v5` build refuses `canon`, `lower` and `compare` with exit status
   2. It marks every report, batch and error line with
   `"control_build": true`. `BUILD` and `BUILD_windows` run its test in its own
   target directory, `target/pg3-control`.

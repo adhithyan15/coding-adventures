@@ -455,7 +455,7 @@ made in both implementations in the same PR, with the cross-check rerun.
     text. Ids are checked before the canonical sort, so a bad id cannot make it fail
     (in Rust it would have panicked).
   * *The negative control cannot pass for the real verifier.* The `control-skip-v5`
-    build refuses `lower` and `compare` with exit status 2. It marks every report and
+    build refuses `canon`, `lower` and `compare` with exit status 2. It marks every report and
     batch line with `"control_build": true`. `BUILD` and `BUILD_windows` test it in its
     own target directory (`target/pg3-control`), so the shared `target/debug/pgraph`
     is never the V5-skipping build. In the cross-check, the control now disagrees on

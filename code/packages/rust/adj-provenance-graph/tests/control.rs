@@ -161,13 +161,12 @@ fn the_control_executable_refuses_facts_and_marks_its_output() {
         child.wait_with_output().unwrap()
     };
     let (s, d, g) = (path("schema.json"), path("doc.txt"), path("graph.json"));
-    for cmd in ["lower", "compare"] {
-        let out = pgraph(
-            &[
-                cmd, "--schema", &s, "--doc", &d, "--graph", &g, "--atom", "c0",
-            ],
-            b"",
-        );
+    for cmd in ["canon", "lower", "compare"] {
+        let mut args = vec![cmd, "--schema", &s, "--doc", &d, "--graph", &g];
+        if cmd != "canon" {
+            args.extend(["--atom", "c0"]);
+        }
+        let out = pgraph(&args, b"");
         if control {
             assert_eq!(out.status.code(), Some(2), "{cmd}");
             assert!(out.stdout.is_empty());
@@ -192,7 +191,10 @@ fn the_control_executable_refuses_facts_and_marks_its_output() {
     let _ = std::fs::remove_dir_all(&dir);
     let lines: Vec<&str> = batch.lines().collect();
     assert_eq!(lines.len(), 2);
-    for line in lines.iter().chain([&report.trim_end()]) {
+    // The over-long-line answer is built by the same constructor, so it is
+    // marked too (a 64 MiB line is too big for a test; call it directly).
+    let too_long = adj_provenance_graph::batch::line_too_long(64 << 20);
+    for line in lines.iter().chain([&report.trim_end(), &too_long.as_str()]) {
         assert_eq!(
             line.ends_with(",\"control_build\":true}"),
             control,

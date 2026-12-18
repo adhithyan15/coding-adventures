@@ -27,7 +27,7 @@ use std::fs::File;
 use std::io::{self, BufRead, BufWriter, Read, Write};
 use std::process::ExitCode;
 
-use adj_provenance_graph::batch::{batch_line, report_json};
+use adj_provenance_graph::batch::{batch_line, line_too_long, report_json};
 use adj_provenance_graph::compare::{compare, lower_cmp};
 use adj_provenance_graph::lower::lower;
 use adj_provenance_graph::values::DefaultReader;
@@ -161,11 +161,14 @@ fn read_line(
 
 fn run(argv: &[String]) -> Result<ExitCode, String> {
     let args = parse_args(argv)?;
-    // The negative-control build skips V5, so it must never write facts that
-    // a rulebook could run on: `lower` and `compare` are refused outright.
-    // (`batch` still runs, for the cross-check, with every line marked
-    // `"control_build": true`.)
-    if cfg!(feature = "control-skip-v5") && matches!(args.command.as_str(), "lower" | "compare") {
+    // The negative-control build skips V5, so it must never write a graph or
+    // facts that could pass for the real build's: `canon`, `lower` and
+    // `compare` are refused outright. (`batch` still runs, for the
+    // cross-check, with every line marked `"control_build": true`; `verify`
+    // writes a report, which is marked the same way.)
+    if cfg!(feature = "control-skip-v5")
+        && matches!(args.command.as_str(), "canon" | "lower" | "compare")
+    {
         return Err(format!(
             "{} is refused in the control-skip-v5 build (it skips V5)",
             args.command
@@ -188,7 +191,7 @@ fn run(argv: &[String]) -> Result<ExitCode, String> {
         {
             let result = match got {
                 Ok(()) => batch_line(&line, &schema, &limits, &DefaultReader),
-                Err(()) => format!("{{\"error\":\"the line is longer than {MAX_LINE} bytes\"}}"),
+                Err(()) => line_too_long(MAX_LINE),
             };
             malformed |= result.starts_with("{\"error\":");
             writeln!(out, "{result}").map_err(io_err)?;

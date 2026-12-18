@@ -195,6 +195,13 @@ fn error_line(message: &str) -> String {
     render(&top(vec![("error", s(message))]))
 }
 
+/// The output line for an input line longer than the reader's cap. It goes
+/// through the same constructor as every other error line, so the
+/// negative-control build marks it `"control_build": true` too.
+pub fn line_too_long(max_line: usize) -> String {
+    error_line(&format!("the line is longer than {max_line} bytes"))
+}
+
 /// One input line → one output line (without the newline). Never panics on
 /// any input: a malformed line gets an `{"error": ...}` object.
 pub fn batch_line(

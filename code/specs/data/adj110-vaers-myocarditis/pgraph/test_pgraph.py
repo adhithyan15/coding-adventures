@@ -406,8 +406,8 @@ def test_functional_failures_come_by_group_then_node():
              P.Edge(f"e{n + 1}", "about_subject", "n2", "n8", origin="inferred")]
     r = run(graph(edges=base_edges() + extra), schema=s)
     assert [f.message for f in r.failures if f.check == "V5"] == [
-        "node n2: 2 edges from the single-valued group ['result_of']",
-        "node n2: 2 edges from the single-valued group ['about_subject', 'at_time']",
+        "node n2: 2 edges from single-valued group 0 (result_of, ...)",
+        "node n2: 2 edges from single-valued group 1 (about_subject, ...)",
     ]
 
 
