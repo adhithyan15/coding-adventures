@@ -15,6 +15,46 @@
 * README 17 pre-registers phase 2c before any 2c code or training: flag-N criterion
   mentions are ignored in the loss instead of O. `train.py --flag-n ignore` selects it;
   the default stays arm A.
+* README 17.1-17.2: phase 2c on dev (post hoc). The selected cell is step 3,000 @ 0.5:
+  * sensitivity 0.637, PPV 0.698, F1 0.666;
+  * the owner's bar is met on the 219 answerable reports (wrong 1.8%, abstain 0.5%);
+  * replay is identical.
+  * Diagnosis: 90 of 108 false positives have no lexicon mention of their criterion. A
+    private audit of 30 of them found all 30 are word fragments (for example, "ized"
+    inside "localized"). `results/2019/dev_arm2c.json` and `train_meta_2c.json` hold
+    counts and digests only.
+* README 18 pre-registers phase 2d before any 2d score: whole-word decoding, where a label
+  may change only at a word boundary.
+  * `ser_core.viterbi(lp, inside)` and `inside_word`, `tag(..., whole_words)`, and
+    `run_a.py tag --whole-words`. The default is off and decodes exactly as before. The
+    logits and their replay witness are unchanged.
+  * Tests:
+    * the word-byte table;
+    * off-by-default equality;
+    * 200 random windows, where no span starts or ends inside a word;
+    * a fragment dropped while a whole word is kept, with the same logits digest.
+* README 18.1-18.2: phase 2d on dev (post hoc). The selected cell is step 3,000 @ 0.5.
+  * No fragment spans remain.
+  * PPV rose to 0.934 (false positives fell from 108 to 15), but sensitivity fell to
+    0.542 and F1 is 0.686.
+  * The bar is no longer met: wrong 5.2%, abstain 3.7%.
+  * Why: in all 14 answerable reports that changed, 2c's only spans of the needed
+    criterion were partial words of the right word, and the hard rule dropped them.
+  * Ad (A's weights): PPV 0.953, sensitivity 0.471.
+  * Replay is identical, and the logits witnesses equal 2c's.
+* README 19 pre-registers phase 2e before any 2e score: majority-of-word snapping. It
+  also fixes which arm goes to the single test run.
+  * `ser_core.majority_snap` and `tag(..., majority)`.
+  * `run_a.py tag --majority-words`, which cannot be combined with `--whole-words`.
+  * Tests: worked examples, partial-word merging, and a 300-case property.
+* README 19.1: phase 2e on dev (post hoc). The selected cell is step 3,000 @ 0.3:
+  * sensitivity 0.591, PPV 0.913, F1 0.717, the best F1 of any arm and above A0's 0.699
+    (the intervals overlap);
+  * no fragment spans, and replay is identical;
+  * the owner's bar is not met (wrong 4.6%).
+  * By the rule fixed beforehand, 2c (the only arm that meets the bar) is the primary
+    learned arm for the test run. A, 2d and 2e are frozen and reported as secondary arms.
+  * `results/2019/dev_arm2e.json` holds counts only.
 
 * README 15.5 pre-registers the LLM arms before any model call:
   * B-direct: the model decides and quotes;
