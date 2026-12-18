@@ -228,7 +228,7 @@ swapped for another in a file that already has one at the same count.
 Phase 3 replaces counts with per-statement keys file by file as files reach
 zero-to-few entries.
 
-**Seed.** 802 entries, 3,326 findings, scanning every covered tracked file
+**Seed.** 803 entries, 3,327 findings, scanning every covered tracked file
 (about 51,000) in about 45 seconds:
 
 | Detector | Entries / findings | Detector | Entries / findings |
@@ -236,7 +236,7 @@ zero-to-few entries.
 | JS1 | 12 / 32 | GO1 | 1 / 2 |
 | JS2 | 45 / 122 | GO2 | 44 / 225 |
 | JS3 | 59 / 207 | GO3 | 33 / 160 |
-| PY0 | 50 / 50 | RS1 | 163 / 289 |
+| PY0 | 50 / 50 | RS1 | 164 / 290 |
 | PY1 | 46 / 232 | JV1 | 1 / 1 |
 | PY2 | 199 / 1,524 | CS1 | 8 / 33 |
 | PY3 | 58 / 207 | SW1 | 1 / 1 |
@@ -246,7 +246,7 @@ zero-to-few entries.
 | PL2 | 21 / 53 | SH1 | 4 / 6 |
 | LU1 | 12 / 41 | RB1, DT1, XX0 | 0 |
 
-By category: `tracked-follow-up` 736 entries (3,227 findings, all
+By category: `tracked-follow-up` 737 entries (3,228 findings, all
 `unfiled`), `pattern-data` 56 (62), `negative-control` 8 (35),
 `host-boundary` 2 (2). Python carries most of the debt (PY2 alone is 1,524
 patch calls in 199 files, 969 of them in `code/scripts/tests`). RS1
