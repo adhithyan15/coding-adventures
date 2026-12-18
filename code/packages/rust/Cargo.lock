@@ -7953,6 +7953,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-bricks-io"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-builder",
+]
+
+[[package]]
 name = "hnl-bricks-mem"
 version = "0.1.1"
 dependencies = [

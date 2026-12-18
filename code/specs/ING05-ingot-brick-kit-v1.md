@@ -843,7 +843,7 @@ shards still pass. A workflow job with full history would enforce it with
 | `hnl-builder` | existing, slimmed | `NetlistBuilder` (`builder.rs`) only | `gate-netlist-format` |
 | `hnl-bricks-comb` | new | `datapath/arith.rs` and `datapath/select.rs` as they are (adders, incrementer, decrementer, subtractor, equal, is-zero, constant compare, `mux_tree`, `decoder`), with `clog2` and the constants (`MAX_DECODER_BITS`, `MAX_PORTS`) from `datapath/mod.rs`. New: `bcd-adjust`, `onehot-encode`, later `alu-slice`, `flags-unit`, lookahead, barrel shifter, multiplier, divider | `hnl-builder` |
 | `hnl-bricks-mem` | new | `datapath/seq.rs` as it is (`register`, `regfile`, `up_counter`, `stack`). New: `rom-image`, `ram-flops`, the `sync1` register of the two cuts, `pc-counter`, `fifo` | `hnl-builder`, `hnl-bricks-comb` |
-| `hnl-bricks-io` | new | `port-latch`, `input-sync`, `gpio`, `shift-register`, `timer`, `clock-enable-div`, `edge-detect`, `debounce`, `pwm`, `uart-tx`, `uart-rx`, `spi-master`, `watchdog`, `reset-sync`, `vga-timing` | `hnl-builder`, `hnl-bricks-comb`, `hnl-bricks-mem` |
+| `hnl-bricks-io` | new | `port-latch`, `input-sync`, `gpio`, `shift-register`, `timer`, `clock-enable-div`, `edge-detect`, `debounce`, `pwm`, `uart-tx`, `uart-rx`, `spi-master`, `watchdog`, `reset-sync`, `vga-timing` | `hnl-builder`, `hnl-bricks-comb`, `hnl-bricks-mem` (B14 `vga-timing` needs only the first two: its counters own their registers) |
 | `hnl-bricks-bus` | new | `port-decoder`, `mmio-decoder`, `cbus4` monitor, `rom-port-chip`, `ram-reg-chip`, later `bus-mux8`, `seq-fsm`, `decode-pla`, `irq-controller`, `bus-sync` | all of the above |
 | `brick-kit` | new, pure library | `BrickKey`, params and slug canonicalisation, collision and injectivity tests, lock and `brick-claim` parsing and checking (bytes in, verdict out; no filesystem), `claim-sha`, the `brick-versions.lock` test | `hw-proof` (receipt types) |
 | `brick-models` | new, pure library | independent reference models (native and `BvDomain`) and behavioural oracles, **one file per brick** | `hw-proof` (for `BvDomain`); **no** builder crate |
@@ -1252,12 +1252,21 @@ the lane mask stay chip-local in GPU00**; they are glue around this brick.
 arithmetic, no counter) **and** a separately written state machine (two methods,
 2.7).
 *Proof (the 2.10 pattern):* (1) the netlist equals the spec machine from every
-state (`step`; the twin with totals 8 x 4 is exhaustive over all states, the real
-instance by SAT with invariants `h < h_total`, `v < v_total`); (2) the spec
+state (`step`; the twins with totals 6 x 3 and 5 x 5 are exhaustive over all
+states, the real instance by SAT, with invariants `h < h_total`, `v < v_total`).
+*Divergence recorded in B14:* the twins are not 8 x 4. With power-of-two totals the
+invariant `h < 8 and v < 4` is true of every state, so no engine control (HW06) can
+make it fail and the row cannot be emitted; non-power-of-two twins keep a real
+invariant. Part 1 is `checked` for the real instance and `exhaustive` for the twins;
+(2) the spec
 machine alone yields the right sync run lengths and `800 x 525` totals
 (`exhaustive` over the parameter grid it is small enough for, else `tested`);
 (3) a from-reset pin simulation of two whole frames (`tested`). Weakest reported;
-no `bounded(N)`.
+no `bounded(N)`. *Implemented as:* `conform` row 6b reports each part with its rung (`Rung`:
+`tested` < `exhaustive` < `checked`) and the weakest, which for `vga-timing` is `tested`
+(part 3). Part 2 is `exhaustive` over 11664 small parameter sets plus the three registered
+sets; parts 2 and 3 are not receipt rows. The `spec` digest of a `kind reset` receipt row
+binds the model source and the initial state.
 *Sabotage:* sync one clock wide; porches swapped; `active` off by one at the right
 edge; `line_end` one clock early; the next-state not total in one corner state.
 *Consumers:* G1.

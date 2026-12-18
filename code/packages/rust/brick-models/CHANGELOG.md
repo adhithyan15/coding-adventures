@@ -22,3 +22,9 @@
 - Round 3: `conform` reads this manifest header by header (tables allow-listed to `package`,
   `dependencies`, `dev-dependencies`, `lints`), refuses a `build.rs` at the crate root and requires
   `src` and `src/models` to be real directories.
+
+## Unreleased (B14, #21575)
+
+- `models::vga_timing`: `VgaModel`, `Fault` (five sabotages), `Params`/`Axis`, `native(p)`, the state
+  machine (`machine_pins`, `machine_next`), the closed form (`frame_pins`, `shape`),
+  `check_sequence`, `VgaRst`, `VgaInRange`, `FILES`.  New `tests/test_vga_timing.rs`.
