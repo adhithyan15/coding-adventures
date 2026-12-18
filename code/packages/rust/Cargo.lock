@@ -9936,6 +9936,7 @@ version = "0.56.0"
 dependencies = [
  "bignum-core",
  "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
