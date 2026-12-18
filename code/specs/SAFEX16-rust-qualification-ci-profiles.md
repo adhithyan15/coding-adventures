@@ -798,4 +798,3 @@ The qualification helper must include all eight tracked Rust source paths and
 these four source identities. Other Cargo, toolchain, configuration, fixture,
 and fixed profile pins remain exactly those inherited from R13. Any subsequent
 reconstruction must derive identities from its own trusted final Git tree.
-
