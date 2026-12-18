@@ -385,17 +385,63 @@ reads real modules. One PR each:
 
   Tested on a toy grammar, with a negative control: the same input fails
   without the rule.
-- **T3, grammar (TS 5.8):**
-  - port the ES2025 F10 modes (`div`, `template`, `template_div`) into
-    `ts5.8.tokens`;
-  - add the relex rules, including `angle` for `>>`;
-  - extend `ts5.8.grammar` to cover module syntax (import and export forms,
-    import attributes), type annotations, generics, `as`/`satisfies`, the
-    non-null `!`, classes, async and optional chaining.
+- **T3, grammar (TS 5.8), shared by every language** (owner decision
+  2026-12-18). `ts5.8.tokens` and `ts5.8.grammar` are not forked for
+  TypeScript: the change lands in the shared files and in every port's
+  compiled copy. Decision 3 holds, so the `relex:` section lands only after
+  every port with a grammar-driven TypeScript consumer re-reads (the ports
+  track below). In order:
+  - **T3a, lexer modes:** port the ES2025 F10 modes (`div`, `template`,
+    `template_div`) into `ts5.8.tokens`, using ES2025's current `template`
+    patterns, not ts5.8's older `\$[^{]` variant. Every port's lexer already
+    parses groups and transitions. Before T3a, the TypeScript, Ruby and Lua
+    grammar compilers must emit `start_mode` and `transitions`, since today
+    their compiled grammars drop them and never switch modes. T3a also
+    regenerates every compiled copy and bumps the hash pins (Dart
+    conformance tests, `language-frontends-v1/grammars.json`).
+  - **T3b, relex rules:** add the `relex:` section, including `angle` for
+    `>>`, after the ports track.
+  - **T3c, syntax:** extend `ts5.8.grammar` to cover module syntax (import
+    and export forms, import attributes), type annotations, generics,
+    `as`/`satisfies`, the non-null `!`, classes, async and optional
+    chaining, in reviewable steps. Each step regenerates every compiled
+    parser grammar and updates the tests that pin AST shape: Go's
+    `ts.golden`, Rust `typescript-warrant-ir`'s child indices, Rust's
+    `MAX_RULE_DEPTH` floor, and the Dart and Python ts5.8 parser tests.
 
   Decision 4 does not apply to this track: TypeScript sources are modules.
   Every file under `code/programs/typescript/build-tool/src` becomes a
   parse fixture in `typescript-parser`.
+- **Ports track (before T3b).** Each port repeats T1 and T2 in its own
+  lexer, grammar-tools and parser, with the same contracts:
+  - the lexer: `snapshot`/`restore`, `next_token(mode)`, deferred
+    `LEX_ERROR` tokens, `offset`;
+  - grammar-tools: parse, validate and compile `relex:`;
+  - the parser: the lazy token source, undo, `maxExamined` memo
+    invalidation with the stash, look-then-commit, the reading cache, the
+    attempt cap and the single work counter.
+
+  The TypeScript implementation and its six security-review rounds are the
+  reference, and each port's tests include the TypeScript regression
+  shapes. One lexer PR and one parser PR per port:
+
+  | Port | Notes from the 2026-12-18 survey |
+  |---|---|
+  | Rust | next (Decision 3); `typescript-warrant-ir` pins AST indices |
+  | Go | `go/parser` golden test reads `ts5.8` at test time |
+  | Python | reads `.tokens`/`.grammar` at runtime: no compiled copy |
+  | Ruby | CI's `ruby-grammar-regen-check` covers its compiled copies |
+  | Dart | conformance tests pin source hashes |
+  | Lua | compiler drops transitions (fix before T3a) |
+  | Elixir | engines exist; its TypeScript packages are stubs today |
+  | Perl | no grammar-driven lexer or parser; `TypescriptLexer.pm` and the TS parser are hand-written. Perl's grammar-tools only reject `relex:` by name. |
+
+  Until a port lands, its grammar-tools reject a `relex:` section with an
+  error that names it (Decision 3); today all nine fail with a bare
+  "Unexpected character ':'".
+- Grammar-only changes do not trigger consumer package builds in CI
+  (build-tool maps `code/grammars/**` to no package), so each T3 step runs
+  the consumers' tests explicitly and lists them in its PR.
 - **T4, F11 in TypeScript:**
   - adjacency predicates and `@asi`;
   - TS semicolon insertion keyed by offset (§4).
@@ -431,6 +477,10 @@ closurec and remain provisional.
    first"). The TypeScript track serves #21879. Ports that have not
    implemented the `relex:` section reject a grammar that uses it, naming
    the extension (the LANG84 rule). They never silently ignore it.
+   Confirmed 2026-12-18: the shared `ts5.8` grammar gains `relex:` only
+   after every port with a grammar-driven TypeScript consumer implements
+   re-reading in full; reading the section as data and parsing with the
+   first guess was considered and rejected.
 4. **The module goal stays out of scope for closurec** (provisional): its
    parser reads scripts. The TypeScript track reads modules (T3).
 5. **External scanners are specified but not built** (2026-12-17). They are
