@@ -2,6 +2,41 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — F12 phase 1: resumable lexing
+
+### Added
+- `GrammarLexer::next_token_in_mode(Option<&str>)` lexes exactly one token.
+  `Some(mode)` replaces the active group (and the template-substitution
+  override) for that token only; the F10 transitions then run on the real
+  group stack. At the end of the source it returns EOF on every call.
+- `GrammarLexer::snapshot()` / `restore(&LexerSnapshot)`. The opaque
+  `LexerSnapshot` holds the byte and char position, line, column, group
+  stack, skip flag, last emitted token, bracket depths, template entry
+  depths and the pending F11 gap flags, stamped with a per-lexer id from a
+  global counter; `restore` refuses a snapshot another lexer issued.
+- Deferred errors: where `tokenize()` reports `Unexpected sequence`,
+  `next_token_in_mode` returns a `LEX_ERROR` token (`type_` `Name`,
+  `type_name` `Some("LEX_ERROR")`) of one `char` and goes on; a reserved
+  word becomes one `LEX_ERROR` token for the whole word. E8 `refuse`
+  transitions are never deferred.
+- Public message constants for the new refusals: `UNKNOWN_MODE_MESSAGE`,
+  `FOREIGN_SNAPSHOT_MESSAGE`, `INCREMENTAL_UNSUPPORTED_MESSAGE`,
+  `INCREMENTAL_AFTER_TOKENIZE_MESSAGE`, `TOKENIZE_AFTER_INCREMENTAL_MESSAGE`.
+- New suite `tests/incremental_lexing.rs` (17 tests), including equivalence
+  with `tokenize()` on the real `es2025.tokens` and `ts5.8.tokens`.
+
+### Changed
+- The standard-mode loop body moved into one private step function that
+  both `tokenize()` and `next_token_in_mode` call, so they cannot diverge.
+  `tokenize()` output is unchanged for every grammar.
+- The new API refuses (returns `LexerError`) indentation and layout modes,
+  on-token callbacks, post-tokenize hooks, and a lexer that already ran
+  `tokenize()`. `tokenize()` refuses a lexer that started lexing one token
+  at a time, and `tokenize_with_ranges()` treats it as reused. Pre-tokenize
+  hooks run once, on first use of the new API.
+- No token cap: the crate has no `maxTokens` equivalent outside range
+  capture, so none was added.
+
 ## Unreleased — indentation progress
 
 ### Fixed

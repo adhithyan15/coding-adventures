@@ -59,6 +59,7 @@ use crate::lexical::{
 use regex::{Regex, RegexBuilder};
 use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use grammar_tools::token_grammar::{
     ModeTransition, TokenDefinition, TokenGrammar, TokenGuard, TransitionAction,
@@ -485,6 +486,93 @@ impl TokenFacts {
 }
 
 // ===========================================================================
+// F12: resumable, one-token-at-a-time lexing — types and messages
+// ===========================================================================
+
+/// The `type_name` F12's [`GrammarLexer::next_token_in_mode`] gives text that
+/// does not lex: a character no pattern matches, or a whole reserved word.
+///
+/// It is carried like any other grammar-defined name (`type_` is
+/// [`TokenType::Name`], `type_name` is `Some("LEX_ERROR")`), so no grammar
+/// rule can match it unless a grammar declares a token of that name. A
+/// consumer must treat reaching one as fatal; it exists so that the failure
+/// happens only if the parser actually needs the token.
+pub const LEX_ERROR: &str = "LEX_ERROR";
+
+/// Refusal: the lexer is configured for whole-stream processing (indentation
+/// or layout mode, an on-token callback, post-tokenize hooks), which the
+/// one-token-at-a-time API cannot reproduce exactly.
+pub const INCREMENTAL_UNSUPPORTED_MESSAGE: &str =
+    "next_token_in_mode/snapshot/restore support the standard lexer only: indentation and \
+     layout modes, on-token callbacks and post-tokenize hooks need tokenize()";
+
+/// Refusal: `tokenize()` (or `tokenize_with_ranges()`) already ran on this lexer.
+pub const INCREMENTAL_AFTER_TOKENIZE_MESSAGE: &str =
+    "next_token_in_mode/snapshot/restore: this lexer already ran tokenize()";
+
+/// Refusal: `tokenize()` after the one-token-at-a-time API started.
+pub const TOKENIZE_AFTER_INCREMENTAL_MESSAGE: &str =
+    "tokenize: this lexer is already lexing one token at a time";
+
+/// Refusal: `restore()` was given a snapshot another lexer issued.
+pub const FOREIGN_SNAPSHOT_MESSAGE: &str = "restore: the snapshot was not issued by this lexer";
+
+/// Refusal: `next_token_in_mode(Some(m))` with an `m` the grammar does not
+/// define. The mode's name follows, quoted.
+pub const UNKNOWN_MODE_MESSAGE: &str = "next_token_in_mode: unknown lexer mode";
+
+/// Source of the per-lexer ids stamped into snapshots. Ids start at 1 and
+/// are never reused; at one lexer per nanosecond a `u64` lasts 584 years.
+static NEXT_LEXER_ID: AtomicU64 = AtomicU64::new(1);
+
+/// What one call of `standard_step` did. The two "nothing matched" cases
+/// consume nothing, so each caller applies its own policy at the cursor.
+enum StandardStep {
+    /// Trivia or a token was consumed (a token, if any, was pushed).
+    Advanced,
+    /// No pattern of the active group matches here.
+    Unmatched,
+    /// A `NAME` matched a reserved word: `error` is what `tokenize()` reports,
+    /// `matched_chars` the length of the word in `char`s.
+    Reserved {
+        error: LexerError,
+        matched_chars: usize,
+    },
+}
+
+/// Everything the next token depends on, recorded by
+/// [`GrammarLexer::snapshot`] and handed back to [`GrammarLexer::restore`].
+///
+/// ```text
+///   cursor           byte_pos, char_pos, line, column
+///   modes            group_stack, skip_enabled
+///   lookbehind       last_emitted_token, bracket_depths
+///   templates        template_entry_depths   (the `${ … }` override)
+///   pending gap      newline_before_next, space_before_next   (F11 flags)
+///   owner            lexer_id
+/// ```
+///
+/// Opaque: the fields are private and only a lexer writes them, so a
+/// snapshot cannot be forged. It is still stamped with the id of the lexer
+/// that issued it, and any other lexer refuses it: positions are only
+/// meaningful against the source (after pre-tokenize hooks) they came from.
+#[derive(Debug, Clone)]
+pub struct LexerSnapshot {
+    lexer_id: u64,
+    byte_pos: usize,
+    char_pos: usize,
+    line: usize,
+    column: usize,
+    group_stack: Vec<String>,
+    skip_enabled: bool,
+    last_emitted_token: Option<Token>,
+    bracket_depths: BracketDepths,
+    template_entry_depths: Vec<usize>,
+    newline_before_next: bool,
+    space_before_next: bool,
+}
+
+// ===========================================================================
 // Callback type alias
 // ===========================================================================
 
@@ -528,6 +616,9 @@ pub struct GrammarLexer<'a> {
     range_recorder: Option<RangeRecorder>,
     /// Exact capture requires a fresh lexer, including for empty-source EOF.
     has_tokenized: bool,
+    /// F12: this lexer's id once the one-token-at-a-time API has started
+    /// (`None` before). It also marks that the pre-tokenize hooks ran.
+    incremental_id: Option<u64>,
 
     /// The original source string (for regex matching on slices).
     ///
@@ -833,6 +924,7 @@ impl<'a> GrammarLexer<'a> {
             chars: source.chars().collect(),
             range_recorder: None,
             has_tokenized: false,
+            incremental_id: None,
             source: Cow::Borrowed(source),
             byte_pos: 0,
             char_pos: 0,
@@ -1370,359 +1462,30 @@ impl<'a> GrammarLexer<'a> {
     // Main tokenization — standard mode
     // -----------------------------------------------------------------------
 
+    /// Tokenize the whole source in standard mode: step until the cursor
+    /// reaches the end, then append EOF.
+    ///
+    /// The per-token work lives in [`standard_step`](Self::standard_step), so
+    /// F12's [`next_token_in_mode`](Self::next_token_in_mode) runs exactly
+    /// this code and the two can never disagree. They differ only in what a
+    /// step that matches nothing means: here it is fatal.
     fn tokenize_standard(&mut self) -> Result<Vec<Token>, LexicalError> {
         let mut tokens = Vec::new();
-        let has_skip_patterns = !self.skip_patterns.is_empty();
 
         while self.char_pos < self.chars.len() {
-            // Charge the prospective descriptor before matching owns raw/value text.
-            let range_start = self.prepare_range_piece()?;
-            let byte_start = self.byte_pos;
-            let ch = self.chars[self.char_pos];
-
-            // --- Skip patterns (grammar-defined) ---
-            // When the grammar has skip patterns AND skip is enabled, they
-            // take over whitespace handling. The callback can disable skip
-            // processing for groups where whitespace is significant (CDATA).
-            if has_skip_patterns {
-                if self.skip_enabled && self.try_skip() {
-                    if range_start.is_some() && self.byte_pos == byte_start {
-                        return Err(LexicalError::Invalid("zero-width skip match"));
+            match self.standard_step(None, &mut tokens)? {
+                StandardStep::Advanced => {}
+                // Nothing was consumed, so the cursor is still on the culprit.
+                StandardStep::Unmatched => {
+                    return Err(LexerError {
+                        message: format!("Unexpected sequence {:?}", self.chars[self.char_pos]),
+                        line: self.line,
+                        column: self.column,
                     }
-                    self.finish_range_piece(range_start, LexicalPieceKind::Trivia);
-                    continue;
+                    .into());
                 }
-            } else {
-                // --- Default whitespace skip ---
-                // Without skip patterns, use hardcoded behavior: skip
-                // spaces, tabs, carriage returns silently.
-                if ch == ' ' || ch == '\t' || ch == '\r' {
-                    self.note_builtin_whitespace(ch);
-                    self.advance();
-                    self.finish_range_piece(range_start, LexicalPieceKind::Trivia);
-                    continue;
-                }
+                StandardStep::Reserved { error, .. } => return Err(error.into()),
             }
-
-            // --- Newlines ---
-            //
-            // A bare `\n` that survived the skip check above becomes the
-            // engine's built-in NEWLINE token. It is checked *before* any
-            // grammar pattern, so a `.tokens` file cannot intercept it by
-            // declaring its own `NEWLINE = /\n/` — the built-in always wins.
-            //
-            // F10: the built-in NEWLINE is an *emitted* token like any other,
-            // so it participates in the declarative transition table. That is
-            // what lets a grammar say "a new line resets the lexical state":
-            //
-            //     transitions:
-            //       on NEWLINE -> set-mode beg          (Ruby: EXPR_BEG)
-            //       on NEWLINE in str -> pop            (guarded, push/pop)
-            //
-            // Semantics are identical to a declared token: first matching rule
-            // wins, `in MODE` guards apply, and the new mode governs the NEXT
-            // match. Rules only fire when they name `NEWLINE`, and
-            // `apply_transitions` early-returns on an empty table, so grammars
-            // without such a rule are byte-identical to before.
-            //
-            // Deliberately unchanged: NEWLINE is still not handed to the F04
-            // `on_token` callback, does not update `last_emitted_token`
-            // (lookbehind), and does not touch `bracket_depths`. Only the
-            // declarative table sees it.
-            if ch == '\n' {
-                let newline = Token { cv: None,
-                    type_: TokenType::Newline,
-                    value: "\\n".to_string(),
-                    line: self.line,
-                    column: self.column,
-                    type_name: None, flags: None,
-                };
-                let facts = TokenFacts {
-                    // The gap is still pending: NEWLINE does not take it.
-                    space_before: self.space_before_next,
-                    line_start: self.position_facts().line_start,
-                    next_char: self.chars.get(self.char_pos + 1).copied(),
-                };
-                self.apply_transitions(&newline, facts)?;
-                tokens.push(newline);
-                self.advance();
-                self.note_builtin_newline();
-                self.finish_range_piece(range_start, LexicalPieceKind::Token(tokens.len() - 1));
-                continue;
-            }
-
-            // --- Try active group's token patterns (first match wins) ---
-            // The active group is the top of the group stack. When no
-            // groups are defined, this is always "default" (the top-level
-            // definitions), preserving backward compatibility.
-            //
-            // Template-substitution override (gap-044b): F10 flat-mode
-            // transitions like `on NAME -> set-mode div` can fire inside a
-            // template `${...}` expression and overwrite the active mode to
-            // "div" or "default", losing the template context.  When we are
-            // inside at least one open template substitution AND the current
-            // brace depth equals the depth recorded when that substitution
-            // was opened, the `}` at this position MUST be TEMPLATE_TAIL or
-            // TEMPLATE_MIDDLE rather than RBRACE.  We restore the template
-            // group so those patterns take priority.
-            let active_group = {
-                let base = self.group_stack.last().cloned()
-                    .unwrap_or_else(|| "default".to_string());
-                if let Some(&entry_depth) = self.template_entry_depths.last() {
-                    if self.bracket_depths.brace == entry_depth {
-                        match base.as_str() {
-                            "div"     => "template_div".to_string(),
-                            "default" => "template".to_string(),
-                            _         => base,
-                        }
-                    } else {
-                        base
-                    }
-                } else {
-                    base
-                }
-            };
-            // LANG84 E8: whether this token starts a line, read before the
-            // cursor moves past it.
-            let token_line_start = self.position_facts().line_start;
-            if let Some((name, alias, matched)) = self.try_match_token_in_group(&active_group) {
-                if range_start.is_some() && matched.is_empty() {
-                    return Err(LexicalError::Invalid("zero-width token match"));
-                }
-                let start_line = self.line;
-                let start_col = self.column;
-
-                let (token_type, type_name) = self.resolve_token_type(
-                    &name,
-                    alias.as_deref(),
-                    &matched,
-                )?;
-
-                // Accept the raw match and its end cursor before value processing.
-                // Quote stripping, escape decoding and case normalization never
-                // participate in source measurement.
-                let char_count = matched.chars().count();
-                self.advance_n(char_count);
-                self.finish_range_piece(range_start, LexicalPieceKind::Token(tokens.len()));
-
-                // For STRING tokens, strip quotes and process escapes.
-                //
-                // A token is considered a "string" if its effective name ends
-                // with "STRING" (catches STRING, BASIC_STRING, LITERAL_STRING,
-                // ML_BASIC_STRING, ML_LITERAL_STRING, etc.) AND its matched
-                // text starts and ends with matching quote characters.
-                //
-                // When escape_mode is "none", we strip quotes but leave escape
-                // sequences as raw text. This is used by grammars like CSS and
-                // TOML where the semantic layer handles type-specific escape
-                // processing (e.g., TOML has four string types with different
-                // escape rules).
-                let effective_name = alias.as_deref().unwrap_or(&name);
-                let final_value = if effective_name.ends_with("STRING") && matched.len() >= 2
-                    && Self::is_quoted(&matched)
-                {
-                    let quote_len = Self::quote_len(&matched);
-                    let inner = &matched[quote_len..matched.len() - quote_len];
-                    if self.escape_mode.as_deref() == Some("none") {
-                        inner.to_string()
-                    } else {
-                        Self::process_escapes(inner)
-                    }
-                } else if self.case_insensitive && token_type == TokenType::Keyword {
-                    // In case-insensitive mode, normalize keyword values to
-                    // uppercase so that "select", "SELECT", and "Select" all
-                    // produce the same canonical token value ("SELECT").
-                    matched.to_uppercase()
-                } else {
-                    matched.clone()
-                };
-
-                // Compute the token's flag bits.
-                //
-                // - TOKEN_CONTEXT_KEYWORD: a NAME token whose value appears in
-                //   the grammar's `context_keywords:` section, so the parser
-                //   knows it might be a keyword depending on syntactic context.
-                // - TOKEN_PRECEDED_BY_NEWLINE: a line terminator was consumed as
-                //   trivia since the previous token (tracked in `try_skip`).
-                //   Read here and cleared, so it reflects only the gap between
-                //   the previous token and this one. Used for ASI.
-                let mut flag_bits = 0u32;
-                if (token_type == TokenType::Name || type_name.as_deref() == Some("NAME"))
-                    && self.context_keyword_set.contains(&final_value)
-                {
-                    flag_bits |= TOKEN_CONTEXT_KEYWORD;
-                }
-                // - TOKEN_PRECEDED_BY_SPACE (F11): any trivia at all was
-                //   consumed since the previous token. Same read-and-clear.
-                let gap_bits = self.take_gap_flags();
-                flag_bits |= gap_bits;
-                let flags = if flag_bits == 0 { None } else { Some(flag_bits) };
-
-                let token = Token { cv: None,
-                    type_: token_type,
-                    value: final_value,
-                    line: start_line,
-                    column: start_col,
-                    type_name,
-                    flags,
-                };
-
-                // --- Invoke on-token callback ---
-                // The callback can push/pop groups, emit extra tokens,
-                // suppress the current token, or toggle skip processing.
-                // Emitted tokens do NOT re-trigger the callback.
-                if self.on_token.is_some() {
-                    // Build a LexerContext for the callback. We need to
-                    // temporarily take the callback out of self to satisfy
-                    // the borrow checker (callback borrows token, which
-                    // would conflict with &mut self).
-                    let mut ctx = LexerContext {
-                        group_names: &self.group_names,
-                        group_stack: &self.group_stack,
-                        source: &self.source,
-                        pos_after_token: self.byte_pos,
-                        actions: Vec::new(),
-                        suppressed: false,
-                        previous_token: self.last_emitted_token.as_ref(),
-                        bracket_depths: self.bracket_depths.clone(),
-                        current_token_line: token.line,
-                    };
-
-                    // Take the callback out temporarily.
-                    let mut callback = self.on_token.take().unwrap();
-                    callback(&token, &mut ctx);
-                    // Put it back.
-                    self.on_token = Some(callback);
-
-                    // Consume the context: it borrows `last_emitted_token`,
-                    // which is reassigned below.
-                    let LexerContext {
-                        actions: ctx_actions,
-                        suppressed: ctx_suppressed,
-                        ..
-                    } = ctx;
-
-                    // Apply suppression: if the callback suppressed this
-                    // token, don't add it to the output.
-                    //
-                    // F10: capture the (emitted) main token so the declarative
-                    // table can fire on IT after the callback's own actions —
-                    // not on a callback-synthetic Emit token.
-                    let main_token_for_trans = if ctx_suppressed {
-                        None
-                    } else {
-                        Some(token.clone())
-                    };
-                    if !ctx_suppressed {
-                        self.bracket_depths.update(&token.value);
-                        // Template-substitution depth tracking (gap-044b).
-                        match name.as_str() {
-                            "TEMPLATE_HEAD" | "TEMPLATE_MIDDLE" => {
-                                self.template_entry_depths.push(self.bracket_depths.brace);
-                            }
-                            "TEMPLATE_TAIL" => {
-                                self.template_entry_depths.pop();
-                            }
-                            _ => {}
-                        }
-                        self.last_emitted_token = Some(token.clone());
-                        tokens.push(token);
-                    }
-
-                    // F11: if the callback suppressed this token, its gap
-                    // still has to land somewhere. When the callback emits a
-                    // replacement (excel-lexer turns NAME into FUNCTION_NAME
-                    // this way), the first emitted token stands where the
-                    // suppressed one stood, so it inherits the gap. Only when
-                    // nothing replaces it does the suppressed text become
-                    // trivia for the next matched token (below).
-                    let mut unplaced_gap = if main_token_for_trans.is_none() {
-                        Some(gap_bits)
-                    } else {
-                        None
-                    };
-
-                    // Process actions in order.
-                    for action in ctx_actions {
-                        match action {
-                            ContextAction::Push(group_name) => {
-                                self.group_stack.push(group_name);
-                            }
-                            ContextAction::Pop => {
-                                if self.group_stack.len() > 1 {
-                                    self.group_stack.pop();
-                                }
-                            }
-                            ContextAction::Emit(mut emitted_token) => {
-                                if let Some(bits) = unplaced_gap.take() {
-                                    if bits != 0 {
-                                        emitted_token.flags =
-                                            Some(emitted_token.flags.unwrap_or(0) | bits);
-                                    }
-                                }
-                                self.bracket_depths.update(&emitted_token.value);
-                                self.last_emitted_token = Some(emitted_token.clone());
-                                tokens.push(emitted_token);
-                            }
-                            ContextAction::Suppress => {
-                                // Already handled above via ctx.suppressed
-                            }
-                            ContextAction::SetSkipEnabled(enabled) => {
-                                self.skip_enabled = enabled;
-                            }
-                        }
-                    }
-
-                    // F11: a suppressed token that nothing replaced becomes
-                    // trivia for the next matched token — it separates it
-                    // from the previous one — and the gap before it is kept.
-                    if let Some(bits) = unplaced_gap {
-                        self.restore_gap_flags(bits, &matched);
-                    }
-
-                    // F10: the declarative table is the default; a registered
-                    // callback runs first (above) and the table refines.
-                    if let Some(t) = main_token_for_trans {
-                        let facts = TokenFacts {
-                            space_before: Self::has_space_before(&t),
-                            line_start: token_line_start,
-                            next_char: self.chars.get(self.char_pos).copied(),
-                        };
-                        self.apply_transitions(&t, facts)?;
-                    }
-                } else {
-                    self.bracket_depths.update(&token.value);
-                    // Template-substitution depth tracking (gap-044b): push the
-                    // current brace depth after TEMPLATE_HEAD/MIDDLE so the next
-                    // `}` at that depth is intercepted as TEMPLATE_TAIL/MIDDLE.
-                    match name.as_str() {
-                        "TEMPLATE_HEAD" | "TEMPLATE_MIDDLE" => {
-                            self.template_entry_depths.push(self.bracket_depths.brace);
-                        }
-                        "TEMPLATE_TAIL" => {
-                            self.template_entry_depths.pop();
-                        }
-                        _ => {}
-                    }
-                    // F10: consult the declarative table before the token is
-                    // moved into `tokens`, so the new mode governs the NEXT match.
-                    let facts = TokenFacts {
-                        space_before: Self::has_space_before(&token),
-                        line_start: token_line_start,
-                        next_char: self.chars.get(self.char_pos).copied(),
-                    };
-                    self.apply_transitions(&token, facts)?;
-                    self.last_emitted_token = Some(token.clone());
-                    tokens.push(token);
-                }
-                continue;
-            }
-
-            return Err(LexerError {
-                message: format!("Unexpected sequence {:?}", ch),
-                line: self.line,
-                column: self.column,
-            }.into());
         }
 
         let eof_start = self.prepare_range_piece()?;
@@ -1743,6 +1506,381 @@ impl<'a> GrammarLexer<'a> {
         self.take_gap_flags();
 
         Ok(tokens)
+    }
+
+    /// Lex from the cursor (which must not be at the end) until one thing is
+    /// consumed: one skip match or whitespace character, the built-in
+    /// `NEWLINE`, or one matched token, which is pushed onto `tokens` (with
+    /// whatever an on-token callback emits, or nothing if it suppresses it).
+    ///
+    /// `mode`, when given, replaces the active group for the token matched
+    /// in this step (F12); `None` is exactly the `tokenize()` behaviour.
+    ///
+    /// When nothing matches, nothing is consumed and the step says why
+    /// ([`StandardStep::Unmatched`], [`StandardStep::Reserved`]), so each
+    /// caller picks its own policy: `tokenize()` fails, F12 defers.
+    fn standard_step(
+        &mut self,
+        mode: Option<&str>,
+        tokens: &mut Vec<Token>,
+    ) -> Result<StandardStep, LexicalError> {
+        let has_skip_patterns = !self.skip_patterns.is_empty();
+
+        // Charge the prospective descriptor before matching owns raw/value text.
+        let range_start = self.prepare_range_piece()?;
+        let byte_start = self.byte_pos;
+        let ch = self.chars[self.char_pos];
+
+        // --- Skip patterns (grammar-defined) ---
+        // When the grammar has skip patterns AND skip is enabled, they
+        // take over whitespace handling. The callback can disable skip
+        // processing for groups where whitespace is significant (CDATA).
+        if has_skip_patterns {
+            if self.skip_enabled && self.try_skip() {
+                if range_start.is_some() && self.byte_pos == byte_start {
+                    return Err(LexicalError::Invalid("zero-width skip match"));
+                }
+                self.finish_range_piece(range_start, LexicalPieceKind::Trivia);
+                return Ok(StandardStep::Advanced);
+            }
+        } else {
+            // --- Default whitespace skip ---
+            // Without skip patterns, use hardcoded behavior: skip
+            // spaces, tabs, carriage returns silently.
+            if ch == ' ' || ch == '\t' || ch == '\r' {
+                self.note_builtin_whitespace(ch);
+                self.advance();
+                self.finish_range_piece(range_start, LexicalPieceKind::Trivia);
+                return Ok(StandardStep::Advanced);
+            }
+        }
+
+        // --- Newlines ---
+        //
+        // A bare `\n` that survived the skip check above becomes the
+        // engine's built-in NEWLINE token. It is checked *before* any
+        // grammar pattern, so a `.tokens` file cannot intercept it by
+        // declaring its own `NEWLINE = /\n/` — the built-in always wins.
+        //
+        // F10: the built-in NEWLINE is an *emitted* token like any other,
+        // so it participates in the declarative transition table. That is
+        // what lets a grammar say "a new line resets the lexical state":
+        //
+        //     transitions:
+        //       on NEWLINE -> set-mode beg          (Ruby: EXPR_BEG)
+        //       on NEWLINE in str -> pop            (guarded, push/pop)
+        //
+        // Semantics are identical to a declared token: first matching rule
+        // wins, `in MODE` guards apply, and the new mode governs the NEXT
+        // match. Rules only fire when they name `NEWLINE`, and
+        // `apply_transitions` early-returns on an empty table, so grammars
+        // without such a rule are byte-identical to before.
+        //
+        // Deliberately unchanged: NEWLINE is still not handed to the F04
+        // `on_token` callback, does not update `last_emitted_token`
+        // (lookbehind), and does not touch `bracket_depths`. Only the
+        // declarative table sees it.
+        if ch == '\n' {
+            let newline = Token { cv: None,
+                type_: TokenType::Newline,
+                value: "\\n".to_string(),
+                line: self.line,
+                column: self.column,
+                type_name: None, flags: None,
+            };
+            let facts = TokenFacts {
+                // The gap is still pending: NEWLINE does not take it.
+                space_before: self.space_before_next,
+                line_start: self.position_facts().line_start,
+                next_char: self.chars.get(self.char_pos + 1).copied(),
+            };
+            self.apply_transitions(&newline, facts)?;
+            tokens.push(newline);
+            self.advance();
+            self.note_builtin_newline();
+            self.finish_range_piece(range_start, LexicalPieceKind::Token(tokens.len() - 1));
+            return Ok(StandardStep::Advanced);
+        }
+
+        // --- Try active group's token patterns (first match wins) ---
+        // The active group is the top of the group stack. When no
+        // groups are defined, this is always "default" (the top-level
+        // definitions), preserving backward compatibility.
+        //
+        // Template-substitution override (gap-044b): F10 flat-mode
+        // transitions like `on NAME -> set-mode div` can fire inside a
+        // template `${...}` expression and overwrite the active mode to
+        // "div" or "default", losing the template context.  When we are
+        // inside at least one open template substitution AND the current
+        // brace depth equals the depth recorded when that substitution
+        // was opened, the `}` at this position MUST be TEMPLATE_TAIL or
+        // TEMPLATE_MIDDLE rather than RBRACE.  We restore the template
+        // group so those patterns take priority.
+        let active_group = {
+            let base = self.group_stack.last().cloned()
+                .unwrap_or_else(|| "default".to_string());
+            if let Some(&entry_depth) = self.template_entry_depths.last() {
+                if self.bracket_depths.brace == entry_depth {
+                    match base.as_str() {
+                        "div"     => "template_div".to_string(),
+                        "default" => "template".to_string(),
+                        _         => base,
+                    }
+                } else {
+                    base
+                }
+            } else {
+                base
+            }
+        };
+        // F12: an explicit mode replaces the active group for this one token,
+        // the template override above included.
+        let active_group = mode.map_or(active_group, str::to_string);
+        // LANG84 E8: whether this token starts a line, read before the
+        // cursor moves past it.
+        let token_line_start = self.position_facts().line_start;
+        if let Some((name, alias, matched)) = self.try_match_token_in_group(&active_group) {
+            if range_start.is_some() && matched.is_empty() {
+                return Err(LexicalError::Invalid("zero-width token match"));
+            }
+            let start_line = self.line;
+            let start_col = self.column;
+
+            let (token_type, type_name) =
+                match self.resolve_token_type(&name, alias.as_deref(), &matched) {
+                    Ok(resolved) => resolved,
+                    // A reserved word. Nothing has been consumed; the caller
+                    // decides whether that is fatal (`tokenize`) or one
+                    // LEX_ERROR token for the whole word (F12).
+                    Err(error) => {
+                        return Ok(StandardStep::Reserved {
+                            error,
+                            matched_chars: matched.chars().count(),
+                        });
+                    }
+                };
+
+            // Accept the raw match and its end cursor before value processing.
+            // Quote stripping, escape decoding and case normalization never
+            // participate in source measurement.
+            let char_count = matched.chars().count();
+            self.advance_n(char_count);
+            self.finish_range_piece(range_start, LexicalPieceKind::Token(tokens.len()));
+
+            // For STRING tokens, strip quotes and process escapes.
+            //
+            // A token is considered a "string" if its effective name ends
+            // with "STRING" (catches STRING, BASIC_STRING, LITERAL_STRING,
+            // ML_BASIC_STRING, ML_LITERAL_STRING, etc.) AND its matched
+            // text starts and ends with matching quote characters.
+            //
+            // When escape_mode is "none", we strip quotes but leave escape
+            // sequences as raw text. This is used by grammars like CSS and
+            // TOML where the semantic layer handles type-specific escape
+            // processing (e.g., TOML has four string types with different
+            // escape rules).
+            let effective_name = alias.as_deref().unwrap_or(&name);
+            let final_value = if effective_name.ends_with("STRING") && matched.len() >= 2
+                && Self::is_quoted(&matched)
+            {
+                let quote_len = Self::quote_len(&matched);
+                let inner = &matched[quote_len..matched.len() - quote_len];
+                if self.escape_mode.as_deref() == Some("none") {
+                    inner.to_string()
+                } else {
+                    Self::process_escapes(inner)
+                }
+            } else if self.case_insensitive && token_type == TokenType::Keyword {
+                // In case-insensitive mode, normalize keyword values to
+                // uppercase so that "select", "SELECT", and "Select" all
+                // produce the same canonical token value ("SELECT").
+                matched.to_uppercase()
+            } else {
+                matched.clone()
+            };
+
+            // Compute the token's flag bits.
+            //
+            // - TOKEN_CONTEXT_KEYWORD: a NAME token whose value appears in
+            //   the grammar's `context_keywords:` section, so the parser
+            //   knows it might be a keyword depending on syntactic context.
+            // - TOKEN_PRECEDED_BY_NEWLINE: a line terminator was consumed as
+            //   trivia since the previous token (tracked in `try_skip`).
+            //   Read here and cleared, so it reflects only the gap between
+            //   the previous token and this one. Used for ASI.
+            let mut flag_bits = 0u32;
+            if (token_type == TokenType::Name || type_name.as_deref() == Some("NAME"))
+                && self.context_keyword_set.contains(&final_value)
+            {
+                flag_bits |= TOKEN_CONTEXT_KEYWORD;
+            }
+            // - TOKEN_PRECEDED_BY_SPACE (F11): any trivia at all was
+            //   consumed since the previous token. Same read-and-clear.
+            let gap_bits = self.take_gap_flags();
+            flag_bits |= gap_bits;
+            let flags = if flag_bits == 0 { None } else { Some(flag_bits) };
+
+            let token = Token { cv: None,
+                type_: token_type,
+                value: final_value,
+                line: start_line,
+                column: start_col,
+                type_name,
+                flags,
+            };
+
+            // --- Invoke on-token callback ---
+            // The callback can push/pop groups, emit extra tokens,
+            // suppress the current token, or toggle skip processing.
+            // Emitted tokens do NOT re-trigger the callback.
+            if self.on_token.is_some() {
+                // Build a LexerContext for the callback. We need to
+                // temporarily take the callback out of self to satisfy
+                // the borrow checker (callback borrows token, which
+                // would conflict with &mut self).
+                let mut ctx = LexerContext {
+                    group_names: &self.group_names,
+                    group_stack: &self.group_stack,
+                    source: &self.source,
+                    pos_after_token: self.byte_pos,
+                    actions: Vec::new(),
+                    suppressed: false,
+                    previous_token: self.last_emitted_token.as_ref(),
+                    bracket_depths: self.bracket_depths.clone(),
+                    current_token_line: token.line,
+                };
+
+                // Take the callback out temporarily.
+                let mut callback = self.on_token.take().unwrap();
+                callback(&token, &mut ctx);
+                // Put it back.
+                self.on_token = Some(callback);
+
+                // Consume the context: it borrows `last_emitted_token`,
+                // which is reassigned below.
+                let LexerContext {
+                    actions: ctx_actions,
+                    suppressed: ctx_suppressed,
+                    ..
+                } = ctx;
+
+                // Apply suppression: if the callback suppressed this
+                // token, don't add it to the output.
+                //
+                // F10: capture the (emitted) main token so the declarative
+                // table can fire on IT after the callback's own actions —
+                // not on a callback-synthetic Emit token.
+                let main_token_for_trans = if ctx_suppressed {
+                    None
+                } else {
+                    Some(token.clone())
+                };
+                if !ctx_suppressed {
+                    self.bracket_depths.update(&token.value);
+                    // Template-substitution depth tracking (gap-044b).
+                    match name.as_str() {
+                        "TEMPLATE_HEAD" | "TEMPLATE_MIDDLE" => {
+                            self.template_entry_depths.push(self.bracket_depths.brace);
+                        }
+                        "TEMPLATE_TAIL" => {
+                            self.template_entry_depths.pop();
+                        }
+                        _ => {}
+                    }
+                    self.last_emitted_token = Some(token.clone());
+                    tokens.push(token);
+                }
+
+                // F11: if the callback suppressed this token, its gap
+                // still has to land somewhere. When the callback emits a
+                // replacement (excel-lexer turns NAME into FUNCTION_NAME
+                // this way), the first emitted token stands where the
+                // suppressed one stood, so it inherits the gap. Only when
+                // nothing replaces it does the suppressed text become
+                // trivia for the next matched token (below).
+                let mut unplaced_gap = if main_token_for_trans.is_none() {
+                    Some(gap_bits)
+                } else {
+                    None
+                };
+
+                // Process actions in order.
+                for action in ctx_actions {
+                    match action {
+                        ContextAction::Push(group_name) => {
+                            self.group_stack.push(group_name);
+                        }
+                        ContextAction::Pop => {
+                            if self.group_stack.len() > 1 {
+                                self.group_stack.pop();
+                            }
+                        }
+                        ContextAction::Emit(mut emitted_token) => {
+                            if let Some(bits) = unplaced_gap.take() {
+                                if bits != 0 {
+                                    emitted_token.flags =
+                                        Some(emitted_token.flags.unwrap_or(0) | bits);
+                                }
+                            }
+                            self.bracket_depths.update(&emitted_token.value);
+                            self.last_emitted_token = Some(emitted_token.clone());
+                            tokens.push(emitted_token);
+                        }
+                        ContextAction::Suppress => {
+                            // Already handled above via ctx.suppressed
+                        }
+                        ContextAction::SetSkipEnabled(enabled) => {
+                            self.skip_enabled = enabled;
+                        }
+                    }
+                }
+
+                // F11: a suppressed token that nothing replaced becomes
+                // trivia for the next matched token — it separates it
+                // from the previous one — and the gap before it is kept.
+                if let Some(bits) = unplaced_gap {
+                    self.restore_gap_flags(bits, &matched);
+                }
+
+                // F10: the declarative table is the default; a registered
+                // callback runs first (above) and the table refines.
+                if let Some(t) = main_token_for_trans {
+                    let facts = TokenFacts {
+                        space_before: Self::has_space_before(&t),
+                        line_start: token_line_start,
+                        next_char: self.chars.get(self.char_pos).copied(),
+                    };
+                    self.apply_transitions(&t, facts)?;
+                }
+            } else {
+                self.bracket_depths.update(&token.value);
+                // Template-substitution depth tracking (gap-044b): push the
+                // current brace depth after TEMPLATE_HEAD/MIDDLE so the next
+                // `}` at that depth is intercepted as TEMPLATE_TAIL/MIDDLE.
+                match name.as_str() {
+                    "TEMPLATE_HEAD" | "TEMPLATE_MIDDLE" => {
+                        self.template_entry_depths.push(self.bracket_depths.brace);
+                    }
+                    "TEMPLATE_TAIL" => {
+                        self.template_entry_depths.pop();
+                    }
+                    _ => {}
+                }
+                // F10: consult the declarative table before the token is
+                // moved into `tokens`, so the new mode governs the NEXT match.
+                let facts = TokenFacts {
+                    space_before: Self::has_space_before(&token),
+                    line_start: token_line_start,
+                    next_char: self.chars.get(self.char_pos).copied(),
+                };
+                self.apply_transitions(&token, facts)?;
+                self.last_emitted_token = Some(token.clone());
+                tokens.push(token);
+            }
+            return Ok(StandardStep::Advanced);
+        }
+
+        Ok(StandardStep::Unmatched)
     }
 
     // -----------------------------------------------------------------------
@@ -2162,7 +2300,8 @@ impl<'a> GrammarLexer<'a> {
         &mut self,
         limits: LexicalLimits,
     ) -> Result<LexicalSnapshot<'a>, LexicalError> {
-        if self.has_tokenized {
+        // F12: a lexer that has lexed one token at a time counts as reused.
+        if self.has_tokenized || self.incremental_id.is_some() {
             return Err(LexicalError::Unsupported("lexer reuse"));
         }
         if self.indent_mode || self.layout_mode {
@@ -2213,17 +2352,15 @@ impl<'a> GrammarLexer<'a> {
     /// Dispatches to either standard or indentation mode based on the
     /// grammar's mode directive.
     pub fn tokenize(&mut self) -> Result<Vec<Token>, LexerError> {
+        // F12: one lexer, one way of lexing. tokenize() would apply the
+        // pre-tokenize hooks a second time and lex from wherever
+        // next_token_in_mode() stopped.
+        if self.incremental_id.is_some() {
+            return Err(self.incremental_error(TOKENIZE_AFTER_INCREMENTAL_MESSAGE.to_string()));
+        }
         self.has_tokenized = true;
         // Stage 1: Pre-tokenize hooks transform the source text.
-        if !self.pre_tokenize_hooks.is_empty() {
-            let mut source = self.source.clone().into_owned();
-            for hook in &self.pre_tokenize_hooks {
-                source = hook(source);
-            }
-            // Rebuild chars and source from the transformed text.
-            self.chars = source.chars().collect();
-            self.source = Cow::Owned(source);
-        }
+        self.apply_pre_tokenize_hooks();
 
         // Stage 2: Core tokenization.
         let mut tokens = if self.indent_mode {
@@ -2240,6 +2377,235 @@ impl<'a> GrammarLexer<'a> {
         }
 
         Ok(tokens)
+    }
+
+    /// Run the pre-tokenize hooks left to right on a copy of the source, then
+    /// rebuild `chars` and `source` from the result. No hooks, no copy.
+    fn apply_pre_tokenize_hooks(&mut self) {
+        if self.pre_tokenize_hooks.is_empty() {
+            return;
+        }
+        let mut source = self.source.clone().into_owned();
+        for hook in &self.pre_tokenize_hooks {
+            source = hook(source);
+        }
+        self.chars = source.chars().collect();
+        self.source = Cow::Owned(source);
+    }
+
+    // -----------------------------------------------------------------------
+    // F12: resumable, one-token-at-a-time lexing
+    // -----------------------------------------------------------------------
+    //
+    // `tokenize()` lexes the whole file before the parser starts, so a wrong
+    // first guess about a context-dependent token (is `/` a regex or a
+    // division?) is baked into the stream. F12 lets the parser correct it:
+    // its token source records a snapshot before each token, and when the
+    // grammar expects a different reading it restores that snapshot and lexes
+    // one token in another mode. The three pieces:
+    //
+    //   snapshot()                every bit of state the next token depends on
+    //   restore(&s)               go back to it
+    //   next_token_in_mode(mode)  lex exactly one token; `Some(mode)` replaces
+    //                             the active group for that token only
+    //
+    //   source   a / b / c
+    //            ^ snapshot s, next_token_in_mode(None)     -> NAME a
+    //              ^ snapshot t, next_token_in_mode(None)   -> REGEX "/ b /" (guess)
+    //            restore(&t), next_token_in_mode(Some("div")) -> SLASH "/"
+    //
+    // Each call runs `standard_step`, the very code `tokenize()` loops over,
+    // until a token comes out, so pulling tokens until EOF gives exactly
+    // `tokenize()`'s tokens, flags and all. The one difference is what a step
+    // that matches nothing means. `tokenize()` fails; here the text becomes a
+    // LEX_ERROR token (one `char`, or a whole reserved word) and lexing goes
+    // on, because a wrong guess can run into text that only lexes under the
+    // right reading: `/'/` read as division opens a string that never closes.
+    // Errors that are not about unmatched text (an E8 `refuse` transition, a
+    // refusal below) are never deferred.
+    //
+    // Standard mode only. Indentation and layout modes, on-token callbacks
+    // and post-tokenize hooks work on the whole stream, so these methods
+    // refuse them rather than lex differently from `tokenize()`. One lexer
+    // lexes one way: whichever of `tokenize()` and this API runs first, the
+    // other refuses afterwards. Source ranges (`tokenize_with_ranges`) are
+    // whole-stream too and refuse a lexer that has started here.
+    //
+    // There is no token cap: the crate's only limits (`LexicalLimits`) belong
+    // to range capture, and `tokenize()` has none either. Each call consumes
+    // at least one `char` before returning anything other than EOF (as long
+    // as no pattern matches the empty string, which also hangs `tokenize()`).
+
+    /// Record every piece of state the next token depends on (F12).
+    /// Restoring it and lexing again gives the same tokens, because lexing is
+    /// deterministic.
+    ///
+    /// # Errors
+    ///
+    /// The same refusals as [`next_token_in_mode`](Self::next_token_in_mode).
+    pub fn snapshot(&mut self) -> Result<LexerSnapshot, LexerError> {
+        let lexer_id = self.start_incremental()?;
+        Ok(LexerSnapshot {
+            lexer_id,
+            byte_pos: self.byte_pos,
+            char_pos: self.char_pos,
+            line: self.line,
+            column: self.column,
+            group_stack: self.group_stack.clone(),
+            skip_enabled: self.skip_enabled,
+            last_emitted_token: self.last_emitted_token.clone(),
+            bracket_depths: self.bracket_depths.clone(),
+            template_entry_depths: self.template_entry_depths.clone(),
+            newline_before_next: self.newline_before_next,
+            space_before_next: self.space_before_next,
+        })
+    }
+
+    /// Return to a state that [`snapshot`](Self::snapshot) recorded on this
+    /// lexer. The snapshot is unchanged and can be restored again.
+    ///
+    /// # Errors
+    ///
+    /// [`FOREIGN_SNAPSHOT_MESSAGE`] when another lexer issued `snapshot`, and
+    /// the same refusals as [`next_token_in_mode`](Self::next_token_in_mode).
+    pub fn restore(&mut self, snapshot: &LexerSnapshot) -> Result<(), LexerError> {
+        let lexer_id = self.start_incremental()?;
+        if snapshot.lexer_id != lexer_id {
+            return Err(self.incremental_error(FOREIGN_SNAPSHOT_MESSAGE.to_string()));
+        }
+        self.byte_pos = snapshot.byte_pos;
+        self.char_pos = snapshot.char_pos;
+        self.line = snapshot.line;
+        self.column = snapshot.column;
+        self.group_stack.clone_from(&snapshot.group_stack);
+        self.skip_enabled = snapshot.skip_enabled;
+        self.last_emitted_token
+            .clone_from(&snapshot.last_emitted_token);
+        self.bracket_depths = snapshot.bracket_depths.clone();
+        self.template_entry_depths
+            .clone_from(&snapshot.template_entry_depths);
+        self.newline_before_next = snapshot.newline_before_next;
+        self.space_before_next = snapshot.space_before_next;
+        Ok(())
+    }
+
+    /// Lex exactly one token and return it (F12). At the end of the source,
+    /// return EOF, and again on every later call.
+    ///
+    /// `mode`, if given, is the group used for this token instead of the
+    /// active one (and instead of the template-substitution override). The
+    /// F10 transitions then run as usual on the real group stack, so the
+    /// override never leaks into the following tokens. `None` lexes exactly
+    /// as [`tokenize`](Self::tokenize) does.
+    ///
+    /// Text that matches nothing is returned as a [`LEX_ERROR`] token rather
+    /// than an error: one `char`, or the whole word for a reserved keyword.
+    ///
+    /// The first call of this method, [`snapshot`](Self::snapshot) or
+    /// [`restore`](Self::restore) applies the pre-tokenize hooks, once.
+    ///
+    /// # Errors
+    ///
+    /// - [`INCREMENTAL_UNSUPPORTED_MESSAGE`]: indentation or layout mode, an
+    ///   on-token callback, or post-tokenize hooks;
+    /// - [`INCREMENTAL_AFTER_TOKENIZE_MESSAGE`]: `tokenize()` already ran;
+    /// - [`UNKNOWN_MODE_MESSAGE`]: `mode` is not a group of this grammar;
+    /// - a LANG84 E8 `refuse` transition, exactly as `tokenize()` reports it.
+    pub fn next_token_in_mode(&mut self, mode: Option<&str>) -> Result<Token, LexerError> {
+        self.start_incremental()?;
+        if let Some(mode) = mode {
+            if !self.group_patterns.contains_key(mode) {
+                return Err(self.incremental_error(format!("{UNKNOWN_MODE_MESSAGE} {mode:?}")));
+            }
+        }
+        let mut out = Vec::with_capacity(1);
+        while self.char_pos < self.chars.len() {
+            // No range recorder runs here, so only a `LexerError` can come back.
+            match self
+                .standard_step(mode, &mut out)
+                .map_err(LexicalError::into_lexer_error)?
+            {
+                // Without a callback a step pushes at most one token; a step
+                // that consumed trivia pushes none, so keep going.
+                StandardStep::Advanced => {
+                    if let Some(token) = out.pop() {
+                        return Ok(token);
+                    }
+                }
+                StandardStep::Unmatched => return Ok(self.lex_error_token(1)),
+                // The whole word, so its tail never reads as a NAME of its own.
+                StandardStep::Reserved { matched_chars, .. } => {
+                    return Ok(self.lex_error_token(matched_chars.max(1)));
+                }
+            }
+        }
+        Ok(Token {
+            cv: None,
+            type_: TokenType::Eof,
+            value: String::new(),
+            line: self.line,
+            column: self.column,
+            type_name: None,
+            flags: None,
+        })
+    }
+
+    /// Refuse whole-stream configurations, then, on first use, apply the
+    /// pre-tokenize hooks and take a lexer id. Returns the id.
+    ///
+    /// The configuration is checked on every call, because a callback or a
+    /// post-tokenize hook can be registered after lexing started.
+    fn start_incremental(&mut self) -> Result<u64, LexerError> {
+        if self.indent_mode
+            || self.layout_mode
+            || self.on_token.is_some()
+            || !self.post_tokenize_hooks.is_empty()
+        {
+            return Err(self.incremental_error(INCREMENTAL_UNSUPPORTED_MESSAGE.to_string()));
+        }
+        if let Some(id) = self.incremental_id {
+            return Ok(id);
+        }
+        if self.has_tokenized {
+            return Err(self.incremental_error(INCREMENTAL_AFTER_TOKENIZE_MESSAGE.to_string()));
+        }
+        // All hooks or none: they run on a copy that replaces the source only
+        // once every hook has returned (a panicking hook leaves it as it was).
+        self.apply_pre_tokenize_hooks();
+        let id = NEXT_LEXER_ID.fetch_add(1, Ordering::Relaxed);
+        self.incremental_id = Some(id);
+        Ok(id)
+    }
+
+    /// A refusal from the F12 API, positioned at the cursor.
+    fn incremental_error(&self, message: String) -> LexerError {
+        LexerError {
+            message,
+            line: self.line,
+            column: self.column,
+        }
+    }
+
+    /// Consume `char_count` chars as one [`LEX_ERROR`] token.
+    ///
+    /// It is emitted like any token (it takes the pending F11 gap flags and
+    /// becomes the lookbehind token) but changes no bracket depth and fires
+    /// no transition: it has no meaning to react to.
+    fn lex_error_token(&mut self, char_count: usize) -> Token {
+        let (line, column, start) = (self.line, self.column, self.byte_pos);
+        self.advance_n(char_count);
+        let gap_bits = self.take_gap_flags();
+        let token = Token {
+            cv: None,
+            type_: TokenType::Name,
+            value: self.source[start..self.byte_pos].to_string(),
+            line,
+            column,
+            type_name: Some(LEX_ERROR.to_string()),
+            flags: (gap_bits != 0).then_some(gap_bits),
+        };
+        self.last_emitted_token = Some(token.clone());
+        token
     }
 }
 
