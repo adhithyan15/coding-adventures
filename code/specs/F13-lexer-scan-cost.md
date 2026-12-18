@@ -137,10 +137,17 @@ in the spirit of CLAUDE.md principles 18 and 19.
   `E ≥ R`.
 - **Consumed `m`**: the match length, or 0 for no match.
 - **Static bound `S(P)`**: the most units a scan of *P* can inspect if *P*'s
-  language is finite. It is the longest match, plus the right reach of its
+  language is finite. It is computed over the **meter program**, the
+  over-approximated NFA of § *Mechanisms* M2, not over the pattern text. So
+  it includes every widening the meter makes: the 1–3-unit runs for folded
+  non-ASCII literals, skippable units and so on. Under Onigmo, `(?i:ßß)`
+  matches `ssss`, which is four units, while a count over the pattern text
+  would give 3. `S(P)` is the longest path, plus the right reach of the
   final assertions (one unit for the stop test, two for Python's `$`, and
-  so on, per profile), plus its lookahead's longest reach. `S(P) = ∞` for an
-  unbounded language, and for a meter program with an inexact loop.
+  so on, per profile), plus the longest reach of a lookahead. `S(P) = ∞` for
+  a program with any loop. Rust's M1 has no meter program and uses
+  `maximum_len()` of the pattern's HIR, which already reflects its own case
+  folding.
 - **Allowance `A(P)`**: `S(P)` if `S(P) ≤ A_MAX = 64`; otherwise `2`. A large
   finite bound is treated exactly like an unbounded one. Without this,
   `/\*[\s\S]{0,65535}?\*/` on `"/*" × 32768` would read 64K units per scan
@@ -222,9 +229,26 @@ and the rules below make it hold in code:
 - **Only the application raises it (CLAUDE.md §18).** Shared and language
   packages take a `ScanBudget` from their caller and may only **attenuate**
   it with `budget.lower(factor, base)`, which keeps the smaller of each pair.
-  A budget above the default needs a `ScanBudgetGrant`. Only application
-  code, under `code/programs/`, creates one. A test in each port's `lexer`
-  package fails if code under `code/packages/` creates a grant.
+  `lower` validates its arguments exactly as the constructor does, before it
+  takes any minimum. Otherwise `Math.min(16, NaN)` would be `NaN`, a silent
+  off switch, and Python's `min` gives a different answer depending on where
+  the `NaN` sits.
+- **Raising above the default needs a `ScanBudgetGrant`**, and only
+  application code, under `code/programs/`, creates one. Its constructor
+  cannot be forged where the language allows:
+  - Rust: a private field, with the constructor exposed only from a
+    separate application-facing module;
+  - TypeScript and Dart: a module-private token that the constructor
+    checks, exported only through an application-only entry point;
+  - Go: an unexported field;
+  - Python, Ruby, Lua and Elixir cannot stop reflection or dynamic
+    construction, so there the rule is convention plus a source scan.
+    The spec says so rather than calling it enforced.
+
+  In every port a test fails if code under `code/packages/` creates a
+  grant. A forged grant still cannot pass the hard maximums. The maximums
+  are the bound that holds everywhere, and the grant is a layer on top of
+  them.
 - **No hidden off switch.** The test-only modes in *Test obligations* 3 and
   4 (the legacy mode without a meter and the meter reporting `E = m`) exist
   only in test builds. In Rust they are `#[cfg(test)]`. In other ports they
@@ -302,14 +326,29 @@ methods whose reach is defined:
 | Method | Furthest offset recorded |
 |---|---|
 | `unitAt(i)` | `i` (or the end, if `i` is past it) |
-| `slice(i, j)`, with `j − i` at most the F10 cap | `j − 1` |
-| `find(needle, from, limit)` | the match's last unit; for a failed search, `min(limit, end)`; a failed search counts as reading to its limit |
+| `slice(i, j)`, with `j − i ≤ SLICE_MAX = 65 536` units | `j − 1` |
+| `find(needle, from, limit)`, with `1 ≤ len(needle) ≤ NEEDLE_MAX = 256` | the match's last unit; for a failed search, `min(limit, end)`; a failed search counts as reading to its limit |
 | `length()` | nothing (no unit is read) |
 
+Every method costs O(1) per call plus time linear in the units it reports
+reading (condition 4 of the *Mechanisms* contract):
+- **`find` is linear in the worst case:** O(distance + len(needle)). The
+  shared `lexer` package implements it itself (Knuth–Morris–Pratt, two-way,
+  or a Z-function). It must not hand the search to the host's substring
+  search unless the host documents a linear worst case (Rust's `str::find`
+  uses two-way). A naive search is O(distance × len(needle)), while only
+  the distance is charged. Lua's plain `string.find`, Ruby's
+  `rb_memsearch` and Dart's `indexOf` are not documented as linear. A
+  heredoc delimiter is chosen by whoever writes the input, so a needle
+  `a…ab` against a body `aaaa…` is the attack.
+- **Fixed limits.** A call beyond `SLICE_MAX` or `NEEDLE_MAX` is a scanner
+  error, and the scanner's token becomes a deferred `LEX_ERROR`. These are
+  numeric limits of their own. F10's caps bound only a grammar's size
+  (F10 §5) and say nothing about input.
+
 There is no unbounded `indexOf`, regex search or iterator. A scanner that
-wants one composes it from these methods, and pays for what it reads.
-F12's "Bounded" rule (one call reads at most the F10 caps) stays as a
-separate per-call limit.
+wants one composes it from these methods, and pays for what it reads. F12's
+"Bounded" rule for scanners means these limits.
 
 ### 7. What is not covered
 
@@ -353,7 +392,11 @@ A port's mechanism must satisfy both:
    That is O(E²) per scan inside a window, and O(n) per scan without one.
 4. **Host cost O(1) + O(E + K).** Locating *p*, building the window and
    stepping the meter over it all cost O(1) plus O(E + K) in the port's
-   index. Character-indexed slicing of a variable-width string, which is
+   index. This covers **every per-position access to the source**, not
+   only scans: reading the current or next character while advancing,
+   checking for whitespace and newlines, line and column bookkeeping, and
+   each `ReadOnlyText` method for external scanners. Each costs O(1) per
+   unit. Character-indexed access to a variable-width string, which is
    O(p), and copying the remainder of the source are both excluded.
 
 A measurement taken with a cap (below) that reaches its cap **refuses**. Its
@@ -371,6 +414,11 @@ partial result is never used as a match result and is never cached.
 - **Python** violates condition 4 with `self._source[self._pos:]`, **Lua**
   with `self._source:sub(self._pos)`, and **Ruby** with `@source[@pos..]`,
   which is character-indexed. The windows below replace all three.
+- **Ruby** also reads single characters with `@source[@pos]` while
+  advancing and in its whitespace and newline checks. On non-ASCII UTF-8
+  each read is O(p). Ruby's PR A moves every such access, its
+  `ReadOnlyText` included, to the byte cursor (`getbyte`, and decoding one
+  character at a byte offset) or to the code-point array.
 
 ### M1. Instrumented automaton (exact): Rust
 
@@ -483,13 +531,38 @@ port's profile**:
 | Unicode property `\p{…}` | exact with the host's Unicode tables. Otherwise **any unit** (inexact); "any non-ASCII unit" is wrong, because `\p{L}` contains ASCII. The profile decides what `\p` means at all: in TypeScript without `u` it is the letter `p` |
 | greedy `*` `+` `?` `{m,n}` | exact; `{m,n}` with `n > 1024` becomes `{m,}` (inexact) |
 | lazy `*?`, possessive, atomic groups | the same language, but **inexact**: the priority order differs |
-| case-insensitive (`i` flag, `(?i:…)`) | ASCII letters: exact with both cases. Profiles whose engine folds one character into several (Onigmo is believed to match `ß` with `ss`; unconfirmed, and the Ruby PR's vectors decide): every unit also accepts any non-ASCII unit, and may be skipped (absorbed by a neighbour's multi-character fold). A non-ASCII literal becomes a run of 1–3 units that accepts any unit. All inexact |
+| case-insensitive (`i` flag, `(?i:…)`) | per the profile's **folding kind** (table below). In every kind, a non-ASCII literal or class member without an exact orbit becomes a run of 1–3 units that accepts any unit (inexact) |
 | `^` `$` `\A` `\z` `\Z` `\b` `\B` `\G` (Lua `%f`) | ε, inspecting **the units the profile says the assertion looks at**: for `$`, *q* in JavaScript, Rust, Go, Lua and Ruby (`$` in Ruby is end of line); *q* and *q + 1* in Python, PCRE, and Ruby's `\Z`; up to *q + 2* under PCRE's CRLF or ANY newline conventions. Inexact |
 | lookahead `(?=X)` `(?!X)` | ε for the main thread, plus a side thread that runs `X` and only counts inspection; **inexact** |
 | lookbehind | ε, with its static length added to the left context `K`; **inexact**. An unbounded lookbehind is opaque (below) |
 | backreference | `[\s\S]*` (any continuation); **inexact** |
 | Lua `%bxy` | a depth counter, exact |
 | anything else | `[\s\S]*`; **inexact**, and lint L3 reports it |
+
+**Case folding by profile.** Under `i`, an ASCII letter can match
+non-ASCII characters. Unicode simple case folding puts `ſ` (U+017F) with
+`s` and the Kelvin sign `K` (U+212A) with `k`. Python's Unicode
+`IGNORECASE` also matches `i` with `İ` and `ı`. A meter that accepted only
+the two ASCII cases would under-approximate. For example, a Dart
+case-insensitive grammar today reads `ſelect` as one `[a-z]+` identifier.
+A meter that stopped at `ſ` would cut the window to nothing, and the input
+would lex differently. Each profile therefore names its folding kind,
+checked on `origin/main` and on the hosts:
+
+| Folding kind | Profiles | Meter rule |
+|---|---|---|
+| **none or ASCII-only** | TypeScript (`i` without `u`: ES canonicalization never maps a non-ASCII character to ASCII, and `/[a-z]+/i` does not match `ſ`); Elixir (PCRE without UTF); Lua (the translation drops `(?i:…)`); Python and Ruby grammar-wide case-insensitivity (the source is lower-cased and no flag is set) | ASCII letters: both cases, exact |
+| **Unicode simple folding** | Dart (`unicode: true, caseSensitive: false`; grammars with `case_sensitive: false`, e.g. cobol, dartmouth_basic, excel, dot, flow_matic); Python inline `(?i:…)` (mermaid `er`, `requirement`); the Rust and Go meters if used | each letter matches its whole **fold orbit**, taken from a per-profile table (e.g. `s`: `s S ſ`; `k`: `k K K`; Python's `i`: `i I İ ı`). Exact if the table is complete; otherwise the letter also accepts any non-ASCII unit, inexact |
+| **full (multi-character) folding** | Ruby inline `(?i:…)`: Onigmo matches `ß` with `ss`, and `(?i:ßß)` with `ssss` (checked with Ruby 3.3.6) | the simple-folding rule, plus: every unit may also be skipped (absorbed by a neighbour's multi-character fold); a non-ASCII literal becomes a run of 1–3 units that accepts any unit. Inexact |
+
+The orbit table is data that the meter compiler ships per profile. The
+table must not be guessed. A test in each port enumerates every code point
+against each ASCII letter, with the host engine under the profile's flags,
+and fails if the table differs from what the engine matches. That test is
+how a host's Unicode upgrade is noticed. Taking orbits from the table keeps
+the meter exact. Using "accept any non-ASCII unit" for every letter would
+also be sound, but it overcharges: an identifier thread would run on
+through any non-ASCII text that follows it.
 
 **Size limit.** A meter program over `METER_MAX = 65 536` instructions is a
 grammar compile error, never a fallback. Large counted repetitions are
@@ -532,11 +605,22 @@ engine anchored at  p − start  inside the window
 a slice starting at *p* (Rust, Go, Python, Ruby, Elixir, Lua), `K = 0`
 always: the window then starts exactly where today's slice does, and every
 left-looking assertion behaves as it does today. In ports that match in the
-whole source at an offset (TypeScript, Dart), *K* is the maximum of:
-- **1** if the pattern uses `^`, `\A` or `\G`, or `^` under the `m` flag;
-  plus one unit for `\b` or `\B`, and the longest lookbehind. In Dart a unit
-  can be two indices, so *K* counts code points and `start` is rounded down
-  to a code-point boundary.
+whole source at an offset (TypeScript, Dart), *K* is a **sum**:
+
+```text
+K = LB + (1 if the pattern contains any of ^  \A  \G  \b  \B, else 0)
+LB = the longest lookbehind (0 if none)
+```
+
+- A left-looking assertion can sit at the far end of a lookbehind, so it
+  needs one unit beyond the lookbehind's reach. With TypeScript's
+  `(?<=^a)b` at `p = 5`, taking the maximum would give `K = 1` and
+  `start = 4`: `^` would then be true at window index 0, wrongly. The sum
+  gives `K = 2` and `start = 3`, and `^` stays false.
+- A port may compute *K* more tightly, per assertion position, as long as
+  the vectors pass.
+- In Dart a unit can be two indices, so *K* counts code points and `start`
+  is rounded down to a code-point boundary.
 - Why `^` needs 1: in TypeScript (no `m` flag), `^` means offset 0 of the
   string. With `K = 0`, every window would start at *p*, and a shebang
   pattern `^#!.*` would match in the middle of a file. With `K ≥ 1` and
@@ -703,12 +787,28 @@ NFA, using the standard criteria for regex ambiguity:
   adjacent loops such as `[ \t]*[ \t]*x`, or `\d+\d*\.` are the common case.
   O(E^k) time.
 
-Severity:
-- an **error** for skip patterns and for patterns in a `relex:` target mode
-  or an F10 region group, which are tried at the most positions;
-- an **error** for new grammars;
-- a **warning** for existing grammars, with a pinned inventory, so each one
-  is fixed or recorded in review.
+Severity, in order of precedence:
+1. **A finding listed in the pinned L2 inventory is a warning.** The
+   inventory is taken once, when a port's grammar-tools first ships L2.
+   Each entry names a tracked issue. When the issue is resolved, the entry
+   is deleted, and from then on rule 2 applies to that pattern.
+2. **Every other finding is an error**, wherever it is: a new grammar, a
+   new or changed pattern in an existing grammar, and any skip pattern,
+   `relex:` target or F10 region pattern that is not in the inventory.
+
+Why this order is sound:
+- The inventory is closed. The inventory test (obligation 7) fails on any
+  addition, so no new ambiguity can enter as a warning, and the set of
+  tolerated ones only shrinks.
+- Making the existing ones errors at once would block every port's
+  grammar-tools PR on rewriting patterns in unrelated languages.
+- The patterns tried at the most positions (skip, `relex:` targets,
+  regions) are fixed first. The inventory lists them first, and rollout
+  step 5 handles them together with the R1 companions.
+
+The first draft listed "error for skip patterns" and "warning for existing
+grammars" as equals. An existing skip pattern fell under both rules; rule 1
+now decides it.
 
 **Optional mitigation: the meter decides.** For a pattern L2 flags whose
 meter program is entirely exact, a port may let the meter's leftmost-first
@@ -869,6 +969,16 @@ cost" recommends.
    - **External scanners:** a toy scanner that runs a failing `find` to the
      end of the text and claims nothing is charged the full distance. A
      scanner using only `unitAt` is charged exactly the units it read.
+   - **Worst-case needle:** `find` with needle `a^255 b` over a body of
+     `a × 1 MB` finishes in time linear in the body. The test counts
+     comparisons and checks them against `c × (distance + len(needle))`.
+     It fails when a naive search is swapped in, which proves it can
+     detect one. Needles longer than `NEEDLE_MAX`, and slices longer than
+     `SLICE_MAX`, are refused.
+   - **`lower()` validation:** `lower(NaN, …)`, `lower(Infinity, …)`,
+     `lower(-1, …)` and a non-integer are each rejected. In every argument
+     position, none of them leaves a budget that fails to refuse
+     `"a/*" × k`.
 5. **Meter vectors.** A shared vector file of
    `(profile, flags, pattern, text, p, E, m, window start, window end)`
    records lives beside the grammars; the first implementing PR fixes its
@@ -883,8 +993,14 @@ cost" recommends.
    - `.` under each profile: `\r`, U+2028 and `\n` in JavaScript; Dart
      with `dotAll`; Lua's any-byte `.`;
    - case-insensitive matching: ASCII; a non-ASCII literal; `ß` against
-     `ss` and `ss` against `ß`, whose expected result in Ruby is whatever
-     the Ruby PR's tests confirm Onigmo does;
+     `ss`, `ss` against `ß`, and `(?i:ßß)` against `ssss` (Ruby: all match,
+     as checked with Ruby 3.3.6; each Ruby PR re-checks its Ruby version);
+   - simple-folding orbits, for Dart and Python inline `(?i:…)`: `ſ`, `K`
+     (U+212A) and `İ` / `ı` against `[a-z]`, `s`, `k` and `i` under `i`;
+     `[a-z]+` on `ſelect` must give one token of 6 units. The same inputs
+     under TypeScript's `i` (no `u`) must not fold;
+   - the left edge with a lookbehind: TypeScript `(?<=^a)b` at `p = 5` (no
+     match) and at `p = 1` (match), so a vector has `p ≥ K + 1`;
    - `\p{L}` on ASCII text, and on TypeScript (no `u`), where it is a
      literal;
    - astral characters: `"[^"]*"` on `"😀😀"` in Dart (the window must not
