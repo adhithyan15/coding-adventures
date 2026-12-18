@@ -111,6 +111,8 @@ export function compileTokenGrammar(
     `  errorDefinitions: ${errLit},`,
     `  groups: ${groupsLit},`,
     `  softKeywords: ${JSON.stringify(grammar.softKeywords ?? [])},`,
+    `  startMode: ${grammar.startMode !== undefined ? JSON.stringify(grammar.startMode) : "undefined"},`,
+    `  transitions: ${transitionsLit(grammar.transitions)},`,
     "};",
     "",
   ].join("\n");
@@ -214,6 +216,42 @@ function tokenDefListLit(
   const inner = indent + "  ";
   const items = defs.map((d) => tokenDefLit(d, inner)).join(",\n");
   return `[\n${items},\n${indent}]`;
+}
+
+/**
+ * Render the F10 mode-transition rules as a TypeScript array literal, or
+ * `undefined` when the grammar has none (so a grammar without F10
+ * directives compiles to the same shape as before).
+ *
+ * Without these, a compiled grammar keeps its groups but never switches
+ * between them: every `/` is lexed in the start mode. Each rule is plain
+ * data (token names, an optional keyword value and mode, the actions and a
+ * line number), rendered field by field with every string through
+ * `JSON.stringify`, so no grammar text can end the literal early.
+ *
+ *     on (NAME | NUMBER) -> set-mode div
+ *       becomes
+ *     { onTokens: ["NAME", "NUMBER"], onValue: undefined, inMode: undefined,
+ *       actions: [{ kind: "set_mode", target: "div" }], lineNumber: 389 }
+ */
+function transitionsLit(transitions: TokenGrammar["transitions"]): string {
+  if (transitions === undefined) return "undefined";
+  if (transitions.length === 0) return "[]";
+  const items = transitions.map((t) => {
+    const fields = [`onTokens: ${JSON.stringify(t.onTokens)}`];
+    // Same shape as parseTransition: both keys present, undefined when unset.
+    fields.push(`onValue: ${t.onValue !== undefined ? JSON.stringify(t.onValue) : "undefined"}`);
+    fields.push(`inMode: ${t.inMode !== undefined ? JSON.stringify(t.inMode) : "undefined"}`);
+    const actions = t.actions.map((a) =>
+      a.target === undefined
+        ? `{ kind: ${JSON.stringify(a.kind)} }`
+        : `{ kind: ${JSON.stringify(a.kind)}, target: ${JSON.stringify(a.target)} }`,
+    );
+    fields.push(`actions: [${actions.join(", ")}]`);
+    fields.push(`lineNumber: ${Number(t.lineNumber)}`);
+    return `    { ${fields.join(", ")} }`;
+  });
+  return `[\n${items.join(",\n")},\n  ]`;
 }
 
 /**

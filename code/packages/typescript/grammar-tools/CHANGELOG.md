@@ -22,6 +22,18 @@ All notable changes to this package will be documented in this file.
   only, so `toString` is not a mode). `compileParserGrammar` emits the
   rules with every string through `JSON.stringify`.
 
+### Fixed
+
+- `compileTokenGrammar` now emits `startMode` and `transitions` (F10).
+  Before this, a compiled token grammar kept its pattern groups but lost
+  the rules that switch between them, so a lexer built from it never left
+  its start mode: every `/` read as the start mode's guess. Each rule is
+  written field by field with every string through `JSON.stringify`, in the
+  same shape `parseTokenGrammar` returns (`onValue` and `inMode` present,
+  `undefined` when unset). A grammar without F10 directives compiles both
+  as `undefined`, as before. Existing compiled files change only when they
+  are regenerated (F12 T3a, #21879).
+
 ### Changed
 
 - Migrated test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types` with `--experimental-test-coverage`.
