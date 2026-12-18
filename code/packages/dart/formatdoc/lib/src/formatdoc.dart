@@ -538,7 +538,21 @@ class _MutableLine {
 
   final int row;
   final int indentColumns;
-  final List<DocLayoutSpan> spans = [];
+  final List<_SpanBuf> spans = [];
+}
+
+/// Mutable span buffer: text accumulates in a [StringBuffer]
+/// (amortized O(1) append) with incrementally tracked scalar width,
+/// mirroring the crate's in-place `push_str`. Materialized once at
+/// `run()` end, so the emitted tree is byte-identical to rebuilding
+/// the span string on every push (which would be quadratic).
+class _SpanBuf {
+  _SpanBuf({required this.column, required this.annotations});
+
+  final int column;
+  final List<DocAnnotation> annotations;
+  final StringBuffer text = StringBuffer();
+  int width = 0;
 }
 
 /// Realise a [Doc] into a [DocLayoutTree].
@@ -667,15 +681,25 @@ class _Realiser {
 
     final linesOut = <DocLayoutLine>[];
     for (final l in lines) {
+      final spansOut = <DocLayoutSpan>[];
+      for (final s in l.spans) {
+        spansOut.add(
+          DocLayoutSpan(
+            column: s.column,
+            text: s.text.toString(),
+            annotations: s.annotations,
+          ),
+        );
+      }
       final width = l.spans.isNotEmpty
-          ? l.spans.last.column + _visibleWidth(l.spans.last.text)
+          ? l.spans.last.column + l.spans.last.width
           : l.indentColumns;
       linesOut.add(
         DocLayoutLine(
           row: l.row,
           indentColumns: l.indentColumns,
           width: width,
-          spans: l.spans,
+          spans: spansOut,
         ),
       );
     }
@@ -694,33 +718,28 @@ class _Realiser {
       return;
     }
     final line = lines[current];
+    // Width is computed once per push (O(value)) and tracked
+    // incrementally on the span; never re-scanned, so coalescing N
+    // pushes costs O(total text), not O(N^2).
+    final w = _visibleWidth(value);
     if (line.spans.isNotEmpty) {
       final last = line.spans.last;
       if (_annotationsEqual(last.annotations, annotations) &&
-          last.column + _visibleWidth(last.text) == column) {
-        // Coalesce: the crate mutates the span's String in place via
-        // push_str. Dart strings are immutable, so replace the span —
-        // the emitted bytes are identical.
-        line.spans[line.spans.length - 1] = DocLayoutSpan(
-          column: last.column,
-          text: last.text + value,
-          annotations: last.annotations,
-        );
-        column += _visibleWidth(value);
+          last.column + last.width == column) {
+        last.text.write(value);
+        last.width += w;
+        column += w;
         if (column > maxColumn) {
           maxColumn = column;
         }
         return;
       }
     }
-    line.spans.add(
-      DocLayoutSpan(
-        column: column,
-        text: value,
-        annotations: List.of(annotations),
-      ),
-    );
-    column += _visibleWidth(value);
+    final buf = _SpanBuf(column: column, annotations: List.of(annotations));
+    buf.text.write(value);
+    buf.width = w;
+    line.spans.add(buf);
+    column += w;
     if (column > maxColumn) {
       maxColumn = column;
     }
