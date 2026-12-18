@@ -34,6 +34,9 @@ mod ci_workflow;
 mod discovery;
 mod executor;
 mod gitdiff;
+mod gitexec;
+#[cfg(test)]
+mod gitexec_tests;
 pub mod glob_match;
 mod graph;
 mod hasher;
