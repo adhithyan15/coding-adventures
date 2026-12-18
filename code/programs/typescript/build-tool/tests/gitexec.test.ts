@@ -331,8 +331,10 @@ describe("which git", () => {
     fs.writeFileSync(path.join(tools, "git"), "");
     expect(resolveGit(path.join(root, "repo"), tools)).toBeUndefined();
     fs.writeFileSync(path.join(tools, "git.exe"), "");
+    // Production answers the native (long-name) spelling, so compare against it
+    // rather than the JS realpath, which keeps 8.3 names like RUNNER~1.
     expect(resolveGit(path.join(root, "repo"), `${tools};relative`))
-      .toBe(path.join(fs.realpathSync(tools), "git.exe"));
+      .toBe(path.join(fs.realpathSync.native(tools), "git.exe"));
   });
 });
 
@@ -1015,7 +1017,7 @@ describe("ratchet", () => {
       const source = fs.readFileSync(file, "utf-8");
       const lines = source.split(/\r\n|[\n\r\u2028\u2029]/);
       return launchSites(source, file).map(
-        (line) => `${path.relative(packageRoot, file)}: ${lines[line - 1].trim()}`,
+        (line) => `${path.relative(packageRoot, file).split(path.sep).join("/")}: ${lines[line - 1].trim()}`,
       );
     });
     expect([...offenders].sort(), "start git through gitexec.ts").toEqual([...TOKEN_ALLOWED].sort());
@@ -1039,7 +1041,7 @@ describe("ratchet", () => {
       const requirer = requirerText(source);
       return source.split("\n").flatMap((text) =>
         RAW_LAUNCH_TEXT.test(text) || escapingRelativePath(text, file) || requirer?.test(text)
-          ? [`${path.relative(packageRoot, file)}: ${text.trim()}`] : []);
+          ? [`${path.relative(packageRoot, file).split(path.sep).join("/")}: ${text.trim()}`] : []);
     });
     // readdir order is the filesystem's, so compare sorted.
     expect([...found].sort()).toEqual([...RAW_ALLOWED].sort());
@@ -1774,12 +1776,21 @@ describe("fail closed", () => {
     // and diff alike. Giving the base the branch's first commit as a parent
     // moves the merge base forward, and the three-dot diff drops that
     // commit's changes (ci.yml included) while exiting 0.
+    //
+    //   honest:  P <- base <- X <- HEAD        grafted:  P <- X <- base
+    //                                                         ^-- HEAD
+    //
+    // X also gets base's old parent P, or base and X would be each other's
+    // ancestors. Git walks such a cycle by commit date, so the control would
+    // pass or fail with the second the commits happened to land in (it did on
+    // Windows CI, where the commits share a timestamp).
     const h = new Hostile().ciEdit();
     const other = "code/packages/typescript/other/x.txt";
     h.write(other, "x\n");
     h.git("add", "-A");
     h.git("commit", "-qm", "second package");
-    h.write(".git/info/grafts", `${h.git("rev-parse", "base")} ${h.git("rev-parse", "HEAD~1")}\n`);
+    const [base, x, parent] = ["base", "HEAD~1", "base~1"].map((rev) => h.git("rev-parse", rev));
+    h.write(".git/info/grafts", `${base} ${x}\n${x} ${parent}\n`);
     const { out, ok } = h.plain(["diff", "--name-only", "base...HEAD", "--"]);
     expect(ok, "negative control").toBe(true);
     expect(out, "negative control").toBe(`${other}\n`);

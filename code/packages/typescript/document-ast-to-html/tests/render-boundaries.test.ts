@@ -1,4 +1,4 @@
-import { expect, it } from "vitest";
+import { expect, it } from "@coding-adventures/test-bootstrap";
 import { toHtml } from "../src/index.js";
 import type { BlockNode, ParagraphNode, ListChildNode, TableRowNode } from "@coding-adventures/document-ast";
 const para=(s:string):ParagraphNode=>({type:"paragraph",children:[{type:"text",value:s}]});
