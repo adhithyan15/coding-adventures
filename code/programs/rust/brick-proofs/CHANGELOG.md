@@ -123,3 +123,15 @@ A re-review reached `validated` three ways; each is closed and has a test that f
   `ripple-adder` declares `false`.
 - The part-1 failure reason now says "checked by SAT", not "proved by SAT". The evidence ladder
   never says "proved".
+
+## 0.1.2 (K4: the sweep harness)
+
+- **Row 5c, the single-cell sweep, replaces `pending (K4)`.** `conform` calls the brick's own `prove`
+  with an engine that sweeps (`hw_proof::sweep`): every catalogue edit of every registered parameter
+  set (the real instance by SAT miter, the twins also by enumeration) must be killed or be equivalent
+  under the claims' `Env` and `Inv` with a DRAT certificate. Reasons `sweep-survivor` and
+  `sweep-not-run` (no engine call, claims on a netlist that is not `build(params)`, a parameter set
+  with no claim, a claim that fails on the unmutated netlist). `conform::sweep_outcome` is public.
+- The named design sabotage stays `pending` as row 5d; K5 and the repository gates are unchanged.
+- Measured: the whole `conform` run is about 3 s in a release build and 30 s in a debug build (the
+  real 640 x 480 `vga-timing` sweep is 524 mutants by SAT). No receipt or lock byte changes.

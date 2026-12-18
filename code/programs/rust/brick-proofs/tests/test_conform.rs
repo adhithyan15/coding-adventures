@@ -17,9 +17,19 @@ fn the_worked_brick_is_validated() {
     let vga = brick_proofs::bricks::vga_timing::Brick;
     let r = brick_proofs::conform::conform_among(&Brick, &[&Brick, &vga], &real_ctx());
     assert!(r.validated(), "{:?}", r.failures);
-    assert_eq!(r.passed.len(), 10, "{:?}", r.passed);
-    // K4, K5 and the repository gates are reported, and never as a pass.
+    assert_eq!(r.passed.len(), 11, "{:?}", r.passed);
+    assert!(
+        r.passed.iter().any(|p| p.starts_with("5c ")),
+        "{:?}",
+        r.passed
+    );
+    // The named design sabotage, K5 and the repository gates are reported, and never as a pass.
     assert_eq!(r.pending.len(), 3);
+    assert!(
+        r.pending.iter().any(|p| p.starts_with("5d ")),
+        "{:?}",
+        r.pending
+    );
     let lines = r.lines();
     assert!(lines.iter().any(|l| l.ends_with("validated")));
     assert!(lines
@@ -980,8 +990,11 @@ fn b2_the_proved_netlist_must_be_the_netlist_build_returns() {
     let (_dir, ctx) = fixture(&w);
     let r = conform(&w, &ctx);
     assert!(!r.validated());
+    // (row 5c cannot sweep claims that are not about `build`'s netlist either: `sweep-not-run`)
     assert!(
-        r.failures.iter().all(|f| f.name() == "netlist-not-built"),
+        r.failures
+            .iter()
+            .all(|f| matches!(f.name(), "netlist-not-built" | "sweep-not-run")),
         "{:?}",
         r.failures
     );
@@ -1596,5 +1609,158 @@ fn r4_a_tree_of_empty_directories_is_bounded() {
         found.iter().any(|f| f.name() == "model-crate-layout"
             && f.detail().contains("nested or large beyond the scan")),
         "{found:?}"
+    );
+}
+
+// ------------------------------------------------------------------------ row 5c, the sweep --
+
+#[test]
+fn row_5c_sweeps_every_registered_instance_of_both_bricks_with_no_survivor() {
+    use brick_proofs::bricks::vga_timing;
+    let (adder, vga) = (Brick, vga_timing::Brick);
+    for b in [&adder as &dyn BrickProof, &vga as &dyn BrickProof] {
+        let r = brick_proofs::conform::conform_among(b, &[&adder, &vga], &real_ctx());
+        assert!(r.validated(), "{:?}", r.failures);
+        assert!(
+            r.passed.iter().any(|p| p.starts_with("5c ")),
+            "{:?}",
+            r.passed
+        );
+        // one summary line per registered parameter set, the real instance among them
+        let heads: Vec<&String> = r
+            .notes
+            .iter()
+            .filter(|n| n.contains(": sweep ") && n.contains(" mutants against "))
+            .collect();
+        assert_eq!(heads.len(), b.sets().len(), "{:?}", r.notes);
+        assert!(heads.iter().any(|n| n.contains("(real)")));
+        for h in &heads {
+            assert!(h.contains(" 0 survivors, score "), "{h}");
+        }
+        // the score by catalogue name is printed, and no line says more than the ladder allows
+        assert!(r
+            .notes
+            .iter()
+            .any(|n| n.contains("Stuck") && n.contains("score")));
+        let text = r.lines().join("\n").to_lowercase();
+        assert!(!text.contains("proved"), "{text}");
+    }
+}
+
+/// The twin of the third vga set has a redundant gate: its sweep names one equivalent mutant,
+/// not zero, and the gate still passes (the miter is UNSAT with a DRAT certificate).
+#[test]
+fn row_5c_an_equivalent_mutant_is_counted_out_of_the_score_and_the_gate_passes() {
+    let vga = brick_proofs::bricks::vga_timing::Brick;
+    let r = brick_proofs::conform::conform_among(&vga, &[&Brick, &vga], &real_ctx());
+    assert!(r.validated(), "{:?}", r.failures);
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n.contains(" 1 equivalent (0 only under Env/Inv), 0 survivors")),
+        "{:?}",
+        r.notes
+    );
+}
+
+fn planted_live_mutant_report() -> hw_proof::sweep::SweepReport {
+    use brick_models::models::ripple_adder::{native, AdderModel};
+    let net = Brick.build("width=2").unwrap();
+    let model = AdderModel::wrong(2, brick_models::models::ripple_adder::Fault::None);
+    let claim = hw_proof::Claim::comb("gate/t/adder", "", &model).with_native(native(2));
+    let cfg = hw_proof::sweep::SweepConfig::default();
+    // blind to the first edit of the catalogue, which really changes the adder
+    let blind = hw_proof::mutate::catalogue(&net, 10_000)[0].clone();
+    hw_proof::sweep::sweep_with(&net, &[&claim], &cfg, |n, m| {
+        if *m == blind {
+            Ok(hw_proof::sweep::Detected::Passed)
+        } else {
+            hw_proof::sweep::check_claims(&[&claim], n, &cfg)
+        }
+    })
+    .unwrap()
+}
+
+#[test]
+fn row_5c_a_survivor_fails_the_gate_with_its_own_name() {
+    let report = planted_live_mutant_report();
+    assert!(!report.passes());
+    let (why, lines) = brick_proofs::conform::sweep_outcome("width=2", "twin", &report);
+    assert_eq!(why.len(), 1);
+    assert_eq!(why[0].name(), "sweep-survivor");
+    let d = why[0].detail();
+    assert!(
+        d.contains("width=2 (twin): 1 of ") && d.contains("mutants survive"),
+        "{d}"
+    );
+    assert!(d.contains("differs from the original"), "{d}");
+    assert!(lines.iter().any(|l| l.contains("SURVIVOR")));
+    // and the same sweep without the blind spot passes the gate
+    let net = Brick.build("width=2").unwrap();
+    let model = brick_models::models::ripple_adder::AdderModel::wrong(
+        2,
+        brick_models::models::ripple_adder::Fault::None,
+    );
+    let claim = hw_proof::Claim::comb("gate/t/adder", "", &model);
+    let ok =
+        hw_proof::sweep::sweep(&net, &[&claim], &hw_proof::sweep::SweepConfig::default()).unwrap();
+    assert!(brick_proofs::conform::sweep_outcome("width=2", "twin", &ok)
+        .0
+        .is_empty());
+}
+
+#[test]
+fn row_5c_a_sweep_with_nothing_to_sweep_is_not_run() {
+    let mut report = planted_live_mutant_report();
+    report.mutants.clear();
+    let (why, _) = brick_proofs::conform::sweep_outcome("width=2", "twin", &report);
+    assert_eq!(why.len(), 1);
+    assert_eq!(why[0].name(), "sweep-not-run");
+    assert!(why[0].detail().contains("nothing was swept"));
+}
+
+#[test]
+fn row_5c_a_sweep_that_cannot_run_is_not_a_pass() {
+    // prove never reaches the engine
+    let mut d = Dummy::good();
+    d.no_engine = true;
+    let (_dir, ctx) = fixture_lenient(&d);
+    let r = conform(&d, &ctx);
+    assert!(names(&r).contains(&"sweep-not-run"), "{:?}", names(&r));
+    assert!(r
+        .failures
+        .iter()
+        .any(|f| f.name() == "sweep-not-run" && f.detail().contains("never reached the engine")));
+    // the claims run on another parameter set's netlist
+    let mut d = Dummy::good();
+    d.claims_on_other_net = true;
+    let (_dir, ctx) = fixture_lenient(&d);
+    let r = conform(&d, &ctx);
+    assert!(r
+        .failures
+        .iter()
+        .any(|f| f.name() == "sweep-not-run" && f.detail().contains("not build(width=4)")));
+    // a registered parameter set has no claim
+    let mut d = Dummy::good();
+    d.drop_set_claim = true;
+    let (_dir, ctx) = fixture_lenient(&d);
+    let r = conform(&d, &ctx);
+    assert!(r
+        .failures
+        .iter()
+        .any(|f| f.name() == "sweep-not-run"
+            && f.detail().contains("no claim for this parameter set")));
+    // the claim does not hold on the unmutated netlist (here the engine finds the native and the
+    // concrete forms of the wrong model disagree): nothing to compare mutants with
+    let mut d = Dummy::good();
+    d.wrong_model = true;
+    let (_dir, ctx) = fixture_lenient(&d);
+    let r = conform(&d, &ctx);
+    assert!(
+        r.failures
+            .iter()
+            .any(|f| f.name() == "sweep-not-run" && f.detail().contains("width=4 (real)")),
+        "{:?}",
+        r.failures
     );
 }

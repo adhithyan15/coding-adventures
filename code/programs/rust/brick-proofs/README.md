@@ -27,9 +27,12 @@ never a panic).
 `registration`, `module-name`, `params-accepted`, `model-imports-builder`, `model-imports-hidden`,
 `model-files-mismatch`, `model-in-brick`, `manifest-edge`, `model-files`, `spec-digest`, `contract-missing`, `contract-incomplete`, `contract-not-pending`,
 `prove-failed`, `obligation-missing`, `registry-mismatch`, `control-missing`, `sabotage-accepted`,
-`sabotage-not-run`,`no-real-instance`, `no-twin`, `twin-not-enumerated`, `receipt-missing`, `receipt-stale`,
+`sabotage-not-run`, `sweep-survivor`, `sweep-not-run`, `no-real-instance`, `no-twin`, `twin-not-enumerated`, `receipt-missing`, `receipt-stale`,
 `lock-not-pinned`, `lock-transition`, `lock-stale`, `index-stale`, `netlist-not-built`,
-`model-crate-layout`, `exhaustive-not-full`. The K4 sweep, K4 named sabotage and K5 votes are
+`model-crate-layout`, `exhaustive-not-full`. Row 5c (the K4 sweep) runs on every registered instance, real and twin:
+every single-cell mutant must be killed by the brick's claims or be equivalent to the original
+under the claims' own `Env` and `Inv` (DRAT certificate); the score by catalogue name is printed as
+notes. The named design sabotage (5d), the K5 votes and the repository gates are
 printed as `pending`, never as a pass. `--chip` reasons: `lock-malformed`, `not-registered`,
 `module-missing`, `module-changed`, `receipt-unavailable`, `claim-not-current`, `declared-mismatch`,
 `brick-not-validated`.

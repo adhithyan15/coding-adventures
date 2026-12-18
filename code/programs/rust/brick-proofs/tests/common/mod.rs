@@ -75,6 +75,14 @@ pub struct Dummy {
     pub hostile: Vec<String>,
     pub version: u32,
     pub kind: BrickKind,
+    /// `prove(None, ..)` refuses before it reaches the engine.
+    pub no_engine: bool,
+    /// The claims of the first parameter set run on the netlist of the second.
+    pub claims_on_other_net: bool,
+    /// The honest `prove` states the carry-in-inverted model (the claim fails on the netlist).
+    pub wrong_model: bool,
+    /// No claim for the second parameter set.
+    pub drop_set_claim: bool,
 }
 
 impl Dummy {
@@ -92,6 +100,10 @@ impl Dummy {
             hostile: Real.hostile(),
             version: 1,
             kind: BrickKind::Comb,
+            no_engine: false,
+            claims_on_other_net: false,
+            wrong_model: false,
+            drop_set_claim: false,
         }
     }
 }
@@ -133,17 +145,24 @@ impl BrickProof for Dummy {
     }
 
     fn prove(&self, sabotage: Option<usize>, engine: &mut Engine<'_>) -> Result<String, Failure> {
+        if self.no_engine && sabotage.is_none() {
+            return Err(kit::refusal("this brick never reaches the engine"));
+        }
         let fault = match sabotage {
             _ if self.ignore_sabotage => Fault::None,
+            None if self.wrong_model => Fault::CarryInInverted,
             None => Fault::None,
             Some(0) => Fault::CarryInInverted,
             Some(_) => Fault::CarryOutDropped,
         };
-        let nets: Vec<FlatNetlist> = self
+        let mut nets: Vec<FlatNetlist> = self
             .sets
             .iter()
             .map(|s| self.build(&s.params).map_err(kit::refusal))
             .collect::<Result<_, _>>()?;
+        if self.claims_on_other_net && sabotage.is_none() {
+            nets[0] = nets[1].clone();
+        }
         let widths: Vec<usize> = self
             .sets
             .iter()
@@ -175,6 +194,9 @@ impl BrickProof for Dummy {
                 .map_err(|e| kit::refusal(e.to_string()))?;
             if self.drop_native_of != Some(i) {
                 claim = claim.with_native(native(widths[i]));
+            }
+            if self.drop_set_claim && i == 1 && sabotage.is_none() {
+                continue;
             }
             jobs.push(Job { claim, net });
         }

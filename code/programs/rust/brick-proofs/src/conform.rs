@@ -22,8 +22,9 @@
 //!          minimum for its kind and role), matching the registration,    registry-mismatch, netlist-not-built
 //!          about the module build() returns (digest computed here)
 //!   row 5  an engine control per row; every model sabotage is rejected  control-missing, sabotage-accepted,
-//!          by a counterexample for every parameter set, on build()'s     sabotage-not-run, netlist-not-built
-//!          netlist
+//!          by a counterexample for every parameter set, on build()'s     sabotage-not-run, netlist-not-built,
+//!          netlist; (5c) every single-cell mutant of every registered     sweep-survivor, sweep-not-run
+//!          instance is killed or equivalent under Env/Inv
 //!   row 6  a real instance and a twin enumerated over the full domain   no-real-instance, no-twin, twin-not-enumerated
 //!   row 7  the committed receipt is current; the versions table pins    receipt-missing, receipt-stale,
 //!          it and holds no row for an unregistered brick                 lock-not-pinned, lock-transition, lock-stale
@@ -33,8 +34,8 @@
 //!
 //! Rows 1 to 7 are run for every brick, **all of them, even after a failure** (so one report lists
 //! every problem), except where a row needs what an earlier failure took away (no receipt can be
-//! compared if `prove` failed).  The sweep and the named design sabotage that ING05 2.14 puts in
-//! row 5 are slice K4's and are reported `pending`.
+//! compared if `prove` failed).  Row 5c, the single-cell sweep, runs on every registered instance; the named design
+//! sabotage that ING05 2.14 also puts in row 5 is reported `pending` (5d).
 //!
 //! ## Threat model
 //!
@@ -162,6 +163,15 @@ pub enum Reason {
     /// Row 5: a model sabotage did not run to a verdict: `prove` refused, or the engine returned
     /// something other than a counterexample (a budget, a build error, "not implemented").
     SabotageNotRun(String),
+    /// Row 5c: a single-cell mutant of a registered instance was neither killed by the brick's
+    /// claims nor shown equivalent to the original under the claims' own `Env` and `Inv` (with a
+    /// DRAT certificate the independent checker accepted).
+    SweepSurvivor(String),
+    /// Row 5c: the sweep could not be run to a verdict (the brick's `prove` never reached the
+    /// engine, a claim ran on a netlist that is not `build(params)`, a registered parameter set
+    /// has no claim to sweep, or the sweep itself was refused: a claim that fails on the
+    /// unmutated netlist, a vacuous constraint, a catalogue too big to sweep).
+    SweepNotRun(String),
     /// Row 6: no parameter set has the role `real`.
     NoRealInstance,
     /// Row 6: no parameter set has the role `twin`.
@@ -213,6 +223,8 @@ impl Reason {
             Reason::ControlMissing(_) => "control-missing",
             Reason::SabotageAccepted(_) => "sabotage-accepted",
             Reason::SabotageNotRun(_) => "sabotage-not-run",
+            Reason::SweepSurvivor(_) => "sweep-survivor",
+            Reason::SweepNotRun(_) => "sweep-not-run",
             Reason::NoRealInstance => "no-real-instance",
             Reason::NoTwin => "no-twin",
             Reason::TwinNotEnumerated(_) => "twin-not-enumerated",
@@ -251,6 +263,8 @@ impl Reason {
             | Reason::ControlMissing(d)
             | Reason::SabotageAccepted(d)
             | Reason::SabotageNotRun(d)
+            | Reason::SweepSurvivor(d)
+            | Reason::SweepNotRun(d)
             | Reason::TwinNotEnumerated(d)
             | Reason::ExhaustiveNotFull(d)
             | Reason::ReceiptMissing(d)
@@ -395,8 +409,14 @@ pub fn conform_among(b: &dyn BrickProof, all: &[&dyn BrickProof], ctx: &Ctx) -> 
             row7_lock(b, all, ctx, registry),
         );
     }
+    let (found, notes) = row5c_sweep(b);
+    r.row(
+        "5c the single-cell sweep of every registered instance",
+        found,
+    );
+    r.notes.extend(notes);
     r.pending
-        .push("5c the single-cell sweep and the named design sabotage (K4)");
+        .push("5d the named design sabotage (hand-written netlist bugs of the contract; not part of the K4 sweep)");
     r.pending.push("8 the Verilog votes (K5)");
     r.pending
         .push("9 README quality gates, changelog shard, coverage (repository gates)");
@@ -1129,6 +1149,156 @@ pub fn check_controls(text: &str) -> Vec<Reason> {
         }
     }
     found
+}
+
+/// Row 5c, the sweep (ING05 2.8 items 2 and 3): **every** single-cell mutation of **every**
+/// registered instance of the brick, real and twin alike, run through the brick's own claims; each
+/// mutant must be killed (a counterexample the engine replays) or be shown equivalent to the
+/// original under the claims' own `Env` and `Inv` (a miter, UNSAT, with a DRAT certificate that
+/// `drat-check` accepted).  A survivor is `sweep-survivor`; a sweep that cannot be run is
+/// `sweep-not-run`, never a pass.
+///
+/// ```text
+///   b.prove(None, engine)  --jobs-->  per registered parameter set: its claims and its netlist
+///                                       |  (the netlist is compared with build(params) first)
+///                                       v
+///                       hw_proof::sweep::sweep(net, claims)  = SAT miter on the REAL instance,
+///                                                              plus enumeration where small
+/// ```
+///
+/// The brick's `prove` is the one place that knows which claims a brick makes; calling it with an
+/// engine that sweeps instead of proving reuses exactly those claims, so a brick cannot sweep a
+/// different set of claims than it gives the receipt.  The engine closure ends the run with a
+/// refusal (the same trick as row 5b), which is why `prove`'s own `Err` is not a failure here.
+///
+/// **Scope, stated.**  The sweep runs the `comb-equiv` and `step-equiv` claims of a parameter set
+/// (they compare every output and every next-state bit); the `reset` and `invariant` claims are
+/// not miters against a specification, and are named in the notes as not swept.
+fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
+    let sets = b.sets();
+    let want: Vec<(String, Option<String>)> = sets
+        .iter()
+        .map(|s| {
+            (
+                kit::claim_id(b, &s.params).unwrap_or_default(),
+                built_digest(b, &s.params),
+            )
+        })
+        .collect();
+    let cfg = hw_proof::sweep::SweepConfig {
+        limits: kit::limits(),
+        ..hw_proof::sweep::SweepConfig::default()
+    };
+    let mut found = Vec::new();
+    let mut notes = Vec::new();
+    let mut called = false;
+    let result = b.prove(None, &mut |jobs: &[hw_proof::Job<'_>]| {
+        called = true;
+        for (k, set) in sets.iter().enumerate() {
+            let mine: Vec<&hw_proof::Job<'_>> = jobs
+                .iter()
+                .filter(|j| {
+                    let id = j.claim.id();
+                    let p = want[k].0.as_str();
+                    !p.is_empty()
+                        && (id == p || id.strip_prefix(p).is_some_and(|r| r.starts_with('/')))
+                })
+                .collect();
+            let role = match set.role {
+                Role::Real => "real",
+                Role::Twin => "twin",
+            };
+            let Some(first) = mine.first() else {
+                found.push(Reason::SweepNotRun(format!(
+                    "{} ({role}): the brick's prove gives no claim for this parameter set",
+                    set.params
+                )));
+                continue;
+            };
+            if want[k].1.is_none()
+                || mine
+                    .iter()
+                    .any(|j| kit::module_digest(j.net).ok() != want[k].1)
+            {
+                found.push(Reason::SweepNotRun(format!(
+                    "{} ({role}): the claims run on a netlist that is not build({})",
+                    set.params, set.params
+                )));
+                continue;
+            }
+            let claims: Vec<&hw_proof::Claim<'_>> = mine.iter().map(|j| &j.claim).collect();
+            match hw_proof::sweep::sweep(first.net, &claims, &cfg) {
+                Err(f) => found.push(Reason::SweepNotRun(format!("{} ({role}): {f}", set.params))),
+                Ok(report) => {
+                    let (why, lines) = sweep_outcome(&set.params, role, &report);
+                    found.extend(why);
+                    notes.extend(lines);
+                }
+            }
+        }
+        Err(kit::refusal("sweep probe finished"))
+    });
+    if !called {
+        let why = match result {
+            Err(f) => f.to_string(),
+            Ok(_) => "prove returned without running the engine".to_string(),
+        };
+        found.push(Reason::SweepNotRun(format!(
+            "the brick's prove never reached the engine: {why}"
+        )));
+    }
+    (found, notes)
+}
+
+/// What one finished sweep means for the gate: the reasons (empty when it passes) and the lines
+/// to print.  A sweep with no mutant at all is `sweep-not-run` (nothing was tested), a survivor
+/// is `sweep-survivor` with the first few named and the score.  Public so a test can hand it a
+/// sweep with a planted live mutant.
+pub fn sweep_outcome(
+    params: &str,
+    role: &str,
+    report: &hw_proof::sweep::SweepReport,
+) -> (Vec<Reason>, Vec<String>) {
+    let mut found = Vec::new();
+    let lines = report
+        .lines()
+        .into_iter()
+        .enumerate()
+        .map(|(i, l)| {
+            if i == 0 {
+                format!("{params} ({role}): {l}")
+            } else {
+                l
+            }
+        })
+        .collect();
+    if report.mutants.is_empty() {
+        found.push(Reason::SweepNotRun(format!(
+            "{params} ({role}): the catalogue has no edit, so nothing was swept"
+        )));
+    } else if !report.passes() {
+        let surv = report.survivors();
+        let shown: Vec<String> = surv
+            .iter()
+            .take(3)
+            .map(|(m, why)| format!("{m}: {why}"))
+            .collect();
+        let all = report.score("all");
+        found.push(Reason::SweepSurvivor(format!(
+            "{params} ({role}): {} of {} mutants survive (score {}/{}): {}{}",
+            surv.len(),
+            all.total,
+            all.killed,
+            all.total - all.equivalent,
+            shown.join("; "),
+            if surv.len() > shown.len() {
+                "; ..."
+            } else {
+                ""
+            }
+        )));
+    }
+    (found, lines)
 }
 
 /// What the engine said about one claim run on a deliberately wrong model.
