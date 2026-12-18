@@ -1,5 +1,17 @@
 # Changelog — iir-to-jvm-class-file
 
+## Unreleased — #21475 — no dead bytecode after a terminator
+
+- `lower_function` emits only instructions control flow can reach (`reachable_mask`:
+  `ret`/`ret_void`/`jmp`/`trap` end a run; a `label` lives if fallen into or named by
+  a reachable branch). `if c { return 1; } else { return 2; }` left a `goto END`
+  after each `ret` and `END` at the end of the code, one byte past the last
+  instruction: the verifier's "Illegal target of jump or branch". Dead labels are
+  never recorded and dead branches create no fixups.
+- Reachable code is emitted exactly as before. Tests: no dead `goto`, every branch
+  target inside the code, live join kept when only one arm returns, dead statement
+  adds no bytes (all three fail without the fix).
+
 ## Unreleased — LANG83 PR5b — strings are bytes
 
 - **More class-file limits are errors** (security re-review I2), each now `IIRJvmError::ClassFileLimit`:

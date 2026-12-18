@@ -6076,3 +6076,112 @@ fn test_conv_range_real_erl_narrowing_out_of_range_raises_typed_trap() {
         assert_eq!(stdout.trim(), want, "{name}");
     }
 }
+
+// ===========================================================================
+// Dead code after a terminator (#21475)
+// ===========================================================================
+//
+// `if c { return 1; } else { return 2; }` leaves a `jmp end` after each arm's
+// `ret`, and the join label `end` as the function's last instruction.  The
+// emitter must not write out the dead jumps or the dead trailing label.
+
+fn if_else_both_return_module() -> IIRModule {
+    let v = |n: &str| Operand::Var(n.into());
+    make_module_fn(
+        "f",
+        vec![("c", "i64")],
+        "i64",
+        vec![
+            IIRInstr::new("jmp_if_false", None, vec![v("c"), v("else_0")], "i64"),
+            IIRInstr::new("const", Some("r1".into()), vec![Operand::Int(1)], "i64"),
+            IIRInstr::new("ret", None, vec![v("r1")], "i64"),
+            IIRInstr::new("jmp", None, vec![v("end_0")], "i64"),
+            IIRInstr::new("label", None, vec![v("else_0")], "i64"),
+            IIRInstr::new("const", Some("r2".into()), vec![Operand::Int(2)], "i64"),
+            IIRInstr::new("ret", None, vec![v("r2")], "i64"),
+            IIRInstr::new("jmp", None, vec![v("end_0")], "i64"),
+            IIRInstr::new("label", None, vec![v("end_0")], "i64"),
+        ],
+    )
+}
+
+#[test]
+fn if_else_where_both_arms_return_emits_no_dead_jump_or_label() {
+    let beam = lower_iir_to_beam(&if_else_both_return_module(), &IIRBeamConfig::new("dead_tail")).unwrap();
+    assert_eq!(count_opcode(&beam, OP_JUMP), 0, "the dead join jumps must not be emitted");
+    assert_eq!(count_opcode(&beam, OP_RETURN), 2, "both returns survive");
+    // func_info preamble labels (2) + the else label; the dead `end_0` is absent.
+    assert_eq!(count_opcode(&beam, OP_LABEL), 3, "no label for the dead join");
+}
+
+/// Only the then-arm returns: the join is live, so its jump and label stay.
+#[test]
+fn if_else_where_only_one_arm_returns_keeps_the_live_join() {
+    let v = |n: &str| Operand::Var(n.into());
+    let m = make_module_fn(
+        "f",
+        vec![("c", "i64")],
+        "i64",
+        vec![
+            IIRInstr::new("jmp_if_false", None, vec![v("c"), v("else_0")], "i64"),
+            IIRInstr::new("const", Some("r1".into()), vec![Operand::Int(1)], "i64"),
+            IIRInstr::new("ret", None, vec![v("r1")], "i64"),
+            IIRInstr::new("jmp", None, vec![v("end_0")], "i64"),
+            IIRInstr::new("label", None, vec![v("else_0")], "i64"),
+            IIRInstr::new("const", Some("x".into()), vec![Operand::Int(2)], "i64"),
+            IIRInstr::new("jmp", None, vec![v("end_0")], "i64"),
+            IIRInstr::new("label", None, vec![v("end_0")], "i64"),
+            IIRInstr::new("ret", None, vec![v("x")], "i64"),
+        ],
+    );
+    let beam = lower_iir_to_beam(&m, &IIRBeamConfig::new("live_join")).unwrap();
+    assert_eq!(count_opcode(&beam, OP_JUMP), 1, "the else arm's jump to the live join stays");
+    assert_eq!(count_opcode(&beam, OP_LABEL), 4, "both IIR labels are emitted");
+}
+
+/// A dead statement after `return` adds nothing to the instruction stream.
+#[test]
+fn dead_statement_after_return_is_not_emitted() {
+    let v = |n: &str| Operand::Var(n.into());
+    let dead = make_module_fn(
+        "f",
+        vec![("x", "i64")],
+        "i64",
+        vec![
+            IIRInstr::new("ret", None, vec![v("x")], "i64"),
+            IIRInstr::new("const", Some("d".into()), vec![Operand::Int(1)], "i64"),
+            IIRInstr::new("add", Some("e".into()), vec![v("d"), v("d")], "i64"),
+        ],
+    );
+    let b = lower_iir_to_beam(&dead, &IIRBeamConfig::new("m")).unwrap();
+    assert_eq!(count_opcode(&b, OP_GC_BIF2), 0, "the dead `add` is not emitted");
+    let ret_at = b.instructions.iter().position(|i| i.opcode == OP_RETURN).expect("a return");
+    assert_eq!(
+        b.instructions.len() - ret_at,
+        2,
+        "nothing but the end-of-code marker follows the `return`"
+    );
+}
+
+/// Real `erl` (skipped when absent): the module must load and return 1 / 2.
+#[test]
+fn if_else_where_both_arms_return_loads_and_runs_on_real_erl() {
+    use iir_to_beam::encode_beam;
+    if !erl_available() {
+        return;
+    }
+    let beam = lower_iir_to_beam(&if_else_both_return_module(), &IIRBeamConfig::new("iir_dead_tail")).unwrap();
+    let tmp = std::env::temp_dir().join(format!("iir_to_beam_dead_tail_{}", std::process::id()));
+    std::fs::create_dir_all(&tmp).expect("create temp dir");
+    std::fs::write(tmp.join("iir_dead_tail.beam"), encode_beam(&beam)).expect("write .beam");
+    let output = std::process::Command::new("erl")
+        .arg("-noshell")
+        .arg("-pa").arg(tmp.to_str().expect("tmp path is UTF-8"))
+        .arg("-eval")
+        .arg("io:format(\"~w ~w~n\",[iir_dead_tail:f(50), iir_dead_tail:f(0)]),halt(0).")
+        .output()
+        .expect("spawn erl");
+    let _ = std::fs::remove_dir_all(&tmp);
+    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+    assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "1 2", "stderr: {}", String::from_utf8_lossy(&output.stderr));
+}

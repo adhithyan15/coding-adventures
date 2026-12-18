@@ -3807,3 +3807,121 @@ fn closure_dispatch_stack_underflow_is_an_error_not_a_panic() {
         "{result:?}"
     );
 }
+
+// ===========================================================================
+// Dead code after a terminator (#21475)
+// ===========================================================================
+//
+// `if c { return 1; } else { return 2; }` leaves a `jmp end` after each arm's
+// `ret` and the join label `end` as the last IIR instruction.  A label is a
+// byte offset on the JVM, so `end` would point one past the end of the code:
+// "Illegal target of jump or branch".  The emitter must not emit the dead jumps.
+
+fn if_else_both_return_fn() -> IIRFunction {
+    let v = |n: &str| Operand::Var(n.into());
+    IIRFunction::new(
+        "f",
+        vec![("c".into(), "i32".into())],
+        "i32",
+        vec![
+            IIRInstr::new("jmp_if_false", None, vec![v("c"), v("else_0")], "i32"),
+            IIRInstr::new("const", Some("r1".into()), vec![Operand::Int(1)], "i32"),
+            IIRInstr::new("ret", None, vec![v("r1")], "i32"),
+            IIRInstr::new("jmp", None, vec![v("end_0")], "i32"),
+            IIRInstr::new("label", None, vec![v("else_0")], "i32"),
+            IIRInstr::new("const", Some("r2".into()), vec![Operand::Int(2)], "i32"),
+            IIRInstr::new("ret", None, vec![v("r2")], "i32"),
+            IIRInstr::new("jmp", None, vec![v("end_0")], "i32"),
+            IIRInstr::new("label", None, vec![v("end_0")], "i32"),
+        ],
+    )
+}
+
+/// Walk the straight-line bytecode this emitter produces for the shapes above
+/// and return every branch target; any byte we do not know ends the walk.
+fn branch_targets_and_goto_count(code: &[u8]) -> (Vec<usize>, usize) {
+    let (mut pc, mut targets, mut gotos) = (0usize, vec![], 0usize);
+    while pc < code.len() {
+        match code[pc] {
+            // iload_n / istore_n / iconst_n / ireturn
+            0x1a..=0x1d | 0x3b..=0x3e | 0x02..=0x08 | 0xac => pc += 1,
+            // iload / istore / bipush
+            0x15 | 0x36 | 0x10 => pc += 2,
+            // ifeq / ifne / goto
+            op @ (0x99 | 0x9a | 0xa7) => {
+                let off = i16::from_be_bytes([code[pc + 1], code[pc + 2]]) as i64;
+                targets.push((pc as i64 + off) as usize);
+                gotos += usize::from(op == 0xa7);
+                pc += 3;
+            }
+            other => panic!("unexpected opcode {other:#x} at {pc} in {code:02x?}"),
+        }
+    }
+    (targets, gotos)
+}
+
+#[test]
+fn if_else_where_both_arms_return_emits_no_dead_goto() {
+    let class = lower(&module_with(if_else_both_return_fn()));
+    let code = &class.methods[0].code_attribute().unwrap().code;
+    let (targets, gotos) = branch_targets_and_goto_count(code);
+    assert_eq!(gotos, 0, "the dead join jumps must not be emitted: {code:02x?}");
+    assert!(targets.iter().all(|&t| t < code.len()), "every branch lands inside the code: {targets:?} in {code:02x?}");
+    assert_eq!(code.iter().filter(|&&b| b == 0xac).count(), 2, "both returns survive: {code:02x?}");
+    assert_eq!(*code.last().unwrap(), 0xac, "the code ends on the last `ireturn`: {code:02x?}");
+}
+
+/// Only the then-arm returns: the join label is live, so its `goto` and offset
+/// are emitted exactly as before.
+#[test]
+fn if_else_where_only_one_arm_returns_keeps_the_live_join() {
+    let v = |n: &str| Operand::Var(n.into());
+    let f = IIRFunction::new(
+        "f",
+        vec![("c".into(), "i32".into())],
+        "i32",
+        vec![
+            IIRInstr::new("jmp_if_false", None, vec![v("c"), v("else_0")], "i32"),
+            IIRInstr::new("const", Some("r1".into()), vec![Operand::Int(1)], "i32"),
+            IIRInstr::new("ret", None, vec![v("r1")], "i32"),
+            IIRInstr::new("jmp", None, vec![v("end_0")], "i32"),
+            IIRInstr::new("label", None, vec![v("else_0")], "i32"),
+            IIRInstr::new("const", Some("x".into()), vec![Operand::Int(2)], "i32"),
+            IIRInstr::new("jmp", None, vec![v("end_0")], "i32"),
+            IIRInstr::new("label", None, vec![v("end_0")], "i32"),
+            IIRInstr::new("ret", None, vec![v("x")], "i32"),
+        ],
+    );
+    let class = lower(&module_with(f));
+    let code = &class.methods[0].code_attribute().unwrap().code;
+    let (targets, gotos) = branch_targets_and_goto_count(code);
+    assert_eq!(gotos, 1, "the else arm's jump to the live join stays: {code:02x?}");
+    assert!(targets.iter().all(|&t| t < code.len()), "{targets:?} in {code:02x?}");
+}
+
+/// `fn f(x) { return x; let d = 1; }`: the dead tail is dropped entirely.
+#[test]
+fn dead_statement_after_return_is_not_emitted() {
+    let with_dead = IIRFunction::new(
+        "f",
+        vec![("x".into(), "i32".into())],
+        "i32",
+        vec![
+            IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "i32"),
+            IIRInstr::new("const", Some("d".into()), vec![Operand::Int(1)], "i32"),
+        ],
+    );
+    let live_only = IIRFunction::new(
+        "f",
+        vec![("x".into(), "i32".into())],
+        "i32",
+        vec![IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "i32")],
+    );
+    let a = lower(&module_with(with_dead));
+    let b = lower(&module_with(live_only));
+    assert_eq!(
+        a.methods[0].code_attribute().unwrap().code,
+        b.methods[0].code_attribute().unwrap().code,
+        "dead code adds no bytes"
+    );
+}

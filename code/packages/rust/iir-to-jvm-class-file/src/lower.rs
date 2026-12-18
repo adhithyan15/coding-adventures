@@ -2499,6 +2499,83 @@ fn collect_closure_dispatch(module: &IIRModule) -> HashMap<String, ClosureDispat
 // Function lowering
 // ---------------------------------------------------------------------------
 
+/// Which instructions of `func` control flow can reach (index-aligned with
+/// `func.instructions`).
+///
+/// # Why unreachable bytecode must not be emitted (JVM branch-target check)
+///
+/// A JVM branch names a *byte offset*, and the verifier requires that offset to
+/// be the start of an instruction **inside** the code array.  IIR labels are
+/// just byte positions here (`label` emits nothing), so a label with no
+/// instruction after it points one past the end of the code: "Illegal target
+/// of jump or branch".  Dead code after a `return` is how that happens:
+///
+/// ```text
+///   fn f(a: u8) -> u8 { if a > 10 { return 1; } else { return 2; } }
+///
+///   IIR:  jmp_if_false c, else      bytecode:  iload c; ifeq ELSE
+///         ret 1                                iconst_1; ireturn
+///         jmp end          <- dead             goto END      <- dead, but still emitted
+///         label else                  ELSE:    iconst_2; ireturn
+///         ret 2                                goto END      <- dead
+///         jmp end          <- dead    END:     (nothing)     <- target == code length
+///         label end
+/// ```
+///
+/// (Class files are version 49 so there is no `StackMapTable`; the older
+/// type-inference verifier does tolerate dead *instructions*, but it checks every
+/// branch operand, including the ones in the dead code.)
+///
+/// So we do not emit what nothing can run.  Reachability on the flat list:
+///
+/// 1. instruction 0 is reachable;
+/// 2. the instruction after a reachable `i` is reachable unless `i` is `ret`,
+///    `ret_void`, `jmp` or `trap` (`athrow`);
+/// 3. a `label` is reachable if the instruction before it falls through or a
+///    **reachable** `jmp`/`jmp_if_*` names it.
+///
+/// A dead label is never recorded in `label_map`, and no fixup is created for a
+/// dead branch, so nothing can point at a missing instruction.  Reachable code
+/// is emitted exactly as before.
+fn reachable_mask(func: &IIRFunction) -> Vec<bool> {
+    let instrs = &func.instructions;
+    let mut label_at: HashMap<&str, usize> = HashMap::new();
+    for (i, instr) in instrs.iter().enumerate() {
+        if instr.op == "label" {
+            if let Some(Operand::Var(name)) = instr.srcs.first() {
+                label_at.entry(name.as_str()).or_insert(i);
+            }
+        }
+    }
+    let mut live = vec![false; instrs.len()];
+    let mut work: Vec<usize> = Vec::new();
+    if !instrs.is_empty() {
+        work.push(0);
+    }
+    while let Some(start) = work.pop() {
+        let mut i = start;
+        while i < instrs.len() && !live[i] {
+            live[i] = true;
+            let instr = &instrs[i];
+            let target = match instr.op.as_str() {
+                "jmp" => instr.srcs.first(),
+                "jmp_if_true" | "jmp_if_false" => instr.srcs.get(1),
+                _ => None,
+            };
+            if let Some(Operand::Var(name)) = target {
+                if let Some(&at) = label_at.get(name.as_str()) {
+                    work.push(at);
+                }
+            }
+            if matches!(instr.op.as_str(), "ret" | "ret_void" | "jmp" | "trap") {
+                break;
+            }
+            i += 1;
+        }
+    }
+    live
+}
+
 /// Lower a single `IIRFunction` to a `JvmMethodInfo`.
 ///
 /// This is the core translation unit.  It performs:
@@ -2563,8 +2640,15 @@ fn lower_function(
     // Index-based loop so we can look ahead for the `alloc + field_store ×2`
     // cons-cell pattern (see the `alloc` arm below).
     let instrs = &func.instructions;
+    let live = reachable_mask(func);
     let mut i = 0usize;
     while i < instrs.len() {
+        // Dead code (after `ret`/`jmp`/`trap`, with no live branch into it) is
+        // not emitted; see `reachable_mask`.
+        if !live[i] {
+            i += 1;
+            continue;
+        }
         let instr = &instrs[i];
         // Resolve the instruction's own JVM type (best effort; void is OK).
         // A narrow op over `long` operands stays on the `long` model (matching the

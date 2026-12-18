@@ -45,8 +45,7 @@ const RULES: &[Rule] = &[
     Rule { issue: 21473, backends: ANY, classes: &[WrongResult], features: &["bcd-arith"], detail: None },
     // #21474: a `for` variable clobbers an outer variable of the same name.
     Rule { issue: 21474, backends: ANY, classes: &[WrongResult], features: &["for-var-shadow"], detail: None },
-    // #21475: if/else with `return` in both branches is invalid code (CLR fixed by #21506: the dead `br` after the arm's `ret` is no longer emitted).
-    Rule { issue: 21475, backends: &["llvm", "jvm", "beam"], classes: &[CompileError, Crash], features: &["else-branch"], detail: None },
+    // #21475 (if/else with `return` in both branches is invalid code) is fixed on every backend: CLR (#21506), and LLVM, JVM and BEAM no longer emit the dead join after each arm's `ret`. A failure that returns shows as NEW.
     // #21476: a void function called as a statement is invalid code.
     Rule { issue: 21476, backends: &["llvm", "wasm", "clr"], classes: &[CompileError, Crash], features: &["void-call"], detail: None },
     // #21477: the LLVM backend has no shifts.

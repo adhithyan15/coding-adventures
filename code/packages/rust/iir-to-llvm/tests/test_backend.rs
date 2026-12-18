@@ -4163,3 +4163,190 @@ fn a_rewritten_string_variable_never_reads_its_stale_literal() {
         assert!(!ll.contains("ret i64 1\n") && !ll.contains("ret i64 16\n"), "{hint}: a folded length:\n{ll}");
     }
 }
+
+// ===========================================================================
+// Dead code after a terminator (#21475)
+// ===========================================================================
+//
+// `if c { return 1; } else { return 2; }` lowers to IIR whose join branches
+// (`jmp end`) sit *after* each arm's `ret`, and whose join label `end` is the
+// last thing in the function.  LLVM puts every instruction in a basic block
+// that ends at its first terminator, so a `br` after a `ret` belongs to no
+// block (clang: "expected instruction opcode"), and a trailing block with no
+// terminator is rejected too.
+
+fn s(name: &str) -> Operand {
+    Operand::Var(name.into())
+}
+
+/// `fn f(c: u8) -> u8 { if c { return 1; } else { return 2; } }` as a front end
+/// emits it: dead `jmp end` after each `ret`, and a dead `end:` tail.
+fn if_else_both_return() -> IIRFunction {
+    IIRFunction::new(
+        "f",
+        vec![("c".into(), "u8".into())],
+        "u8",
+        vec![
+            IIRInstr::new("jmp_if_false", None, vec![s("c"), s("else_0")], "u8"),
+            IIRInstr::new("const", Some("r1".into()), vec![Operand::Int(1)], "u8"),
+            IIRInstr::new("ret", None, vec![s("r1")], "u8"),
+            IIRInstr::new("jmp", None, vec![s("end_0")], "u8"),
+            IIRInstr::new("label", None, vec![s("else_0")], "u8"),
+            IIRInstr::new("const", Some("r2".into()), vec![Operand::Int(2)], "u8"),
+            IIRInstr::new("ret", None, vec![s("r2")], "u8"),
+            IIRInstr::new("jmp", None, vec![s("end_0")], "u8"),
+            IIRInstr::new("label", None, vec![s("end_0")], "u8"),
+        ],
+    )
+}
+
+/// Every terminator (`ret`, `br`, `unreachable`) must be followed by a block
+/// label (`name:`) or the closing `}`: that is the LLVM rule, checked on text.
+fn assert_blocks_are_well_formed(ll: &str) {
+    let lines: Vec<&str> = ll.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let mut in_fn = false;
+    let mut after_terminator = false;
+    for line in lines {
+        if line.starts_with("define ") {
+            in_fn = true;
+            after_terminator = false;
+            continue;
+        }
+        if !in_fn {
+            continue;
+        }
+        if line == "}" {
+            assert!(after_terminator, "function ends without a terminator:\n{ll}");
+            in_fn = false;
+            continue;
+        }
+        let is_label = line.ends_with(':') && !line.contains(' ');
+        if after_terminator {
+            assert!(is_label, "instruction after a terminator: `{line}`\n{ll}");
+        }
+        after_terminator = if is_label {
+            false
+        } else {
+            line.starts_with("ret ") || line.starts_with("br ") || line == "unreachable"
+        };
+    }
+}
+
+#[test]
+fn if_else_where_both_arms_return_emits_no_dead_branch() {
+    let ll = lower(&module_with(if_else_both_return()));
+    assert_blocks_are_well_formed(&ll);
+    assert!(!ll.contains("label %end_0"), "the dead join branch must not be emitted:\n{ll}");
+    assert!(ll.contains("ret i8 1") && ll.contains("ret i8 2"), "both returns survive:\n{ll}");
+}
+
+#[test]
+fn dead_join_label_tail_is_closed_with_unreachable() {
+    let ll = lower(&module_with(if_else_both_return()));
+    assert!(ll.contains("end_0:\n  unreachable\n}"), "the dead tail block must end in `unreachable`:\n{ll}");
+}
+
+/// `if c { return 1; } else { x = 2; } return x;`: only the then-arm returns,
+/// so the join label is live and everything reachable is still emitted.
+#[test]
+fn if_else_where_only_one_arm_returns_keeps_the_live_join() {
+    let f = IIRFunction::new(
+        "f",
+        vec![("c".into(), "u8".into())],
+        "u8",
+        vec![
+            IIRInstr::new("jmp_if_false", None, vec![s("c"), s("else_0")], "u8"),
+            IIRInstr::new("const", Some("r1".into()), vec![Operand::Int(1)], "u8"),
+            IIRInstr::new("ret", None, vec![s("r1")], "u8"),
+            IIRInstr::new("jmp", None, vec![s("end_0")], "u8"),
+            IIRInstr::new("label", None, vec![s("else_0")], "u8"),
+            IIRInstr::new("const", Some("x".into()), vec![Operand::Int(2)], "u8"),
+            IIRInstr::new("jmp", None, vec![s("end_0")], "u8"),
+            IIRInstr::new("label", None, vec![s("end_0")], "u8"),
+            IIRInstr::new("ret", None, vec![s("x")], "u8"),
+        ],
+    );
+    let ll = lower(&module_with(f));
+    assert_blocks_are_well_formed(&ll);
+    assert!(ll.contains("end_0:"), "the join is reached from the else arm:\n{ll}");
+    assert!(ll.contains("ret i8 1") && ll.contains("ret i8 2"), "{ll}");
+    assert!(!ll.contains("unreachable"), "nothing live is closed with unreachable:\n{ll}");
+}
+
+/// `fn f(x: u8) -> u8 { return x; let d: u8 = 1; }`: a dead statement after a
+/// `return` is dropped; the live code is unchanged.
+#[test]
+fn dead_statement_after_return_is_dropped() {
+    let f = IIRFunction::new(
+        "f",
+        vec![("x".into(), "u8".into())],
+        "u8",
+        vec![
+            IIRInstr::new("ret", None, vec![s("x")], "u8"),
+            IIRInstr::new("const", Some("d".into()), vec![Operand::Int(1)], "u8"),
+            IIRInstr::new("add", Some("e".into()), vec![s("d"), s("d")], "u8"),
+        ],
+    );
+    let ll = lower(&module_with(f));
+    assert_blocks_are_well_formed(&ll);
+    assert!(!ll.contains("add i8"), "dead arithmetic is not emitted:\n{ll}");
+    assert!(ll.contains("ret i8 %x"), "{ll}");
+}
+
+/// A nested else-if chain in which every arm returns.
+#[test]
+fn nested_else_if_chain_where_every_arm_returns() {
+    let ret = |n: i64, r: &str| {
+        vec![
+            IIRInstr::new("const", Some(r.into()), vec![Operand::Int(n)], "u8"),
+            IIRInstr::new("ret", None, vec![s(r)], "u8"),
+            IIRInstr::new("jmp", None, vec![s("end_0")], "u8"),
+        ]
+    };
+    let mut body = vec![IIRInstr::new("jmp_if_false", None, vec![s("c"), s("else_0")], "u8")];
+    body.extend(ret(10, "a"));
+    body.push(IIRInstr::new("label", None, vec![s("else_0")], "u8"));
+    body.push(IIRInstr::new("jmp_if_false", None, vec![s("d"), s("else_1")], "u8"));
+    body.extend(ret(20, "b"));
+    body.push(IIRInstr::new("label", None, vec![s("else_1")], "u8"));
+    body.extend(ret(30, "e"));
+    body.push(IIRInstr::new("label", None, vec![s("end_0")], "u8"));
+    let f = IIRFunction::new("f", vec![("c".into(), "u8".into()), ("d".into(), "u8".into())], "u8", body);
+    let ll = lower(&module_with(f));
+    assert_blocks_are_well_formed(&ll);
+    for v in ["ret i8 10", "ret i8 20", "ret i8 30"] {
+        assert!(ll.contains(v), "{v}:\n{ll}");
+    }
+}
+
+/// The same shape through real `clang` (skipped when it is absent): the module
+/// must assemble, link, and `f(50)` must return 1 and `f(0)` must return 2.
+#[test]
+fn if_else_where_both_arms_return_runs_on_real_clang() {
+    for (arg, want) in [(50, 1), (0, 2)] {
+        let mut f = if_else_both_return();
+        f.params = vec![("c".into(), "i64".into())];
+        f.return_type = "i64".into();
+        for i in &mut f.instructions {
+            i.type_hint = "i64".into();
+        }
+        // Branch on a real comparison: `jmp_if_*` on a wide integer tests bit 0.
+        f.instructions[0] = IIRInstr::new("jmp_if_false", None, vec![s("k"), s("else_0")], "i64");
+        f.instructions.insert(0, IIRInstr::new("gt", Some("k".into()), vec![s("c"), s("zero")], "i64"));
+        f.instructions.insert(0, IIRInstr::new("const", Some("zero".into()), vec![Operand::Int(0)], "i64"));
+        let main = IIRFunction::new(
+            "main",
+            vec![],
+            "i64",
+            vec![
+                IIRInstr::new("const", Some("a".into()), vec![Operand::Int(arg)], "i64"),
+                IIRInstr::new("call", Some("r".into()), vec![s("f"), s("a")], "i64"),
+                IIRInstr::new("ret", None, vec![s("r")], "i64"),
+            ],
+        );
+        let mut m = module_with(main);
+        m.functions.push(f);
+        let Some(out) = run_on_clang(&m, "dead_tail") else { return };
+        assert_eq!(out.status.code(), Some(want), "f({arg})");
+    }
+}

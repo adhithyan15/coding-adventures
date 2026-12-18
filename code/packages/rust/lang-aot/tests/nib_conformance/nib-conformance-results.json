@@ -2641,18 +2641,10 @@
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: expected instruction opcode",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -3356,11 +3348,7 @@
     "audit-ifelse-both-return-main": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage beam-load: module failed to load",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "pass"
@@ -3370,18 +3358,10 @@
           "detail": "1/1 reached functions ran compiled (1 cached)"
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: expected instruction opcode",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -14510,6 +14490,123 @@
       "kind": "run",
       "origin": "generated: u8 `^` over the 36 boundary pairs, var form"
     },
+    "else-if-chain-all-return-first-arm": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 10,
+        "statics": {}
+      },
+      "family": "control-flow",
+      "kind": "run",
+      "origin": "#21475 three-deep else-if chain where every arm returns; first arm taken"
+    },
+    "else-if-chain-all-return-last-arm": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 40,
+        "statics": {}
+      },
+      "family": "control-flow",
+      "kind": "run",
+      "origin": "#21475 three-deep else-if chain where every arm returns; final else taken"
+    },
+    "ifelse-one-arm-returns": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 3,
+        "statics": {}
+      },
+      "family": "control-flow",
+      "kind": "run",
+      "origin": "#21475 if/else where only the then arm returns (the other falls through)"
+    },
     "issue21472-nibble-extract-paren": {
       "cells": {
         "beam": {
@@ -15301,11 +15398,7 @@
     "issue21475-ifelse-both-return": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage beam-load: module failed to load",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "pass"
@@ -15318,18 +15411,10 @@
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: expected instruction opcode",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15352,11 +15437,7 @@
     "issue21475-ifelse-both-return-low": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage beam-load: module failed to load",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "pass"
@@ -15369,18 +15450,10 @@
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: expected instruction opcode",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -15403,11 +15476,7 @@
     "issue21475-ifelse-nested-return": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage beam-load: module failed to load",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "pass"
@@ -15420,18 +15489,10 @@
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: expected instruction opcode",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -20516,11 +20577,7 @@
     "spec-n10-functions-04": {
       "cells": {
         "beam": {
-          "class": "compile-error",
-          "detail": "stage beam-load: module failed to load",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "clr": {
           "class": "pass"
@@ -20533,18 +20590,10 @@
           ]
         },
         "jvm": {
-          "class": "compile-error",
-          "detail": "stage jvm-load: Error",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "llvm": {
-          "class": "compile-error",
-          "detail": "stage llvm-clang: <path> error: expected instruction opcode",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "native": {
           "class": "pass"
@@ -23858,6 +23907,45 @@
       "family": "control-flow",
       "kind": "run",
       "origin": "#21506 a second return after a return"
+    },
+    "unreachable-dead-statement-in-called-fn": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "partial-jit",
+          "detail": "1/2 reached functions ran compiled (1 cached)",
+          "issues": [
+            "#21482"
+          ]
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 7,
+        "statics": {}
+      },
+      "family": "calls",
+      "kind": "run",
+      "origin": "#21475 dead statement after return in a called function (LLVM clang opcode error, JIT partial-jit)"
     }
   },
   "schema": 1

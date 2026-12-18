@@ -1,5 +1,19 @@
 # Changelog — iir-to-llvm
 
+## Unreleased — #21475 — no dead code after a terminator
+
+- `lower_function` no longer writes instructions that follow a terminator (`ret`,
+  `ret_void`, `br`) before the next label. `if c { return 1; } else { return 2; }`
+  left a `br label %end` after each `ret`, which clang rejects ("expected
+  instruction opcode"). Dead instructions are still lowered into a scratch buffer
+  (so `const`/`mov` bindings are unchanged) and discarded.
+- A trailing label block that no live branch reaches (the join of that `if`/`else`)
+  is closed with `unreachable`, as a trailing `trap` already was. A live open
+  tail is still left for the assembler to reject.
+- Reachable code is emitted exactly as before. Tests: well-formed-block checks on
+  both-arms-return, one-arm-returns, dead-statement and nested else-if shapes, and a
+  real-`clang` run (f(50) = 1, f(0) = 2).
+
 ## Unreleased — LANG83 PR5b — literals are bytes
 
 - Windows output modules initialize CRT stdout to `_O_BINARY` through a module

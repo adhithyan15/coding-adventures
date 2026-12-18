@@ -651,6 +651,81 @@ impl LiteralPool {
 // lower_iir_to_beam
 // ===========================================================================
 
+/// Which instructions of `func` control flow can reach (index-aligned with
+/// `func.instructions`).
+///
+/// # Why unreachable BEAM code must not be emitted (loader / validator)
+///
+/// A BEAM function body is one flat opcode stream with no basic-block
+/// structure, and the loader (`beam_load.c`) decodes every opcode in it, live or
+/// not.  Code after a terminator, ending in a label with nothing after it, is
+/// not skipped as harmless: OTP rejects the module outright with
+/// `Error loading function m:f/1: f: invalid opcode` (observed on OTP 28), so
+/// `erl` never gets a callable module.
+///
+/// ```text
+///   fn f(c) { if c { return 1; } else { return 2; } }
+///
+///   IIR                          BEAM stream
+///   jmp_if_false c, else         is_ne_exact {f,ELSE} c 0
+///   ret 1                        move 1 x0 ; return
+///   jmp end          <- dead     jump {f,END}          <- dead, but still encoded
+///   label else                   label ELSE
+///   ret 2                        move 2 x0 ; return
+///   jmp end          <- dead     jump {f,END}          <- dead
+///   label end        <- dead     label END             <- last thing before int_code_end
+/// ```
+///
+/// Reachability on the flat instruction list is a small fixed point:
+///
+/// 1. instruction 0 is reachable;
+/// 2. the instruction after a reachable `i` is reachable unless `i` is `ret`,
+///    `ret_void`, `jmp` or `trap`;
+/// 3. a `label` is reachable if the instruction before it falls through or a
+///    **reachable** `jmp`/`jmp_if_*` names it.
+///
+/// Reachable code is emitted exactly as before.  BEAM label *numbers* are still
+/// assigned to every IIR label up front; a dead label simply never appears in
+/// the stream, which the loader accepts (numbers need not be dense).
+fn reachable_mask(func: &interpreter_ir::IIRFunction) -> Vec<bool> {
+    let instrs = &func.instructions;
+    let mut label_at: HashMap<&str, usize> = HashMap::new();
+    for (i, instr) in instrs.iter().enumerate() {
+        if instr.op == "label" {
+            if let Some(Operand::Var(name)) = instr.srcs.first() {
+                label_at.entry(name.as_str()).or_insert(i);
+            }
+        }
+    }
+    let mut live = vec![false; instrs.len()];
+    let mut work: Vec<usize> = Vec::new();
+    if !instrs.is_empty() {
+        work.push(0);
+    }
+    while let Some(start) = work.pop() {
+        let mut i = start;
+        while i < instrs.len() && !live[i] {
+            live[i] = true;
+            let instr = &instrs[i];
+            let target = match instr.op.as_str() {
+                "jmp" => instr.srcs.first(),
+                "jmp_if_true" | "jmp_if_false" => instr.srcs.get(1),
+                _ => None,
+            };
+            if let Some(Operand::Var(name)) = target {
+                if let Some(&at) = label_at.get(name.as_str()) {
+                    work.push(at);
+                }
+            }
+            if matches!(instr.op.as_str(), "ret" | "ret_void" | "jmp" | "trap") {
+                break;
+            }
+            i += 1;
+        }
+    }
+    live
+}
+
 /// Lower an `IIRModule` to a `BEAMModule` ready for encoding.
 ///
 /// This is the main entry point for the IIR BEAM backend.
@@ -1957,8 +2032,15 @@ pub fn lower_iir_to_beam(
         // peek two instructions ahead.  We use an explicit index loop rather
         // than a for-each so we can skip forward by 2 after consuming the
         // field_stores.
+        let reachable = reachable_mask(func);
         let mut instr_idx = 0;
         while instr_idx < func.instructions.len() {
+            // Dead code (after `ret`/`jmp`/`trap`, with no live branch into it)
+            // is not emitted; see `reachable_mask`.
+            if !reachable[instr_idx] {
+                instr_idx += 1;
+                continue;
+            }
             let instr = &func.instructions[instr_idx];
             instr_idx += 1;  // advance by default; overridden for alloc fusion
 

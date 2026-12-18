@@ -1,5 +1,17 @@
 # Changelog — iir-to-beam
 
+## Unreleased — #21475 — no dead code after a terminator
+
+- `lower_iir_to_beam` emits only instructions control flow can reach
+  (`reachable_mask`, same rule as the CLR/JVM emitters). `if c { return 1; } else
+  { return 2; }` left a `jump` after each `return` and a trailing label, and OTP
+  refused the module: `Error loading function m:f/1: f: invalid opcode`.
+- Label numbers are still assigned to every IIR label; a dead one is just never
+  written. Reachable code is emitted exactly as before.
+- Tests: no dead jump or label, live join kept when one arm returns, dead statement
+  not emitted, and a real-`erl` load-and-run (f(50) = 1, f(0) = 2) that fails to
+  load without the fix.
+
 ## Unreleased — LANG100 — integer remainder by zero raises `Trap.DivZero`
 
 - Integer `mod` checks both runtime operands, then raises the registered

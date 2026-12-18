@@ -709,3 +709,7 @@ run/unreachable-after-return-in-if.nib	run	control-flow			#21506 return inside a
 run/unreachable-after-return-if-not-taken.nib	run	control-flow			#21506 dead code after a return in an if arm that is not taken
 run/unreachable-after-return-in-for.nib	run	control-flow	for-loop		#21506 loop-exit by return with dead code after it (Nib has no break/continue)
 run/unreachable-after-trailing-return.nib	run	control-flow			#21506 a second return after a return
+run/unreachable-dead-statement-in-called-fn.nib	run	calls			#21475 dead statement after return in a called function (LLVM clang opcode error, JIT partial-jit)
+run/else-if-chain-all-return-first-arm.nib	run	control-flow	else-branch		#21475 three-deep else-if chain where every arm returns; first arm taken
+run/else-if-chain-all-return-last-arm.nib	run	control-flow	else-branch		#21475 three-deep else-if chain where every arm returns; final else taken
+run/ifelse-one-arm-returns.nib	run	control-flow	else-branch		#21475 if/else where only the then arm returns (the other falls through)

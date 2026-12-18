@@ -1742,6 +1742,50 @@ impl FnState<'_> {
     }
 }
 
+/// Which instructions of `func` control flow can reach (index-aligned with
+/// `func.instructions`): instruction 0; the successor of a reachable `i` unless
+/// `i` is `ret`/`ret_void`/`jmp`/`trap`; and any `label` named by a reachable
+/// `jmp`/`jmp_if_*`.  Used only to recognise a dead function tail (see the
+/// body loop in [`lower_function`]); instructions are not filtered by it.
+fn reachable_mask(func: &IIRFunction) -> Vec<bool> {
+    let instrs = &func.instructions;
+    let mut label_at: HashMap<&str, usize> = HashMap::new();
+    for (i, instr) in instrs.iter().enumerate() {
+        if instr.op == "label" {
+            if let Some(Operand::Var(name)) = instr.srcs.first() {
+                label_at.entry(name.as_str()).or_insert(i);
+            }
+        }
+    }
+    let mut live = vec![false; instrs.len()];
+    let mut work: Vec<usize> = Vec::new();
+    if !instrs.is_empty() {
+        work.push(0);
+    }
+    while let Some(start) = work.pop() {
+        let mut i = start;
+        while i < instrs.len() && !live[i] {
+            live[i] = true;
+            let instr = &instrs[i];
+            let target = match instr.op.as_str() {
+                "jmp" => instr.srcs.first(),
+                "jmp_if_true" | "jmp_if_false" => instr.srcs.get(1),
+                _ => None,
+            };
+            if let Some(Operand::Var(name)) = target {
+                if let Some(&at) = label_at.get(name.as_str()) {
+                    work.push(at);
+                }
+            }
+            if matches!(instr.op.as_str(), "ret" | "ret_void" | "jmp" | "trap") {
+                break;
+            }
+            i += 1;
+        }
+    }
+    live
+}
+
 /// Emit one LLVM `define` block for one IIR function.
 // One argument per module-wide table the body needs (LANG83 PR5a added the
 // string ceiling); bundling them into a struct would only rename the list.
@@ -1850,7 +1894,38 @@ fn lower_function(
     }
 
     // ── Body ──────────────────────────────────────────────────────────────
+    //
+    // # Why an instruction after a terminator is not written out
+    //
+    // An LLVM basic block ends at its first terminator (`ret`, `br`,
+    // `unreachable`); text that follows it, before the next `name:` label, is
+    // not in any block and `clang` rejects it ("expected instruction opcode").
+    // A front end that lowers `if c { return 1; } else { return 2; }` leaves
+    // exactly that behind, the join branch after each arm's `ret`:
+    //
+    //     br i1 %c, label %then, label %else
+    //   then:
+    //     ret i8 1
+    //     br label %end          ; <- dead: after a terminator, in no block
+    //   else:
+    //     ret i8 2
+    //     br label %end          ; <- dead
+    //   end:                     ; the join is only reached by dead branches
+    //     ...
+    //
+    // `state.block_open` is false from a terminator until the next label, so any
+    // non-label instruction seen while it is false is dead.  We still lower it
+    // (into a scratch buffer, so its `const`/`mov` bindings reach `env` exactly as
+    // before), then throw the text away and keep the block closed.  A label is
+    // always kept: LLVM accepts a block with no predecessors, and a later label
+    // may be reached by a live branch.  Reachable code is emitted unchanged.
     for instr in &func.instructions {
+        if !state.block_open && instr.op != "label" {
+            let mut discarded = String::new();
+            lower_instr_with_slots(instr, &mut state, &mut discarded)?;
+            state.block_open = false;
+            continue;
+        }
         lower_instr_with_slots(instr, &mut state, out)?;
     }
 
@@ -1859,7 +1934,17 @@ fn lower_function(
     // function's *last* instruction nothing follows, and that empty block
     // would have no terminator — invalid IR that `llc`/`clang` reject. Close
     // it with `unreachable` too: control can never reach it.
-    if state.block_open && func.instructions.last().is_some_and(|i| i.op == "trap") {
+    //
+    // The same applies to a trailing label block that nothing live can enter:
+    // `if c { return 1; } else { return 2; }` ends in the join label `end:`, and
+    // both arms returned, so it is dead and empty. LLVM still insists that every
+    // block end in a terminator, so a dead tail is closed with `unreachable` as
+    // well. (A *live* open tail is a front-end bug, a path that falls off the end
+    // of the function, and is left for the assembler to reject.)
+    let tail_is_dead = reachable_mask(func).last() == Some(&false);
+    if state.block_open
+        && (tail_is_dead || func.instructions.last().is_some_and(|i| i.op == "trap"))
+    {
         out.push_str("  unreachable\n");
         state.block_open = false;
     }
