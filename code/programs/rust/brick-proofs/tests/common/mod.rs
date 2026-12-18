@@ -83,6 +83,11 @@ pub struct Dummy {
     pub wrong_model: bool,
     /// No claim for the second parameter set.
     pub drop_set_claim: bool,
+    /// The claims are stated under an environment that admits one input point (`a = b = cin =
+    /// 0`): the claims are narrower than the design, so many mutants are equivalent only under it.
+    pub narrow_env: bool,
+    /// What the brick answers to `constrained_equivalents` for every parameter set.
+    pub justification: Option<String>,
 }
 
 impl Dummy {
@@ -104,6 +109,8 @@ impl Dummy {
             claims_on_other_net: false,
             wrong_model: false,
             drop_set_claim: false,
+            narrow_env: false,
+            justification: None,
         }
     }
 }
@@ -111,6 +118,9 @@ impl Dummy {
 impl BrickProof for Dummy {
     fn time_dependent(&self) -> bool {
         false
+    }
+    fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+        self.justification.clone()
     }
     fn name(&self) -> &str {
         &self.name
@@ -185,6 +195,7 @@ impl BrickProof for Dummy {
             .iter()
             .map(|(n, t)| (n.as_str(), t.as_bytes()))
             .collect();
+        let points: Vec<OnePoint> = widths.iter().map(|&w| OnePoint(w as u32)).collect();
         let mut jobs = Vec::new();
         for (i, ((s, net), model)) in self.sets.iter().zip(&nets).zip(&models).enumerate() {
             let id = kit::claim_id(self, &s.params).map_err(|e| kit::refusal(e.to_string()))?;
@@ -194,6 +205,9 @@ impl BrickProof for Dummy {
                 .map_err(|e| kit::refusal(e.to_string()))?;
             if self.drop_native_of != Some(i) {
                 claim = claim.with_native(native(widths[i]));
+            }
+            if self.narrow_env {
+                claim = claim.with_env(&format!("{id}/one-point"), &points[i]);
             }
             if self.drop_set_claim && i == 1 && sabotage.is_none() {
                 continue;
@@ -300,5 +314,19 @@ pub fn set(params: &str, module: &str, role: Role) -> SetInfo {
         module: module.to_string(),
         role,
         obligations: vec!["miter".to_string(), "exhaustive".to_string()],
+    }
+}
+
+/// `a = 0, b = 0, cin = 0`: a single input point of the ripple adder (ports `a`, `b`, `cin`).
+pub struct OnePoint(pub u32);
+
+impl hw_proof::Pred for OnePoint {
+    fn eval<D: hw_proof::BvDomain>(&self, d: &mut D, io: &hw_proof::SpecIo<D::V>) -> D::V {
+        let zero = d.constant(self.0 as usize, 0);
+        let a0 = d.eq(&io.inputs[0], &zero);
+        let b0 = d.eq(&io.inputs[1], &zero);
+        let c0 = d.not(&io.inputs[2]);
+        let t = d.and(&a0, &b0);
+        d.and(&t, &c0)
     }
 }

@@ -135,3 +135,18 @@ A re-review reached `validated` three ways; each is closed and has a test that f
 - The named design sabotage stays `pending` as row 5d; K5 and the repository gates are unchanged.
 - Measured: the whole `conform` run is about 3 s in a release build and 30 s in a debug build (the
   real 640 x 480 `vga-timing` sweep is 524 mutants by SAT). No receipt or lock byte changes.
+
+## 0.1.3 (K4 round 2: what the sweep gate is made of)
+
+- **Row 5c runs every claim on every mutant**: the reset, invariant and bmc claims as well as the
+  miters, so a reset fault is killed by the reset claim instead of being called equivalent under a
+  step claim whose `Env` excludes reset.
+- **Constrained equivalents no longer inflate the score.** A mutant equivalent only under the claims'
+  own `Env`/`Inv` stays in the denominator, and fails the row as `sweep-constrained-equivalent` unless
+  the brick answers the new **required** `BrickProof::constrained_equivalents(params)` hook with a
+  reason (no default, like `time_dependent`; empty is none). `ripple-adder` and `vga-timing` answer
+  `None` and have none.
+- **A twin must be enumerated in full** (`sweep-not-enumerated`); notes print `killed of total` and the
+  `enumeration cross-check` line. `conform::sweep_outcome` takes the justification.
+- Measured: whole `conform` about 3 s release; every sweep unchanged (all killed; one equivalent
+  everywhere in the third `vga-timing` twin). No receipt or lock byte changes.

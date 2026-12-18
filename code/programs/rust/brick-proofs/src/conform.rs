@@ -23,8 +23,9 @@
 //!          about the module build() returns (digest computed here)
 //!   row 5  an engine control per row; every model sabotage is rejected  control-missing, sabotage-accepted,
 //!          by a counterexample for every parameter set, on build()'s     sabotage-not-run, netlist-not-built,
-//!          netlist; (5c) every single-cell mutant of every registered     sweep-survivor, sweep-not-run
-//!          instance is killed or equivalent under Env/Inv
+//!          netlist; (5c) every single-cell mutant of every registered     sweep-survivor, sweep-not-run,
+//!          instance is killed or equivalent, none only under Env/Inv      sweep-constrained-equivalent,
+//!          unless the brick says why, twins swept with enumeration        sweep-not-enumerated
 //!   row 6  a real instance and a twin enumerated over the full domain   no-real-instance, no-twin, twin-not-enumerated
 //!   row 7  the committed receipt is current; the versions table pins    receipt-missing, receipt-stale,
 //!          it and holds no row for an unregistered brick                 lock-not-pinned, lock-transition, lock-stale
@@ -172,6 +173,14 @@ pub enum Reason {
     /// has no claim to sweep, or the sweep itself was refused: a claim that fails on the
     /// unmutated netlist, a vacuous constraint, a catalogue too big to sweep).
     SweepNotRun(String),
+    /// Row 5c: some single-cell mutants are equivalent **only under the claims' own `Env` and
+    /// `Inv`**: the claims are narrower than the design at those cells.  The brick gave no
+    /// justification for this parameter set ([`crate::kit::BrickProof::constrained_equivalents`]).
+    SweepConstrainedEquivalent(String),
+    /// Row 5c: a twin's sweep was not enumerated in full: some `(claim, mutant)` pair was solved
+    /// by SAT alone.  The twin is the instance that carries the enumerated sweep (ING05 2.8); the
+    /// real instance is SAT-only by design.
+    SweepNotEnumerated(String),
     /// Row 6: no parameter set has the role `real`.
     NoRealInstance,
     /// Row 6: no parameter set has the role `twin`.
@@ -225,6 +234,8 @@ impl Reason {
             Reason::SabotageNotRun(_) => "sabotage-not-run",
             Reason::SweepSurvivor(_) => "sweep-survivor",
             Reason::SweepNotRun(_) => "sweep-not-run",
+            Reason::SweepConstrainedEquivalent(_) => "sweep-constrained-equivalent",
+            Reason::SweepNotEnumerated(_) => "sweep-not-enumerated",
             Reason::NoRealInstance => "no-real-instance",
             Reason::NoTwin => "no-twin",
             Reason::TwinNotEnumerated(_) => "twin-not-enumerated",
@@ -265,6 +276,8 @@ impl Reason {
             | Reason::SabotageNotRun(d)
             | Reason::SweepSurvivor(d)
             | Reason::SweepNotRun(d)
+            | Reason::SweepConstrainedEquivalent(d)
+            | Reason::SweepNotEnumerated(d)
             | Reason::TwinNotEnumerated(d)
             | Reason::ExhaustiveNotFull(d)
             | Reason::ReceiptMissing(d)
@@ -1171,9 +1184,21 @@ pub fn check_controls(text: &str) -> Vec<Reason> {
 /// different set of claims than it gives the receipt.  The engine closure ends the run with a
 /// refusal (the same trick as row 5b), which is why `prove`'s own `Err` is not a failure here.
 ///
-/// **Scope, stated.**  The sweep runs the `comb-equiv` and `step-equiv` claims of a parameter set
-/// (they compare every output and every next-state bit); the `reset` and `invariant` claims are
-/// not miters against a specification, and are named in the notes as not swept.
+/// **Scope, stated.**  Every mutant is run through **every** claim of the parameter set the
+/// engine can run on it: the `comb-equiv` and `step-equiv` miters and the `reset`, `invariant`
+/// and `bmc` claims (a step claim whose `Env` excludes reset cannot see a reset fault; the
+/// reset claim kills it).  `refine` and the second form of `reset` cannot be run on a mutant;
+/// they are named in the notes, and then no mutant is called equivalent.
+///
+/// **What the gate is made of.**  Survivors alone are a weak gate: with the engine's own check a
+/// survivor is only a budget `undecided` or an engine disagreement, so a pass says the claims
+/// hold on every mutant and the solver finished.  The information is the kill count (printed as
+/// `killed of total`) and the number of mutants equivalent **only under `Env`/`Inv`**: each is
+/// a cell where the claims are narrower than the design.  That count must be zero
+/// (`sweep-constrained-equivalent`) unless the brick states, for that parameter set, why
+/// ([`crate::kit::BrickProof::constrained_equivalents`], a required method with no default).
+/// A twin must also have been enumerated in full (`sweep-not-enumerated`); the real instance is
+/// swept by SAT alone, as documented.
 fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
     let sets = b.sets();
     let want: Vec<(String, Option<String>)> = sets
@@ -1230,7 +1255,12 @@ fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
             match hw_proof::sweep::sweep(first.net, &claims, &cfg) {
                 Err(f) => found.push(Reason::SweepNotRun(format!("{} ({role}): {f}", set.params))),
                 Ok(report) => {
-                    let (why, lines) = sweep_outcome(&set.params, role, &report);
+                    let (why, lines) = sweep_outcome(
+                        &set.params,
+                        role,
+                        &report,
+                        b.constrained_equivalents(&set.params).as_deref(),
+                    );
                     found.extend(why);
                     notes.extend(lines);
                 }
@@ -1251,16 +1281,25 @@ fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
 }
 
 /// What one finished sweep means for the gate: the reasons (empty when it passes) and the lines
-/// to print.  A sweep with no mutant at all is `sweep-not-run` (nothing was tested), a survivor
-/// is `sweep-survivor` with the first few named and the score.  Public so a test can hand it a
-/// sweep with a planted live mutant.
+/// to print.
+///
+/// * a sweep with no mutant at all is `sweep-not-run` (nothing was tested);
+/// * a survivor is `sweep-survivor`, with the first few named, and the kill count;
+/// * a mutant equivalent only under the claims' own `Env`/`Inv` is
+///   `sweep-constrained-equivalent`, unless `justification` (the brick's own statement for this
+///   parameter set, [`crate::kit::BrickProof::constrained_equivalents`]) is non-empty, in which
+///   case it is printed;
+/// * a twin whose sweep was not enumerated in full is `sweep-not-enumerated`.
+///
+/// Public so a test can hand it a sweep with a planted live mutant.
 pub fn sweep_outcome(
     params: &str,
     role: &str,
     report: &hw_proof::sweep::SweepReport,
+    justification: Option<&str>,
 ) -> (Vec<Reason>, Vec<String>) {
     let mut found = Vec::new();
-    let lines = report
+    let mut lines: Vec<String> = report
         .lines()
         .into_iter()
         .enumerate()
@@ -1272,30 +1311,50 @@ pub fn sweep_outcome(
             }
         })
         .collect();
+    let all = report.score("all");
     if report.mutants.is_empty() {
         found.push(Reason::SweepNotRun(format!(
             "{params} ({role}): the catalogue has no edit, so nothing was swept"
         )));
-    } else if !report.passes() {
+        return (found, lines);
+    }
+    if !report.survivor_free() {
         let surv = report.survivors();
         let shown: Vec<String> = surv
             .iter()
             .take(3)
             .map(|(m, why)| format!("{m}: {why}"))
             .collect();
-        let all = report.score("all");
         found.push(Reason::SweepSurvivor(format!(
-            "{params} ({role}): {} of {} mutants survive (score {}/{}): {}{}",
+            "{params} ({role}): {} of {} mutants survive ({} killed of {}): {}{}",
             surv.len(),
             all.total,
             all.killed,
-            all.total - all.equivalent,
+            all.total,
             shown.join("; "),
             if surv.len() > shown.len() {
                 "; ..."
             } else {
                 ""
             }
+        )));
+    }
+    let constrained = report.equivalent_under_constraints_only();
+    if constrained > 0 {
+        match justification.map(str::trim).filter(|j| !j.is_empty()) {
+            Some(j) => lines.push(format!(
+                "  {constrained} mutant(s) equivalent only under Env/Inv, justified by the brick: {j}"
+            )),
+            None => found.push(Reason::SweepConstrainedEquivalent(format!(
+                "{params} ({role}): {constrained} of {} mutants are equivalent only under the claims' own Env/Inv ({} killed of {}): the claims are narrower than the design at those cells, and the brick gives no justification",
+                all.total, all.killed, all.total
+            ))),
+        }
+    }
+    if role == "twin" && !report.work.fully_enumerated() {
+        found.push(Reason::SweepNotEnumerated(format!(
+            "{params} ({role}): {} of {} comb/step (claim, mutant) pairs were enumerated as well as solved; a twin carries the enumerated sweep",
+            report.work.enumerated, report.work.miter_pairs
         )));
     }
     (found, lines)

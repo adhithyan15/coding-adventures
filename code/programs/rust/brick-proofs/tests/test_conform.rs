@@ -364,6 +364,9 @@ fn row_4_prove_failed_and_a_claim_that_differs_from_the_registration() {
         fn time_dependent(&self) -> bool {
             false
         }
+        fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+            None
+        }
         fn name(&self) -> &str {
             self.0.name()
         }
@@ -545,6 +548,9 @@ impl<B: BrickProof> BrickProof for Wrap<B> {
     fn time_dependent(&self) -> bool {
         false
     }
+    fn constrained_equivalents(&self, params: &str) -> Option<String> {
+        self.inner.constrained_equivalents(params)
+    }
     fn name(&self) -> &str {
         self.inner.name()
     }
@@ -709,6 +715,9 @@ fn blocker_2_an_error_that_is_not_a_counterexample_is_not_a_rejection() {
     impl BrickProof for WrongWidth {
         fn time_dependent(&self) -> bool {
             false
+        }
+        fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+            None
         }
         fn name(&self) -> &str {
             self.0.name()
@@ -949,6 +958,9 @@ impl BrickProof for Miswired {
     fn time_dependent(&self) -> bool {
         false
     }
+    fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+        None
+    }
     fn name(&self) -> &str {
         self.0.name()
     }
@@ -1061,6 +1073,9 @@ fn b2_a_sabotage_claim_must_name_a_registered_parameter_set() {
     impl BrickProof for WrongId {
         fn time_dependent(&self) -> bool {
             false
+        }
+        fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+            None
         }
         fn name(&self) -> &str {
             self.0.name()
@@ -1301,6 +1316,9 @@ fn n_the_receipt_is_the_engines_text_not_the_bricks() {
     impl BrickProof for Writes {
         fn time_dependent(&self) -> bool {
             false
+        }
+        fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+            None
         }
         fn name(&self) -> &str {
             self.0.name()
@@ -1655,9 +1673,8 @@ fn row_5c_an_equivalent_mutant_is_counted_out_of_the_score_and_the_gate_passes()
     let r = brick_proofs::conform::conform_among(&vga, &[&Brick, &vga], &real_ctx());
     assert!(r.validated(), "{:?}", r.failures);
     assert!(
-        r.notes
-            .iter()
-            .any(|n| n.contains(" 1 equivalent (0 only under Env/Inv), 0 survivors")),
+        r.notes.iter().any(|n| n
+            .contains(" 1 equivalent everywhere, 0 equivalent only under Env/Inv, 0 survivors")),
         "{:?}",
         r.notes
     );
@@ -1685,12 +1702,12 @@ fn planted_live_mutant_report() -> hw_proof::sweep::SweepReport {
 fn row_5c_a_survivor_fails_the_gate_with_its_own_name() {
     let report = planted_live_mutant_report();
     assert!(!report.passes());
-    let (why, lines) = brick_proofs::conform::sweep_outcome("width=2", "twin", &report);
+    let (why, lines) = brick_proofs::conform::sweep_outcome("width=2", "real", &report, None);
     assert_eq!(why.len(), 1);
     assert_eq!(why[0].name(), "sweep-survivor");
     let d = why[0].detail();
     assert!(
-        d.contains("width=2 (twin): 1 of ") && d.contains("mutants survive"),
+        d.contains("width=2 (real): 1 of ") && d.contains("mutants survive"),
         "{d}"
     );
     assert!(d.contains("differs from the original"), "{d}");
@@ -1704,16 +1721,18 @@ fn row_5c_a_survivor_fails_the_gate_with_its_own_name() {
     let claim = hw_proof::Claim::comb("gate/t/adder", "", &model);
     let ok =
         hw_proof::sweep::sweep(&net, &[&claim], &hw_proof::sweep::SweepConfig::default()).unwrap();
-    assert!(brick_proofs::conform::sweep_outcome("width=2", "twin", &ok)
-        .0
-        .is_empty());
+    assert!(
+        brick_proofs::conform::sweep_outcome("width=2", "twin", &ok, None)
+            .0
+            .is_empty()
+    );
 }
 
 #[test]
 fn row_5c_a_sweep_with_nothing_to_sweep_is_not_run() {
     let mut report = planted_live_mutant_report();
     report.mutants.clear();
-    let (why, _) = brick_proofs::conform::sweep_outcome("width=2", "twin", &report);
+    let (why, _) = brick_proofs::conform::sweep_outcome("width=2", "twin", &report, None);
     assert_eq!(why.len(), 1);
     assert_eq!(why[0].name(), "sweep-not-run");
     assert!(why[0].detail().contains("nothing was swept"));
@@ -1762,5 +1781,103 @@ fn row_5c_a_sweep_that_cannot_run_is_not_a_pass() {
             .any(|f| f.name() == "sweep-not-run" && f.detail().contains("width=4 (real)")),
         "{:?}",
         r.failures
+    );
+}
+
+// ------------------------------------------------- row 5c: what the gate is made of --
+
+#[test]
+fn row_5c_names_the_kill_count_not_only_the_survivor_count() {
+    let vga = brick_proofs::bricks::vga_timing::Brick;
+    let r = brick_proofs::conform::conform_among(&Brick, &[&Brick, &vga], &real_ctx());
+    assert!(r.validated(), "{:?}", r.failures);
+    for n in r.notes.iter().filter(|n| n.contains(" mutants against ")) {
+        assert!(n.contains(" killed of "), "{n}");
+        assert!(n.contains("equivalent only under Env/Inv"), "{n}");
+    }
+    // and the enumeration count of every sweep is printed
+    assert!(r
+        .notes
+        .iter()
+        .any(|n| n.contains("enumeration cross-check:") && n.contains("pairs enumerated")));
+}
+
+#[test]
+fn row_5c_equivalent_only_under_env_inv_fails_unless_the_brick_says_why() {
+    // claims narrowed to one input point: nearly every edit is invisible under them
+    let mut d = Dummy::good();
+    d.narrow_env = true;
+    let (_dir, ctx) = fixture_lenient(&d);
+    let r = conform(&d, &ctx);
+    let hit: Vec<&brick_proofs::conform::Reason> = r
+        .failures
+        .iter()
+        .filter(|f| f.name() == "sweep-constrained-equivalent")
+        .collect();
+    assert!(!hit.is_empty(), "{:?}", r.failures);
+    assert!(hit[0].detail().contains("killed of"), "{}", hit[0].detail());
+    assert!(
+        hit[0].detail().contains("no justification"),
+        "{}",
+        hit[0].detail()
+    );
+    // the brick's own, explicit statement for this instance: no failure, and it is printed
+    let mut d = Dummy::good();
+    d.narrow_env = true;
+    d.justification = Some("the environment admits one point on purpose".to_string());
+    let (_dir, ctx) = fixture_lenient(&d);
+    let r = conform(&d, &ctx);
+    assert!(
+        !r.failures
+            .iter()
+            .any(|f| f.name() == "sweep-constrained-equivalent"),
+        "{:?}",
+        r.failures
+    );
+    assert!(
+        r.notes
+            .iter()
+            .any(|n| n
+                .contains("justified by the brick: the environment admits one point on purpose"))
+    );
+    // an empty string is not a justification
+    let mut d = Dummy::good();
+    d.narrow_env = true;
+    d.justification = Some("  ".to_string());
+    let (_dir, ctx) = fixture_lenient(&d);
+    let r = conform(&d, &ctx);
+    assert!(r
+        .failures
+        .iter()
+        .any(|f| f.name() == "sweep-constrained-equivalent"));
+}
+
+#[test]
+fn row_5c_a_twin_must_be_enumerated_in_full_but_the_real_instance_need_not_be() {
+    let net = Brick.build("width=2").unwrap();
+    let model = brick_models::models::ripple_adder::AdderModel::wrong(
+        2,
+        brick_models::models::ripple_adder::Fault::None,
+    );
+    let claim = hw_proof::Claim::comb("gate/t/adder", "", &model);
+    let sat_only = hw_proof::sweep::SweepConfig {
+        enum_work_cap: 0,
+        ..hw_proof::sweep::SweepConfig::default()
+    };
+    let report = hw_proof::sweep::sweep(&net, &[&claim], &sat_only).unwrap();
+    let (why, lines) = brick_proofs::conform::sweep_outcome("width=2", "twin", &report, None);
+    assert_eq!(why.len(), 1, "{why:?}");
+    assert_eq!(why[0].name(), "sweep-not-enumerated");
+    assert!(why[0].detail().contains("0 of "), "{}", why[0].detail());
+    assert!(lines.iter().any(|l| l.contains("SAT only where not")));
+    let (why, _) = brick_proofs::conform::sweep_outcome("width=2", "real", &report, None);
+    assert!(why.is_empty(), "{why:?}");
+    // enumerated in full: the twin passes
+    let full =
+        hw_proof::sweep::sweep(&net, &[&claim], &hw_proof::sweep::SweepConfig::default()).unwrap();
+    assert!(
+        brick_proofs::conform::sweep_outcome("width=2", "twin", &full, None)
+            .0
+            .is_empty()
     );
 }

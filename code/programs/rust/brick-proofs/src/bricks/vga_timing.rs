@@ -322,6 +322,9 @@ impl BrickProof for Brick {
     fn time_dependent(&self) -> bool {
         true
     }
+    fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+        None
+    }
 
     fn sabotages(&self) -> Vec<String> {
         FAULTS.iter().map(|(name, _)| name.to_string()).collect()

@@ -414,6 +414,9 @@ impl BrickProof for Damaged {
     fn time_dependent(&self) -> bool {
         self.1
     }
+    fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+        None
+    }
 }
 
 fn part(n: u8, rung: Rung) -> PatternPart {

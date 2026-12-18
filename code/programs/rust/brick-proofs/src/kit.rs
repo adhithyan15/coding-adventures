@@ -141,6 +141,21 @@ pub trait BrickProof {
     /// registration, so a new time-dependent brick cannot skip row 6b by staying silent (row 6b
     /// is never opt-in by silence).
     fn time_dependent(&self) -> bool;
+    /// The brick's reason, per registered parameter set, why some single-cell mutants may be
+    /// equivalent **only under the claims' own `Env` and `Inv`** (conform row 5c, ING05 2.14).
+    ///
+    /// A mutant that every claim passes and that differs from the original somewhere the claims
+    /// do not look is a place where the claims are narrower than the design.  Row 5c fails the
+    /// brick for each such mutant (`sweep-constrained-equivalent`) unless this returns a
+    /// non-empty justification for that parameter set; the justification is printed with the
+    /// sweep.  `None` means "none expected": the sweep must have none.
+    ///
+    /// There is deliberately **no default**, for the same reason as [`BrickProof::time_dependent`]:
+    /// a brick must answer in its own registration, so a brick that narrows its claims cannot do
+    /// it by staying silent.  A justification states a fact about this instance a reviewer can
+    /// check (which inputs the environment excludes and why); it is not a switch to make a gate
+    /// pass, and an empty string counts as `None`.
+    fn constrained_equivalents(&self, params: &str) -> Option<String>;
     /// Prove every registered parameter set: build, make the claims, call `engine` on the jobs.
     /// `sabotage` is `None` for the real models and `Some(i)` to substitute the `i`-th wrong
     /// model in every claim (it must then be **rejected** by the engine).

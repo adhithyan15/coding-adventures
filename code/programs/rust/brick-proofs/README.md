@@ -27,12 +27,15 @@ never a panic).
 `registration`, `module-name`, `params-accepted`, `model-imports-builder`, `model-imports-hidden`,
 `model-files-mismatch`, `model-in-brick`, `manifest-edge`, `model-files`, `spec-digest`, `contract-missing`, `contract-incomplete`, `contract-not-pending`,
 `prove-failed`, `obligation-missing`, `registry-mismatch`, `control-missing`, `sabotage-accepted`,
-`sabotage-not-run`, `sweep-survivor`, `sweep-not-run`, `no-real-instance`, `no-twin`, `twin-not-enumerated`, `receipt-missing`, `receipt-stale`,
+`sabotage-not-run`, `sweep-survivor`, `sweep-not-run`, `sweep-constrained-equivalent`, `sweep-not-enumerated`, `no-real-instance`, `no-twin`, `twin-not-enumerated`, `receipt-missing`, `receipt-stale`,
 `lock-not-pinned`, `lock-transition`, `lock-stale`, `index-stale`, `netlist-not-built`,
 `model-crate-layout`, `exhaustive-not-full`. Row 5c (the K4 sweep) runs on every registered instance, real and twin:
-every single-cell mutant must be killed by the brick's claims or be equivalent to the original
-under the claims' own `Env` and `Inv` (DRAT certificate); the score by catalogue name is printed as
-notes. The named design sabotage (5d), the K5 votes and the repository gates are
+every single-cell mutant must be killed by the brick's claims (the miters and the reset, invariant and
+bmc claims alike) or be equivalent to the original (DRAT certificate). An equivalent only under the
+claims' own `Env`/`Inv` means the claims are narrower than the design: it fails
+(`sweep-constrained-equivalent`) unless the brick answers the required `constrained_equivalents(params)`
+hook with a reason. A twin must be enumerated in full (`sweep-not-enumerated`). The kill count and score
+by catalogue name are printed as notes. The named design sabotage (5d), the K5 votes and the repository gates are
 printed as `pending`, never as a pass. `--chip` reasons: `lock-malformed`, `not-registered`,
 `module-missing`, `module-changed`, `receipt-unavailable`, `claim-not-current`, `declared-mismatch`,
 `brick-not-validated`.
