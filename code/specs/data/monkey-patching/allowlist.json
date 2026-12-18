@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 735,
+    "tracked-follow-up": 736,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -5531,6 +5531,13 @@
       "reference": "unfiled"
     },
     {
+      "key": "code/specs/data/adj109-vaers-seriousness/arms/test_llm.py::PY2",
+      "count": 6,
+      "category": "tracked-follow-up",
+      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
+      "reference": "unfiled"
+    },
+    {
       "key": "code/specs/data/adj109-vaers-seriousness/extractor/ser_core.py::PY3",
       "count": 3,
       "category": "tracked-follow-up",
@@ -5539,7 +5546,7 @@
     },
     {
       "key": "code/specs/data/adj109-vaers-seriousness/extractor/test_extractor.py::PY2",
-      "count": 5,
+      "count": 6,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
