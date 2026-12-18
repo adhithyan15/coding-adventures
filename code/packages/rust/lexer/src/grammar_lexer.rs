@@ -466,8 +466,17 @@ fn compile_patterns(definitions: &[TokenDefinition], case_sensitive: bool) -> Ve
 //   cache:      (0,default) -> X,1    (4,default) -> Q,1   <- scanned once
 //
 // Each (position, group) is scanned at most once however often the parser
-// rewinds, so the regex work stays within one `tokenize()`'s work per
-// group. Memory is one small entry per position and group lexed -- O(tokens
+// rewinds, so rewinding never repeats regex work. That is NOT a bound of
+// one `tokenize()`'s work per group: the F12 parser peeks a mode at
+// positions `tokenize()` would never scan in that mode, and the first scan
+// at each one is still charged only for the characters its token consumed.
+// A pattern in a re-read mode that reads to the end of the input and then
+// fails (`W = /x[x ]*!/` against `x x x …`) therefore costs O(n) per
+// attempt and O(n^2) overall, under every limit the parser keeps. That gap
+// -- a failed scan is not charged for the bytes it examined -- is shared
+// with plain `tokenize()` and is tracked in issue #21944.
+//
+// Memory is one small entry per position and group lexed -- O(tokens
 // x modes) -- and the cache is not part of a snapshot: it is a pure
 // function of the source, so it stays valid across `restore`.
 // `tokenize()` never consults it.

@@ -38,6 +38,14 @@ All notable changes to this package will be documented in this file.
   stopped by the work budget. Tests:
   `the_template_override_into_an_undefined_group_is_cached_too`,
   `a_push_or_set_mode_to_an_undeclared_mode_is_cached_too`.
+- **Known gap (issue #21944).** The cache stops *repeated* scans, but the
+  first scan at each position is still charged only for the characters
+  its token consumed. When the F12 parser peeks a re-read mode at a
+  position `tokenize()` never scans in that mode, a pattern there that
+  reads to the end of the input and fails costs O(n) per attempt, O(n^2)
+  overall (80 KB: 3 s, release). Plain `tokenize()` has the same gap for
+  ordinary patterns (#21925, #21933); one fix will charge the bytes a
+  failed scan examined on every path.
 - `tokenize()` never builds or reads the cache; its output is unchanged.
   `try_match_token_in_group` and `try_skip` now share one scanning routine
   with the cached path, so both read patterns in the same order.
