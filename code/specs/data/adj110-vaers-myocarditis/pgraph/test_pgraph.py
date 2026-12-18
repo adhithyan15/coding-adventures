@@ -631,3 +631,87 @@ def test_an_exception_in_a_check_is_a_failure_not_a_crash():
 
     r = V.verify(P.dumps(graph()), DOC, SCHEMA, read_value=boom)
     assert not r.ok and r.checks_failed() == {"V8"}
+
+
+# ---------------------------------------------------------------------------------------
+# PG-3: rules pinned down so the Rust implementation can match Python on every input
+# ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("big", [1 << 63, -(1 << 63) - 1, 10 ** 30])
+def test_v8_integers_outside_64_bits(big):
+    o = json.loads(P.dumps(graph()))
+    o["nodes"][2]["spans"][0][1] = big
+    assert_only(V.verify(json.dumps(o, sort_keys=True, separators=(",", ":")).encode(), DOC, SCHEMA), "V8")
+
+
+def test_the_64_bit_extremes_still_parse_and_fail_v1():
+    for edge in ((1 << 63) - 1, -(1 << 63)):
+        o = json.loads(P.dumps(graph()))
+        o["edges"][0]["cue_spans"] = [[0, edge]] if edge > 0 else [[edge, 1]]
+        o["edges"][0]["origin"] = "structural"
+        r = V.verify(json.dumps(o, sort_keys=True, separators=(",", ":")).encode(), DOC, SCHEMA)
+        assert r.checks_failed() == {"V1"}
+
+
+@pytest.mark.parametrize("field", ["type", "kind", "id", "polarity"])
+def test_v8_a_lone_surrogate_is_not_text(field):
+    raw = P.dumps(graph()).replace(f'"{field}":"'.encode(), f'"{field}":"\\ud800'.encode(), 1)
+    assert_only(V.verify(raw, DOC, SCHEMA), "V8")
+
+
+def test_a_surrogate_pair_is_one_character():
+    raw = P.dumps(graph()).replace(b'"type":"troponin_test"', b'"type":"\\ud83d\\ude00"')
+    assert V.verify(raw, DOC, SCHEMA).checks_failed() == {"V5"}      # written back as the same escapes
+
+
+@pytest.mark.parametrize("ident, number", [("n12", 12), ("e0", 0), ("n05", 5), ("x7", 7), ("n" + "9" * 40, int("9" * 40))])
+def test_id_number(ident, number):
+    assert P.id_number(ident) == number
+
+
+@pytest.mark.parametrize("ident", ["n", "", "n-1", "n+1", "n 1", "n1_0", "n\u0665", "n1.0"])
+def test_id_number_refuses_anything_but_ascii_digits(ident):
+    with pytest.raises(ValueError):
+        P.id_number(ident)
+
+
+def test_an_id_without_a_number_has_no_canonical_form():
+    nodes = swap_node("n10", id="n-1")
+    edges = swap_edge("e9", dst="n-1")
+    with pytest.raises(ValueError):
+        P.dumps(graph(nodes, edges))
+    raw = P.dumps(graph(nodes[:-1], edges))            # without the node, an edge may still name it
+    assert V.verify(raw, DOC, SCHEMA).checks_failed() == {"V3"}
+
+
+def test_schema_json_round_trip():
+    text = SCHEMA.to_json()
+    assert P.Schema.from_json(text) == SCHEMA
+    assert P.Schema.from_json(text).to_json() == text
+    assert text.endswith("}\n") and '"functional": [["result_of"]]' in text
+
+
+@pytest.mark.parametrize("text", [
+    "[]", '{"name":"x"}', '{"name":"x","types":{},"rels":{},"functional":[],"extra":1}',
+    '{"name":"x","name":"y","types":{},"rels":{},"functional":[]}',
+    '{"name":1,"types":{},"rels":{},"functional":[]}',
+    '{"name":"x","types":[],"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a","a"]},"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":[1]},"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":{}},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a"]]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a","a"],["a","a"]]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a",1]]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":["ab"]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{},"functional":[["r"]]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{},"functional":[["r","r"]]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"Contains":[]},"functional":[]}',
+    '{"name":"x","types":{"Phrase":["a"]},"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[]},"functional":[]}',
+])
+def test_schema_from_json_is_strict(text):
+    if text.endswith('"rels":{"r":[]},"functional":[]}'):
+        assert P.Schema.from_json(text).rels == {"r": frozenset()}         # an empty relation is allowed
+        return
+    with pytest.raises(ValueError):
+        P.Schema.from_json(text)

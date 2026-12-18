@@ -181,6 +181,12 @@ def test_compare_is_exact_and_refuses_other_units():
         C.compare("not verified")
 
 
+@pytest.mark.parametrize("bad", ["C0", "c0), evil(x", "", "0c"])
+def test_lower_cmp_checks_the_document_atom(bad):
+    with pytest.raises(ValueError):
+        C.lower_cmp(bad, [("n3", "n4", "gt")])
+
+
 def test_grade_from_a_verified_graph():
     d = R.from_verified(troponin_graph(), "twelve_plus", C.compare(troponin_graph()))
     assert d["myocarditis"] == "subclinical_probable"

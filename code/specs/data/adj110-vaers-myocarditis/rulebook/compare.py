@@ -21,6 +21,8 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+import pg as P
+from lower import atom
 from verify import Verified
 
 
@@ -31,7 +33,7 @@ def compare(v: Verified) -> list[tuple[str, str, str]]:
         raise TypeError("compare() takes a Verified graph")
     nodes = {n.id: n for n in v.graph.nodes}
     out = []
-    for e in sorted(v.graph.edges, key=lambda e: int(e.id[1:])):
+    for e in sorted(v.graph.edges, key=lambda e: P.id_number(e.id)):
         if e.rel != "limit_of":
             continue
         lim, res = nodes[e.src].value, nodes[e.dst].value
@@ -45,4 +47,8 @@ def compare(v: Verified) -> list[tuple[str, str, str]]:
 
 
 def lower_cmp(doc_atom: str, facts) -> list[str]:
-    return [f"relate cmp({doc_atom}, {q}, {lim}, {r})" for q, lim, r in facts]
+    """The ``relate cmp(...)`` lines. The document atom is checked as ``lower.lower``
+    checks it: PG-1 spliced it into program text unchecked, so an atom such as
+    ``c0), evil(x`` would have written a second fact (found while porting to Rust, PG-3)."""
+    d = atom(doc_atom, "document atom")
+    return [f"relate cmp({d}, {q}, {lim}, {r})" for q, lim, r in facts]

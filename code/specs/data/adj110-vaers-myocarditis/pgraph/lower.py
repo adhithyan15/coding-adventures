@@ -70,7 +70,7 @@ def lower(v: Verified, doc_atom: str) -> list[str]:
                      f"{P._snake(n.modality)}, {n.origin})")
         if n.value is not None:
             lines.append(f"relate value({d}, {n.id}, {lower_value(n.value)})")
-    for e in sorted(g.edges, key=lambda e: int(e.id[1:])):
+    for e in sorted(g.edges, key=lambda e: P.id_number(e.id)):
         lines.append(f"relate edge({d}, {e.id}, {lower_rel(e.rel)}, {e.src}, {e.dst}, {e.origin})")
     return lines
 

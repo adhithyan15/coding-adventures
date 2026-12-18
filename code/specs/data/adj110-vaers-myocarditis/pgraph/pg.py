@@ -81,6 +81,12 @@ WORD = re.compile(r"[a-z][a-z0-9_]{0,63}")          # a task type, task relation
 SHA256 = re.compile(r"[0-9a-f]{64}")
 DECIMAL = re.compile(r"(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?")
 SCORE = re.compile(r"0|1|0\.[0-9]{0,5}[1-9]")       # no trailing zeros: one spelling per score
+ID_DIGITS = re.compile(r"[0-9]+")                   # the number in an id, for ordering (see id_number)
+
+#: Every integer in PG-JSON fits a signed 64-bit word. Offsets past it cannot be inside
+#: any document, and the Rust implementation (PG-3) reads integers as ``i64``; a bigger
+#: integer is refused at parse time (V8) by both, so they agree on every input.
+INT_MIN, INT_MAX = -(1 << 63), (1 << 63) - 1
 
 NODE_KEYS = frozenset({"id", "kind", "type", "spans", "polarity", "modality", "origin"})
 NODE_OPTIONAL = frozenset({"value", "score"})
@@ -169,6 +175,95 @@ class Schema:
                 return kind
         return None
 
+    # -- the schema file (PG-3, spec 10.1) ------------------------------------------------
+    #
+    # A task schema is written once as JSON and read by both implementations, so neither
+    # keeps its own copy. ``to_json`` writes one canonical text (sorted, one relation pair
+    # per line, so a diff of a schema change reads as a list of pairs); ``from_json`` reads
+    # it strictly and runs the same checks as the constructor:
+    #
+    #     {"name": "adj110",
+    #      "types": {"Fact": ["chest_pain", ...], ...},
+    #      "rels": {"result_of": [["result_value", "troponin_test"], ...], ...},
+    #      "functional": [["about_subject"], ["result_of"], ["limit_of"]]}
+
+    def to_json(self) -> str:
+        def words(ws) -> str:
+            return "[" + ", ".join(json.dumps(w) for w in sorted(ws)) + "]"
+
+        lines = ["{", f' "name": {json.dumps(self.name)},', ' "types": {']
+        kinds = sorted(self.types)
+        lines += [f"  {json.dumps(k)}: {words(self.types[k])}{',' if i < len(kinds) - 1 else ''}"
+                  for i, k in enumerate(kinds)]
+        lines += [" },", ' "rels": {']
+        rels = sorted(self.rels)
+        for i, r in enumerate(rels):
+            pairs = sorted(self.rels[r])
+            lines.append(f"  {json.dumps(r)}: [")
+            lines += [f"   [{json.dumps(a)}, {json.dumps(b)}]{',' if j < len(pairs) - 1 else ''}"
+                      for j, (a, b) in enumerate(pairs)]
+            lines.append(f"  ]{',' if i < len(rels) - 1 else ''}")
+        lines += [" },", f' "functional": [{", ".join(words(g) for g in self.functional)}]', "}"]
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def from_json(text: str) -> Schema:
+        """Read a schema file. Raises ``ValueError`` on anything but exactly the shape
+        ``to_json`` writes (whitespace aside): unknown or missing keys, duplicate keys or
+        list entries, non-string words, or a schema the constructor refuses."""
+        def no_dups(pairs):
+            keys = [k for k, _ in pairs]
+            if len(set(keys)) != len(keys):
+                raise ValueError("schema file: duplicate key")
+            return dict(pairs)
+
+        def strings(x, what: str) -> list[str]:
+            if not isinstance(x, list) or not all(isinstance(w, str) for w in x) or len(set(x)) != len(x):
+                raise ValueError(f"schema file: {what} must be a list of distinct strings")
+            return x
+
+        obj = json.loads(text, object_pairs_hook=no_dups, parse_float=_reject_float, parse_constant=_reject_constant)
+        if not isinstance(obj, dict) or set(obj) != {"name", "types", "rels", "functional"}:
+            raise ValueError("schema file: the keys are name, types, rels and functional")
+        if not isinstance(obj["name"], str) or not isinstance(obj["types"], dict) or not isinstance(obj["rels"], dict) \
+                or not isinstance(obj["functional"], list):
+            raise ValueError("schema file: name is a string, types and rels are objects, functional is a list")
+        types = {k: frozenset(strings(v, f"types[{k}]")) for k, v in obj["types"].items()}
+        rels = {}
+        for r, pairs in obj["rels"].items():
+            if not isinstance(pairs, list):
+                raise ValueError(f"schema file: rels[{r}] must be a list of pairs")
+            got = [tuple(p) if isinstance(p, list) else () for p in pairs]
+            if any(len(p) != 2 or not all(isinstance(w, str) for w in p) for p in got) or len(set(got)) != len(got):
+                raise ValueError(f"schema file: rels[{r}] must be distinct [from_type, to_type] pairs")
+            rels[r] = frozenset(got)
+        functional = tuple(frozenset(strings(g, "a functional group")) for g in obj["functional"])
+        return Schema(name=obj["name"], types=types, rels=rels, functional=functional)
+
+
+def id_number(ident: str) -> int:
+    """The ``k`` of an id ``n<k>`` or ``e<k>``, the numeric part of the canonical order.
+
+    Only ASCII digits count, leading zeros allowed (``n05`` sorts as 5; V3 rejects it
+    separately). Anything else raises ``ValueError``, and ``dumps`` then has no canonical
+    form, so V10 fails. (PG-1 used ``int(id[1:])``, which also accepts signs, spaces,
+    underscores and non-ASCII decimal digits. That changed only which
+    already-invalid graphs also failed V10, but no second implementation could match
+    it without Python's Unicode tables, so PG-3 pinned the rule down.)
+
+        id       id_number
+        -------  -----------------
+        n12      12
+        e0       0
+        n05      5
+        n        ValueError
+        n-1      ValueError
+    """
+    digits = ident[1:]
+    if not ID_DIGITS.fullmatch(digits):
+        raise ValueError(f"id {ident!r} has no decimal number")
+    return int(digits)
+
 
 def _snake(name: str) -> str:
     """``FamilyHistory`` -> ``family_history``: the Adj-Lang atom for an IR name."""
@@ -196,7 +291,7 @@ class Node:
 
     def sort_key(self) -> tuple:
         first = self.spans[0] if self.spans else (-1, -1)
-        return (first[0], first[1], int(self.id[1:]))
+        return (first[0], first[1], id_number(self.id))
 
 
 @dataclass(frozen=True)
@@ -247,7 +342,7 @@ def dumps(g: Graph) -> bytes:
     may build nodes in any order."""
     obj = {"pg": 1, "doc_sha256": g.doc_sha256, "doc_len": g.doc_len,
            "nodes": [_node_obj(n) for n in sorted(g.nodes, key=Node.sort_key)],
-           "edges": [_edge_obj(e) for e in sorted(g.edges, key=lambda e: int(e.id[1:]))]}
+           "edges": [_edge_obj(e) for e in sorted(g.edges, key=lambda e: id_number(e.id))]}
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
                       allow_nan=False).encode("ascii")
 
@@ -311,6 +406,14 @@ def _reject_constant(s):
     raise PGError("V8", f"constant {s} is not allowed")
 
 
+def _bounded_int(s: str) -> int:
+    """``json.loads``'s integer hook: an integer outside ``[INT_MIN, INT_MAX]`` is V8."""
+    v = int(s)
+    if not INT_MIN <= v <= INT_MAX:
+        raise PGError("V8", "an integer outside the signed 64-bit range")
+    return v
+
+
 def _is_int(x) -> bool:
     return isinstance(x, int) and not isinstance(x, bool)
 
@@ -320,6 +423,12 @@ def _str(x, lim: Limits, what: str) -> str:
         raise PGError("V8", f"{what} must be a string")
     if len(x) > lim.max_str:
         raise PGError("V8", f"{what} is longer than {lim.max_str} characters")
+    try:
+        x.encode("utf-8")
+    except UnicodeEncodeError:
+        # json.loads turns an escaped lone surrogate ("\\ud800") into a str that is not
+        # Unicode text. PG-JSON is UTF-8, so such a string is malformed input (PG-3).
+        raise PGError("V8", f"{what} is not Unicode text (a lone surrogate escape)") from None
     return x
 
 
@@ -373,7 +482,7 @@ def loads(raw: bytes, lim: Limits = Limits()) -> Graph:
     try:
         text = bytes(raw).decode("utf-8")
         obj = json.loads(text, object_pairs_hook=_no_duplicates, parse_float=_reject_float,
-                         parse_constant=_reject_constant)
+                         parse_int=_bounded_int, parse_constant=_reject_constant)
     except PGError:
         raise
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as e:
