@@ -13,10 +13,18 @@ pub use convert::{ConvertError, JsonConvert};
 pub const DEFAULT_MAX_DEPTH: usize = 128;
 
 /// One JSON number after exact lexical validation.
+///
+/// Canonical form: each numeric value has exactly ONE representation.
+/// [`JsonNumber::UInteger`] holds ONLY integers past `i64::MAX`
+/// (the parser tries `i64` first; [`JsonValue::from`] canonicalizes
+/// small `u64` down to [`JsonNumber::Integer`]). Derived `PartialEq`
+/// is therefore numerically sound — no dual-representation footgun.
 #[derive(Clone, Debug, PartialEq)]
 pub enum JsonNumber {
     /// Integer representable as an `i64`.
     Integer(i64),
+    /// Integer past `i64::MAX` (never holds a smaller value).
+    UInteger(u64),
     /// Finite number requiring an exponent or fractional representation.
     Float(f64),
 }
@@ -120,6 +128,7 @@ fn write_value(
         }
         JsonValue::String(value) => write_string(value, output),
         JsonValue::Number(JsonNumber::Integer(value)) => output.push_str(&value.to_string()),
+        JsonValue::Number(JsonNumber::UInteger(value)) => output.push_str(&value.to_string()),
         JsonValue::Number(JsonNumber::Float(value)) => {
             if !value.is_finite() {
                 return Err(JsonSerializeError {
@@ -470,10 +479,15 @@ impl Parser<'_> {
                 return Err(self.error(JsonErrorKind::InvalidNumber));
             }
             Ok(JsonNumber::Float(value))
+        } else if let Ok(value) = source.parse::<i64>() {
+            Ok(JsonNumber::Integer(value))
         } else {
+            // `i64` failed: a leading `-` can never be `u64` (the
+            // `u64` parse rejects it), so only genuinely big positive
+            // integers land here — canonical by construction.
             source
-                .parse::<i64>()
-                .map(JsonNumber::Integer)
+                .parse::<u64>()
+                .map(JsonNumber::UInteger)
                 .map_err(|_| self.error(JsonErrorKind::InvalidNumber))
         }
     }
@@ -581,6 +595,81 @@ impl JsonValue {
             _ => None,
         }
     }
+
+    /// Borrow the string, if this value is one (`serde_json` parity).
+    pub fn as_str(&self) -> Option<&str> {
+        match self {
+            JsonValue::String(value) => Some(value),
+            _ => None,
+        }
+    }
+
+    /// Read the integer, if this value is one that fits (`serde_json`
+    /// parity: floats never read as integers). Canonical inputs keep
+    /// `UInteger` past `i64::MAX`, but a hand-built small `UInteger`
+    /// still reads — the conversion decides, not the arm.
+    pub fn as_i64(&self) -> Option<i64> {
+        match self {
+            JsonValue::Number(JsonNumber::Integer(value)) => Some(*value),
+            JsonValue::Number(JsonNumber::UInteger(value)) => i64::try_from(*value).ok(),
+            _ => None,
+        }
+    }
+
+    /// Read the unsigned integer, if this value is one that fits
+    /// (`serde_json` parity: negatives and floats read as `None`).
+    pub fn as_u64(&self) -> Option<u64> {
+        match self {
+            JsonValue::Number(JsonNumber::Integer(value)) => u64::try_from(*value).ok(),
+            JsonValue::Number(JsonNumber::UInteger(value)) => Some(*value),
+            _ => None,
+        }
+    }
+
+    /// Read the number as `f64`, widening integers (`serde_json`
+    /// parity). Past 2^53 the result is the nearest `f64` — same
+    /// rounding `serde_json` performs.
+    pub fn as_f64(&self) -> Option<f64> {
+        match self {
+            JsonValue::Number(JsonNumber::Integer(value)) => Some(*value as f64),
+            JsonValue::Number(JsonNumber::UInteger(value)) => Some(*value as f64),
+            JsonValue::Number(JsonNumber::Float(value)) => Some(*value),
+            _ => None,
+        }
+    }
+
+    /// Read the boolean, if this value is one (`serde_json` parity).
+    pub fn as_bool(&self) -> Option<bool> {
+        match self {
+            JsonValue::Bool(value) => Some(*value),
+            _ => None,
+        }
+    }
+
+    /// Borrow the array members, if this value is one (`serde_json`
+    /// parity). Index into the slice instead of `value[i]`: there is
+    /// deliberately no panicking `Index` impl.
+    pub fn as_array(&self) -> Option<&Vec<JsonValue>> {
+        match self {
+            JsonValue::Array(values) => Some(values),
+            _ => None,
+        }
+    }
+
+    /// Borrow the object members in source order, if this value is
+    /// one (`serde_json` parity on shape; duplicates retained —
+    /// use [`JsonValue::get`] for last-wins lookup).
+    pub fn as_object(&self) -> Option<&Vec<(String, JsonValue)>> {
+        match self {
+            JsonValue::Object(members) => Some(members),
+            _ => None,
+        }
+    }
+
+    /// Whether this value is null (`serde_json` parity).
+    pub fn is_null(&self) -> bool {
+        matches!(self, JsonValue::Null)
+    }
 }
 
 impl From<String> for JsonValue {
@@ -645,14 +734,14 @@ impl From<u32> for JsonValue {
 
 impl From<u64> for JsonValue {
     fn from(value: u64) -> Self {
-        // `JsonNumber` holds i64/f64 only (see the serde-removal spec
-        // P3): values past `i64::MAX` become the nearest f64. Exact
-        // above 2^53 is NOT preserved — extend `JsonNumber` if a real
-        // caller needs big integers.
+        // Canonical: small values fold to `Integer` (one
+        // representation per value keeps derived `PartialEq`
+        // numerically sound); only past-`i64::MAX` values take the
+        // `UInteger` arm (serde-removal spec P3 verdict).
         if value <= i64::MAX as u64 {
             JsonValue::Number(JsonNumber::Integer(value as i64))
         } else {
-            JsonValue::Number(JsonNumber::Float(value as f64))
+            JsonValue::Number(JsonNumber::UInteger(value))
         }
     }
 }
@@ -723,7 +812,10 @@ where
 /// Two deliberate divergences: non-finite floats stay
 /// representable and fail closed at emit time (serde maps them to
 /// null), and duplicate keys are retained (this type's standing
-/// rule) instead of collapsing.
+/// rule) instead of collapsing. One shared limitation: unsuffixed
+/// integer literals fall back to `i32`, so literals past
+/// `i32::MAX` must carry a suffix (`json!(7u64)`); `serde_json`
+/// behaves the same way.
 ///
 /// ```rust
 /// use coding_adventures_bounded_json::{json, JsonValue};
@@ -1094,10 +1186,19 @@ mod tests {
             JsonValue::from(u64::from(u32::MAX) + 1),
             JsonValue::Number(JsonNumber::Integer(4294967296))
         );
-        // Past i64::MAX the nearest f64 wins (documented P3 rule).
+        // Past i64::MAX the UInteger arm wins (P3 verdict: exact,
+        // canonical — the old nearest-f64 rule died with it).
         assert_eq!(
             JsonValue::from(u64::MAX),
-            JsonValue::Number(JsonNumber::Float(u64::MAX as f64))
+            JsonValue::Number(JsonNumber::UInteger(u64::MAX))
+        );
+        assert_eq!(
+            JsonValue::from(i64::MAX as u64),
+            JsonValue::Number(JsonNumber::Integer(i64::MAX))
+        );
+        assert_eq!(
+            JsonValue::from(i64::MAX as u64 + 1),
+            JsonValue::Number(JsonNumber::UInteger(i64::MAX as u64 + 1))
         );
         assert_eq!(
             JsonValue::from(0.5f64),
@@ -1210,5 +1311,82 @@ mod tests {
         let err = serialize_to_writer(&json!(1), &mut fail).unwrap_err();
         assert!(matches!(err, SerializeOrIoError::Io(_)));
         assert!(format!("{err}").contains("boom"));
+    }
+
+    #[test]
+    fn big_integers_parse_exact_past_i64_max() {
+        assert_eq!(
+            parse("9223372036854775807").unwrap(),
+            JsonValue::Number(JsonNumber::Integer(i64::MAX))
+        );
+        assert_eq!(
+            parse("9223372036854775808").unwrap(),
+            JsonValue::Number(JsonNumber::UInteger(i64::MAX as u64 + 1))
+        );
+        assert_eq!(
+            parse("18446744073709551615").unwrap(),
+            JsonValue::Number(JsonNumber::UInteger(u64::MAX))
+        );
+        // Past u64::MAX still rejects; negatives never take the
+        // UInteger arm.
+        assert!(parse("18446744073709551616").is_err());
+        assert!(parse("-9223372036854775809").is_err());
+        assert_eq!(
+            parse("-9223372036854775808").unwrap(),
+            JsonValue::Number(JsonNumber::Integer(i64::MIN))
+        );
+    }
+
+    #[test]
+    fn uintegers_emit_verbatim_and_round_trip() {
+        let big = JsonValue::Number(JsonNumber::UInteger(u64::MAX));
+        assert_eq!(serialize(&big).unwrap(), "18446744073709551615");
+        assert_eq!(parse(&serialize(&big).unwrap()).unwrap(), big);
+    }
+
+    #[test]
+    fn readers_cover_every_shape_totally() {
+        let obj = parse(
+            r#"{"s":"x","i":-7,"u":18446744073709551615,"f":1.5,"b":true,"n":null,"a":[1],"o":{}}"#,
+        )
+        .unwrap();
+        assert_eq!(obj.get("s").unwrap().as_str(), Some("x"));
+        assert_eq!(obj.get("s").unwrap().as_i64(), None);
+        let i = obj.get("i").unwrap();
+        assert_eq!(i.as_i64(), Some(-7));
+        assert_eq!(i.as_u64(), None);
+        assert_eq!(i.as_f64(), Some(-7.0));
+        let u = obj.get("u").unwrap();
+        assert_eq!(u.as_u64(), Some(u64::MAX));
+        assert_eq!(u.as_i64(), None);
+        assert_eq!(u.as_f64(), Some(u64::MAX as f64));
+        assert_eq!(obj.get("f").unwrap().as_f64(), Some(1.5));
+        assert_eq!(obj.get("f").unwrap().as_i64(), None);
+        assert_eq!(obj.get("b").unwrap().as_bool(), Some(true));
+        assert!(obj.get("n").unwrap().is_null());
+        assert!(!obj.get("b").unwrap().is_null());
+        assert_eq!(obj.get("a").unwrap().as_array().unwrap().len(), 1);
+        assert_eq!(obj.get("o").unwrap().as_object().unwrap().len(), 0);
+        assert_eq!(obj.get("missing"), None);
+        assert_eq!(obj.as_str(), None);
+        // A hand-built small UInteger still reads: the conversion
+        // decides, not the arm.
+        let small = JsonValue::Number(JsonNumber::UInteger(5));
+        assert_eq!(small.as_i64(), Some(5));
+        assert_eq!(small.as_u64(), Some(5));
+    }
+
+    #[test]
+    fn one_value_one_representation() {
+        // Canonical form: every construction path agrees, so derived
+        // PartialEq is numerically sound.
+        let five = JsonValue::Number(JsonNumber::Integer(5));
+        assert_eq!(parse("5").unwrap(), five);
+        assert_eq!(JsonValue::from(5u8), five);
+        assert_eq!(JsonValue::from(5u64), five);
+        assert_eq!(JsonValue::from(5i64), five);
+        let big = JsonValue::Number(JsonNumber::UInteger(u64::MAX));
+        assert_eq!(parse("18446744073709551615").unwrap(), big);
+        assert_eq!(JsonValue::from(u64::MAX), big);
     }
 }

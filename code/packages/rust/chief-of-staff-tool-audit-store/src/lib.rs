@@ -56675,6 +56675,7 @@ fn optional_u64(
     match required_value(object, field)? {
         JsonValue::Null => Ok(None),
         JsonValue::Number(JsonNumber::Integer(value)) if *value >= 0 => Ok(Some(*value as u64)),
+        JsonValue::Number(JsonNumber::UInteger(value)) => Ok(Some(*value)),
         _ => Err(invalid_json(
             field,
             "must be a non-negative integer or null",

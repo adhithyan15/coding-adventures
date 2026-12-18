@@ -156,8 +156,9 @@ impl JsonConvert for bool {
 }
 
 /// Integer impls over integer spellings only. Conversion into the
-/// target goes through `TryFrom<i64>` so out-of-range (including
-/// negative-into-unsigned) is an error, never a wrap.
+/// target goes through `TryFrom` from whichever arm holds the value,
+/// so out-of-range (including negative-into-unsigned and
+/// past-`i64::MAX`-into-signed) is an error, never a wrap.
 macro_rules! impl_json_int {
     ($($ty:ty),*) => {
         $(
@@ -169,6 +170,18 @@ macro_rules! impl_json_int {
                 fn from_value(value: JsonValue) -> Result<Self, ConvertError> {
                     match value {
                         JsonValue::Number(JsonNumber::Integer(raw)) => {
+                            <$ty>::try_from(raw).map_err(|_| {
+                                ConvertError::at(
+                                    "",
+                                    format!(
+                                        "integer {} out of range for {}",
+                                        raw,
+                                        stringify!($ty)
+                                    ),
+                                )
+                            })
+                        }
+                        JsonValue::Number(JsonNumber::UInteger(raw)) => {
                             <$ty>::try_from(raw).map_err(|_| {
                                 ConvertError::at(
                                     "",
@@ -207,6 +220,7 @@ impl JsonConvert for f64 {
             // Integers widen (serde parity). Past 2^53 the result is
             // the nearest f64 — same rounding `serde_json` performs.
             JsonValue::Number(JsonNumber::Integer(raw)) => Ok(raw as f64),
+            JsonValue::Number(JsonNumber::UInteger(raw)) => Ok(raw as f64),
             JsonValue::Number(JsonNumber::Float(raw)) => Ok(raw),
             other => Err(ConvertError::at(
                 "",
@@ -714,6 +728,18 @@ mod tests {
         // ...but integers widen to floats.
         let whole = JsonValue::Number(JsonNumber::Integer(7));
         assert_eq!(f64::from_value(whole).unwrap(), 7.0);
+        // The UInteger arm: big values read as u64, never as signed
+        // or narrow (canonical inputs keep it past i64::MAX).
+        let huge = JsonValue::Number(JsonNumber::UInteger(u64::MAX));
+        assert_eq!(u64::from_value(huge.clone()).unwrap(), u64::MAX);
+        assert!(i64::from_value(huge.clone()).is_err());
+        assert!(u32::from_value(huge.clone()).is_err());
+        assert_eq!(f64::from_value(huge).unwrap(), u64::MAX as f64);
+        // A hand-built small UInteger converts by value, not by arm
+        // (platform-safe: 7 fits `usize` everywhere).
+        let small = JsonValue::Number(JsonNumber::UInteger(7));
+        assert_eq!(usize::from_value(small.clone()).unwrap(), 7);
+        assert_eq!(i64::from_value(small).unwrap(), 7);
     }
 
     #[test]
