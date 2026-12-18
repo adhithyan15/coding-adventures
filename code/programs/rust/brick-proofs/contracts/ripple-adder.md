@@ -58,5 +58,6 @@ Model sabotage (a deliberately wrong model, rejected against the unmutated netli
 - `carry-in-inverted`: the model adds `1 - cin`.
 - `carry-out-dropped`: the model's `cout` is always 0.
 
-Named design sabotage of the netlist (a carry dropped at bit `k`, ...) and the full
-single-cell sweep belong to slice K4 and are `pending (K4)` here.
+The full single-cell sweep (every catalogue edit of every registered instance, real and twin, run
+through every claim) is `conform` row 5c, which runs it and gates it. The named design sabotage of
+the netlist (a carry dropped at bit `k`, ...) is still `pending` (row 5d).

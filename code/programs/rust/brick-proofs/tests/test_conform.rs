@@ -364,7 +364,7 @@ fn row_4_prove_failed_and_a_claim_that_differs_from_the_registration() {
         fn time_dependent(&self) -> bool {
             false
         }
-        fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+        fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
             None
         }
         fn name(&self) -> &str {
@@ -548,7 +548,7 @@ impl<B: BrickProof> BrickProof for Wrap<B> {
     fn time_dependent(&self) -> bool {
         false
     }
-    fn constrained_equivalents(&self, params: &str) -> Option<String> {
+    fn constrained_equivalents(&self, params: &str) -> Option<(usize, String)> {
         self.inner.constrained_equivalents(params)
     }
     fn name(&self) -> &str {
@@ -716,7 +716,7 @@ fn blocker_2_an_error_that_is_not_a_counterexample_is_not_a_rejection() {
         fn time_dependent(&self) -> bool {
             false
         }
-        fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+        fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
             None
         }
         fn name(&self) -> &str {
@@ -958,7 +958,7 @@ impl BrickProof for Miswired {
     fn time_dependent(&self) -> bool {
         false
     }
-    fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+    fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
         None
     }
     fn name(&self) -> &str {
@@ -1074,7 +1074,7 @@ fn b2_a_sabotage_claim_must_name_a_registered_parameter_set() {
         fn time_dependent(&self) -> bool {
             false
         }
-        fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+        fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
             None
         }
         fn name(&self) -> &str {
@@ -1317,7 +1317,7 @@ fn n_the_receipt_is_the_engines_text_not_the_bricks() {
         fn time_dependent(&self) -> bool {
             false
         }
-        fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+        fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
             None
         }
         fn name(&self) -> &str {
@@ -1821,10 +1821,24 @@ fn row_5c_equivalent_only_under_env_inv_fails_unless_the_brick_says_why() {
         "{}",
         hit[0].detail()
     );
-    // the brick's own, explicit statement for this instance: no failure, and it is printed
+    // the brick's own statement, pinned to the observed count of each instance: no failure, and
+    // it is printed
+    let counts: Vec<(String, usize, String)> = Dummy::good()
+        .sets
+        .iter()
+        .map(|s| {
+            let w: usize = s.params.trim_start_matches("width=").parse().unwrap();
+            (
+                s.params.clone(),
+                narrow_constrained_count(w),
+                "the environment admits one point on purpose".to_string(),
+            )
+        })
+        .collect();
+    assert!(counts.iter().all(|(_, n, _)| *n > 0), "{counts:?}");
     let mut d = Dummy::good();
     d.narrow_env = true;
-    d.justification = Some("the environment admits one point on purpose".to_string());
+    d.justification = counts.clone();
     let (_dir, ctx) = fixture_lenient(&d);
     let r = conform(&d, &ctx);
     assert!(
@@ -1834,22 +1848,55 @@ fn row_5c_equivalent_only_under_env_inv_fails_unless_the_brick_says_why() {
         "{:?}",
         r.failures
     );
-    assert!(
-        r.notes
+    assert!(r.notes.iter().any(|n| n
+        .contains("equivalent only under Env/Inv, justified by the brick: the environment admits one point on purpose")));
+    // a count that is not the observed one fails, both ways
+    for delta in [1usize, 0] {
+        let mut d = Dummy::good();
+        d.narrow_env = true;
+        d.justification = counts
             .iter()
-            .any(|n| n
-                .contains("justified by the brick: the environment admits one point on purpose"))
-    );
-    // an empty string is not a justification
+            .map(|(p, n, w)| (p.clone(), if delta == 1 { n + 1 } else { n - 1 }, w.clone()))
+            .collect();
+        let (_dir, ctx) = fixture_lenient(&d);
+        let r = conform(&d, &ctx);
+        assert!(
+            r.failures
+                .iter()
+                .any(|f| f.name() == "sweep-constrained-equivalent"
+                    && f.detail().contains("but the sweep observed")),
+            "{:?}",
+            r.failures
+        );
+    }
+    // an empty reason is refused
     let mut d = Dummy::good();
     d.narrow_env = true;
-    d.justification = Some("  ".to_string());
+    d.justification = counts
+        .iter()
+        .map(|(p, n, _)| (p.clone(), *n, "  ".to_string()))
+        .collect();
     let (_dir, ctx) = fixture_lenient(&d);
     let r = conform(&d, &ctx);
-    assert!(r
-        .failures
-        .iter()
-        .any(|f| f.name() == "sweep-constrained-equivalent"));
+    assert!(
+        r.failures
+            .iter()
+            .any(|f| f.name() == "sweep-constrained-equivalent"
+                && f.detail().contains("empty reason"))
+    );
+    // a stale statement (the claims are not narrow, the brick says they are) fails
+    let mut d = Dummy::good();
+    d.justification = counts.clone();
+    let (_dir, ctx) = fixture_lenient(&d);
+    let r = conform(&d, &ctx);
+    assert!(
+        r.failures
+            .iter()
+            .any(|f| f.name() == "sweep-constrained-equivalent"
+                && f.detail().contains("a stale justification")),
+        "{:?}",
+        r.failures
+    );
 }
 
 #[test]

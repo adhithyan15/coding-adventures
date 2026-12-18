@@ -34,7 +34,7 @@ every single-cell mutant must be killed by the brick's claims (the miters and th
 bmc claims alike) or be equivalent to the original (DRAT certificate). An equivalent only under the
 claims' own `Env`/`Inv` means the claims are narrower than the design: it fails
 (`sweep-constrained-equivalent`) unless the brick answers the required `constrained_equivalents(params)`
-hook with a reason. A twin must be enumerated in full (`sweep-not-enumerated`). The kill count and score
+hook with an expected count and a reason (a different observed count, or a stale statement, fails). A twin must be enumerated in full (`sweep-not-enumerated`). The kill count and score
 by catalogue name are printed as notes. The named design sabotage (5d), the K5 votes and the repository gates are
 printed as `pending`, never as a pass. `--chip` reasons: `lock-malformed`, `not-registered`,
 `module-missing`, `module-changed`, `receipt-unavailable`, `claim-not-current`, `declared-mismatch`,

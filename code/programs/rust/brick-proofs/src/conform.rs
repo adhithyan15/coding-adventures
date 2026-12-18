@@ -1259,7 +1259,9 @@ fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
                         &set.params,
                         role,
                         &report,
-                        b.constrained_equivalents(&set.params).as_deref(),
+                        b.constrained_equivalents(&set.params)
+                            .as_ref()
+                            .map(|(n, why)| (*n, why.as_str())),
                     );
                     found.extend(why);
                     notes.extend(lines);
@@ -1287,8 +1289,10 @@ fn row5c_sweep(b: &dyn BrickProof) -> (Vec<Reason>, Vec<String>) {
 /// * a survivor is `sweep-survivor`, with the first few named, and the kill count;
 /// * a mutant equivalent only under the claims' own `Env`/`Inv` is
 ///   `sweep-constrained-equivalent`, unless `justification` (the brick's own statement for this
-///   parameter set, [`crate::kit::BrickProof::constrained_equivalents`]) is non-empty, in which
-///   case it is printed;
+///   parameter set, [`crate::kit::BrickProof::constrained_equivalents`]: an expected count and a
+///   reason) states exactly the observed count, in which case it is printed.  A statement with
+///   another count, with an empty reason, or made when the observed count is 0 (a stale
+///   waiver) is `sweep-constrained-equivalent` too;
 /// * a twin whose sweep was not enumerated in full is `sweep-not-enumerated`.
 ///
 /// Public so a test can hand it a sweep with a planted live mutant.
@@ -1296,7 +1300,7 @@ pub fn sweep_outcome(
     params: &str,
     role: &str,
     report: &hw_proof::sweep::SweepReport,
-    justification: Option<&str>,
+    justification: Option<(usize, &str)>,
 ) -> (Vec<Reason>, Vec<String>) {
     let mut found = Vec::new();
     let mut lines: Vec<String> = report
@@ -1340,21 +1344,38 @@ pub fn sweep_outcome(
         )));
     }
     let constrained = report.equivalent_under_constraints_only();
-    if constrained > 0 {
-        match justification.map(str::trim).filter(|j| !j.is_empty()) {
-            Some(j) => lines.push(format!(
-                "  {constrained} mutant(s) equivalent only under Env/Inv, justified by the brick: {j}"
-            )),
-            None => found.push(Reason::SweepConstrainedEquivalent(format!(
-                "{params} ({role}): {constrained} of {} mutants are equivalent only under the claims' own Env/Inv ({} killed of {}): the claims are narrower than the design at those cells, and the brick gives no justification",
-                all.total, all.killed, all.total
-            ))),
+    match justification {
+        None if constrained > 0 => found.push(Reason::SweepConstrainedEquivalent(format!(
+            "{params} ({role}): {constrained} of {} mutants are equivalent only under the claims' own Env/Inv ({} killed of {}): the claims are narrower than the design at those cells, and the brick gives no justification",
+            all.total, all.killed, all.total
+        ))),
+        None => {}
+        Some((stated, why)) if why.trim().is_empty() => {
+            found.push(Reason::SweepConstrainedEquivalent(format!(
+                "{params} ({role}): the brick states {stated} constrained equivalent(s) with an empty reason; observed {constrained}"
+            )))
         }
+        Some((stated, why)) if stated != constrained => {
+            found.push(Reason::SweepConstrainedEquivalent(format!(
+                "{params} ({role}): the brick states {stated} mutant(s) equivalent only under Env/Inv ({why}) but the sweep observed {constrained} of {} ({} killed of {}){}",
+                all.total,
+                all.killed,
+                all.total,
+                if constrained == 0 { ": a stale justification" } else { "" }
+            )))
+        }
+        Some((stated, why)) => lines.push(format!(
+            "  {stated} mutant(s) equivalent only under Env/Inv, justified by the brick: {}",
+            why.trim()
+        )),
     }
     if role == "twin" && !report.work.fully_enumerated() {
         found.push(Reason::SweepNotEnumerated(format!(
-            "{params} ({role}): {} of {} comb/step (claim, mutant) pairs were enumerated as well as solved; a twin carries the enumerated sweep",
-            report.work.enumerated, report.work.miter_pairs
+            "{params} ({role}): {} of {} comb/step (claim, mutant) pairs were enumerated as well as solved, over {} of {} mutants run (reset, invariant and bmc pairs are never enumerated and are not counted); a twin carries the enumerated sweep",
+            report.work.enumerated,
+            report.work.miter_pairs,
+            report.work.mutants_run,
+            report.work.mutants
         )));
     }
     (found, lines)

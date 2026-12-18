@@ -86,8 +86,8 @@ pub struct Dummy {
     /// The claims are stated under an environment that admits one input point (`a = b = cin =
     /// 0`): the claims are narrower than the design, so many mutants are equivalent only under it.
     pub narrow_env: bool,
-    /// What the brick answers to `constrained_equivalents` for every parameter set.
-    pub justification: Option<String>,
+    /// What the brick answers to `constrained_equivalents`: `(params, expected count, reason)`.
+    pub justification: Vec<(String, usize, String)>,
 }
 
 impl Dummy {
@@ -110,7 +110,7 @@ impl Dummy {
             wrong_model: false,
             drop_set_claim: false,
             narrow_env: false,
-            justification: None,
+            justification: Vec::new(),
         }
     }
 }
@@ -119,8 +119,11 @@ impl BrickProof for Dummy {
     fn time_dependent(&self) -> bool {
         false
     }
-    fn constrained_equivalents(&self, _params: &str) -> Option<String> {
-        self.justification.clone()
+    fn constrained_equivalents(&self, params: &str) -> Option<(usize, String)> {
+        self.justification
+            .iter()
+            .find(|(p, _, _)| p == params)
+            .map(|(_, n, why)| (*n, why.clone()))
     }
     fn name(&self) -> &str {
         &self.name
@@ -329,4 +332,18 @@ impl hw_proof::Pred for OnePoint {
         let t = d.and(&a0, &b0);
         d.and(&t, &c0)
     }
+}
+
+/// How many mutants of the dummy's `width` parameter set are equivalent only under its
+/// [`OnePoint`] environment (computed the way `conform` does, from the same claim).
+pub fn narrow_constrained_count(width: usize) -> usize {
+    let net = Real.build(&format!("width={width}")).expect("builds");
+    let model = AdderModel::wrong(width, Fault::None);
+    let point = OnePoint(width as u32);
+    let claim = Claim::comb("gate/t/adder", "", &model)
+        .with_native(native(width))
+        .with_env("gate/t/one-point", &point);
+    hw_proof::sweep::sweep(&net, &[&claim], &hw_proof::sweep::SweepConfig::default())
+        .expect("sweeps")
+        .equivalent_under_constraints_only()
 }

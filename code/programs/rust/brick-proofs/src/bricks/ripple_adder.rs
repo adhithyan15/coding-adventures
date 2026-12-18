@@ -93,7 +93,7 @@ impl BrickProof for Brick {
     fn time_dependent(&self) -> bool {
         false
     }
-    fn constrained_equivalents(&self, _params: &str) -> Option<String> {
+    fn constrained_equivalents(&self, _params: &str) -> Option<(usize, String)> {
         None
     }
     fn name(&self) -> &str {

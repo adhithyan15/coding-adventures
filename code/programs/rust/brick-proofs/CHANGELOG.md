@@ -150,3 +150,14 @@ A re-review reached `validated` three ways; each is closed and has a test that f
   `enumeration cross-check` line. `conform::sweep_outcome` takes the justification.
 - Measured: whole `conform` about 3 s release; every sweep unchanged (all killed; one equivalent
   everywhere in the third `vga-timing` twin). No receipt or lock byte changes.
+
+## 0.1.4 (K4 round 3)
+
+- **`BrickProof::constrained_equivalents` now returns `Option<(usize, String)>`**: the expected number of
+  mutants equivalent only under `Env`/`Inv`, and the reason. Row 5c fails (`sweep-constrained-equivalent`)
+  when the observed count differs, when the reason is empty, or when a statement is made and the observed
+  count is 0 (a stale waiver). `conform::sweep_outcome` takes `Option<(usize, &str)>`.
+- `sweep-not-enumerated` names comb/step pairs and the mutants run (a budget-truncated sweep is not
+  fully enumerated).
+- Contracts `ripple-adder.md` and `vga-timing.md`: row 5c runs and gates the sweep; only the named design
+  sabotage (5d) is pending. No receipt or lock byte changes.
