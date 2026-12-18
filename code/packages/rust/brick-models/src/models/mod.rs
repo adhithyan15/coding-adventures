@@ -3,3 +3,4 @@
 //! run the command (or add the one line: `.gitattributes` merges this file with `merge=union`).
 
 pub mod ripple_adder;
+pub mod vga_timing;

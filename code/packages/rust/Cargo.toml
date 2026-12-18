@@ -1362,6 +1362,7 @@ members = [
     "brick-kit",
     "brick-models",
     "hnl-bricks-comb",
+    "hnl-bricks-io",
     "hnl-bricks-mem",
     "hnl-builder",
     "ingot4-netlist",

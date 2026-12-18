@@ -33,6 +33,7 @@ dependencies = [
  "coding_adventures_sha256",
  "gate-netlist-format",
  "hnl-bricks-comb",
+ "hnl-bricks-io",
  "hnl-builder",
  "hnl-flat",
  "hw-proof",
@@ -77,6 +78,14 @@ dependencies = [
 name = "hnl-bricks-comb"
 version = "0.1.0"
 dependencies = [
+ "hnl-builder",
+]
+
+[[package]]
+name = "hnl-bricks-io"
+version = "0.1.0"
+dependencies = [
+ "hnl-bricks-comb",
  "hnl-builder",
 ]
 

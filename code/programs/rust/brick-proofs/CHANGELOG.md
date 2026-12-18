@@ -89,3 +89,15 @@ A re-review reached `validated` three ways; each is closed and has a test that f
   `elapsed() < 3 s`. That bound failed on a macOS runner in a debug build at 3.002 s for the linear
   scan. Each now times the scan at n and 8n (best of 5) and requires a ratio under 32. Locally the
   linear scan measures 7–10× and a deliberately quadratic rescan 72×.
+
+## Unreleased (B14, #21575)
+
+- New brick `vga-timing` (contract, receipt, three parameter sets, five model sabotages), registered
+  in `bricks::all()`; adds the `hnl-bricks-io` path dependency.
+- `kit`: `Rung` (`tested`, `exhaustive`, `checked`; no `bounded`), `PatternPart` and the default
+  trait method `pattern()`.  `conform`: row 6b reports each part of the pattern and the weakest
+  rung (a part that fails is `pattern-failed`); part 1 is derived from the receipt rows.
+- `conform`: the `spec` digest of a `kind reset` row binds the model source and the initial state.
+- `conform --chip` judges each cited brick among all registered bricks (the committed lock pins all).
+- Tests that assumed one brick (`test_chip`, `test_cli`, `test_conform`, `test_independence`,
+  `test_index`) now expect two; new `tests/test_vga_timing.rs`.

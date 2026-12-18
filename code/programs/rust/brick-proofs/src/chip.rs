@@ -21,7 +21,7 @@
 //! Every failure is a [`ChipReason`] with a name, like the brick side.  The lock is untrusted text
 //! (CWE-502): a malformed one is `lock-malformed`, never a panic.
 
-use crate::conform::{conform, Ctx};
+use crate::conform::{conform_among, Ctx};
 use crate::io;
 use crate::kit::{self, BrickProof};
 use brick_kit::{check_lock, parse_lock, CheckError};
@@ -164,7 +164,7 @@ pub fn conform_chip(
         }
     }
     for b in bricks.iter().filter(|b| names.contains(b.name())) {
-        let r = conform(b.as_ref(), ctx);
+        let r = conform_among(b.as_ref(), &refs, ctx);
         if !r.validated() {
             let which: Vec<&str> = r.failures.iter().map(|f| f.name()).collect();
             report.failures.push(ChipReason::BrickNotValidated(format!(

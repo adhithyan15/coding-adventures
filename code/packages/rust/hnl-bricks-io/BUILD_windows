@@ -1,0 +1,6 @@
+cargo test --locked -p hnl-bricks-io -- --nocapture
+cargo clippy --locked -p hnl-bricks-io --all-targets -- -D warnings
+set "RUSTDOCFLAGS=-D warnings" && cargo doc --locked -p hnl-bricks-io --no-deps
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
+cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json

@@ -59,6 +59,46 @@ pub struct SetInfo {
     pub obligations: Vec<String>,
 }
 
+/// How strong a piece of evidence is.  The ladder of ING05 and VER18 is
+/// `tested < bounded(N) < exhaustive < checked`; **`bounded(N)` is deliberately not a variant**:
+/// ING05 2.10 says a time-dependent brick never labels a waveform `bounded(N)`, so a part of the
+/// pattern that cannot be stated here is not expressible at all.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Rung {
+    /// Run on chosen inputs; says nothing about the others.
+    Tested,
+    /// Every case of a stated finite domain was run (enumeration, or a whole period of a machine
+    /// with no inputs after reset).
+    Exhaustive,
+    /// A SAT miter whose DRAT certificate an independent checker accepted.
+    Checked,
+}
+
+impl Rung {
+    /// The word a report prints.
+    pub fn word(self) -> &'static str {
+        match self {
+            Rung::Tested => "tested",
+            Rung::Exhaustive => "exhaustive",
+            Rung::Checked => "checked",
+        }
+    }
+}
+
+/// One part of the ING05 2.10 pattern that is **not a receipt row**: parts 2 and 3 (part 1 is the
+/// receipt's own rows, read by `conform`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PatternPart {
+    /// 2 or 3.
+    pub part: u8,
+    /// What was run and over what, in one sentence.
+    pub what: String,
+    /// The rung the evidence earns.
+    pub rung: Rung,
+    /// The method, in a few words.
+    pub how: String,
+}
+
 /// What the callback of [`BrickProof::prove`] is: the engine, handed the whole job list.
 pub type Engine<'a> = dyn FnMut(&[Job<'_>]) -> Result<String, Failure> + 'a;
 
@@ -87,6 +127,13 @@ pub trait BrickProof {
     fn model_files(&self) -> Vec<(String, String)>;
     /// The names of the model sabotages (deliberately wrong models) the brick lists.
     fn sabotages(&self) -> Vec<String>;
+    /// For a time-dependent brick (ING05 2.10): **run** parts 2 and 3 of the pattern (the spec
+    /// machine alone, and the netlist simulated from reset at the pins) and say what each earned.
+    /// An empty list means the brick is not time-dependent and has no such row.  An `Err` is a
+    /// failed part: the first clock at which a pin disagreed.
+    fn pattern(&self) -> Result<Vec<PatternPart>, String> {
+        Ok(Vec::new())
+    }
     /// Prove every registered parameter set: build, make the claims, call `engine` on the jobs.
     /// `sabotage` is `None` for the real models and `Some(i)` to substitute the `i`-th wrong
     /// model in every claim (it must then be **rejected** by the engine).
