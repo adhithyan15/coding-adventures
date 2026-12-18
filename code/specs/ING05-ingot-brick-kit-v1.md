@@ -594,7 +594,7 @@ no-op control):
    inputs is too strict for a sequential brick that is only specified on
    reachable states, and too weak a reading for a brick with defined-but-unused
    inputs; the claim's own predicates are the specification of "same".) Mutation
-   score = killed / (total - proven equivalent) = 100%. (Implemented in K4 as
+   score = killed / (total - checked equivalent everywhere) = 100%. (Implemented in K4 as
    `hw_proof::sweep` and conform row 5c; the decisions where it narrows or adds to
    this text are listed in 2.14.)
 3. **Full SAT sweep on the real instance.** The real instance is swept in full by
@@ -774,7 +774,7 @@ outlive it. (3) `hw-proof` itself and `crate::kit` are trusted code under review
 | 2 | (a) no model file names a builder (a source scan outside comments and string literals, including byte, C and raw strings, for `hnl_builder`, `hnl_bricks_*`, `NetlistBuilder`); (b) no model file pulls in code the scan cannot see: `#[path]`, `include!`, `include_str!`/`include_bytes!` of anything but the file's own name, `extern crate`, `mod x;`, any `crate` path that is not `crate::models::<m>`, any glob, nested or aliased `crate`/`super` import; (c) **each listed model file is, byte for byte, the file `brick-models/src/models/<name>` on disk** (the brick's own text is not evidence of what the model is); (d) the brick's builder file `src/bricks/<name>.rs` defines no model and **names its model only from `brick-models`**; it is a **token allow-list scan**, not an interpretation. (1) The identifiers `Spec`, `Pred`, `SpecIo`, `SpecOut`, `NativeIo`, `NativeOut`, `BvDomain` are refused (so no `impl hw_proof::Spec`, however qualified, and no model closure), as are `macro_rules`, `macro`, `$`, `mod`, `extern`, `move`, `include!`-family macros and `#[path]`. (2) **Every `use` starts at an allowed root** (`crate::kit`, `brick_kit`, `brick_models::models::<own model>`, `hnl_*`, `hw_proof`, `std`, `core`, `alloc`) and has no glob; `super::`, `self::`, a leading `::` and any other `crate::` module are refused, and **a path written inline** (`other::Model::new()`) must start at a name the file imported, an allowed root, a prelude name or a type the file defines itself. A model needs `impl Spec` or `impl Pred`, so the allow-list is only as good as the claim that no allowed root other than `brick-models` implements them; **that claim is checked, not assumed**: (i) no `hnl-*` crate under the packages root reaches `hw-proof` through its path dependencies (so none can implement `Spec`), (ii) no source file of `brick-kit` (which does depend on `hw-proof`) has `impl <path>Spec for` or `impl <path>Pred for`, or renames the trait with `as`, and (iii) none of the fixed modules of `brick-proofs` (`PROOFS_MODULES` and `bricks/mod.rs`) does either; the scans are token-level, so comments and string literals do not count, and a trait bound (`impl<S: Spec> T for X`) is not an implementation (`model-in-brick`). `hw-proof` itself, which defines the traits, and `std` are not scanned. A model in a sibling module (`brick-proofs/src/shared.rs`, `use crate::shared::{...}`) is `model-in-brick`. A brick file may also not name `with_env_parts` or `from_parts` (closures that write an environment or a model)  (3) The file must name `brick_models::models::<own>`; a name imported from it is not re-bound (`let`, `fn`, `static`, `const`, `as`, a pattern or closure parameter), a lower-case one is only called, and every `.with_native(` takes a call of such a name (a closure, a `let`-bound value or a local function there is `model-in-brick`). (4) `brick-proofs/src/` holds only the known modules (`lib.rs`, `main.rs`, `cli.rs`, `conform.rs`, `chip.rs`, `independence.rs`, `index.rs`, `io.rs`, `kit.rs`, `git.rs`) and `bricks/` of regular `.rs` files, none a link, so a sibling model file cannot be added silently (`model-crate-layout`). Consequences: a brick file cannot hold `#[cfg(test)] mod tests` (brick tests live in `tests/`), and a sequential brick takes its `Pred`/`Spec` values as concrete types from `brick-models`. The check is name-based: a model smuggled under other names, or placed in `crate::kit` (reviewed code, in the allow-list), is out of its reach and is for code review; (e) the manifest scan (a manifest with a backslash, `"""` or `'''` is refused, since an escape can spell a name; a path dependency with no `Cargo.toml`, an absolute path, a path outside the packages root, and a crate other than the packages root that declares a `[workspace]` are errors; `workspace = true` resolves against the packages root; the walk visits at most 512 crates; the dev-dependencies of a crate other than `brick-models` are not followed; **git and registry dependencies of an intermediate crate are not walked** (there is nothing on disk to read), and `brick-models` itself may declare none: a dependency that is not a path or `workspace = true` is `model-crate-layout`): no edge from `brick-models` to `hnl-builder` or any `hnl-bricks-*` crate and none the other way, where a dependency is known by its key, its `package = "..."` and the directory of its `path`, in `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, `[target.<cfg>.*]`, the dotted and top-level forms, and **path dependencies are followed transitively** (the builder crates are `hnl-builder` plus every `hnl-bricks-*` directory under the packages root); (f) the model-file list equals the set of files the model imports; (g) the receipt's `spec` digest equals the digest over exactly that file list; (h) **the model crate is the crate whose files were hashed**: `brick-models/src/lib.rs` is exactly `#![forbid(unsafe_code)] pub mod capabilities; pub mod models;` (compared as code, comments aside), so no `#[path]`, inline module or re-export can swap the module; every header and key of `brick-models/Cargo.toml` is read with the manifest reader (spaces and quotes normalised: `[ lib ]`, `["lib"]`, `[[ bin ]]`, `lib . path`, `"build" = ...`, a top-level `lib = { ... }` are what they look like) and its **first segment must be `package`, `dependencies`, `dev-dependencies` or `lints`**, so any `lib`, `bin`, `example`, `test`, `bench`, `target`, `build`, `features`, `workspace` or `patch` is refused; **an inline table outside `[dependencies]` and `[dev-dependencies]` is refused** (`package = { build = ... }` would hide a refused key); `package.build`, `package.autobins`, `package.autoexamples`, `package.autotests`, `package.autobenches`, `package.autolib`, `package.workspace` and `package.links` are refused; there is no `build.rs` at the crate root; `src` and `src/models` are real directories (not links) and `src` holds only `lib.rs`, `capabilities.rs` and `models/`; `capabilities.rs` passes the hidden-import scan; every entry of `models/` is a regular file and the generated `models/mod.rs` is index-checked | `model-imports-builder`, `model-imports-hidden`, `model-files-mismatch`, `model-in-brick`, `manifest-edge`, `model-files`, `spec-digest`, `model-crate-layout`, `index-stale` |
 | 3 | `contracts/<name>.md` exists and has the sections *Assumes*, *Guarantees*, *Defined but unused*, *Timing*, *Reset state*, *Provenance*, *Named sabotage*, **each with text under its heading** (a heading is empty when every line under it is blank, `-`, `TBD` or `TODO`, in any case; one other line is enough); with no `.warrant` file it must say `contract: pending` | `contract-missing`, `contract-incomplete`, `contract-not-pending` |
 | 4 | `prove` runs for every registered parameter set and the receipt holds the brick-claim lines; **the claims and every receipt row are about the module `build(params)` returns**, **and the receipt is the engine's own text**: `kit::receipt` records what the engine returned and refuses a `prove` whose answer is not that text, byte for byte, from exactly one engine call (a brick cannot write or edit its receipt); `conform` computes `module_digest(build(params))` itself and compares it to the module digest of each claim and row; every obligation the brick **declares** for a parameter set (`miter`, `exhaustive`, ...) is a row the claim lists, the declaration is **at least a minimum derived from the kind and the role** (a combinational brick: `miter`, and `exhaustive` for a twin or whenever the inputs fit the 24-bit enumeration bound; an empty or smaller declaration is `obligation-missing`), and the claim matches its registration (`Registry::compare_receipt`) | `prove-failed`, `obligation-missing`, `registry-mismatch`, `netlist-not-built` |
-| 5 | the brick lists at least one **model sabotage** (a deliberately wrong model) and each is **rejected, for every registered parameter set, with the engine's counterexample** against the unmutated netlist: the engine runs once per claim on a netlist whose digest `conform` has compared to `build(params)` and a claim id that names a registered parameter set (otherwise `netlist-not-built`); `Ok` is `sabotage-accepted`, and any error that is not a counterexample (the brick's `prove` answering "not implemented", an unknown sabotage name, a budget or build error) is `sabotage-not-run`; every row of every claim carries its engine control (`sat`, `killed`) with a control index (**5c: every single-cell mutant of every registered instance is killed or equivalent under the claims' `Env` and `Inv`, see the K4 paragraph below**; **row 5a is vacuous through `conform` today**: the engine writes the control itself, so a regenerated receipt always has it; the check guards a future engine or a hand-edited receipt, and is tested on altered text directly) | `control-missing`, `sabotage-accepted`, `sabotage-not-run`, `netlist-not-built`; **5c** `sweep-survivor`, `sweep-not-run` |
+| 5 | the brick lists at least one **model sabotage** (a deliberately wrong model) and each is **rejected, for every registered parameter set, with the engine's counterexample** against the unmutated netlist: the engine runs once per claim on a netlist whose digest `conform` has compared to `build(params)` and a claim id that names a registered parameter set (otherwise `netlist-not-built`); `Ok` is `sabotage-accepted`, and any error that is not a counterexample (the brick's `prove` answering "not implemented", an unknown sabotage name, a budget or build error) is `sabotage-not-run`; every row of every claim carries its engine control (`sat`, `killed`) with a control index (**5c: every single-cell mutant of every registered instance is killed or equivalent, none only under the claims' `Env` and `Inv` unless the brick says why, and every twin enumerated in full; see the K4 paragraph below**; **row 5a is vacuous through `conform` today**: the engine writes the control itself, so a regenerated receipt always has it; the check guards a future engine or a hand-edited receipt, and is tested on altered text directly) | `control-missing`, `sabotage-accepted`, `sabotage-not-run`, `netlist-not-built`; **5c** `sweep-survivor`, `sweep-not-run`, `sweep-constrained-equivalent`, `sweep-not-enumerated` |
 | 6 | at least one parameter set has the role `real` and at least one the role `twin`; the twin has a row, among those its claim requires, whose own fields say `method enumerated` and `domain full` (not an id ending in `/exhaustive`) | `no-real-instance`, `no-twin`, `twin-not-enumerated`, `exhaustive-not-full` |
 | 6b | **the time-dependent pattern of 2.10, never opt-in.** A brick declares `time_dependent()` in its registration; a declared brick whose `pattern()` returns no parts fails, and so does one that returns parts without the declaration. Part 1 is read from the receipt's own rows (`checked` for a real set that has a `sat-drat` row, `exhaustive` for a twin that has an `enumerated`, `domain full` row); the text says "from every state" only when every real set has a block `sat-drat` row with `inv -` and `env -` and every twin a `domain full` row, and says "under the invariant" otherwise. Parts 2 and 3 are run by the brick and are not receipt rows: only part numbers 2 and 3 are accepted, each once, **part 2 may claim at most `exhaustive` and part 3 at most `tested`** (a rung above that is a failure, whatever the brick says), and the report prints each part's rung and domain and the weakest of all. The words are `tested` < `exhaustive` < `checked`; there is no `bounded` | `pattern-failed` |
 | 7 | the committed receipt `receipts/<name>.txt` equals the regenerated one byte for byte; the committed `brick-versions.lock` holds a row for every registered parameter set with the current `module-sha` (`brick_kit::check_versions`) and the table holds **no row for a brick that is not registered** (`lock-stale`); if a merge-base table is given, `check_transition` passes | `receipt-missing`, `receipt-stale`, `lock-not-pinned`, `lock-transition`, `lock-stale` |
@@ -815,30 +815,54 @@ from 2.8:
   real instance is SAT alone and the twins carry the enumerated sweep, as 2.8 says. A
   real instance that cannot be swept (a catalogue over 65,536 edits, a budget
   `Unknown`) is `sweep-not-run`: it is not validated at that size.
-* **The claims run on a mutant are the `comb-equiv` and `step-equiv` claims** of the
-  parameter set (they compare every output and every next-state bit). A `reset`,
-  `invariant` or `refine` claim is not a miter against a specification and is named in
-  the notes as not swept.
-* **A survivor must be equivalent under the claims' own `Env` and `Inv`**: for each
-  distinct constraint set among the swept claims (an unconstrained claim stands for
-  all of them) a miter mutant-versus-original, with those predicates as constraints,
-  must be UNSAT and its DRAT certificate accepted by `drat-check`. The report counts
-  how many equivalents hold only under `Env`/`Inv` (a claim narrower than the design).
-  Since both the original and the mutant equal the specification under the same
-  constraints whenever every claim holds, an equivalent is what every non-killed mutant
-  of the engine's own check turns out to be: the miter is the explicit, checkable
-  form of that step. A `sweep-survivor` can still arise (a check weaker than the claims,
-  `sweep_with`; a budget `Unknown` on the check or the miter; an engine disagreement),
-  and is tested with a planted live mutant.
-* **Mutation score** = killed / (total - equivalent), per catalogue name (`Sibling`,
-  `MuxSwap`, `FlopSibling`, `ResetNetwork`, `Invert`, `Stuck`) and overall, printed as
-  `conform` notes. The catalogue is restricted to the cone of the compared bits
-  (`mutate.rs`), and the whole-reset-network edit is added; `SpecFlip` is a
-  specification-side control, not a netlist edit, and `Identity` is the control the sweep
-  starts with (the unmutated design must pass). A sweep with no mutant fails closed.
+* **Every claim the engine can run is run on every mutant**: the `comb-equiv` and
+  `step-equiv` miters (they compare every output and every next-state bit) and the
+  `reset`, `invariant` and `bmc` claims (`hw_proof::sweep::check_claims`; a step claim
+  whose `Env` excludes reset cannot see a reset fault, and the reset claim kills it). A
+  mutant that fails any of them is killed. `refine` and the second form of `reset`
+  cannot be run on a mutant; they are named in the notes, and while one is present no
+  mutant is called equivalent (it is a survivor, `unexplained`).
+* **What "equivalent" says.** For each distinct constraint set among the miter claims
+  (deduplicated by the structural digest of the `Env` cone and the `Inv` conjunct set,
+  not by id; an unconstrained claim stands for all of them) a miter
+  mutant-versus-original, with those predicates as constraints, must be UNSAT and its
+  DRAT certificate accepted by `drat-check`. What that establishes is **one-step
+  equality on the constrained points**: on every input satisfying `Env` and every state
+  satisfying `Inv`, the same outputs and the same next state. It does not say the mutant
+  keeps `Inv` from reset; the invariant and reset claims, run on the mutant, say that.
+  The label is `hw_proof::sweep::LABEL_EQUIVALENT` (SAT-miter, DRAT checked by
+  `drat-check`; assumes the encoder and the checker).
+* **Two scopes, and only one is a non-event.** `Everywhere` (no constraint used: a
+  redundant gate) is the only equivalent that leaves the score's denominator. An
+  equivalent **only under `Env`/`Inv`** says the claims are narrower than the design at
+  that cell; it stays in the denominator, so the score is below 100%, and `conform`
+  fails it as `sweep-constrained-equivalent` unless the brick states why for that
+  parameter set, through the required `BrickProof::constrained_equivalents(params)`
+  hook (no default, as for `time_dependent`; an empty answer is no answer). Otherwise a
+  claim narrowed to one input point would make nearly every mutant "equivalent" and the
+  score 100% of almost nothing. The current bricks (`ripple-adder`, `vga-timing` and all
+  its twins) have none and give no justification.
+* **What "no survivor" does and does not say.** Since both the original and the mutant
+  equal the specification under the same constraints whenever every miter claim holds,
+  the engine's own check cannot leave a *live* mutant: a `sweep-survivor` is a budget
+  `Unknown` on the check or the miter, a checker limit, an import failure, the aggregate
+  conflict budget spent, an `HW08` disagreement, or (with `sweep_with`) a caller's weaker
+  check. **The survivor gate alone says only that the claims hold and the solver
+  finished.** The information is in the kill count (every report prints `killed of total`
+  next to the score) and in the constrained-equivalent count, which row 5c gates. The
+  miter is the explicit, checkable form of the transitivity step, not an extra
+  assumption.
+* **The enumeration cross-check is counted and printed** (`enumeration cross-check: k of
+  n comb/step (claim, mutant) pairs enumerated`). A twin whose sweep was not enumerated
+  in full is `sweep-not-enumerated`; the real instance is SAT-only by design.
+* **An aggregate budget**, `SweepConfig::max_total_conflicts` (2^24 by default; the
+  largest measured sweep spends about 32,000), counted from the solver's conflict
+  counts: when it is spent, every remaining mutant is an `undecided` survivor.
 * Measured at K4 (release build / debug build): the whole `conform` run is about 3 s
   / 30 s; the sweep is 524 mutants on the real `vga-timing` instance and 126 to 147 on
-  each twin, with no survivor; `ripple-adder` has 46 (twin) and 92 (real).
+  each twin, with no survivor and none equivalent only under `Env`/`Inv`; `ripple-adder`
+  has 46 (twin) and 92 (real). Solver conflicts of a whole sweep: about 32,000 for the real
+  `vga-timing` instance, 15,800 for the Ingot-4 ALU, 1,000 for the twins.
 
 **Registration is directory-driven** through one generated, sorted index per
 crate (the first of the two options in 3.2): `brick-models/src/models/mod.rs` has
