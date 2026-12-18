@@ -1,8 +1,0 @@
-{
-  "manifest": "code/packages/typescript/gradient-descent/package.json",
-  "legacy_names": [
-    "@types/jest",
-    "jest",
-    "ts-jest"
-  ]
-}
