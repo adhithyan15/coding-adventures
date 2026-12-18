@@ -137,7 +137,7 @@ than hallucinate" in the extractor as well as in the rulebook.
 
 ## 4. Invariants (a deterministic verifier, fail-closed)
 
-A graph is rejected, and nothing downstream runs on it, unless every check passes:
+A graph is rejected, and nothing downstream runs on it, unless every check passes. Graphs from LLM arms and teacher models are untrusted input and pass the same checks:
 
 | | Check |
 |---|---|
@@ -148,7 +148,8 @@ A graph is rejected, and nothing downstream runs on it, unless every check passe
 | V5 | Every `type` is in the task vocabulary, and every `rel` is allowed between its endpoint types by the task schema. |
 | V6 | `extracted` edges have non-empty `cue_spans`; `inferred` edges have none. |
 | V7 | Re-parsing a value node's span gives the recorded value. |
-| V8 | Limits hold: at most `N_max` nodes and `E_max` edges per document (fixed per task), and no edge links nodes in different documents. |
+| V0 | The graph is bound to its document: `doc_sha256` and `doc_len` equal the sha256 and length of the `D` the verifier was given. |
+| V8 | Limits hold, and the input-size limits are enforced **before or during parsing**, not after, because graphs from LLM arms and teachers are untrusted input. Limits: a byte-size cap on the PG-JSON, a nesting-depth cap, caps on spans per node and on string lengths, at most `N_max` nodes and `E_max` edges per document (fixed per task), and no edge linking nodes in different documents. |
 | V9 | Byte accounting: the number of bytes covered by no mention or `Discarded` node is recorded. It is a reported measure, not a gate, because narratives are mostly irrelevant text. It is never hidden. |
 | V10 | The canonical serialization (5) round-trips byte for byte, and its sha256 is the graph's digest. |
 

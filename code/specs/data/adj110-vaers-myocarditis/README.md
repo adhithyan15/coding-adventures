@@ -354,6 +354,12 @@ The sample is stratified:
   file.
 * **Where it lives:** generated on the owner's machine and handed over directly. It
   holds no network code, and nothing leaves the graders' and owner's machines.
+* **Narratives are untrusted.** Anyone can file a VAERS report, so:
+  * narratives are inserted only as escaped text (`textContent`, never `innerHTML`);
+  * the page carries a restrictive Content Security Policy, with no network
+    connections and no external images;
+  * a test with a hostile narrative fixture (markup, script, an external image) proves
+    nothing executes or loads.
 
 ### 9.4 Ethics and authorship
 
