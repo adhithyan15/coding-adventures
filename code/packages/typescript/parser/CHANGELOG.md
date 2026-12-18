@@ -25,13 +25,16 @@ All notable changes to the `@coding-adventures/parser` package will be documente
     undoing it drops the entries computed from the new tokens and puts
     those back. Left-recursion guards are never moved.
   - Attempts are capped at `RELEX_CAP_FACTOR x relexable tokens +
-    RELEX_CAP_BASE` (4 and 64), and their total work (tokens lexed, memo
-    buckets visited, entries moved) at `RELEX_WORK_FACTOR x tokens seen +
-    RELEX_WORK_BASE` (64 and 65536); past either the parse fails closed.
-    The budget is checked before each re-read, after each undo and on
-    each token read once anything was re-read (second security review:
-    checking only before re-reads let a nested descent unwind at about
-    levels x file length, unchecked).
+    RELEX_CAP_BASE` (4 and 64). Total work is one counter: once anything
+    was re-read, every element match, memo hit and rebuilt node, token
+    lexed, memo bucket visited and entry moved is charged, up to
+    `RELEX_WORK_FACTOR x rules x tokens seen + RELEX_WORK_BASE` (16 and
+    2^20); past either limit the parse fails closed. Three security-review
+    rounds each found a path an earlier, narrower budget missed; charging
+    every step closes them together. Ordinary ES2025 code costs about
+    1.2 x rules x tokens, and a calibration test keeps it under a quarter
+    of the budget. `relexStats()` reports attempts, work and budget.
+  - A parser built `withLexer` is single-use.
   - Each re-read costs what it changes: memo entries are also filed by
     `maxExamined` (`PackratMemo`, indexed only for lazy parsers), overrides
     are kept sorted by index and snapshots in a length-truncated array.

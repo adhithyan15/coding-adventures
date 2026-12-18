@@ -172,15 +172,25 @@ export const RELEX_CAP_FACTOR = 4;
 export const RELEX_CAP_BASE = 64;
 
 /**
- * F12 work budget. The attempt cap bounds how many re-reads happen, not
- * what each costs: rewinding, re-lexing the suffix the parser goes on to
- * read, and moving memo entries. Their total (tokens lexed, memo buckets
- * visited, entries moved) may not exceed `RELEX_WORK_FACTOR x (tokens
- * seen) + RELEX_WORK_BASE`. A forward parse with a correction per
- * statement stays far below it; past it the parse fails closed.
+ * F12 work budget: one counter for everything a parse does once it has
+ * re-read a token. The attempt cap bounds how many re-reads happen, not
+ * what they cost, and undoing a re-read throws away memoized results, so
+ * work after the first re-read is charged as a whole: every element match
+ * (rule calls and memo hits included), every node rebuilt from the memo,
+ * every token lexed, every memo bucket visited and entry moved. The total
+ * may not exceed
+ *
+ *     RELEX_WORK_FACTOR x (grammar rules) x (tokens seen) + RELEX_WORK_BASE
+ *
+ * A packrat parse computes each rule at each position about once, so a
+ * file that parses ordinarily spends a small multiple of rules x tokens;
+ * the factor leaves a wide margin above that (see the calibration test).
+ * Past it the parse fails closed. Charging every step, rather than the
+ * steps one review found expensive, is what makes the bound hold for
+ * paths nobody has thought of yet.
  */
-export const RELEX_WORK_FACTOR = 64;
-export const RELEX_WORK_BASE = 65536;
+export const RELEX_WORK_FACTOR = 16;
+export const RELEX_WORK_BASE = 1 << 20;
 
 // =============================================================================
 // THE GRAMMAR-DRIVEN PARSER
@@ -230,8 +240,14 @@ export class GrammarParser {
   /** F12: re-lex attempts so far, for the cap. */
   private relexAttempts = 0;
 
-  /** F12: memo work (buckets visited, entries moved), for the work budget. */
-  private relexWork = 0;
+  /** F12: parser work since the first re-read, for the work budget. */
+  private work = 0;
+
+  /** F12: lexing done before the first re-read, which the budget leaves out. */
+  private lexedBeforeRelex = 0;
+
+  /** F12: a lazy parser reads its source once; `parse()` is single-use. */
+  private parsed = false;
 
   /** F12: highest token index looked at by the computation in progress. */
   private examined = 0;
@@ -358,6 +374,12 @@ export class GrammarParser {
    * Parse the token stream using the first grammar rule as entry point.
    */
   parse(): ASTNode {
+    if (this.source !== null) {
+      if (this.parsed) {
+        throw new GrammarParseError("This parser already ran; build a new one withLexer");
+      }
+      this.parsed = true;
+    }
     // Stage 1: Pre-parse hooks transform the token list.
     if (this._preParseHooks.length > 0 && this.source !== null) {
       throw new GrammarParseError(
@@ -451,7 +473,7 @@ export class GrammarParser {
       const token = this.source.tokenAt(index);
       // Once anything was re-read, reading on can re-lex a dropped suffix:
       // that work counts against the budget wherever it happens.
-      if (this.relexAttempts > 0) this.checkWorkBudget(token);
+      if (this.relexAttempts > 0) this.checkWorkBudget();
       return token;
     }
     if (index < this.tokens.length) return this.tokens[index];
@@ -488,8 +510,9 @@ export class GrammarParser {
         found,
       );
     }
+    if (this.relexAttempts === 0) this.lexedBeforeRelex = this.source.lexedCount();
     this.relexAttempts += 1;
-    this.checkWorkBudget(found);
+    this.checkWorkBudget();
 
     const { token, undo } = this.source.relexAt(this.pos, mode);
     if (token.type !== expectedType || token.type === LEX_ERROR) {
@@ -525,9 +548,9 @@ export class GrammarParser {
       this.source!.undo(undo);
       this.takeStale(undo.index);
       for (const [key, entry] of stash) this.memo.set(key, entry);
-      this.relexWork += stash.length;
+      this.work += stash.length;
       this.resetFurthest(undo.index);
-      this.checkWorkBudget(this.source!.tokenAt(undo.index));
+      this.checkWorkBudget();
     }
   }
 
@@ -538,7 +561,7 @@ export class GrammarParser {
    */
   private takeStale(index: number): Array<[string, MemoEntry]> {
     const { taken, work } = this.memo.takeFrom(index);
-    this.relexWork += work + taken.length;
+    this.work += work + taken.length;
     return taken;
   }
 
@@ -547,16 +570,39 @@ export class GrammarParser {
    * Checked before every re-read, after every undo and on every token read
    * once anything was re-read, so no stretch of work escapes it.
    */
-  private checkWorkBudget(at: Token): void {
+  private checkWorkBudget(): void {
     const source = this.source!;
-    const budget = RELEX_WORK_FACTOR * source.tokensSeen() + RELEX_WORK_BASE;
-    const spent = this.relexWork + source.lexedCount();
+    const budget =
+      RELEX_WORK_FACTOR * Math.max(this.rules.size, 1) * source.tokensSeen() + RELEX_WORK_BASE;
+    const spent = this.work + source.lexedCount() - this.lexedBeforeRelex;
     if (spent > budget) {
       throw new GrammarParseError(
         `Re-lex work budget exceeded (${spent} > ${budget}); the input is too ambiguous to parse`,
-        at,
+        source.tokenAt(this.pos),
       );
     }
+  }
+
+  /**
+   * F12 accounting so far: re-read attempts, work charged since the first
+   * re-read, and the budget it may not exceed at the current input size.
+   * Read-only; for tests and diagnostics.
+   */
+  relexStats(): { readonly attempts: number; readonly work: number; readonly budget: number } {
+    if (this.source === null) return { attempts: 0, work: 0, budget: 0 };
+    const work = this.relexAttempts === 0
+      ? 0
+      : this.work + this.source.lexedCount() - this.lexedBeforeRelex;
+    const budget = RELEX_WORK_FACTOR * Math.max(this.rules.size, 1) * this.source.tokensSeen() +
+      RELEX_WORK_BASE;
+    return { attempts: this.relexAttempts, work, budget };
+  }
+
+  /** Charge `units` of work once anything was re-read, and check the budget. */
+  private charge(units: number): void {
+    if (this.relexAttempts === 0) return;
+    this.work += units;
+    this.checkWorkBudget();
   }
 
   /** Failure information recorded at or past `index` described other tokens. */
@@ -633,6 +679,7 @@ export class GrammarParser {
       const cached = this.memo.get(key);
       if (cached !== undefined) {
         if (cached.maxExamined > this.examined) this.examined = cached.maxExamined;
+        if (this.source !== null) this.charge(1 + (cached.children?.length ?? 0));
         this.pos = cached.endPos;
         if (!cached.ok) {
           return null;
@@ -747,6 +794,7 @@ export class GrammarParser {
   private matchElement(
     element: GrammarElement,
   ): Array<ASTNode | Token> | null {
+    if (this.source !== null) this.charge(1);
     const mark = this.undoLog.length;
     const result = this.matchElementBody(element);
     if (result === null && this.undoLog.length > mark) this.rollback(mark);

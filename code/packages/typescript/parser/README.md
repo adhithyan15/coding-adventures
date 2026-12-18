@@ -110,9 +110,11 @@ Caveats for grammar authors and callers:
   succeeds where the token could be re-read as `SLASH`, even if the stream
   the parse keeps has a `REGEX` there. Do not rely on a positive lookahead
   as a guard that a security decision depends on.
-- Re-reading also has a work budget (`RELEX_WORK_FACTOR x tokens seen +
-  RELEX_WORK_BASE`), checked before each re-read, after each undo and on
-  each token read once anything was re-read.
+- Re-reading also has a work budget: once anything was re-read, every
+  parser step, token lexed and memo entry moved counts, up to
+  `RELEX_WORK_FACTOR x rules x tokens seen + RELEX_WORK_BASE`.
+  `parser.relexStats()` shows the attempts, work and budget. A parser
+  built `withLexer` is single-use.
 - Very deep or very long inputs can still overflow the JavaScript stack.
   That is a plain `RangeError`, not a `GrammarParseError`, so callers that
   must fail closed should treat any exception as a rejection.

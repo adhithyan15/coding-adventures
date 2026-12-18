@@ -241,14 +241,22 @@ into code.
 - Backtracking can re-lex the same index more than once. Cap the total at
   `4 × (relexable tokens) + 64` re-lexes. Going over the cap fails closed with
   a parse error, never a guess.
-- The attempt cap bounds how many re-reads happen, not what each costs, so
-  a **work budget** bounds the total too: tokens lexed (re-lexing included),
-  memo buckets visited and entries moved may not exceed
-  `64 × (tokens seen) + 65536`. Going over fails closed. The budget is
-  checked before every re-read, after every undo and on every token read
-  once anything was re-read. Checking it only before re-reads let a nested
-  descent stack up re-reads cheaply and then spend about levels × file
-  length unwinding them: 8 s for 17 KB in the review's proof of concept.
+- The attempt cap bounds how many re-reads happen, not what they cost, so
+  a **work budget** bounds the total too. It is one counter: once a parse
+  has re-read anything, every element match (rule calls and memo hits
+  included), every node rebuilt from the memo, every token lexed, every memo
+  bucket visited and entry moved is charged, and the total may not exceed
+  `16 × (grammar rules) × (tokens seen) + 2^20`. Going over fails closed.
+  - Why one counter: three security-review rounds each found a path the
+    previous budget did not charge (memo scans, the unwinding after undo,
+    re-walking memoized results above an undone re-read: 17 s for 12 KB).
+    Charging every step bounds paths nobody has found yet.
+  - Calibration: ordinary ES2025 code costs about 1.2 × rules × tokens
+    (steady from 276 to 13,000 tokens), so the factor of 16 leaves more than
+    10× headroom; a test keeps real code under a quarter of the budget.
+  - Work before the first re-read is not charged: it is the ordinary
+    packrat parse every token-array parser does too.
+- A lazy parser is single-use; a second `parse()` is refused.
 - **Lookahead and re-reads.** A lookahead's re-reads are undone with it, so
   `&(X)` succeeds when the token *could* be re-read as X, even if the
   stream the parse keeps does not have X there; `!(X)` fails in the same

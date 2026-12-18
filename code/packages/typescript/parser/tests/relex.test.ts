@@ -10,6 +10,9 @@
  */
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+import { readdirSync, readFileSync } from "fs";
+import { dirname, join } from "path";
+import { fileURLToPath } from "url";
 
 import { parseParserGrammar, parseTokenGrammar, type ParserGrammar } from "@coding-adventures/grammar-tools";
 import { GrammarLexer, LEX_ERROR, type Token } from "@coding-adventures/lexer";
@@ -26,6 +29,8 @@ import {
   type ASTNode,
   type ResumableLexer,
 } from "../src/index.js";
+
+const GRAMMARS = join(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..", "grammars");
 
 const TOKENS = parseTokenGrammar([
   "NAME = /[a-z]+/",
@@ -375,17 +380,100 @@ describe("cost", () => {
       .toThrow(/Expected/);
   });
 
+  it("charges re-walking memoized results after an undo", () => {
+    // Round-3 security review: each undone re-read drops the memo entries
+    // computed above it, and `lv = LP lv RP BANG | LP lv RP | mm` then
+    // re-walks a long, already-lexed span of `aa` results once per
+    // alternative per level. No token is lexed and no re-read attempted,
+    // so only charging every parser step can stop it (17 s for 12 KB).
+    const tokens = parseTokenGrammar([
+      "A = /a/",
+      "B = /b/",
+      "LP = /\\(/",
+      "RP = /\\)/",
+      "BANG = /!/",
+      "skip:",
+      "  WS = /[ \\t]+/",
+      "group m:",
+      "  Y = /b/",
+    ].join("\n"));
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  Y from B in mode m",
+      "top = { B } lv ;",
+      "lv = LP lv RP BANG | LP lv RP | mm ;",
+      "mm = { aa } Y ;",
+      "aa = A ;",
+    ].join("\n"));
+    const attack = (k: number, depth: number, n: number): string =>
+      "b ".repeat(k) + "( ".repeat(depth) + "a ".repeat(n) + "b " + ") ".repeat(depth);
+    const start = performance.now();
+    expect(() => GrammarParser.withLexer(new GrammarLexer(attack(2000, 14, 2000), tokens), grammar).parse())
+      .toThrow(/Re-lex work budget exceeded/);
+    expect(performance.now() - start).toBeLessThan(5000);
+
+    // Negative control: shallow nesting is ordinary work and parses.
+    const ok = GrammarParser.withLexer(new GrammarLexer(attack(3, 2, 5), tokens), grammar);
+    expect(collectTokens(ok.parse()).filter((t) => t.type === "Y")).toHaveLength(1);
+  });
+
+  it("leaves real code far inside the budget (ES2025 calibration)", () => {
+    // Every file of the ES2025 number-log corpus that parses, repeated, with
+    // a misprediction first (`)` then a regex) so the whole parse is
+    // charged. Ordinary code costs about 1.2 x rules x tokens; the budget
+    // allows RELEX_WORK_FACTOR (16) x rules x tokens.
+    const dir = join(GRAMMARS, "ecmascript");
+    const tokens = parseTokenGrammar(readFileSync(join(dir, "es2025.tokens"), "utf-8"));
+    const grammar = parseParserGrammar(
+      "relex:\n  REGEX from SLASH | SLASH_EQUALS in mode default\n  SLASH from REGEX in mode div\n" +
+        readFileSync(join(dir, "es2025.grammar"), "utf-8"),
+    );
+    const corpus = join(dir, "corpus", "es-number-log");
+    let program = "";
+    for (const file of readdirSync(corpus).filter((f) => f.endsWith(".js")).sort()) {
+      const text = readFileSync(join(corpus, file), "utf-8");
+      try {
+        GrammarParser.withLexer(new GrammarLexer(text, tokens), grammar).parse();
+        program += `${text}\n`;
+      } catch {
+        // reject_* files and ASI cases (no F11 in TypeScript yet) are skipped.
+      }
+    }
+    expect(program.length).toBeGreaterThan(500);
+    const source = `if (x) /re/.test(s);\n${program.repeat(20)}`;
+    const parser = GrammarParser.withLexer(new GrammarLexer(source, tokens), grammar);
+    parser.parse();
+    const stats = parser.relexStats();
+    const tokenCount = new GrammarLexer(source, tokens).tokenize().length;
+    expect(stats.attempts).toBeGreaterThan(0);
+    const perRuleToken = stats.work / (grammar.rules.length * tokenCount);
+    expect(perRuleToken).toBeLessThan(RELEX_WORK_FACTOR / 4);
+    expect(stats.work).toBeLessThan(stats.budget / 4);
+  });
+
+  it("is single-use when built withLexer", () => {
+    const parser = GrammarParser.withLexer(new GrammarLexer("a;", TOKENS), WITH_RELEX);
+    parser.parse();
+    expect(() => parser.parse()).toThrow(/already ran/);
+    expect(new GrammarParser([], WITH_RELEX).relexStats()).toEqual({ attempts: 0, work: 0, budget: 0 });
+  });
+
   it("fails closed when re-reading costs more than the work budget", () => {
     // A token source that reports huge lexing work trips the budget on the
     // first attempt; a parse never runs past it.
     const inner = new LexerTokenSource(new GrammarLexer("a /b/ c;", TOKENS), ["REGEX"]);
+    let relexed = false;
     const expensive = {
       tokenAt: (i: number) => inner.tokenAt(i),
-      relexAt: (i: number, mode: string) => inner.relexAt(i, mode),
+      relexAt: (i: number, mode: string) => {
+        relexed = true;
+        return inner.relexAt(i, mode);
+      },
       undo: (record: Parameters<typeof inner.undo>[0]) => inner.undo(record),
       relexableCount: () => inner.relexableCount(),
       tokensSeen: () => inner.tokensSeen(),
-      lexedCount: () => RELEX_WORK_FACTOR * inner.tokensSeen() + RELEX_WORK_BASE + 1,
+      // Huge lexing work appears only once something was re-read.
+      lexedCount: () => inner.lexedCount() + (relexed ? 1e12 : 0),
     };
     const parser = new GrammarParser([], WITH_RELEX, { _source: expensive });
     expect(() => parser.parse()).toThrow(/Re-lex work budget exceeded/);
