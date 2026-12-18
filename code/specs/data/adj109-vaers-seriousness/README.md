@@ -991,6 +991,13 @@ The examples from 17.2 come out as follows:
 | `hospitaliz` | hospitalized | 10 of 12 | kept, snapped to the whole word |
 
 As with 2d, this is a decoding option that leaves the weights and logits untouched.
+*Clarified during implementation, before any 2e score:*
+
+* Two spans of one criterion can snap onto overlapping bytes, for example when the tagger
+  split one word into two runs. Those spans are merged, so one word gives one fact.
+* Words are clipped to the window, so only the window's bytes count toward a word.
+* The option is `run_a.py tag --majority-words`. It cannot be combined with
+  `--whole-words`.
 
 **Expectations (stated before any 2e score).**
 

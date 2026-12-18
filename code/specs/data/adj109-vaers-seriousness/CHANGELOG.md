@@ -33,6 +33,20 @@
     * off-by-default equality;
     * 200 random windows, where no span starts or ends inside a word;
     * a fragment dropped while a whole word is kept, with the same logits digest.
+* README 18.1-18.2: phase 2d on dev (post hoc). The selected cell is step 3,000 @ 0.5.
+  * No fragment spans remain.
+  * PPV rose to 0.934 (false positives fell from 108 to 15), but sensitivity fell to
+    0.542 and F1 is 0.686.
+  * The bar is no longer met: wrong 5.2%, abstain 3.7%.
+  * Why: in all 14 answerable reports that changed, 2c's only spans of the needed
+    criterion were partial words of the right word, and the hard rule dropped them.
+  * Ad (A's weights): PPV 0.953, sensitivity 0.471.
+  * Replay is identical, and the logits witnesses equal 2c's.
+* README 19 pre-registers phase 2e before any 2e score: majority-of-word snapping. It
+  also fixes which arm goes to the single test run.
+  * `ser_core.majority_snap` and `tag(..., majority)`.
+  * `run_a.py tag --majority-words`, which cannot be combined with `--whole-words`.
+  * Tests: worked examples, partial-word merging, and a 300-case property.
 
 * README 15.5 pre-registers the LLM arms before any model call:
   * B-direct: the model decides and quotes;
