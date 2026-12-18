@@ -113,13 +113,17 @@ The definitions are in a CDC MMWR report:
 * Gargano JW et al., "Use of mRNA COVID-19 Vaccine After Reports of Myocarditis Among
   Vaccine Recipients: Update from the Advisory Committee on Immunization Practices —
   United States, June 2021";
-* MMWR 2021;70(27):977–982;
-* the citation is to be confirmed against the document the owner supplies.
+* MMWR 2021;70(27):977–982, Table 1;
+* confirmed against the PDF the owner supplied on 2026-12-18. The PDF is pinned by
+  sha256 in `data/MANIFEST.json` and is not committed.
 
-The rulebook implements the definitions' **logic** as code and cites the source. The
-working transcription in 6.2 is a paraphrase from memory. This environment cannot fetch
-cdc.gov, so the owner supplies the published text. The transcription is then checked
-line by line against it before the rulebook freezes (6.4).
+The rulebook implements the definitions' **logic** as code and cites the source; it does
+not reproduce the table's wording.
+
+* **Phase 0.** The transcription was a paraphrase from memory, because this environment
+  cannot fetch cdc.gov.
+* **2026-12-18.** It was checked clause by clause against the owner-supplied table, and
+  seven divergences were corrected (6.5).
 
 ## 3. Feasibility (computed locally; counts only)
 
@@ -133,9 +137,29 @@ On the 2019 VAERS narratives, with a narrative-only screen, out of 50,742 report
 | myocarditis and troponin | 9 |
 
 2019 is far too small to train or evaluate on, which was expected: the mRNA vaccine
-reports start in 2021. Phase 1b computes the same counts on 2021 once the owner supplies
-the zip, and sizes the splits from them. If 2021 alone gives fewer than 1,500 screened
-reports, 2022 is added before any split is drawn.
+reports start in 2021.
+
+**2021** (the owner's zip, pinned in `data/MANIFEST.json`), using the same kind of
+narrative regexes and only the vaccine fields, not MedDRA:
+
+| | Reports |
+|---|---:|
+| all reports in the 2021 data file | 768,704 |
+| with a COVID-19 mRNA vaccine record (Pfizer-BioNTech or Moderna) | 660,536 |
+| ... whose narrative mentions myocarditis (or myo-, peri-myocarditis) | 2,962 |
+| ... pericarditis | 1,874 |
+| ... either | 4,317 |
+| ... myocarditis and troponin | 1,018 |
+| ... myocarditis and a cardiac MRI | 406 |
+| ... troponin | 2,655 |
+| ... chest pain, pressure, discomfort or tightness | 25,102 |
+| **pass the S-text screen (4.1)** | **7,064** |
+
+* **Narrative length** of screened reports: median 576 bytes, 90th percentile 2,990,
+  maximum 28,928.
+* **2022 is not needed.** 7,064 screened reports is above the 1,500 needed before any
+  split. This is a first approximation: the screen's lexicons are re-mined on train in
+  phase 1b, so the final count will differ.
 
 ## 4. Population and splits
 
@@ -172,12 +196,14 @@ computes (3.4 there).
 |---|---|
 | symptoms | `chest_pain`, `chest_pressure`, `dyspnea`, `pleuritic_pain`, `palpitations`, `syncope`; for children also `irritability`, `vomiting`, `poor_feeding`, `tachypnea`, `lethargy` |
 | tests | `troponin_test` (with subtype I, T, hs, unknown), `ecg`, `echo`, `cardiac_mri`, `biopsy`, `crp`, `esr`, `bnp` |
-| findings | `st_change`, `t_wave_change`, `pr_depression`, `arrhythmia`, `conduction_delay`, `reduced_function`, `wall_motion_abnormality`, `pericardial_effusion`, `pericardial_rub`, `lge` (late gadolinium enhancement), `myocardial_edema`, `histology_myocarditis`, `normal_result` |
+| ECG findings (the three myocarditis groups of 6.2, plus pericarditis) | `st_elevation`, `st_t_abnormality` (other ST-segment or T-wave changes), `pr_depression`, `arrhythmia` (atrial, supraventricular or ventricular; paroxysmal or sustained), `conduction_delay` (AV nodal or intraventricular) |
+| other findings | `reduced_function`, `wall_motion_abnormality`, `pericardial_effusion` (with "new or worsening" as an attribute), `pericardial_rub`, `mri_consistent` (the narrative says the MRI is consistent with myocarditis or meets Lake Louise criteria), `lge` (late gadolinium enhancement), `myocardial_edema`, `histology_myocarditis`, `autopsy`, `normal_result` |
 | values | `Quantity` nodes (a result or a reference limit), `TimeRef` nodes (dates, "day 2", "2 days after") |
 | events | `vaccine_dose` (with a dose number when stated), `symptom_onset`, `admission` |
 | statements | `dx_myocarditis`, `dx_pericarditis`, `dx_myopericarditis` (a clinician's diagnosis as reported); `elevated_word` ("elevated", "positive", "high") |
 | alternatives | `covid_infection`, `other_viral`, `coronary_disease`, `ischemia`, `autoimmune`, `drug_cause`, `other_cause` |
 | subjects | `Entity` nodes: `patient`, `other_person` |
+| structured fields | the age (`AGE_YRS`) and the vaccine fields are attached to the `Document` node as cited structured values. They have no narrative span: their provenance is the CSV field. |
 | abstention | `untyped` (ADJ-PROVENANCE-GRAPH 3.5) |
 
 ### 5.2 Edge relations (the task schema; V5 enforces the endpoint types)
@@ -202,42 +228,71 @@ ADJ109 5.1. History and family history are its `modality`.
 
 * **Input:** the verified graph, lowered to `node/6`, `value/3` and `edge/6`
   (ADJ-PROVENANCE-GRAPH 6).
-* **Output, myocarditis:** `confirmed`, `probable`, `not_a_case` or `insufficient(reason)`.
+* **Output, myocarditis:** `confirmed`, `probable`, `subclinical_confirmed`,
+  `subclinical_probable`, `not_a_case` or `insufficient(reason)` (6.2).
 * **Output, pericarditis:** `case`, `not_a_case` or `insufficient(reason)`.
 * **Myopericarditis:** reported when both meet.
 
-### 6.2 Working transcription (paraphrased; verified before freeze, 6.4)
+### 6.2 Transcription (paraphrased; checked against MMWR Table 1, see 6.5)
+
+The definitions are Table 1 of the MMWR report (2.4), with its footnotes. The
+paraphrase below was checked clause by clause against that table on 2026-12-18. The
+corrections are listed in 6.5.
 
 **Acute myocarditis, probable:**
 
-* ≥ 1 new or worsening symptom:
+* **Symptoms.** ≥ 1 new or worsening:
   * chest pain, pressure or discomfort;
-  * shortness of breath or pain on breathing;
+  * dyspnea, shortness of breath, or pain with breathing;
   * palpitations;
-  * syncope;
-  * in children, also the listed nonspecific symptoms;
-* **and** ≥ 1 new finding:
-  * troponin above the upper limit of normal;
-  * ECG or rhythm-monitoring findings consistent with myocarditis;
-  * abnormal cardiac function or wall motion on echocardiogram;
-  * cardiac MRI findings consistent with myocarditis;
-* **and** no other identifiable cause.
+  * syncope.
+
+  **Or**, for infants and children aged < 12 years, ≥ 2 of: irritability, vomiting,
+  poor feeding, tachypnea, lethargy.
+* **And** ≥ 1 new finding:
+  * troponin above the upper limit of normal (any type of troponin);
+  * abnormal ECG or rhythm-monitoring findings consistent with myocarditis, meaning
+    ≥ 1 of:
+    * ST-segment or T-wave abnormalities;
+    * paroxysmal or sustained atrial, supraventricular or ventricular arrhythmias;
+    * AV nodal conduction delays or intraventricular conduction defects;
+  * abnormal cardiac function or wall-motion abnormalities on echocardiogram;
+  * cardiac MRI findings consistent with myocarditis (original or revised Lake Louise
+    criteria).
+* **And** no other identifiable cause of the symptoms and findings.
 
 **Acute myocarditis, confirmed:**
 
-* the symptoms above;
-* **and** either:
-  * histopathological confirmation; or
-  * cardiac MRI findings consistent with myocarditis **together with** troponin above
-    the upper limit of normal;
-* **and** no other identifiable cause.
+* the same symptoms (including the child alternative);
+* **and** ≥ 1 new finding of:
+  * histopathologic confirmation of myocarditis (Dallas criteria); or
+  * cardiac MRI findings consistent with myocarditis **in the presence of** troponin
+    above the upper limit of normal;
+* **and** no other identifiable cause of the symptoms and findings.
 
-**Acute pericarditis:** ≥ 2 of:
+**Footnotes that become rules:**
 
-* acute chest pain of the pericardial type;
-* a pericardial rub;
-* new ST elevation or PR depression;
-* a new or worsening pericardial effusion on echo or MRI.
+* **Subclinical.** A person who lacks the listed symptoms but meets the other criteria
+  may be classified as **subclinical** myocarditis, probable or confirmed.
+* **Autopsy.** An autopsy case may be classified as confirmed on histopathology alone, if
+  there is no other identifiable cause.
+
+**Acute pericarditis:** ≥ 2 new or worsening of:
+
+* acute chest pain. It is typically worse lying down, on deep inspiration or with
+  cough, and relieved by sitting up or leaning forward, but other types of chest pain
+  can occur. **The pain's character is not required.**
+* a pericardial rub on exam;
+* new ST elevation or PR depression on EKG;
+* a new or worsening pericardial effusion on echocardiogram or MRI.
+
+**Myopericarditis:** may be used for patients who meet the criteria for both.
+
+**Outputs, revised accordingly:**
+
+* myocarditis: `confirmed`, `probable`, `subclinical_confirmed`, `subclinical_probable`,
+  `not_a_case` or `insufficient(reason)`;
+* pericarditis: as in 6.1.
 
 ### 6.3 Points that need clinicians' policy (defaults stated; clinicians decide)
 
@@ -250,20 +305,39 @@ blast radius (11).
 | **Troponin with no stated limit** | "Above the limit" needs one of: a stated reference limit and a solver-proved comparison in the same dimension; or a narrative `elevated_word` qualifying the test. A bare number is not enough. | `insufficient(troponin_limit_unknown)` |
 | **Assay-specific default limits** | none. A table of default limits by assay is a clinician decision, added as cited facts if they choose. | — |
 | **"No other identifiable cause"** | met unless an affirmed, patient-subject alternative cause is documented. The derivation states "no alternative cause documented", so the reader sees it is absence, not exclusion. | `insufficient(alternative_cause_uncertain)` when an alternative is mentioned as uncertain |
-| **ECG or MRI "consistent with" myocarditis** | the finding types in 5.1 count; the mapping table is clinician-owned | `insufficient(finding_unclear)` for an `untyped` mention attached to an ECG or MRI |
+| **ECG "consistent with" myocarditis** | the three groups in 6.2, as typed in 5.1 | `insufficient(finding_unclear)` for an `untyped` mention attached to an ECG |
+| **MRI "consistent with" myocarditis** | the narrative's own statement that the MRI is consistent with myocarditis or meets Lake Louise criteria; a bare LGE or edema mention does not count until the clinicians decide | `insufficient(mri_unclear)` |
 | **Onset window** | the definitions have none. Time from dose to onset is computed when both dates are cited and is reported. A window filter (primary: 0–7 days) is a separate, labelled analysis, never part of the grade. | — |
 
 ### 6.4 Verification and two implementations
 
-* **The transcription check.** Before the freeze, every clause of 6.2 is checked against
-  the published text the owner supplies. Every divergence is fixed and listed in the
-  changelog. This is a gate.
+* **The transcription check.** Every clause of 6.2 is checked against the published
+  table, and every divergence is fixed and listed (6.5). This gate passed on
+  2026-12-18. It is re-run if the table is ever re-read or the rules change.
 * **Two implementations.** As in ADJ109 5.3 and ADJ108 5.4, the rules are written in
   Adj-Lang (`rulebook/myocarditis.adj`, using `adj-constraint-solver` for comparisons and
   dates) and as a Python reference.
 * **The equivalence test** enumerates bounded graphs (up to 4 findings, 2 values and
   2 dates per report) and requires identical outputs and derivations. A negative
   control (one rule broken on purpose) must fail it.
+
+### 6.5 What the check against the published table changed
+
+The phase-0 paraphrase was written from memory. Against MMWR Table 1:
+
+| # | Phase-0 paraphrase | Published table | Effect on the rulebook |
+|---|---|---|---|
+| 1 | "in children, also the listed nonspecific symptoms" | infants and children **< 12 years** may **instead** have **≥ 2** of irritability, vomiting, poor feeding, tachypnea, lethargy | an age test from the structured `AGE_YRS` field, and a count of ≥ 2; one nonspecific symptom is not enough |
+| 2 | pericarditis: "acute chest pain of the pericardial type" | **acute chest pain**; the pericardial character is typical, not required | any acute chest pain counts toward pericarditis; the character is recorded but not tested |
+| 3 | (missing) | the subclinical category for people without the symptoms | two new outputs, `subclinical_probable` and `subclinical_confirmed` |
+| 4 | (missing) | autopsy cases confirmed on histopathology alone | an autopsy route to `confirmed` |
+| 5 | "ECG findings consistent with myocarditis" | three named groups of ECG or rhythm findings (6.2) | the finding vocabulary is split to match (5.1) |
+| 6 | "cardiac MRI findings consistent with myocarditis" | the original **or** revised Lake Louise criteria | the narrative's own statement ("consistent with myocarditis", "meets Lake Louise criteria") counts; whether a bare LGE or edema finding counts is a clinician policy point (6.3) |
+| 7 | "no other identifiable cause" | "no other identifiable cause **of the symptoms and findings**" | wording only; the 6.3 default is unchanged |
+
+The report also supports the 6.3 onset window. CDC's reporting rates used onset within
+7 days after dose 2, and 92% of the cases that met the definitions had onset within
+7 days. The window remains a separate, labelled analysis filter.
 
 ## 7. Labels
 
