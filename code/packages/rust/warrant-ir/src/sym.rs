@@ -1,6 +1,7 @@
 //! Symbolic execution of WIR and bit-precise proofs (VER00 §7.6.2, VER19, VER-P024).
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::fmt::{self, Write as _};
 
 use bit_blaster::aig::{Aig, Edge, Node};
 use bit_blaster::bv::{self, BitVec};
@@ -11,6 +12,416 @@ use crate::ast::{
     BinaryOp, BlockId, Function, ProvenanceId, UnaryOp, VarId, WirExpr, WirInst, WirTerminator,
     WirType,
 };
+
+/// Retained proof bytes for a WIR equivalence obligation.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct EquivalenceProofArtifact {
+    /// Versioned artifact schema.
+    pub schema: String,
+    /// Commitment to the exact function encoding and DIMACS bytes.
+    pub obligation_identity: [u8; 32],
+    /// Description of how the mismatch miter was encoded.
+    pub miter_kind: EquivalenceMiterKind,
+    /// `{function:#?}` encoding of the selected WIR function.
+    pub function_encoding: String,
+    /// Exact DIMACS text supplied to the DRAT checker.
+    pub dimacs: String,
+    /// Exact DRAT text emitted by the solver.
+    pub drat: String,
+}
+
+/// Structural class of the mismatch miter.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EquivalenceMiterKind {
+    /// Mismatch simplified to false and is represented by contradictory CNF.
+    StructurallyFalse,
+    /// Mismatch required Tseitin bit-blasting.
+    BitBlasted,
+}
+
+/// Result from producing a retained equivalence proof.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EquivalenceProofResult {
+    /// The exact WIR obligation and artifact passed the DRAT kernel.
+    Proved(EquivalenceProofArtifact),
+    /// A satisfying mismatch and its input assignment.
+    Falsified { counterexample: Vec<(String, u128)> },
+    /// The obligation could not be certified.
+    Unknown(String),
+}
+
+/// Rejection reason from independent artifact verification.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum EquivalenceArtifactError {
+    /// Artifact schema is unsupported.
+    UnsupportedSchema,
+    /// Expected WIR function or DIMACS bytes differ from the artifact.
+    WrongObligation,
+    /// Miter kind differs from the independently reconstructed expectation.
+    WrongMiterKind,
+    /// An artifact input exceeds the configured pre-parse byte limit.
+    LimitExceeded {
+        /// Which input exceeded its configured limit.
+        resource: &'static str,
+        /// Maximum admitted bytes.
+        maximum: usize,
+        /// Observed byte count, or `maximum + 1` when bounded formatting stopped early.
+        actual: usize,
+    },
+    /// The DRAT kernel rejected the formula/proof pair.
+    KernelRejected(String),
+}
+
+/// Finite byte and record limits applied before artifact comparison, formatting,
+/// hashing, or parsing. These limits bound the DRAT checker's parse allocations.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct EquivalenceArtifactLimits {
+    /// Maximum WIR function encoding bytes.
+    pub max_function_encoding_bytes: usize,
+    /// Maximum DIMACS formula bytes.
+    pub max_dimacs_bytes: usize,
+    /// Maximum DRAT proof bytes.
+    pub max_drat_bytes: usize,
+    /// Maximum DIMACS clause records, including empty clauses.
+    pub max_formula_clauses: usize,
+    /// Maximum total nonzero DIMACS literal tokens.
+    pub max_formula_literals: usize,
+    /// Maximum DRAT proof steps, including empty clauses.
+    pub max_proof_steps: usize,
+    /// Maximum total nonzero DRAT literal tokens.
+    pub max_proof_literals: usize,
+}
+
+impl Default for EquivalenceArtifactLimits {
+    fn default() -> Self {
+        Self {
+            max_function_encoding_bytes: 1_048_576,
+            max_dimacs_bytes: 8_388_608,
+            max_drat_bytes: 16_777_216,
+            max_formula_clauses: 50_000,
+            max_formula_literals: 250_000,
+            max_proof_steps: 50_000,
+            max_proof_literals: 250_000,
+        }
+    }
+}
+
+const EQUIVALENCE_ARTIFACT_SCHEMA: &str = "wir-equivalence-proof-v1";
+
+/// Maximum WIR blocks admitted by the retained-artifact complete-path preflight.
+const MAX_ARTIFACT_CFG_BLOCKS: usize = 4_096;
+
+/// Reject artifact queries whose entry-reachable WIR graph has a non-returning
+/// terminal or an invalid edge. Branch edges are both considered reachable;
+/// this is deliberately conservative and does not try to solve path conditions.
+fn artifact_cfg_preflight(func: &Function) -> Result<(), String> {
+    if func.blocks.is_empty() {
+        return Err("function CFG has no entry block".into());
+    }
+    if func.blocks.len() > MAX_ARTIFACT_CFG_BLOCKS {
+        return Err(format!(
+            "function CFG has {} blocks; limit is {}",
+            func.blocks.len(),
+            MAX_ARTIFACT_CFG_BLOCKS
+        ));
+    }
+
+    let mut indices = BTreeMap::new();
+    for (index, block) in func.blocks.iter().enumerate() {
+        if indices.insert(block.id.0, index).is_some() {
+            return Err(format!(
+                "function CFG has duplicate block id {}",
+                block.id.0
+            ));
+        }
+    }
+
+    for block in &func.blocks {
+        let targets: [Option<BlockId>; 2] = match &block.terminator {
+            WirTerminator::Jump(target) => [Some(*target), None],
+            WirTerminator::Branch {
+                then_block,
+                else_block,
+                ..
+            } => [Some(*then_block), Some(*else_block)],
+            WirTerminator::Return(_) | WirTerminator::Trap(_) | WirTerminator::Unreachable => {
+                [None, None]
+            }
+        };
+        for target in targets.into_iter().flatten() {
+            if !indices.contains_key(&target.0) {
+                return Err(format!(
+                    "block {} references missing block id {}",
+                    block.id.0, target.0
+                ));
+            }
+        }
+    }
+
+    let mut visited = vec![false; func.blocks.len()];
+    let mut pending = VecDeque::new();
+    pending.push_back(func.blocks[0].id.0);
+    while let Some(id) = pending.pop_front() {
+        let Some(&index) = indices.get(&id) else {
+            return Err(format!("function CFG references missing block id {id}"));
+        };
+        if std::mem::replace(&mut visited[index], true) {
+            continue;
+        }
+        let block = &func.blocks[index];
+        match &block.terminator {
+            WirTerminator::Return(Some(_)) | WirTerminator::Trap(_) => {}
+            WirTerminator::Return(None) => {
+                return Err(format!("reachable block {id} returns without a value"));
+            }
+            WirTerminator::Unreachable => {
+                return Err(format!("reachable block {id} terminates as unreachable"));
+            }
+            WirTerminator::Jump(target) => pending.push_back(target.0),
+            WirTerminator::Branch {
+                then_block,
+                else_block,
+                ..
+            } => {
+                pending.push_back(then_block.0);
+                pending.push_back(else_block.0);
+            }
+        }
+    }
+    Ok(())
+}
+
+fn equivalence_obligation_identity(function_encoding: &str, dimacs: &str) -> [u8; 32] {
+    let mut hasher = coding_adventures_sha256::Sha256Hasher::new();
+    hasher.update(b"WIR-EQUIV-PROOF-V1\0");
+    hasher.update(&(function_encoding.len() as u64).to_le_bytes());
+    hasher.update(function_encoding.as_bytes());
+    hasher.update(&(dimacs.len() as u64).to_le_bytes());
+    hasher.update(dimacs.as_bytes());
+    hasher.digest()
+}
+
+struct BoundedFunctionEncoding {
+    text: String,
+    maximum: usize,
+}
+
+impl fmt::Write for BoundedFunctionEncoding {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        if self.text.len().saturating_add(text.len()) > self.maximum {
+            return Err(fmt::Error);
+        }
+        self.text.push_str(text);
+        Ok(())
+    }
+}
+
+fn check_artifact_size(
+    resource: &'static str,
+    actual: usize,
+    maximum: usize,
+) -> Result<(), EquivalenceArtifactError> {
+    if actual > maximum {
+        Err(EquivalenceArtifactError::LimitExceeded {
+            resource,
+            maximum,
+            actual,
+        })
+    } else {
+        Ok(())
+    }
+}
+
+fn admit_record(
+    resource: &'static str,
+    count: &mut usize,
+    maximum: usize,
+) -> Result<(), EquivalenceArtifactError> {
+    *count = count.saturating_add(1);
+    check_artifact_size(resource, *count, maximum)
+}
+
+fn canonical_count(token: &str) -> Option<usize> {
+    if token.is_empty()
+        || !token.bytes().all(|byte| byte.is_ascii_digit())
+        || (token.len() > 1 && token.starts_with('0'))
+    {
+        return None;
+    }
+    token.parse().ok()
+}
+
+/// Count parser records without allocating. The token rules mirror the
+/// independent kernel's `content_lines`/`split_whitespace` record boundaries;
+/// semantic token validation is still delegated to `drat-check` after quotas.
+fn preflight_kernel_records(
+    dimacs: &str,
+    drat: &str,
+    limits: EquivalenceArtifactLimits,
+) -> Result<(), EquivalenceArtifactError> {
+    let mut formula_clauses = 0usize;
+    let mut formula_literals = 0usize;
+    for line in dimacs.lines() {
+        let line = line.trim();
+        if line == "%" {
+            break;
+        }
+        if line.is_empty() || line.starts_with('c') {
+            continue;
+        }
+        if line.starts_with('p') {
+            let mut fields = line.split_whitespace();
+            let first = fields.next();
+            let second = fields.next();
+            let variables = fields.next().and_then(canonical_count);
+            let clauses = fields.next().and_then(canonical_count);
+            if fields.next().is_some() {
+                return Err(EquivalenceArtifactError::LimitExceeded {
+                    resource: "DIMACS header tokens",
+                    maximum: 4,
+                    actual: 5,
+                });
+            }
+            if first == Some("p") && second == Some("cnf") {
+                if let (Some(variables), Some(clauses)) = (variables, clauses) {
+                    check_artifact_size(
+                        "declared DIMACS variables",
+                        variables,
+                        drat_check::DEFAULT_MAX_VARS,
+                    )?;
+                    check_artifact_size(
+                        "declared DIMACS clauses",
+                        clauses,
+                        limits.max_formula_clauses,
+                    )?;
+                }
+            }
+            continue;
+        }
+        for token in line.split_whitespace() {
+            if token == "0" {
+                admit_record(
+                    "DIMACS clauses",
+                    &mut formula_clauses,
+                    limits.max_formula_clauses,
+                )?;
+            } else {
+                admit_record(
+                    "DIMACS literals",
+                    &mut formula_literals,
+                    limits.max_formula_literals,
+                )?;
+            }
+        }
+    }
+    let mut proof_steps = 0usize;
+    let mut proof_literals = 0usize;
+    for line in drat.lines() {
+        let line = line.trim();
+        if line.is_empty() || line.starts_with('c') {
+            continue;
+        }
+        for token in line.split_whitespace() {
+            if token == "d" {
+                continue;
+            }
+            if token == "0" {
+                admit_record("DRAT steps", &mut proof_steps, limits.max_proof_steps)?;
+            } else {
+                admit_record(
+                    "DRAT literals",
+                    &mut proof_literals,
+                    limits.max_proof_literals,
+                )?;
+            }
+        }
+    }
+    Ok(())
+}
+
+/// Verify a retained artifact against independently reconstructed WIR inputs.
+///
+/// The caller supplies the expected formula and miter kind from its own WIR
+/// and model inputs. This function compares those values exactly, recomputes
+/// the commitment, then invokes only the separate DRAT kernel (not the solver).
+pub fn verify_equivalence_artifact(
+    expected_function: &Function,
+    expected_dimacs: &str,
+    expected_miter_kind: EquivalenceMiterKind,
+    artifact: &EquivalenceProofArtifact,
+) -> Result<(), EquivalenceArtifactError> {
+    verify_equivalence_artifact_with_limits(
+        expected_function,
+        expected_dimacs,
+        expected_miter_kind,
+        artifact,
+        EquivalenceArtifactLimits::default(),
+    )
+}
+
+/// Verify an artifact with caller-selected input byte limits.
+///
+/// Every supplied string is length-checked before expected-function formatting,
+/// identity hashing, or kernel parsing. `drat-check` retains its own variable
+/// and proof-work limits after this admission check.
+pub fn verify_equivalence_artifact_with_limits(
+    expected_function: &Function,
+    expected_dimacs: &str,
+    expected_miter_kind: EquivalenceMiterKind,
+    artifact: &EquivalenceProofArtifact,
+    limits: EquivalenceArtifactLimits,
+) -> Result<(), EquivalenceArtifactError> {
+    check_artifact_size(
+        "artifact schema",
+        artifact.schema.len(),
+        EQUIVALENCE_ARTIFACT_SCHEMA.len(),
+    )?;
+    if artifact.schema != EQUIVALENCE_ARTIFACT_SCHEMA {
+        return Err(EquivalenceArtifactError::UnsupportedSchema);
+    }
+    check_artifact_size(
+        "function encoding",
+        artifact.function_encoding.len(),
+        limits.max_function_encoding_bytes,
+    )?;
+    check_artifact_size(
+        "expected DIMACS",
+        expected_dimacs.len(),
+        limits.max_dimacs_bytes,
+    )?;
+    check_artifact_size(
+        "artifact DIMACS",
+        artifact.dimacs.len(),
+        limits.max_dimacs_bytes,
+    )?;
+    check_artifact_size("DRAT proof", artifact.drat.len(), limits.max_drat_bytes)?;
+    preflight_kernel_records(&artifact.dimacs, &artifact.drat, limits)?;
+
+    let mut bounded_encoding = BoundedFunctionEncoding {
+        text: String::new(),
+        maximum: limits.max_function_encoding_bytes,
+    };
+    if write!(&mut bounded_encoding, "{expected_function:#?}").is_err() {
+        return Err(EquivalenceArtifactError::LimitExceeded {
+            resource: "expected function encoding",
+            maximum: limits.max_function_encoding_bytes,
+            actual: limits.max_function_encoding_bytes.saturating_add(1),
+        });
+    }
+    let encoding = bounded_encoding.text;
+    if artifact.function_encoding != encoding || artifact.dimacs != expected_dimacs {
+        return Err(EquivalenceArtifactError::WrongObligation);
+    }
+    if artifact.miter_kind != expected_miter_kind {
+        return Err(EquivalenceArtifactError::WrongMiterKind);
+    }
+    if artifact.obligation_identity != equivalence_obligation_identity(&encoding, expected_dimacs) {
+        return Err(EquivalenceArtifactError::WrongObligation);
+    }
+    drat_check::check(&artifact.dimacs, &artifact.drat)
+        .map(|_| ())
+        .map_err(|error| EquivalenceArtifactError::KernelRejected(error.to_string()))
+}
 
 /// Extract concrete `u128` integer from a `BitVec` if all its bits are constant.
 pub fn bitvec_concrete_u128(bv: &BitVec) -> Option<u128> {
@@ -985,6 +1396,182 @@ impl Prover {
     pub fn with_config(config: SymbolicConfig) -> Self {
         Self {
             executor: SymbolicExecutor::with_config(config),
+        }
+    }
+
+    /// Prove equivalence and retain exact DIMACS and DRAT proof bytes.
+    ///
+    /// Structurally false miters are represented by an explicit contradictory
+    /// CNF and labeled separately. Every `Proved` result contains a proof that
+    /// has already passed the independent `drat-check` kernel.
+    pub fn prove_equivalence_with_artifact<F>(
+        &mut self,
+        func: &Function,
+        args: Vec<SymVal>,
+        initial_memory: SymMemory,
+        spec_builder: F,
+    ) -> EquivalenceProofResult
+    where
+        F: FnOnce(&mut Aig, &[SymVal], &SymMemory) -> Result<SymVal, SymbolicError>,
+    {
+        if let Err(reason) = artifact_cfg_preflight(func) {
+            return EquivalenceProofResult::Unknown(format!(
+                "Artifact CFG preflight failed: {reason}"
+            ));
+        }
+        let specification = match spec_builder(&mut self.executor.aig, &args, &initial_memory) {
+            Ok(value) => value,
+            Err(error) => {
+                return EquivalenceProofResult::Unknown(format!("Spec builder error: {error}"))
+            }
+        };
+        let outcomes = match self.executor.execute_function(func, args, initial_memory) {
+            Ok(value) => value,
+            Err(error) => {
+                return EquivalenceProofResult::Unknown(format!(
+                    "Symbolic execution error: {error}"
+                ))
+            }
+        };
+        if outcomes
+            .iter()
+            .any(|outcome| outcome.bounded || outcome.return_val.is_none())
+        {
+            return EquivalenceProofResult::Unknown(
+                "A path was loop-bounded or did not return; this API certifies complete paths only"
+                    .into(),
+            );
+        }
+        let mut mismatch_paths = Vec::new();
+        for outcome in outcomes {
+            let Some(returned) = outcome.return_val else {
+                continue;
+            };
+            let equal = match (&returned, &specification) {
+                (SymVal::Bool(left), SymVal::Bool(right)) => self.executor.aig.xnor(*left, *right),
+                _ => {
+                    let left = match returned.to_bits() {
+                        Ok(value) => value,
+                        Err(error) => {
+                            return EquivalenceProofResult::Unknown(format!(
+                                "Return value error: {error}"
+                            ))
+                        }
+                    };
+                    let right = match specification.to_bits() {
+                        Ok(value) => value,
+                        Err(error) => {
+                            return EquivalenceProofResult::Unknown(format!(
+                                "Specification error: {error}"
+                            ))
+                        }
+                    };
+                    if left.width() != right.width() {
+                        return EquivalenceProofResult::Unknown(format!(
+                            "Return width mismatch: implementation {}, specification {}",
+                            left.width(),
+                            right.width()
+                        ));
+                    }
+                    bv::eq(&mut self.executor.aig, &left, &right)
+                }
+            };
+            let mut path = outcome.path_condition;
+            path.push(!equal);
+            mismatch_paths.push(self.executor.aig.and_all(&path));
+        }
+        if mismatch_paths.is_empty() {
+            return EquivalenceProofResult::Unknown("No executable paths returned".into());
+        }
+        let mismatch = self.executor.aig.or_all(&mismatch_paths);
+        let miter_kind = if mismatch == Edge::FALSE {
+            EquivalenceMiterKind::StructurallyFalse
+        } else {
+            EquivalenceMiterKind::BitBlasted
+        };
+        let mut cnf = Cnf::new(0);
+        let mut tseitin = Tseitin::new();
+        if miter_kind == EquivalenceMiterKind::StructurallyFalse {
+            cnf = Cnf::new(1);
+            cnf.add_clause(&[cdcl_sat::Lit::from_dimacs(1).unwrap()]);
+            cnf.add_clause(&[cdcl_sat::Lit::from_dimacs(-1).unwrap()]);
+        } else {
+            tseitin.assert_true(&self.executor.aig, mismatch, &mut cnf);
+        }
+        let mut solver = Solver::from_cnf_with_proof(&cnf);
+        if let Some(budget) = self.executor.config.solver_conflict_budget {
+            solver.set_conflict_budget(Some(budget));
+        }
+        match solver.solve() {
+            SolveResult::Unsat => {
+                let Some(proof) = solver.proof() else {
+                    return EquivalenceProofResult::Unknown(
+                        "No DRAT proof generated for UNSAT".into(),
+                    );
+                };
+                let dimacs = cdcl_sat::write_dimacs(&cnf);
+                let drat = proof.to_drat_text();
+                let limits = EquivalenceArtifactLimits::default();
+                if let Err(error) =
+                    check_artifact_size("DIMACS formula", dimacs.len(), limits.max_dimacs_bytes)
+                {
+                    return EquivalenceProofResult::Unknown(format!("{error:?}"));
+                }
+                if let Err(error) =
+                    check_artifact_size("DRAT proof", drat.len(), limits.max_drat_bytes)
+                {
+                    return EquivalenceProofResult::Unknown(format!("{error:?}"));
+                }
+                if let Err(error) = drat_check::check(&dimacs, &drat) {
+                    return EquivalenceProofResult::Unknown(format!(
+                        "DRAT proof rejected: {error}"
+                    ));
+                }
+                let mut bounded_encoding = BoundedFunctionEncoding {
+                    text: String::new(),
+                    maximum: limits.max_function_encoding_bytes,
+                };
+                if write!(&mut bounded_encoding, "{func:#?}").is_err() {
+                    return EquivalenceProofResult::Unknown(
+                        "Function encoding exceeds the artifact byte limit".into(),
+                    );
+                }
+                let function_encoding = bounded_encoding.text;
+                EquivalenceProofResult::Proved(EquivalenceProofArtifact {
+                    schema: EQUIVALENCE_ARTIFACT_SCHEMA.into(),
+                    obligation_identity: equivalence_obligation_identity(
+                        &function_encoding,
+                        &dimacs,
+                    ),
+                    miter_kind,
+                    function_encoding,
+                    dimacs,
+                    drat,
+                })
+            }
+            SolveResult::Sat => {
+                let model = solver.model();
+                let mut counterexample = Vec::new();
+                for (name, bits) in &self.executor.input_vars {
+                    let mut value = 0u128;
+                    for (index, edge) in bits.bits.iter().enumerate() {
+                        if let Node::Input(input_index) = self.executor.aig.node(edge.node()) {
+                            if let Some(bit) =
+                                tseitin.input_value(&self.executor.aig, input_index, model)
+                            {
+                                if bit ^ edge.is_complemented() && index < 128 {
+                                    value |= 1 << index;
+                                }
+                            }
+                        }
+                    }
+                    counterexample.push((name.clone(), value));
+                }
+                EquivalenceProofResult::Falsified { counterexample }
+            }
+            SolveResult::Unknown => {
+                EquivalenceProofResult::Unknown("SAT solver search limit exceeded".into())
+            }
         }
     }
 
