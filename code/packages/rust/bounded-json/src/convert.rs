@@ -466,12 +466,15 @@ macro_rules! impl_json_enum {
 /// ```
 ///
 /// Unit encodes as `{"tag":wire}`; newtype inlines the inner
-/// object's members plus the tag (the inner MUST serialize to an
-/// object — anything else is a schema-author bug and panics, the
-/// loud equivalent of serde's compile-time rejection); struct
-/// encodes the tag plus inline fields (same field kinds as
-/// [`impl_json_struct`]). Groups after `units` are optional, but a
-/// present group needs at least its braces.
+/// object's members plus the tag. The inner type MUST serialize to
+/// an object for EVERY value it can hold — anything else is a
+/// schema-author bug and panics (the loud equivalent of serde's
+/// compile-time rejection). In particular, never use a
+/// data-shaped inner (`JsonValue`, `Vec`, scalars): a runtime
+/// value of the wrong shape would panic on attacker-influenced
+/// data. Struct encodes the tag plus inline fields (same field
+/// kinds as [`impl_json_struct`]). Groups after `units` are
+/// optional, but a present group needs at least its braces.
 #[macro_export]
 macro_rules! impl_json_tagged_enum {
     (enum $name:ident : $tag:literal {
@@ -496,8 +499,10 @@ macro_rules! impl_json_tagged_enum {
                                     members.extend(pairs);
                                     members.push(($tag.to_string(), $crate::JsonValue::String($nw.to_string())));
                                 }
-                                other => panic!(
-                                    "tagged newtype inner must serialize to object, got {other:?}"
+                                // No value echo: the payload could carry
+                                // attacker-influenced data into logs.
+                                _ => panic!(
+                                    "tagged newtype inner must serialize to object"
                                 ),
                             }
                         }
