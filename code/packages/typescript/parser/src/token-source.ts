@@ -61,6 +61,12 @@ export interface ResumableLexer<S> {
   restore(state: S): void;
   /** Lex one token, in `mode` instead of the active one when given. */
   nextToken(mode?: string | null): Token;
+  /**
+   * Characters of the source consumed so far. Lexing a token must not
+   * move it backwards; `restore` moves it to the snapshot's position.
+   * Token sources charge each token by how far it moved.
+   */
+  offset(): number;
 }
 
 /** What undoing one accepted re-read needs: the index and the old overrides. */
@@ -94,9 +100,12 @@ export interface TokenSource {
   relexableCount(): number;
   /** Distinct token indices lexed so far (one past the highest); sizes the work budget. */
   tokensSeen(): number;
+  /** The furthest source offset lexed so far; sizes the work budget too. */
+  charsSeen(): number;
   /**
    * Work done so far, counted against the work budget: every token lexed
-   * (re-lexing and peeks included) and every override entry moved by
+   * (re-lexing and peeks included) plus the characters it consumed, every
+   * token taken from the reading cache, and every override entry moved by
    * `relexAt` or `undo`. A source must count all of its work that grows
    * with the input here, or the budget cannot bound it.
    */
@@ -123,8 +132,21 @@ export class LexerTokenSource<S> implements TokenSource {
    */
   private readonly overrideAt: number[] = [];
   private readonly overrideMode: string[] = [];
-  /** Work so far: nextToken calls plus override entries moved. */
+  /** Work so far: tokens lexed and characters consumed, readings reused, overrides moved. */
   private work = 0;
+  /** The furthest source offset lexed. */
+  private charHigh = 0;
+  /**
+   * Readings already lexed at index i, by mode (null for the default),
+   * with the lexer state after each. A reading depends only on the state
+   * before token i, which changes only when an override before i does; so
+   * entries survive a truncate at i and are dropped past it. Without this,
+   * a parser that kept trying one position re-did the lexer's work there
+   * every time: skipping a megabyte of whitespace, or a pattern scanning
+   * to the end of the input and failing, for one unit of work each
+   * (fifth security review: 24 s for 1 MB at 7% of the budget).
+   */
+  private readonly readings: Array<Map<string | null, { token: Token; after: S }> | undefined> = [];
   /** Index of the EOF token in the buffer, or -1 if not reached. */
   private eofIndex = -1;
   /** One past the highest index ever lexed; refills below it are not new. */
@@ -170,9 +192,8 @@ export class LexerTokenSource<S> implements TokenSource {
     // nothing the next fill depends on.
     const resume = this.lexer.snapshot();
     this.lexer.restore(before);
-    const token = this.lexer.nextToken(mode);
+    const token = this.lex(index, mode, true);
     this.lexer.restore(resume);
-    this.work += 1;
     return token;
   }
 
@@ -198,14 +219,58 @@ export class LexerTokenSource<S> implements TokenSource {
     return this.work;
   }
 
+  charsSeen(): number {
+    return this.charHigh;
+  }
+
+  /**
+   * Lex token `at` in `mode` from the lexer's current state, which must be
+   * the state before token `at`. A reading already in the cache is reused
+   * (one unit of work); otherwise lexing costs one unit plus the
+   * characters consumed. Readings of tokens that may be re-read are cached.
+   */
+  private lex(at: number, mode: string | null, cache: boolean): Token {
+    const known = this.readings[at]?.get(mode);
+    if (known !== undefined) {
+      this.lexer.restore(known.after);
+      this.work += 1;
+      return known.token;
+    }
+    const start = this.offset();
+    const token = this.lexer.nextToken(mode);
+    const end = this.offset();
+    if (end < start) {
+      throw new Error(`ResumableLexer.offset() moved backwards (${start} -> ${end})`);
+    }
+    this.work += 1 + (end - start);
+    if (end > this.charHigh) this.charHigh = end;
+    if (cache || this.relexable.has(token.type)) {
+      let byMode = this.readings[at];
+      if (byMode === undefined) {
+        byMode = new Map();
+        this.readings[at] = byMode;
+      }
+      byMode.set(mode, { token, after: this.lexer.snapshot() });
+    }
+    return token;
+  }
+
+  /** The lexer's offset, checked: a bad value would break the accounting. */
+  private offset(): number {
+    const at = this.lexer.offset();
+    if (!Number.isSafeInteger(at) || at < 0) {
+      throw new Error(`ResumableLexer.offset() returned ${String(at)}`);
+    }
+    return at;
+  }
+
   /** Lex until the buffer holds `index` or EOF. */
   private fill(index: number): void {
     while (this.buffer.length <= index && this.eofIndex < 0) {
       const at = this.buffer.length;
       const before = this.lexer.snapshot();
       const mode = this.modeAt(at);
-      const token = this.lexer.nextToken(mode);
-      this.work += 1;
+      const token = this.lex(at, mode, mode !== null);
       this.buffer.push(token);
       const kindRelexable = this.relexable.has(token.type);
       if (kindRelexable || mode !== null) {
@@ -233,6 +298,8 @@ export class LexerTokenSource<S> implements TokenSource {
     this.lexer.restore(before);
     this.buffer.length = index;
     if (this.snapshots.length > index) this.snapshots.length = index;
+    // Readings at `index` are still valid: the state before it is unchanged.
+    if (this.readings.length > index + 1) this.readings.length = index + 1;
     if (this.eofIndex >= index) this.eofIndex = -1;
   }
 

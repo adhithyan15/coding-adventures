@@ -75,6 +75,7 @@ export {
   RELEX_CAP_FACTOR,
   RELEX_CAP_BASE,
   RELEX_WORK_FACTOR,
+  RELEX_CHAR_FACTOR,
   RELEX_WORK_BASE,
 } from "./grammar-parser.js";
 

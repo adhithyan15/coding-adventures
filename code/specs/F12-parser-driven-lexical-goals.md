@@ -176,6 +176,15 @@ is no longer trusted. The parser is the authority.
   moved every live override after *i* twice: a walk that tried a re-read at
   each of n tokens below n accepted ones cost O(n²), 28 s for 16 KB in the
   TS port's fourth security review.)
+- **Reading cache.** A reading of token *i* depends only on the lexer state
+  before *i*, which changes only when an override before *i* does. The
+  source keeps each reading of a token that may be re-read, by mode, with
+  the lexer state after it, and drops readings past *i* when it truncates
+  at *i*. Retrying a position, peeking then committing, and re-reading after
+  an undo reuse them, so the lexer's work at one position (a megabyte of
+  whitespace before the token, a pattern that scans to the end and fails)
+  is done once. (Fifth security review: without it, the grow loop's retry at
+  one position redid that work each time; 1 MB took 24 s.)
 - Positions stay token indices. AST positions come from token line and column
   as today.
 
@@ -252,16 +261,24 @@ into code.
   a **work budget** bounds the total too. It is one counter: once a parse
   has re-read anything, every element match (rule calls and memo hits
   included), every node rebuilt from the memo, every skipped newline, every
-  token lexed or peeked, every override entry moved, and every memo bucket
+  token lexed or peeked plus the characters it consumed, every reading
+  reused from the cache, every override entry moved, and every memo bucket
   visited and entry moved is charged, and the total may not exceed
-  `16 × (grammar rules) × (tokens seen) + 2^20`. Going over fails closed.
+  `16 × (grammar rules) × (tokens seen) + 8 × (characters seen) + 2^20`.
+  Going over fails closed. The lexer reports how far it has read
+  (`offset`); the character term keeps a file with one huge comment
+  parseable now that re-lexing is charged by the character.
   - Why one counter: three security-review rounds each found a path the
     previous budget did not charge (memo scans, the unwinding after undo,
     re-walking memoized results above an undone re-read: 17 s for 12 KB).
     Charging every step bounds paths nobody has found yet.
-  - The token source reports its own work (`work_count`: tokens lexed plus
-    override entries moved), so a source cannot hide work that grows with
-    the input. The fourth review found override moves left out of it.
+  - The token source reports its own work (`work_count`: tokens lexed and
+    the characters they consumed, readings reused, override entries moved),
+    so a source cannot hide work that grows with the input. The fourth
+    review found override moves left out of it, the fifth the characters.
+  - Not charged: a pattern that scans far and fails consumes nothing. The
+    reading cache means each reading is lexed once per state before it, so
+    this costs a re-read no more than `tokenize()` pays for the same text.
   - Calibration: ordinary ES2025 code costs about 1.2 × rules × tokens
     (steady from 276 to 13,000 tokens), so the factor of 16 leaves more than
     10× headroom; a test keeps real code under a quarter of the budget.

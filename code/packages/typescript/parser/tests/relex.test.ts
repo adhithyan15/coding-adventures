@@ -193,12 +193,14 @@ describe("memo invalidation", () => {
         if (mode === "div") attempts += 1;
         return lexer.nextToken(mode);
       },
+      offset: () => lexer.offset(),
     };
     const parser = GrammarParser.withLexer(counting, grammar);
     expect(leaves(parser.parse())).toEqual(["REGEX:/b/"]);
     expect(parser.relexStats().attempts).toBe(30);
-    // Each reading that fits is lexed twice: peeked at, then committed.
-    expect(attempts).toBe(60);
+    // The div reading of token 0 is lexed once: every later peek, and
+    // every commit, reuses the cached reading.
+    expect(attempts).toBe(1);
   });
 });
 
@@ -475,6 +477,56 @@ describe("cost", () => {
     expect(collectTokens(ok.parse()).filter((t) => t.value === ";")).toHaveLength(5);
   });
 
+  it("does not redo the lexer's work at a position it keeps trying", () => {
+    // Fifth security review: the grow loop retries `Y STOP` at one position
+    // once per growth, and each failing peek re-did the lexer's work there:
+    // skipping a long whitespace run (A) or a pattern that scans to the end
+    // of the input and fails (B), for one unit each. 1 MB took 24 s at 7% of
+    // the budget. Readings are cached now, so the lexer runs about once per
+    // token, and the characters it skips are charged.
+    const counted = (text: string, tokens: ReturnType<typeof parseTokenGrammar>) => {
+      const lexer = new GrammarLexer(text, tokens);
+      const calls = { n: 0 };
+      const wrapped: ResumableLexer<ReturnType<GrammarLexer["snapshot"]>> = {
+        snapshot: () => lexer.snapshot(),
+        restore: (state) => lexer.restore(state),
+        nextToken: (mode) => {
+          calls.n += 1;
+          return lexer.nextToken(mode);
+        },
+        offset: () => lexer.offset(),
+      };
+      return { wrapped, calls };
+    };
+    const k = 4000;
+
+    const triviaTokens = parseTokenGrammar(
+      ["X = /x/", "STOP = /!/", "Y = /y/", "group q:", "  Q = /x/", "group r:", "  R = /x/"].join("\n"),
+    );
+    const triviaGrammar = parseParserGrammar([
+      "relex:", "  Q from X in mode q", "  Y from X in mode r",
+      "file = Q e ;", 'e = Y STOP | e "x" | "x" ;',
+    ].join("\n"));
+    const a = counted("x" + " ".repeat(1 << 18) + "x".repeat(k), triviaTokens);
+    const pa = GrammarParser.withLexer(a.wrapped, triviaGrammar);
+    pa.parse();
+    expect(a.calls.n).toBeLessThan(3 * k);
+    expect(pa.relexStats().work).toBeGreaterThan(1 << 18); // the whitespace is charged
+
+    const scanTokens = parseTokenGrammar([
+      "X = /x/", "SL = /\\//", "STOP = /!/", "Y = /y/", "group q:", "  Q = /x/",
+      "group r:", "  RX = /\\/[^\\/\\n]+\\//", "  SL2 = /\\//",
+    ].join("\n"));
+    const scanGrammar = parseParserGrammar([
+      "relex:", "  Q from X in mode q", "  Y from SL in mode r",
+      "file = Q e ;", 'e = Y STOP | e "x" | "/" ;',
+    ].join("\n"));
+    const b = counted("x/" + "x".repeat(k) + " ".repeat(1 << 18), scanTokens);
+    const pb = GrammarParser.withLexer(b.wrapped, scanGrammar);
+    pb.parse();
+    expect(b.calls.n).toBeLessThan(3 * k);
+  });
+
   it("leaves real code far inside the budget (ES2025 calibration)", () => {
     // Every file of the ES2025 number-log corpus that parses, repeated, with
     // a misprediction first (`)` then a regex) so the whole parse is
@@ -531,6 +583,7 @@ describe("cost", () => {
       undo: (record: Parameters<typeof inner.undo>[0]) => inner.undo(record),
       relexableCount: () => inner.relexableCount(),
       tokensSeen: () => inner.tokensSeen(),
+      charsSeen: () => inner.charsSeen(),
       // Huge work appears only once something was re-read.
       workCount: () => inner.workCount() + (relexed ? 1e12 : 0),
     };
@@ -595,7 +648,10 @@ describe("LexerTokenSource", () => {
     const work = s.workCount();
     const peeked = s.peekAt(1, "div");
     expect(`${peeked.type}:${peeked.value}`).toBe("SLASH:/");
-    expect(s.workCount()).toBe(work + 1);
+    // One unit plus the characters consumed (" /").
+    expect(s.workCount()).toBe(work + 1 + 2);
+    s.peekAt(1, "div");
+    expect(s.workCount()).toBe(work + 1 + 2 + 1); // cached the second time
     expect(all(s)).toEqual(before);
     // The committed reading is the one peeked at.
     expect(s.relexAt(1, "div").token).toEqual(peeked);
@@ -642,9 +698,52 @@ describe("LexerTokenSource", () => {
         at = state;
       },
       nextToken: () => script[Math.min(at++, script.length - 1)],
+      offset: () => at,
     };
     const s = new LexerTokenSource(lexer, []);
     expect(s.tokenAt(0).type).toBe("A");
     expect(s.tokenAt(1).type).toBe("EOF");
+    expect(s.charsSeen()).toBe(2);
+  });
+
+  it("refuses a lexer whose offset is not a position", () => {
+    for (const bad of [Number.NaN, -1, 1.5, Infinity]) {
+      const lexer: ResumableLexer<number> = {
+        snapshot: () => 0,
+        restore: () => {},
+        nextToken: () => ({ type: "EOF", value: "", line: 1, column: 1 }),
+        offset: () => bad,
+      };
+      expect(() => new LexerTokenSource(lexer, []).tokenAt(0)).toThrow(/offset\(\) returned/);
+    }
+    let calls = 0;
+    const backwards: ResumableLexer<number> = {
+      snapshot: () => 0,
+      restore: () => {},
+      nextToken: () => ({ type: "EOF", value: "", line: 1, column: 1 }),
+      offset: () => (calls++ === 0 ? 5 : 2),
+    };
+    expect(() => new LexerTokenSource(backwards, []).tokenAt(0)).toThrow(/moved backwards/);
+  });
+
+  it("reuses a reading instead of lexing it again", () => {
+    // Fifth security review: re-trying one position re-did the lexer's work
+    // there each time. A cached reading costs one unit, whatever its size.
+    const s = new LexerTokenSource(
+      new GrammarLexer("a" + " ".repeat(10000) + "/b/", TOKENS),
+      ["REGEX"],
+    );
+    s.tokenAt(2);
+    const first = s.workCount();
+    s.peekAt(1, "div");
+    const once = s.workCount() - first;
+    expect(once).toBeGreaterThan(10000); // the whitespace is charged
+    for (let i = 0; i < 100; i++) s.peekAt(1, "div");
+    expect(s.workCount() - first - once).toBe(100);
+    // Committing reuses the peeked reading too.
+    const before = s.workCount();
+    expect(s.relexAt(1, "div").token.type).toBe("SLASH");
+    expect(s.workCount() - before).toBeLessThan(10);
+    expect(s.charsSeen()).toBeGreaterThan(10000);
   });
 });

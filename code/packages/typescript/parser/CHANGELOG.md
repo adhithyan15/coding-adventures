@@ -29,8 +29,8 @@ All notable changes to the `@coding-adventures/parser` package will be documente
     was re-read, every element match, memo hit and rebuilt node, skipped
     newline, token lexed or peeked, override entry moved, memo bucket
     visited and memo entry moved is charged, up to
-    `RELEX_WORK_FACTOR x rules x tokens seen + RELEX_WORK_BASE` (16 and
-    2^20); past either limit the parse fails closed. Three security-review
+    `RELEX_WORK_FACTOR x rules x tokens seen + RELEX_CHAR_FACTOR x
+    characters seen + RELEX_WORK_BASE` (16, 8 and 2^20); past either limit the parse fails closed. Three security-review
     rounds each found a path an earlier, narrower budget missed; charging
     every step closes them together. Ordinary ES2025 code costs about
     1.2 x rules x tokens, and a calibration test keeps it under a quarter
@@ -43,6 +43,14 @@ All notable changes to the `@coding-adventures/parser` package will be documente
     undoing a failed reading moved every later override twice, uncharged,
     which made a walk below many accepted re-reads quadratic (28 s for
     16 KB); the same input now takes 0.15 s and grows linearly.
+  - `LexerTokenSource` caches each reading of a token that may be re-read,
+    by mode, with the lexer state after it; readings at index i survive a
+    truncate at i. Work counts the characters each lexed token consumed
+    (`ResumableLexer.offset()`), and the budget gains
+    `RELEX_CHAR_FACTOR (8) x charsSeen()`. Fifth security review: a retried
+    position redid the lexer's work there (a long whitespace run, or a
+    pattern scanning to the end and failing) for one unit each; 1 MB took
+    24 s at 7% of the budget, and now takes under 1 s.
   - Each re-read costs what it changes: memo entries are also filed by
     `maxExamined` (`PackratMemo`, indexed only for lazy parsers), overrides
     are kept sorted by index and snapshots in a length-truncated array.

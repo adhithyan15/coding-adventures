@@ -177,10 +177,15 @@ export const RELEX_CAP_BASE = 64;
  * what they cost, and undoing a re-read throws away memoized results, so
  * work after the first re-read is charged as a whole: every element match
  * (rule calls and memo hits included), every node rebuilt from the memo,
- * every token lexed, every memo bucket visited and entry moved. The total
- * may not exceed
+ * every skipped newline, every token lexed (plus the characters it
+ * consumed) or reused, every override entry moved, every memo bucket
+ * visited and entry moved. The total may not exceed
  *
- *     RELEX_WORK_FACTOR x (grammar rules) x (tokens seen) + RELEX_WORK_BASE
+ *     RELEX_WORK_FACTOR x (grammar rules) x (tokens seen)
+ *       + RELEX_CHAR_FACTOR x (characters seen) + RELEX_WORK_BASE
+ *
+ * The character term keeps a file with one huge comment parseable now
+ * that re-lexing is charged by the character.
  *
  * A packrat parse computes each rule at each position about once, so a
  * file that parses ordinarily spends a small multiple of rules x tokens;
@@ -190,6 +195,7 @@ export const RELEX_CAP_BASE = 64;
  * paths nobody has thought of yet.
  */
 export const RELEX_WORK_FACTOR = 16;
+export const RELEX_CHAR_FACTOR = 8;
 export const RELEX_WORK_BASE = 1 << 20;
 
 // =============================================================================
@@ -577,8 +583,7 @@ export class GrammarParser {
    */
   private checkWorkBudget(): void {
     const source = this.source!;
-    const budget =
-      RELEX_WORK_FACTOR * Math.max(this.rules.size, 1) * source.tokensSeen() + RELEX_WORK_BASE;
+    const budget = this.workBudget();
     const spent = this.work + source.workCount() - this.workBeforeRelex;
     if (spent > budget) {
       throw new GrammarParseError(
@@ -598,9 +603,14 @@ export class GrammarParser {
     const work = this.relexAttempts === 0
       ? 0
       : this.work + this.source.workCount() - this.workBeforeRelex;
-    const budget = RELEX_WORK_FACTOR * Math.max(this.rules.size, 1) * this.source.tokensSeen() +
-      RELEX_WORK_BASE;
-    return { attempts: this.relexAttempts, work, budget };
+    return { attempts: this.relexAttempts, work, budget: this.workBudget() };
+  }
+
+  /** The work budget at the input size seen so far (see RELEX_WORK_FACTOR). */
+  private workBudget(): number {
+    const source = this.source!;
+    return RELEX_WORK_FACTOR * Math.max(this.rules.size, 1) * source.tokensSeen() +
+      RELEX_CHAR_FACTOR * source.charsSeen() + RELEX_WORK_BASE;
   }
 
   /** Charge `units` of work once anything was re-read, and check the budget. */
