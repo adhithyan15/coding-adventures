@@ -85,6 +85,82 @@ def test_viterbi_forbids_bad_i():
     assert not (out[0] == b and out[1] == hi)
 
 
+def test_word_bytes_and_inside_word():
+    assert all(C.is_word_byte(c) for c in b"azAZ09") and C.is_word_byte(0xC3) and C.is_word_byte(0xA9)
+    assert not any(C.is_word_byte(c) for c in b" .,-'/\n\t(")
+    raw = b"no localized pain"
+    assert C.inside_word(raw, 0, len(raw)).tolist() == [
+        False, True, False, False, True, True, True, True, True, True, True, True, False, False, True, True, True, False]
+    # The ends look outside the window: a window cut mid-word knows it.
+    assert C.inside_word(raw, 6, 9).tolist() == [True, True, True, True]
+    assert C.inside_word("é".encode() + b"x", 0, 3).tolist() == [False, True, True, False]
+
+
+def test_viterbi_whole_words_is_off_by_default():
+    rng = np.random.default_rng(7)
+    for _ in range(20):
+        lp = np.log(rng.dirichlet(np.ones(C.NLAB), size=12))
+        base = C.viterbi(lp).tolist()
+        assert C.viterbi(lp, np.zeros(13, bool)).tolist() == base
+    with pytest.raises(ValueError):
+        C.viterbi(lp, np.zeros(12, bool))
+
+
+def _spans(path):
+    """(start, end, kind) runs of a label path."""
+    out = []
+    for t, lab in enumerate(path):
+        if lab == C.O_LABEL:
+            continue
+        k = (lab - 1) // 2
+        if lab % 2 == 1 or not out or out[-1][1] != t or out[-1][2] != k:
+            out.append([t, t + 1, k])
+        else:
+            out[-1][1] = t + 1
+    return out
+
+
+def test_viterbi_whole_words_never_cuts_a_word():
+    rng = np.random.default_rng(11)
+    alphabet = b"ab1 .-\xc3\xa9"
+    for _ in range(200):
+        raw = bytes(rng.choice(list(alphabet), size=int(rng.integers(3, 30))))
+        s = int(rng.integers(0, 3))
+        e = int(rng.integers(s + 1, len(raw) + 1))
+        lp = np.log(rng.dirichlet(np.full(C.NLAB, 0.3), size=e - s))
+        inside = C.inside_word(raw, s, e)
+        path = C.viterbi(lp, inside).tolist()
+        for a, b, _k in _spans(path):
+            assert not inside[a] and not inside[b], (raw, s, e, path)
+        # An I always continues a run of its own kind, as without the rule.
+        for t, lab in enumerate(path):
+            if lab != C.O_LABEL and lab % 2 == 0:
+                assert t > 0 and (path[t - 1] - 1) // 2 == (lab - 1) // 2
+
+
+def test_tag_whole_words_drops_a_fragment_keeps_a_word(monkeypatch):
+    raw = b"localized pain. He died."
+    hb, hi = C.b_label("hospitalised"), C.i_label("hospitalised")
+    db, di = C.b_label("death"), C.i_label("death")
+    want = [C.O_LABEL] * len(raw)
+    f = raw.index(b"ized")                              # a fragment the tagger likes
+    want[f], want[f + 1: f + 4] = hb, [hi] * 3
+    d = raw.index(b"died")                              # a whole word
+    want[d], want[d + 1: d + 4] = db, [di] * 3
+
+    def fake(p, raw_, s0, e0):
+        pr = np.full((e0 - s0, C.NLAB), 1e-3)
+        for t in range(e0 - s0):
+            pr[t, want[s0 + t]] = 1.0
+        return pr / pr.sum(-1, keepdims=True), np.arange((e0 - s0) * C.NLAB, dtype=np.float32)
+    monkeypatch.setattr(C, "window_probs", fake)
+    plain, h1 = C.tag(None, raw)
+    whole, h2 = C.tag(None, raw, whole_words=True)
+    assert {(x["kind"], x["byte_start"]) for x in plain} == {("hospitalised", f), ("death", d)}
+    assert [(x["kind"], x["byte_start"], x["byte_end"]) for x in whole] == [("death", d, d + 4)]
+    assert h1 == h2                                     # the logits witness does not change
+
+
 def test_tag_decodes_kinds_and_replays(monkeypatch):
     raw = b"He died. Then admitted to the hospital."
     b, i = C.b_label("death"), C.i_label("death")
@@ -189,12 +265,21 @@ def test_tag_and_eval_commands(tmp_path, monkeypatch):
     import paths
     monkeypatch.setattr(paths, "inside_git_tree", lambda p: False)
     monkeypatch.setattr(C, "load_weights", lambda path: None)
-    monkeypatch.setattr(C, "tag", lambda p, raw: ([], "0" * 64))
+    seen = []
+
+    def fake_tag(p, raw, whole_words=False):
+        seen.append(whole_words)
+        return [], "0" * 64
+    monkeypatch.setattr(C, "tag", fake_tag)
     rows = [rep(1, "He died.", split="dev", died=True), rep(2, "Sore arm.", split="dev")]
     rp = tmp_path / "r.jsonl"
     rp.write_text("".join(json.dumps(r) + "\n" for r in rows), encoding="utf-8")
     sp = tmp_path / "s.jsonl"
+    A.main(["tag", "--reports", str(rp), "--split", "dev", "--weights", "w", "--out", str(sp), "--whole-words"])
+    assert seen == [True, True]
+    seen.clear()
     A.main(["tag", "--reports", str(rp), "--split", "dev", "--weights", "w", "--out", str(sp)])
+    assert seen == [False, False]
     out = tmp_path / "e.json"
     A.main(["eval", "--reports", str(rp), "--split", "dev", "--spans", f"step5={sp}", "--out", str(out)])
     d = json.loads(out.read_text())

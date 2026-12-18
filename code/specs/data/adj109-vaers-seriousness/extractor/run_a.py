@@ -45,7 +45,7 @@ def cmd_tag(a) -> None:
     t0 = time.time()
     with paths.open_private(a.out, "--out") as fh:
         for r in rows:
-            spans, wsha = C.tag(p, C.X.shown(r["text"]).encode("utf-8"))
+            spans, wsha = C.tag(p, C.X.shown(r["text"]).encode("utf-8"), a.whole_words)
             fh.write(json.dumps({"id": r["id"], "spans": spans, "logits_sha256": wsha}, sort_keys=True) + "\n")
     print(f"tagged {len(rows)} reports in {time.time() - t0:.1f}s -> {a.out}")
 
@@ -101,6 +101,8 @@ def main(argv=None) -> None:
     t.add_argument("--split", choices=("dev", "test"), required=True)
     t.add_argument("--weights", required=True)
     t.add_argument("--out", required=True)
+    t.add_argument("--whole-words", action="store_true",
+                   help="decode with the whole-word rule of README 18 (labels change only at word boundaries)")
     e = sub.add_parser("eval")
     e.add_argument("--reports", required=True)
     e.add_argument("--split", choices=("dev", "test"), required=True)

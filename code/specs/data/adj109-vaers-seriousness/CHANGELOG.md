@@ -15,6 +15,24 @@
 * README 17 pre-registers phase 2c before any 2c code or training: flag-N criterion
   mentions are ignored in the loss instead of O. `train.py --flag-n ignore` selects it;
   the default stays arm A.
+* README 17.1-17.2: phase 2c on dev (post hoc). The selected cell is step 3,000 @ 0.5:
+  * sensitivity 0.637, PPV 0.698, F1 0.666;
+  * the owner's bar is met on the 219 answerable reports (wrong 1.8%, abstain 0.5%);
+  * replay is identical.
+  * Diagnosis: 90 of 108 false positives have no lexicon mention of their criterion. A
+    private audit of 30 of them found all 30 are word fragments (for example, "ized"
+    inside "localized"). `results/2019/dev_arm2c.json` and `train_meta_2c.json` hold
+    counts and digests only.
+* README 18 pre-registers phase 2d before any 2d score: whole-word decoding, where a label
+  may change only at a word boundary.
+  * `ser_core.viterbi(lp, inside)` and `inside_word`, `tag(..., whole_words)`, and
+    `run_a.py tag --whole-words`. The default is off and decodes exactly as before. The
+    logits and their replay witness are unchanged.
+  * Tests:
+    * the word-byte table;
+    * off-by-default equality;
+    * 200 random windows, where no span starts or ends inside a word;
+    * a fragment dropped while a whole word is kept, with the same logits digest.
 
 * README 15.5 pre-registers the LLM arms before any model call:
   * B-direct: the model decides and quotes;
