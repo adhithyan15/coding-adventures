@@ -59,6 +59,14 @@ assert_eq!(percent_decode("hello%20world").unwrap(), "hello world");
 
 See `code/specs/NET00-url-parser.md` for the full specification.
 
+## Hostile input
+
+`Url::parse`, `resolve`, `canonicalize` and the percent codecs return `Err` or
+a well-defined result on any input (never panic) and do linear work. Notes:
+no IDNA/punycode processing is done (hosts are only lowercased); IPv6 brackets
+are not validated (`[]`, `[::1` are carried through as hosts); a trailing
+`:<digits>` above 65535 is `InvalidPort`. See `tests/hostile_input.rs`.
+
 ## Development
 
 ```bash

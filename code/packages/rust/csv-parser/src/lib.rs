@@ -583,8 +583,19 @@ fn tokenise_rows(source: &str, delimiter: char) -> Result<Vec<Vec<String>>, CsvE
             // ended with a delimiter but no trailing newline), flush it. But
             // if current_row is empty, we do nothing (empty file or trailing newline).
             //
-            // We do NOT push an empty trailing field here because FieldStart at EOF
-            // after a newline means the file ended cleanly.
+            // We do NOT push an empty trailing field when current_row is empty,
+            // because FieldStart at EOF after a newline means the file ended
+            // cleanly.
+            //
+            // Hostile-input fix (LP-5): when current_row is NON-empty we are
+            // sitting just after a delimiter ("a,b," with no newline).  The
+            // newline branch above already treats that as a trailing empty
+            // field ("a,b,\n" is three fields), but EOF used to drop it, so
+            // "a,b," silently parsed as two fields while "a,b,\n" parsed as
+            // three.  Push the empty field so both spellings agree.
+            if !current_row.is_empty() {
+                current_row.push(String::new());
+            }
         }
     }
 

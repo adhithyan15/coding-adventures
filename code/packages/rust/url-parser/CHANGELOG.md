@@ -4,6 +4,16 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Added (LP-5, hostile-input hardening)
+
+- `tests/hostile_input.rs`: 1e6-character host/path, 1e5 `../` segments,
+  IPv6 bracket edge cases, invalid percent-encoding, NUL/tab/newline inside
+  URLs, IDNA/punycode-looking hosts (passed through verbatim; no IDNA is
+  performed), port > 65535 and 1000-digit ports, degenerate shapes and every
+  prefix of representative URLs. Linear scaling is checked by comparing n with
+  8n (best of five), not by wall-clock bounds. No production code changed: the
+  audit found no panic and no super-linear path.
+
 ### Added
 
 - Add required_capabilities.json declaring only the capabilities used by #[cfg(test)] modules (the analyzer scans cfg(test) code); production code is pure.

@@ -1,5 +1,18 @@
 # Changelog — csv-parser (Rust)
 
+## [Unreleased]
+
+### Added
+
+- `tests/hostile_input.rs` (LP-5): open quote at EOF, quotes inside unquoted
+  fields, lone CR/CRLF, BOM, NUL, 1e6 columns, 1e6 rows, huge fields, ragged
+  rows, every prefix of a representative CSV, and n-vs-8n linear scaling checks.
+
+### Fixed
+
+- A trailing delimiter at EOF with no newline (`a,b,`) dropped the final empty
+  field (two fields), while `a,b,\n` kept it (three). Both now yield three.
+
 ## [0.1.1] — 2026-07-03
 
 ### Added

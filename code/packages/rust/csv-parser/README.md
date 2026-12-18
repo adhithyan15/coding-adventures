@@ -83,6 +83,15 @@ FIELD_START
                   └── other → append to buffer
 ```
 
+## Hostile input
+
+Any input yields `Ok` or `CsvError::UnclosedQuote`, never a panic, with linear
+tokenising work. A UTF-8 BOM is not stripped (it becomes part of the first
+header name); NUL is ordinary data; a quote inside an unquoted field is
+literal. `parse_csv` pads each row to the header width, so output is
+`rows x header_columns`; for untrusted input use `parse_records` and cap the
+width yourself. See `tests/hostile_input.rs`.
+
 ## Running tests
 
 ```bash
