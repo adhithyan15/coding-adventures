@@ -2631,11 +2631,7 @@
           "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage clr-load: System.InvalidProgramException",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "jit": {
           "class": "partial-jit",
@@ -3367,11 +3363,7 @@
           ]
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage clr-load: System.InvalidProgramException",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "jit": {
           "class": "pass",
@@ -15316,11 +15308,7 @@
           ]
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage clr-load: System.InvalidProgramException",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "jit": {
           "class": "partial-jit",
@@ -15371,11 +15359,7 @@
           ]
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage clr-load: System.InvalidProgramException",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "jit": {
           "class": "partial-jit",
@@ -15426,11 +15410,7 @@
           ]
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage clr-load: System.InvalidProgramException",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "jit": {
           "class": "partial-jit",
@@ -18558,11 +18538,7 @@
           "class": "pass"
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage clr-load: System.InvalidProgramException",
-          "issues": [
-            "#21506"
-          ]
+          "class": "pass"
         },
         "jit": {
           "class": "pass",
@@ -20547,11 +20523,7 @@
           ]
         },
         "clr": {
-          "class": "compile-error",
-          "detail": "stage clr-load: System.InvalidProgramException",
-          "issues": [
-            "#21475"
-          ]
+          "class": "pass"
         },
         "jit": {
           "class": "partial-jit",
@@ -23742,6 +23714,150 @@
       "family": "refusal",
       "kind": "refuse",
       "origin": "hostile audit probe m_long_ident_100k (a 100,000 character identifier)"
+    },
+    "unreachable-after-return-if-not-taken": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 7,
+        "statics": {}
+      },
+      "family": "control-flow",
+      "kind": "run",
+      "origin": "#21506 dead code after a return in an if arm that is not taken"
+    },
+    "unreachable-after-return-in-for": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 4,
+        "statics": {}
+      },
+      "family": "control-flow",
+      "kind": "run",
+      "origin": "#21506 loop-exit by return with dead code after it (Nib has no break/continue)"
+    },
+    "unreachable-after-return-in-if": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 5,
+        "statics": {}
+      },
+      "family": "control-flow",
+      "kind": "run",
+      "origin": "#21506 return inside an if arm followed by dead code; the arm is taken"
+    },
+    "unreachable-after-trailing-return": {
+      "cells": {
+        "beam": {
+          "class": "pass"
+        },
+        "clr": {
+          "class": "pass"
+        },
+        "jit": {
+          "class": "pass",
+          "detail": "1/1 reached functions ran compiled (1 cached)"
+        },
+        "jvm": {
+          "class": "pass"
+        },
+        "llvm": {
+          "class": "pass"
+        },
+        "native": {
+          "class": "pass"
+        },
+        "vm": {
+          "class": "pass"
+        },
+        "wasm": {
+          "class": "pass"
+        }
+      },
+      "expect": {
+        "r": 2,
+        "statics": {}
+      },
+      "family": "control-flow",
+      "kind": "run",
+      "origin": "#21506 a second return after a return"
     }
   },
   "schema": 1

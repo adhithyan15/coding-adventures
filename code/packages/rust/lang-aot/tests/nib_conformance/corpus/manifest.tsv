@@ -705,3 +705,7 @@ refuse/n17-e28-for-bound.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.
 refuse/n17-e28-other-function.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) in a function main never calls
 refuse/n17-e28-nested-parens-deep.nib	refuse	refusal		nib.E28-mixed-precedence	NIB00 0.3.0 N17 (14b) four levels of parentheses around the mix
 run/n17-digit-of-bcd-sum.nib	run	conversions	bcd-arith		NIB00 0.3.0 N17 (14a) digit of a bcd sum: oracle decimal-wraps/saturates (8 and 9); the backends do not adjust bcd +/+? (#21473), so digit inherits that defect
+run/unreachable-after-return-in-if.nib	run	control-flow			#21506 return inside an if arm followed by dead code; the arm is taken
+run/unreachable-after-return-if-not-taken.nib	run	control-flow			#21506 dead code after a return in an if arm that is not taken
+run/unreachable-after-return-in-for.nib	run	control-flow	for-loop		#21506 loop-exit by return with dead code after it (Nib has no break/continue)
+run/unreachable-after-trailing-return.nib	run	control-flow			#21506 a second return after a return

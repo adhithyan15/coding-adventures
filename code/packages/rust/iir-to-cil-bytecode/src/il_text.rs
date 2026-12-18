@@ -1242,6 +1242,93 @@ fn global_field<'a>(
         })
 }
 
+/// Does `op` end its basic block with **no** fall-through edge?
+///
+/// `ret`/`ret_void` leave the method, `jmp` always goes to its label and
+/// `trap` ends in a CIL `throw`.  Conditional jumps (`jmp_if_true`,
+/// `jmp_if_false`) do fall through, so they are *not* listed.
+fn is_unconditional_terminator(op: &str) -> bool {
+    matches!(op, "ret" | "ret_void" | "jmp" | "trap")
+}
+
+/// The instructions of `f` that control flow can actually reach, in order.
+///
+/// # Why unreachable IL must not be emitted (CLR stack-state verification)
+///
+/// CIL has no basic blocks: a method is one flat byte stream, and the verifier
+/// (and the JIT's importer) walks it assuming the evaluation stack is *empty
+/// at the start of every instruction that follows an unconditional
+/// transfer* (`ret`, `br`, `throw`) unless a forward branch has already
+/// recorded a stack state for it.  Straight-line code after a terminator is
+/// therefore not "skipped harmlessly": it is still imported, and if it is the
+/// tail of the method the importer reaches the end of the stream with no
+/// terminator at all ("falling off the end of the method"), which the runtime
+/// rejects with `InvalidProgramException`.  `ilasm` happily assembles it, so
+/// only a real `dotnet` run notices.
+///
+/// ```text
+///   fn main() -> u8 { return 1; let d: u8 = 2; }
+///
+///       ldc.i4.1        ; push 1
+///       ret             ; <- unconditional terminator
+///       ldc.i4.2        ; dead: no edge leads here
+///       stloc 1
+///   }                   ; <- method ends without `ret`: invalid program
+/// ```
+///
+/// The fix is to not emit what nothing can run.  Reachability on the flat
+/// instruction list is a small fixed point:
+///
+/// 1. instruction 0 is reachable;
+/// 2. the instruction after a reachable `i` is reachable unless `i` is an
+///    unconditional terminator (see [`is_unconditional_terminator`]);
+/// 3. a `label` is reachable if the instruction before it falls through *or*
+///    some **reachable** `jmp`/`jmp_if_*` names it.
+///
+/// Rule 3 is why labels are kept when a live branch targets them even though
+/// the code before them is dead (`return` inside an `if` arm followed by the
+/// `else` label), and why a label whose only referrers are themselves dead is
+/// dropped together with its block.  Reachable code is never altered.
+fn reachable_instructions(f: &IIRFunction) -> Vec<&IIRInstr> {
+    let instrs = &f.instructions;
+    let mut label_at: HashMap<&str, usize> = HashMap::new();
+    for (i, instr) in instrs.iter().enumerate() {
+        if instr.op == "label" {
+            if let Some(Operand::Var(name)) = instr.srcs.first() {
+                label_at.entry(name.as_str()).or_insert(i);
+            }
+        }
+    }
+    let mut live = vec![false; instrs.len()];
+    let mut work: Vec<usize> = Vec::new();
+    if !instrs.is_empty() {
+        work.push(0);
+    }
+    while let Some(start) = work.pop() {
+        let mut i = start;
+        // Walk one straight-line run, queueing branch targets as we pass them.
+        while i < instrs.len() && !live[i] {
+            live[i] = true;
+            let instr = &instrs[i];
+            let target = match instr.op.as_str() {
+                "jmp" => instr.srcs.first(),
+                "jmp_if_true" | "jmp_if_false" => instr.srcs.get(1),
+                _ => None,
+            };
+            if let Some(Operand::Var(name)) = target {
+                if let Some(&at) = label_at.get(name.as_str()) {
+                    work.push(at);
+                }
+            }
+            if is_unconditional_terminator(&instr.op) {
+                break;
+            }
+            i += 1;
+        }
+    }
+    instrs.iter().zip(live).filter_map(|(instr, l)| l.then_some(instr)).collect()
+}
+
 fn emit_method(
     il: &mut String,
     module: &IIRModule,
@@ -1330,7 +1417,7 @@ fn emit_method(
         lang83_labels += 1;
         format!("'{lang83_prefix}{lang83_labels}'")
     };
-    for instr in &f.instructions {
+    for instr in reachable_instructions(f) {
         match instr.op.as_str() {
             // ── LANG83 PR1b: `trap "<kind>"` ────────────────────────────────
             //
@@ -3015,10 +3102,12 @@ mod tests {
                 IIRInstr::new("field_load", Some("r".into()),
                     vec![Operand::Var("p".into()), Operand::Int(0)], "ref<any>"),
                 IIRInstr::new("box", Some("b".into()), vec![Operand::Var("r".into())], "ref<any>"),
-                IIRInstr::new("ret", None, vec![Operand::Var("b".into())], "any"),
                 // A raw int box in the SAME function proves the value-type arm still fires.
+                // (It sits *before* the `ret`: code after a `ret` is unreachable and is
+                // no longer emitted — #21506 — so it could not be counted from there.)
                 IIRInstr::new("const", Some("n".into()), vec![Operand::Int(7)], "i32"),
                 IIRInstr::new("box", Some("nb".into()), vec![Operand::Var("n".into())], "ref<any>"),
+                IIRInstr::new("ret", None, vec![Operand::Var("b".into())], "any"),
             ],
         );
         let mut m = IIRModule::new("Main", "mccarthy-lisp");
@@ -4718,4 +4807,130 @@ mod tests {
         }
     }
 
+    // ── #21506: unreachable IL after an unconditional terminator ─────────────
+
+    /// The `main` method body of `il` as trimmed lines (after `.locals`/`.maxstack`).
+    fn entry_body(il: &str) -> Vec<String> {
+        let start = il.find("MccarthyEntry(").expect("entry method");
+        let rest = &il[start..];
+        let end = rest.find("\n  }").expect("method end");
+        rest[..end].lines().skip(1).map(|l| l.trim().to_string())
+            .filter(|l| !l.starts_with(".maxstack") && !l.starts_with(".locals")).collect()
+    }
+
+    fn il_of(instrs: Vec<IIRInstr>) -> String {
+        let mut m = IIRModule::new("Main", "nib");
+        m.functions.push(IIRFunction::new("main", vec![], "i32", instrs));
+        m.entry_point = Some("main".into());
+        emit_il(&m, &IIRClrConfig::new("Main")).unwrap()
+    }
+
+    fn lbl(n: &str) -> IIRInstr {
+        IIRInstr::new("label", None, vec![Operand::Var(n.into())], "void")
+    }
+    fn konst(d: &str, v: i64) -> IIRInstr {
+        IIRInstr::new("const", Some(d.into()), vec![Operand::Int(v)], "i32")
+    }
+    fn ret(v: &str) -> IIRInstr {
+        IIRInstr::new("ret", None, vec![Operand::Var(v.into())], "i32")
+    }
+
+    #[test]
+    fn code_after_ret_is_not_emitted() {
+        // `return 1; let d = 2;` — the dead `const d` must vanish and the
+        // method must end exactly at its `ret`.
+        let il = il_of(vec![konst("r", 1), ret("r"), konst("d", 2)]);
+        let body = entry_body(&il);
+        assert_eq!(body.last().map(String::as_str), Some("ret"), "body:\n{body:?}");
+        assert_eq!(body.iter().filter(|l| *l == "ret").count(), 1, "body:\n{body:?}");
+        assert!(!body.iter().any(|l| l.starts_with("ldc.i4.2")), "dead const emitted: {body:?}");
+    }
+
+    #[test]
+    fn code_after_ret_void_and_jmp_is_not_emitted() {
+        let il = il_of(vec![
+            IIRInstr::new("jmp", None, vec![Operand::Var("L_end".into())], "void"),
+            konst("dead", 77),
+            lbl("L_end"),
+            konst("r", 5),
+            ret("r"),
+            IIRInstr::new("ret_void", None, vec![], "void"),
+        ]);
+        let body = entry_body(&il);
+        assert!(!body.iter().any(|l| l.contains("77")), "dead const emitted: {body:?}");
+        assert_eq!(body.last().map(String::as_str), Some("ret"), "{body:?}");
+        assert_eq!(body.iter().filter(|l| *l == "ret").count(), 1, "{body:?}");
+        assert!(body.iter().any(|l| l == "'L_end':"), "live label kept: {body:?}");
+    }
+
+    #[test]
+    fn return_in_if_arm_keeps_the_else_label_and_drops_the_dead_jump() {
+        // if (c) { return 1; <dead: br END> } else-label: return 2; END:
+        let il = il_of(vec![
+            konst("c", 1),
+            IIRInstr::new("jmp_if_false", None,
+                vec![Operand::Var("c".into()), Operand::Var("L_else".into())], "void"),
+            konst("a", 1),
+            ret("a"),
+            IIRInstr::new("jmp", None, vec![Operand::Var("L_end".into())], "void"),
+            lbl("L_else"),
+            konst("b", 2),
+            ret("b"),
+            lbl("L_end"),
+            konst("z", 9),
+            ret("z"),
+        ]);
+        let body = entry_body(&il);
+        assert!(body.iter().any(|l| l == "'L_else':"), "else label is a live target: {body:?}");
+        // The `br L_end` after the arm's `ret` was dead, so `L_end` and the
+        // `const 9; ret` block it heads are unreachable and dropped.
+        assert!(!body.iter().any(|l| l.contains("L_end")), "{body:?}");
+        assert!(!body.iter().any(|l| l.contains(" 9")), "{body:?}");
+        assert_eq!(body.iter().filter(|l| *l == "ret").count(), 2, "{body:?}");
+    }
+
+    #[test]
+    fn loop_exit_keeps_labels_reached_by_live_branches() {
+        // L_top: if !c goto L_done; ...; jmp L_top; (dead const) L_done: ret
+        let il = il_of(vec![
+            konst("c", 1),
+            lbl("L_top"),
+            IIRInstr::new("jmp_if_false", None,
+                vec![Operand::Var("c".into()), Operand::Var("L_done".into())], "void"),
+            IIRInstr::new("jmp", None, vec![Operand::Var("L_top".into())], "void"),
+            konst("dead", 66),
+            lbl("L_done"),
+            ret("c"),
+        ]);
+        let body = entry_body(&il);
+        assert!(body.iter().any(|l| l == "'L_top':") && body.iter().any(|l| l == "'L_done':"), "{body:?}");
+        assert!(!body.iter().any(|l| l.contains("66")), "{body:?}");
+        assert_eq!(body.last().map(String::as_str), Some("ret"));
+    }
+
+    #[test]
+    fn a_label_referenced_only_from_dead_code_is_dropped() {
+        let il = il_of(vec![
+            konst("r", 1),
+            ret("r"),
+            IIRInstr::new("jmp", None, vec![Operand::Var("L_x".into())], "void"),
+            lbl("L_x"),
+            konst("d", 55),
+            ret("d"),
+        ]);
+        let body = entry_body(&il);
+        assert!(!body.iter().any(|l| l.contains("L_x") || l.contains("55")), "{body:?}");
+        assert_eq!(body.iter().filter(|l| *l == "ret").count(), 1, "{body:?}");
+    }
+
+    #[test]
+    fn code_after_trap_is_not_emitted() {
+        let il = il_of(vec![
+            IIRInstr::new("trap", None,
+                vec![Operand::Str(interpreter_ir::exception_kind::TRAP_DIV_ZERO.into())], "void"),
+            konst("d", 33),
+        ]);
+        let body = entry_body(&il);
+        assert_eq!(body.last().map(String::as_str), Some("throw"), "{body:?}");
+    }
 }

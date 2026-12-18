@@ -1,5 +1,12 @@
 # Changelog — iir-to-cil-bytecode
 
+## Unreleased — #21506 — no IL after an unconditional terminator
+
+- `emit_il` (the textual path the CoreCLR column runs) now emits only the instructions control flow can reach (`reachable_instructions`). `ret`, `ret_void`, `jmp` and `trap` end a block with no fall-through; a `label` survives if the previous instruction falls into it or a *reachable* `jmp`/`jmp_if_*` names it. Before, `fn main() -> u8 { return 1; let d: u8 = 2; }` emitted `ret` followed by the dead `const`, the method ended without a terminator, and CoreCLR threw `InvalidProgramException` (ilasm accepts it). The same defect made if/else with `return` in both arms fail (the dead `br END` after each arm's `ret`).
+- Reachable code and every reachable label are emitted exactly as before. The dead tail is dropped, not rewritten.
+- Six new unit tests (code after `ret`, `ret_void`, `jmp`, `trap`; `return` in an if arm keeps the else label; loop-exit labels; a label referenced only from dead code is dropped). `box_of_reference_is_passthrough_but_int_is_boxed` had its value-type `box` moved before the `ret` it used to follow (it relied on emitted dead code to be counted).
+- The binary `lower_iir_to_cil` path is unchanged.
+
 ## Unreleased — LANG83 PR5b — a CLR string holds one char per byte
 
 - The validator calls `IIRModule::str_literal_errors()` (the ceiling checks plus `BytesOperand`, security review L2) where it called `str_ceiling_errors()`.

@@ -45,8 +45,8 @@ const RULES: &[Rule] = &[
     Rule { issue: 21473, backends: ANY, classes: &[WrongResult], features: &["bcd-arith"], detail: None },
     // #21474: a `for` variable clobbers an outer variable of the same name.
     Rule { issue: 21474, backends: ANY, classes: &[WrongResult], features: &["for-var-shadow"], detail: None },
-    // #21475: if/else with `return` in both branches is invalid code.
-    Rule { issue: 21475, backends: &["llvm", "jvm", "clr", "beam"], classes: &[CompileError, Crash], features: &["else-branch"], detail: None },
+    // #21475: if/else with `return` in both branches is invalid code (CLR fixed by #21506: the dead `br` after the arm's `ret` is no longer emitted).
+    Rule { issue: 21475, backends: &["llvm", "jvm", "beam"], classes: &[CompileError, Crash], features: &["else-branch"], detail: None },
     // #21476: a void function called as a statement is invalid code.
     Rule { issue: 21476, backends: &["llvm", "wasm", "clr"], classes: &[CompileError, Crash], features: &["void-call"], detail: None },
     // #21477: the LLVM backend has no shifts.
@@ -77,8 +77,6 @@ const FOUND: &[Found] = &[
     Found { issue: 21503, program: "spec-accepted-programs-table-04", backends: ANY, classes: &[WrongResult], detail: None },
     // #21504: `~0` literal typed wrongly in a comparison.
     Found { issue: 21504, program: "spec-accepted-programs-table-06", backends: ANY, classes: &[WrongResult], detail: None },
-    // #21506: CLR rejects a statement after `return`.
-    Found { issue: 21506, program: "spec-accepted-programs-table-11", backends: &["clr"], classes: &[CompileError], detail: None },
     // #21507: the frontend's nesting limit (200) is below the guaranteed minimum.
     Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-04", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
     Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-07", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
