@@ -7391,6 +7391,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-render-list"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-replay-checkpoint"
 version = "0.1.0"
 dependencies = [
@@ -8840,6 +8849,17 @@ dependencies = [
  "hnl-builder",
  "ingot4-netlist",
  "intel4004-simulator",
+]
+
+[[package]]
+name = "ingot8-isa-table-check"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "coding_adventures_sha256",
+ "intel-8008-assembler",
+ "intel8008-encoder",
 ]
 
 [[package]]

@@ -195,6 +195,35 @@ function processEscapes(s: string): string {
 }
 
 // ---------------------------------------------------------------------------
+// F12: one-token-at-a-time lexing types
+// ---------------------------------------------------------------------------
+
+/**
+ * The token type F12's `nextToken()` returns for a character that no
+ * pattern matches. The parser fails on it only if it needs that token.
+ */
+export const LEX_ERROR = "LEX_ERROR";
+
+/**
+ * Everything the next token depends on (F12): position, line and column,
+ * the group stack, the skip flag, the last token, bracket depths, trivia
+ * waiting for the next token, and the counters.
+ * Immutable: restoring one never changes it.
+ */
+export interface LexerSnapshot {
+  readonly pos: number;
+  readonly line: number;
+  readonly column: number;
+  readonly groupStack: readonly string[];
+  readonly skipEnabled: boolean;
+  readonly lastEmittedToken: Token | null;
+  readonly bracketDepths: Readonly<{ paren: number; bracket: number; brace: number }>;
+  readonly pendingTrivia: readonly Trivia[];
+  readonly nextTokenIndex: number;
+  readonly emittedCount: number;
+}
+
+// ---------------------------------------------------------------------------
 // On-Token Callback Type
 // ---------------------------------------------------------------------------
 
@@ -676,6 +705,22 @@ export class GrammarLexer {
   /** Sequential token index assigned in emission order. */
   private _nextTokenIndex: number = 0;
 
+  /** F12: whether nextToken/snapshot/restore has applied the pre-tokenize hooks. */
+  private _incrementalStarted: boolean = false;
+
+  /** F12: whether tokenize() has run; the one-at-a-time API then refuses. */
+  private _wholeStreamStarted: boolean = false;
+
+  /** F12: tokens returned by nextToken so far, for the `maxTokens` cap. */
+  private _incrementalCount: number = 0;
+
+  /**
+   * F12: the snapshots this lexer issued. restore() accepts only these, so
+   * a hand-built or copied snapshot (a NaN position, a negative token
+   * count) can never hang the lexer or lift the `maxTokens` cap.
+   */
+  private readonly _issuedSnapshots = new WeakSet<LexerSnapshot>();
+
   constructor(source: string, grammar: TokenGrammar, options?: GrammarLexerOptions) {
     this._grammar = grammar;
     this._preserveSourceInfo = options?.preserveSourceInfo === true;
@@ -916,6 +961,12 @@ export class GrammarLexer {
    *         reserved keyword is used, or indentation is inconsistent.
    */
   tokenize(): Token[] {
+    // One lexer, one way of lexing: tokenize() would apply the pre-tokenize
+    // hooks a second time and lex from wherever nextToken() stopped.
+    if (this._incrementalStarted) {
+      throw new Error("tokenize: this lexer is already lexing one token at a time");
+    }
+    this._wholeStreamStarted = true;
     // Stage 1: Pre-tokenize hooks transform the source text.
     if (this._preTokenizeHooks.length > 0) {
       let source = this._source;
@@ -947,6 +998,209 @@ export class GrammarLexer {
     }
 
     return tokens;
+  }
+
+  // -- F12: resumable, one-token-at-a-time lexing --
+  //
+  // `tokenize()` lexes the whole file before the parser starts, so a
+  // wrong first guess about a context-dependent token (is `/` a regex or a
+  // division?) is baked into the stream. F12 lets the parser correct it:
+  // the parser's token source records a snapshot before each token, and
+  // when the grammar expects a different reading it restores that snapshot
+  // and lexes one token in another mode. The three pieces:
+  //
+  //   snapshot()          every bit of state the next token depends on
+  //   restore(s)          go back to it
+  //   nextToken(mode)     lex exactly one token; `mode`, if given, replaces
+  //                       the active group for that token only
+  //
+  //   source   a / b / c
+  //            ^ snapshot s, nextToken()          -> NAME a
+  //              ^ snapshot t, nextToken()        -> REGEX "/ b /" (guess)
+  //            restore(t), nextToken("div")       -> SLASH "/"
+  //
+  // A character that matches nothing does not throw here: it becomes a
+  // LEX_ERROR token (one code point; a reserved word becomes one LEX_ERROR
+  // for the whole word), because a wrong guess can run into text that only
+  // lexes under the right reading. The parser fails on it only if it
+  // actually needs that token. No grammar rule can consume a LEX_ERROR, so
+  // a consumer must treat reaching one as fatal. Limits (`maxTokens`) still
+  // throw: a cap is never deferred.
+  //
+  // Supported for the standard lexer only. Indentation and layout modes,
+  // on-token callbacks and post-tokenize hooks work on the whole stream,
+  // so nextToken() refuses them rather than lex differently from tokenize().
+
+  /**
+   * Every piece of state the next token depends on (F12). Restoring it
+   * and lexing again gives the same token, because lexing is deterministic.
+   */
+  snapshot(): LexerSnapshot {
+    this._startIncremental();
+    const state: LexerSnapshot = Object.freeze({
+      pos: this._pos,
+      line: this._line,
+      column: this._column,
+      groupStack: Object.freeze([...this._groupStack]),
+      skipEnabled: this._skipEnabled,
+      lastEmittedToken: this._lastEmittedToken,
+      bracketDepths: Object.freeze({ ...this._bracketDepths }),
+      pendingTrivia: Object.freeze([...this._pendingTrivia]),
+      nextTokenIndex: this._nextTokenIndex,
+      emittedCount: this._incrementalCount,
+    });
+    this._issuedSnapshots.add(state);
+    return state;
+  }
+
+  /**
+   * Return to a state that `snapshot()` recorded on this lexer.
+   *
+   * @throws Error when `state` was not issued by this lexer's `snapshot()`:
+   *   a copy, a hand-built object or another lexer's snapshot. Snapshots
+   *   are frozen, so an issued one holds only values this lexer wrote.
+   */
+  restore(state: LexerSnapshot): void {
+    this._startIncremental();
+    if (!this._issuedSnapshots.has(state)) {
+      throw new Error("restore: the snapshot was not issued by this lexer");
+    }
+    this._pos = state.pos;
+    this._line = state.line;
+    this._column = state.column;
+    this._groupStack = [...state.groupStack];
+    this._skipEnabled = state.skipEnabled;
+    this._lastEmittedToken = state.lastEmittedToken;
+    this._bracketDepths = { ...state.bracketDepths };
+    this._pendingTrivia = [...state.pendingTrivia];
+    this._nextTokenIndex = state.nextTokenIndex;
+    this._incrementalCount = state.emittedCount;
+  }
+
+  /**
+   * Lex exactly one token and return it; at the end of the source, return
+   * EOF (again on every later call).
+   *
+   * @param mode - A group to use for this token instead of the active one.
+   *   The F10 transitions then run as usual, on the active group stack, so
+   *   the override never leaks into the following tokens.
+   * @throws Error when `mode` is not a group of this grammar, or when the
+   *   lexer is configured for whole-stream processing (indentation or
+   *   layout mode, an on-token callback, post-tokenize hooks).
+   * @throws LexerError when `maxTokens` is exceeded.
+   */
+  nextToken(mode: string | null = null): Token {
+    this._startIncremental();
+    // An own property only: `"toString" in groups` is true for any object.
+    if (mode !== null && !Object.prototype.hasOwnProperty.call(this._groupPatterns, mode)) {
+      throw new Error(`nextToken: unknown lexer mode ${JSON.stringify(mode)}`);
+    }
+    const out: Token[] = [];
+    while (out.length === 0) {
+      if (this._pos >= this._source.length) {
+        const eof: Token = { type: "EOF", value: "", line: this._line, column: this._column };
+        this._emitIncremental(out, this._withOptionalSourceInfo(eof, this._pos));
+        break;
+      }
+      const char = this._source[this._pos];
+      if (this._hasSkipPatterns) {
+        if (this._skipEnabled && this._trySkip()) continue;
+      } else if (char === " " || char === "\t" || char === "\r") {
+        this._consumeDefaultWhitespace();
+        continue;
+      }
+      if (char === "\n") {
+        const newlineTok: Token = { type: "NEWLINE", value: "\\n", line: this._line, column: this._column };
+        const startOffset = this._pos;
+        this._advance();
+        this._emitIncremental(out, this._withOptionalSourceInfo(newlineTok, startOffset));
+        break;
+      }
+      const group = mode ?? this._groupStack[this._groupStack.length - 1];
+      let token: Token | null;
+      try {
+        token = this._tryMatchTokenInGroup(group);
+      } catch (error) {
+        if (!(error instanceof LexerError)) throw error;
+        // A reserved word: the whole word becomes one LEX_ERROR, so the
+        // rest of it never reads as an identifier of its own.
+        this._emitIncremental(out, this._lexErrorToken(this._firstMatchLength(group)));
+        break;
+      }
+      if (token === null) {
+        this._emitIncremental(out, this._lexErrorToken(0));
+        break;
+      }
+      this._updateBracketDepth(token.value);
+      this._emitIncremental(out, token);
+      this._applyTransitions(token);
+    }
+    return out[0];
+  }
+
+  /** Apply the pre-tokenize hooks once and refuse whole-stream features. */
+  private _startIncremental(): void {
+    if (this._indentationMode || this._layoutMode || this._onToken !== null ||
+      this._postTokenizeHooks.length > 0) {
+      throw new Error(
+        "nextToken/restore support the standard lexer only: indentation and layout modes, " +
+        "on-token callbacks and post-tokenize hooks need tokenize()",
+      );
+    }
+    if (this._incrementalStarted) return;
+    if (this._wholeStreamStarted) {
+      throw new Error("nextToken/snapshot/restore: this lexer already ran tokenize()");
+    }
+    // All hooks or none: if one throws, nothing is marked as started and
+    // the source is left as it was.
+    let source = this._source;
+    for (const hook of this._preTokenizeHooks) {
+      source = hook(source);
+    }
+    this._source = source;
+    this._incrementalStarted = true;
+  }
+
+  /**
+   * Text that lexes as nothing, as a LEX_ERROR token: `length` code units,
+   * or one whole code point when `length` is 0.
+   */
+  private _lexErrorToken(length: number): Token {
+    const startOffset = this._pos;
+    const value = length > 0
+      ? this._source.slice(this._pos, this._pos + length)
+      : String.fromCodePoint(this._source.codePointAt(this._pos) ?? 0);
+    const token: Token = {
+      type: LEX_ERROR,
+      value,
+      line: this._line,
+      column: this._column,
+    };
+    for (let i = 0; i < token.value.length; i++) this._advance();
+    return this._withOptionalSourceInfo(token, startOffset);
+  }
+
+  /** Length of the first non-empty match in `group` at the current position, or 0. */
+  private _firstMatchLength(group: string): number {
+    for (const { pattern } of this._patternsForGroup(group)) {
+      pattern.lastIndex = this._pos;
+      const match = pattern.exec(this._source);
+      if (match !== null && match[0].length > 0) return match[0].length;
+    }
+    return 0;
+  }
+
+  /** `_emitToken` for one-at-a-time lexing: the cap counts every token. */
+  private _emitIncremental(out: Token[], token: Token): void {
+    if (this._incrementalCount >= this._maxTokens) {
+      throw new LexerError(
+        `Token count exceeds ${this._maxTokens}-token limit`,
+        token.line,
+        token.column,
+      );
+    }
+    this._incrementalCount += 1;
+    this._emitToken(out, token);
   }
 
   // -- Standard (non-indentation) tokenization --
@@ -1580,7 +1834,9 @@ export class GrammarLexer {
     for (const pat of this._skipPatterns) {
       pat.pattern.lastIndex = this._pos;
       const match = pat.pattern.exec(this._source);
-      if (match !== null) {
+      // A skip pattern that matches the empty string (say `[ \t]*`) would
+      // "skip" nothing forever; treat an empty match as no match.
+      if (match !== null && match[0].length > 0) {
         const startLine = this._line;
         const startColumn = this._column;
         const startOffset = this._pos;
@@ -1594,17 +1850,8 @@ export class GrammarLexer {
     return false;
   }
 
-  /**
-   * Try to match a token pattern from a specific group.
-   *
-   * Tries each compiled pattern in the named group in priority order
-   * (first match wins). Handles keyword detection, reserved word
-   * checking, aliases, and string escape processing.
-   *
-   * @param groupName - The pattern group to use (e.g., "default", "tag").
-   * @returns A Token if a pattern matched, null otherwise.
-   */
-  private _tryMatchTokenInGroup(groupName: string): Token | null {
+  /** The patterns a group tries, in priority order. */
+  private _patternsForGroup(groupName: string): CompiledPattern[] {
     // F10: a flat mode (a set-mode target) inherits the default group's
     // patterns. Its own patterns take priority (tried first); the rest
     // fall through by appending the default patterns. Nested push regions
@@ -1624,8 +1871,21 @@ export class GrammarLexer {
         : this._patterns;
       patterns = patterns.concat(defaults);
     }
+    return patterns;
+  }
 
-    for (const { name, pattern, alias } of patterns) {
+  /**
+   * Try to match a token pattern from a specific group.
+   *
+   * Tries each compiled pattern in the named group in priority order
+   * (first match wins). Handles keyword detection, reserved word
+   * checking, aliases, and string escape processing.
+   *
+   * @param groupName - The pattern group to use (e.g., "default", "tag").
+   * @returns A Token if a pattern matched, null otherwise.
+   */
+  private _tryMatchTokenInGroup(groupName: string): Token | null {
+    for (const { name, pattern, alias } of this._patternsForGroup(groupName)) {
       pattern.lastIndex = this._pos;
       const match = pattern.exec(this._source);
       if (match !== null) {
