@@ -652,9 +652,12 @@ pub const MEMO_LIMIT_MESSAGE: &str = "parse memo exceeds the supported limit";
 /// (`x = (a);` repeated, every token under the full expression chain); JSON
 /// needs 1.2. 128 is a 6x margin over the worst of those, for grammars (such
 /// as Wolfram's) that spend more rule layers per token. At that ceiling a
-/// million-token input costs at most a few GiB of table instead of the
-/// unbounded `rules * tokens`; a caller with a tighter memory budget sets
-/// its own with `with_max_memo_entries`.
+/// million-token input may hold 128 million entries; at roughly 50 bytes or
+/// more per hash-table slot that is on the order of 6 GiB or more, instead
+/// of the unbounded `rules * tokens`. So the ceiling stops runaway growth
+/// but is not a memory budget: a frontend that accepts large untrusted
+/// input should set its own with `with_max_memo_entries`, sized to the
+/// memory it can spend.
 pub const MAX_MEMO_ENTRIES_PER_TOKEN: usize = 128;
 
 /// The smallest memo budget, whatever the input length: a short input
