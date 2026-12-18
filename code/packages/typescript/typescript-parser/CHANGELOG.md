@@ -7,10 +7,15 @@ All notable changes to the TypeScript Parser (TypeScript) package will be docume
 
 ### Changed
 
+- Parses token streams from the updated ts5.8 lexer (F12 T3a, #21879): `/`
+  after a value is now `SLASH`, and template literals arrive as
+  `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`. No source change;
+  listed so the package is rebuilt and retested.
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
   `@coding-adventures/test-bootstrap` and Node's native test runner
   (`node --test --experimental-transform-types` with
   `--experimental-test-coverage --test-coverage-lines=80`).
+
 ## [0.2.1] - 2026-08-17
 
 ### Fixed
