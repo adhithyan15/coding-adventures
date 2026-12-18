@@ -536,9 +536,9 @@ def _partial_clone_with_trapped_upload_pack(tmp_path: Path) -> tuple[Hostile, st
 
 def test_no_lazy_fetch_runs_upload_pack(tmp_path):
     h, tree = _partial_clone_with_trapped_upload_pack(tmp_path)
-    # The diff cannot complete without the tree, and the fallback is the
-    # empty list (the caller then uses the hash cache); nothing was fetched.
-    assert get_changed_files(h.dir, "base") == []
+    # The diff cannot complete without the tree, so there is no change list
+    # (the caller then uses the hash cache); nothing was fetched.
+    assert get_changed_files(h.dir, "base") is None
     assert not h.tripped(), "the build tool's git lazy-fetched, running upload-pack"
     assert _get_file_diff(h.dir, "base", "code/packages/python/demo/ci.txt") is None
     assert not h.tripped()
@@ -796,15 +796,22 @@ def test_inter_hunk_context_cannot_fuse_ci_workflow_hunks(tmp_path):
 
 def test_grafts_cannot_hide_committed_changes(tmp_path):
     # .git/info/grafts rewrites a commit's parents for rev-parse, merge-base
-    # and diff alike. Giving the base the branch's first commit as a parent
-    # moves the merge base forward, and the three-dot diff drops that
-    # commit's changes (ci.yml included) while exiting 0.
+    # and diff alike. Giving the base the branch's first commit X as a parent
+    # moves the merge base forward to X, and the three-dot diff drops X's
+    # changes (ci.yml included) while exiting 0.
+    #
+    #   honest:  P <- base <- X <- HEAD        grafted:  P <- X <- base
+    #                                                         ^-- HEAD
+    #
+    # X also gets base's old parent P, or base and X would be each other's
+    # ancestors. Git walks such a cycle by commit date, so the control would
+    # pass or fail with the second the commits happened to land in (#21853).
     h = _hostile_ci_edit(tmp_path)
     h.write("code/packages/python/other/x.txt", "x\n")
     h.git("add", "-A")
     h.git("commit", "-qm", "second package")
-    graft = f"{h.git('rev-parse', 'base')} {h.git('rev-parse', 'HEAD~1')}\n"
-    h.write(".git/info/grafts", graft)
+    base, x, p = (h.git("rev-parse", rev) for rev in ("base", "HEAD~1", "base~1"))
+    h.write(".git/info/grafts", f"{base} {x}\n{x} {p}\n")
     plain = _plain_output(h, "diff", "--name-only", "base...HEAD", "--")
     assert plain == "code/packages/python/other/x.txt\n", f"negative control: {plain!r}"
     assert get_changed_files(h.dir, "base") == [
