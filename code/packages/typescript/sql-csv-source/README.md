@@ -1,12 +1,14 @@
 # sql-csv-source (TypeScript)
 
 A thin adapter that connects `@coding-adventures/sql-execution-engine` to
-CSV files on disk. Each `tablename.csv` in a directory is one queryable table.
+CSV text. The CSV text comes from an injected `CsvTableReader`, so the package
+itself never touches the filesystem; an application adapter typically maps each
+`tablename.csv` in a directory to one queryable table.
 
 ## How it fits in the stack
 
 ```
-csv files on disk
+CsvTableReader (app-supplied: files, memory, ...)
        │
        ▼
  CsvDataSource          ← this package
@@ -24,7 +26,20 @@ sql-execution-engine    ← runs SELECT queries
 import { CsvDataSource } from "@coding-adventures/sql-csv-source";
 import { execute } from "@coding-adventures/sql-execution-engine";
 
-const source = new CsvDataSource("path/to/csv/dir");
+// Wire the real filesystem at the application boundary, never in the library.
+import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+
+const dir = "path/to/csv/dir";
+const source = new CsvDataSource({
+  readTable: (name) => {
+    // The table name comes from the SQL text, so confine it to `dir`:
+    // accept plain identifiers only, never path separators or `..`.
+    if (!/^[A-Za-z0-9_]+$/.test(name)) return undefined;
+    const path = join(dir, `${name}.csv`);
+    return existsSync(path) ? readFileSync(path, "utf-8") : undefined;
+  },
+});
 const result = execute("SELECT name FROM employees WHERE active = true", source);
 result.rows.forEach(row => console.log(row.name));
 // Alice
