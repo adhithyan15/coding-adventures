@@ -5,6 +5,10 @@
 
 use std::fmt::{self, Display, Formatter};
 
+mod convert;
+
+pub use convert::{ConvertError, JsonConvert};
+
 /// Default maximum number of nested arrays and objects.
 pub const DEFAULT_MAX_DEPTH: usize = 128;
 
@@ -605,6 +609,30 @@ impl From<i64> for JsonValue {
 
 impl From<i32> for JsonValue {
     fn from(value: i32) -> Self {
+        JsonValue::Number(JsonNumber::Integer(i64::from(value)))
+    }
+}
+
+impl From<i16> for JsonValue {
+    fn from(value: i16) -> Self {
+        JsonValue::Number(JsonNumber::Integer(i64::from(value)))
+    }
+}
+
+impl From<i8> for JsonValue {
+    fn from(value: i8) -> Self {
+        JsonValue::Number(JsonNumber::Integer(i64::from(value)))
+    }
+}
+
+impl From<u16> for JsonValue {
+    fn from(value: u16) -> Self {
+        JsonValue::Number(JsonNumber::Integer(i64::from(value)))
+    }
+}
+
+impl From<u8> for JsonValue {
+    fn from(value: u8) -> Self {
         JsonValue::Number(JsonNumber::Integer(i64::from(value)))
     }
 }
