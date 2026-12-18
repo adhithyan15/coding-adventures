@@ -50,6 +50,7 @@ function templateGrammar(): TokenGrammar {
       "TEMPLATE_HEAD = /`[^`$]*\\$\\{/",
       "NAME = /[A-Za-z_]+/",
       "NUMBER = /[0-9]+/",
+      'STRING = /"[^"]*"/',
       "REGEX = /\\/[^\\/\\n]+\\//",
       'PLUS = "+"',
       'LBRACE = "{"',
@@ -126,6 +127,12 @@ const CASES: Array<[string, string[]]> = [
   // Outside every region `}` is an ordinary brace.
   ["{ x }", ["LBRACE", "NAME", "RBRACE", "EOF"]],
   ["`plain` / 2", ["TEMPLATE_NO_SUB", "SLASH", "NUMBER", "EOF"]],
+  // A string whose text is a brace is not a brace: depths count the raw
+  // lexeme `"}"`, not the value `}` left once the quotes are stripped.
+  ['`a${ {x: "}"} }b`', [
+    "TEMPLATE_HEAD", "LBRACE", "NAME", "COLON", "STRING", "RBRACE", "TEMPLATE_TAIL", "EOF",
+  ]],
+  ['`a${ "{" }b`', ["TEMPLATE_HEAD", "STRING", "TEMPLATE_TAIL", "EOF"]],
 ];
 
 describe("F10 regions: template substitutions", () => {
@@ -221,6 +228,45 @@ describe("F10 regions: edge cases", () => {
     // the default patterns, REGEX would read `/ 2 /` before div's SLASH.
     expect(types(lex("`${a / 2 / 3}`"))).toEqual([
       "TEMPLATE_HEAD", "NAME", "SLASH", "NUMBER", "SLASH", "NUMBER", "TEMPLATE_TAIL", "EOF",
+    ]);
+  });
+
+  it.each([
+    ["toString"],
+    ["__proto__"],
+    ["curly"],
+    [undefined],
+  ])("refuses an open_region with bracket kind %s at construction", (bracket) => {
+    // A grammar object that skipped parseTokenGrammar: without the check, a
+    // bracket like "toString" would make the region apply at every depth.
+    const grammar = parseTokenGrammar('OPEN = "<"\ngroup g:\n  X = "x"');
+    const bad = {
+      ...grammar,
+      transitions: [{
+        onTokens: ["OPEN"],
+        actions: [{ kind: "open_region", target: "g", bracket }],
+        lineNumber: 7,
+      }],
+    } as unknown as TokenGrammar;
+    expect(() => new GrammarLexer("<", bad)).toThrow(/open-region on line 7/);
+  });
+
+  it("refuses an open_region without a group at construction", () => {
+    const grammar = parseTokenGrammar('OPEN = "<"');
+    const bad = {
+      ...grammar,
+      transitions: [{ onTokens: ["OPEN"], actions: [{ kind: "open_region", bracket: "brace" }], lineNumber: 3 }],
+    } as unknown as TokenGrammar;
+    expect(() => new GrammarLexer("<", bad)).toThrow(/needs a group/);
+  });
+
+  it("a string that reads as a bracket does not hold a line open in indentation mode", () => {
+    // The implicit line joining inside brackets counts raw lexemes too.
+    const grammar = parseTokenGrammar(
+      ["mode: indentation", "NAME = /[a-z]+/", 'STRING = /"[^"]*"/', 'LPAREN = "("', 'RPAREN = ")"', "skip:", "  WS = / +/"].join("\n"),
+    );
+    expect(types(lex('a "("\nb\n', grammar))).toEqual([
+      "NAME", "STRING", "NEWLINE", "NAME", "NEWLINE", "EOF",
     ]);
   });
 

@@ -12,7 +12,7 @@ All notable changes to this package will be documented in this file.
   `{ kind: "close_region" }`). A malformed `open-region` (missing words, an
   unknown bracket kind, trailing words) is an error naming the expected
   form. `validateTokenGrammar` reports an `open-region` group that is not
-  declared. `compileTokenGrammar` writes the `bracket` key. New exports:
+  declared, and an `open_region` action without a valid bracket kind. `compileTokenGrammar` writes the `bracket` key. New exports:
   the `RegionBracket` type, `REGION_BRACKETS` and `MAX_REGION_FRAMES` (256).
 
 ### Fixed

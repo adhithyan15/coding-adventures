@@ -20,7 +20,18 @@ All notable changes to this package will be documented in this file.
   `LexerSnapshot` (`regionFrames`, frozen) and are reset at the start and end
   of `tokenize()`. Regions apply in the standard, one-at-a-time and
   indentation paths, and before a `nextToken(mode)` override. Exports the
-  `RegionFrame` type.
+  `RegionFrame` type. The constructor refuses an `open_region` action
+  without a group or with a bracket kind other than paren/bracket/brace
+  (possible only in a grammar object that skipped the parser).
+
+### Fixed
+
+- Bracket depths are counted from the raw text a pattern matched, not from
+  the token's value. A STRING token `"}"` has the value `}` once its quotes
+  are stripped, and was counted as a closing brace: it lowered
+  `bracketDepth()`, and in indentation mode a string `"("` held the line
+  open so the next NEWLINE was swallowed. With regions it would also have
+  ended a template substitution early.
 
 - **F12 phase 1: one token at a time** (#21879). `GrammarLexer.nextToken(mode?)`
   lexes a single token, `snapshot()` records every piece of state the next

@@ -1376,6 +1376,15 @@ export function validateTokenGrammar(grammar: TokenGrammar): string[] {
         }
         if (
           action.kind === "open_region" &&
+          !(REGION_BRACKETS as readonly unknown[]).includes(action.bracket)
+        ) {
+          issues.push(
+            `Region action has no valid bracket kind (expected ` +
+              `${REGION_BRACKETS.join("/")}) (line ${rule.lineNumber})`,
+          );
+        }
+        if (
+          action.kind === "open_region" &&
           action.target !== undefined &&
           !modeExists(action.target)
         ) {

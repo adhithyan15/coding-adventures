@@ -60,7 +60,7 @@ import type {
   TokenGrammar,
   TransitionAction,
 } from "@coding-adventures/grammar-tools";
-import { MAX_REGION_FRAMES } from "@coding-adventures/grammar-tools";
+import { MAX_REGION_FRAMES, REGION_BRACKETS } from "@coding-adventures/grammar-tools";
 
 import type { Token, Trivia } from "./token.js";
 import { TOKEN_CONTEXT_KEYWORD } from "./token.js";
@@ -255,6 +255,29 @@ export interface RegionFrame {
   readonly group: string;
   readonly kind: RegionBracket;
   readonly depth: number;
+}
+
+/**
+ * Refuse an `open_region` action that `parseTokenGrammar` could never have
+ * produced: no group, or a bracket kind other than paren/bracket/brace.
+ *
+ * A grammar built by hand or loaded from data skips the parser. Without
+ * this check a bracket such as `"toString"` would make the frame's depth a
+ * function, the depth test would never fail, and the region would apply
+ * everywhere: wrong tokens, silently. Refusing at construction fails closed.
+ */
+function assertRegionAction(action: TransitionAction, lineNumber: number): void {
+  if (action.kind !== "open_region") return;
+  if (
+    typeof action.target !== "string" ||
+    action.target === "" ||
+    !(REGION_BRACKETS as readonly unknown[]).includes(action.bracket)
+  ) {
+    throw new Error(
+      `open-region on line ${lineNumber} needs a group and one of ` +
+        `${REGION_BRACKETS.join("/")}`,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -717,6 +740,15 @@ export class GrammarLexer {
    */
   private _regionFrames: RegionFrame[] = [];
 
+  /**
+   * The source text the last pattern match consumed, before any string
+   * processing. Bracket depths are counted from this, never from the
+   * token's value: a STRING token `"}"` has the value `}` once its quotes
+   * are stripped, and counting that would move the depth (and so close a
+   * region early) on text that is not a bracket at all.
+   */
+  private _lastLexeme: string = "";
+
   // -- Extension: Context keywords --
 
   /**
@@ -885,6 +917,7 @@ export class GrammarLexer {
     const setModeTargets = new Set<string>();
     for (const rule of this._transitions) {
       for (const action of rule.actions) {
+        assertRegionAction(action, rule.lineNumber);
         if (action.target === undefined) continue;
         if (action.kind === "push") pushTargets.add(action.target);
         if (action.kind === "set_mode") setModeTargets.add(action.target);
@@ -1175,7 +1208,7 @@ export class GrammarLexer {
         this._emitIncremental(out, this._lexErrorToken(0));
         break;
       }
-      this._updateBracketDepth(token.value);
+      this._updateBracketDepth(this._lastLexeme);
       this._emitIncremental(out, token);
       this._applyTransitions(token);
     }
@@ -1317,7 +1350,7 @@ export class GrammarLexer {
       const token = this._matchToken(activeGroupName);
       if (token !== null) {
         // Update bracket depth tracking.
-        this._updateBracketDepth(token.value);
+        this._updateBracketDepth(this._lastLexeme);
 
         // --- Invoke on-token callback ---
         // The callback can push/pop groups, emit extra tokens,
@@ -1505,6 +1538,7 @@ export class GrammarLexer {
    * error, never unbounded memory.
    */
   private _openRegion(action: TransitionAction, token: Token): void {
+    // The constructor refused any open_region without both (assertRegionAction).
     if (action.target === undefined || action.bracket === undefined) return;
     if (this._regionFrames.length >= MAX_REGION_FRAMES) {
       throw new LexerError(
@@ -1621,17 +1655,19 @@ export class GrammarLexer {
       const tok = this._matchToken("default");
       if (tok !== null) {
         // Track bracket depth (local for INDENT/DEDENT logic)
-        if (tok.value === "(" || tok.value === "[" || tok.value === "{") {
+        // Raw text, not the token's value: see `_lastLexeme`.
+        const lexeme = this._lastLexeme;
+        if (lexeme === "(" || lexeme === "[" || lexeme === "{") {
           bracketDepth++;
         } else if (
-          tok.value === ")" ||
-          tok.value === "]" ||
-          tok.value === "}"
+          lexeme === ")" ||
+          lexeme === "]" ||
+          lexeme === "}"
         ) {
           bracketDepth--;
         }
         // Track bracket depth (shared for callback access)
-        this._updateBracketDepth(tok.value);
+        this._updateBracketDepth(lexeme);
         this._emitToken(tokens, tok);
 
         // F10: apply declarative mode transitions. No-op when empty.
@@ -2004,6 +2040,7 @@ export class GrammarLexer {
       const match = pattern.exec(this._source);
       if (match !== null) {
         let value = match[0];
+        this._lastLexeme = match[0];
         const startLine = this._line;
         const startColumn = this._column;
         const startOffset = this._pos;

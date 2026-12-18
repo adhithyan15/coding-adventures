@@ -1064,6 +1064,17 @@ describe("F10 declarative lexer mode transitions", () => {
     expect(validateTokenGrammar(g).some((s) => s.includes("undeclared"))).toBe(false);
   });
 
+  it("flags an open_region action with no valid bracket kind", () => {
+    // Only a hand-built grammar can carry one; the parser never makes it.
+    const g = parseTokenGrammar('group r:\n  X = "x"\ntransitions:\n  on X -> open-region r on brace\n');
+    const bad = {
+      ...g,
+      transitions: [{ ...g.transitions![0], actions: [{ kind: "open_region", target: "r", bracket: "toString" }] }],
+    } as unknown as typeof g;
+    expect(validateTokenGrammar(bad).some((s) => s.includes("no valid bracket kind"))).toBe(true);
+    expect(validateTokenGrammar(g).some((s) => s.includes("bracket"))).toBe(false);
+  });
+
   it("exports the region limits", () => {
     expect(MAX_REGION_FRAMES).toBe(256);
     expect(REGION_BRACKETS).toEqual(["paren", "bracket", "brace"]);
