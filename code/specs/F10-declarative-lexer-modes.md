@@ -484,18 +484,25 @@ as before; the frame stack is separate from the group stack. The region's
 closer tokens fire ordinary transitions, which say what mode follows.
 
 **Leaving a region without its closer.** Suppose the lexer is at the top
-frame's depth and matches an ordinary single-character closing bracket of
-the frame's kind, because the region group matched nothing there. That
-bracket closes the level which contained the region, so the region cannot
-continue and the frame is popped. The same bracket pops each further frame
-of that kind and depth beneath it. In ECMAScript terms, a `}` where
-`` }...` `` or `` }...${ `` should be means the template was never
-terminated.
+frame's depth, the region group matches nothing, and the next character is
+the closing bracket of the frame's kind. That bracket closes the level
+which contained the region, so the region can never be closed, and the
+frame is popped. The same bracket also pops each frame of that kind and
+depth beneath it. The lexer then looks at the new top frame as usual.
+Whatever reads the bracket afterwards makes no difference: a
+single-character token, a longer token such as `}}`, a deferred lex error,
+or a mode the parser chose. In ECMAScript terms, a `}` that is neither
+`` }...` `` nor `` }...${ `` means the template was never terminated.
 
 This rule also bounds the work. Without it, an unterminated region would
-try its closer patterns again at every later closing bracket. Each such
-try can scan to the end of the input (a template tail looks for its
-backtick), so `` `${ `` followed by n `}` would cost O(n²).
+try its closer patterns again at every later closing bracket. Each try can
+scan to the end of the input (a template tail looks for its backtick), so
+`` `${ `` followed by n `}` would cost O(n²). With it, each frame costs at
+most one failed scan at a closing bracket.
+
+A region group's patterns should begin with the closing bracket. They are
+tried at every token at the region's depth, and one that can match
+elsewhere, or scan far from another character, defeats the bound.
 
 **Limits and state.**
 - Frames nest (a template inside a substitution).
