@@ -18,7 +18,7 @@
 #![warn(missing_docs)]
 #![warn(rust_2018_idioms)]
 
-use coding_adventures_oct_lexer::tokenize_oct;
+use coding_adventures_oct_lexer::{tokenize_oct, try_tokenize_oct};
 use parser::grammar_parser::{GrammarASTNode, GrammarParseError, GrammarParser};
 use lexer::token::Token;
 
@@ -101,12 +101,32 @@ pub fn create_oct_parser_from_tokens(tokens: Vec<Token>) -> GrammarParser {
 }
 
 /// Parse an Oct source string into a grammar AST rooted at `program`.
+///
+/// A lexical error (a stray character, a NUL byte) is returned as a
+/// [`GrammarParseError`] at the lexer's line and column, **never a panic**
+/// (hostile-input sweep, issue #21873).  Before this, `parse_oct("$")` panicked
+/// inside `tokenize_oct`, which is unacceptable for editor tooling that parses
+/// whatever the person typed.
 // `GrammarParseError` is a large error type owned by the shared `grammar-tools`
 // crate; boxing it here would diverge from every other grammar frontend's API.
 #[allow(clippy::result_large_err)]
 pub fn parse_oct(source: &str) -> Result<GrammarASTNode, GrammarParseError> {
-    let mut parser = create_oct_parser(source);
-    parser.parse()
+    match try_tokenize_oct(source) {
+        Ok(tokens) => create_oct_parser_from_tokens(tokens).parse(),
+        Err(err) => Err(GrammarParseError {
+            message: format!("lexical error: {}", err.message),
+            token: Token {
+                type_: lexer::token::TokenType::Name,
+                value: String::new(),
+                line: err.line,
+                column: err.column,
+                type_name: None,
+                flags: None,
+                cv: None,
+            },
+            depth_exceeded: false,
+        }),
+    }
 }
 
 #[cfg(test)]
@@ -190,6 +210,14 @@ mod tests {
         let ast = parse_oct("fn t() { if 1 + 2 == 3 { } }").expect("parse ok");
         assert!(has_rule(&ast, "add_expr"));
         assert!(has_rule(&ast, "eq_expr"));
+    }
+
+    #[test]
+    fn lexical_error_is_an_err_not_a_panic() {
+        let err = parse_oct("fn main() { $ }").unwrap_err();
+        assert!(err.message.starts_with("lexical error"), "{err}");
+        assert_eq!((err.token.line, err.token.column), (1, 13));
+        assert!(!err.is_depth_exceeded());
     }
 
     #[test]

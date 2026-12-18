@@ -40,14 +40,21 @@ pub fn create_oct_lexer(source: &str) -> GrammarLexer<'_> {
     GrammarLexer::new(source, &grammar)
 }
 
-/// Tokenize an Oct source string.  Panics on lex errors — V2 will
-/// expose a `Result`-returning variant once the type-checker is wired.
-pub fn tokenize_oct(source: &str) -> Vec<Token> {
+/// Tokenize an Oct source string, returning the lexer's error instead of
+/// panicking.
+///
+/// # Why this exists (hostile-input sweep, issue #21873)
+///
+/// `tokenize_oct` panics on any lexical error (a stray `$`, a NUL byte), and
+/// `oct_parser::parse_oct` used to call it, so `parse_oct("$")` aborted the
+/// caller.  `parse_oct` is the entry point of editor tooling (`oct-dap`,
+/// `oct-lsp-bridge`) that is handed whatever the person typed, so a
+/// `Result`-returning front door is required: this function.  `tokenize_oct`
+/// keeps its historical panic for callers that have already validated the text.
+pub fn try_tokenize_oct(source: &str) -> Result<Vec<Token>, lexer::token::LexerError> {
     let grammar = grammar();
     let mut lexer = GrammarLexer::new(source, &grammar);
-    let mut tokens = lexer
-        .tokenize()
-        .unwrap_or_else(|err| panic!("Oct tokenization failed: {err}"));
+    let mut tokens = lexer.tokenize()?;
 
     // Promote `KEYWORD` tokens so their `type_name` matches the keyword
     // value — same convention as Nib's lexer.  This lets the grammar's
@@ -58,7 +65,13 @@ pub fn tokenize_oct(source: &str) -> Vec<Token> {
         }
     }
 
-    tokens
+    Ok(tokens)
+}
+
+/// Tokenize an Oct source string.  Panics on lex errors; anything reachable
+/// from untrusted text should use [`try_tokenize_oct`].
+pub fn tokenize_oct(source: &str) -> Vec<Token> {
+    try_tokenize_oct(source).unwrap_or_else(|err| panic!("Oct tokenization failed: {err}"))
 }
 
 #[cfg(test)]
@@ -103,5 +116,18 @@ mod tests {
         let tokens = tokenize_oct("fn t() { loop { break; } }");
         assert!(tokens.iter().any(|t| t.value == "loop"));
         assert!(tokens.iter().any(|t| t.value == "break"));
+    }
+
+    #[test]
+    fn try_tokenize_reports_a_lexical_error_instead_of_panicking() {
+        let err = try_tokenize_oct("fn main() { $ }").unwrap_err();
+        assert_eq!((err.line, err.column), (1, 13));
+        assert!(try_tokenize_oct("fn main() {}").is_ok());
+    }
+
+    #[test]
+    #[should_panic(expected = "Oct tokenization failed")]
+    fn tokenize_oct_keeps_its_documented_panic() {
+        let _ = tokenize_oct("$");
     }
 }
