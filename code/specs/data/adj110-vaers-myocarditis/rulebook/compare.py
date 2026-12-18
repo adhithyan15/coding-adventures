@@ -21,6 +21,7 @@ from __future__ import annotations
 
 from decimal import Decimal
 
+from lower import atom
 from verify import Verified
 
 
@@ -45,4 +46,7 @@ def compare(v: Verified) -> list[tuple[str, str, str]]:
 
 
 def lower_cmp(doc_atom: str, facts) -> list[str]:
+    """The ``cmp/4`` facts as Adj-Lang text. The document atom is checked the same way
+    ``lower()`` checks it, so no caller can splice program text through it."""
+    doc_atom = atom(doc_atom, "document atom")
     return [f"relate cmp({doc_atom}, {q}, {lim}, {r})" for q, lim, r in facts]
