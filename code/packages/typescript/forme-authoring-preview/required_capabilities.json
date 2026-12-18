@@ -1,5 +1,14 @@
 {
-  "schema_version": 1,
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
   "package": "typescript/forme-authoring-preview",
-  "capabilities": []
+  "capabilities": [
+    {
+      "category": "time",
+      "action": "sleep",
+      "target": "*",
+      "justification": "Only src/system-scheduler.ts, the application-boundary adapter exported as createSystemScheduler, calls globalThis.setTimeout/clearTimeout. The coordinator itself receives a Scheduler through its required `scheduler` option and names no host timer."
+    }
+  ],
+  "justification": "Time reaches the coordinator only through the injected Scheduler. Unsigned proposal; no filesystem, network, environment or stdio access."
 }
