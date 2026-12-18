@@ -2,7 +2,9 @@
 
 Executable evidence:
 `code/packages/rust/adjudication-rulebook/tests/rulebook_evidence.rs`
-(9 twins, `cargo test -p adjudication-rulebook --test rulebook_evidence`).
+(9 twins, `cargo test -p adjudication-rulebook --test rulebook_evidence`)
+plus 4 decoder-cap unit tests in `src/lib.rs` (`cargo test -p
+adjudication-rulebook --lib decoder_`).
 
 Each row is a claim about the **implemented** `acquire_rulebook`
 orchestrator (elicit → decompose → validate), driven end-to-end
@@ -29,7 +31,7 @@ concatenated audit trail, `Tentative` trust).
 | R6 | `twin_non_object_json_is_decompose_failed` | Non-object model JSON yields `DecomposeFailed` (via `ValidationExhausted`) — never a panic, never a silently empty rulebook. |
 | R7 | `twin_ir_shape_mismatch_fails_closed` | Object JSON missing the v3 IR shape (no `nodes` array) is returned — not fatal — with `validation_passed == false` and a diagnostic containing `did not match the v3 IR shape`. |
 | R8 | `twin_duplicate_node_ids_fail_validation` | Duplicate node ids decode but fail `adjudication_ir::validate`: returned with `validation_passed == false` and the validator's first error recorded. |
-| R9 | `twin_over_deep_term_is_dropped_not_fatal` | A term nested past `MAX_TERM_DEPTH` is dropped by the decoder without failing acquisition; the surviving (empty, vacuously valid) IR validates, and the raw JSON is preserved verbatim in `ir_document`. |
+| R9 | `twin_over_deep_term_is_truncated_not_fatal` | A term nested past `MAX_TERM_DEPTH` is truncated by the decoder without failing acquisition: the over-deep argument is dropped but every ancestor survives, so the node is kept with a mutated term and `validate()` checks the truncated term (exact shape pinned by the `decoder_truncates_over_deep_term_arg_only` unit test). The raw JSON is preserved verbatim in `ir_document`. |
 
 ## Decoder-cap pins
 
@@ -38,11 +40,14 @@ End-to-end through `acquire_rulebook` (see R3, R7, R9):
 * `max_tokens == 8192` on both the elicit and decompose requests.
 * Missing `nodes` array → `ir_from_json` is `None` → shape
   diagnostic (fail closed).
-* Term depth past 64 → node filtered (fail closed, acquisition
-  proceeds).
+* Term depth past 64 → over-deep argument dropped, ancestors kept
+  (truncation, not removal; fail closed, acquisition proceeds).
 * `MAX_NODES` / `MAX_EDGES` / `MAX_TERM_ARGS` are unit-level pins in
-  the decoder, not re-driven here (fixtures at those scales would be
-  megabytes of JSON for no new outcome class).
+  the decoder (`decoder_rejects_node_flood`,
+  `decoder_rejects_edge_flood`,
+  `decoder_filters_over_wide_term_and_keeps_boundary`), not
+  re-driven here — the flood fixtures are nulls (the length gates
+  fire before parsing), so the scale is cheap.
 
 ## Stated gaps (recorded, not faked)
 
