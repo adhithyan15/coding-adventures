@@ -121,6 +121,9 @@ fn small_configurations_match_arithmetic_for_two_frames_in_both_forms() {
         cfg(axis(1, 0, 2, 2), axis(2, 0, 2, 1), false, true),
         // a pulse that ends exactly at the end of the line (back porch 0, total 8 = 2^3)
         cfg(axis(4, 2, 2, 0), axis(2, 1, 1, 0), true, true),
+        // the 8 x 5 twin of brick-proofs: the sync window ends at 2^3 (`at_least_const` with
+        // k = 2^w, the constant 0), the terminal count 7 is all ones, and the frame is 5 lines
+        cfg(axis(3, 1, 4, 0), axis(2, 1, 1, 1), false, true),
         // the smallest legal axis: one visible clock, one sync clock
         cfg(axis(1, 0, 1, 0), axis(1, 0, 1, 0), false, false),
         // the widest pulse: nothing but sync after one visible clock

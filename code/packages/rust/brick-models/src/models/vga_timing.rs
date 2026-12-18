@@ -77,7 +77,7 @@
 //!
 //! ## The deliberately wrong models (model sabotage, ING05 2.7 and 4.5)
 //!
-//! [`Fault`] names the five plausible design mistakes of ING05 4.5.  Each wrong model is run
+//! [`Fault`] names the five plausible design mistakes of ING05 4.5 and a sixth that only the claims over every state can see.  Each wrong model is run
 //! against the *unmutated* netlist and must be rejected with a counterexample that replays.
 
 use hw_proof::{BvDomain, NativeIo, NativeOut, Pred, Spec, SpecIo, SpecOut};
@@ -107,11 +107,18 @@ pub enum Fault {
     PorchesSwapped,
     /// `active` stays on for one clock too long at the right edge of the line (`h <= h_visible`).
     ActiveOffByOne,
-    /// `line_end` comes one clock early.
+    /// `line_end` comes one clock early: it is on at the second to last clock of a line and off
+    /// at the last.
     LineEndEarly,
     /// The next state is not the right one in one corner state: the last clock of the last line
     /// stays where it is, a dead end, instead of returning to `(0, 0)`.
     DeadCorner,
+    /// The next state is wrong **only at a state the counters never reach from reset**: a counter
+    /// that sits one past its total counts on instead of wrapping to 0 at the line end.  It is
+    /// invisible under the invariant `h < h_total, v < v_total` (the step claim accepts it) and is
+    /// caught only by the claims over every state.  It acts on `h` when the register has a state
+    /// `h_total` with a successor that is not 0, and otherwise on `v`.
+    OutOfRangeNoWrap,
 }
 
 /// One axis of the picture: the four lengths of a line (or of a frame, counted in lines).
@@ -261,6 +268,7 @@ pub struct Pins {
 /// The pins in the state `(h, v)`, by `if` chains on the two counters (the state-machine form).
 /// Total: any `(h, v)` has pins.
 pub fn machine_pins(p: &Params, h: u64, v: u64) -> Pins {
+    debug_assert!(p.check().is_ok(), "machine_pins: parameters out of range");
     let mut hsync_in = false;
     if h >= p.h.sync_start() && h < p.h.sync_end() {
         hsync_in = true;
@@ -284,6 +292,7 @@ pub fn machine_pins(p: &Params, h: u64, v: u64) -> Pins {
 /// The successor of `(h, v)`.  **Total**: the answer is defined for every pair, see the module
 /// documentation.
 pub fn machine_next(p: &Params, h: u64, v: u64) -> (u64, u64) {
+    debug_assert!(p.check().is_ok(), "machine_next: parameters out of range");
     if h + 1 >= p.h_total() {
         if v + 1 >= p.v_total() {
             (0, 0)
@@ -298,6 +307,7 @@ pub fn machine_next(p: &Params, h: u64, v: u64) -> (u64, u64) {
 /// The plain-integer form of the whole machine as a closure over the native ports
 /// (`inputs = [clk, rst]`, `state = h | v << h_bits`).  It never touches `BvDomain`.
 pub fn native(p: Params) -> impl Fn(&NativeIo) -> NativeOut {
+    debug_assert!(p.check().is_ok(), "native: parameters out of range");
     let hb = p.h_bits();
     let state_mask = (1u64 << p.state_bits()) - 1;
     let h_mask = (1u64 << hb) - 1;
@@ -332,18 +342,23 @@ pub fn native(p: Params) -> impl Fn(&NativeIo) -> NativeOut {
 /// loop.  A pulse is "the distance since its first clock is less than its length", with the
 /// subtraction allowed to wrap (so before the first clock the distance is huge and the answer is no).
 pub fn frame_pins(p: &Params, t: u64) -> Pins {
-    let x = t % p.h_total();
-    let y = (t / p.h_total()) % p.v_total();
-    let hsync_in = x.wrapping_sub(p.h.sync_start()) < p.h.sync;
-    let vsync_in = y.wrapping_sub(p.v.sync_start()) < p.v.sync;
+    debug_assert!(p.check().is_ok(), "frame_pins: parameters out of range");
+    // The raw fields only: none of the `Axis` helpers (`total`, `sync_start`, `sync_end`) is used,
+    // so a wrong helper cannot make the machine and the closed form agree on a wrong picture.
+    let line = p.h.visible + p.h.front + p.h.sync + p.h.back;
+    let frame = p.v.visible + p.v.front + p.v.sync + p.v.back;
+    let x = t % line;
+    let y = (t / line) % frame;
+    let hsync_in = x.wrapping_sub(p.h.visible + p.h.front) < p.h.sync;
+    let vsync_in = y.wrapping_sub(p.v.visible + p.v.front) < p.v.sync;
     Pins {
         h: x,
         v: y,
         hsync: hsync_in == p.h_pos,
         vsync: vsync_in == p.v_pos,
         active: x < p.h.visible && y < p.v.visible,
-        line_end: x == p.h_total() - 1,
-        frame_end: x == p.h_total() - 1 && y == p.v_total() - 1,
+        line_end: x == line - 1,
+        frame_end: x == line - 1 && y == frame - 1,
     }
 }
 
@@ -368,6 +383,7 @@ pub struct Shape {
 
 /// The closed-form [`Shape`] of a frame.
 pub fn shape(p: &Params) -> Shape {
+    debug_assert!(p.check().is_ok(), "shape: parameters out of range");
     Shape {
         clocks: p.h_total() * p.v_total(),
         hsync_run: p.h.sync,
@@ -388,14 +404,63 @@ pub struct SequenceReport {
     pub observed: Shape,
 }
 
+/// What the machine's waveform shows along one axis, measured by position on the waveform alone:
+/// the clock (or line) where the picture ends (`active` falls), where the sync pulse is first
+/// asserted, one past where it is last asserted, and the last clock (or line) of the period.
+pub struct AxisTrace {
+    /// `(active, sync asserted)` per clock (horizontal: along line 0) or per line (vertical: at
+    /// the first clock of each line).
+    pub samples: Vec<(bool, bool)>,
+    /// The index of the sample at which `line_end` (horizontal) or `frame_end` (vertical) is on.
+    pub end: Option<usize>,
+}
+
+impl AxisTrace {
+    /// Check the shape of this axis against its four lengths, **from the waveform**: the picture is
+    /// `visible` long; the clocks between `active` falling and the sync pulse asserting are the
+    /// front porch; the pulse is `sync` long; the clocks between the pulse deasserting and the end
+    /// pin (counting the end pin's own clock) are the back porch; and the period is the sum.
+    pub fn check(&self, name: &str, a: &Axis) -> Result<(), String> {
+        let first = |f: &dyn Fn(&(bool, bool)) -> bool| self.samples.iter().position(f);
+        let fell = first(&|s| !s.0).ok_or(format!("{name}: active never falls"))?;
+        let up = first(&|s| s.1).ok_or(format!("{name}: the sync pulse never asserts"))?;
+        let last = self
+            .samples
+            .iter()
+            .rposition(|s| s.1)
+            .ok_or(format!("{name}: the sync pulse never asserts"))?;
+        let end = self.end.ok_or(format!("{name}: the end pin never rises"))?;
+        let (fell, up, down, end) = (fell as u64, up as u64, last as u64 + 1, end as u64);
+        let seen = [
+            ("visible", fell, a.visible),
+            ("front porch", up - fell.min(up), a.front),
+            ("sync length", down - up, a.sync),
+            ("back porch", (end + 1).saturating_sub(down), a.back),
+            ("period", end + 1, a.visible + a.front + a.sync + a.back),
+        ];
+        for (what, got, want) in seen {
+            if got != want || (what == "front porch" && up < fell) {
+                return Err(format!(
+                    "{name} {what}: the waveform shows {got}, the parameters say {want}"
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
 /// Part 2 of the ING05 2.10 pattern: run the **machine** from reset for two whole frames and
 /// require that
 ///
-/// 1. every pin on every clock equals the closed form [`frame_pins`] (so the sync pulses begin,
-///    last and end where arithmetic says, and `line_end` and `frame_end` fall on the right clocks);
+/// 1. every pin on every clock equals the closed form [`frame_pins`], which is written from the raw
+///    lengths and shares no helper with the machine;
 /// 2. the machine's own counts of asserted clocks, pulses and run lengths in one frame equal
 ///    [`shape`] (so `800 x 525` totals come out as multiplication gives them), in both frames;
-/// 3. after exactly two frames the machine is back in `(0, 0)`, so the frame is a true period.
+/// 3. read off the machine's **waveform** on both axes (not from any formula), the picture is
+///    `visible` long, the clocks between `active` falling and the pulse asserting are `front`, the
+///    pulse is `sync` long, and the clocks from the pulse deasserting to the `line_end` or
+///    `frame_end` clock (itself counted) are `back` (GPU00 7.5 T3 and T-c);
+/// 4. after exactly two frames the machine is back in `(0, 0)`, so the frame is a true period.
 ///
 /// This checks the model, never a netlist.  An `Err` names the first clock that disagreed.
 pub fn check_sequence(p: &Params) -> Result<SequenceReport, String> {
@@ -417,6 +482,17 @@ pub fn check_sequence(p: &Params) -> Result<SequenceReport, String> {
         let mut run = 0u64;
         let mut longest = 0u64;
         let mut hsync_was_on = false;
+        // The waveform: line 0 clock by clock, and the first clock of every line.
+        let mut across = AxisTrace {
+            samples: Vec::new(),
+            end: None,
+        };
+        let mut down = AxisTrace {
+            samples: Vec::new(),
+            end: None,
+        };
+        let mut lines_done = 0usize;
+        let mut line_start = true;
         for _ in 0..want.clocks {
             let pins = machine_pins(p, h, v);
             let closed = frame_pins(p, t);
@@ -427,6 +503,23 @@ pub fn check_sequence(p: &Params) -> Result<SequenceReport, String> {
             }
             seen.clocks += 1;
             let asserted = pins.hsync == p.h_pos;
+            if lines_done == 0 && across.end.is_none() {
+                across.samples.push((pins.active, asserted));
+                if pins.line_end {
+                    across.end = Some(across.samples.len() - 1);
+                }
+            }
+            if line_start {
+                down.samples.push((pins.active, pins.vsync == p.v_pos));
+                line_start = false;
+            }
+            if pins.frame_end {
+                down.end = Some(lines_done);
+            }
+            if pins.line_end {
+                lines_done += 1;
+                line_start = true;
+            }
             if asserted {
                 run += 1;
                 longest = longest.max(run);
@@ -453,6 +546,11 @@ pub fn check_sequence(p: &Params) -> Result<SequenceReport, String> {
                 "frame {frame}: the machine made {seen:?}, the closed form says {want:?}"
             ));
         }
+        across
+            .check("horizontal", &p.h)
+            .map_err(|e| format!("frame {frame}: {e}"))?;
+        down.check("vertical", &p.v)
+            .map_err(|e| format!("frame {frame}: {e}"))?;
         observed = seen;
     }
     if (h, v) != (0, 0) {
@@ -499,6 +597,7 @@ pub struct VgaModel {
 impl VgaModel {
     /// The right model.
     pub fn new(p: Params) -> VgaModel {
+        debug_assert!(p.check().is_ok(), "VgaModel: parameters out of range");
         VgaModel {
             p,
             fault: Fault::None,
@@ -507,6 +606,7 @@ impl VgaModel {
 
     /// A deliberately wrong model.
     pub fn wrong(p: Params, fault: Fault) -> VgaModel {
+        debug_assert!(p.check().is_ok(), "VgaModel: parameters out of range");
         VgaModel { p, fault }
     }
 
@@ -527,6 +627,7 @@ impl VgaModel {
 impl Spec for VgaModel {
     fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> SpecOut<D::V> {
         let p = &self.p;
+        debug_assert!(p.check().is_ok(), "VgaModel::eval: parameters out of range");
         let (hb, vb) = (p.h_bits(), p.v_bits());
         let n = hb + vb;
         let rst = &io.inputs[1];
@@ -553,14 +654,15 @@ impl Spec for VgaModel {
         let v_vis = below(d, &v, vb, p.v.visible);
         let active = d.and(&h_vis, &v_vis);
 
-        // line_end: h + 1 >= h_total, that is, not (h < h_total - 1).
-        let le_at = if self.fault == Fault::LineEndEarly {
-            p.h_total() - 2
+        // line_end: h + 1 >= h_total, that is, not (h < h_total - 1).  The wrong model raises it
+        // one clock early instead: on the second to last clock only, and not on the last.
+        let line_end = if self.fault == Fault::LineEndEarly {
+            let early = d.constant(hb, u128::from(p.h_total() - 2));
+            d.eq(&h, &early)
         } else {
-            p.h_total() - 1
+            let before_le = below(d, &h, hb, p.h_total() - 1);
+            d.not(&before_le)
         };
-        let before_le = below(d, &h, hb, le_at);
-        let line_end = d.not(&before_le);
         let before_last_h = below(d, &h, hb, p.h_total() - 1);
         let h_end = d.not(&before_last_h);
         let before_last_v = below(d, &v, vb, p.v_total() - 1);
@@ -583,6 +685,20 @@ impl Spec for VgaModel {
         let v_plus = d.add(&raw_v, &one_v);
         let v_wrapped = d.mux(&v_last, &zero_v, &v_plus);
         let next_v = d.mux(&h_last, &v_wrapped, &raw_v);
+        let (mut next_h, mut next_v) = (next_h, next_v);
+        if self.fault == Fault::OutOfRangeNoWrap {
+            // The state one past the total, where it exists and counting on changes the answer.
+            if p.h_total() + 1 < (1u64 << hb) {
+                let at = d.constant(hb, u128::from(p.h_total()));
+                let here = d.eq(&raw_h, &at);
+                next_h = d.mux(&here, &h_plus, &next_h);
+            } else if p.v_total() + 1 < (1u64 << vb) {
+                let at = d.constant(vb, u128::from(p.v_total()));
+                let here = d.eq(&raw_v, &at);
+                let here = d.and(&here, &h_last);
+                next_v = d.mux(&here, &v_plus, &next_v);
+            }
+        }
         let mut stepped = d.concat(&next_v, &next_h);
         if self.fault == Fault::DeadCorner {
             let h_top = d.constant(hb, u128::from(p.h_total() - 1));
@@ -622,6 +738,7 @@ pub struct VgaInRange {
 impl Pred for VgaInRange {
     fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
         let p = &self.p;
+        debug_assert!(p.check().is_ok(), "VgaInRange: parameters out of range");
         let (hb, vb) = (p.h_bits(), p.v_bits());
         let h = d.slice(&io.state, hb - 1, 0);
         let v = d.slice(&io.state, hb + vb - 1, hb);

@@ -12,8 +12,11 @@ Registered parameter sets (`h_visible/front/sync/back`, `v_...`, polarities):
 
 - the real instance: `640/16/96/48` and `480/10/2/33`, both pulses negative (800 x 525 = 420 000
   clocks per frame);
-- two enumerable twins with totals that are not powers of two: `5 x 5` (`1/0/2/2` and `2/0/2/1`,
-  `v` positive) and `6 x 3` (`2/0/2/2` and `1/0/2/0`, `h` positive).
+- three enumerable twins, each with at least one total that is not a power of two: `5 x 5`
+  (`1/0/2/2` and `2/0/2/1`, `v` positive), `6 x 3` (`2/0/2/2` and `1/0/2/0`, `h` positive) and
+  `8 x 5` (`3/1/4/0` and `2/1/1/1`, `v` positive: a power-of-two line, no back porch, a front porch
+  on both axes).  A set whose two totals are both powers of two cannot be registered while the
+  invariant is per brick (it is then true of every state and has no engine control).
 
 ## Assumes
 
@@ -43,7 +46,7 @@ pins (functions of the effective state only):
   frame_end = line_end and v + 1 >= V
 ```
 
-Consequences, each checked (not assumed): from reset the counters visit every `(h, v)` with
+Consequences, each established by parts 1 and 2 below: from reset the counters visit every `(h, v)` with
 `h < H`, `v < V` exactly once per frame in raster order; `hsync` is asserted for exactly
 `h_sync` consecutive clocks once per line; `vsync` for exactly `v_sync * H` consecutive clocks once
 per frame; a frame is `H * V` clocks (800 x 525 = 420 000); `active` is on for
@@ -93,17 +96,20 @@ generator) stand in for the historical simulator that does not exist.
 
 ## Evidence (the ING05 2.10 pattern; the weakest part is reported by `conform`)
 
-1. **The netlist equals the spec machine from every state** (receipt rows): `exhaustive` for both
+1. **The netlist equals the spec machine from every state** (receipt rows): `exhaustive` for the three
    twins (every input and every state, `domain full`), `checked` for the real instance (SAT miter
    over all `2^21` input and state combinations with a DRAT certificate; the real instance is
    also enumerated, `2 097 152` cases).  Under the invariant `h < H and v < V` the step claim
    is also enumerated (`restricted`, 840 000 cases for 800 x 525).
 2. **The spec machine alone gives the right frame** (run by `conform`, not a receipt row): every
    pin on every clock of two frames equals the counter-free closed form, and the sync run lengths
-   and totals equal the closed-form shape, for 11 664 parameter sets of a grid and the three
-   registered sets.  `exhaustive` over that grid.
+   and totals equal the closed-form shape, for 11 664 parameter sets of a grid (visible 1 to 3, front 0 to 2, sync 1 to 2, back 0 to 2 per axis,
+   totals up to 9) and the four registered sets; the front porch, the sync length and the back porch
+   are also read off the machine's waveform on both axes; and every state of every registered set
+   (2^20 for 800 x 525) has a next `h` below `H`, and a next `v` below `V` at a line end.
+   `exhaustive` over that grid and those states only.
 3. **A simulation of the netlist at the pins, from reset, for two whole frames** (run by `conform`,
-   not a receipt row): `tested`.
+   not a receipt row), started from the all-ones state with the reset held for one clock: `tested`.
 
 The weakest of the three is **`tested`**.  Nothing here is called `bounded(N)`.
 
@@ -115,9 +121,12 @@ registered set, by a counterexample that the engine replays):
 - `sync-one-clock`: both sync pulses last one clock, whatever the parameters say.
 - `porches-swapped`: the front and back porch are swapped, so each pulse starts at the wrong place.
 - `active-off-by-one`: `active` stays on one clock too long at the right edge of the line.
-- `line-end-early`: `line_end` comes one clock before the last clock of the line.
+- `line-end-early`: `line_end` is on at the second to last clock of the line and off at the last.
 - `next-state-not-total`: the next state is not the right one in one corner state (the last clock of
   the last line stays where it is, a dead end).
+- `out-of-range-no-wrap`: wrong only at a state the machine never reaches from reset: a counter one
+  past its total counts on instead of wrapping to 0.  The step claim under the invariant accepts
+  this model by design; only the claims over every state reject it (so only those are run for it).
 
 Named design sabotage of the netlist and the full single-cell sweep belong to slice K4 and are
 `pending (K4)` here.

@@ -8,12 +8,13 @@
 //!
 //! ```text
 //!   part 1  the netlist equals a small spec machine from EVERY state          receipt rows
-//!             twins (5 x 5, 6 x 3): enumerated over all states and inputs     exhaustive
+//!             twins (5 x 5, 6 x 3, 8 x 5): enumerated over all states and inputs exhaustive
 //!             real 800 x 525: SAT miter with the DRAT check, and the
 //!               invariant h < 800, v < 525 the step claim is stated under     checked
 //!   part 2  the spec machine ALONE makes the right frame                       run here, in `pattern`
-//!             sync run lengths and 800 x 525 totals, against a closed form
-//!             that has no counter, over the whole parameter grid below         exhaustive
+//!             sync run lengths, porches and 800 x 525 totals, against a closed
+//!             form with no counter, over the 11 664-set grid (totals up to 9)
+//!             and the registered sets; and every state heals within a line     exhaustive over that domain
 //!   part 3  the netlist, simulated from reset at the pins for two whole frames,
 //!           shows what the closed form says on every clock                     tested
 //! ```
@@ -41,13 +42,19 @@
 //! ## Parameters
 //!
 //! `h_visible, h_front, h_sync, h_back`, the same for `v_`, and the two polarities `h_pos` and
-//! `v_pos` (`1` = the pulse is a 1).  Three sets are registered:
+//! `v_pos` (`1` = the pulse is a 1).  Four sets are registered:
 //!
 //! | set | role | line x frame | note |
 //! |---|---|---|---|
 //! | 640/16/96/48 and 480/10/2/33, both pulses negative | real | 800 x 525 | the VGA default |
 //! | 1/0/2/2 and 2/0/2/1, `v_pos` | twin | 5 x 5 | totals that are not powers of two |
 //! | 2/0/2/2 and 1/0/2/0, `h_pos` | twin | 6 x 3 | the same, with different counter widths |
+//! | 3/1/4/0 and 2/1/1/1, `v_pos` | twin | 8 x 5 | a power-of-two line with no back porch: the sync window ends at 2^3, the terminal count is all ones, and the vertical invariant still says something |
+//!
+//! A set whose **two** totals are both powers of two cannot be registered while the invariant is
+//! per brick: `h < h_total and v < v_total` is then true of every state, no mutation of the netlist
+//! can break it, and HW06 finds no engine control for its rows.  Every registered set therefore
+//! has at least one total that is not a power of two.
 //!
 //! **Why the twins are not `8 x 4`** (ING05 4.5 said "the twin with totals 8 x 4"; the spec text
 //! is updated to say what is built).  The invariant `h < h_total and v < v_total` is registered
@@ -65,8 +72,8 @@
 
 use crate::kit::{claim_id, refusal, tag, BrickProof, Engine, PatternPart, Role, Rung, SetInfo};
 use brick_models::models::vga_timing::{
-    check_sequence, frame_pins, native, Axis, Fault, Params, Pins, VgaInRange, VgaModel, VgaRst,
-    FILES,
+    check_sequence, frame_pins, machine_next, native, Axis, Fault, Params, Pins, VgaInRange,
+    VgaModel, VgaRst, FILES,
 };
 use hnl_bricks_io::{vga_timing_module, VgaAxis, VgaTimingCfg};
 use hnl_builder::NetlistBuilder;
@@ -91,8 +98,9 @@ const fn axis(visible: u64, front: u64, sync: u64, back: u64) -> Axis {
     }
 }
 
-/// The registered sets: the real 640x480 at 60 Hz, the 6 x 3 twin, the 5 x 5 twin.
-const SETS: [(Params, Role); 3] = [
+/// The registered sets: the real 640x480 at 60 Hz, the 6 x 3 twin, the 5 x 5 twin, and the 8 x 5
+/// twin whose line is a power of two.
+const SETS: [(Params, Role); 4] = [
     (
         Params {
             h: axis(640, 16, 96, 48),
@@ -115,6 +123,15 @@ const SETS: [(Params, Role); 3] = [
         Params {
             h: axis(1, 0, 2, 2),
             v: axis(2, 0, 2, 1),
+            h_pos: false,
+            v_pos: true,
+        },
+        Role::Twin,
+    ),
+    (
+        Params {
+            h: axis(3, 1, 4, 0),
+            v: axis(2, 1, 1, 1),
             h_pos: false,
             v_pos: true,
         },
@@ -216,12 +233,13 @@ fn module_as_top(p: &Params) -> Result<(FlatNetlist, String), String> {
 }
 
 /// The model sabotages, in the order of ING05 4.5.
-const FAULTS: [(&str, Fault); 5] = [
+const FAULTS: [(&str, Fault); 6] = [
     ("sync-one-clock", Fault::SyncOneClock),
     ("porches-swapped", Fault::PorchesSwapped),
     ("active-off-by-one", Fault::ActiveOffByOne),
     ("line-end-early", Fault::LineEndEarly),
     ("next-state-not-total", Fault::DeadCorner),
+    ("out-of-range-no-wrap", Fault::OutOfRangeNoWrap),
 ];
 
 impl BrickProof for Brick {
@@ -301,6 +319,10 @@ impl BrickProof for Brick {
             .collect()
     }
 
+    fn time_dependent(&self) -> bool {
+        true
+    }
+
     fn sabotages(&self) -> Vec<String> {
         FAULTS.iter().map(|(name, _)| name.to_string()).collect()
     }
@@ -345,10 +367,15 @@ impl BrickProof for Brick {
                 .with_brick(brick()?)
                 .with_model_files(&files)
                 .map_err(|e| refusal(e.to_string()))?;
-            jobs.push(Job {
-                claim: step,
-                net: &nets[k],
-            });
+            // The sixth sabotage is wrong only at a state the invariant excludes, so the step claim
+            // under the invariant rightly accepts it; only the every-state claim is put to the
+            // engine for it (the test of this brick shows the accepting half separately).
+            if fault != Fault::OutOfRangeNoWrap {
+                jobs.push(Job {
+                    claim: step,
+                    net: &nets[k],
+                });
+            }
             jobs.push(Job {
                 claim: every_state,
                 net: &nets[k],
@@ -403,10 +430,13 @@ impl BrickProof for Brick {
             }
         }
         let mut frame_clocks = 0u64;
+        let mut states = 0u64;
         for (p, _) in &SETS {
             let seen = check_sequence(p).map_err(|e| format!("part 2, {p:?}: {e}"))?;
             frame_clocks += seen.clocks;
+            states += heals_within_a_line(p)?;
         }
+        let max_total = axes.iter().map(|a| a.total()).max().unwrap_or(0);
         // Part 3.  The netlist at the pins, from reset, for two whole frames.
         let mut pin_clocks = 0u64;
         for (p, _) in &SETS {
@@ -416,7 +446,7 @@ impl BrickProof for Brick {
             PatternPart {
                 part: 2,
                 what: format!(
-                    "the spec machine alone gives the sync run lengths and the line and frame totals of the closed form: {grid_runs} parameter sets of the grid (visible 1..=3, front 0..=2, sync 1..=2, back 0..=2 on each axis, all four polarities) and the {} registered sets, two whole frames each ({frame_clocks} clocks), every pin on every clock",
+                    "the spec machine alone gives the sync run lengths and the line and frame totals of the closed form, the porches and picture read off its waveform, over this domain only: the {grid_runs}-set grid (visible 1..=3, front 0..=2, sync 1..=2, back 0..=2 on each axis, line and frame totals up to {max_total}, all four polarities) and the {} registered sets (800 x 525 included), two whole frames each ({frame_clocks} clocks), every pin on every clock; and from each of the {states} states of the registered sets the next h is below h_total, and the next v below v_total whenever line_end (an out-of-range counter heals within a line)",
                     SETS.len()
                 ),
                 rung: Rung::Exhaustive,
@@ -425,7 +455,7 @@ impl BrickProof for Brick {
             PatternPart {
                 part: 3,
                 what: format!(
-                    "the netlist simulated from an arbitrary state, reset, then two whole frames ({pin_clocks} clocks over the {} registered sets, 840 000 of them for 800 x 525), every pin on every clock equals the closed form",
+                    "the netlist simulated from the all-ones state (every flop 1), reset, then two whole frames ({pin_clocks} clocks over the {} registered sets, 840 000 of them for 800 x 525), every pin on every clock equals the closed form",
                     SETS.len()
                 ),
                 rung: Rung::Tested,
@@ -433,6 +463,27 @@ impl BrickProof for Brick {
             },
         ])
     }
+}
+
+/// Every state of a set (2^state_bits of them, in range or not): the spec machine's next `h` is
+/// below `h_total` always, and its next `v` is below `v_total` whenever `line_end` is on.  So a
+/// counter that sits above its total is back inside its range by the end of the line.  Returns
+/// the number of states visited.
+fn heals_within_a_line(p: &Params) -> Result<u64, String> {
+    let hb = p.h_bits();
+    let (h_total, v_total) = (p.h_total(), p.v_total());
+    let states = 1u64 << p.state_bits();
+    for s in 0..states {
+        let (h, v) = (s & ((1 << hb) - 1), s >> hb);
+        let (nh, nv) = machine_next(p, h, v);
+        let line_end = h + 1 >= h_total;
+        if nh >= h_total || (line_end && nv >= v_total) {
+            return Err(format!(
+                "part 2, {p:?}: state ({h}, {v}) goes to ({nh}, {nv}), outside the range"
+            ));
+        }
+    }
+    Ok(states)
 }
 
 /// The axes of the part 2 grid: visible 1 to 3, front 0 to 2, sync 1 to 2, back 0 to 2.

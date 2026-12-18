@@ -129,10 +129,15 @@ pub trait BrickProof {
     fn sabotages(&self) -> Vec<String>;
     /// For a time-dependent brick (ING05 2.10): **run** parts 2 and 3 of the pattern (the spec
     /// machine alone, and the netlist simulated from reset at the pins) and say what each earned.
-    /// An empty list means the brick is not time-dependent and has no such row.  An `Err` is a
+    /// An empty list is right only for a brick that does not declare [`BrickProof::time_dependent`].  An `Err` is a
     /// failed part: the first clock at which a pin disagreed.
     fn pattern(&self) -> Result<Vec<PatternPart>, String> {
         Ok(Vec::new())
+    }
+    /// Whether the brick is about a sequence of clocks, so that row 6b must run (a brick declared
+    /// time-dependent whose `pattern()` has no parts fails; row 6b is never opt-in by silence).
+    fn time_dependent(&self) -> bool {
+        false
     }
     /// Prove every registered parameter set: build, make the claims, call `engine` on the jobs.
     /// `sabotage` is `None` for the real models and `Some(i)` to substitute the `i`-th wrong

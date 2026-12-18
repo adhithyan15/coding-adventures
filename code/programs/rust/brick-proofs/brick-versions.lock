@@ -1,6 +1,7 @@
 brick-versions 1
 brick-version ripple-adder v1 params width=2 module-sha hnlf-sha256:50f788ef189ac55ecd47a97977f472e6951e2a741421ab965abcbe55aaaf874b
 brick-version ripple-adder v1 params width=4 module-sha hnlf-sha256:9182e8d537e9afc9768e7ace6e3e5d8206e53ccda0fec7eabdd82cdc9ebb340c
+brick-version vga-timing v1 params h_back=0;h_front=1;h_pos=0;h_sync=4;h_visible=3;v_back=1;v_front=1;v_pos=1;v_sync=1;v_visible=2 module-sha hnlf-sha256:7243afb4960872dc91d53d45d582c7ae79bee08219d40b5a902c9712648b4e3c
 brick-version vga-timing v1 params h_back=2;h_front=0;h_pos=0;h_sync=2;h_visible=1;v_back=1;v_front=0;v_pos=1;v_sync=2;v_visible=2 module-sha hnlf-sha256:da13f5bbee37bdcdb9a2e0e20043adce68804bdd3afbde2bc9e741568f164c81
 brick-version vga-timing v1 params h_back=2;h_front=0;h_pos=1;h_sync=2;h_visible=2;v_back=0;v_front=0;v_pos=0;v_sync=2;v_visible=1 module-sha hnlf-sha256:3ac24a54dea95a0de4b6e7aef2eec1edbc1d125864a347c457c7eb3fe0d08bda
 brick-version vga-timing v1 params h_back=48;h_front=16;h_pos=0;h_sync=96;h_visible=640;v_back=33;v_front=10;v_pos=0;v_sync=2;v_visible=480 module-sha hnlf-sha256:e89364f8a5085f3b676ebb0ac63edca12e3b55fb0fb859d16818724c5323649d
