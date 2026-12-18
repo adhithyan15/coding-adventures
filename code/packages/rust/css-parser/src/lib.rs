@@ -1,6 +1,6 @@
 //! CSS parser backed by compiled parser grammar.
 
-use coding_adventures_css_lexer::tokenize_css;
+use coding_adventures_css_lexer::{create_css_lexer, tokenize_css};
 use parser::grammar_parser::{GrammarASTNode, GrammarParser};
 
 mod _grammar;
@@ -70,6 +70,24 @@ pub fn create_css_parser(source: &str) -> GrammarParser {
     let tokens = tokenize_css(source);
     let grammar = _grammar::parser_grammar();
     GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH)
+}
+
+/// Like [`parse_css`], but returns lexical and syntax errors (and the
+/// recursion-depth refusal) as `Err(String)` instead of panicking.
+///
+/// `parse_css` panics on anything the lexer rejects (a stray `$`, an
+/// unterminated string) because `create_css_parser` goes through the
+/// panicking `tokenize_css`.  Use this twin on untrusted text.  Found by the
+/// LP-4b hostile-input sweep (issue #21902).
+pub fn try_parse_css(source: &str) -> Result<GrammarASTNode, String> {
+    let tokens = create_css_lexer(source)
+        .tokenize()
+        .map_err(|e| format!("CSS tokenization failed: {e}"))?;
+    let grammar = _grammar::parser_grammar();
+    GrammarParser::new(tokens, grammar)
+        .with_max_depth(MAX_RULE_DEPTH)
+        .parse()
+        .map_err(|e| format!("CSS parse failed: {e}"))
 }
 
 pub fn parse_css(source: &str) -> GrammarASTNode {
@@ -378,5 +396,38 @@ mod tests {
         assert!(try_parse(&nested_not_source(10)).is_ok());
         assert!(try_parse(&nested_supports_paren_source(10)).is_ok());
     }
-}
 
+    // -----------------------------------------------------------------------
+    // try_parse_css: the non-panicking twin (LP-4b hostile-input sweep)
+    // -----------------------------------------------------------------------
+
+    /// Valid CSS parses to the same root rule as `parse_css`.
+    #[test]
+    fn try_parse_css_accepts_valid_input() {
+        let ast = try_parse_css("a { b: c; }").expect("valid CSS");
+        assert_eq!(ast.rule_name, "stylesheet");
+    }
+
+    /// A lexical error (unterminated string) and a syntax error are both `Err`
+    /// values rather than panics.
+    #[test]
+    fn try_parse_css_reports_lexical_and_syntax_errors() {
+        let lexical = try_parse_css("\"x").unwrap_err();
+        assert!(lexical.contains("tokenization failed"), "{lexical}");
+        let syntax = try_parse_css("a { b: ").unwrap_err();
+        assert!(syntax.contains("parse failed"), "{syntax}");
+    }
+
+    /// Over-deep nesting is refused through the depth guard, not a stack overflow.
+    #[test]
+    fn try_parse_css_refuses_deep_nesting() {
+        let src = format!("{}{}", "a {".repeat(3000), "}".repeat(3000));
+        let err = std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || try_parse_css(&src).unwrap_err())
+            .expect("spawn")
+            .join()
+            .expect("must not overflow");
+        assert!(err.contains(parser::grammar_parser::DEPTH_EXCEEDED_MESSAGE), "{err}");
+    }
+}

@@ -7,3 +7,6 @@ description = "XML lexer — tokenizes XML source text using the grammar-driven 
 [dependencies]
 grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
+
+[dev-dependencies]
+hostile-input-mutations = { path = "../hostile-input-mutations" }

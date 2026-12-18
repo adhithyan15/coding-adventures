@@ -7,3 +7,6 @@ description = "TOML lexer — tokenizes TOML source text using the grammar-drive
 [dependencies]
 grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
+
+[dev-dependencies]
+hostile-input-mutations = { path = "../hostile-input-mutations" }

@@ -1,6 +1,6 @@
 //! Lattice parser backed by compiled parser grammar.
 
-use coding_adventures_lattice_lexer::tokenize_lattice;
+use coding_adventures_lattice_lexer::{create_lattice_lexer, tokenize_lattice};
 use parser::grammar_parser::{GrammarASTNode, GrammarParser};
 
 mod _grammar;
@@ -47,6 +47,24 @@ pub fn create_lattice_parser(source: &str) -> GrammarParser {
     let tokens = tokenize_lattice(source);
     let grammar = _grammar::parser_grammar();
     GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH)
+}
+
+/// Like [`parse_lattice`], but returns lexical and syntax errors (and the
+/// recursion-depth refusal) as `Err(String)` instead of panicking.
+///
+/// `parse_lattice` panics on anything the lexer rejects because
+/// `create_lattice_parser` goes through the panicking `tokenize_lattice`.  Use
+/// this twin on untrusted text.  Found by the LP-4b hostile-input sweep
+/// (issue #21902).
+pub fn try_parse_lattice(source: &str) -> Result<GrammarASTNode, String> {
+    let tokens = create_lattice_lexer(source)
+        .tokenize()
+        .map_err(|e| format!("Lattice tokenization failed: {e}"))?;
+    let grammar = _grammar::parser_grammar();
+    GrammarParser::new(tokens, grammar)
+        .with_max_depth(MAX_RULE_DEPTH)
+        .parse()
+        .map_err(|e| format!("Lattice parse failed: {e}"))
 }
 
 pub fn parse_lattice(source: &str) -> GrammarASTNode {
@@ -417,5 +435,38 @@ mod tests {
         let mut parser = create_lattice_parser(&nested_paren_source(10));
         assert!(parser.parse().is_ok());
     }
-}
 
+    // -----------------------------------------------------------------------
+    // try_parse_lattice: the non-panicking twin (LP-4b hostile-input sweep)
+    // -----------------------------------------------------------------------
+
+    /// Valid Lattice parses to the same root rule as `parse_lattice`.
+    #[test]
+    fn try_parse_lattice_accepts_valid_input() {
+        let ast = try_parse_lattice("$c: red;").expect("valid Lattice");
+        assert_eq!(ast.rule_name, "stylesheet");
+    }
+
+    /// A lexical error (a lone `$`) and a syntax error are both `Err` values
+    /// rather than panics.
+    #[test]
+    fn try_parse_lattice_reports_lexical_and_syntax_errors() {
+        let lexical = try_parse_lattice("$").unwrap_err();
+        assert!(lexical.contains("tokenization failed"), "{lexical}");
+        let syntax = try_parse_lattice("a { b: ").unwrap_err();
+        assert!(syntax.contains("parse failed"), "{syntax}");
+    }
+
+    /// Over-deep nesting is refused through the depth guard, not a stack overflow.
+    #[test]
+    fn try_parse_lattice_refuses_deep_nesting() {
+        let src = format!("{}{}", "a {".repeat(3000), "}".repeat(3000));
+        let err = std::thread::Builder::new()
+            .stack_size(2 * 1024 * 1024)
+            .spawn(move || try_parse_lattice(&src).unwrap_err())
+            .expect("spawn")
+            .join()
+            .expect("must not overflow");
+        assert!(err.contains(parser::grammar_parser::DEPTH_EXCEEDED_MESSAGE), "{err}");
+    }
+}

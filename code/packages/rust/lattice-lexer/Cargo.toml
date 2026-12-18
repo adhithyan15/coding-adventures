@@ -7,3 +7,6 @@ description = "Tokenizer for the Lattice CSS superset language"
 [dependencies]
 grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
+
+[dev-dependencies]
+hostile-input-mutations = { path = "../hostile-input-mutations" }

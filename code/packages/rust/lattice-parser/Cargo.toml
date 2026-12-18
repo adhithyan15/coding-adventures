@@ -8,3 +8,6 @@ description = "Parser producing an AST for Lattice source"
 coding-adventures-lattice-lexer = { path = "../lattice-lexer" }
 grammar-tools = { path = "../grammar-tools" }
 parser = { path = "../parser" }
+
+[dev-dependencies]
+hostile-input-mutations = { path = "../hostile-input-mutations" }

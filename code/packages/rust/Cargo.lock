@@ -3311,6 +3311,7 @@ name = "coding-adventures-css-lexer"
 version = "0.1.0"
 dependencies = [
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -3320,6 +3321,7 @@ version = "0.1.1"
 dependencies = [
  "coding-adventures-css-lexer",
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
  "parser",
 ]
@@ -3736,6 +3738,7 @@ name = "coding-adventures-json-lexer"
 version = "0.2.0"
 dependencies = [
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -3745,6 +3748,7 @@ version = "0.2.0"
 dependencies = [
  "coding-adventures-json-lexer",
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
  "parser",
 ]
@@ -3790,6 +3794,7 @@ name = "coding-adventures-lattice-lexer"
 version = "0.1.0"
 dependencies = [
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -3799,6 +3804,7 @@ version = "0.1.0"
 dependencies = [
  "coding-adventures-lattice-lexer",
  "grammar-tools",
+ "hostile-input-mutations",
  "parser",
 ]
 
@@ -4473,6 +4479,7 @@ name = "coding-adventures-sql-lexer"
 version = "0.1.6"
 dependencies = [
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -4490,6 +4497,7 @@ version = "0.1.23"
 dependencies = [
  "coding-adventures-sql-lexer",
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
  "parser",
 ]
@@ -4553,6 +4561,7 @@ name = "coding-adventures-toml-lexer"
 version = "0.1.0"
 dependencies = [
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -4562,6 +4571,7 @@ version = "0.1.2"
 dependencies = [
  "coding-adventures-toml-lexer",
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
  "parser",
 ]
@@ -4724,6 +4734,7 @@ name = "coding-adventures-xml-lexer"
 version = "0.1.1"
 dependencies = [
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -4733,6 +4744,7 @@ version = "0.1.1"
 dependencies = [
  "coding-adventures-xml-lexer",
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
  "parser",
 ]
