@@ -42,13 +42,19 @@ All notable changes to the `parser` crate will be documented in this file.
 - A lazy parser is single-use (`LAZY_PARSER_REUSED_MESSAGE`) and refuses
   pre-parse hooks, which need every token up front
   (`LAZY_PRE_PARSE_HOOKS_MESSAGE`).
-- Tests: `tests/relex.rs` (21: re-reading, negative controls without the
+- Tests: `tests/relex.rs` (22: re-reading, negative controls without the
   rule and from a token vector, parity with the token-vector parser,
   undo through alternatives, lookaheads and separators, memo invalidation
   and restoration, the reading cache, `LEX_ERROR` and stopped-EOF handling,
   the `>>` splitter, the attempt cap, linear scaling, two budget attacks,
   and an ES2025 corpus file far inside the budget) and 5 unit tests in
   `token_source`.
+- Re-lexing relies on the lexer's scan cache (lexer crate, F12 phase 2b):
+  the token source charges the characters each token consumed, which is
+  only the true cost if the lexer never repeats a scan. New test
+  `re_lexing_never_rescans_text_the_lexer_already_scanned` (a 102 KB
+  input whose `"` sits behind a failing 100,000-char string scan: 9.2 s
+  in a debug build without the cache, 0.14 s with it).
 
 ### Security — never consume an F12 `LEX_ERROR` token
 

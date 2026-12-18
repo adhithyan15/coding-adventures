@@ -76,6 +76,14 @@ pub trait ResumableLexer {
     fn next_token_in_mode(&mut self, mode: Option<&str>) -> Result<Token, LexerError>;
     /// Source characters consumed so far. Lexing must not move it
     /// backwards; the source charges each token by how far it moved.
+    ///
+    /// That charge is the true cost only if lexing a token after a
+    /// `restore` does no more hidden work than lexing it the first time
+    /// did. A regex can read far past what it matches (a string pattern
+    /// that scans a long run and fails), and the source re-lexes the
+    /// tokens after every re-read, so an implementation must not repeat
+    /// such scans on a rewind: `GrammarLexer` caches each scan's outcome
+    /// by position and mode.
     fn offset(&self) -> usize;
 }
 
@@ -206,6 +214,9 @@ impl<L: ResumableLexer> LexerTokenSource<L> {
                 column: token.column,
             });
         }
+        // Charged by characters consumed. A scan that read further and
+        // failed is not visible here; the lexer's scan cache makes it a
+        // one-off per position and mode, so re-lexing stays this cheap.
         self.work += 1 + (end - start) as u64;
         self.char_high = self.char_high.max(end);
         if cache || self.is_relexable(&token) {

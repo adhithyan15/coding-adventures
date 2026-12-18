@@ -2,6 +2,38 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased — F12 phase 2b: scan cache for the incremental path
+
+### Security
+- **Re-lexing no longer repeats regex scans.** A pattern can read far past
+  what it matches: `QS = /"[a-z]*"/` on `"aaaa…a!` reads the whole run,
+  fails, and `Q = /"/` then takes one character. The F12 parser rewinds
+  and re-lexes the tokens after every re-read, and a token source can only
+  charge the characters a token consumed (one here), so a 100 KB input
+  could make the parse quadratic inside every parser limit (783 ms for
+  102 KB, 47 s for 300 KB, release build; an unterminated `/* …` skip
+  pattern did the same).
+- The incremental path (`snapshot` / `restore` / `next_token_in_mode`) now
+  caches what each scan found: for token patterns, keyed by byte position
+  and the group actually used (after the template and mode overrides), the
+  pattern that matched and the match length, or "none"; for skip
+  patterns, keyed by byte position, the match length or "none". The E1
+  guards read only position facts, and the source is final once the
+  pre-tokenize hooks have run, so the key is complete. Keyword and
+  reserved-word resolution, value processing, flags and transitions still
+  run per token. Each (position, group) is scanned at most once, the cache
+  is not part of a snapshot (it is a pure function of the source), and its
+  memory is one entry per position and group lexed. The same inputs now
+  take 25 ms and 0.58 s, and the skip-pattern variant 21 ms and 0.58 s
+  (48.5 s before).
+- `tokenize()` never builds or reads the cache; its output is unchanged.
+  `try_match_token_in_group` and `try_skip` now share one scanning routine
+  with the cached path, so both read patterns in the same order.
+- Tests: `rewinding_never_repeats_a_scan_at_the_same_position_and_mode`
+  counts regex searches (a `#[cfg(test)]` counter) across repeated
+  restores, in two modes, through a failing long string scan and an
+  unterminated comment skip; `tokenize_does_not_build_a_scan_cache`.
+
 ## Unreleased — F12 phase 2: what the re-lexing parser needs
 
 ### Added

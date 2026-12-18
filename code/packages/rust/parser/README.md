@@ -129,7 +129,10 @@ let ast = parser.parse()?; // `a / b / c`: the regex guess becomes division
 - Text that does not lex ends the stream at a `LEX_ERROR` token, which
   nothing matches; a parse that reaches it fails, as does any lexer error.
 - Any lexer with `snapshot`, `restore`, `next_token_in_mode` and `offset`
-  works (`ResumableLexer`). See
+  works (`ResumableLexer`). The source charges each token by how far
+  `offset` moved, so a lexer must not make a rewind repeat hidden work:
+  `GrammarLexer` caches its scans (a pattern that reads far ahead and fails
+  is read once). See
   `code/specs/F12-parser-driven-lexical-goals.md`.
 
 #### Recursion-depth guard (opt-in)

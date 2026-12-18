@@ -374,6 +374,38 @@ fn charges_undo_and_the_re_lexing_after_it_against_the_budget() {
 }
 
 #[test]
+fn re_lexing_never_rescans_text_the_lexer_already_scanned() {
+    // `QS` scans the whole run of `a`s looking for a closing quote, fails,
+    // and `Q` then takes one character: a long scan behind a one-char
+    // token, which the token source charges as one char. Every accepted or
+    // undone re-read of an `x` re-lexes the `"` after it, so without the
+    // lexer's scan cache the parse would cost attempts x the run's length
+    // (quadratic) while the attempt cap and the budget both see almost
+    // nothing. The cache scans each position once per mode.
+    let tokens = parse_token_grammar(
+        "X = /x/\nQS = /\"[a-z]*\"/\nQ = /\"/\nNAME = /[a-z]+/\nBANG = /!/\nskip:\n  WS = /[ ]+/\ngroup m:\n  Y = /x/\n",
+    )
+    .unwrap();
+    let text = "relex:\n  Y from X in mode m\ns = & ( { X | Q | NAME | BANG } ) e ;\ne = X e | Y e | BANG ;";
+    let attack = |k: usize, run: usize, tail: usize| {
+        format!("{}\"{}!{}", "x ".repeat(k), "a".repeat(run), " x".repeat(tail))
+    };
+    let (source, t) = (attack(16, 100_000, 1_000), tokens.clone());
+    assert!(source.len() > 100_000);
+    let (error, time) = timed(|| big_stack(move || lazy_with(&source, &t, text).parse().unwrap_err()));
+    eprintln!("rescan: {time:?}");
+    assert!(error.message.starts_with(RELEX_LIMIT_MESSAGE), "{error}");
+    // About 0.15 s in a debug build with the cache, so the bound leaves
+    // over 30x headroom; without it, about 9 s (and 47 s in a release
+    // build for 300 KB).
+    assert!(time < Duration::from_secs(5), "{time:?}");
+    // Negative control: two levels stay inside the cap and fail for want
+    // of a BANG where the quote is.
+    let error = lazy_with(&attack(2, 50, 1), &tokens, text).parse().unwrap_err();
+    assert!(error.message.starts_with("Expected"), "{error}");
+}
+
+#[test]
 fn charges_re_walking_memoized_results_after_an_undo() {
     // Each undone re-read drops the memo entries computed above it, and
     // `lv` then re-walks a long, already-lexed span once per alternative
