@@ -815,3 +815,33 @@ R14's scalar source identity and all 43 guarded profile inputs while pinning
 the current lock. Do not copy a lock identity from an incoming receipt or
 manually replace the merged helper. Before qualification, derive all profile
 and fixed-input identities from the reconciled candidate's trusted Git tree.
+
+### Current source-adopter/native/post-Cargo reconciliation
+
+The source-adopter follow-on is reconstructed parent-relatively on actual main
+after the PR #21960 spec repair, from verified main commit
+`66e6cbbbcd7b1dcf28f7c1b46101ec1773a3893d` (tree
+`ae2b3b868416db004e84875c426ba4d8add65f3d`). It preserves the full current
+Cargo graph, including `hw-proof` 0.3.0, `ingot4-isa` 0.1.0 and the mainline
+`logic-engine` bootstrap edge. Only the regex-engine test package adds the four
+reviewed path-only development dependencies `bit-blaster`,
+`coding_adventures_sha256`, `coding_adventures_test_bootstrap`, and
+`coding_adventures_warrant_ir`; no production Rust dependency or source changes.
+The older adopter lockfile is not copied.
+
+The source-adopter candidate Cargo identities, derived from its trusted Git
+objects after adding those four development edges, are:
+
+| Input | Candidate Git blob | Content SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `6ee996e4c53a7d338a15b3bfdb9d64b8f8e9e55e` | `1ce199c00c303c3304e221c31325d5dd21a2a5144969108a359cf127b1ef6433` |
+| `code/packages/rust/Cargo.lock` | `264e7c8d7fe2b55fc3dd44fd70d7d60f243145d2` | `4483d9e5b73fd2857a144522a82453f9f1977377c1ef56d28818d7cd19408c1c` |
+| `code/packages/rust/regex-engine/Cargo.toml` | `1a63365d36311fa7885ccc88be1c8962c5b34cc9` | `39693f591fc551119bc4b42f21ef3ba579bdb46d05b3047223756560cf18719e` |
+
+The fixed-profile list remains 43 inputs and the native source inventory still
+contains the same eight production Rust sources. These receipt tests are package
+BUILD/native/export checks, not additions to the three fixed profile test-name
+sets. The helper identity implementation must pin the exact two changed Cargo
+input blobs above and preserve every other current profile/fixed identity. If
+either Cargo input changes, derive a new pin from the final trusted Git tree
+and update this specification before helper changes or qualification.
