@@ -8,3 +8,6 @@ description = "OCT-FMT01 — canonical Oct pretty-printer.  Tokens → canonical
 format-doc                  = { path = "../format-doc" }
 coding-adventures-oct-lexer = { path = "../oct-lexer" }
 lexer                       = { path = "../lexer" }
+
+[dev-dependencies]
+hostile-input-mutations = { path = "../hostile-input-mutations" }

@@ -11436,6 +11436,7 @@ version = "0.1.0"
 dependencies = [
  "coding-adventures-oct-lexer",
  "format-doc",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -11471,6 +11472,7 @@ name = "oct-semantic-tokens"
 version = "0.1.0"
 dependencies = [
  "coding-adventures-oct-lexer",
+ "hostile-input-mutations",
  "lexer",
 ]
 

@@ -17,7 +17,7 @@
 
 use std::fmt;
 
-use coding_adventures_oct_lexer::tokenize_oct;
+use coding_adventures_oct_lexer::try_tokenize_oct;
 use lexer::token::{Token, TokenType};
 
 // ===========================================================================
@@ -52,11 +52,13 @@ impl Default for Config {
 // Errors
 // ===========================================================================
 
-/// Errors raised by [`format`].  Reserved for future variants.
+/// Errors raised by [`format`].
 #[derive(Debug, Clone, PartialEq, Eq)]
 #[non_exhaustive]
 pub enum FormatError {
-    /// Reserved.
+    /// The source contained a lexical error (a stray `$`, a NUL byte, an
+    /// unterminated token).  Holds the lexer's message, which includes the
+    /// line and column.
     Lex(String),
 }
 
@@ -75,8 +77,13 @@ impl std::error::Error for FormatError {}
 // ===========================================================================
 
 /// Tokenise `source` and return canonically-formatted Oct text.
+///
+/// A lexical error is returned as [`FormatError::Lex`], **never a panic**
+/// (hostile-input sweep, issue #21901): a formatter runs on whatever is in the
+/// editor buffer, which is often half-typed.  Callers that want "leave the
+/// text alone if it does not lex" can simply keep the original on `Err`.
 pub fn format(source: &str) -> Result<String, FormatError> {
-    let tokens = tokenize_oct(source);
+    let tokens = try_tokenize_oct(source).map_err(|e| FormatError::Lex(e.to_string()))?;
     Ok(format_tokens(&tokens))
 }
 

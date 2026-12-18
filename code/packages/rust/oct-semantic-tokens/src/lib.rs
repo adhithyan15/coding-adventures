@@ -23,8 +23,8 @@
 
 use std::fmt;
 
-use coding_adventures_oct_lexer::tokenize_oct;
-use lexer::token::{Token, TokenType};
+use coding_adventures_oct_lexer::try_tokenize_oct;
+use lexer::token::{LexerError, Token, TokenType};
 
 // ===========================================================================
 // TokenKind
@@ -134,9 +134,20 @@ fn is_oct_type(s: &str)      -> bool { OCT_TYPES.contains(&s) }
 
 /// Tokenise `source` and return its semantic tokens in document
 /// order.
+///
+/// This API is infallible, so a lexical error (a stray `$`, a NUL byte) yields
+/// an **empty** list rather than a panic (hostile-input sweep, issue #21901):
+/// editors call this on half-typed buffers and simply lose highlighting until
+/// the text lexes again.  Use [`try_semantic_tokens`] to see the error.
 pub fn semantic_tokens(source: &str) -> Vec<SemanticToken> {
-    let tokens = tokenize_oct(source);
-    tokens_from(&tokens)
+    try_semantic_tokens(source).unwrap_or_default()
+}
+
+/// Fallible twin of [`semantic_tokens`]: returns the lexer's [`LexerError`]
+/// (with line and column) instead of an empty list.
+pub fn try_semantic_tokens(source: &str) -> Result<Vec<SemanticToken>, LexerError> {
+    let tokens = try_tokenize_oct(source)?;
+    Ok(tokens_from(&tokens))
 }
 
 /// Walk an already-tokenised stream and return its semantic tokens

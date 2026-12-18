@@ -7,3 +7,6 @@ description = "OCT-ST01 — semantic-token extraction for Oct.  Walks the oct-le
 [dependencies]
 coding-adventures-oct-lexer = { path = "../oct-lexer" }
 lexer                       = { path = "../lexer" }
+
+[dev-dependencies]
+hostile-input-mutations = { path = "../hostile-input-mutations" }

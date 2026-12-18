@@ -20,7 +20,7 @@
 
 use coding_adventures_oct_lexer::{tokenize_oct, try_tokenize_oct};
 use parser::grammar_parser::{GrammarASTNode, GrammarParseError, GrammarParser};
-use lexer::token::Token;
+use lexer::token::{LexerError, Token};
 
 mod _grammar;
 
@@ -68,10 +68,27 @@ const MAX_RULE_DEPTH: usize = 200;
 /// recursion-depth guard ([`MAX_RULE_DEPTH`]) enabled so pathologically
 /// deep nesting fails cleanly instead of overflowing the native stack.
 /// Most callers want [`parse_oct`] instead.
+///
+/// # Panics
+///
+/// **Panics on a lexical error** (a stray `$`, a NUL byte), because it calls
+/// the panicking `tokenize_oct`.  Only use it on text that has already been
+/// validated; anything reachable from an editor buffer or other untrusted text
+/// must use [`try_create_oct_parser`] (or [`parse_oct`]) instead.
 pub fn create_oct_parser(source: &str) -> GrammarParser {
     let tokens = tokenize_oct(source);
     let grammar = _grammar::parser_grammar();
     GrammarParser::new(tokens, grammar).with_max_depth(MAX_RULE_DEPTH)
+}
+
+/// Fallible twin of [`create_oct_parser`] (hostile-input sweep, issue #21901).
+///
+/// Lexes `source` with `try_tokenize_oct` and returns the lexer's
+/// [`LexerError`] instead of panicking, then builds the same parser with the
+/// same [`MAX_RULE_DEPTH`] cap that [`create_oct_parser`] uses.
+pub fn try_create_oct_parser(source: &str) -> Result<GrammarParser, LexerError> {
+    let tokens = try_tokenize_oct(source)?;
+    Ok(create_oct_parser_from_tokens(tokens))
 }
 
 /// Create a `GrammarParser` over tokens that have *already* been produced,

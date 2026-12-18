@@ -1,5 +1,10 @@
 # Changelog — `oct-formatter`
 
+## Unreleased
+
+- Fixed: `format` no longer panics on a lexical error (a stray `$`, a NUL byte); it returns `FormatError::Lex` carrying the lexer's message and position (issue #21901). It now uses `oct_lexer::try_tokenize_oct`. No signature change.
+- Add `tests/hostile_input.rs` using the `hostile-input-mutations` dev-dependency.
+
 ## 0.1.0 — 2026-06-01 (OCT-FMT01 — initial Oct formatter)
 
 Initial release.  Sibling of `nib-formatter` 0.1.0,

@@ -36,6 +36,10 @@ units.
 | Punctuation | `,`, `;`, `:`, `(`, `)`, `{`, `}`, `->`                |
 | Comment  | `// …` to end of line (if the lexer preserves it)         |
 
+## Hostile input
+
+`semantic_tokens(source)` never panics: a lexical error (stray `$`, NUL byte) yields an empty list.  `try_semantic_tokens(source)` returns the lexer's error instead.
+
 ## What this crate does NOT do
 
 - **No LSP encoding.**  Returns a typed `Vec<SemanticToken>`;
