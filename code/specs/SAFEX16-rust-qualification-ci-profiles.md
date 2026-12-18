@@ -798,3 +798,20 @@ The qualification helper must include all eight tracked Rust source paths and
 these four source identities. Other Cargo, toolchain, configuration, fixture,
 and fixed profile pins remain exactly those inherited from R13. Any subsequent
 reconstruction must derive identities from its own trusted final Git tree.
+
+### R15 public-main Cargo graph reconciliation
+
+The R15 reconciliation starts from reviewed public PR #21954 head
+`17e23c488a6b753ccc61a4a113e0501b2b51b65f` and public main
+`11c8983409e570a3aa994fa5128fcdf8e2b5dff0`. Main's Rust workspace lock
+blob is `263ba9a3e0b848d38197496de305089eeeb66595`, derived from that main
+commit's Git tree. Compared with the reviewed R14 lock blob
+`53c7e8b737ee3fe831ebb706f5ea8e9eac6cf552`, the change adds the
+`coding_adventures_test_bootstrap` dependency edge to `logic-engine`; package
+versions are unchanged. Preserve this complete mainline lock graph. The
+normal merge also carries the mainline qualification-helper refresh, whose
+prospective blob is `acb12ebd39c95676ed2b619dc7049eec8562c3ed`; it retains
+R14's scalar source identity and all 43 guarded profile inputs while pinning
+the current lock. Do not copy a lock identity from an incoming receipt or
+manually replace the merged helper. Before qualification, derive all profile
+and fixed-input identities from the reconciled candidate's trusted Git tree.
