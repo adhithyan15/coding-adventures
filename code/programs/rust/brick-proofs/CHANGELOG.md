@@ -115,3 +115,11 @@ A re-review reached `validated` three ways; each is closed and has a test that f
   state of each registered set (the next `h` below `h_total`; the next `v` below `v_total` at a
   line end).  Part 3 says it starts from the all-ones state.
 - A `kind reset` row that matches no registered set is a `spec-digest` failure.
+
+### B14 coordinator follow-up (after the round-2 re-review)
+
+- `BrickProof::time_dependent()` no longer has a default. Every brick (and every test double)
+  now answers it explicitly, so a new time-dependent brick cannot skip row 6b by staying silent.
+  `ripple-adder` declares `false`.
+- The part-1 failure reason now says "checked by SAT", not "proved by SAT". The evidence ladder
+  never says "proved".
