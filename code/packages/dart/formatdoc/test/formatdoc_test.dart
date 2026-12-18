@@ -744,6 +744,24 @@ Future<void> main(List<String> args) async {
         throwsRangeError(() => renderText(badColumn)),
       ).toEqual('renderText requires span column >= 0');
       return const Pass();
+    })
+    ..add('formatdoc/edge-split-surrogate-pair-coalesces-clean', (_) {
+      // A surrogate pair split across two pushes (reachable via public
+      // text(): Dart strings can hold lone halves, Rust &str cannot).
+      // The buffered coalescing pins the self-consistent shape: one
+      // span, no gap-fill phantom space (the naive per-push rescan
+      // emitted a phantom space here and contradicted its own columns).
+      const high = '\uD83D';
+      const low = '\uDE00';
+      final doc = concat([text(high), text(low), text('x')]);
+      expect(render(doc, 80)).toEqual('\u{1F600}x');
+      final tree = layoutDoc(doc, opts(80));
+      expect(tree.lines.length).toEqual(1);
+      final spans = tree.lines[0].spans;
+      expect(spans.length).toEqual(1);
+      expect(spans[0].column).toEqual(0);
+      expect(tree.lines[0].width).toEqual(tree.width);
+      return const Pass();
     });
   exitCode = await runMain(suite, args);
 }
