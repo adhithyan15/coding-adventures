@@ -7,6 +7,14 @@ All notable changes to the TypeScript Lexer (TypeScript) package will be documen
 
 ### Changed
 
+- The shared `ts5.8.tokens` now declares F10 lexer modes copied from ES2025
+  (F12 T3a, #21879): a `/` after a value is division
+  (`SLASH`/`SLASH_EQUALS` in the `div` mode), and template literals with
+  substitutions lex as `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`
+  instead of failing. Substitutions containing operators or braces still
+  need F10 regions (#21917), which replace the `template_div` mode in a
+  later change. The compiled `_grammar_ts5_8.ts` is regenerated and now
+  carries `startMode` and the transitions.
 - Exported the compiled TypeScript 5.8 projection as `TOKEN_GRAMMAR_TS5_8`
   for explicitly selected downstream adapters.
 

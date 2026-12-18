@@ -2,6 +2,20 @@
 
 All notable changes to the `coding-adventures-typescript-lexer` crate will be documented in this file.
 
+## [Unreleased]
+
+### Changed
+
+- The shared `ts5.8.tokens` now declares F10 lexer modes copied from ES2025
+  (F12 T3a, #21879): a `/` after a value is division
+  (`SLASH`/`SLASH_EQUALS` in the `div` mode), and template literals with
+  substitutions lex as `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`
+  instead of failing. Substitutions containing operators or braces still
+  need F10 regions (#21917), which replace the `template_div` mode in a
+  later change. Only the `v_ts5_8` module of `_grammar.rs` is regenerated;
+  the generator's unrelated drift (a `generic` module, wider imports) is
+  left for its own change.
+
 ## [0.3.0] - 2026-05-21
 
 ### Removed
