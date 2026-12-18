@@ -358,6 +358,47 @@ subtest 'a missing git or directory is a failure, not a crash' => sub {
     ok(!$result->{timed_out});
 };
 
+subtest 'file capture (the native Windows path) answers like the pipe path' => sub {
+    # Windows cannot select() a pipe, so there git writes to temporary files
+    # and the build tool polls for its exit. Choose that path here through
+    # the capture option (no package variable is touched).
+    my $ok = CodingAdventures::BuildTool::GitExec::run_git(
+        $Bin, 'rev-parse', ['--is-inside-work-tree'], timeout => 20, capture => 'files');
+    ok($ok->{ok} || $ok->{stderr} ne '', 'git ran and answered');
+    ok(!$ok->{timed_out}, 'and did not time out');
+    my $bad = CodingAdventures::BuildTool::GitExec::run_git(
+        "$Bin/no-such-directory", 'rev-parse', ['HEAD'], timeout => 20, capture => 'files');
+    my $diff = CodingAdventures::BuildTool::GitExec::diff_commits(
+        $Bin, 'HEAD', 'HEAD', options => ['--name-only'], timeout => 20, capture => 'files');
+    ok($diff->{ok} && !$diff->{timed_out}, 'diff_commits takes the option too');
+    like(dies { CodingAdventures::BuildTool::GitExec::run_git(
+        $Bin, 'rev-parse', ['HEAD'], capture => 'sockets') },
+        qr/capture must be/, 'an unknown capture strategy is refused');
+    ok(!$bad->{ok}, 'a missing directory fails');
+    ok(!$bad->{timed_out}, 'without timing out');
+    like($bad->{stderr}, qr/\S/, 'and git says why');
+};
+
+subtest 'the file-capture path never runs a git planted in the checkout' => sub {
+    # Windows searches the current directory before PATH, so that path finds
+    # git itself and skips any PATH entry inside the checkout or the cwd.
+    my $repo = tempdir(CLEANUP => 1);
+    my $name = $^O eq 'MSWin32' ? 'git.exe' : 'git';
+    my $planted = File::Spec->catfile($repo, $name);
+    open(my $fh, '>', $planted) or die "cannot plant: $!";
+    print {$fh} "#!/bin/sh\nexit 0\n";
+    close($fh);
+    chmod 0755, $planted;
+    # The search list is passed in, so the process environment is untouched.
+    my @search = ($repo, '.', 'relative', File::Spec->path());
+    my $git = CodingAdventures::BuildTool::GitExec::_git_program($repo, @search);
+    ok(defined $git, 'a real git is still found');
+    isnt($git, $planted, 'the planted one is skipped');
+    ok(File::Spec->file_name_is_absolute($git), 'and the path is absolute');
+    is(CodingAdventures::BuildTool::GitExec::_git_program($repo, $repo), undef,
+        'with only the checkout on PATH there is no git');
+};
+
 # ---------------------------------------------------------------------------
 # 2. Ratchet
 # ---------------------------------------------------------------------------
