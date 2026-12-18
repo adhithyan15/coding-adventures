@@ -6,6 +6,10 @@ All notable changes to the TypeScript Parser package will be documented in this 
 
 ### Changed
 
+- Parses token streams from the updated ts5.8 lexer (F12 T3a, #21879): `/`
+  after a value is now `SLASH`, and template literals arrive as
+  `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`. No source change;
+  listed so the package is rebuilt and retested.
 - Migrated test runner from `pytest` / `pytest-cov` to `coding_adventures_test_bootstrap` TAP v14 runner.
 
 ## [0.2.0] - 2026-04-05
