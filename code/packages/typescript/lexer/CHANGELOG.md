@@ -23,6 +23,10 @@ All notable changes to this package will be documented in this file.
   `RegionFrame` type. The constructor refuses an `open_region` action
   without a group or with a bracket kind other than paren/bracket/brace
   (possible only in a grammar object that skipped the parser).
+  An ordinary closing bracket of a frame's kind, matched at the frame's
+  depth, pops the frame (the region was never closed). Without this an
+  unterminated `` `${ `` followed by n `}` rescanned to the end of the input
+  at every brace, O(n²).
 
 ### Fixed
 

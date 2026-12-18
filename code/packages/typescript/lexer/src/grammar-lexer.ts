@@ -749,6 +749,13 @@ export class GrammarLexer {
    */
   private _lastLexeme: string = "";
 
+  /**
+   * Whether the last `_matchToken` result came from the innermost region's
+   * group (F10 regions). A bracket the region itself matched never counts
+   * as leaving it; see `_leaveUnclosedRegions`.
+   */
+  private _lastMatchFromRegion: boolean = false;
+
   // -- Extension: Context keywords --
 
   /**
@@ -1442,6 +1449,7 @@ export class GrammarLexer {
    */
   private _updateBracketDepth(value: string): void {
     if (value.length !== 1) return;
+    if (!this._lastMatchFromRegion) this._leaveUnclosedRegions(value);
     switch (value) {
       case "(": this._bracketDepths.paren++; break;
       case ")": if (this._bracketDepths.paren > 0) this._bracketDepths.paren--; break;
@@ -1580,9 +1588,45 @@ export class GrammarLexer {
     const region = this._regionPatterns();
     if (region !== null) {
       const token = this._tryMatchPatterns(region);
-      if (token !== null) return token;
+      if (token !== null) {
+        this._lastMatchFromRegion = true;
+        return token;
+      }
     }
+    this._lastMatchFromRegion = false;
     return this._tryMatchTokenInGroup(groupName);
+  }
+
+  /**
+   * Pop the regions that an ordinary closing bracket leaves (F10 regions).
+   *
+   * At a frame's own depth, the region group gets the first try. If it
+   * matched nothing and the token is a plain closing bracket of the
+   * frame's kind, that bracket closes the level which contained the
+   * region, so the region can never be closed: in ECMAScript, `` `${ }``
+   * with no `` }...` `` anywhere after it. The frame is popped, along with
+   * each frame of the same kind and depth beneath it.
+   *
+   * This is also what keeps lexing linear. Left open, the frame would make
+   * every later `}` retry the region's closers, and a template tail scans
+   * to the end of the input looking for its backtick:
+   *
+   * ```
+   *   `${ } } } } ...      n closing braces
+   *   without this rule:   n scans of O(n) each   -> O(n^2)
+   *   with it:             one scan, frame popped -> O(n)
+   * ```
+   */
+  private _leaveUnclosedRegions(lexeme: string): void {
+    const kind: RegionBracket | null =
+      lexeme === ")" ? "paren" : lexeme === "]" ? "bracket" : lexeme === "}" ? "brace" : null;
+    if (kind === null) return;
+    const depth = this._bracketDepths[kind];
+    for (;;) {
+      const frame = this._regionFrames[this._regionFrames.length - 1];
+      if (frame === undefined || frame.kind !== kind || frame.depth !== depth) return;
+      this._regionFrames.pop();
+    }
   }
 
   // -- Indentation mode tokenization --

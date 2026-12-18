@@ -304,6 +304,76 @@ describe("F10 regions: edge cases", () => {
   });
 });
 
+describe("F10 regions: leaving a region without its closer", () => {
+  it("a plain closing bracket at the region's depth pops the frame", () => {
+    const lexer = new GrammarLexer("`a${ x } }", templateGrammar());
+    expect(lexer.nextToken().type).toBe("TEMPLATE_HEAD");
+    expect(lexer.nextToken().type).toBe("NAME");
+    expect(lexer.snapshot().regionFrames).toHaveLength(1);
+    // No backtick follows, so `}` is no template tail: the template is
+    // unterminated, and this brace closes the level that contained it.
+    expect(lexer.nextToken().type).toBe("RBRACE");
+    expect(lexer.snapshot().regionFrames).toEqual([]);
+    expect(lexer.nextToken().type).toBe("RBRACE");
+  });
+
+  it("pops every frame of that kind at that depth", () => {
+    const lexer = new GrammarLexer("`a${ `b${ }", templateGrammar());
+    lexer.nextToken();
+    lexer.nextToken();
+    expect(lexer.snapshot().regionFrames).toHaveLength(2);
+    expect(lexer.nextToken().type).toBe("RBRACE");
+    expect(lexer.snapshot().regionFrames).toEqual([]);
+  });
+
+  it("a deeper closing bracket leaves the frame alone", () => {
+    const lexer = new GrammarLexer("`a${ { } }b`", templateGrammar());
+    expect(types(pullAll(lexer))).toEqual([
+      "TEMPLATE_HEAD", "LBRACE", "RBRACE", "TEMPLATE_TAIL", "EOF",
+    ]);
+  });
+
+  it("a closing bracket of another kind leaves the frame alone", () => {
+    const lexer = new GrammarLexer("`a${ ) }b`", templateGrammar());
+    expect(types(pullAll(lexer))).toEqual(["TEMPLATE_HEAD", "RPAREN", "TEMPLATE_TAIL", "EOF"]);
+  });
+
+  it("a single-character closer from the region group itself is not a leave", () => {
+    // The region's own closer is `)`: matching it must not also pop the
+    // frame as an ordinary bracket would (close-region pops it, once).
+    const grammar = parseTokenGrammar(
+      [
+        'OPEN = "<("',
+        'OPEN_OUTER = "<<"',
+        "NAME = /[a-z]+/",
+        'RPAREN = ")"',
+        "group interp:",
+        '  CLOSE = ")"',
+        "transitions:",
+        "  on (OPEN | OPEN_OUTER) -> open-region interp on paren",
+        "  on CLOSE -> close-region",
+      ].join("\n"),
+    );
+    const lexer = new GrammarLexer("<<<(a)", grammar);
+    expect(types(pullAll(lexer))).toEqual(["OPEN_OUTER", "OPEN", "NAME", "CLOSE", "EOF"]);
+    const again = new GrammarLexer("<<<(a)", grammar);
+    for (let i = 0; i < 4; i++) again.nextToken();
+    expect(again.snapshot().regionFrames).toHaveLength(1);
+  });
+
+  it("an unterminated template followed by many braces lexes in linear time", () => {
+    // Each `}` would otherwise rescan to the end of the input for a
+    // backtick: 100k braces took about ten seconds before this rule.
+    const n = 100_000;
+    const source = "`${" + "}".repeat(n);
+    const started = performance.now();
+    const tokens = lex(source);
+    const elapsed = performance.now() - started;
+    expect(tokens).toHaveLength(n + 2);
+    expect(elapsed).toBeLessThan(3_000);
+  });
+});
+
 describe("F10 regions: F12 snapshots", () => {
   it("a snapshot records the open frames", () => {
     const lexer = new GrammarLexer("`a${ `b${c}d` }e`", templateGrammar());
