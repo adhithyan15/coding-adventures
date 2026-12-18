@@ -1,0 +1,139 @@
+//! Literal tests for the existing PROGRAM_CHUNK and PROGRAM_END reply guards.
+use board_vm_client::{BoardVmClient, ClientError, RawFrameTransport, TransportError};
+use board_vm_protocol::{decode_frame, encode_frame, Frame, MessageType, FLAG_IS_RESPONSE};
+
+const PROGRAM_ID: u16 = 0x1234;
+const BLINK: [u8; 36] = [
+    0x42,0x56,0x4d,0x31,0x01,0x01,0x04,0x00,0x1a,0x12,0x0d,0x12,0x01,0x40,0x01,0x20,
+    0x11,0x40,0x02,0x13,0xfa,0x00,0x40,0x10,0x20,0x10,0x40,0x02,0x13,0xfa,0x00,0x40,
+    0x10,0x30,0xec,0x00,
+];
+const BEGIN_REPLY: [u8; 11] = [0x34,0x12,0x01,0x24,0x00,0x00,0x00,0x9e,0x94,0xd6,0xba];
+const CHUNK_REPLY: [u8; 43] = [
+    0x34,0x12,0x00,0x00,0x00,0x00,0x24,
+    0x42,0x56,0x4d,0x31,0x01,0x01,0x04,0x00,0x1a,0x12,0x0d,0x12,0x01,0x40,0x01,0x20,
+    0x11,0x40,0x02,0x13,0xfa,0x00,0x40,0x10,0x20,0x10,0x40,0x02,0x13,0xfa,0x00,0x40,
+    0x10,0x30,0xec,0x00,
+];
+const END_REPLY: [u8; 2] = [0x34,0x12];
+
+#[derive(Clone)]
+struct ReplyTransport {
+    replies: Vec<Vec<u8>>,
+    next: usize,
+    requests: Vec<Vec<u8>>,
+}
+impl ReplyTransport {
+    fn new(chunk: &[u8], end: &[u8]) -> Self {
+        Self {
+            replies: vec![
+                response(0x05, 1, &BEGIN_REPLY),
+                response(0x06, 2, chunk),
+                response(0x07, 3, end),
+            ],
+            next: 0,
+            requests: Vec::new(),
+        }
+    }
+}
+impl RawFrameTransport for ReplyTransport {
+    fn exchange_raw_frame(&mut self, request: &[u8], out: &mut [u8]) -> Result<usize, TransportError> {
+        self.requests.push(request.to_vec());
+        let reply = self.replies.get(self.next).ok_or(TransportError::Io)?;
+        if reply.len() > out.len() { return Err(TransportError::ResponseTooLarge); }
+        out[..reply.len()].copy_from_slice(reply);
+        self.next += 1;
+        Ok(reply.len())
+    }
+}
+
+fn response(kind: u8, request_id: u16, payload: &[u8]) -> Vec<u8> {
+    let mut frame = [0u8; 128];
+    let len = encode_frame(&Frame {
+        flags: FLAG_IS_RESPONSE,
+        message_type: MessageType(kind),
+        request_id,
+        payload,
+    }, &mut frame).unwrap();
+    let bytes = frame[..len].to_vec();
+    let decoded = decode_frame(&bytes).unwrap();
+    assert_eq!((decoded.flags, decoded.message_type.0, decoded.request_id, decoded.payload), (0x02, kind, request_id, payload));
+    bytes
+}
+fn client(chunk: &[u8], end: &[u8]) -> BoardVmClient<ReplyTransport, 512, 768, 768> {
+    BoardVmClient::new(ReplyTransport::new(chunk, end))
+}
+fn assert_requests(transport: &ReplyTransport, expected_count: usize) {
+    assert_eq!(transport.requests.len(), expected_count, "no request after a refused reply");
+    let literal_payloads: [&[u8]; 3] = [
+        &[0x34,0x12,0x01,0x24,0x00,0x00,0x00,0x9e,0x94,0xd6,0xba],
+        &[
+            0x34,0x12,0x00,0x00,0x00,0x00,0x24,
+            0x42,0x56,0x4d,0x31,0x01,0x01,0x04,0x00,0x1a,0x12,0x0d,0x12,0x01,0x40,0x01,0x20,
+            0x11,0x40,0x02,0x13,0xfa,0x00,0x40,0x10,0x20,0x10,0x40,0x02,0x13,0xfa,0x00,0x40,
+            0x10,0x30,0xec,0x00,
+        ],
+        &[0x34,0x12],
+    ];
+    for (i, (request, literal_payload)) in transport.requests.iter().zip(literal_payloads).enumerate() {
+        let frame = decode_frame(request).unwrap();
+        assert_eq!((frame.flags, frame.message_type.0, frame.request_id), (0x01, [0x05,0x06,0x07][i], [1,2,3][i]));
+        assert_eq!(frame.payload, literal_payload, "independent request payload {i}");
+    }
+}
+fn wrong_chunk(error_payload: &[u8]) {
+    let mut client = client(error_payload, &END_REPLY);
+    let result = client.upload_program(PROGRAM_ID, &BLINK);
+    assert_eq!(result, Err(ClientError::UnexpectedMessage { expected: MessageType(0x06), actual: MessageType(0x06) }), "CHUNK reply identity/shape refusal");
+    assert_requests(client.transport(), 2);
+    assert_eq!(client.transport().next, 2, "queued valid END is not consumed after CHUNK refusal");
+}
+
+#[test]
+fn accepts_literal_upload_reply_echoes() {
+    let mut client = client(&CHUNK_REPLY, &END_REPLY);
+    let report = client.upload_program(PROGRAM_ID, &BLINK).unwrap();
+    assert_eq!((report.program_id, report.total_len, report.program_crc32), (0x1234, 36, 0xBAD6_949E));
+    assert_requests(client.transport(), 3);
+    assert_eq!(client.transport().next, 3);
+}
+
+#[test]
+fn refuses_chunk_program_id_echo_mismatch() {
+    const WRONG_ID: [u8; 43] = [
+        0x45,0x23,0x00,0x00,0x00,0x00,0x24,
+        0x42,0x56,0x4d,0x31,0x01,0x01,0x04,0x00,0x1a,0x12,0x0d,0x12,0x01,0x40,0x01,0x20,
+        0x11,0x40,0x02,0x13,0xfa,0x00,0x40,0x10,0x20,0x10,0x40,0x02,0x13,0xfa,0x00,0x40,
+        0x10,0x30,0xec,0x00,
+    ];
+    wrong_chunk(&WRONG_ID);
+}
+#[test]
+fn refuses_chunk_offset_echo_mismatch() {
+    const WRONG_OFFSET: [u8; 43] = [
+        0x34,0x12,0x01,0x00,0x00,0x00,0x24,
+        0x42,0x56,0x4d,0x31,0x01,0x01,0x04,0x00,0x1a,0x12,0x0d,0x12,0x01,0x40,0x01,0x20,
+        0x11,0x40,0x02,0x13,0xfa,0x00,0x40,0x10,0x20,0x10,0x40,0x02,0x13,0xfa,0x00,0x40,
+        0x10,0x30,0xec,0x00,
+    ];
+    wrong_chunk(&WRONG_OFFSET);
+}
+#[test]
+fn refuses_chunk_byte_length_echo_mismatch() {
+    const WRONG_LENGTH: [u8; 42] = [
+        0x34,0x12,0x00,0x00,0x00,0x00,0x23,
+        0x42,0x56,0x4d,0x31,0x01,0x01,0x04,0x00,0x1a,0x12,0x0d,0x12,0x01,0x40,0x01,0x20,
+        0x11,0x40,0x02,0x13,0xfa,0x00,0x40,0x10,0x20,0x10,0x40,0x02,0x13,0xfa,0x00,0x40,
+        0x10,0x30,0xec,
+    ];
+    wrong_chunk(&WRONG_LENGTH);
+}
+#[test]
+fn refuses_end_program_id_echo_mismatch() {
+    const WRONG_END: [u8; 2] = [0x45,0x23];
+    let mut client = client(&CHUNK_REPLY, &WRONG_END);
+    let result = client.upload_program(PROGRAM_ID, &BLINK);
+    assert_eq!(result, Err(ClientError::UnexpectedMessage { expected: MessageType(0x07), actual: MessageType(0x07) }), "END reply identity refusal");
+    assert_requests(client.transport(), 3);
+    assert_eq!(client.transport().next, 3);
+}
