@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Support legacy empty PING and exact four-byte nonce echo; reject other admitted PING lengths without changing program or fake-HAL state.
+
 - Propagate fallible runtime cleanup through STOP and RESET_VM responses so
   tests observe a failure until retained HAL resources are released.
 - Apply board request-envelope admission before loopback command dispatch and
