@@ -58,3 +58,25 @@ fn lexical_error_is_reported_as_format_error() {
     ));
     assert!(oct_formatter::format("fn main() { }").is_ok());
 }
+
+/// Deep nesting must not blow up the output (security review of #21901):
+/// indentation is capped at `MAX_PRINTED_INDENT_LEVELS`, so output stays
+/// linear in the input.  Checked by size, never by wall-clock time.
+#[test]
+fn deep_nesting_output_is_linear_not_quadratic() {
+    let n = 20_000;
+    let src = format!("fn main() {}{}", "{".repeat(n), "}".repeat(n)); // `{}` are placeholders
+    let out = oct_formatter::format(&src).expect("braces lex fine");
+    // Each brace sits on its own line with at most cap × width spaces.
+    let per_line = oct_formatter::MAX_PRINTED_INDENT_LEVELS * oct_formatter::DEFAULT_INDENT_WIDTH + 2;
+    let bound = (2 * n + 4) * per_line + src.len();
+    assert!(out.len() <= bound, "output {} bytes exceeds linear bound {}", out.len(), bound);
+    // Uncapped it would be roughly n² bytes.
+    assert!(out.len() < n * n / 4);
+}
+
+#[test]
+fn shallow_nesting_is_unchanged_by_the_cap() {
+    let out = oct_formatter::format("fn t() { loop { loop { break; } } }").unwrap();
+    assert!(out.contains("\n      break;"), "three levels → 6 spaces: {out:?}");
+}
