@@ -756,3 +756,27 @@ targets, and selected closure.
 These two pins break whenever any Rust package is added to the workspace. A
 narrower input set (the regex engine's own dependency closure) would stop that
 churn; it is a profile design change and is left to a separate revision.
+
+## r13 public-main reconciliation
+
+r12 pinned the workspace Cargo files of public main `4788985ce`. Before r12
+merged, PR #21894 (squash commit `f712718d5e`) added the
+`ingot8-isa-table-check` workspace member and its lock entry, so main and every
+pull request merged with it again failed the profile preflight on these two
+identities. For r13 the normative workspace inputs come from public main commit
+`5d44e7c5268924eb652c4f9d516339c7e089a14f` (tree
+`416338fa2f045f4beecbf9277ca860316e89561c`). The manifest change is one added
+member line. The lock change is one added package entry whose dependencies are
+all workspace crates (no `source` or `checksum` lines). No existing package,
+version or dependency edge changes, so the previous full Cargo dependency union
+is preserved. The candidate identities are:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `6ee996e4c53a7d338a15b3bfdb9d64b8f8e9e55e` | `1ce199c00c303c3304e221c31325d5dd21a2a5144969108a359cf127b1ef6433` |
+| `code/packages/rust/Cargo.lock` | `53c7e8b737ee3fe831ebb706f5ea8e9eac6cf552` | `1a3728572655c8a2ee631c5ee4e09268869c360fb846519b9f89ddbf1a67e9a3` |
+
+As in r12, only these two fixed identities change; every other profile input
+and approved payload identity is unchanged. r11, r12 and r13 landed within one
+day, each because a new workspace member raced the previous refresh, which is
+the churn r12 predicted.
