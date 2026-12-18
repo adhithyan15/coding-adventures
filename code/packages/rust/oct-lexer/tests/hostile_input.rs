@@ -1,0 +1,177 @@
+//! Hostile-input sweep for the Oct lexer (issue #21873, slice LP-4a of the
+//! lexer/parser hostile-input epic #21869).
+//!
+//! # Contract under test
+//!
+//! > any input yields `Ok` or `Err`; never a panic, never a stack overflow.
+//!
+//! A panic fails a test on its own (no `catch_unwind`) and a stack overflow
+//! aborts the whole test binary, so *returning* is the proof.  No wall-clock
+//! bound is asserted: a debug build cannot separate linear from quadratic
+//! work; the 1e5-sized inputs are big enough that a super-linear algorithm
+//! could not finish.
+//!
+//! # Scope: lexer only
+//!
+//! `oct-parser` has its own sweep through `parse_oct`; this file drives
+//! the lexer directly through `try_tokenize_oct` (added by this slice, because
+//! `tokenize_oct` panics by design).  A lexer has no recursion and therefore no
+//! `is_depth_exceeded()` signal; the deep cases here prove that 1e5-deep
+//! bracket runs and a 1e5-long operator chain *lex* (`Ok`) without a stack
+//! overflow, on a thread with an explicit 2 MiB stack.
+//!
+//! # What is exercised
+//!
+//! The positive fixtures below are valid Oct programs (modelled on the
+//! crate's unit tests and the language's examples).  The generators in
+//! `hostile-input-mutations` turn them into hostile inputs:
+//!
+//! | class                          | generator                               |
+//! |--------------------------------|-----------------------------------------|
+//! | truncation at every prefix     | `prefixes` (stride for long fixtures)   |
+//! | a missing / repeated token     | `delete_each` / `duplicate_each`        |
+//! | an unterminated delimiter      | `unterminated_variants`                 |
+//! | stray / NUL / non-ASCII bytes  | spliced at every token boundary         |
+//! | 1e5-deep brackets, 1e5 chain   | `nest_in`, `operator_chain`             |
+//!
+//! Fixtures of at most [`FULL_SWEEP_CHARS`] chars are truncated at *every*
+//! char boundary; longer ones at a stride giving about [`MAX_PREFIXES`] cuts.
+
+use coding_adventures_oct_lexer::try_tokenize_oct;
+use hostile_input_mutations::{
+    delete_each, duplicate_each, locate_spans, nest_in, operator_chain, prefixes,
+    unterminated_variants,
+};
+
+const FULL_SWEEP_CHARS: usize = 400;
+const MAX_PREFIXES: usize = 200;
+const DEEP: usize = 100_000;
+/// The unterminated-nesting variant is a cheaper extra (still far past any cap).
+const UNTERMINATED_DEEP: usize = 10_000;
+const STACK: usize = 2 * 1024 * 1024;
+
+/// Valid Oct programs: one per token family.
+const FIXTURES: &[&str] = &[
+    "fn main() { }",
+    "fn main() { let x: u8 = 5; }",
+    "fn add(a: u8, b: u8) -> u8 { return a + b; }",
+    "fn t() { if 1 == 1 { } else { } while 1 == 1 { } loop { break; } }",
+    "fn t() { out(1, 0); let v: u8 = in(2); let c: bool = carry(); }",
+    "fn t() { if 1 + 2 == 3 && !(4 != 5) || ~6 >= 7 { let b: bool = 1 < 2 & 0x3 | 0b1 ^ 1; } }",
+    "static counter: u8 = 0;\nfn forty_two() -> u8 { return 42; }\nfn main() { let r: u8 = forty_two(); counter = r - 1; }\n",
+];
+
+/// Hostile characters spliced into the program: stray symbols, NUL, CRLF,
+/// non-ASCII, and half-formed tokens.
+const HOSTILE_SNIPPETS: &[&str] = &[
+    "", "$", "@", "#", "\0", "\r\n", "\u{e9}", "\u{1F600}", "\u{feff}", "0x", "0b", "0xZZ",
+    "\"", "'", "..", "->", "fn", "}", ")", "{", "(", ".", ".include", "@include", "@end",
+];
+
+/// The token texts of `src`, or the lexer's error message.
+fn lex(src: &str) -> Result<Vec<String>, String> {
+    try_tokenize_oct(src).map_err(|e| e.to_string()).map(|tokens| tokens.into_iter().map(|t| t.value).collect())
+}
+
+fn stride_for(src: &str) -> usize {
+    let chars = src.chars().count();
+    if chars <= FULL_SWEEP_CHARS {
+        1
+    } else {
+        chars / MAX_PREFIXES
+    }
+}
+
+fn token_spans(src: &str) -> Vec<std::ops::Range<usize>> {
+    let values = lex(src).expect("positive fixture must lex");
+    let refs: Vec<&str> = values.iter().map(String::as_str).collect();
+    locate_spans(src, &refs)
+}
+
+/// Run `f` on a thread with an explicit 2 MiB stack; a stack overflow aborts
+/// the process, any panic inside is surfaced by `join`.
+fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new()
+        .stack_size(STACK)
+        .spawn(f)
+        .expect("spawn")
+        .join()
+        .expect("hostile input must not panic")
+}
+
+#[test]
+fn fixtures_are_actually_valid() {
+    for src in FIXTURES {
+        lex(src).unwrap_or_else(|e| panic!("fixture must lex: {src:?}: {e}"));
+    }
+}
+
+#[test]
+fn truncation_at_every_prefix() {
+    for src in FIXTURES {
+        for prefix in prefixes(src, stride_for(src)) {
+            let _ = lex(prefix);
+        }
+    }
+}
+
+#[test]
+fn delete_and_duplicate_each_token() {
+    for src in FIXTURES {
+        let spans = token_spans(src);
+        assert!(!spans.is_empty());
+        for m in delete_each(src, &spans).chain(duplicate_each(src, &spans)) {
+            let _ = lex(&m);
+        }
+    }
+}
+
+#[test]
+fn unterminated_delimiters() {
+    for src in FIXTURES {
+        for m in unterminated_variants(src, &[('(', ')'), ('{', '}'), ('"', '"')]) {
+            let _ = lex(&m);
+        }
+    }
+}
+
+#[test]
+fn hostile_snippets_spliced_at_every_token_boundary() {
+    let src = FIXTURES[FIXTURES.len() - 1];
+    for span in token_spans(src) {
+        for snippet in HOSTILE_SNIPPETS {
+            let mut m = String::from(&src[..span.start]);
+            m.push_str(snippet);
+            m.push_str(&src[span.start..]);
+            let _ = lex(&m);
+        }
+    }
+    for snippet in HOSTILE_SNIPPETS {
+        let _ = lex(snippet);
+    }
+}
+
+#[test]
+fn deep_parentheses_lex() {
+    let src = nest_in("fn main() { let x: u8 = ", "(", ")", DEEP, "1", "; }");
+    assert!(on_small_stack(move || lex(&src)).is_ok());
+}
+
+#[test]
+fn deep_braces_lex() {
+    let src = nest_in("fn main() ", "{", "}", DEEP, "", "");
+    assert!(on_small_stack(move || lex(&src)).is_ok());
+}
+
+#[test]
+fn unterminated_deep_nesting_lexes() {
+    let src = nest_in("fn main() { let x: u8 = ", "(", "", UNTERMINATED_DEEP, "1", "");
+    assert!(on_small_stack(move || lex(&src)).is_ok());
+}
+
+#[test]
+fn flat_operator_chain_lexes() {
+    let chain = operator_chain("1", "+", DEEP);
+    let src = ["fn main() { let x: u8 = ", chain.as_str(), "; }"].concat();
+    assert!(on_small_stack(move || lex(&src)).is_ok());
+}

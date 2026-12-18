@@ -1,0 +1,10 @@
+[package]
+name = "hostile-input-mutations"
+version = "0.1.0"
+edition = "2021"
+description = "Pure, deterministic truncate-and-mutate input generators for hostile-input tests of lexers and parsers"
+license = "MIT"
+repository = "https://github.com/adhithyan15/coding-adventures"
+publish = false
+
+[dependencies]

@@ -3841,6 +3841,7 @@ version = "0.1.0"
 dependencies = [
  "coding-adventures-nib-lexer",
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -3864,6 +3865,7 @@ name = "coding-adventures-macrooct-lexer"
 version = "0.1.0"
 dependencies = [
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -4068,6 +4070,7 @@ name = "coding-adventures-nib-lexer"
 version = "0.2.1"
 dependencies = [
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -4077,6 +4080,7 @@ version = "0.4.0"
 dependencies = [
  "coding-adventures-nib-lexer",
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
  "parser",
 ]
@@ -4093,6 +4097,7 @@ name = "coding-adventures-oct-lexer"
 version = "0.1.0"
 dependencies = [
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
 ]
 
@@ -4102,6 +4107,7 @@ version = "0.2.0"
 dependencies = [
  "coding-adventures-oct-lexer",
  "grammar-tools",
+ "hostile-input-mutations",
  "lexer",
  "parser",
 ]
@@ -7950,6 +7956,10 @@ dependencies = [
 
 [[package]]
 name = "host-vm-lowering"
+version = "0.1.0"
+
+[[package]]
+name = "hostile-input-mutations"
 version = "0.1.0"
 
 [[package]]

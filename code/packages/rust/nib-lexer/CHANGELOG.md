@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Add `tests/hostile_input.rs` (issue #21873, LP-4a): truncation at every prefix, delete/duplicate each token, unterminated delimiters, spliced hostile bytes, 1e5-deep bracket nesting and a 1e5 flat operator chain, built with the new `hostile-input-mutations` dev-dependency. Pass = `Ok` or `Err`, never a panic or stack overflow. Lexer-only: no depth-exceeded signal exists at this layer.
+
 - Add `try_tokenize_nib`, which returns the lexical error instead of
   panicking (NIB00 N15: a lexical error is `nib.E26-syntax`, never a panic).
   `tokenize_nib` is unchanged and now delegates to it (#21481).

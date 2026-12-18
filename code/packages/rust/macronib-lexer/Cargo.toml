@@ -10,3 +10,4 @@ lexer = { path = "../lexer" }
 
 [dev-dependencies]
 coding-adventures-nib-lexer = { path = "../nib-lexer" }
+hostile-input-mutations = { path = "../hostile-input-mutations" }

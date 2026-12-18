@@ -230,6 +230,7 @@ members = [
     "gpu-core",
     "gradient-descent",
     "grammar-tools",
+    "hostile-input-mutations",
     "grammar-lsp-bridge",
     "grammar-wasm-support",
     "hamurabi",

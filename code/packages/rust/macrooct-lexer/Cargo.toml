@@ -7,3 +7,6 @@ description = "MacroOct lexer — tokenizes MacroOct source text (Oct's lexical 
 [dependencies]
 grammar-tools = { path = "../grammar-tools" }
 lexer = { path = "../lexer" }
+
+[dev-dependencies]
+hostile-input-mutations = { path = "../hostile-input-mutations" }
