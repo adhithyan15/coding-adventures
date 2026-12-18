@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Add standalone typed PROGRAM_BEGIN, PROGRAM_CHUNK, and PROGRAM_END payload
+  codecs plus bounded chunk-size calculation. These payload codecs do not
+  validate BVM1 modules or implement a session upload operation. The sizing
+  helper returns no fit below the seven-byte empty-chunk overhead.
+- Consume all eleven existing BVM09 ProgramBegin/ProgramChunk/ProgramEnd rows
+  and add literal u16/u32, ULEB, size-boundary, and owned-byte tests.
 - Add a correlated `queryCapabilities()` operation with strict CAPS_REPORT
   decoding, an owned immutable descriptor snapshot, and recoverable typed
   CAPS ERROR replies. Other malformed or failed exchanges remain fatal; HELLO

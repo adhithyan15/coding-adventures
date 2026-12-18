@@ -4,8 +4,13 @@ Native TypeScript BVM01 protocol and host session client for Node.js. This is
 the first slice of the SDK, not the full hardware development experience: it
 provides bounded frame codecs, HELLO negotiation, PING/PONG, a correlated
 CAPS_QUERY snapshot, an injected byte-transport seam, and an explicit TCP
-adapter. It does not build bytecode, upload programs, run the VM, or expose
-GPIO/peripheral builders; those remain outside this bounded prerequisite.
+adapter. It does not build or validate BVM1 modules, upload programs, run the VM, or
+expose GPIO/peripheral builders; those remain outside this bounded prerequisite.
+Standalone PROGRAM_BEGIN/CHUNK/END payload codecs are available for wire
+construction and parsing, but they do not send requests or establish upload
+semantics. They accept the complete u16/u32 payload field ranges, enforce
+format 1, reject trailing bytes, and bound chunk copies against the encoded
+ULEB length and selected frame payload limit.
 
 ```ts
 import { BoardVmSession } from "@coding-adventures/board-vm-client";
@@ -59,5 +64,9 @@ Run `npm test` for package tests or `npm run test:coverage` for Node's built-in
 V8 coverage scoped to emitted `dist/*.js` sources. The test suite consumes the
 supported CRC/raw/frame/HELLO/PING/PONG rows from the language-neutral BVM09
 fixture, including all capability, CAPS header, and ERROR rows. CAPS tests cover exact payload round trips, malformed lengths/UTF-8/booleans, correlated remote errors, refresh invalidation, overlap, and late responses, alongside bounded parser matrices and local TCP lifecycle tests.
+The suite also consumes the eleven BVM09 PROGRAM_BEGIN/CHUNK/END payload rows.
+Those codec tests do not imply a module parser, upload session operation, or
+CRC verification.
+
 The suite is deterministic; fuzzing is deferred. Coverage is a measurement, not
 a proof or release-tier claim.
