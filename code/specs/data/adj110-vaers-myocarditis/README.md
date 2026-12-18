@@ -170,18 +170,58 @@ narrative regexes and only the vaccine fields, not MedDRA:
   * a narrative-lexicon hit for myocarditis, pericarditis, myopericarditis or
     perimyocarditis, chest pain with troponin, or chest pain with an ECG, echo or MRI
     finding.
-* **Lexicons** are mined on train only, as in ADJ109.
+* **The seed screen (v1)** is the feasibility screen of section 3, fixed in
+  `builder/screen.py` before any split exists. It matches on `SYMPTOM_TEXT`:
+
+  | Pattern | Matches (case-insensitive, word-bounded) |
+  |---|---|
+  | myo | myocarditis, myo-/peri-myocarditis, myopericarditis, perimyocarditis |
+  | peri | pericarditis |
+  | trop | troponin, trop, TnT, TnI |
+  | chest | chest pain, pressure, discomfort or tightness |
+  | test | ECG, EKG, echo, echocardiogram, MRI, CMR |
+
+  A report passes when it matches myo or peri, or chest together with trop or test.
+  "Chest pain with an ECG, echo or MRI *finding*" is approximated by chest pain with a
+  *mention* of the test. The seed screen therefore errs towards inclusion, and the
+  rulebook decides.
+* **Lexicons** for the extractor and the silver labels are mined on train only, as in
+  ADJ109. A re-mined screen, if adopted, is applied to train, dev and test alike and
+  reported beside the seed screen. It never moves a report between splits.
 * **The screen's recall cannot be measured without gold.** So it is reported with that
   caveat, and the clinician sample (9) draws a small stratum from reports that pass the
   vaccine filter but not the lexicon, to estimate what the screen misses.
 
+### 4.1a Fields kept per report
+
+The document the graph is built over is the narrative `SYMPTOM_TEXT`. Three more
+free-text fields are kept, locally only, because they carry evidence the definitions need
+and they are not MedDRA:
+
+| Field | Why |
+|---|---|
+| `LAB_DATA` | Troponin values and reference limits, ECG, echo and MRI results are often written here rather than in the narrative. |
+| `HISTORY`, `CUR_ILL` | Alternative causes (a prior myocarditis, a current viral illness, coronary disease). |
+
+How these fields join the document is decided before the G0 builder is written (phase
+1b). They will be separate `Section` nodes over one byte string with a fixed layout, so
+every span still cites exact bytes. The builder reports how many screened reports have
+each field non-empty and how many have a troponin mention only in `LAB_DATA`. Structured
+fields kept: `AGE_YRS` (the child alternative applies under 12), `SEX`, `VAX_DATE`,
+`ONSET_DATE`, `NUMDAYS`, and from the vaccine CSV the manufacturer and `VAX_DOSE_SERIES`.
+
 ### 4.2 Splits
 
-* **Unit:** the report.
-* **Assignment:** a seeded hash of `VAERS_ID` puts each report in train (70%), dev (15%)
-  or test (15%).
-* **Siblings:** follow-up reports of the same event share a split; the VAERS ID series
-  links them.
+* **Unit:** the report (a `VAERS_ID`; the 2021 data file has one row per id, checked by
+  the builder).
+* **Groups first:** duplicate and near-duplicate narratives are grouped with ADJ107's
+  MinHash grouping (ADJ107 5.1), run over the screened reports, and a whole group goes to
+  one split. Templated manufacturer reports cannot then leak between train and test.
+  This replaces the phase-0 line "the VAERS ID series links siblings". VAERS has no field
+  that links follow-up reports of one event, and near-duplicate grouping is the
+  available proxy.
+* **Assignment:** a seeded hash of the group key (salt `adj110-split-v1`) puts each group
+  in train (70%), dev (15%) or test (15%).
 * **Clinician gold** is drawn from dev and test only (9).
 * **Test** is read once (12).
 
