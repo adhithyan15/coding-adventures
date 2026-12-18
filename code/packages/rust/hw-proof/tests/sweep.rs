@@ -102,7 +102,10 @@ fn an_adder_is_swept_in_full_and_every_mutant_is_killed() {
         enum_work_cap: 0,
         ..cfg()
     };
-    assert_eq!(sweep(&net, &[&claim], &no_enum).unwrap(), report);
+    let plain = sweep(&net, &[&claim], &no_enum).unwrap();
+    assert_eq!(plain.mutants, report.mutants);
+    assert_eq!(plain.work.enumerated, 0);
+    assert!(report.work.fully_enumerated());
 }
 
 #[test]
@@ -186,7 +189,14 @@ fn a_mutant_equal_only_under_the_invariant_is_equivalent_under_env_inv_and_kille
     for l in report.lines() {
         eprintln!("{l}");
     }
-    assert!(report.passes(), "{:?}", report.survivors());
+    assert!(report.survivor_free(), "{:?}", report.survivors());
+    // ... and that is not a clean pass: the claim is narrower than the design at this cell, the
+    // mutant stays in the denominator, and the score says so.
+    assert!(!report.passes());
+    let all = report.score("all");
+    assert_eq!((all.equivalent, all.constrained), (1, 1));
+    assert!(all.per_mille().unwrap() < 1000, "{all:?}");
+    assert_eq!(all.live(), all.total);
     let m = report
         .mutants
         .iter()
@@ -198,7 +208,8 @@ fn a_mutant_equal_only_under_the_invariant_is_equivalent_under_env_inv_and_kille
     assert_eq!(*scope, Scope::UnderEnvInv);
     assert_eq!(proofs[0].claim, "gate/t/counter");
     assert_eq!(report.equivalent_under_constraints_only(), 1);
-    assert!(report.lines()[0].contains("1 only under Env/Inv"));
+    assert!(report.lines()[0].contains("1 equivalent only under Env/Inv"));
+    assert!(report.lines()[0].contains(&format!("{} killed of {}", all.killed, all.total)));
 
     // The same design, the same edit, a claim over every state: killed, with state 3 as the
     // counterexample's group `next-state`.
@@ -314,17 +325,32 @@ fn a_sweep_with_no_miter_claim_is_refused_and_a_skipped_claim_is_named() {
     assert!(e.to_string().contains("nothing to run"), "{e}");
 
     let step = step_under_inv(&spec, &inv);
+    // A reset claim is run on every mutant (it is not skipped)...
     let report = sweep(&net, &[&reset, &step], &cfg()).unwrap();
-    assert_eq!(report.claims, vec!["gate/t/counter".to_string()]);
+    assert_eq!(
+        report.claims,
+        vec!["gate/t/reset".to_string(), "gate/t/counter".to_string()]
+    );
+    assert!(report.skipped.is_empty());
+    // ... but the second form of reset cannot be run on a mutant: it is named, and while it is
+    // there no passing mutant is called equivalent.
+    let second = Claim::reset_second_form("gate/t/reset2", "r2");
+    let report = sweep(&net, &[&second, &step], &cfg()).unwrap();
     assert_eq!(report.skipped.len(), 1);
-    assert_eq!(report.skipped[0].0, "gate/t/reset");
+    assert_eq!(report.skipped[0].0, "gate/t/reset2");
     assert!(report
         .lines()
         .iter()
-        .any(|l| l.contains("not swept: claim gate/t/reset")));
+        .any(|l| l.contains("not run on mutants: claim gate/t/reset2")));
+    assert_eq!(report.score("all").equivalent, 0);
+    assert!(report
+        .survivors()
+        .iter()
+        .all(|(_, why)| why.starts_with("unexplained: claim gate/t/reset2")));
+    assert!(!report.survivor_free(), "unexplained mutants fail the gate");
     // `check_claims` skips the same claim.
     assert_eq!(
-        check_claims(&[&reset, &step], &net, &cfg()).unwrap(),
+        check_claims(&[&second, &step], &net, &cfg()).unwrap(),
         Detected::Passed
     );
 }
@@ -497,9 +523,16 @@ fn no_label_or_line_uses_a_forbidden_word() {
     let claim = Claim::comb("gate/t/absorb", "y = a", &IsA);
     let report = sweep(&net, &[&claim], &cfg()).unwrap();
     let text = report.lines().join("\n").to_lowercase();
-    for w in ["proved", "proven", "verified", "guaranteed", "certain"] {
+    for w in hw_proof::labels::FORBIDDEN_WORDS {
         assert!(!text.contains(w), "`{w}` in:\n{text}");
     }
+    for w in ["proven", "guaranteed", "certain"] {
+        assert!(!text.contains(w), "`{w}` in:\n{text}");
+    }
+    assert!(!hw_proof::sweep::LABEL_EQUIVALENT
+        .to_lowercase()
+        .contains("proved"));
+    assert!(hw_proof::labels::forbidden_word_in(hw_proof::sweep::LABEL_EQUIVALENT).is_none());
 }
 
 // ------------------------------------------------------------- budgets and hostile input --
@@ -601,6 +634,7 @@ fn a_miter_with_no_verdict_inside_the_budget_leaves_a_named_survivor() {
             ..Limits::default()
         },
         enum_work_cap: 0,
+        ..cfg()
     };
     let report = sweep_with(&net, &[&claim], &c, |_, _| Ok(Detected::Passed)).unwrap();
     assert!(!report.passes());
@@ -616,4 +650,303 @@ fn a_miter_with_no_verdict_inside_the_budget_leaves_a_named_survivor() {
             assert!(proofs.iter().all(|p| p.evidence.conflicts == 0));
         }
     }
+}
+
+// ----------------------------------------------------- round 2: what the gate is made of --
+
+/// `a == 0 and b == 0 and cin == 0`: one input point of the 4-bit adder.
+struct OnePoint;
+
+impl Pred for OnePoint {
+    fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+        let za = d.constant(4, 0);
+        let a0 = d.eq(&io.inputs[0], &za);
+        let b0 = d.eq(&io.inputs[1], &za);
+        let c0 = d.not(&io.inputs[2]);
+        let t = d.and(&a0, &b0);
+        d.and(&t, &c0)
+    }
+}
+
+#[test]
+fn a_reset_fault_is_killed_by_the_reset_claim_not_called_equivalent() {
+    // The step claim is stated under `Env = !rst`: it cannot see the reset path at all. Without
+    // the reset claim, every edit that touches only the reset path is "equivalent under Env/Inv"
+    // and the score is 100%. With the reset claim run on every mutant, those edits are killed by
+    // it. (Fable's reproduction R1: three mutants, two FlopSibling and the reset network.)
+    let net = counter();
+    let (spec, inv, env, rst) = (CounterSpec, NotThree, NoReset, RstInput);
+    let step = Claim::step("gate/t/counter", "s", &spec)
+        .with_inv("gate/t/inv", "gate/t/reset", &inv)
+        .with_env("gate/t/no-reset", &env);
+    let reset = Claim::reset("gate/t/reset", "r", &rst, &[false, false]);
+
+    // The blind sweep (the step claim alone) is the thing that was wrong.
+    let blind = sweep(&net, &[&step], &cfg()).unwrap();
+    let blind_equivalent: Vec<&Mutation> = blind
+        .mutants
+        .iter()
+        .filter(|m| matches!(m.class, Class::Equivalent { .. }))
+        .map(|m| &m.mutation)
+        .collect();
+    assert!(
+        blind_equivalent.len() >= 3,
+        "the step claim alone is blind to the reset path: {blind_equivalent:?}"
+    );
+
+    let report = sweep(&net, &[&step, &reset], &cfg()).unwrap();
+    for l in report.lines() {
+        eprintln!("{l}");
+    }
+    // Every mutant the reset claim fails on is killed, and by the reset claim.
+    for m in &report.mutants {
+        let mutant = hw_proof::mutate::apply(&net, &m.mutation).unwrap();
+        let fails = matches!(
+            hw_proof::prove(&reset, &mutant, &Limits::default()),
+            Err(Failure::Counterexample(_))
+        );
+        if fails {
+            assert!(
+                matches!(&m.class, Class::Killed { .. }),
+                "{:?} fails the reset claim but is {:?}",
+                m.mutation,
+                m.class
+            );
+        }
+    }
+    for edit in blind_equivalent {
+        let m = report.mutants.iter().find(|m| &m.mutation == edit).unwrap();
+        assert!(
+            matches!(&m.class, Class::Killed { claim, .. } if claim == "gate/t/reset"),
+            "{edit:?} is {:?}",
+            m.class
+        );
+    }
+    assert!(report.work.transition_pairs > 0);
+    assert!(report.passes(), "{:?}", report.survivors());
+}
+
+#[test]
+fn an_invariant_claim_is_run_on_every_mutant() {
+    // `q != 3` from reset: the mutant that sends state 2 to 3 breaks it. The invariant claim
+    // kills a mutant that the (constrained) step claim, which assumes the invariant, cannot see.
+    let net = counter();
+    let (spec, inv, env, rst) = (CounterSpec, NotThree, NoReset, RstInput);
+    let step = Claim::step("gate/t/counter", "s", &spec)
+        .with_inv("gate/t/inv", "gate/t/reset", &inv)
+        .with_env("gate/t/no-reset", &env);
+    let reset = Claim::reset("gate/t/reset", "r", &rst, &[false, false]);
+    let invariant: Claim = Claim::invariant("gate/t/inv", "i", &rst)
+        .with_predicate(&inv)
+        .into();
+    let without = sweep(&net, &[&step, &reset], &cfg()).unwrap();
+    let with = sweep(&net, &[&step, &reset, &invariant], &cfg()).unwrap();
+    assert!(with.claims.contains(&"gate/t/inv".to_string()));
+    // Adding a claim never turns a kill into anything else.
+    for (a, b) in without.mutants.iter().zip(&with.mutants) {
+        if matches!(a.class, Class::Killed { .. }) {
+            assert!(matches!(b.class, Class::Killed { .. }), "{:?}", a.mutation);
+        }
+    }
+    // Where the two sweeps differ, the invariant claim is the one that killed.
+    for (a, b) in without.mutants.iter().zip(&with.mutants) {
+        if a.class != b.class {
+            assert!(
+                matches!(&b.class, Class::Killed { claim, .. } if claim == "gate/t/inv"),
+                "{:?}: {:?} then {:?}",
+                a.mutation,
+                a.class,
+                b.class
+            );
+        }
+    }
+    // The invariant claim is checked on the unmutated design first.
+    let mut hold = counter();
+    assert_eq!(
+        check_claims(&[&invariant], &hold, &cfg()).unwrap(),
+        Detected::Passed
+    );
+    // and it fails on a design that breaks it (state 2 -> 3: d0 = OR instead of NOR).
+    hold = counter_spare_free_broken();
+    match check_claims(&[&invariant], &hold, &cfg()).unwrap() {
+        Detected::Killed { claim, .. } => assert_eq!(claim, "gate/t/inv"),
+        Detected::Passed => panic!("the invariant claim must fail on a counter that reaches 3"),
+    }
+}
+
+/// The counter with `d0 = q1 | q0` (the OR in place of the NOR): from state 1 it goes to 3.
+fn counter_spare_free_broken() -> FlatNetlist {
+    let mut b = NetlistBuilder::new("mod3");
+    let clk = b.input_bit("clk");
+    let rst = b.input_bit("rst");
+    let q0 = b.wire("q0");
+    let q1 = b.wire("q1");
+    let d0 = b.or(q1, q0);
+    let d1 = b.buf(q0);
+    b.dff_r_into(d0, clk, rst, q0);
+    b.dff_r_into(d1, clk, rst, q1);
+    b.output_bus("q", &vec![q0, q1]);
+    flat(b.finish().expect("builds"))
+}
+
+#[test]
+fn constrained_equivalents_do_not_inflate_the_score() {
+    // Env narrowed to one input point: nearly every edit of the adder is invisible under it.
+    // Each is "equivalent under Env", the score must say so (it is NOT 100% of almost nothing),
+    // and the full gate fails. (Fable's reproduction R2: 36 equivalents on adder(4).)
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    let point = OnePoint;
+    let narrow = Claim::comb("gate/t/adder", "s", &spec).with_env("gate/t/e", &point);
+    let report = sweep(&net, &[&narrow], &cfg()).unwrap();
+    let all = report.score("all");
+    assert!(all.constrained >= 10, "{all:?}");
+    assert_eq!(
+        all.constrained, all.equivalent,
+        "no redundant gate in an adder"
+    );
+    assert_eq!(
+        all.live(),
+        all.total,
+        "constrained equivalents stay in the denominator"
+    );
+    assert!(all.per_mille().unwrap() < 1000, "{all:?}");
+    assert_eq!(
+        all.per_mille(),
+        Some((all.killed * 1000 / all.total) as u32)
+    );
+    assert!(report.survivor_free());
+    assert!(!report.passes());
+    assert!(report.lines()[0].contains(&format!("{} killed of {}", all.killed, all.total)));
+
+    // An unconstrained claim on the same design: nothing constrained, the gate passes.
+    let wide = Claim::comb("gate/t/adder", "s", &spec);
+    let report = sweep(&net, &[&wide], &cfg()).unwrap();
+    assert_eq!(report.equivalent_under_constraints_only(), 0);
+    assert!(report.passes());
+}
+
+#[test]
+fn only_an_equivalent_everywhere_mutant_leaves_the_denominator() {
+    let net = redundant();
+    let claim = Claim::comb("gate/t/absorb", "y = a", &IsA);
+    let report = sweep(&net, &[&claim], &cfg()).unwrap();
+    let all = report.score("all");
+    assert_eq!((all.equivalent, all.constrained), (1, 0));
+    assert_eq!(all.live(), all.total - 1);
+    assert!(report.passes());
+}
+
+#[test]
+fn the_enumeration_cross_check_is_counted_and_printed() {
+    let net = adder(2);
+    let spec = AdderSpec { w: 2, bug: false };
+    let claim = Claim::comb("gate/t/adder", "s", &spec);
+    let on = sweep(&net, &[&claim], &cfg()).unwrap();
+    assert!(on.work.miter_pairs >= on.score("all").total);
+    assert_eq!(on.work.enumerated, on.work.miter_pairs);
+    assert!(on.work.fully_enumerated());
+    assert!(on
+        .lines()
+        .iter()
+        .any(|l| l.contains("enumeration cross-check:")
+            && l.contains(&format!(
+                "{} of {}",
+                on.work.enumerated, on.work.miter_pairs
+            ))));
+
+    let off = sweep(
+        &net,
+        &[&claim],
+        &SweepConfig {
+            enum_work_cap: 0,
+            ..cfg()
+        },
+    )
+    .unwrap();
+    assert_eq!(off.work.enumerated, 0);
+    assert!(!off.work.fully_enumerated());
+    assert!(off.work.miter_pairs > 0);
+    assert!(off.lines().iter().any(|l| l.contains("SAT only where not")));
+    // A sweep that ran nothing through the engine's check has nothing to say about enumeration.
+    let none = sweep_with(&net, &[&claim], &cfg(), |_, _| Ok(Detected::Passed)).unwrap();
+    assert!(!none.work.fully_enumerated());
+}
+
+#[test]
+fn check_claims_refuses_limits_above_their_ceilings() {
+    let net = adder(2);
+    let spec = AdderSpec { w: 2, bug: false };
+    let claim = Claim::comb("gate/t/adder", "s", &spec);
+    let bad = SweepConfig {
+        limits: Limits {
+            max_conflicts: u64::MAX,
+            ..Limits::default()
+        },
+        ..cfg()
+    };
+    let e = check_claims(&[&claim], &net, &bad).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+}
+
+#[test]
+fn the_aggregate_conflict_budget_ends_the_sweep_with_undecided_survivors() {
+    let net = adder(4);
+    let spec = AdderSpec { w: 4, bug: false };
+    let claim = Claim::comb("gate/t/adder", "s", &spec);
+    let full = sweep(&net, &[&claim], &cfg()).unwrap();
+    assert!(full.work.conflicts > 0, "{:?}", full.work);
+    assert!(full.passes());
+    let tight = SweepConfig {
+        max_total_conflicts: full.work.conflicts / 4,
+        ..cfg()
+    };
+    let cut = sweep(&net, &[&claim], &tight).unwrap();
+    assert!(!cut.survivor_free());
+    let spent = cut
+        .survivors()
+        .iter()
+        .filter(|(_, why)| why.contains("aggregate budget"))
+        .count();
+    assert!(spent > 0, "{:?}", cut.survivors());
+    // Deterministic: the same budget, the same sweep.
+    assert_eq!(sweep(&net, &[&claim], &tight).unwrap(), cut);
+    // The mutants decided before the budget ran out are the same as in the full sweep.
+    for (a, b) in full.mutants.iter().zip(&cut.mutants) {
+        if !matches!(b.class, Class::Survivor { .. }) {
+            assert_eq!(a.class, b.class);
+        }
+    }
+}
+
+#[test]
+fn constraint_sets_are_told_apart_by_what_they_are_not_by_their_ids() {
+    let (net, not_cell) = counter_alt();
+    let edit = Mutation::Stuck {
+        cell: not_cell,
+        value: true,
+    };
+    let (spec, inv, mux) = (CounterSpec, NotThree, NotThreeMux);
+    let proofs_of = |claims: &[&Claim<'_>]| {
+        let r = sweep_with(&net, claims, &cfg(), |_, _| Ok(Detected::Passed)).unwrap();
+        let m = r.mutants.iter().find(|m| m.mutation == edit).unwrap();
+        match &m.class {
+            Class::Equivalent { proofs, .. } => proofs.len(),
+            other => panic!("{other:?}"),
+        }
+    };
+    let step = |id: &str, i: &str, p: &'static NotThree| {
+        Claim::step(id, "s", &spec).with_inv(i, "gate/t/reset", p)
+    };
+    static NT: NotThree = NotThree;
+    // two ids, one predicate: one constraint
+    let (a, b) = (
+        step("gate/t/a", "gate/t/i1", &NT),
+        step("gate/t/b", "gate/t/i2", &NT),
+    );
+    assert_eq!(proofs_of(&[&a, &b]), 1);
+    // one id, two different predicates: two constraints (an id says nothing about the predicate)
+    let c = Claim::step("gate/t/a", "s", &spec).with_inv("gate/t/i1", "gate/t/reset", &inv);
+    let d = Claim::step("gate/t/b", "s", &spec).with_inv("gate/t/i1", "gate/t/reset", &mux);
+    assert_eq!(proofs_of(&[&c, &d]), 2);
 }

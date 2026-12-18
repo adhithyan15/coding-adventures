@@ -360,25 +360,41 @@ citation **pinned** or **re-run** (VER18 8.8.1).
 
 `hw_proof::sweep` takes a netlist and the claims about it and runs **every** edit of the mutation
 catalogue (`Sibling`, `MuxSwap`, `FlopSibling`, `ResetNetwork`, `Invert`, `Stuck`) through them. Each
-mutant ends in one of three bins:
+mutant ends in one of three bins. **Every** claim the engine can run is run on every mutant: the
+`comb-equiv` and `step-equiv` miters and the `reset`, `invariant` and `bmc` claims (a step claim whose
+`Env` excludes reset cannot see a reset fault; the reset claim can).
 
 ```text
-  killed       a claim fails on the mutant: a SAT counterexample replayed on two engines
-  equivalent   every claim holds, and a miter mutant-vs-original under the claim's own Env and Inv
-               is UNSAT with a DRAT certificate that drat-check accepted
+  killed       a claim fails on the mutant: a SAT counterexample, replayed
+  equivalent   every claim holds, and a miter mutant-vs-original under the step claims' own Env and Inv
+               is UNSAT with a DRAT certificate that drat-check accepted (LABEL_EQUIVALENT)
   survivor     anything else (the mutant differs, or no verdict inside the budget): the gate fails
 ```
 
 An *equivalent mutant* is an edit that does not change what the design does (the `AND` of
-`a | (a & b)` stuck at 0). It is judged **under the claim's `Env` and `Inv`**, not over all inputs
-and states: a counter specified only on reachable states cannot be failed for what it does in an
-unreachable one. The report says which case it was (`Scope::Everywhere` or `Scope::UnderEnvInv`).
-The mutation score is `killed / (total - equivalent)`, by catalogue name and overall.
+`a | (a & b)` stuck at 0). What the miter establishes is **one-step equality on the constrained
+points**: the same outputs and next state on every input satisfying `Env` and every state satisfying
+`Inv`. The report says which case it was, and they are not the same kind of fact:
+
+* `Scope::Everywhere`: no constraint was used; a redundant gate. The only equivalent that leaves the
+  score's denominator.
+* `Scope::UnderEnvInv`: equal only where the claims look. The claims are narrower than the design at
+  this cell. It **stays in the denominator** (so the score is below 100%), and `passes()` fails on it.
+
+The mutation score is `killed / (total - equivalent everywhere)`, by catalogue name and overall; every
+report prints `killed of total` beside it.
+
+**What "no survivor" says.** If every miter claim holds on the mutant, the mutant equals the original
+under the same constraints (equality is transitive), so with the engine's own check a survivor can only
+be a budget `Unknown`, a checker limit, an import failure, the aggregate budget spent, or an `HW08`
+disagreement; with `sweep_with`, a weaker caller's check. So `survivor_free()` alone says only that the
+claims hold and the solver finished. The information is the kill count and the constrained-equivalent
+count; `passes()` is `survivor_free()` and no constrained equivalent.
 
 ```rust,ignore
 use hw_proof::sweep::{sweep, SweepConfig};
 let report = sweep(&net, &[&claim], &SweepConfig::default())?;   // Err: the sweep could not be run
-assert!(report.passes());                                         // no survivor, at least one mutant
+assert!(report.passes());                                         // no survivor, no Env/Inv-only equivalent
 for line in report.lines() { println!("{line}"); }                // score by catalogue name
 ```
 
@@ -386,9 +402,12 @@ for line in report.lines() { println!("{line}"); }                // score by ca
 that); `equivalent_under` and `equivalence_certificate` answer the single question for one pair of
 netlists, and the certificate text can be re-run through `drat-check` by anyone. Where a claim is small
 enough to enumerate (`SweepConfig::enum_work_cap`, a deterministic work count of 2^20 by default), the
-enumeration is cross-checked against the SAT verdict on every mutant; the real instance of a big brick
-is swept by SAT alone. A claim of another kind (`reset`, `invariant`) is not a miter and is named as not
-swept. No wall-clock figure is read anywhere.
+enumeration is cross-checked against the SAT verdict on every mutant (`Work::enumerated` of
+`Work::miter_pairs`, printed in `lines()`); the real instance of a big brick is swept by SAT alone.
+`SweepConfig::max_total_conflicts` (2^24) is an aggregate budget over every solve of the sweep: when it is
+spent the remaining mutants are `undecided` survivors. `refine` and the second form of `reset` cannot be
+run on a mutant: they are named, and then no mutant is called equivalent. No wall-clock figure is read
+anywhere.
 
 ## Outcomes
 

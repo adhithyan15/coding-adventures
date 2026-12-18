@@ -298,6 +298,47 @@ pub(crate) fn extends(aig: &Aig, base: &Aig) -> bool {
         && (0..base.num_nodes()).all(|n| aig.node(n) == base.node(n))
 }
 
+/// The four structural checks every miter graph passes before anything walks it, after
+/// predicate or specification code has run on it (nothing that code built is trusted yet):
+///
+/// 1. it added no free variable (an extra input would be existentially quantified): the graph
+///    has exactly `n_vars` inputs;
+/// 2. the netlist's part of the graph is untouched (the cut's edges index into it): the graph
+///    still begins with `base`;
+/// 3. every node it added reads only nodes below itself (an edge of some other `Aig` used as an
+///    operand leaves a dangling child or a cycle);
+/// 4. every edge it handed back (`edges`) names a node of this graph.
+///
+/// Shared by the claim miter ([`Miter::build`]) and the sweep's equivalence miter, so the two
+/// cannot drift apart.
+pub(crate) fn check_graph_integrity(
+    aig: &Aig,
+    base: &Aig,
+    n_vars: usize,
+    edges: &[Edge],
+) -> Result<(), Failure> {
+    if aig.num_inputs() != n_vars {
+        return Err(hw10(format!(
+            "the miter has {} free variables, expected {} primary-input and state bits",
+            aig.num_inputs(),
+            n_vars
+        )));
+    }
+    if !extends(aig, base) {
+        return Err(hw10(
+            "the claim replaced the netlist's part of the miter's graph",
+        ));
+    }
+    let nodes = aig.num_nodes();
+    let foreign = edges.iter().any(|e| e.node() >= nodes);
+    if foreign || !nodes_are_ordered(aig, base.num_nodes()) {
+        return Err(hw10(
+            "the claim used an edge that is not a node of the miter's graph (an edge of a foreign AIG?)",
+        ));
+    }
+    Ok(())
+}
+
 impl Miter {
     /// Build the miter of `claim` against `cut`. `flip = Some(g)` negates the specification's
     /// bits of group `g` (the spec-side control).
@@ -357,28 +398,8 @@ impl Miter {
         let widths: Vec<usize> = outputs.iter().map(BitVec::width).collect();
         check_out_shape(&widths, next.as_ref().map(BitVec::width), cut, claim.kind)?;
 
-        // The claim's code has run; nothing it built is trusted yet. Four structural checks,
-        // before anything walks the graph:
-        //
-        //  1. it added no free variable (an extra input would be existentially quantified);
-        //  2. the netlist's part of the graph is untouched (the cut's edges index into it);
-        //  3. every node it added reads only nodes below itself (an edge of some other `Aig`
-        //     used as an operand leaves a dangling child or a cycle);
-        //  4. every edge it handed back names a node of this graph.
-        if sym.aig().num_inputs() != n_i + n_s {
-            return Err(hw10(format!(
-                "the miter has {} free variables, expected {} primary-input and state bits",
-                sym.aig().num_inputs(),
-                n_i + n_s
-            )));
-        }
-        if !extends(sym.aig(), &cut.aig) {
-            return Err(hw10(
-                "the claim replaced the netlist's part of the miter's graph",
-            ));
-        }
-        let nodes = sym.aig().num_nodes();
-        let foreign = outputs
+        // The claim's code has run; nothing it built is trusted yet.
+        let handed_back: Vec<Edge> = outputs
             .iter()
             .chain(next.iter())
             .flat_map(|g| g.bits.iter())
@@ -386,12 +407,9 @@ impl Miter {
             .chain(inv.iter())
             .chain(inv_parts.iter())
             .chain(rst.iter())
-            .any(|e| e.node() >= nodes);
-        if foreign || !nodes_are_ordered(sym.aig(), cut.aig.num_nodes()) {
-            return Err(hw10(
-                "the claim used an edge that is not a node of the miter's graph (an edge of a foreign AIG?)",
-            ));
-        }
+            .copied()
+            .collect();
+        check_graph_integrity(sym.aig(), &cut.aig, n_i + n_s, &handed_back)?;
 
         // Structural checks of section 5.4: the cones, walked iteratively.
         if let Some(e) = env {

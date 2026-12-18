@@ -1500,6 +1500,74 @@ fn iface(claim: &Claim<'_>, d: &Digests, clocks: usize) -> String {
     parts.join(",")
 }
 
+/// The obligations of a `reset`, `invariant` or `bmc` claim, in row order: one for `reset` and
+/// `bmc`, a base and a step per conjunct for `invariant`. Never empty.
+fn obligations(claim: &Claim<'_>) -> Vec<(Obl, RowKind)> {
+    match claim.kind {
+        Kind::Reset => vec![(Obl::Reset, RowKind::Reset)],
+        Kind::Bmc => vec![(Obl::Bmc, RowKind::Bmc)],
+        _ => (0..claim.invs.len().max(1))
+            .flat_map(|j| {
+                [
+                    (Obl::Base(j), RowKind::InvariantBase),
+                    (Obl::Step(j), RowKind::InvariantStep),
+                ]
+            })
+            .collect(),
+    }
+}
+
+/// Run a `reset`, `invariant` or `bmc` claim on a netlist **as a check only**: every
+/// obligation is solved (UNSAT must carry an accepted DRAT, SAT must replay) and nothing else
+/// is done: no controls, no non-vacuity witness, no row. This is what the sweep needs of such a
+/// claim on a mutant: does it still hold?
+///
+/// Returns `(failing groups, conflicts spent)`. `Some(groups)` is a replayed counterexample of
+/// the first failing obligation; `None` means every obligation held. Any other failure (no
+/// verdict inside the budget, a rejected certificate, a malformed claim) is an `Err`, never a
+/// pass.
+pub(crate) fn check_transition(
+    claim: &Claim<'_>,
+    net: &FlatNetlist,
+    cut: &CutAig,
+    limits: &Limits,
+) -> Result<(Option<Vec<String>>, u64), Failure> {
+    check_claim(claim, cut, limits)?;
+    let list = obligations(claim);
+    let reference = Ob::build(claim, cut, list[0].0, Mode::Real, limits)?.digests;
+    let ctx = Ctx {
+        claim,
+        net,
+        cut,
+        limits,
+        reference,
+    };
+    let mut spent = 0u64;
+    for (obl, _) in list {
+        let ob = Ob::build(claim, cut, obl, Mode::Real, limits)?;
+        if ob.digests != ctx.reference {
+            return Err(hw(
+                Code::Hw10,
+                "a predicate changed between two builds of the same claim",
+            ));
+        }
+        let enc = ob.encode();
+        check_checker_size(&enc.cnf)?;
+        let out = solve_cnf(&enc.cnf, limits.max_conflicts, true);
+        spent += out.conflicts;
+        match judge(&enc.cnf, &out, limits)? {
+            Judged::Holds(_) => {}
+            Judged::Model(model) => {
+                return match counterexample(&ctx, &ob, &enc, &model, obl, &row_id(claim, obl)) {
+                    Failure::Counterexample(c) => Ok((Some(c.groups), spent)),
+                    other => Err(other),
+                };
+            }
+        }
+    }
+    Ok((None, spent))
+}
+
 /// Prove a `reset`, `invariant` or `bmc` claim: every gate, fail closed. One row per
 /// obligation (`reset` and `bmc`: one; `invariant`: a base and a step row per conjunct).
 pub(crate) fn prove_transition(
@@ -1527,21 +1595,9 @@ pub(crate) fn prove_transition(
 
     // The obligations, the first one apart (a claim always has one: the evidence the report
     // carries is the first row's).
-    let (head, tail): ((Obl, RowKind), Vec<(Obl, RowKind)>) = match claim.kind {
-        Kind::Reset => ((Obl::Reset, RowKind::Reset), Vec::new()),
-        Kind::Bmc => ((Obl::Bmc, RowKind::Bmc), Vec::new()),
-        _ => (
-            (Obl::Base(0), RowKind::InvariantBase),
-            std::iter::once((Obl::Step(0), RowKind::InvariantStep))
-                .chain((1..claim.invs.len()).flat_map(|j| {
-                    [
-                        (Obl::Base(j), RowKind::InvariantBase),
-                        (Obl::Step(j), RowKind::InvariantStep),
-                    ]
-                }))
-                .collect(),
-        ),
-    };
+    let mut list = obligations(claim);
+    let head = list.remove(0);
+    let tail = list;
 
     // The reference: the predicates of the first obligation's build, which every later build
     // (every obligation, every control) must reproduce.
