@@ -501,3 +501,119 @@ fn no_label_or_line_uses_a_forbidden_word() {
         assert!(!text.contains(w), "`{w}` in:\n{text}");
     }
 }
+
+// ------------------------------------------------------------- budgets and hostile input --
+
+#[test]
+fn a_predicate_that_overruns_the_and_budget_is_hw01_not_a_pass() {
+    // Walk the AND budget up from nothing: somewhere the predicates, not the copy of the
+    // netlist, are what push the miter over it, and that is a size refusal (HW01), never a
+    // fault of the predicate's own (HW10) and never a verdict.
+    let (spec, inv) = (CounterSpec, NotThree);
+    let claim = step_under_inv(&spec, &inv);
+    let (alt, _) = counter_alt();
+    let mut messages = std::collections::BTreeSet::new();
+    for max_ands in 1..120 {
+        let limits = Limits {
+            max_ands,
+            ..Limits::default()
+        };
+        if let Err(e) = equivalent_under(&counter(), &alt, &claim, &limits) {
+            assert_eq!(e.code(), Some(Code::Hw01), "max_ands {max_ands}: {e}");
+            messages.insert(e.to_string());
+        }
+    }
+    assert!(
+        messages.iter().any(|m| m.contains("over its size budget")),
+        "{messages:?}"
+    );
+}
+
+#[test]
+fn a_netlist_the_importer_refuses_is_hw01() {
+    let bad = FlatNetlist {
+        top: "bad".into(),
+        inputs: vec![hnl_flat::InputPort {
+            name: "a".into(),
+            width: 1,
+        }],
+        outputs: vec![hnl_flat::OutputPort {
+            name: "y".into(),
+            bits: vec![999],
+        }],
+        flops: vec![],
+        cells: vec![],
+        symbols: vec![],
+    };
+    let spec = AdderSpec { w: 2, bug: false };
+    let claim = Claim::comb("gate/t/adder", "s", &spec);
+    let e = equivalent_under(&bad, &bad, &claim, &Limits::default()).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    assert!(e.to_string().contains("cannot be imported"), "{e}");
+    let e = sweep(&bad, &[&claim], &cfg()).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+}
+
+#[test]
+fn a_catalogue_over_the_cap_is_refused_not_truncated() {
+    // A chain of 2-input ANDs: five catalogue edits per cell, so 14,000 cells are over the cap.
+    let n = 14_000usize;
+    let mut cells = Vec::with_capacity(n);
+    let mut prev = 2u32; // the input bit
+    for k in 0..n {
+        cells.push(hnl_flat::Cell {
+            kind: hnl_flat::CellKind::And2,
+            ins: vec![prev, 2],
+        });
+        prev = 3 + k as u32;
+    }
+    let net = FlatNetlist {
+        top: "chain".into(),
+        inputs: vec![hnl_flat::InputPort {
+            name: "a".into(),
+            width: 1,
+        }],
+        outputs: vec![hnl_flat::OutputPort {
+            name: "y".into(),
+            bits: vec![prev],
+        }],
+        flops: vec![],
+        cells,
+        symbols: vec![],
+    };
+    let claim = Claim::comb("gate/t/chain", "y = a", &IsA);
+    let e = sweep_with(&net, &[&claim], &cfg(), |_, _| Ok(Detected::Passed)).unwrap_err();
+    assert_eq!(e.code(), Some(Code::Hw01), "{e}");
+    assert!(e.to_string().contains("too many to sweep"), "{e}");
+}
+
+#[test]
+fn a_miter_with_no_verdict_inside_the_budget_leaves_a_named_survivor() {
+    // Every mutant "passes" the check, so every mutant needs an equivalence miter; with no
+    // conflicts allowed, some of those miters cannot be decided. A miter that is not decided is
+    // a survivor, never an equivalent.
+    let net = adder(3);
+    let spec = AdderSpec { w: 3, bug: false };
+    let claim = Claim::comb("gate/t/adder", "s", &spec);
+    let c = SweepConfig {
+        limits: Limits {
+            max_conflicts: 0,
+            ..Limits::default()
+        },
+        enum_work_cap: 0,
+    };
+    let report = sweep_with(&net, &[&claim], &c, |_, _| Ok(Detected::Passed)).unwrap();
+    assert!(!report.passes());
+    let undecided = report
+        .survivors()
+        .into_iter()
+        .filter(|(_, why)| why.starts_with("undecided: the equivalence miter"))
+        .count();
+    assert!(undecided > 0, "{:?}", report.survivors());
+    // and nothing was called equivalent that a budget of zero could not have decided
+    for m in &report.mutants {
+        if let Class::Equivalent { proofs, .. } = &m.class {
+            assert!(proofs.iter().all(|p| p.evidence.conflicts == 0));
+        }
+    }
+}
