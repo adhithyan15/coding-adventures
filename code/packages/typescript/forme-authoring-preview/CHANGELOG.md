@@ -3,6 +3,29 @@
 All notable changes to `@coding-adventures/forme-authoring-preview` are recorded
 here.
 
+## Unreleased
+
+### Changed
+
+- **Breaking:** `createAuthoringPreview` now requires a `scheduler` option
+  (`Scheduler { setTimeout(fn, ms): TimerHandle; clearTimeout(handle): void }`).
+  The coordinator no longer calls the global `setTimeout`/`clearTimeout`
+  itself; the debounce runs on whatever scheduler the caller injects.
+- Added `createSystemScheduler()` (`src/system-scheduler.ts`), the real
+  `globalThis.setTimeout` adapter, for the application boundary. The
+  `forme-shell-desktop` product path now passes it explicitly.
+- Declared the `time:sleep` capability for that adapter in
+  `required_capabilities.json`.
+- Tests moved from Vitest to `node:test` plus
+  `@coding-adventures/test-bootstrap` (B06 phase 1). Fake timers are gone: tests
+  inject a deterministic `ManualScheduler` (virtual time, `advance(ms)`,
+  `pending()`) that implements the `Scheduler` interface. 38 original cases
+  kept, 11 added (scheduler wiring with spies and `expectCallOrder`, dispose
+  clears the timer, missing scheduler rejected, fake and adapter self-tests);
+  49 total. `vitest`, `@vitest/coverage-v8` and `vitest.config.ts` removed;
+  coverage thresholds (lines 95, branches 90, functions 95) now enforced by
+  the Node runner.
+
 ## 1.0.0 — 2026-10-05
 
 - Join the aligned stable Forme `1.0.0` package line targeting kernel API v2; see the [`forme-types` migration guide](../forme-types/MIGRATION-v2.md) for the breaking `RenderedPage` provenance and stage/plugin version changes.

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+- Fix the test suite against test-bootstrap 0.5's built-in `.rejects`,
+  `.resolves` and `toMatchObject`: `tests/support.ts` re-exports test-bootstrap's
+  `expect` instead of assigning its own matchers onto it, which threw
+  "Cannot set property rejects of #<Expectation> which has only a getter" once
+  those became getters. Same 42 tests; this unblocks the deploy workflows'
+  "Prove filesystem rollback contract" step.
 - BREAKING: `publishFilesystemSite`, `inspectFilesystemSite` and
   `prepareFilesystemPublication` now require a `filesystem: FilesystemPort`
   option. The library no longer imports `node:fs` (CLAUDE.md rule 17); the real
