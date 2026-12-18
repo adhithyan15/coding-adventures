@@ -4,6 +4,16 @@
 
 - Add a public literal software-stack oracle for the Rust client and loopback board. It checks the BVM1 36-byte blink upload and CRC, HELLO/CAPS values, RUN/STOP/reset lifecycle, FakeHal events and elapsed time, and the permitted legacy empty PING/PONG exchange. Finite checks cover every selected-version byte, nonce boundaries and one-bit mismatches, every RUN status byte, and every GPIO mode byte. The isolated single-guard CRC, PONG-length, and RESET cleanup controls document their exact failure assertions; hardware and full-workspace qualification are outside this scope.
 
+- Validate PROGRAM_BEGIN acknowledgements against the requested program ID,
+  BVM format, exact module length, and CRC32 declaration; validate
+  PROGRAM_CHUNK acknowledgements against the exact uploaded bytes before
+  PROGRAM_END, and validate PROGRAM_END acknowledgements against the requested
+  program ID. The literal upload identity suite now exercises the existing
+  PROGRAM_END wrong-ID refusal as well as BEGIN and CHUNK mismatches. Supported
+  identity mismatches use the existing same-tag UnexpectedMessage error and
+  stop before the next request. Unsupported format
+  values retain their existing Protocol(UnsupportedValue) decoding error.
+
 - Scope the RESET source-mutant anchor to the full `RESET_VM` exchange and
   payload guard so a repeated generic payload guard in another command cannot
   satisfy the regression. The controller now fails closed for missing or
