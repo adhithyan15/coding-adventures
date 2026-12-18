@@ -2696,8 +2696,8 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/packages/typescript/forme-authoring-preview/tests/preview.test.ts::JS3",
-      "count": 34,
+      "key": "code/packages/typescript/forme-authoring-preview/src/scheduler.ts::JS3",
+      "count": 1,
       "category": "tracked-follow-up",
       "reason": "JS3 seed (CI-S16 phase 1): whole-module or global mocking API; inject the collaborator and pass a fake or spy (R2).",
       "reference": "unfiled"
