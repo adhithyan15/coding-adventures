@@ -787,3 +787,120 @@ test run (9), and that run is the held-out evidence.
 
 If recall does not come back (sensitivity < 0.53), the hypothesis is wrong and 16.4 will
 say so.
+
+### 17.1 Results (dev; post hoc, as stated above)
+
+* **Training:** 3,000 steps, final loss 0.0004, 3,295 s on one core, peak RSS 1.55 GB, no
+  resume. The meta records `flag_n: ignore`. 2,514 spans are ignored in the loss, against
+  452 for A; the extra 2,062 are the flag-N mentions. The 1,810 verified spans are unchanged.
+* **Selected cell: step3000 @ 0.5.** On all 5,209 dev reports:
+
+| Arm | TP | FP | FN | Sensitivity | PPV | F1 | Bar: wrong | Bar: abstain |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| A0 (13.2) | 221 | 20 | 167 | 0.565 | 0.917 | 0.699 | 0% (by construction) | 0% |
+| A (16) | 201 | 40 | 190 | 0.514 | 0.834 | 0.636 | 22.8% | 0% |
+| **2c** | **249** | **108** | **139** | **0.637** [0.588, 0.683] | **0.698** [0.648, 0.743] | **0.666** | **1.8%** (4 of 219) | **0.5%** (1 of 219) |
+
+* **Per criterion (TP / FP):**
+  * hospitalised 210 / 85;
+  * death 17 / 21;
+  * disability 26 / 4;
+  * life-threatening 0 / 7.
+* **The owner's bar is met** overall (wrong 1.8%, abstain 0.5%, both under 2%) and for
+  hospitalisation (1 wrong of 200). It is not met for death (2 wrong of 18), disability
+  (1 of 9) or life-threatening (1 wrong and 1 abstention of 2).
+* **Replay:** two tagging passes over dev give byte-identical span files. The cost is
+  unchanged: 118 to 142 s per dev pass.
+
+**Against the expectations in 17:**
+
+| Expectation | Result | |
+|---|---|---|
+| Recall comes back: sensitivity ≥ 0.55, fewer than 25 no-span misses on answerable reports | 0.637; at most 5 answerable reports lack the span (4 wrong, 1 abstention) | met |
+| PPV ≥ 0.88 | 0.698 | missed, badly |
+| F1 above A's and within 0.02 of A0's | 0.666: above A, 0.033 below A0 | missed |
+| The bar stays out of reach (wrong < 10%, not ≤ 2%) | wrong 1.8%, abstain 0.5%: the bar is **met** | wrong, in the good direction |
+| Disability gain survives (TP ≥ 15, PPV ≥ 0.85) | 26 TP, PPV 0.867 | met |
+| Replay identical, cost unchanged | yes | met |
+
+The hypothesis in 16.4 holds on dev: ignoring flag-N mentions brought recall back, and
+sensitivity rose above A0's. Precision fell instead.
+
+### 17.2 Why precision fell (diagnosis after the scores; counts and a private audit)
+
+* **Most new false positives are not lexicon mentions.** 90 of the 108 false positives
+  were tagged where the narrative has no lexicon mention of that criterion at all: 71
+  hospitalisation, 15 death, 4 life-threatening.
+* **A private audit of 30 of them** (a seeded sample, read locally, nothing committed)
+  found that **all 30 are fragments of other words**. Examples:
+  * `ized` inside "localized", "generalized" or "realized", tagged as hospitalisation;
+  * a lone `d` at the start of "details", "diaphoretic" or "dead arm", tagged as death;
+  * `a` inside "administered", tagged as hospitalisation.
+* **A likely reason (not tested).** The tagger reads bytes, and the fragments look like the
+  endings and starts of "hospital**ized**" and "**d**ied". In arm A, the flag-N mentions
+  labelled O were many negative examples of those same bytes. 2c removed them.
+* **How common fragments are.** Among spans at the selected tau, 65.4% of 2c's (530 of
+  811) and 48.7% of A's (252 of 517) start or end inside a word.
+* **Nothing checks for this.** No step in decoding or in the cue rules asks whether a span
+  is a whole word.
+
+Section 18 pre-registers a fix to decoding.
+
+## 18. Phase 2d, pre-registered: whole-word decoding (written before any 2d score)
+
+**The hypothesis (17.2).** Most of 2c's lost precision comes from spans that cover part of
+a word. Forbidding them at decode time should remove those false positives and keep the
+recall that 2c gained.
+
+**The one change: a label may change only at a word boundary.**
+
+* **Word bytes.** A byte is a word byte if it is an ASCII letter or digit, or any byte of
+  128 or above (so a UTF-8 character never splits).
+* **The rule.** Position t is *inside a word* when bytes t-1 and t are both word bytes. At
+  such a position the Viterbi decoder allows only two moves:
+  * O to O;
+  * B-c or I-c to I-c, for the same kind c.
+* **What it means for spans.** A span cannot start inside a word, and it cannot end inside
+  one. Every span therefore covers whole words.
+* **The truth table** (rows: the previous label; columns: the current label; inside a word):
+
+| prev \\ cur | O | B-c | I-c | I-c' (other kind) |
+|---|---|---|---|---|
+| O | yes | no | no | no |
+| B-c | no | no | yes | no |
+| I-c | no | no | yes | no |
+
+  At a word boundary, the 15 rules apply unchanged.
+* **What does not change.** The rule is a decoding option (`--whole-words`), and its
+  default is off. The following are all unchanged:
+  * the weights and the logits;
+  * the snapping;
+  * the cue rules and the rulebook;
+  * the 12-cell grid and the selection rule.
+
+**Arms.**
+
+* **2d (primary):** 2c's weights with whole-word decoding.
+* **Ad (secondary):** arm A's weights with whole-word decoding.
+
+Both are scored on all of dev and are post hoc in the same sense as 2c: the hypothesis came
+from dev. Each is selected by the 15 rule on its own grid. The test run (9) freezes A0, A,
+2c and 2d.
+
+**Expectations (stated before any 2d score).**
+
+* **No fragments.** 0 spans start or end inside a word. A unit test enforces this.
+* **Precision returns.** 2d's PPV ≥ 0.85, against 2c's 0.698. Most of the 90 tagger-only
+  false positives go away.
+* **Recall mostly holds.** 2d's sensitivity ≥ 0.58, against 2c's 0.637. Some true spans
+  were themselves fragments of a whole word (for example, only "hospital" of
+  "hospitalized"). The rule must now either extend such a span or drop it.
+* **F1 ≥ 0.69**, against A0's 0.699. That would put a learned extractor level with the
+  lexicon.
+* **The owner's bar stays met** for 2d: wrong ≤ 2% and abstain ≤ 2% on the 219 answerable
+  reports.
+* **Ad:** PPV above A's 0.834, and sensitivity within 0.02 of A's 0.514.
+* **Replay** is identical, and the tagging cost rises by under 10%.
+
+If 2d's PPV stays below 0.80, word fragments were not the main cause of the false
+positives, and 18 will say so.
