@@ -426,6 +426,122 @@ on TOKENS [in MODE] [if COND [&& COND ...]] -> ACTION [, ACTION ...]
 `TransitionAction` gains `Refuse`. Rules without `if` and without `refuse`
 behave exactly as before. LANG84 E8 has the motivation and the full table.
 
+### Amendment 2026-12-18: bracket-scoped regions
+
+**Problem.** A template substitution `` `a${ expr }b` `` is ended by the `}` at
+the nesting depth where `${` opened it. Inside, `expr` is ordinary
+expression text, so flat-mode rules such as `on NAME -> set-mode div` fire
+and replace the active mode. Nothing then remembers that the next `}` at
+that depth must be read as `TEMPLATE_MIDDLE` or `TEMPLATE_TAIL`. The first
+slice (above) therefore handles only substitutions without operators or
+braces. The Rust lexer works around it with a special case that names the
+modes `template`, `div` and `template_div`. The TypeScript lexer fails on
+`` `a${b + 1}c` `` outright. The same shape appears in many languages:
+
+| Language | Region | Closes at |
+|---|---|---|
+| ECMAScript, TypeScript, Kotlin, Dart, Groovy | `${ ... }` | brace |
+| Swift | `\( ... )` | paren |
+| Ruby, CoffeeScript, Crystal | `#{ ... }` | brace |
+| Python f-strings, C# `$""`, Rust `format!` | `{ ... }` | brace |
+| POSIX shell | `$( ... )` | paren |
+
+**Two new actions.**
+
+```
+open-region GROUP on (paren | bracket | brace)
+close-region
+```
+
+- `open-region G on K` pushes a **region frame** `(G, K, d)`, where `d` is
+  the lexer's depth for bracket kind `K` once the triggering token has been
+  counted. `G` must name a defined group.
+- `close-region` pops the top frame. It is a no-op when no frame is open.
+
+**Matching.** Before trying the active group's patterns, the lexer looks
+at the top frame `(G, K, d)`. If the current depth for `K` equals `d`, the
+lexer is at the region's own level, and it tries `G`'s patterns first,
+exclusively, without the flat-mode fall-through. If one matches, that is
+the token. Otherwise matching continues with the active group as usual.
+Below or above that depth the frame has no effect, so a nested `{ ... }`
+inside the substitution is read normally.
+
+```
+fn next_token():
+    if let Some((g, k, d)) = regions.last():
+        if bracket_depth[k] == d:
+            if let Some(tok) = match_exclusive(g): return emit(tok)
+    match_active_group()                       # unchanged
+```
+
+**Bracket counting.** Only single-character bracket tokens change bracket
+depths, as before. The tokens that open and close a region (`` `a${ ``,
+`` }b` ``) are multi-character, so they leave the depths unchanged. That is
+what makes `d` the depth at which the closer must appear.
+
+**Modes are unaffected.** `set-mode`, `push` and `pop` work inside a region
+as before; the frame stack is separate from the group stack. The region's
+closer tokens fire ordinary transitions, which say what mode follows.
+
+**Leaving a region without its closer.** Suppose the lexer is at the top
+frame's depth, the region group matches nothing, and the next character is
+the closing bracket of the frame's kind. That bracket closes the level
+which contained the region, so the region can never be closed, and the
+frame is popped. The same bracket also pops each frame of that kind and
+depth beneath it. The lexer then looks at the new top frame as usual.
+Whatever reads the bracket afterwards makes no difference: a
+single-character token, a longer token such as `}}`, a deferred lex error,
+or a mode the parser chose. In ECMAScript terms, a `}` that is neither
+`` }...` `` nor `` }...${ `` means the template was never terminated.
+
+This rule also bounds the work. Without it, an unterminated region would
+try its closer patterns again at every later closing bracket. Each try can
+scan to the end of the input (a template tail looks for its backtick), so
+`` `${ `` followed by n `}` would cost O(n²). With it, each frame costs at
+most one failed scan at a closing bracket.
+
+A region group's patterns should begin with the closing bracket. They are
+tried at every token at the region's depth, and one that can match
+elsewhere, or scan far from another character, defeats the bound.
+
+**Limits and state.**
+- Frames nest (a template inside a substitution).
+- Implementations cap the depth at 256 open frames. Opening one more is a
+  lexer error, which fails closed.
+- The frame stack is part of the lexer state: F12 snapshots save and
+  restore it.
+
+**The JavaScript profile becomes:**
+
+```
+group template:
+  TEMPLATE_MIDDLE = ...
+  TEMPLATE_TAIL   = ...
+transitions:
+  on TEMPLATE_HEAD   -> open-region template on brace, set-mode default
+  on TEMPLATE_MIDDLE -> set-mode default
+  on TEMPLATE_TAIL   -> close-region, set-mode div
+```
+
+The `template_div` group and the `on NAME in template` rules are no longer
+needed, and the lexers need no mode names. Residual hard case 1 is resolved
+for template substitutions. The block-versus-object `}` ambiguity outside
+templates remains.
+
+**Validation.** `open-region` names a defined group and one of the three
+bracket kinds. A group used only by `open-region` is neither a flat mode
+nor a nested region, so the flat-mode classification ignores it.
+
+**Rollout.**
+1. This amendment.
+2. TypeScript: grammar-tools (parse, validate, compile) and the lexer.
+3. The other ports, each in its grammar-tools and lexer.
+4. ES2015 to ES2025 and `ts5.8.tokens` switch to regions, and Rust's
+   special case is removed.
+
+Until a port implements regions, its grammar-tools reject `open-region` and
+`close-region` with an error that names them. It never ignores them.
+
 ### Interaction with token-adjacency flags (F11)
 
 [F11](F11-grammar-token-adjacency-predicates.md) has the lexer record, on each
