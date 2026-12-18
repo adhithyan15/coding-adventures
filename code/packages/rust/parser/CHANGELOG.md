@@ -54,7 +54,9 @@ All notable changes to the `parser` crate will be documented in this file.
   only the true cost if the lexer never repeats a scan. New test
   `re_lexing_never_rescans_text_the_lexer_already_scanned` (a 102 KB
   input whose `"` sits behind a failing 100,000-char string scan: 9.2 s
-  in a debug build without the cache, 0.14 s with it).
+  in a debug build without the cache, 0.14 s with it), run plain, behind a
+  `TEMPLATE_HEAD` whose template group the grammar lacks, and behind a
+  `push` to an undeclared mode.
 
 ### Security — never consume an F12 `LEX_ERROR` token
 

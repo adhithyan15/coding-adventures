@@ -382,27 +382,44 @@ fn re_lexing_never_rescans_text_the_lexer_already_scanned() {
     // lexer's scan cache the parse would cost attempts x the run's length
     // (quadratic) while the attempt cap and the budget both see almost
     // nothing. The cache scans each position once per mode.
-    let tokens = parse_token_grammar(
-        "X = /x/\nQS = /\"[a-z]*\"/\nQ = /\"/\nNAME = /[a-z]+/\nBANG = /!/\nskip:\n  WS = /[ ]+/\ngroup m:\n  Y = /x/\n",
-    )
-    .unwrap();
-    let text = "relex:\n  Y from X in mode m\ns = & ( { X | Q | NAME | BANG } ) e ;\ne = X e | Y e | BANG ;";
-    let attack = |k: usize, run: usize, tail: usize| {
-        format!("{}\"{}!{}", "x ".repeat(k), "a".repeat(run), " x".repeat(tail))
-    };
-    let (source, t) = (attack(16, 100_000, 1_000), tokens.clone());
-    assert!(source.len() > 100_000);
-    let (error, time) = timed(|| big_stack(move || lazy_with(&source, &t, text).parse().unwrap_err()));
-    eprintln!("rescan: {time:?}");
-    assert!(error.message.starts_with(RELEX_LIMIT_MESSAGE), "{error}");
-    // About 0.15 s in a debug build with the cache, so the bound leaves
-    // over 30x headroom; without it, about 9 s (and 47 s in a release
-    // build for 300 KB).
-    assert!(time < Duration::from_secs(5), "{time:?}");
-    // Negative control: two levels stay inside the cap and fail for want
-    // of a BANG where the quote is.
-    let error = lazy_with(&attack(2, 50, 1), &tokens, text).parse().unwrap_err();
-    assert!(error.message.starts_with("Expected"), "{error}");
+    //
+    // Three variants: plain, behind a `TEMPLATE_HEAD` (the template
+    // override then names a group this grammar does not define), and
+    // behind a `push` to an undeclared mode. Undefined names used to skip
+    // the cache.
+    let base = "X = /x/\nQS = /\"[a-z]*\"/\nQ = /\"/\nNAME = /[a-z]+/\nBANG = /!/\nskip:\n  WS = /[ ]+/\ngroup m:\n  Y = /x/\n";
+    let variants = [
+        ("plain", String::new(), "", ""),
+        ("template", "TEMPLATE_HEAD = /t/\n".to_string(), "t ", "TEMPLATE_HEAD"),
+        ("push", "K = /k/\n".to_string(), "k ", "K"),
+    ];
+    for (name, extra, prefix, lead) in variants {
+        let mut grammar = format!("{extra}{base}");
+        if name == "push" {
+            grammar.push_str("transitions:\n  on K -> push zz\n");
+        }
+        let tokens = parse_token_grammar(&grammar).unwrap();
+        let lead = if lead.is_empty() { String::new() } else { format!("{lead} ") };
+        let text = format!(
+            "relex:\n  Y from X in mode m\ns = {lead}& ( {{ X | Q | NAME | BANG }} ) e ;\ne = X e | Y e | BANG ;"
+        );
+        let attack = |k: usize, run: usize, tail: usize| {
+            format!("{prefix}{}\"{}!{}", "x ".repeat(k), "a".repeat(run), " x".repeat(tail))
+        };
+        let (source, t, txt) = (attack(16, 100_000, 1_000), tokens.clone(), text.clone());
+        assert!(source.len() > 100_000);
+        let (error, time) = timed(|| big_stack(move || lazy_with(&source, &t, &txt).parse().unwrap_err()));
+        eprintln!("rescan, {name}: {time:?}");
+        assert!(error.message.starts_with(RELEX_LIMIT_MESSAGE), "{name}: {error}");
+        // About 0.15 s in a debug build with the cache, so the bound leaves
+        // over 30x headroom; without it, about 9 s (and 47 s in a release
+        // build for 300 KB).
+        assert!(time < Duration::from_secs(5), "{name}: {time:?}");
+        // Negative control: two levels stay inside the cap and fail for want
+        // of a BANG where the quote is.
+        let error = lazy_with(&attack(2, 50, 1), &tokens, &text).parse().unwrap_err();
+        assert!(error.message.starts_with("Expected"), "{name}: {error}");
+    }
 }
 
 #[test]

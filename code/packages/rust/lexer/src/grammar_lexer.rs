@@ -446,7 +446,9 @@ fn compile_patterns(definitions: &[TokenDefinition], case_sensitive: bool) -> Ve
 //     hooks have run, which happens before the first incremental call);
 //   - the pattern list tried: the group actually used, after the template
 //     override and the F12 mode override (the lists themselves never
-//     change after construction);
+//     change after construction). A name the grammar does not define
+//     scans the default patterns, so it is keyed by that list instead;
+//     see `scan_list_id`;
 //   - the E1 position facts the guards read, which are a function of the
 //     position (`input_start`: offset 0; `line_start`: the char before is
 //     `\n`).
@@ -482,9 +484,17 @@ struct PatternHit {
     len: usize,
 }
 
+/// Scan-cache id for a group name the grammar does not define (it scans
+/// the default patterns). Real groups are numbered from 0, far below.
+const UNDEFINED_GROUP: u32 = u32::MAX;
+/// The same for an undefined name that is a flat mode (a `set-mode`
+/// target), which also runs the inherited pass over the default patterns.
+const UNDEFINED_FLAT_GROUP: u32 = u32::MAX - 1;
+
 /// The F12 scan cache: see the block comment above.
 struct ScanCache {
-    /// Group name -> small id, so a key is two integers.
+    /// Group name -> small id, so a key is two integers. Names the grammar
+    /// does not define map to `UNDEFINED_GROUP` / `UNDEFINED_FLAT_GROUP`.
     group_ids: HashMap<String, u32>,
     /// `(byte position, group id)` -> the token pattern that matched.
     tokens: HashMap<(usize, u32), Option<PatternHit>>,
@@ -1458,15 +1468,12 @@ impl<'a> GrammarLexer<'a> {
     }
 
     /// [`try_match_token_in_group`](Self::try_match_token_in_group) through
-    /// the F12 scan cache when there is one (the incremental path). A group
-    /// the grammar does not define is scanned directly, uncached.
+    /// the F12 scan cache when there is one (the incremental path). Every
+    /// scan on that path goes through the cache, a group the grammar does
+    /// not define included.
     fn match_token_in_group(&mut self, group_name: &str) -> Option<(String, Option<String>, String)> {
-        let key = self
-            .scan_cache
-            .as_ref()
-            .and_then(|c| c.group_ids.get(group_name))
-            .map(|&id| (self.byte_pos, id));
-        let Some(key) = key else { return self.try_match_token_in_group(group_name) };
+        let Some(cache) = &self.scan_cache else { return self.try_match_token_in_group(group_name) };
+        let key = (self.byte_pos, self.scan_list_id(cache, group_name));
         let cached = self.scan_cache.as_ref().and_then(|c| c.tokens.get(&key).copied());
         let hit = match cached {
             Some(hit) => hit,
@@ -1479,6 +1486,35 @@ impl<'a> GrammarLexer<'a> {
             }
         };
         hit.map(|hit| self.pattern_hit_token(group_name, hit))
+    }
+
+    /// The cache id of the pattern list [`scan_group`](Self::scan_group)
+    /// tries for `group_name`.
+    ///
+    /// A defined group has its own id. A name the grammar does not define
+    /// still reaches the lexer -- the template-substitution override picks
+    /// `template` / `template_div` whenever a `TEMPLATE_HEAD` token was
+    /// seen, and `parse_token_grammar` accepts a `push` or `set-mode` to an
+    /// undeclared mode -- and `scan_group` then tries the default patterns,
+    /// and tries them again (the F10 inherited pass) if the name is a flat
+    /// mode. Those two facts are all that decide its result, so every
+    /// undefined name shares one of two reserved ids:
+    ///
+    /// ```text
+    ///   name               patterns tried                 id
+    ///   defined group      its own (+ default if flat)    its index
+    ///   undefined, flat    default, then default again    UNDEFINED_FLAT_GROUP
+    ///   undefined          default                        UNDEFINED_GROUP
+    /// ```
+    ///
+    /// Without these, an undefined name was scanned afresh on every rewind:
+    /// the quadratic re-lexing the cache exists to prevent.
+    fn scan_list_id(&self, cache: &ScanCache, group_name: &str) -> u32 {
+        match cache.group_ids.get(group_name) {
+            Some(&id) => id,
+            None if self.inheriting_modes.contains(group_name) => UNDEFINED_FLAT_GROUP,
+            None => UNDEFINED_GROUP,
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -4653,6 +4689,60 @@ transitions:
         let before = searches();
         assert_eq!(lex_all(&mut lexer, Some("m")), in_m);
         assert_eq!(searches(), before);
+    }
+
+    /// Lex to EOF from `start` three times; the 2nd and 3rd must run no
+    /// regex search. Returns the tokens.
+    fn assert_rewinds_without_scanning(grammar: &TokenGrammar, source: &str) -> Vec<Token> {
+        let mut lexer = GrammarLexer::new(source, grammar);
+        let start = lexer.snapshot().unwrap();
+        let lex_all = |lexer: &mut GrammarLexer| {
+            let mut out = vec![lexer.next_token_in_mode(None).unwrap()];
+            while out.last().unwrap().type_ != TokenType::Eof {
+                out.push(lexer.next_token_in_mode(None).unwrap());
+            }
+            out
+        };
+        let first = lex_all(&mut lexer);
+        assert_eq!(first, GrammarLexer::new(source, grammar).tokenize().unwrap());
+        for _ in 0..2 {
+            lexer.restore(&start).unwrap();
+            let before = searches();
+            assert_eq!(lex_all(&mut lexer), first);
+            assert_eq!(searches(), before, "a rewind repeated a scan");
+        }
+        first
+    }
+
+    #[test]
+    fn the_template_override_into_an_undefined_group_is_cached_too() {
+        // A `TEMPLATE_HEAD` makes the effective group `template` -- which
+        // this grammar does not define -- for every token at its brace
+        // depth, so the long failing `QS` scan runs under that name.
+        let grammar = parse_token_grammar(
+            "TEMPLATE_HEAD = /t/\nQS = /\"[a-z]*\"/\nQ = /\"/\nNAME = /[a-z]+/\nskip:\n  WS = /[ ]+/\n",
+        )
+        .unwrap();
+        let source = format!("t \"{}", "a".repeat(5000));
+        let tokens = assert_rewinds_without_scanning(&grammar, &source);
+        assert_eq!(tokens[1].type_name.as_deref(), Some("Q"));
+    }
+
+    #[test]
+    fn a_push_or_set_mode_to_an_undeclared_mode_is_cached_too() {
+        // `parse_token_grammar` accepts a transition to a mode no group
+        // declares (only validation flags it). `push` makes `zz` a nested
+        // region; `set-mode` makes it a flat mode, which runs the default
+        // patterns twice: the two reserved cache ids.
+        for action in ["push zz", "set-mode zz"] {
+            let grammar = parse_token_grammar(&format!(
+                "K = /k/\nQS = /\"[a-z]*\"/\nQ = /\"/\nNAME = /[a-z]+/\nskip:\n  WS = /[ ]+/\ntransitions:\n  on K -> {action}\n"
+            ))
+            .unwrap();
+            let source = format!("k \"{} k \"{}", "a".repeat(5000), "b".repeat(5000));
+            let tokens = assert_rewinds_without_scanning(&grammar, &source);
+            assert_eq!(tokens[1].type_name.as_deref(), Some("Q"), "{action}");
+        }
     }
 
     #[test]

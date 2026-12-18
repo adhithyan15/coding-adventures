@@ -26,6 +26,18 @@ All notable changes to this package will be documented in this file.
   memory is one entry per position and group lexed. The same inputs now
   take 25 ms and 0.58 s, and the skip-pattern variant 21 ms and 0.58 s
   (48.5 s before).
+- No scan on the incremental path bypasses the cache. A group name the
+  grammar does not define still reaches the lexer: the template override
+  picks `template` / `template_div` after any `TEMPLATE_HEAD` token, and
+  `parse_token_grammar` accepts a `push` or `set-mode` to an undeclared
+  mode. Such a name scans the default patterns (twice if it is a flat
+  mode), so it is keyed by that list: two reserved ids
+  (`UNDEFINED_GROUP`, `UNDEFINED_FLAT_GROUP`) beside the real groups'.
+  Before, these names were scanned afresh on every rewind (300 KB behind
+  a `t ` or `k ` prefix: 49 s, release); now 0.97 s and 0.68 s, both
+  stopped by the work budget. Tests:
+  `the_template_override_into_an_undefined_group_is_cached_too`,
+  `a_push_or_set_mode_to_an_undeclared_mode_is_cached_too`.
 - `tokenize()` never builds or reads the cache; its output is unchanged.
   `try_match_token_in_group` and `try_skip` now share one scanning routine
   with the cached path, so both read patterns in the same order.
