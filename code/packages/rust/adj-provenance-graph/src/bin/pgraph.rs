@@ -21,6 +21,8 @@
 //! (the schema reader refuses more than 1 MiB), and a
 //! batch line at 64 MiB.
 
+#![forbid(unsafe_code)]
+
 use std::fs::File;
 use std::io::{self, BufRead, BufWriter, Read, Write};
 use std::process::ExitCode;
@@ -159,6 +161,16 @@ fn read_line(
 
 fn run(argv: &[String]) -> Result<ExitCode, String> {
     let args = parse_args(argv)?;
+    // The negative-control build skips V5, so it must never write facts that
+    // a rulebook could run on: `lower` and `compare` are refused outright.
+    // (`batch` still runs, for the cross-check, with every line marked
+    // `"control_build": true`.)
+    if cfg!(feature = "control-skip-v5") && matches!(args.command.as_str(), "lower" | "compare") {
+        return Err(format!(
+            "{} is refused in the control-skip-v5 build (it skips V5)",
+            args.command
+        ));
+    }
     let limits = Limits::default();
     let schema = Schema::from_json(&read_capped(&args.schema, MAX_SCHEMA + 1)?)
         .map_err(|e| e.to_string())?;

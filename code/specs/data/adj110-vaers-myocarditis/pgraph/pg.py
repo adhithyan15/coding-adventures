@@ -128,6 +128,12 @@ class Limits:
 
 SCHEMA_MAX_BYTES = 1 << 20     # a schema file; the Rust reader has the same caps
 SCHEMA_MAX_DEPTH = 8
+# Size caps on a schema (PG-3 security review), the Rust crate's too, far above the real
+# schemas (adj109: 16 type words, 4 relations, 54 pairs, 3 groups; adj110: 58, 8, 381, 3).
+SCHEMA_MAX_TYPE_WORDS = 4096
+SCHEMA_MAX_RELATIONS = 1024
+SCHEMA_MAX_RELATION_PAIRS = 65536
+SCHEMA_MAX_FUNCTIONAL_GROUPS = 64
 
 
 @dataclass(frozen=True)
@@ -144,16 +150,28 @@ class Schema:
     ``functional`` lists groups of relations of which a node may have at most one
     outgoing edge in total: an attribute with one value, such as timing (``Before`` or
     ``After``, not both). A view reading the attribute is then a function, not a guess.
+    The groups are non-empty and disjoint, so each relation is in at most one group
+    (``group_of``) and V5 counts single-valued edges in one walk over the edges.
+
+    Sizes are capped (``SCHEMA_MAX_*``), so no schema can make V5 slow.
     """
 
     name: str
     types: dict[str, frozenset[str]]
     rels: dict[str, frozenset[tuple[str, str]]]
     functional: tuple[frozenset[str], ...] = ()
+    #: relation -> index of its functional group; derived, so not compared.
+    group_of: dict[str, int] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
         if not WORD.fullmatch(self.name):
             raise ValueError(f"schema name {self.name!r} is not a lowercase word")
+        for what, n, cap in (("type words", sum(len(w) for w in self.types.values()), SCHEMA_MAX_TYPE_WORDS),
+                             ("relations", len(self.rels), SCHEMA_MAX_RELATIONS),
+                             ("relation pairs", sum(len(p) for p in self.rels.values()), SCHEMA_MAX_RELATION_PAIRS),
+                             ("functional groups", len(self.functional), SCHEMA_MAX_FUNCTIONAL_GROUPS)):
+            if n > cap:
+                raise ValueError(f"schema {self.name}: {n} {what}; at most {cap} are allowed")
         seen: dict[str, str] = {}
         for kind, words in self.types.items():
             if kind not in KINDS:
@@ -170,10 +188,18 @@ class Schema:
                 raise ValueError(f"schema {self.name}: Contains is structural (V4), not a schema relation")
             if rel not in IR_RELATIONS and (not WORD.fullmatch(rel) or rel in lowered_ir):
                 raise ValueError(f"schema {self.name}: relation {rel!r} is neither an IR relation nor a free word")
-        for group in self.functional:
-            for rel in group:
+        group_of: dict[str, int] = {}
+        for i, group in enumerate(self.functional):
+            if not group:
+                raise ValueError(f"schema {self.name}: functional group {i} is empty")
+            for rel in sorted(group):
                 if rel not in self.rels:
                     raise ValueError(f"schema {self.name}: functional relation {rel} is not in rels")
+                if rel in group_of:
+                    raise ValueError(f"schema {self.name}: functional relation {rel} is in groups {group_of[rel]} "
+                                     f"and {i}; groups must be disjoint")
+                group_of[rel] = i
+        object.__setattr__(self, "group_of", group_of)
 
     def kind_of(self, type_word: str) -> str | None:
         for kind, words in self.types.items():

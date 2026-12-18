@@ -35,6 +35,9 @@
 //! | `atom_ok`     | the atom is a lowercase Adj-Lang atom |
 //! | `lowered`, `cmp` | the facts, for a verified graph and a good atom; else `null` |
 //!
+//! In the test-only `control-skip-v5` build every output object also carries
+//! `"control_build": true`.
+//!
 //! A line that is not such an object gets `{"error": "..."}` and the run
 //! continues; nothing about one line affects another.
 
@@ -45,7 +48,7 @@ use crate::lower::{atom, lower};
 use crate::model::Limits;
 use crate::schema::Schema;
 use crate::values::ValueReader;
-use crate::verify::{verify_and_rewrite, Check, Report};
+use crate::verify::{document_too_big, graph_too_big, rewrite, verify_and_rewrite, Check, Report};
 
 fn s(v: impl Into<String>) -> JsonValue {
     JsonValue::String(v.into())
@@ -73,6 +76,16 @@ fn object(members: Vec<(&str, JsonValue)>) -> JsonValue {
 }
 
 /// Serialize a report value. The values built here are shallow and finite.
+/// A top-level output object (a report, a batch result or an error line).
+/// The negative-control build marks every one with `"control_build": true`,
+/// so its output can never be mistaken for the real verifier's: it skips V5.
+fn top(mut members: Vec<(&str, JsonValue)>) -> JsonValue {
+    if cfg!(feature = "control-skip-v5") {
+        members.push(("control_build", JsonValue::Bool(true)));
+    }
+    object(members)
+}
+
 fn render(v: &JsonValue) -> String {
     serialize(v).expect("report values are shallow and hold no floats")
 }
@@ -104,7 +117,7 @@ fn failures(report: &Report) -> JsonValue {
 /// The report of `pgraph verify`:
 /// `{"ok":…,"failures":[{"code":…,"message":…}],"digest":…,"unaccounted":…}`.
 pub fn report_json(report: &Report) -> String {
-    render(&object(vec![
+    render(&top(vec![
         ("ok", JsonValue::Bool(report.ok())),
         ("failures", failures(report)),
         ("digest", opt(report.verified.as_ref(), |v| s(v.digest()))),
@@ -123,6 +136,11 @@ pub fn run_one(
     reader: &dyn ValueReader,
 ) -> JsonValue {
     let (report, rewrite) = verify_and_rewrite(raw, doc, schema, limits, reader);
+    result(report, rewrite, doc_atom)
+}
+
+/// The output object for a finished verification.
+fn result(report: Report, rewrite: Option<Vec<u8>>, doc_atom: &str) -> JsonValue {
     let atom_ok = atom(doc_atom, "document atom").is_ok();
     let (lowered, cmp) = match (&report.verified, atom_ok) {
         (Some(v), true) => (
@@ -131,7 +149,7 @@ pub fn run_one(
         ),
         _ => (None, None),
     };
-    object(vec![
+    top(vec![
         ("ok", JsonValue::Bool(report.ok())),
         (
             "codes",
@@ -156,6 +174,11 @@ pub fn run_one(
     ])
 }
 
+/// Is `text` hex (an even number of hex digits)? Checked without allocating.
+fn is_hex(text: &str) -> bool {
+    text.len().is_multiple_of(2) && text.bytes().all(|c| c.is_ascii_hexdigit())
+}
+
 /// Decode lowercase or uppercase hex.
 pub fn from_hex(text: &str) -> Option<Vec<u8>> {
     let b = text.as_bytes();
@@ -169,7 +192,7 @@ pub fn from_hex(text: &str) -> Option<Vec<u8>> {
 }
 
 fn error_line(message: &str) -> String {
-    render(&object(vec![("error", s(message))]))
+    render(&top(vec![("error", s(message))]))
 }
 
 /// One input line → one output line (without the newline). Never panics on
@@ -208,18 +231,40 @@ pub fn batch_line(
     let (Some(doc_hex), Some(doc_atom)) = (doc_hex, doc_atom) else {
         return error_line("doc_hex and atom are required");
     };
-    let Some(doc) = from_hex(doc_hex) else {
+    if !is_hex(doc_hex) {
         return error_line("doc_hex is not hex");
-    };
-    let raw: Vec<u8> = match (graph, graph_hex) {
-        (Some(g), None) => g.as_bytes().to_vec(),
-        (None, Some(h)) => match from_hex(h) {
-            Some(b) => b,
-            None => return error_line("graph_hex is not hex"),
-        },
+    }
+    let graph_len = match (graph, graph_hex) {
+        (Some(g), None) => g.len(),
+        (None, Some(h)) if is_hex(h) => h.len() / 2,
+        (None, Some(_)) => return error_line("graph_hex is not hex"),
         _ => return error_line("exactly one of graph and graph_hex is required"),
     };
-    render(&run_one(&raw, &doc, doc_atom, schema, limits, reader))
+    // Size caps before any decoding or copying (the PG-3 security review):
+    // an oversize document or graph is answered from its length alone, with
+    // the codes the full path would give (V8 either way; the document check
+    // comes first, as in `verify`). A graph within its cap is still read, so
+    // the `rewrite` field matches the full path too.
+    let decoded;
+    let raw: Option<&[u8]> = match (graph, graph_hex) {
+        _ if graph_len > limits.max_bytes => None,
+        (Some(g), _) => Some(g.as_bytes()),
+        (_, Some(h)) => {
+            decoded = from_hex(h).expect("checked by is_hex");
+            Some(&decoded)
+        }
+        (None, None) => unreachable!("one of graph and graph_hex is present"),
+    };
+    let (report, rewrite) = if doc_hex.len() / 2 > limits.max_doc {
+        let rewrite = raw.and_then(|r| rewrite(r, limits));
+        (Report::failed(document_too_big(limits)), rewrite)
+    } else if let Some(raw) = raw {
+        let doc = from_hex(doc_hex).expect("checked by is_hex");
+        verify_and_rewrite(raw, &doc, schema, limits, reader)
+    } else {
+        (Report::failed(graph_too_big(graph_len, limits)), None)
+    };
+    render(&result(report, rewrite, doc_atom))
 }
 
 #[cfg(test)]
@@ -273,7 +318,97 @@ mod tests {
             out.starts_with(r#"{"ok":false,"codes":["V8"],"failures":[{"code":"V8","#),
             "{out}"
         );
-        assert!(out.ends_with(r#""unaccounted":null,"rewrite":null,"canonical":null,"digest":null,"atom_ok":true,"lowered":null,"cmp":null}"#), "{out}");
+        let end = r#""unaccounted":null,"rewrite":null,"canonical":null,"digest":null,"atom_ok":true,"lowered":null,"cmp":null"#;
+        assert!(out.ends_with(&format!("{end}{}", marker())), "{out}");
+    }
+
+    /// The end of every output object: the control build adds its marker.
+    fn marker() -> &'static str {
+        if cfg!(feature = "control-skip-v5") {
+            r#","control_build":true}"#
+        } else {
+            "}"
+        }
+    }
+
+    fn hex_of(b: &[u8]) -> String {
+        b.iter().map(|c| format!("{c:02x}")).collect()
+    }
+
+    /// A one-node graph over `doc`: just the Document.
+    fn doc_only(doc: &[u8]) -> String {
+        format!(
+            r#"{{"doc_len":{},"doc_sha256":"{}","edges":[],"nodes":[{{"id":"n0","kind":"Document","modality":"Present","origin":"structural","polarity":"Affirmed","spans":[],"type":"document"}}],"pg":1}}"#,
+            doc.len(),
+            coding_adventures_sha256::sha256_hex(doc)
+        )
+    }
+
+    /// Oversize documents and graphs are answered from their lengths, before
+    /// any hex is decoded or the graph copied, and the answer is exactly the
+    /// full path's (the PG-3 security review).
+    #[test]
+    fn size_caps_come_before_decoding_and_agree_with_the_full_path() {
+        let graph = doc_only(b"hi");
+        let lim = Limits {
+            max_doc: 2,
+            max_bytes: graph.len(),
+            ..Limits::default()
+        };
+        let full = |raw: &[u8], doc: &[u8]| {
+            render(&run_one(raw, doc, "c0", &schema(), &lim, &DefaultReader))
+        };
+        let batch = |doc: &[u8], graph_field: &str| {
+            let text = format!(
+                r#"{{"doc_hex":"{}","atom":"c0",{graph_field}}}"#,
+                hex_of(doc)
+            );
+            batch_line(text.as_bytes(), &schema(), &lim, &DefaultReader)
+        };
+        let as_string = |g: &str| format!(r#""graph":{g:?}"#);
+        let as_hex = |g: &str| format!(r#""graph_hex":"{}""#, hex_of(g.as_bytes()));
+        let padded = format!("{graph} ");
+        for field in [as_string, as_hex] {
+            // Within both caps: verified.
+            let ok = batch(b"hi", &field(&graph));
+            assert!(ok.starts_with(r#"{"ok":true"#), "{ok}");
+            assert_eq!(ok, full(graph.as_bytes(), b"hi"));
+            // Document over its cap: V8, and the graph is still rewritten.
+            let out = batch(b"hi!", &field(&graph));
+            assert_eq!(out, full(graph.as_bytes(), b"hi!"));
+            assert!(
+                out.contains(
+                    r#""codes":["V8"],"failures":[{"code":"V8","message":"document over 2 bytes"}]"#
+                ),
+                "{out}"
+            );
+            assert!(!out.contains(r#""rewrite":null"#), "{out}");
+            // Graph over its cap: V8, no rewrite.
+            let out = batch(b"hi", &field(&padded));
+            assert_eq!(out, full(padded.as_bytes(), b"hi"));
+            assert!(
+                out.contains(r#""codes":["V8"]"#) && out.contains(r#""rewrite":null"#),
+                "{out}"
+            );
+            // Both: the document check comes first, as in `verify`.
+            assert_eq!(
+                batch(b"hi!", &field(&padded)),
+                full(padded.as_bytes(), b"hi!")
+            );
+        }
+        // Oversize but malformed hex is still a malformed line.
+        let text = format!(
+            r#"{{"doc_hex":"{}zz","atom":"c0","graph":"{{}}"}}"#,
+            "00".repeat(9)
+        );
+        assert!(batch_line(text.as_bytes(), &schema(), &lim, &DefaultReader)
+            .starts_with(r#"{"error":"#));
+        let text = format!(
+            r#"{{"doc_hex":"","atom":"c0","graph_hex":"{}zz"}}"#,
+            "00".repeat(400)
+        );
+        assert!(batch_line(text.as_bytes(), &schema(), &lim, &DefaultReader)
+            .starts_with(r#"{"error":"#));
     }
 
     #[test]

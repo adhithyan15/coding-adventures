@@ -23,6 +23,24 @@
 //!   collide with a lowered IR name (`same_as` would read as `SameAs`);
 //! * every relation named in a functional group is in `rels`.
 //!
+//! Two more, from the PG-3 security review, keep V5 linear in the graph
+//! whatever the schema says:
+//!
+//! * functional groups are non-empty and pairwise **disjoint** (so no group
+//!   repeats another, and each relation belongs to at most one group); V5
+//!   then counts single-valued edges in one walk over the edges, through a
+//!   relation → group map, instead of one walk per group;
+//! * sizes are capped, far above the real schemas:
+//!
+//! | cap | value | adj109 | adj110 |
+//! |-----|-------|--------|--------|
+//! | type words, all kinds | [`MAX_TYPE_WORDS`] = 4,096 | 16 | 58 |
+//! | relations | [`MAX_RELATIONS`] = 1,024 | 4 | 8 |
+//! | `(from, to)` pairs, all relations | [`MAX_RELATION_PAIRS`] = 65,536 | 54 | 381 |
+//! | functional groups | [`MAX_FUNCTIONAL_GROUPS`] = 64 | 3 | 3 |
+//!
+//! (The file reader's own caps, 1 MiB and nesting 8, come first.)
+//!
 //! The file reader is strict as well: unknown or missing keys, duplicate
 //! keys, duplicate words, duplicate pairs and non-strings are refused.
 
@@ -37,6 +55,15 @@ use crate::model::{is_word, snake, Vocabulary};
 /// `(from_type, to_type)`.
 pub type TypePair = (String, String);
 
+/// The most type words a schema may define, over all kinds.
+pub const MAX_TYPE_WORDS: usize = 4096;
+/// The most relations a schema may define.
+pub const MAX_RELATIONS: usize = 1024;
+/// The most `(from_type, to_type)` pairs a schema may define, over all relations.
+pub const MAX_RELATION_PAIRS: usize = 65536;
+/// The most functional (single-valued) groups a schema may define.
+pub const MAX_FUNCTIONAL_GROUPS: usize = 64;
+
 /// A task schema. Build it with [`Schema::new`] or [`Schema::from_json`];
 /// both run every check, so a `Schema` value is always well-formed.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -45,6 +72,9 @@ pub struct Schema {
     types: BTreeMap<String, BTreeSet<String>>,
     rels: BTreeMap<String, BTreeSet<TypePair>>,
     functional: Vec<BTreeSet<String>>,
+    /// Relation → the index of its functional group (groups are disjoint).
+    /// Derived from `functional`, so it never makes two equal schemas differ.
+    group_of: BTreeMap<String, usize>,
 }
 
 /// Why a schema was refused.
@@ -74,6 +104,18 @@ impl Schema {
         let name = name.into();
         if !is_word(&name) {
             return err(format!("schema name {name:?} is not a lowercase word"));
+        }
+        let words: usize = types.values().map(BTreeSet::len).sum();
+        let pairs: usize = rels.values().map(BTreeSet::len).sum();
+        for (what, n, cap) in [
+            ("type words", words, MAX_TYPE_WORDS),
+            ("relations", rels.len(), MAX_RELATIONS),
+            ("relation pairs", pairs, MAX_RELATION_PAIRS),
+            ("functional groups", functional.len(), MAX_FUNCTIONAL_GROUPS),
+        ] {
+            if n > cap {
+                return err(format!("{name}: {n} {what}; at most {cap} are allowed"));
+            }
         }
         let vocab = Vocabulary::get();
         let mut seen: BTreeMap<&str, &str> = BTreeMap::new();
@@ -105,9 +147,20 @@ impl Schema {
                 ));
             }
         }
-        for group in &functional {
-            if let Some(rel) = group.iter().find(|r| !rels.contains_key(*r)) {
-                return err(format!("{name}: functional relation {rel} is not in rels"));
+        let mut group_of: BTreeMap<String, usize> = BTreeMap::new();
+        for (i, group) in functional.iter().enumerate() {
+            if group.is_empty() {
+                return err(format!("{name}: functional group {i} is empty"));
+            }
+            for rel in group {
+                if !rels.contains_key(rel) {
+                    return err(format!("{name}: functional relation {rel} is not in rels"));
+                }
+                if let Some(j) = group_of.insert(rel.clone(), i) {
+                    return err(format!(
+                        "{name}: functional relation {rel} is in groups {j} and {i}; groups must be disjoint"
+                    ));
+                }
             }
         }
         Ok(Schema {
@@ -115,6 +168,7 @@ impl Schema {
             types,
             rels,
             functional,
+            group_of,
         })
     }
 
@@ -203,6 +257,11 @@ impl Schema {
         &self.functional
     }
 
+    /// The index in [`Schema::functional`] of the one group holding `rel`.
+    pub fn functional_group(&self, rel: &str) -> Option<usize> {
+        self.group_of.get(rel).copied()
+    }
+
     /// The kind whose vocabulary holds `ty`.
     pub fn kind_of(&self, ty: &str) -> Option<&str> {
         self.types
@@ -271,6 +330,10 @@ mod tests {
             (vec![], vec!["same_as"], vec![]),
             (vec![], vec!["Bogus"], vec![]),
             (vec![], vec!["r"], vec![&["q"][..]]),
+            // Functional groups: empty, repeated, overlapping (PG-3 security review).
+            (vec![], vec!["r"], vec![&[][..]]),
+            (vec![], vec!["r"], vec![&["r"][..], &["r"][..]]),
+            (vec![], vec!["r", "s"], vec![&["r", "s"][..], &["s"][..]]),
         ] {
             assert!(
                 try_new(&types, &rels, &functional).is_err(),
@@ -279,10 +342,48 @@ mod tests {
         }
     }
 
+    /// Each cap admits exactly its limit and refuses one more.
+    #[test]
+    fn sizes_are_capped() {
+        let words = |n: usize| -> BTreeSet<String> { (0..n).map(|i| format!("w{i}")).collect() };
+        let rels = |n: usize, pairs: usize| -> BTreeMap<String, BTreeSet<TypePair>> {
+            (0..n)
+                .map(|i| {
+                    let p = (0..pairs)
+                        .map(|j| (format!("a{j}"), format!("b{i}")))
+                        .collect();
+                    (format!("r{i}"), p)
+                })
+                .collect()
+        };
+        let groups = |n: usize| -> Vec<BTreeSet<String>> {
+            (0..n)
+                .map(|i| [format!("r{i}")].into_iter().collect())
+                .collect()
+        };
+        let make = |w, r, p, g| {
+            Schema::new(
+                "t",
+                [("Fact".to_string(), words(w))].into(),
+                rels(r, p),
+                groups(g),
+            )
+        };
+        assert!(make(MAX_TYPE_WORDS, 1, 1, 0).is_ok());
+        assert!(make(MAX_TYPE_WORDS + 1, 1, 1, 0).is_err());
+        assert!(make(1, MAX_RELATIONS, 1, 0).is_ok());
+        assert!(make(1, MAX_RELATIONS + 1, 1, 0).is_err());
+        assert!(make(1, 64, MAX_RELATION_PAIRS / 64, 0).is_ok());
+        assert!(make(1, 64, MAX_RELATION_PAIRS / 64 + 1, 0).is_err());
+        assert!(make(1, MAX_FUNCTIONAL_GROUPS, 1, MAX_FUNCTIONAL_GROUPS).is_ok());
+        let e = make(1, MAX_FUNCTIONAL_GROUPS + 1, 1, MAX_FUNCTIONAL_GROUPS + 1).unwrap_err();
+        assert_eq!(e.0, "t: 65 functional groups; at most 64 are allowed");
+    }
+
     #[test]
     fn from_json_reads_the_generated_files() {
         let s = Schema::from_json(br#"{"name":"x","types":{"Fact":["a","b"],"Entity":["p"]},
-            "rels":{"r":[["a","p"],["b","p"]],"After":[["a","a"]]},"functional":[["r"],["After","r"]]}"#)
+            "rels":{"r":[["a","p"],["b","p"]],"After":[["a","a"]],"Before":[]},"functional":[["r"],["After","Before"]]}"#)
         .unwrap();
         assert_eq!(s.name(), "x");
         assert!(
@@ -296,6 +397,14 @@ mod tests {
             .contains(&("a".into(), "p".into())));
         assert!(s.relation_pairs("q").is_none());
         assert_eq!(s.functional().len(), 2);
+        assert_eq!(
+            (
+                s.functional_group("r"),
+                s.functional_group("Before"),
+                s.functional_group("q")
+            ),
+            (Some(0), Some(1), None)
+        );
         assert_eq!(s.kind_of("p"), Some("Entity"));
         assert_eq!(s.kind_of("z"), None);
     }

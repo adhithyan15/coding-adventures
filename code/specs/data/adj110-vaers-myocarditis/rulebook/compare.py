@@ -22,7 +22,7 @@ from __future__ import annotations
 from decimal import Decimal
 
 import pg as P
-from lower import atom
+from lower import atom, node_id
 from verify import Verified
 
 
@@ -51,4 +51,11 @@ def lower_cmp(doc_atom: str, facts) -> list[str]:
     checks it: PG-1 spliced it into program text unchecked, so an atom such as
     ``c0), evil(x`` would have written a second fact (found while porting to Rust, PG-3)."""
     d = atom(doc_atom, "document atom")
-    return [f"relate cmp({d}, {q}, {lim}, {r})" for q, lim, r in facts]
+    # The ids are checked again, as ``lower`` checks its tokens (PG-3 security review):
+    # program text never relies on the verifier alone. (In Rust the relation is an enum.)
+    lines = []
+    for q, lim, r in facts:
+        if r not in ("gt", "eq", "lt"):
+            raise ValueError(f"comparison {r!r} is not gt, eq or lt")
+        lines.append(f"relate cmp({d}, {node_id(q, 'result id')}, {node_id(lim, 'limit id')}, {r})")
+    return lines

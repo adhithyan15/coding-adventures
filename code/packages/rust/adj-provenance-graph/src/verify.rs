@@ -194,7 +194,8 @@ impl Report {
         c
     }
 
-    fn failed(failure: Failure) -> Report {
+    /// A report with one failure that stopped verification early (V8).
+    pub fn failed(failure: Failure) -> Report {
         Report {
             failures: vec![failure],
             verified: None,
@@ -254,19 +255,25 @@ pub fn on_word_boundaries(doc: &[u8], s: usize, e: usize) -> bool {
 ///   -----------------------  ---------------  -------
 ///   [0,4) [2,6) [8,9)        [0,6) [8,9)      7
 /// ```
-pub fn covered_bytes(mut spans: Vec<Span>) -> i64 {
+///
+/// Crate-private: the caller passes only spans already known to lie inside
+/// the document (`0 <= s < e <= |D|`). The sum is kept in `i128` anyway, so
+/// even arbitrary `i64` spans could not overflow it (a union of `i64`
+/// intervals is at most 2^64 bytes); it is then clamped into `i64`.
+pub(crate) fn covered_bytes(mut spans: Vec<Span>) -> i64 {
     spans.sort_unstable();
-    let (mut total, mut end) = (0i64, -1i64);
+    let (mut total, mut end) = (0i128, i128::from(i64::MIN));
     for (s, e) in spans {
+        let (s, e) = (i128::from(s), i128::from(e));
         if s >= end {
-            total += e - s;
+            total += (e - s).max(0);
             end = e;
         } else if e > end {
             total += e - end;
             end = e;
         }
     }
-    total
+    i64::try_from(total).unwrap_or(i64::MAX)
 }
 
 /// Does following Contains parents from `nid` end at the Document node?
@@ -315,8 +322,41 @@ fn inside(child: Span, parent_spans: &[Span]) -> bool {
 // The checks
 // ---------------------------------------------------------------------------
 
+/// The most failure messages kept per check. A hostile graph of 20,000 nodes
+/// could otherwise fail several checks on every node and make the report
+/// tens of thousands of messages long (the PG-3 security review). Past the
+/// cap, a check's failures are counted, not stored, and one summary message
+/// says how many were dropped:
+///
+/// ```text
+///   V1  node n0: span ...          ┐
+///   ...                            │ 64 messages
+///   V1  node n63: span ...         ┘
+///   V1  ... and 19936 more V1 failures (64 messages are kept per check)
+/// ```
+///
+/// The set of failed checks and the V9 measure stay exact. The Python
+/// reference caps the same way, with the same summary text.
+pub const MAX_MESSAGES_PER_CHECK: usize = 64;
+
+/// Every check, in code order (`ALL[c as usize] == c`).
+const ALL: [Check; 11] = [
+    Check::V0,
+    Check::V1,
+    Check::V2,
+    Check::V3,
+    Check::V4,
+    Check::V5,
+    Check::V6,
+    Check::V7,
+    Check::V8,
+    Check::V9,
+    Check::V10,
+];
+
 /// V0 to V7 and V9 on a parsed graph (Python: `check_graph`). Returns the
-/// failures and the V9 measure.
+/// failures (at most [`MAX_MESSAGES_PER_CHECK`] messages per check, plus a
+/// summary message for a check that had more) and the V9 measure.
 pub fn check_graph(
     g: &Graph,
     doc: &[u8],
@@ -325,7 +365,14 @@ pub fn check_graph(
 ) -> (Vec<Failure>, i64) {
     let vocab = Vocabulary::get();
     let mut f: Vec<Failure> = Vec::new();
-    let mut fail = |check: Check, msg: String| f.push(Failure::new(check, msg));
+    let mut counts = [0usize; ALL.len()];
+    let mut fail = |check: Check, msg: String| {
+        let n = &mut counts[check as usize];
+        *n += 1;
+        if *n <= MAX_MESSAGES_PER_CHECK {
+            f.push(Failure::new(check, msg));
+        }
+    };
 
     // V0: bound to its document.
     if g.doc_sha256 != sha256_hex(doc) || g.doc_len as u64 != doc.len() as u64 {
@@ -481,17 +528,25 @@ pub fn check_graph(
                 Some(_) => {}
             }
         }
-        for group in schema.functional() {
-            let mut count: BTreeMap<&str, usize> = BTreeMap::new();
-            for e in g.edges.iter().filter(|e| group.contains(&e.rel)) {
-                *count.entry(e.from.as_str()).or_default() += 1;
+        // Single-valued groups, in one walk over the edges: the schema's
+        // groups are disjoint, so each edge counts towards at most one
+        // (group, from-node) pair. The cost is O(E log E) whatever the number
+        // of groups (one walk per group would be O(groups × E)). Failures
+        // come out by group, then by node id, as the reference reports them.
+        let mut count: BTreeMap<(usize, &str), usize> = BTreeMap::new();
+        for e in &g.edges {
+            if let Some(i) = schema.functional_group(&e.rel) {
+                *count.entry((i, e.from.as_str())).or_default() += 1;
             }
-            for (nid, c) in count.into_iter().filter(|(_, c)| *c > 1) {
-                fail(
-                    Check::V5,
-                    format!("node {nid}: {c} edges from the single-valued group {group:?}"),
-                );
-            }
+        }
+        for ((i, nid), c) in count.into_iter().filter(|(_, c)| *c > 1) {
+            fail(
+                Check::V5,
+                format!(
+                    "node {nid}: {c} edges from the single-valued group {:?}",
+                    schema.functional()[i]
+                ),
+            );
         }
     }
     #[cfg(feature = "control-skip-v5")]
@@ -672,6 +727,18 @@ pub fn check_graph(
         .flat_map(|n| n.spans.iter().copied())
         .filter(|&(s, e)| 0 <= s && s < e && e <= len)
         .collect();
+    for (check, n) in ALL.into_iter().zip(counts) {
+        if n > MAX_MESSAGES_PER_CHECK {
+            f.push(Failure::new(
+                check,
+                format!(
+                    "... and {} more {} failures ({MAX_MESSAGES_PER_CHECK} messages are kept per check)",
+                    n - MAX_MESSAGES_PER_CHECK,
+                    check.code()
+                ),
+            ));
+        }
+    }
     (f, len - covered_bytes(spans))
 }
 
@@ -700,12 +767,14 @@ pub fn verify_and_rewrite(
     limits: &Limits,
     reader: &dyn ValueReader,
 ) -> (Report, Option<Vec<u8>>) {
+    if doc.len() > limits.max_doc {
+        return (
+            Report::failed(document_too_big(limits)),
+            rewrite(raw, limits),
+        );
+    }
     let parsed = json::read(raw, limits);
     let rewrite = parsed.as_ref().ok().and_then(json::write);
-    if doc.len() > limits.max_doc {
-        let failure = Failure::new(Check::V8, format!("document over {} bytes", limits.max_doc));
-        return (Report::failed(failure), rewrite);
-    }
     let g = match parsed {
         Ok(g) => g,
         Err(failure) => return (Report::failed(failure), rewrite),
@@ -714,6 +783,29 @@ pub fn verify_and_rewrite(
         verify_parsed(g, raw, doc, schema, reader, rewrite.clone()),
         rewrite,
     )
+}
+
+/// The V8 failure for a document over `limits.max_doc` bytes. Checked
+/// before anything else, so a caller that knows only the document's length
+/// (the batch protocol, before it decodes any hex) can report it without
+/// holding the bytes.
+pub fn document_too_big(limits: &Limits) -> Failure {
+    Failure::new(Check::V8, format!("document over {} bytes", limits.max_doc))
+}
+
+/// The V8 failure for PG-JSON of `len` bytes, over `limits.max_bytes`: the
+/// reader's own size check, for a caller that knows only the length.
+pub fn graph_too_big(len: usize, limits: &Limits) -> Failure {
+    Failure::new(
+        Check::V8,
+        format!("{len} bytes, over the {} limit", limits.max_bytes),
+    )
+}
+
+/// The canonical writer's output for `raw`, if it parses and has a
+/// canonical form (the diagnostic half of [`verify_and_rewrite`]).
+pub fn rewrite(raw: &[u8], limits: &Limits) -> Option<Vec<u8>> {
+    json::read(raw, limits).ok().and_then(|g| json::write(&g))
 }
 
 fn verify_parsed(
@@ -751,5 +843,29 @@ fn verify_parsed(
             verified: None,
             unaccounted_bytes: Some(unaccounted),
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn covered_bytes_merges_overlaps_and_cannot_overflow() {
+        assert_eq!(covered_bytes(vec![(0, 4), (2, 6), (8, 9)]), 7);
+        assert_eq!(covered_bytes(vec![(0, 10), (2, 6), (1, 3)]), 10);
+        assert_eq!(covered_bytes(vec![]), 0);
+        // Never passed by check_graph, but still no overflow and no negatives:
+        assert_eq!(covered_bytes(vec![(i64::MIN, i64::MAX)]), i64::MAX);
+        assert_eq!(covered_bytes(vec![(i64::MIN, 0), (0, i64::MAX)]), i64::MAX);
+        assert_eq!(covered_bytes(vec![(5, 2)]), 0);
+    }
+
+    #[test]
+    fn every_check_is_listed_in_code_order() {
+        for (i, c) in ALL.into_iter().enumerate() {
+            assert_eq!(c as usize, i);
+            assert_eq!(c.code(), format!("V{i}"));
+        }
     }
 }

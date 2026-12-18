@@ -94,6 +94,13 @@ class Report:
         return {f.check for f in self.failures}
 
 
+#: The most failure messages kept per check (PG-3 security review). A hostile graph of
+#: 20,000 nodes could otherwise fail several checks on every node; past the cap a check's
+#: failures are counted and one summary message says how many were dropped. The set of
+#: failed checks and the V9 measure stay exact. The Rust crate caps the same way.
+MAX_MESSAGES_PER_CHECK = 64
+
+
 def covered_bytes(spans) -> int:
     """Bytes in the union of ``spans``: sort, then merge overlaps. O(S log S) in the
     number of spans, whatever their lengths (painting a byte map per span would cost
@@ -155,9 +162,12 @@ def _inside(child: tuple[int, int], parent_spans) -> bool:
 def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReader) -> tuple[list[Failure], int]:
     """V0-V7 and V9 on a parsed graph. Returns the failures and the V9 measure."""
     f: list[Failure] = []
+    counts: dict[str, int] = {}
 
     def fail(check: str, msg: str) -> None:
-        f.append(Failure(check, msg))
+        counts[check] = counts.get(check, 0) + 1
+        if counts[check] <= MAX_MESSAGES_PER_CHECK:     # past the cap: counted, not stored
+            f.append(Failure(check, msg))
 
     # V0: bound to its document.
     if g.doc_sha256 != hashlib.sha256(doc).hexdigest() or g.doc_len != len(doc):
@@ -218,14 +228,18 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
             fail("V5", f"edge {e.id}: relation {e.rel!r} is not in {schema.name}")
         elif (nodes[e.src].type, nodes[e.dst].type) not in pairs:
             fail("V5", f"edge {e.id}: {e.rel} is not allowed from {nodes[e.src].type} to {nodes[e.dst].type}")
-    for group in schema.functional:
-        count: dict[str, int] = {}
-        for e in g.edges:
-            if e.rel in group:
-                count[e.src] = count.get(e.src, 0) + 1
-        for nid, c in sorted(count.items()):
-            if c > 1:
-                fail("V5", f"node {nid}: {c} edges from the single-valued group {sorted(group)}")
+    # Single-valued groups, in one walk over the edges: the groups are disjoint, so each
+    # edge counts towards at most one (group, from-node) pair. O(E log E) whatever the
+    # number of groups (a walk per group would be O(groups x E)). Reported by group,
+    # then node id.
+    count: dict[tuple[int, str], int] = {}
+    for e in g.edges:
+        i = schema.group_of.get(e.rel)
+        if i is not None:
+            count[(i, e.src)] = count.get((i, e.src), 0) + 1
+    for (i, nid), c in sorted(count.items()):
+        if c > 1:
+            fail("V5", f"node {nid}: {c} edges from the single-valued group {sorted(schema.functional[i])}")
 
     # V4: the Contains tree.
     docs = [n for n in g.nodes if n.kind == "Document"]
@@ -291,6 +305,10 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
 
     # V9: bytes no mention accounts for (a measure, not a gate).
     spans = [sp for n in g.nodes if n.kind in P.MENTION_KINDS for sp in n.spans if 0 <= sp[0] < sp[1] <= len(doc)]
+    for check in sorted(counts, key=lambda c: int(c[1:])):
+        if counts[check] > MAX_MESSAGES_PER_CHECK:
+            f.append(Failure(check, f"... and {counts[check] - MAX_MESSAGES_PER_CHECK} more {check} failures "
+                                    f"({MAX_MESSAGES_PER_CHECK} messages are kept per check)"))
     return f, len(doc) - covered_bytes(spans)
 
 

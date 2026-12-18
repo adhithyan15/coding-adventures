@@ -36,7 +36,7 @@
 use std::cmp::Ordering;
 use std::collections::HashMap;
 
-use crate::lower::{atom, AtomError};
+use crate::lower::{atom, node_id, AtomError};
 use crate::model::{is_decimal, Node, Value};
 use crate::verify::Verified;
 
@@ -141,15 +141,17 @@ pub fn compare(v: &Verified) -> Vec<Cmp> {
 /// The `relate cmp(...)` lines. The document atom is checked as [`crate::lower::lower`] checks it.
 pub fn lower_cmp(doc_atom: &str, facts: &[Cmp]) -> Result<Vec<String>, AtomError> {
     let d = atom(doc_atom, "document atom")?;
-    Ok(facts
+    // The ids are checked again here, as `lower` checks its tokens: program
+    // text never relies on the verifier alone (the relation is a fixed atom).
+    facts
         .iter()
         .map(|c| {
-            format!(
+            Ok(format!(
                 "relate cmp({d}, {}, {}, {})",
-                c.result,
-                c.limit,
+                node_id(&c.result, "result id")?,
+                node_id(&c.limit, "limit id")?,
                 c.relation.atom()
-            )
+            ))
         })
-        .collect())
+        .collect()
 }

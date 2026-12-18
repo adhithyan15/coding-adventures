@@ -9,12 +9,12 @@
 
 #![cfg(not(feature = "control-skip-v5"))] // these expect V5; see tests/control.rs
 
-use adj_provenance_graph::compare::{compare, compare_decimal, lower_cmp, Relation};
+use adj_provenance_graph::compare::{compare, compare_decimal, lower_cmp, Cmp, Relation};
 use adj_provenance_graph::json::{self, nesting_depth};
 use adj_provenance_graph::lower::{atom, cite, lower, lower_rel, lower_value};
 use adj_provenance_graph::values::{DefaultReader, ValueReader};
 use adj_provenance_graph::verify::{
-    check_graph, covered_bytes, on_word_boundaries, verify, verify_and_rewrite,
+    check_graph, on_word_boundaries, verify, verify_and_rewrite, MAX_MESSAGES_PER_CHECK,
 };
 use adj_provenance_graph::{Check, Edge, Graph, Limits, Node, Report, Schema, Span, Value};
 use coding_adventures_sha256::sha256_hex;
@@ -900,9 +900,60 @@ fn v9_is_reported_not_gated() {
     assert!(r.ok());
     let before = run(&base()).unaccounted_bytes.unwrap();
     assert_eq!(r.unaccounted_bytes.unwrap(), before + (s3().1 - s3().0));
-    assert_eq!(covered_bytes(vec![(0, 4), (2, 6), (8, 9)]), 7);
-    assert_eq!(covered_bytes(vec![(0, 10), (2, 6), (1, 3)]), 10);
-    assert_eq!(covered_bytes(vec![]), 0);
+}
+
+/// A graph that fails V1 on 200 nodes keeps 64 V1 messages and one summary
+/// (the PG-3 security review); the code set and the V9 measure are exact.
+#[test]
+fn failure_messages_are_capped_per_check() {
+    let mut nodes = base_nodes();
+    let mut edges = base_edges();
+    let far = DOC.len() as i64 + 10;
+    for k in 0..200 {
+        nodes.push(structural(node(
+            &format!("n{}", 1000 + k),
+            "Discarded",
+            "boilerplate",
+            &[(far, far + 1)],
+        )));
+        edges.push(structural_edge(
+            &format!("e{}", 1000 + k),
+            "n0",
+            &format!("n{}", 1000 + k),
+        ));
+    }
+    let r = run(&graph(nodes, edges));
+    assert_eq!(codes(&r), ["V1"]);
+    let v1: Vec<&str> = r.failures.iter().map(|f| f.message.as_str()).collect();
+    assert_eq!(v1.len(), MAX_MESSAGES_PER_CHECK + 1);
+    assert_eq!(
+        *v1.last().unwrap(),
+        "... and 136 more V1 failures (64 messages are kept per check)"
+    );
+    assert_eq!(r.unaccounted_bytes, run(&base()).unaccounted_bytes); // spans outside D cover nothing
+                                                                     // At the cap exactly, no summary.
+    let mut nodes = base_nodes();
+    let mut edges = base_edges();
+    for k in 0..64 {
+        nodes.push(structural(node(
+            &format!("n{}", 1000 + k),
+            "Discarded",
+            "boilerplate",
+            &[(far, far + 1)],
+        )));
+        edges.push(structural_edge(
+            &format!("e{}", 1000 + k),
+            "n0",
+            &format!("n{}", 1000 + k),
+        ));
+    }
+    assert_eq!(run(&graph(nodes, edges)).failures.len(), 64);
+}
+
+fn structural_edge(id: &str, from: &str, to: &str) -> Edge {
+    let mut e = edge(id, "Contains", from, to, &[]);
+    e.origin = "structural".into();
+    e
 }
 
 #[test]
@@ -1079,10 +1130,53 @@ fn lowering_refuses_bad_atoms() {
     .is_err());
 }
 
+/// Lowering re-checks every token itself (the PG-3 security review): a token
+/// that is not on its slot's whitelist is refused even if it got past the
+/// verifier. (A whole `Verified` graph with such tokens can only be made by
+/// the V5-skipping control build; `tests/control.rs` lowers one.)
+#[test]
+fn lowering_checks_every_token_without_trusting_v5() {
+    let injected = "x), evil(y";
+    let e = lower_rel(injected).unwrap_err();
+    assert_eq!(
+        (e.what, e.expected),
+        ("relation", "a lowercase Adj-Lang atom")
+    );
+    assert!(lower_rel("Contains").is_ok()); // an IR relation: snake_case
+    for (mag, unit) in [
+        (injected, "ng_per_ml"),
+        ("1e5", "ng_per_ml"),
+        ("1", injected),
+    ] {
+        let q = Value::Quantity {
+            mag: mag.into(),
+            unit: unit.into(),
+        };
+        let d = Value::Duration {
+            n: mag.into(),
+            unit: unit.into(),
+        };
+        assert!(
+            lower_value(&q).is_err() && lower_value(&d).is_err(),
+            "{mag} {unit}"
+        );
+    }
+    let bad = |result: &str, limit: &str| Cmp {
+        result: result.into(),
+        limit: limit.into(),
+        relation: Relation::Gt,
+    };
+    assert!(lower_cmp("c0", &[bad("n1", "n2")]).is_ok());
+    for (r, l) in [(injected, "n2"), ("n1", "e2"), ("n01", "n2"), ("n1", "")] {
+        let e = lower_cmp("c0", &[bad(r, l)]).unwrap_err();
+        assert_eq!(e.expected, "a node id n<k>", "{r} {l}");
+    }
+}
+
 #[test]
 fn ir_names_lower_to_snake_case_and_cite_finds_spans() {
-    assert_eq!(lower_rel("SameAs"), "same_as");
-    assert_eq!(lower_rel("result_of"), "result_of");
+    assert_eq!(lower_rel("SameAs").unwrap(), "same_as");
+    assert_eq!(lower_rel("result_of").unwrap(), "result_of");
     let polar = swap_node("n6", |n| {
         n.polarity = "Denied".into();
         n.modality = "FamilyHistory".into();
