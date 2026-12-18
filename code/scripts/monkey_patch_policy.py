@@ -94,6 +94,7 @@ from __future__ import annotations
 
 import argparse
 import ast
+import bisect
 import json
 import os
 import re
@@ -832,9 +833,11 @@ def detect_go1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
         return []
     hits: list[Hit] = []
     for number, raw in enumerate(text.split("\n"), 1):
-        line = raw[:MAX_LINE_CHARS]
-        if _GO_LINKNAME.match(line):
-            hits.append((number, line))
+        # Not truncated: leading whitespace is legal before a directive, and
+        # cutting at MAX_LINE_CHARS let 4,001 spaces hide one (round 4, M-2).
+        # The pattern is anchored, so one attempt per line, linear.
+        if _GO_LINKNAME.match(raw):
+            hits.append((number, raw[:MAX_LINE_CHARS]))
     for number, line in code_lines(text):
         if re.search(r"bou\.ke/monkey|gomonkey|\bmonkey\.Patch", line):
             hits.append((number, line))
@@ -855,42 +858,114 @@ detect_go3 = regex_detector(
     ("os.", "Setenv", "http.Default", "flag.CommandLine", "log.SetOutput", "time.Local"),
 )
 
-_GO_STRINGS = re.compile(r'"(?:\\.|[^"\\\n]){0,512}"|`[^`\n]{0,512}`|\'(?:\\.|[^\'\\\n]){0,512}\'')
-_GO_VAR_SINGLE = re.compile(r"^var\s+([A-Za-z_]\w*(?:\s*,\s*[A-Za-z_]\w*){0,32})")
+_GO_VAR_SINGLE = re.compile(r"^var\s+(?=[A-Za-z_])")
 _GO_VAR_BLOCK = re.compile(r"^var\s*\(")
-_GO_BLOCK_NAME = re.compile(r"^[ \t]+([A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*){0,32})\b")
+_GO_BLOCK_NAME = re.compile(r"^[ \t]+(?=[A-Za-z_])")
 _GO_PACKAGE = re.compile(r"^package\s+(\w+)", re.MULTILINE)
+_GO_NAME_AT = re.compile(r"[A-Za-z_]\w*")
+_GO_COMMA_AT = re.compile(r"[ \t]*,[ \t]*")
+
+
+def _go_name_list(line: str, pos: int) -> list[str]:
+    """``A, B, C`` starting at ``pos``, as many names as there are.
+
+    A loop of anchored matches instead of one regex with a ``{0,32}`` cap:
+    the cap meant a 34th name was never recorded (round 4).  Linear.
+    """
+
+    names: list[str] = []
+    while True:
+        match = _GO_NAME_AT.match(line, pos)
+        if not match:
+            return names
+        names.append(match.group(0))
+        comma = _GO_COMMA_AT.match(line, match.end())
+        if not comma:
+            return names
+        pos = comma.end()
+
+
+class _GoBrackets:
+    """Bracket depth of Go source, skipping comments, strings and runes.
+
+    ``go_top_level_vars`` uses depth to tell a block's own names from the
+    insides of a multi-line value.  Counting raw characters let a trailing
+    ``// (`` or a long string holding ``(`` throw the depth off and hide
+    every later name in the block (round 4, M-2).  This is a small linear
+    tokenizer whose state (inside a ``/* */`` comment or a raw string)
+    carries from line to line.
+    """
+
+    def __init__(self) -> None:
+        self.depth = 0
+        self.state = "code"  # "code" | "block" | "raw"
+
+    def feed(self, line: str) -> None:
+        i, n = 0, len(line)
+        while i < n:
+            if self.state == "block":
+                close = line.find("*/", i)
+                if close < 0:
+                    return
+                self.state, i = "code", close + 2
+                continue
+            if self.state == "raw":
+                close = line.find("`", i)
+                if close < 0:
+                    return
+                self.state, i = "code", close + 1
+                continue
+            ch = line[i]
+            if ch == "/" and line.startswith("//", i):
+                return
+            if ch == "/" and line.startswith("/*", i):
+                self.state, i = "block", i + 2
+                continue
+            if ch == "`":
+                self.state, i = "raw", i + 1
+                continue
+            if ch in "\"'":
+                i += 1
+                while i < n and line[i] != ch:
+                    i += 2 if line[i] == "\\" else 1
+                i += 1
+                continue
+            if ch in "({[":
+                self.depth += 1
+            elif ch in ")}]":
+                self.depth = max(self.depth - 1, 0)
+            i += 1
 
 
 def go_top_level_vars(text: str) -> frozenset[str]:
-    """Names declared by top-level ``var`` statements and ``var (...)`` blocks."""
+    """Names declared by top-level ``var`` statements and ``var (...)`` blocks.
+
+    Lines are not truncated and whitespace runs are collapsed first, so
+    padding cannot push a name out of reach (round 4, M-2).  Every step is
+    linear in the line.
+    """
 
     names: set[str] = set()
-    in_block = False
-    depth = 0
+    brackets: _GoBrackets | None = None
     for raw in text.split("\n"):
-        line = raw[:MAX_LINE_CHARS].rstrip("\r")
-        if in_block:
-            if depth == 0 and line.startswith(")"):
-                in_block = False
+        line = _WHITESPACE_RUN.sub(" ", raw.rstrip("\r"))
+        if brackets is not None:
+            if brackets.depth == 0 and brackets.state == "code" and line.lstrip().startswith(")"):
+                brackets = None
                 continue
-            if line.lstrip().startswith("//"):
-                continue
-            if depth == 0:
+            if brackets.depth == 0 and brackets.state == "code":
                 match = _GO_BLOCK_NAME.match(line)
                 if match:
-                    names.update(n.strip() for n in match.group(1).split(","))
-            bare = _GO_STRINGS.sub('""', line)
-            depth += sum(bare.count(c) for c in "({[") - sum(bare.count(c) for c in ")}]")
-            depth = max(depth, 0)
+                    names.update(_go_name_list(line, match.end()))
+            brackets.feed(line)
             continue
         if _GO_VAR_BLOCK.match(line):
-            in_block = True
-            depth = 0
+            brackets = _GoBrackets()
+            brackets.feed(line[_GO_VAR_BLOCK.match(line).end():])
             continue
         match = _GO_VAR_SINGLE.match(line)
         if match:
-            names.update(n.strip() for n in match.group(1).split(","))
+            names.update(_go_name_list(line, match.end()))
     names.discard("_")
     return frozenset(names)
 
@@ -959,8 +1034,11 @@ def detect_go2(path: str, text: str, ctx: ScanContext) -> list[Finding]:
 _C_LIB_NAMES = "malloc|free|calloc|realloc|memcpy|memset|open|read|write|exit|abort|getenv|time"
 _RS_LIB_ATTR = re.compile(
     r"#\s*\[\s*(?:unsafe\s*\(\s*)?(?:no_mangle|export_name\s*=\s*\"(?:" + _C_LIB_NAMES + r")\")"
+    # ``#[cfg_attr(all(), no_mangle)]`` exports the symbol too.
+    r"|#\s*\[\s*cfg_attr\b[^\]\n]{0,256}\bno_mangle\b"
 )
-_RS_LIB_FN = re.compile(rf"\bfn\s+(?:{_C_LIB_NAMES})\s*[(<]")
+# ``r#getenv`` is a raw identifier that still exports ``getenv``.
+_RS_LIB_FN = re.compile(rf"\bfn\s+(?:r#)?(?:{_C_LIB_NAMES})\s*[(<]")
 _RS_EXPORT_NAME_LIB = re.compile(rf"export_name\s*=\s*\"(?:{_C_LIB_NAMES})\"")
 _RS_SIMPLE = [
     re.compile(r"\benv\s*::\s*(?:set_var|remove_var)\b"),
@@ -972,54 +1050,81 @@ def detect_rs1(path: str, text: str, ctx: ScanContext) -> list[Finding]:
     if not any(n in text for n in ("set_var", "remove_var", "set_hook", "take_hook", "no_mangle", "export_name")):
         return []
     entries = list(code_lines(text))
+    lookahead = _RsLibFnIndex(entries)
     hits: list[Hit] = []
-    for index, (number, line) in enumerate(entries):
+    checked_attr_lines: set[int] = set()
+    for number, line in entries:
         if any(rx.search(line) for rx in _RS_SIMPLE):
             hits.append((number, line))
             continue
         if _RS_EXPORT_NAME_LIB.search(line):
             hits.append((number, line))
             continue
-        # #[no_mangle] only matters when a C library fn follows it.
-        if _RS_LIB_ATTR.search(line) and "export_name" not in line and _rs_lib_fn_follows(entries, index):
-            hits.append((number, line))
+        # #[no_mangle] only matters when a C library fn follows it.  Each
+        # attribute line is decided once, whichever window of it is seen.
+        if number in checked_attr_lines:
+            continue
+        if _RS_LIB_ATTR.search(line) and "export_name" not in line:
+            checked_attr_lines.add(number)
+            if lookahead.follows(number):
+                hits.append((number, line))
     return _findings(path, "RS1", hits)
 
 
-# How many source lines after ``#[no_mangle]`` may hold the ``fn``: room for
-# a stack of other attributes and a doc comment.
+# How many *content* lines after ``#[no_mangle]`` may hold the ``fn``.
+# Blank lines, comments and further attributes do not count, so a stack of
+# attributes and a long doc comment cannot push the ``fn`` out of reach.
 RS1_LOOKAHEAD_LINES = 24
 # Characters kept from each side of a line break when checking for an ``fn``
 # whose name is on the next line.
 _RS1_SEAM_CHARS = 200
+_RS_NON_CONTENT = ("//", "/*", "*", "#[", "#![")
 
 
-def _rs_lib_fn_follows(entries: list[tuple[int, str]], index: int) -> bool:
-    """Does a C library ``fn`` follow the attribute at ``entries[index]``?
+class _RsLibFnIndex:
+    """Answers "does a C library ``fn`` follow line L?" in O(log n).
 
-    The look-ahead counts source line numbers, not entries.  Round 3 of the
-    security review showed that counting entries let a doc comment, a few
-    more attributes, or one long line (which ``code_lines`` yields as
-    several windows) push the ``fn`` out of reach.  Each entry is searched
-    on its own, so the work per attribute is bounded by the text of the next
-    ``RS1_LOOKAHEAD_LINES`` lines, and the seam between two consecutive
-    lines is searched too, for ``fn`` and its name split across a line
-    break.
+    Rounds 3 and 4 of the security review shaped this.  Counting entries
+    let a doc comment or one long line push the ``fn`` away (L-E); walking
+    forward from every attribute made a file of attributes quadratic (M-1,
+    4 MiB took five minutes).  So the work is done once, up front:
+
+    * ``fn_lines``: sorted line numbers where ``_RS_LIB_FN`` matches an
+      entry, or the seam between the previous line's tail and this line's
+      head (``fn`` and its name split across a line break).
+    * ``content_lines``: sorted line numbers that hold something other than
+      a comment or an attribute.
+
+    An attribute on line L reaches up to the ``RS1_LOOKAHEAD_LINES``-th
+    content line after it (plus one line, for a split name); the question is
+    then one ``bisect`` into ``fn_lines``.
     """
 
-    first = entries[index][0]
-    previous: tuple[int, str] | None = None
-    for number, line in entries[index:]:
-        if number > first + RS1_LOOKAHEAD_LINES:
-            break
-        if _RS_LIB_FN.search(line):
-            return True
-        if previous is not None and previous[0] != number:
-            seam = previous[1][-_RS1_SEAM_CHARS:] + " " + line[:_RS1_SEAM_CHARS]
-            if _RS_LIB_FN.search(seam):
-                return True
-        previous = (number, line)
-    return False
+    def __init__(self, entries: list[tuple[int, str]]) -> None:
+        fn_lines: list[int] = []
+        content_lines: list[int] = []
+        previous: tuple[int, str] | None = None
+        for number, line in entries:
+            new_line = previous is None or previous[0] != number
+            if new_line and not line.lstrip().startswith(_RS_NON_CONTENT):
+                content_lines.append(number)
+            if _RS_LIB_FN.search(line):
+                fn_lines.append(number)
+            elif new_line and previous is not None:
+                seam = previous[1][-_RS1_SEAM_CHARS:] + " " + line[:_RS1_SEAM_CHARS]
+                if _RS_LIB_FN.search(seam):
+                    fn_lines.append(number)
+            previous = (number, line)
+        self.fn_lines = sorted(set(fn_lines))
+        self.content_lines = content_lines
+        self.last_line = entries[-1][0] if entries else 0
+
+    def follows(self, line: int) -> bool:
+        after = bisect.bisect_right(self.content_lines, line)
+        reach = after + RS1_LOOKAHEAD_LINES - 1
+        limit = self.content_lines[reach] + 1 if reach < len(self.content_lines) else self.last_line
+        index = bisect.bisect_left(self.fn_lines, line)
+        return index < len(self.fn_lines) and self.fn_lines[index] <= limit
 
 
 # ---------------------------------------------------------------------------

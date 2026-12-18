@@ -15,6 +15,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import unittest.mock
 from pathlib import Path
@@ -1092,10 +1093,61 @@ class ReviewRound3Repros(unittest.TestCase):
         self.assertEqual(lines("a.rs", text, "RS1"), [1])
 
     def test_l_e_lookahead_still_ends(self) -> None:
-        text = "#[no_mangle]\n" + "// x\n" * 40 + 'pub extern "C" fn malloc(n: usize) {}\n'
+        text = "#[no_mangle]\n" + "let x = 1;\n" * 40 + 'pub extern "C" fn malloc(n: usize) {}\n'
         self.assertEqual(lines("a.rs", text, "RS1"), [])
         text = "#[no_mangle]\npub extern \"C\" fn my_helper() {}\n"
         self.assertEqual(lines("a.rs", text, "RS1"), [])
+
+
+class ReviewRound4Repros(unittest.TestCase):
+    """Round-4 security review: RS1 cost (M-1), Go truncation (M-2), and LOWs."""
+
+    def test_m_1_a_file_of_attributes_is_linear(self) -> None:
+        text = "#[no_mangle]\n" * (2 * 1024 * 1024 // 13)
+        started = time.monotonic()
+        policy.scan_text("a.rs", text)
+        self.assertLess(time.monotonic() - started, 15.0)
+
+    def test_m_1_one_long_line_of_attributes_is_linear(self) -> None:
+        text = "#[no_mangle] fn mallocx fn freex fn reax " * (2 * 1024 * 1024 // 41)
+        started = time.monotonic()
+        policy.scan_text("a.rs", text)
+        self.assertLess(time.monotonic() - started, 15.0)
+
+    def test_m_2_go_linkname_after_padding(self) -> None:
+        for pad in (" " * 4001, "\t" * 5000):
+            text = "package x\n\n" + pad + "//go:linkname nanotime runtime.nanotime\n"
+            self.assertEqual(lines("x.go", text, "GO1"), [3])
+
+    def test_m_2_go_top_level_vars_survive_padding(self) -> None:
+        self.assertIn("Foo", policy.go_top_level_vars("var" + " " * 4001 + "Foo = 1\n"))
+        self.assertIn("Foo", policy.go_top_level_vars("var (\n" + "\t" * 4001 + "Foo = 1\n)\n"))
+        self.assertIn("Foo", policy.go_top_level_vars("var (\n\tA," + " " * 4001 + "Foo int\n)\n"))
+
+    def test_m_2_brackets_in_comments_and_strings_do_not_hide_names(self) -> None:
+        text = "var (\n\ta = 1 // (\n\tFoo = 2\n)\n"
+        self.assertIn("Foo", policy.go_top_level_vars(text))
+        text = 'var (\n\ta = "' + "(" * 600 + '"\n\tFoo = 2\n)\n'
+        self.assertIn("Foo", policy.go_top_level_vars(text))
+        text = "var (\n\ta = `(\n)`\n\t/* ( */ Foo = 2\n\tBar = 3\n)\n"
+        self.assertTrue({"a", "Bar"} <= policy.go_top_level_vars(text))
+        text = "var (\n\tA = f(\n\t\tInner,\n\t)\n\tB = 2\n)\n"
+        self.assertEqual(policy.go_top_level_vars(text), frozenset({"A", "B"}))
+
+    def test_m_2_more_than_33_names_in_one_var(self) -> None:
+        names = [f"N{i}" for i in range(40)]
+        self.assertIn("N39", policy.go_top_level_vars("var " + ", ".join(names) + " int\n"))
+
+    def test_rs1_blank_lines_and_doc_comments_do_not_count(self) -> None:
+        tail = 'pub extern "C" fn malloc(n: usize) {}\n'
+        self.assertEqual(lines("a.rs", "#[no_mangle]\n" + "\n" * 30 + tail, "RS1"), [1])
+        self.assertEqual(lines("a.rs", "#[no_mangle]\n" + "/// doc\n" * 30 + tail, "RS1"), [1])
+
+    def test_rs1_cfg_attr_and_raw_identifier(self) -> None:
+        text = '#[cfg_attr(all(), no_mangle)]\npub extern "C" fn abort() {}\n'
+        self.assertEqual(lines("a.rs", text, "RS1"), [1])
+        text = '#[no_mangle]\npub extern "C" fn r#getenv(n: *const u8) {}\n'
+        self.assertEqual(lines("a.rs", text, "RS1"), [1])
 
 
 if __name__ == "__main__":
