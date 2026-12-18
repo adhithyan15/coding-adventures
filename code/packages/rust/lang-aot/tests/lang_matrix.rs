@@ -17173,8 +17173,10 @@ fn feature_coverage_doc_counts_match_programs_source() {
         // #18428's two dynamic string-length rows on Vm and Jit (4 cells).
         (Language::Twig, 79, 511),
         // Nib: 26 original rows plus #21472/#21474's eleven parenthesised
-        // sub-expression and for-loop-variable rows, all eight columns.
-        (Language::Nib, 63, 500),
+        // sub-expression and for-loop-variable rows, all eight columns;
+        // #21477 adds seven `<<` / `>>` rows on all eight columns (56 cells),
+        // now that the LLVM column lowers `shl` / `lshr`.
+        (Language::Nib, 70, 556),
         (Language::Brainfuck, 6, 48),
         (Language::DartmouthBasic, 52, 416),
         (Language::Oct, 12, 96),
@@ -30753,7 +30755,7 @@ fn portable_text_stdout_nib_beam_corpus() {
         assert_cell(Beam, program, result);
         executed += 1;
     }
-    assert_eq!(executed, 63);
+    assert_eq!(executed, 70);
     eprintln!("Nib BEAM corpus: {executed} programs executed");
 }
 
