@@ -204,6 +204,27 @@ describe("CompileTokenGrammarRoundTrip", () => {
     expect(loaded.transitions).toEqual(original.transitions);
   });
 
+  it("F10 region actions round-trip with their bracket kind", () => {
+    const source = [
+      "HEAD = /`[^`$]*\\$\\{/",
+      'group template:',
+      "  TAIL = /\\}[^`$]*`/",
+      "transitions:",
+      "  on HEAD -> open-region template on brace, set-mode default",
+      "  on TAIL -> close-region",
+    ].join("\n");
+    const original = parseTokenGrammar(source);
+    const loaded = evalTokenGrammar(compileTokenGrammar(original));
+    expect(loaded.transitions).toEqual(original.transitions);
+    expect(loaded.transitions![0].actions[0]).toEqual({
+      kind: "open_region",
+      target: "template",
+      bracket: "brace",
+    });
+    // Keys an action does not have stay absent, not undefined.
+    expect(Object.keys(loaded.transitions![1].actions[0])).toEqual(["kind"]);
+  });
+
   it("a grammar without transitions compiles them as undefined", () => {
     const loaded = evalTokenGrammar(compileTokenGrammar(parseTokenGrammar("NAME = /[a-z]+/")));
     expect(loaded.startMode).toBeUndefined();

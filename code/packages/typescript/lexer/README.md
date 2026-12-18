@@ -88,6 +88,29 @@ lexer.nextToken();                 // NAME "b"       (back in the active mode)
 - On-token callbacks, post-tokenize hooks and indentation or layout modes
   need the whole stream, so these methods refuse them.
 
+#### Regions scoped by brackets (F10)
+
+A template substitution `` `a${ expr }b` `` ends at the `}` at the brace
+depth where `${` opened it, whatever modes `expr` switched through. A grammar
+says so with a region:
+
+```
+group template:
+  TEMPLATE_MIDDLE = /\}[^`$]*\$\{/
+  TEMPLATE_TAIL   = /\}[^`$]*`/
+transitions:
+  on TEMPLATE_HEAD   -> open-region template on brace, set-mode default
+  on TEMPLATE_MIDDLE -> set-mode default
+  on TEMPLATE_TAIL   -> close-region, set-mode div
+```
+
+`open-region` remembers the current depth for the named bracket kind
+(`paren`, `bracket` or `brace`). Back at that depth, the region group is tried
+first, on its own; anywhere deeper, a `{ ... }` inside the substitution is
+read normally. Regions nest (a template inside a substitution), are part of a
+`snapshot()`, and are capped at 256 open at once (`LexerError` past that).
+The same shape covers `#{ }` in Ruby, `\( )` in Swift and `$( )` in shells.
+
 ## Token Format
 
 Every token conforms to the `Token` interface:
