@@ -17,7 +17,7 @@
  * primary -> atom -> NAME).
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseStarlark } from "../src/parser.js";
 import { isASTNode } from "@coding-adventures/parser";
 import type { ASTNode } from "@coding-adventures/parser";
