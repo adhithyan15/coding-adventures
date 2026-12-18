@@ -539,9 +539,7 @@ change after #21188 stabilizes.
 Every tracked Rust source file under
 `code/packages/rust/regex-engine/src/`, including nested modules, is an
 identity-bearing profile input and must appear individually in `PROFILE_INPUTS`.
-The current source parent has these seven files: `ast.rs`, `casefold.rs`,
-`checked.rs`, `checked/runtime.rs`, `lib.rs`, `program.rs`, and
-`unicode_tables.rs`. Before Cargo runs, preflight uses the fixed Git query
+The source parent before the Range source reconstruction had these seven files: `ast.rs`, `casefold.rs`, `checked.rs`, `checked/runtime.rs`, `lib.rs`, `program.rs`, and `unicode_tables.rs`. The Range source reconstruction adds `scalar.rs`, making the guarded source inventory eight files. Before Cargo runs, preflight uses the fixed Git query
 `git ls-files -z -- code/packages/rust/regex-engine/src` and compares its
 tracked `.rs` paths with the source-file entries in `PROFILE_INPUTS`. A failed
 query, malformed path list, output over the fixed 64 KiB inventory cap, or
@@ -780,3 +778,23 @@ As in r12, only these two fixed identities change; every other profile input
 and approved payload identity is unchanged. r11, r12 and r13 landed within one
 day, each because a new workspace member raced the previous refresh, which is
 the churn r12 predicted.
+
+### R14 actual-main Range source reconstruction
+
+The source-only Range reconstruction is based on public main after PR #21943,
+commit `bb5e4216fecde0809aed67dfd33b68fc06c1969e` (tree
+`e3d4ce82e057cca90dff973d499493dbebd2220b`). It preserves the current R13 Cargo identities and all unaffected fixed-input
+identities. The source commit `40cd20c662bd1740c673c332f4526eff56b25e1d` adds the reviewed checked scalar
+range helper; its changed/added source identities are trusted Git blobs:
+
+| Rust source | Git blob |
+| --- | --- |
+| `code/packages/rust/regex-engine/src/checked/runtime.rs` | `b37f8d4ed592248f7c9cae8d577d7f40134b0d97` |
+| `code/packages/rust/regex-engine/src/lib.rs` | `ad976088b74a0c0f0168b2f1fa37f66712858f08` |
+| `code/packages/rust/regex-engine/src/program.rs` | `2fd9c4dbe0e5674e6bf44dd3b2ca0f9d6a153680` |
+| `code/packages/rust/regex-engine/src/scalar.rs` | `448cbc1408977511b1077ed573b1dd9eee160d32` |
+
+The qualification helper must include all eight tracked Rust source paths and
+these four source identities. Other Cargo, toolchain, configuration, fixture,
+and fixed profile pins remain exactly those inherited from R13. Any subsequent
+reconstruction must derive identities from its own trusted final Git tree.

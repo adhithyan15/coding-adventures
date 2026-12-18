@@ -31,6 +31,10 @@
   remain typed errors with no legacy-engine fallback.
 - Captures, extents, iteration, and replacement remain outside the checked v0
   runtime until their own resource accounting is implemented.
+- Extracted the checked explicit-range predicate into a private scalar helper.
+  The caller retains its existing per-probe work charge and binary-search
+  transitions; tests cover interval boundaries, reversed endpoint priority, and
+  checked positive/negated classes with multiple ranges.
 
 ### Unicode scalar qualification
 
