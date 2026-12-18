@@ -234,21 +234,27 @@ and the rules below make it hold in code:
   off switch, and Python's `min` gives a different answer depending on where
   the `NaN` sits.
 - **Raising above the default needs a `ScanBudgetGrant`**, and only
-  application code, under `code/programs/`, creates one. Its constructor
-  cannot be forged where the language allows:
-  - Rust: a private field, with the constructor exposed only from a
-    separate application-facing module;
-  - TypeScript and Dart: a module-private token that the constructor
-    checks, exported only through an application-only entry point;
-  - Go: an unexported field;
-  - Python, Ruby, Lua and Elixir cannot stop reflection or dynamic
-    construction, so there the rule is convention plus a source scan.
-    The spec says so rather than calling it enforced.
-
-  In every port a test fails if code under `code/packages/` creates a
-  grant. A forged grant still cannot pass the hard maximums. The maximums
-  are the bound that holds everywhere, and the grant is a layer on top of
-  them.
+  application code, under `code/programs/`, may create one. **In every
+  port this is enforced by convention plus a source scan, not by the
+  language.** Any library that depends on the lexer can import whatever
+  module or entry point mints a grant, and in several ports it can also
+  use reflection or dynamic construction. The layers:
+  - **The hard maximums** (`64 n + 2^24`) are the only bound that holds
+    everywhere. A grant, forged or not, cannot pass them.
+  - **The source scan:** in every port, a test fails if code under
+    `code/packages/` creates a grant or imports the grant-minting entry
+    point.
+  - **A dependency-level gate, where the build allows.** In Rust, the
+    grant constructor sits behind a Cargo feature (`application-grants`)
+    that only crates under `code/programs/` enable. In TypeScript and Dart,
+    it is a separate package export or library that only `code/programs/`
+    packages list. A check in the build tool fails if a package under
+    `code/packages/` enables that feature or lists that export. This makes
+    the convention visible in dependency manifests, which review reads. It
+    does not make it unforgeable.
+  - **Typing**, such as a private field or an unexported constructor,
+    stops accidental construction. It does not stop a determined caller,
+    and the spec does not claim it does.
 - **No hidden off switch.** The test-only modes in *Test obligations* 3 and
   4 (the legacy mode without a meter and the meter reporting `E = m`) exist
   only in test builds. In Rust they are `#[cfg(test)]`. In other ports they
@@ -318,21 +324,60 @@ budget bounds everything else, the overread it saw included.
 ### 6. External scanners (F12)
 
 The lexer gives an external scanner a `ReadOnlyText`. Under F13 that view
-records the furthest offset it touched, and this furthest offset is the
-scanner's *E*. *O* uses `A = 2` and the returned length as *m*. For the
-measurement to be exact whatever the scanner does, the view offers only
-methods whose reach is defined:
+**charges every call** for the units that call reads. The scanner's *E*
+for one invocation is the **sum** of those per-call charges, not the
+furthest offset it touched. *O* uses `A = 2` and the returned length as
+*m*:
 
-| Method | Furthest offset recorded |
+```text
+E_scanner = Σ over calls c of charge(c)          O = E_scanner ⊖ m ⊖ 2
+```
+
+| Method | `charge(c)`, in units |
 |---|---|
-| `unitAt(i)` | `i` (or the end, if `i` is past it) |
-| `slice(i, j)`, with `j − i ≤ SLICE_MAX = 65 536` units | `j − 1` |
-| `find(needle, from, limit)`, with `1 ≤ len(needle) ≤ NEEDLE_MAX = 256` | the match's last unit; for a failed search, `min(limit, end)`; a failed search counts as reading to its limit |
-| `length()` | nothing (no unit is read) |
+| `unitAt(i)` | 1 |
+| `slice(i, j)`, with `j − i ≤ SLICE_MAX = 65 536` units | `max(1, j − i)` |
+| `find(needle, from, limit)`, with `1 ≤ len(needle) ≤ SLICE_MAX` | the distance searched (to the match's last unit, or to `min(limit, end)` when the search fails), plus `len(needle)` |
+| `length()` | 1 |
+
+**Why a sum, and not the furthest offset.** The furthest offset leaves
+re-reads free, and nothing limits the number of calls. A heredoc scanner
+that loops `find("\n")` and then `slice(i, i + L)` to compare each line
+with an `L`-unit delimiter reads about (n/2) × L units over a body of
+short lines, yet its furthest offset is about *n*. The sum charges exactly
+that (n/2) × L.
+
+**Why a sum, and not a cap.** The alternative was a cap: total reads per
+invocation at most `c × (furthest − offset + 1)`, with a scanner error
+beyond it. The sum was chosen for three reasons:
+- **The charge matches the work.** Each method's running time is O(1) plus
+  time linear in its charge (below), so the sum is the scanner's reading
+  work up to a constant. That is the same invariant as every other scan in
+  this spec.
+- **No new constant and no new failure mode.** A legitimate scanner that
+  re-reads a bounded amount per line is charged honestly, and is refused
+  only by the same `16 n + 2^20` budget as everything else. A cap would
+  need a constant *c* that must be big enough for every real scanner and
+  small enough to bound a malicious one, and a scanner just over it would
+  fail even on a small file.
+- **One mechanism.** The overread counter, the budget and the sticky
+  refusal already exist; a cap would be a second limit with its own error
+  path.
+
+The counter takes each call's charge as the call happens, and a call that
+would cross the remaining budget refuses before it reads. That limits the
+number of calls as well: every call costs at least 1.
+
+**What this does not cover.** Computation a scanner does without reading
+the text, such as a loop over its own state, is host code like an F04
+callback (*What is not covered*). F13 bounds how much a scanner reads, not
+everything it does. The measurement is a charge for reading; it is not a
+claim about the scanner's total cost.
 
 Every method costs O(1) per call plus time linear in the units it reports
 reading (condition 4 of the *Mechanisms* contract):
-- **`find` is linear in the worst case:** O(distance + len(needle)). The
+- **`find` is linear in the worst case:** O(distance + len(needle)), which
+  is its charge. The
   shared `lexer` package implements it itself (Knuth–Morris–Pratt, two-way,
   or a Z-function). It must not hand the search to the host's substring
   search unless the host documents a linear worst case (Rust's `str::find`
@@ -341,10 +386,14 @@ reading (condition 4 of the *Mechanisms* contract):
   `rb_memsearch` and Dart's `indexOf` are not documented as linear. A
   heredoc delimiter is chosen by whoever writes the input, so a needle
   `a…ab` against a body `aaaa…` is the attack.
-- **Fixed limits.** A call beyond `SLICE_MAX` or `NEEDLE_MAX` is a scanner
-  error, and the scanner's token becomes a deferred `LEX_ERROR`. These are
-  numeric limits of their own. F10's caps bound only a grammar's size
-  (F10 §5) and say nothing about input.
+- **Fixed limits.** A `slice` longer than `SLICE_MAX`, or a needle longer
+  than `SLICE_MAX`, is a scanner error, and the scanner's token becomes a
+  deferred `LEX_ERROR`. These are numeric limits of their own. F10's caps
+  bound only a grammar's size (F10 §5) and say nothing about input. The
+  first draft capped needles at 256 units. That cap is gone: KMP stays
+  linear for any needle length, a legal heredoc delimiter can be long, and
+  a small cap would only push scanner authors towards re-reading slice
+  comparisons.
 
 There is no unbounded `indexOf`, regex search or iterator. A scanner that
 wants one composes it from these methods, and pays for what it reads. F12's
@@ -553,7 +602,7 @@ checked on `origin/main` and on the hosts:
 |---|---|---|
 | **none or ASCII-only** | TypeScript (`i` without `u`: ES canonicalization never maps a non-ASCII character to ASCII, and `/[a-z]+/i` does not match `ſ`); Elixir (PCRE without UTF); Lua (the translation drops `(?i:…)`); Python and Ruby grammar-wide case-insensitivity (the source is lower-cased and no flag is set) | ASCII letters: both cases, exact |
 | **Unicode simple folding** | Dart (`unicode: true, caseSensitive: false`; grammars with `case_sensitive: false`, e.g. cobol, dartmouth_basic, excel, dot, flow_matic); Python inline `(?i:…)` (mermaid `er`, `requirement`); the Rust and Go meters if used | each letter matches its whole **fold orbit**, taken from a per-profile table (e.g. `s`: `s S ſ`; `k`: `k K K`; Python's `i`: `i I İ ı`). Exact if the table is complete; otherwise the letter also accepts any non-ASCII unit, inexact |
-| **full (multi-character) folding** | Ruby inline `(?i:…)`: Onigmo matches `ß` with `ss`, and `(?i:ßß)` with `ssss` (checked with Ruby 3.3.6) | the simple-folding rule, plus: every unit may also be skipped (absorbed by a neighbour's multi-character fold); a non-ASCII literal becomes a run of 1–3 units that accepts any unit. Inexact |
+| **full (multi-character) folding** | Ruby inline `(?i:…)`: Onigmo matches `ß` with `ss`, `(?i:ßß)` with `ssss`, and folds ASCII letter pairs onto single ligatures: `(?i:fi)[a-z]*` matches all of `ﬁx`, and `ff`, `fl` and `st` match `ﬀ`, `ﬂ` and `ﬆ` (all checked with Ruby 3.3.6) | the simple-folding rule, plus: **every ASCII letter also accepts any non-ASCII unit**; every unit may also be skipped, absorbed by a neighbour's multi-character fold (`f` then `i` both consumed by one `ﬁ`); a non-ASCII literal becomes a run of 1–3 units that accepts any unit. Inexact |
 
 The orbit table is data that the meter compiler ships per profile. The
 table must not be guessed. A test in each port enumerates every code point
@@ -790,16 +839,29 @@ NFA, using the standard criteria for regex ambiguity:
 Severity, in order of precedence:
 1. **A finding listed in the pinned L2 inventory is a warning.** The
    inventory is taken once, when a port's grammar-tools first ships L2.
-   Each entry names a tracked issue. When the issue is resolved, the entry
-   is deleted, and from then on rule 2 applies to that pattern.
+   Each entry is keyed on four things:
+   - the grammar file;
+   - the rule name;
+   - a hash of the exact pattern text;
+   - the position kind: token, skip, `relex:` target or region.
+
+   Each entry names a tracked issue. A change to any part of the key makes
+   the finding new, so editing a listed pattern, moving it into a skip
+   section or renaming it puts it under rule 2. When the issue is
+   resolved, the entry is deleted, and from then on rule 2 applies to that
+   pattern.
 2. **Every other finding is an error**, wherever it is: a new grammar, a
    new or changed pattern in an existing grammar, and any skip pattern,
    `relex:` target or F10 region pattern that is not in the inventory.
 
 Why this order is sound:
-- The inventory is closed. The inventory test (obligation 7) fails on any
-  addition, so no new ambiguity can enter as a warning, and the set of
-  tolerated ones only shrinks.
+- The inventory is closed, and this is checked mechanically. A CI check
+  compares the inventory file with its version on `origin/main` and fails
+  if any key was added. Deletions pass. So the set of tolerated findings
+  can only shrink, and that does not depend on review noticing. The one
+  exception is the PR that creates the inventory, which has no
+  `origin/main` version to compare against. That PR is reviewed as such
+  and lists its entries.
 - Making the existing ones errors at once would block every port's
   grammar-tools PR on rewriting patterns in unrelated languages.
 - The patterns tried at the most positions (skip, `relex:` targets,
@@ -969,12 +1031,17 @@ cost" recommends.
    - **External scanners:** a toy scanner that runs a failing `find` to the
      end of the text and claims nothing is charged the full distance. A
      scanner using only `unitAt` is charged exactly the units it read.
-   - **Worst-case needle:** `find` with needle `a^255 b` over a body of
+   - **Re-reading scanner:** a toy heredoc scanner loops `find("\n")` and
+     `slice(i, i + L)` against an `L`-unit delimiter, over *n* units of
+     short lines with no terminator. Its charge must be at least
+     `(n / 2) × L` (the per-call sum), or the lexer must refuse it.
+     Charging only the furthest offset (about *n*) must make this test
+     fail, as a negative control on the control.
+   - **Worst-case needle:** `find` with needle `a^4095 b` over a body of
      `a × 1 MB` finishes in time linear in the body. The test counts
      comparisons and checks them against `c × (distance + len(needle))`.
      It fails when a naive search is swapped in, which proves it can
-     detect one. Needles longer than `NEEDLE_MAX`, and slices longer than
-     `SLICE_MAX`, are refused.
+     detect one. A needle or a slice longer than `SLICE_MAX` is refused.
    - **`lower()` validation:** `lower(NaN, …)`, `lower(Infinity, …)`,
      `lower(-1, …)` and a non-integer are each rejected. In every argument
      position, none of them leaves a budget that fails to refuse
@@ -993,8 +1060,10 @@ cost" recommends.
    - `.` under each profile: `\r`, U+2028 and `\n` in JavaScript; Dart
      with `dotAll`; Lua's any-byte `.`;
    - case-insensitive matching: ASCII; a non-ASCII literal; `ß` against
-     `ss`, `ss` against `ß`, and `(?i:ßß)` against `ssss` (Ruby: all match,
-     as checked with Ruby 3.3.6; each Ruby PR re-checks its Ruby version);
+     `ss`, `ss` against `ß`, `(?i:ßß)` against `ssss`, and `(?i:fi)[a-z]*`
+     against `ﬁx!`, where the meter must give `E ≥ 3` and the engine
+     `m = 2` (Ruby: all match, as checked with Ruby 3.3.6; each Ruby PR
+     re-checks its Ruby version);
    - simple-folding orbits, for Dart and Python inline `(?i:…)`: `ſ`, `K`
      (U+212A) and `İ` / `ı` against `[a-z]`, `s`, `k` and `i` under `i`;
      `[a-z]+` on `ſelect` must give one token of 6 units. The same inputs
@@ -1019,7 +1088,9 @@ cost" recommends.
    at most ¼. A grammar that breaks this is a finding to fix in the grammar
    or the constants. The limit is not raised silently.
 7. **Lint inventories.** L1, L2 and L3 lists are pinned per grammar. A test
-   fails when a hazard is added or removed, so the change shows up in review.
+   fails when a hazard is added or removed, so the change shows up in review. For L2, the
+   inventory file is keyed as described under L2. The CI check that fails
+   on any key added relative to `origin/main` runs in every port.
 
 ## Rollout
 
