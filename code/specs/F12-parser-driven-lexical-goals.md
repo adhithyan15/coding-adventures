@@ -1,6 +1,7 @@
 # F12 — Parser-driven lexical goals
 
-**Status:** proposed 2026-10-21; amended 2026-12-17. Phase 0 is built.
+**Status:** proposed 2026-10-21; amended 2026-12-17 and 2026-12-18 (§7:
+scan cost, see [F13](F13-lexer-scan-cost.md)). Phase 0 is built.
 The owner confirmed decisions 1 and 3 on 2026-12-17, changing 3 to
 "TypeScript first, Rust next" (see *Decisions* at the end). Decisions 2 and 4
 are closurec-specific and stay provisional. The 2026-12-17 amendment adds:
@@ -221,6 +222,22 @@ into code.
 - With the F10 guess in place, real files need re-lexing only after
   mispredicted `}`/`)` slashes, which is rare.
 
+> **Amendment 2026-12-18: what a scan examined** ([F13](F13-lexer-scan-cost.md),
+> issue #21944). The work budget as built is `16 × rules × tokens seen +
+> 8 × characters seen + 2^20`. Each lexed token is charged `1 + characters
+> consumed`, which misses a pattern that reads far and then fails. The first
+> peek in a `relex:` target mode at each attempt position is therefore
+> uncharged, and the total is O(n²) under the cap. Under F13:
+> - the lexer counts **overread**, the units a scan examined beyond its
+>   token. The count never rewinds on `restore`, and the lexer has its own
+>   budget for it;
+> - the token source adds the overread delta to each charge;
+> - reusing a cached reading costs `1 + len(token.value)`;
+> - scan-cache entries store their overread.
+>
+> The ports track below includes F13's lexer and token-source changes in
+> "re-reading in full" (Decision 3).
+
 ## Generality: how languages depend on context when lexing
 
 The owner's test for this design: survey how languages in general depend on
@@ -423,7 +440,9 @@ reads real modules. One PR each:
   - grammar-tools: parse, validate and compile `relex:`;
   - the parser: the lazy token source, undo, `maxExamined` memo
     invalidation with the stash, look-then-commit, the reading cache, the
-    attempt cap and the single work counter.
+    attempt cap and the single work counter;
+  - F13's scan cost: the lexer's overread counter and budget, and the
+    token source's overread charge (F13 *Rollout*, PRs A and B).
 
   The TypeScript implementation and its six security-review rounds are the
   reference, and each port's tests include the TypeScript regression
