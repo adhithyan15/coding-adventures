@@ -114,23 +114,32 @@ package CodingAdventures::BuildTool::GitExec;
 # ok is true only when git exited 0 within the deadline. Callers treat
 # anything else as "no answer" and build more, never less.
 #
-# Known gap: native Windows Perl has no fork() worth the name and no
-# select() on pipes. There git starts through IPC::Open3 (no new session,
-# inherited descriptors kept), and select() most likely reports nothing
-# ready, so each call would spin to its deadline and report timed_out: a
-# full rebuild, slowly. CI does not run the Perl build tool on Windows
-# (ci.yml skips it).
+# Native Windows Perl has no fork() worth the name and no select() on pipes
+# (select() there only understands sockets, so every call would spin to its
+# deadline and report timed_out, a full rebuild, slowly). So on Windows git
+# starts through IPC::Open3 with its output going to two temporary files
+# instead of pipes, and the build tool polls waitpid(WNOHANG) up to the
+# deadline. There is no new session and inherited descriptors are kept.
+# The `capture` option selects the path ('files' or 'pipes'; the default is
+# 'files' on Windows only), so Linux tests can exercise it too. It is an
+# option, not a package variable, so a test never has to reach into this
+# module's state to choose it (CI-S16 R4).
 
 use strict;
 use warnings;
+use Cwd ();
 use File::Spec ();
+use File::Temp ();
 use IO::Select ();
 use IPC::Open3 qw(open3);
 use POSIX ();
-use Symbol qw(gensym);
 use Time::HiRes ();
 
 our $VERSION = '0.01';
+
+# Where git's output is captured through temporary files and a polled
+# waitpid by default, because pipes cannot be select()ed (native Windows).
+my $DEFAULT_CAPTURE = ($^O eq 'MSWin32') ? 'files' : 'pipes';
 
 # The empty hooks directory. Git for Windows maps this spelling to NUL, so
 # one spelling serves every platform.
@@ -194,6 +203,8 @@ my %MESSAGE = (
     start_failed     => 'cannot start git: %s',
     no_pipe          => 'cannot make a pipe: %s',
     no_fork          => 'cannot fork: %s',
+    no_git           => 'no git on PATH outside the checkout',
+    unreadable       => 'cannot read git output: %s',
 );
 
 # git_args -- git's full argument list after `git -C <root>`.
@@ -223,7 +234,7 @@ sub run_git {
     my ($cwd, $subcommand, $args, %opt) = @_;
     die sprintf($MESSAGE{run_git_refused}, $subcommand) . "\n"
         unless $OBJECT_ONLY_SUBCOMMANDS{$subcommand};
-    return _capture($cwd, $subcommand, $args || [], $opt{timeout});
+    return _capture($cwd, $subcommand, $args || [], $opt{timeout}, $opt{capture});
 }
 
 # diff_commits -- diff two commits, from base (or its merge base with head).
@@ -246,26 +257,29 @@ sub diff_commits {
     my @paths   = @{ $opt{paths}   || [] };
     my $merge_base = exists $opt{merge_base} ? $opt{merge_base} : 1;
     my $timeout = $opt{timeout};
+    my $capture = $opt{capture};
 
     for my $option (@options) {
         next if $DIFF_OPTIONS{$option} || $option =~ $UNIFIED;
         die sprintf($MESSAGE{option_refused}, $option) . "\n";
     }
 
-    my $base_id = _resolve_commit($cwd, $base, $timeout);
+    my $base_id = _resolve_commit($cwd, $base, $timeout, $capture);
     return $base_id if ref $base_id;
-    my $head_id = _resolve_commit($cwd, $head, $timeout);
+    my $head_id = _resolve_commit($cwd, $head, $timeout, $capture);
     return $head_id if ref $head_id;
 
     if ($merge_base) {
-        my $found = run_git($cwd, 'merge-base', [$base_id, $head_id], timeout => $timeout);
+        my $found = run_git($cwd, 'merge-base', [$base_id, $head_id],
+            timeout => $timeout, capture => $capture);
         return $found if $found->{timed_out};
         ($base_id = $found->{stdout}) =~ s/\s+\z//;
         return _failure($MESSAGE{no_merge_base})
             unless $found->{ok} && $base_id =~ $OBJECT_ID;
     }
 
-    return _capture($cwd, 'diff', [@options, $base_id, $head_id, '--', @paths], $timeout);
+    return _capture($cwd, 'diff', [@options, $base_id, $head_id, '--', @paths],
+        $timeout, $capture);
 }
 
 # _resolve_commit -- the commit id a revision names, or a failed result
@@ -276,11 +290,11 @@ sub diff_commits {
 # from matching an option. --end-of-options is a second layer for gits that
 # parse options differently.
 sub _resolve_commit {
-    my ($cwd, $revision, $timeout) = @_;
+    my ($cwd, $revision, $timeout, $capture) = @_;
     my $result = run_git(
         $cwd, 'rev-parse',
         ['--verify', '--quiet', '--end-of-options', "$revision^{commit}"],
-        timeout => $timeout,
+        timeout => $timeout, capture => $capture,
     );
     return $result if $result->{timed_out};
     (my $oid = $result->{stdout}) =~ s/\s+\z//;
@@ -305,14 +319,6 @@ sub _spawn {
     my (@argv) = @_;
     open(my $null, '<', File::Spec->devnull())
         or die sprintf($MESSAGE{no_null_device}, $!) . "\n";
-
-    if ($^O eq 'MSWin32') {
-        my ($out, $err) = (gensym, gensym);
-        local %ENV = git_env();
-        my $pid = open3('<&' . fileno($null), $out, $err, @argv);
-        close($null);
-        return ($pid, $out, $err);
-    }
 
     pipe(my $out, my $out_w) or die sprintf($MESSAGE{no_pipe}, $!) . "\n";
     pipe(my $err, my $err_w) or die sprintf($MESSAGE{no_pipe}, $!) . "\n";
@@ -359,6 +365,121 @@ sub _failure {
     return { stdout => '', stderr => $reason, ok => 0, timed_out => 0 };
 }
 
+# _git_program -- the absolute path of git for the file-capture path.
+#
+# Windows starts a bare program name by searching the current directory
+# before PATH, and `git -C <root>` does not change that directory. A build
+# step could plant git.exe (or git.bat) in the checkout and have it run with
+# the build tool's authority. So the search is done here: absolute PATH
+# entries only, never one inside the checkout or the current directory.
+#
+#   PATH=.;C:\repo\bin;C:\Program Files\Git\cmd   (checkout C:\repo)
+#   # => C:\Program Files\Git\cmd\git.exe
+#
+# The search list defaults to PATH; a caller (a test) can pass its own list
+# instead of changing the process environment (CI-S16 R4).
+sub _git_program {
+    my ($cwd, @search) = @_;
+    @search = File::Spec->path() unless @search;
+    my $windows = $^O eq 'MSWin32';
+    my $name = $windows ? 'git.exe' : 'git';
+    my $fold = sub { my $p = shift; $p =~ s{\\}{/}g; $p =~ s{/+\z}{}; $windows ? lc $p : $p };
+    my @inside = map { $fold->($_) }
+        grep { defined && length } map { Cwd::abs_path($_) } ($cwd, Cwd::getcwd());
+    DIR: for my $dir (@search) {
+        next unless defined $dir && length $dir && File::Spec->file_name_is_absolute($dir);
+        my $real = Cwd::abs_path($dir);
+        next unless defined $real;
+        my $folded = $fold->($real);
+        for my $top (@inside) {
+            next DIR if $folded eq $top || index($folded, "$top/") == 0;
+        }
+        my $file = File::Spec->catfile($real, $name);
+        return $file if -f $file && -x _;
+    }
+    return undef;
+}
+
+# _capture_files -- the same contract as _capture, for platforms where a
+# pipe cannot be select()ed. Git writes to two temporary files; the build
+# tool polls for its exit and reads the files once it is gone.
+#
+#   start ──► waitpid(WNOHANG) every few ms ──► exited ──► read both files
+#                  │
+#                  └── deadline passed ──► KILL, reap ──► timed_out
+sub _capture_files {
+    my ($argv, $timeout) = @_;
+    my $git = _git_program($argv->[2]);
+    return _failure($MESSAGE{no_git}) unless defined $git;
+    $argv = [$git, @{$argv}[1 .. $#{$argv}]];
+    my $out = File::Temp->new();
+    my $err = File::Temp->new();
+    binmode($out);
+    binmode($err);
+    open(my $null, '<', File::Spec->devnull())
+        or return _failure(sprintf($MESSAGE{no_null_device}, $!));
+
+    my $pid = eval {
+        local %ENV = git_env();
+        open3('<&' . fileno($null), '>&' . fileno($out), '>&' . fileno($err), @{$argv});
+    };
+    my $why = $@;
+    close($null);
+    return _failure(sprintf($MESSAGE{start_failed}, $why || 'unknown error'))
+        unless $pid;
+
+    my $deadline = Time::HiRes::time() + $timeout;
+    my ($status, $timed_out) = (-1, 0);
+    my $nap = 0.001;
+    while (1) {
+        my $done = waitpid($pid, POSIX::WNOHANG());
+        if ($done == $pid || $done == -1) {
+            $status = $done == $pid ? $? : -1;
+            last;
+        }
+        if (Time::HiRes::time() >= $deadline) {
+            $timed_out = 1;
+            kill 'KILL', $pid;
+            # Reap with a bound too: if the kill failed, a blocking wait
+            # would outlive the deadline it is enforcing.
+            my $reap_by = Time::HiRes::time() + 2;
+            while (waitpid($pid, POSIX::WNOHANG()) == 0
+                && Time::HiRes::time() < $reap_by) {
+                Time::HiRes::sleep(0.02);
+            }
+            last;
+        }
+        Time::HiRes::sleep($nap);
+        $nap = $nap * 2 > 0.02 ? 0.02 : $nap * 2;
+    }
+
+    # A read that fails must not look like "git printed nothing": an empty
+    # change list with ok=1 would build less, so any I/O error is a failure.
+    my %text;
+    for my $pair ([out => $out], [err => $err]) {
+        my ($name, $fh) = @{$pair};
+        seek($fh, 0, 0) or return _failure(sprintf($MESSAGE{unreadable}, $!));
+        local $/;
+        $! = 0;
+        my $bytes = <$fh>;
+        return _failure(sprintf($MESSAGE{unreadable}, $!))
+            if !defined $bytes && ($! || !eof($fh));
+        $text{$name} = defined $bytes ? $bytes : '';
+        # A slurp that hits an error part-way returns what it got, so the
+        # byte count must match the file's size as well.
+        my $size = -s $fh;
+        return _failure(sprintf($MESSAGE{unreadable}, 'short read'))
+            if defined $size && length($text{$name}) != $size;
+        close($fh) or return _failure(sprintf($MESSAGE{unreadable}, $!));
+    }
+    return {
+        stdout    => $text{out},
+        stderr    => $text{err},
+        ok        => (!$timed_out && $status == 0) ? 1 : 0,
+        timed_out => $timed_out,
+    };
+}
+
 # _capture -- start git with the hardening, give it the null device as
 # standard input, read both pipes as raw bytes, and kill it if the deadline
 # passes.
@@ -370,10 +491,14 @@ sub _failure {
 # The read stops at the deadline even if a grandchild still holds a pipe
 # open, so no process can make the build tool wait longer than that.
 sub _capture {
-    my ($cwd, $subcommand, $args, $timeout) = @_;
+    my ($cwd, $subcommand, $args, $timeout, $capture) = @_;
     $timeout = $DEFAULT_TIMEOUT unless defined $timeout;
 
     my @argv = ('git', '-C', $cwd, git_args($subcommand, @{$args}));
+    $capture = $DEFAULT_CAPTURE unless defined $capture;
+    die "capture must be 'files' or 'pipes'\n"
+        unless $capture eq 'files' || $capture eq 'pipes';
+    return _capture_files(\@argv, $timeout) if $capture eq 'files';
     my ($pid, $out, $err) = eval { _spawn(@argv) };
     return _failure(sprintf($MESSAGE{start_failed}, $@ || 'unknown error'))
         unless $pid;
