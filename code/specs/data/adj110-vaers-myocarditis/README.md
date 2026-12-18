@@ -489,6 +489,17 @@ outputs and the supporting facts.
 A negative control (the rulebook with `pleuritic_pain` removed from the pericarditis
 chest criterion) must produce mismatches.
 
+**Result** (`results/rulebook_equivalence.json`; real `adjrun`):
+
+| Suite | Cases | Mismatches | Control mismatches |
+|---|---|---|---|
+| singles | 2,646 | 0 | 3 |
+| troponin | 360 | 0 | 0 |
+| random | 20,000 | 0 | 601 |
+
+Every one of the nine myocarditis outputs occurs in the suites. The rarest are
+`confirmed` (74 cases) and `insufficient(alternative_cause_uncertain)` (119 cases).
+
 ### 6.5 What the check against the published table changed
 
 The phase-0 paraphrase was written from memory. Against MMWR Table 1:

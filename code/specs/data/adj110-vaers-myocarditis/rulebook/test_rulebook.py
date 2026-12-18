@@ -175,6 +175,8 @@ def test_compare_is_exact_and_refuses_other_units():
     v = troponin_graph()
     assert C.compare(v) == [("n3", "n4", "gt")]
     assert C.lower_cmp("c0", C.compare(v)) == ["relate cmp(c0, n3, n4, gt)"]
+    with pytest.raises(ValueError):
+        C.lower_cmp("c0)\nrelate x(", C.compare(v))
     v = troponin_graph(b"30 ng/L", {"t": "quantity", "mag": "30", "unit": "ng_per_l"})
     assert C.compare(v) == []
     with pytest.raises(TypeError):
