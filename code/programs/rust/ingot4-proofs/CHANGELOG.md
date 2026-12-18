@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+- `tests/sweep_harness.rs` (ING05 K4): the reusable sweep harness (`hw_proof::sweep`) run on the ALU (514
+  mutants, 514 killed, 0 survivors), the decoder (372) and the JCN condition (24), each classification held to
+  the exhaustive evaluation of the mutant. No verb, receipt or evidence byte changes.
+
 ## 0.6.0 (review fixes, round 3)
 
 Second security review of the evidence path (#20808). No verb and no byte of `receipts/` or `evidence/` changes.
