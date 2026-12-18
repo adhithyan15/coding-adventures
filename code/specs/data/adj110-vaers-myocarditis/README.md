@@ -329,7 +329,9 @@ SYMPTOM_TEXT:\n<narrative>\n\nLAB_DATA:\n<lab data>\n\nHISTORY:\n<history>\n\nCU
 * **Why.** A mention's section is then a path in the graph. "Troponin only in
   `LAB_DATA`" and "the alternative is in `HISTORY`" become queries, not string tests.
 * **Rollout.** The format change is made in the Rust crate and the Python reference in
-  one PR, and the PG-3 cross-check gains mutation classes for sections.
+  one PR, and the PG-3 cross-check gains mutation classes for sections. *(Done, PG-1.1:
+  ADJ-PROVENANCE-GRAPH 10.2. Sections may not overlap, and an empty field gets no
+  Section node. Rust and Python agree on all 24,012 cross-check graphs.)*
 
 **Mentions.** Each node type of 5.1 has one regular expression. Values (`Quantity`,
 `TimeRef`) come from the PG-1 readers (`pgraph/values.py`). Candidate variants are found

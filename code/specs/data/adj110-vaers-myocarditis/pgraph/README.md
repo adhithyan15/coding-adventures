@@ -1,4 +1,4 @@
-# pgraph -- provenance graphs, the Python reference (PG-1 to PG-3)
+# pgraph -- provenance graphs, the Python reference (PG-1 to PG-3, PG-1.1)
 
 This is the Python reference of [ADJ-PROVENANCE-GRAPH](../../../ADJ-PROVENANCE-GRAPH.md),
 built in stage PG-1. Since PG-3 the Rust crate
@@ -9,13 +9,18 @@ in both in the same PR, with the cross-check rerun.
 
 A
 provenance graph (PG) is a graph over one document's bytes. Each node is a mention, a
-value or a sentence, and each edge is a relation between them. Every node and edge
+value, a sentence or a section, and each edge is a relation between them. Every node and edge
 points back into the document by byte offsets, so every step of an answer can cite the
 bytes it came from.
 
 * A **simple fact** is the flattest graph: `Document -> Sentence -> Fact`.
 * **Specialised text** adds value nodes (`0.04 ng/mL`) and typed edges (`result_of`).
   The format does not change.
+* **A document of several fields** (ADJ110 5.3: a VAERS report's narrative, lab data,
+  history and current illness, each under a header line) adds one level (PG-1.1):
+  `Document -> Section -> Sentence -> Fact`. A `Section`'s span is its field's bytes;
+  the header lines belong to no node, so V9 counts them. A graph uses Sections
+  throughout or not at all, and no two Sections overlap (V4).
 
 The extractor only points at bytes. The rulebook reasons over the graph, and the
 constraint solver does the arithmetic.
@@ -66,14 +71,22 @@ set, the V9 measure, the canonical rewrite of every parseable graph, and, for a 
 graph, the canonical bytes, the digest, the lowered facts and the `cmp` facts. The
 control must disagree. The script exits 0 only if both hold.
 
+Under ADJ110's schema half the documents are sectioned (PG-1.1), in the ADJ110 5.3
+header layout, and seven of the classes break Sections: a Section outside its Document
+(V4) or past the end of `D` (V1), a Sentence across two Sections, sectioned and
+unsectioned Sentences mixed, overlapping Sections, a Section in a Section (all V4), and a
+Section type outside the schema (V5).
+
 `results/pg3_crosscheck.json` holds counts only:
 
-* the default corpus has 24,012 graphs and 98 mutation classes;
-* Rust agrees on all 24,012;
-* the control disagrees on 1,246.
+* the default corpus has 24,012 graphs and 105 mutation classes (98 before PG-1.1);
+* Rust agrees on all 24,012, including 697,105 lowered lines and 4,696 `cmp` lines;
+* the control disagrees on 1,242 (1,246 before PG-1.1).
 
-Timings are printed rather than written: on one core, Python ran 761 graphs/s and Rust
-4,836 graphs/s. The report also counts how often Python did report each aimed-at check
+Timings are printed rather than written. On one core, for the PG-3 corpus, Python ran
+761 graphs/s and Rust 4,836 graphs/s. The PG-1.1 corpus is denser (sectioned documents
+are longer), and on a machine with its other cores busy Python ran 406 graphs/s and Rust
+2,597. The report also counts how often Python did report each aimed-at check
 (`aimed_check_fired`), which is 100% for every check.
 
 ## Tests
@@ -89,9 +102,10 @@ ADJRUN=/path/to/adjrun python3 -m pytest -q pgraph/test_pgraph.py
 The second command also runs the Adj-Lang view through the real engine. Build `adjrun`
 from `../adj109-vaers-seriousness/adjrun`.
 
-`test_pgraph.py` has 143 tests and every check from V0 to V10 has a negative control.
-Where a break is clean, the test requires that *only* that check fires, which shows the
-checks are independent. `test_pg2.py` has 10 and `test_pg3.py` has 209. The last runs the
+`test_pgraph.py` has 190 tests and every check from V0 to V10 has a negative control,
+as does every Section rule (PG-1.1). Where a break is clean, the test requires that
+*only* that check fires, which shows the checks are independent. `test_pg2.py` has 11
+and `test_pg3.py` has 227. The last runs the
 cross-check end to end too when `PGRAPH` and `PGRAPH_CONTROL` name the two Rust builds.
 The reference modules (`pg`, `values`, `verify`, `lower`, `adj109_view`) are at 99 to 100%
 line coverage. Lint with `ruff check pgraph`, which finds `pgraph/ruff.toml` itself. Passing
