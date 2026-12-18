@@ -664,9 +664,11 @@ pub fn check_graph(
         }
     }
     // Sections throughout or not at all: once a graph has a Section, a
-    // Sentence hanging straight off the Document is an error, so "which field
-    // is this mention in?" always has an answer in a sectioned graph and
-    // never needs one in a flat graph.
+    // Sentence hanging straight off the Document is an error, so every
+    // mention of a sectioned graph sits in some Section. (A document-level
+    // Entity or Discarded node may not, and nothing here checks that a
+    // Section's type names the field its bytes really are: PG-1.2 adds that
+    // layout check before any rule may read Section membership.)
     let sectioned = g.nodes.iter().any(|n| n.kind == "Section");
     let mut memo: HashMap<&str, bool> = HashMap::new();
     for n in &g.nodes {

@@ -326,6 +326,8 @@ SYMPTOM_TEXT:\n<narrative>\n\nLAB_DATA:\n<lab data>\n\nHISTORY:\n<history>\n\nCU
 * **The tree.** The `Contains` tree becomes Document → Section → Sentence → mention.
 * **Headers.** Header lines and separators are structural bytes that no mention covers.
   The V9 measure counts them, and G0 reports them separately.
+* **Gate.** No rule reads Section membership until the layout check (ADJ-PROVENANCE-GRAPH
+  PG-1.2) proves each Section is the field it names.
 * **Why.** A mention's section is then a path in the graph. "Troponin only in
   `LAB_DATA`" and "the alternative is in `HISTORY`" become queries, not string tests.
 * **Rollout.** The format change is made in the Rust crate and the Python reference in

@@ -306,6 +306,7 @@ Each stage is its own PR: spec sync, tests, code, security review.
 | PG-2 | The equivalence proof: ADJ109's flat facts for all 5,209 dev reports go through the graph path (to PG-JSON, verify, lower, view, the unchanged rulebook), and every decision, criterion and rejection reason must match the flat path. A negative control (a view rule broken on purpose) must fail. **Done** (`pgraph/pg2_equivalence.py`, `results/pg2_equivalence.json`): 5,209 of 5,209 dev graphs pass V0–V10. Python view and Adj-Lang view (real `adjrun`) agree with the flat path on 5,209 of 5,209. Each broken-view control finds 38 mismatches. | no (2019 dev, already local) |
 | PG-3 | **The Rust implementation becomes the primary one** (10.1): a zero-dependency crate with the reader, writer, verifier, lowering and comparison stage, plus a `pgraph` executable for every platform CI builds. Python stays as the independent second implementation; a cross-check on a generated corpus of valid and invalid graphs must agree byte for byte. **Done** (`code/packages/rust/adj-provenance-graph`, `pgraph/pg3_crosscheck.py`, `results/pg3_crosscheck.json`): on 24,012 synthetic graphs (12,000 valid, 12,012 single mutations in 98 classes over V0–V10 and both schemas), Rust agrees with Python on all 24,012, including 496,987 lowered lines and 2,806 `cmp` lines. The V5-skipping control disagrees on 1,246. The crate has 98.5% line coverage. Divergences from this plan are listed at the end of 10.1. | no |
 | PG-1.1 | **Sections** (ADJ110 5.3): the `Section` kind and the V4 rule above, in the Rust crate and the Python reference together. The PG-3 cross-check gains mutation classes for sections (a section outside its document, a sentence crossing two sections, a mix of sectioned and unsectioned sentences, a section type outside the schema) and must still agree on every graph. Documents without sections, such as ADJ109's, are unchanged, so PG-2 reruns byte-identical. **Done:** the ADJ110 schema gained the four Section types (62 type words); ADJ109's is unchanged. Half the cross-check's ADJ110 documents are now sectioned, in the 5.3 header layout, and seven Section classes were added (105 in all; listed in 10.2). On the default corpus of 24,012 graphs Rust agrees with Python on all 24,012, including 697,105 lowered lines and 4,696 `cmp` lines; every aimed-at check fired on every case; the V5-skipping control disagrees on 1,242. PG-2 is rerun by the owner on the private dev graphs. | no |
+| PG-1.2 | **The Section layout check** (10.2). It is driven by the schema, which gives each Section type its header text. A Section must start right after its header and end at the next separator; each type occurs once, in order; and in a sectioned graph every document-level node with spans lies inside a Section. It goes into Rust, Python and the cross-check, with negative controls. It must land before any rule reads Section membership. | no |
 | PG-4 | The relation head in the extractor, trained in ADJ110 phase 2. | yes (ADJ110) |
 
 ### 10.1 PG-3: Rust is the primary implementation
@@ -561,3 +562,26 @@ Where the build goes beyond the PG-1.1 row, and why:
   45 cases each, and every one failed its aimed-at check in both implementations.
   `results/pg3_crosscheck.json` now holds this run; the PG-3 figures in the table above
   and in 10.1 are from the earlier run.
+
+
+* **Not checked yet: that a Section is the field it names (security review, LOW).**
+  * **What passes today.** V5 checks only that a Section's type is in the schema's
+    Section vocabulary. So all of these verify:
+    * a `lab_data` Section over the narrative's bytes;
+    * a Section spanning the whole document;
+    * two Sections of one type;
+    * a Section covering a header line.
+  * **Why nothing breaks today.** No rule reads Section membership: the ADJ110 rulebook
+    grades a sectioned graph exactly as its flat graph.
+  * **The gate.** **PG-1.2** must add a layout check in both implementations and the
+    cross-check before any rule reads Sections ("troponin only in `LAB_DATA`").
+    * **Source.** The check is driven by the task schema, which gives each Section type
+      its header text.
+    * **What it requires:**
+      * exactly that header right before each Section span;
+      * the span ends at the next field's separator;
+      * each type occurs at most once, with one span, in header order.
+    * **Negative controls:** swapped types, a whole-document Section, a duplicate type,
+      and header bytes inside a Section.
+  * **The same rule for other nodes.** In a sectioned graph, document-level `Entity`
+    nodes with spans and `Discarded` nodes must also lie inside some Section.
