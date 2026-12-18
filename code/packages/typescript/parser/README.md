@@ -97,7 +97,8 @@ const ast = GrammarParser.withLexer(new GrammarLexer(source, tokenGrammar), gram
 
 The parser pulls tokens one at a time through a `LexerTokenSource`. When
 it expects `SLASH` and finds a `REGEX`, it re-reads that token in mode
-`div`; the rest of the file is re-read as the parser reaches it. If the
+`div` (it peeks first, and commits only a reading that fits); the rest
+of the file is re-read as the parser reaches it. If the
 path that needed the re-read fails, the re-read is undone and memoized
 results computed from the original tokens come back, so other alternatives
 see the original tokens and nothing is recomputed. Attempts are capped at

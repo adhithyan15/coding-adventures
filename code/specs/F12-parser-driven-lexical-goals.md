@@ -169,6 +169,13 @@ is no longer trusted. The parser is the authority.
   restoring them made backtracking repeat every re-read: in the TS tests,
   30 failing alternatives cost 60 re-reads instead of 30.) `furthest_pos` and
   the expected set are reset when they lie at or past `pos`.
+- **Look, then commit.** `peek_at(i, mode)` lexes token *i* in `mode` from
+  its snapshot and puts the lexer back, changing nothing. The parser commits
+  with `relex_at` only when the peeked token is the one it expects, so a
+  reading that does not fit costs one token. (Committing and undoing it
+  moved every live override after *i* twice: a walk that tried a re-read at
+  each of n tokens below n accepted ones cost O(n²), 28 s for 16 KB in the
+  TS port's fourth security review.)
 - Positions stay token indices. AST positions come from token line and column
   as today.
 
@@ -244,13 +251,17 @@ into code.
 - The attempt cap bounds how many re-reads happen, not what they cost, so
   a **work budget** bounds the total too. It is one counter: once a parse
   has re-read anything, every element match (rule calls and memo hits
-  included), every node rebuilt from the memo, every token lexed, every memo
-  bucket visited and entry moved is charged, and the total may not exceed
+  included), every node rebuilt from the memo, every skipped newline, every
+  token lexed or peeked, every override entry moved, and every memo bucket
+  visited and entry moved is charged, and the total may not exceed
   `16 × (grammar rules) × (tokens seen) + 2^20`. Going over fails closed.
   - Why one counter: three security-review rounds each found a path the
     previous budget did not charge (memo scans, the unwinding after undo,
     re-walking memoized results above an undone re-read: 17 s for 12 KB).
     Charging every step bounds paths nobody has found yet.
+  - The token source reports its own work (`work_count`: tokens lexed plus
+    override entries moved), so a source cannot hide work that grows with
+    the input. The fourth review found override moves left out of it.
   - Calibration: ordinary ES2025 code costs about 1.2 × rules × tokens
     (steady from 276 to 13,000 tokens), so the factor of 16 leaves more than
     10× headroom; a test keeps real code under a quarter of the budget.

@@ -244,7 +244,7 @@ export class GrammarParser {
   private work = 0;
 
   /** F12: lexing done before the first re-read, which the budget leaves out. */
-  private lexedBeforeRelex = 0;
+  private workBeforeRelex = 0;
 
   /** F12: a lazy parser reads its source once; `parse()` is single-use. */
   private parsed = false;
@@ -510,14 +510,19 @@ export class GrammarParser {
         found,
       );
     }
-    if (this.relexAttempts === 0) this.lexedBeforeRelex = this.source.lexedCount();
+    if (this.relexAttempts === 0) this.workBeforeRelex = this.source.workCount();
     this.relexAttempts += 1;
     this.checkWorkBudget();
 
+    // Look before committing: a reading that does not fit changes nothing
+    // and costs one token. (Committing then undoing moved every override
+    // after this token, twice: quadratic for a walk that tries a re-read at
+    // each token below many accepted ones.)
+    const peeked = this.source.peekAt(this.pos, mode);
+    if (peeked.type !== expectedType || peeked.type === LEX_ERROR) return null;
     const { token, undo } = this.source.relexAt(this.pos, mode);
     if (token.type !== expectedType || token.type === LEX_ERROR) {
-      // Not this reading either. Undoing restores the exact old tokens, and
-      // nothing was computed in between, so no memo entry is affected.
+      // A source whose peek and commit disagree; never keep such a reading.
       this.source.undo(undo);
       return null;
     }
@@ -574,7 +579,7 @@ export class GrammarParser {
     const source = this.source!;
     const budget =
       RELEX_WORK_FACTOR * Math.max(this.rules.size, 1) * source.tokensSeen() + RELEX_WORK_BASE;
-    const spent = this.work + source.lexedCount() - this.lexedBeforeRelex;
+    const spent = this.work + source.workCount() - this.workBeforeRelex;
     if (spent > budget) {
       throw new GrammarParseError(
         `Re-lex work budget exceeded (${spent} > ${budget}); the input is too ambiguous to parse`,
@@ -592,7 +597,7 @@ export class GrammarParser {
     if (this.source === null) return { attempts: 0, work: 0, budget: 0 };
     const work = this.relexAttempts === 0
       ? 0
-      : this.work + this.source.lexedCount() - this.lexedBeforeRelex;
+      : this.work + this.source.workCount() - this.workBeforeRelex;
     const budget = RELEX_WORK_FACTOR * Math.max(this.rules.size, 1) * this.source.tokensSeen() +
       RELEX_WORK_BASE;
     return { attempts: this.relexAttempts, work, budget };
@@ -875,6 +880,7 @@ export class GrammarParser {
         if (!this.newlinesSignificant) {
           while (token.type === "NEWLINE") {
             this.pos++;
+            if (this.source !== null) this.charge(1);
             token = this.current();
           }
         }
@@ -986,6 +992,7 @@ export class GrammarParser {
     if (!this.newlinesSignificant && expectedType !== "NEWLINE") {
       while (token.type === "NEWLINE") {
         this.pos++;
+        if (this.source !== null) this.charge(1);
         token = this.current();
       }
     }

@@ -82,14 +82,25 @@ export interface TokenSource {
    * re-read lazily. Returns the new token and the record that undoes it.
    */
   relexAt(index: number, mode: string): { readonly token: Token; readonly undo: RelexUndo };
+  /**
+   * What `relexAt(index, mode)` would return, without changing anything.
+   * A parser tries a reading with this first and commits with `relexAt`
+   * only if it fits, so a reading that does not fit costs one token.
+   */
+  peekAt(index: number, mode: string): Token;
   /** Undo a `relexAt`. Records must be undone newest first. */
   undo(record: RelexUndo): void;
   /** Distinct tokens seen so far whose kind may be re-read; sizes the re-lex cap. */
   relexableCount(): number;
   /** Distinct token indices lexed so far (one past the highest); sizes the work budget. */
   tokensSeen(): number;
-  /** Tokens lexed so far, re-lexing included; counts against the work budget. */
-  lexedCount(): number;
+  /**
+   * Work done so far, counted against the work budget: every token lexed
+   * (re-lexing and peeks included) and every override entry moved by
+   * `relexAt` or `undo`. A source must count all of its work that grows
+   * with the input here, or the budget cannot bound it.
+   */
+  workCount(): number;
 }
 
 /** A `TokenSource` that lexes lazily with a `ResumableLexer`. */
@@ -112,8 +123,8 @@ export class LexerTokenSource<S> implements TokenSource {
    */
   private readonly overrideAt: number[] = [];
   private readonly overrideMode: string[] = [];
-  /** nextToken calls so far. */
-  private lexed = 0;
+  /** Work so far: nextToken calls plus override entries moved. */
+  private work = 0;
   /** Index of the EOF token in the buffer, or -1 if not reached. */
   private eofIndex = -1;
   /** One past the highest index ever lexed; refills below it are not new. */
@@ -148,8 +159,26 @@ export class LexerTokenSource<S> implements TokenSource {
     return { token: this.tokenAt(index), undo: { index, saved } };
   }
 
+  peekAt(index: number, mode: string): Token {
+    this.fill(index);
+    const before = this.snapshots[index];
+    if (index >= this.buffer.length || before === undefined) {
+      throw new Error(`peekAt: token ${index} cannot be re-read`);
+    }
+    // Lex the one token from the state before it, then put the lexer back
+    // where filling left it. Snapshots are plain values, so this changes
+    // nothing the next fill depends on.
+    const resume = this.lexer.snapshot();
+    this.lexer.restore(before);
+    const token = this.lexer.nextToken(mode);
+    this.lexer.restore(resume);
+    this.work += 1;
+    return token;
+  }
+
   undo(record: RelexUndo): void {
     this.cutOverridesFrom(record.index);
+    this.work += record.saved.length;
     for (const [k, mode] of record.saved) {
       this.overrideAt.push(k);
       this.overrideMode.push(mode);
@@ -165,8 +194,8 @@ export class LexerTokenSource<S> implements TokenSource {
     return this.highWater;
   }
 
-  lexedCount(): number {
-    return this.lexed;
+  workCount(): number {
+    return this.work;
   }
 
   /** Lex until the buffer holds `index` or EOF. */
@@ -176,7 +205,7 @@ export class LexerTokenSource<S> implements TokenSource {
       const before = this.lexer.snapshot();
       const mode = this.modeAt(at);
       const token = this.lexer.nextToken(mode);
-      this.lexed += 1;
+      this.work += 1;
       this.buffer.push(token);
       const kindRelexable = this.relexable.has(token.type);
       if (kindRelexable || mode !== null) {
@@ -234,6 +263,9 @@ export class LexerTokenSource<S> implements TokenSource {
     }
     this.overrideAt.length = k;
     this.overrideMode.length = k;
+    // Moving overrides grows with the input; uncharged, a walk that tried
+    // a re-read at every token below n live overrides cost O(n^2).
+    this.work += cut.length;
     return cut;
   }
 }

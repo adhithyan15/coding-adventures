@@ -26,8 +26,9 @@ All notable changes to the `@coding-adventures/parser` package will be documente
     those back. Left-recursion guards are never moved.
   - Attempts are capped at `RELEX_CAP_FACTOR x relexable tokens +
     RELEX_CAP_BASE` (4 and 64). Total work is one counter: once anything
-    was re-read, every element match, memo hit and rebuilt node, token
-    lexed, memo bucket visited and entry moved is charged, up to
+    was re-read, every element match, memo hit and rebuilt node, skipped
+    newline, token lexed or peeked, override entry moved, memo bucket
+    visited and memo entry moved is charged, up to
     `RELEX_WORK_FACTOR x rules x tokens seen + RELEX_WORK_BASE` (16 and
     2^20); past either limit the parse fails closed. Three security-review
     rounds each found a path an earlier, narrower budget missed; charging
@@ -35,6 +36,13 @@ All notable changes to the `@coding-adventures/parser` package will be documente
     1.2 x rules x tokens, and a calibration test keeps it under a quarter
     of the budget. `relexStats()` reports attempts, work and budget.
   - A parser built `withLexer` is single-use.
+  - The parser peeks at a reading first (`TokenSource.peekAt`, which
+    changes nothing) and commits it with `relexAt` only if it fits. The
+    source reports its work through `workCount()` (tokens lexed plus
+    override entries moved). Fourth security review: committing and
+    undoing a failed reading moved every later override twice, uncharged,
+    which made a walk below many accepted re-reads quadratic (28 s for
+    16 KB); the same input now takes 0.15 s and grows linearly.
   - Each re-read costs what it changes: memo entries are also filed by
     `maxExamined` (`PackratMemo`, indexed only for lazy parsers), overrides
     are kept sorted by index and snapshots in a length-truncated array.

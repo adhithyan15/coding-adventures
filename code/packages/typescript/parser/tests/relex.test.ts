@@ -194,8 +194,11 @@ describe("memo invalidation", () => {
         return lexer.nextToken(mode);
       },
     };
-    expect(leaves(GrammarParser.withLexer(counting, grammar).parse())).toEqual(["REGEX:/b/"]);
-    expect(attempts).toBe(30);
+    const parser = GrammarParser.withLexer(counting, grammar);
+    expect(leaves(parser.parse())).toEqual(["REGEX:/b/"]);
+    expect(parser.relexStats().attempts).toBe(30);
+    // Each reading that fits is lexed twice: peeked at, then committed.
+    expect(attempts).toBe(60);
   });
 });
 
@@ -417,6 +420,61 @@ describe("cost", () => {
     expect(collectTokens(ok.parse()).filter((t) => t.type === "Y")).toHaveLength(1);
   });
 
+  it("tries a reading without moving the overrides after it", () => {
+    // Round-4 security review: a failed attempt used to commit the re-read
+    // and undo it, moving every accepted override after the token twice,
+    // uncharged. The left-recursion grow loop puts `walk` below n accepted
+    // Q re-reads and it tries Y-from-Q at each one: O(n^2), 28 s for 16 KB.
+    const tokens = parseTokenGrammar([
+      "X = /x/", "SEMI = /;/", "STOP = /!/", "Y = /y/",
+      "group q:", "  Q = /x/",
+      "group r:", "  R = /x/",
+    ].join("\n"));
+    const grammar = parseParserGrammar([
+      "relex:",
+      "  Q from X in mode q",
+      "  Y from Q in mode r",
+      "file = e ;",
+      "e = walk STOP | e SEMI | qs ;",
+      "qs = Q { Q } ;",
+      'walk = { Y | "x" } ;',
+    ].join("\n"));
+    const run = (n: number): { ms: number; work: number } => {
+      const parser = GrammarParser.withLexer(new GrammarLexer("x".repeat(n) + ";", tokens), grammar);
+      const start = performance.now();
+      const ast = parser.parse();
+      const ms = performance.now() - start;
+      expect(collectTokens(ast).filter((t) => t.type === "Q")).toHaveLength(n);
+      return { ms, work: parser.relexStats().work };
+    };
+    run(500); // warm up
+    const small = run(4000);
+    const large = run(16000);
+    // Linear: 4x the input is about 4x the work and well under 16x the time.
+    expect(large.work / small.work).toBeLessThan(4.5);
+    expect(large.ms).toBeLessThan(Math.max(16 * small.ms, 2000));
+  });
+
+  it("charges skipped newlines once anything was re-read", () => {
+    // Round-4 security review (LOW): skipping a run of NEWLINE tokens was
+    // one charged step, so each left-recursion growth re-skipped m newlines
+    // for free. Each skipped newline is a step now; this input fails closed.
+    const tokens = parseTokenGrammar(
+      ["X = /x/", "SEMI = /;/", "STOP = /!/", "group q:", "  Q = /x/"].join("\n"),
+    );
+    const grammar = parseParserGrammar(
+      ["relex:", "  Q from X in mode q", "file = Q e ;", 'e = "x" STOP | e ";" | "x" ;'].join("\n"),
+    );
+    const parse = (n: number) =>
+      GrammarParser.withLexer(new GrammarLexer("xx" + "\n".repeat(n) + ";".repeat(n), tokens), grammar);
+    const start = performance.now();
+    expect(() => parse(16000).parse()).toThrow(/Re-lex work budget exceeded/);
+    expect(performance.now() - start).toBeLessThan(5000);
+    // Negative control: a short input parses.
+    const ok = parse(5);
+    expect(collectTokens(ok.parse()).filter((t) => t.value === ";")).toHaveLength(5);
+  });
+
   it("leaves real code far inside the budget (ES2025 calibration)", () => {
     // Every file of the ES2025 number-log corpus that parses, repeated, with
     // a misprediction first (`)` then a regex) so the whole parse is
@@ -469,11 +527,12 @@ describe("cost", () => {
         relexed = true;
         return inner.relexAt(i, mode);
       },
+      peekAt: (i: number, mode: string) => inner.peekAt(i, mode),
       undo: (record: Parameters<typeof inner.undo>[0]) => inner.undo(record),
       relexableCount: () => inner.relexableCount(),
       tokensSeen: () => inner.tokensSeen(),
-      // Huge lexing work appears only once something was re-read.
-      lexedCount: () => inner.lexedCount() + (relexed ? 1e12 : 0),
+      // Huge work appears only once something was re-read.
+      workCount: () => inner.workCount() + (relexed ? 1e12 : 0),
     };
     const parser = new GrammarParser([], WITH_RELEX, { _source: expensive });
     expect(() => parser.parse()).toThrow(/Re-lex work budget exceeded/);
@@ -528,6 +587,35 @@ describe("LexerTokenSource", () => {
     const s = source("a /b/");
     expect(() => s.relexAt(0, "div")).toThrow(/cannot be re-read/);
     expect(() => s.relexAt(9, "div")).toThrow(/cannot be re-read/);
+  });
+
+  it("peeks at a reading without changing anything", () => {
+    const s = source("a /b/ c");
+    const before = all(s);
+    const work = s.workCount();
+    const peeked = s.peekAt(1, "div");
+    expect(`${peeked.type}:${peeked.value}`).toBe("SLASH:/");
+    expect(s.workCount()).toBe(work + 1);
+    expect(all(s)).toEqual(before);
+    // The committed reading is the one peeked at.
+    expect(s.relexAt(1, "div").token).toEqual(peeked);
+    expect(() => s.peekAt(0, "div")).toThrow(/cannot be re-read/);
+  });
+
+  it("charges moving overrides to the work count", () => {
+    // Re-reading in the default mode keeps the tokens, so the indices hold.
+    const s = source("/a/ /b/ /c/");
+    all(s);
+    s.relexAt(1, "default");
+    s.relexAt(2, "default");
+    const work = s.workCount();
+    // Re-reading token 0 moves the two later overrides into the record.
+    const { undo } = s.relexAt(0, "default");
+    expect(undo.saved).toHaveLength(2);
+    const afterRelex = s.workCount();
+    expect(afterRelex - work).toBeGreaterThanOrEqual(2);
+    s.undo(undo);
+    expect(s.workCount() - afterRelex).toBeGreaterThanOrEqual(2);
   });
 
   it("counts relexable tokens once, however often they are re-lexed", () => {
