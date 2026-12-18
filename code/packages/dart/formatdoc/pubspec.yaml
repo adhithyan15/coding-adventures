@@ -1,6 +1,7 @@
 name: coding_adventures_formatdoc
 description: Dart lane of the Rust format-doc crate.
 version: 0.1.0
+publish_to: none
 
 environment:
   sdk: ^3.12.0
