@@ -470,9 +470,12 @@ const MAX_METADATA_ENTRIES: usize = 256;
 ///
 /// Hard caps on input size are enforced (see the constants above)
 /// so an LLM-emitted pathological response cannot stack-overflow or
-/// OOM the calling process before `validate` runs. A response that
-/// exceeds any cap returns `None`, which the caller treats as a
-/// validation failure with a clear diagnostic.
+/// OOM the calling process before `validate` runs. Breach handling
+/// differs per cap: node/edge floods return `None` (the caller
+/// treats that as a validation failure with a clear diagnostic),
+/// an over-wide term filters its node, and an over-deep argument is
+/// dropped while its ancestors survive (truncation — the node is
+/// kept with a mutated term).
 ///
 /// Why not use `serde`: `adjudication-ir` doesn't ship serde
 /// derives (a deliberate decoupling — the IR is the canonical
