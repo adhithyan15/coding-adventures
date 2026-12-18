@@ -514,7 +514,7 @@ var (
 		fixedPointBindingsInput,
 		"code/specs/fixed-point.warrant",
 	}...), rustWorkspaceCargoInputs...)
-	fixedPointReporterTreePaths  = append(append([]string{}, fixedPointSourceTreePaths...), fixedPointEvidenceTreePaths...)
+	fixedPointReporterTreePaths = append(append([]string{}, fixedPointSourceTreePaths...), fixedPointEvidenceTreePaths...)
 	// caAssuranceCompileInputPaths is the exact registry file compiled into
 	// rust/ca-assurance-report by include_str!. Runtime lane loading is a
 	// separate reader contract and is intentionally not broadened here.
@@ -577,7 +577,10 @@ var (
 	biquadSosFixturePaths  = []string{"code/specs/fixtures/biquad-sos-v1"}
 	hamurabiCorpusPaths    = []string{"code/specs/fixtures/hamurabi-v1"}
 	lunarLanderCorpusPaths = []string{"code/specs/fixtures/lunar-lander-v1"}
-	warrantGrammarPaths    = []string{
+	// VER04z G1: the shared source/layout fixtures. Rust's warrant-layout-dump
+	// --check and Go's warrant-syntax tests both read them.
+	warrantLayoutFixturePaths = []string{"code/specs/fixtures/warrant-layout-v1"}
+	warrantGrammarPaths       = []string{
 		"code/grammars/warrant",
 		"code/specs/fixtures/warrant-syntax-v1",
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
@@ -3220,6 +3223,20 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    warrantTypeScriptLanePilotPaths,
 	},
 	{
+		name:     "rust/programs/warrant-layout-dump",
+		language: "rust",
+		inputs:   "the shared warrant-layout-v1 fixtures whose expected answers it checks",
+		matches:  isWarrantLayoutFixture,
+		paths:    warrantLayoutFixturePaths,
+	},
+	{
+		name:     "go/warrant-syntax",
+		language: "go",
+		inputs:   "the shared warrant-layout-v1 fixtures its differential tests compare against",
+		matches:  isWarrantLayoutFixture,
+		paths:    warrantLayoutFixturePaths,
+	},
+	{
 		name:     "go/warrant-corpus",
 		language: "go",
 		inputs:   "the Warrant spec, corpus and consumer registry its tests run",
@@ -4708,6 +4725,14 @@ func isFTLNANDRelocationFixture(changed string) bool {
 		changed == ftlBlockReclamationFixturePath ||
 		changed == ftlLivePageCopyFixturePath ||
 		changed == ftlEvacuationFixturePath
+}
+
+// isWarrantLayoutFixture selects the VER04z shared source/layout fixtures.
+// Both readers check them: rust/programs/warrant-layout-dump regenerates
+// expected.json from the inputs with the Rust reader, and go/warrant-syntax
+// compares its own reading against that file.
+func isWarrantLayoutFixture(changed string) bool {
+	return strings.HasPrefix(changed, "code/specs/fixtures/warrant-layout-v1/")
 }
 
 // isBiquadSosFixture selects files in the versioned shared DSP fixture while
