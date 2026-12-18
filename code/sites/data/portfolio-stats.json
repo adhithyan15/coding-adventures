@@ -1,17 +1,17 @@
 {
-  "commit": "54041a5d0b556eb751a592f203f07aa61b6ea463",
-  "commitDate": "2026-12-16",
-  "commitsOnMain": 19140,
+  "commit": "80a90c7cfc3fc271c3e21e09fecf142d35a34c81",
+  "commitDate": "2026-12-17",
+  "commitsOnMain": 19190,
   "counts": {
-    "buildFiles": 6466,
+    "buildFiles": 6475,
     "grammarFamilies": 63,
     "grammarFiles": 306,
     "languageLanes": 22,
-    "lessonShards": 2934,
-    "packages": 6281,
-    "programs": 238,
-    "requiredCapabilitiesFiles": 4317,
-    "specs": 2874,
+    "lessonShards": 2962,
+    "packages": 6286,
+    "programs": 241,
+    "requiredCapabilitiesFiles": 4325,
+    "specs": 2884,
     "tokenFiles": 309
   },
   "growth": [
@@ -143,7 +143,7 @@
     "dart": 237,
     "elixir": 291,
     "fsharp": 209,
-    "go": 619,
+    "go": 621,
     "haskell": 217,
     "java": 154,
     "kotlin": 150,
@@ -153,7 +153,7 @@
     "perl": 265,
     "python": 549,
     "ruby": 311,
-    "rust": 1620,
+    "rust": 1623,
     "starlark": 3,
     "swift": 184,
     "twig": 2,
@@ -167,11 +167,11 @@
     "wasm"
   ],
   "rustDependencyLadder": {
-    "crates": 1660,
+    "crates": 1665,
     "unparsableManifests": 0,
     "withRegistryRuntimeDeps": 242,
-    "withoutRegistryDepsAnyKind": 1342,
-    "withoutRegistryRuntimeDeps": 1418
+    "withoutRegistryDepsAnyKind": 1347,
+    "withoutRegistryRuntimeDeps": 1423
   },
   "schemaVersion": 1
 }

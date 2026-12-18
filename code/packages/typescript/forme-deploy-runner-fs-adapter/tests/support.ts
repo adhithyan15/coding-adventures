@@ -1,81 +1,22 @@
 /**
- * Test support: promise matchers and a fault-injecting filesystem port.
+ * Test support: a fault-injecting filesystem port.
  *
- * `@coding-adventures/test-bootstrap` supplies `describe`/`it`/`expect` but no
- * `rejects`/`resolves`/`toMatchObject` helpers, so this file adds the few the
- * suite relies on. It also replaces the old `vi.mock("node:fs/promises")`
- * module mocking: faults are injected by WRAPPING a real `FilesystemPort`, so
- * the publisher is exercised through exactly the contract it ships with.
+ * `expect` is re-exported straight from `@coding-adventures/test-bootstrap`,
+ * which now ships `.rejects`, `.resolves` and `toMatchObject` itself (TF01a
+ * parity). This file used to bolt its own copies of those matchers onto each
+ * expectation; once test-bootstrap made `rejects`/`resolves` getters, that
+ * `Object.assign` threw "Cannot set property rejects ... which has only a
+ * getter", so the shim is gone rather than patched.
+ *
+ * It also replaces the old `vi.mock("node:fs/promises")` module mocking:
+ * faults are injected by WRAPPING a real `FilesystemPort`, so the publisher
+ * is exercised through exactly the contract it ships with.
  */
-import { expect as bootstrapExpect, it } from "@coding-adventures/test-bootstrap";
-import type { Expectation } from "@coding-adventures/test-bootstrap";
+import { it } from "@coding-adventures/test-bootstrap";
 import type { FilesystemPort } from "../src/index.js";
 import { createNodeFilesystemPort } from "../src/node-fs-port.js";
 
-function subsetMismatch(actual: unknown, expected: unknown, path: string): string | undefined {
-  if (typeof expected === "object" && expected !== null) {
-    if (typeof actual !== "object" || actual === null) return `${path}: expected an object, got ${String(actual)}`;
-    for (const [key, value] of Object.entries(expected)) {
-      const problem = subsetMismatch((actual as Record<string, unknown>)[key], value, `${path}.${key}`);
-      if (problem !== undefined) return problem;
-    }
-    return undefined;
-  }
-  return Object.is(actual, expected) ? undefined : `${path}: expected ${String(expected)}, got ${String(actual)}`;
-}
-
-function toMatchObject(actual: unknown, expected: unknown): void {
-  const problem = subsetMismatch(actual, expected, "$");
-  if (problem !== undefined) throw new Error(`toMatchObject failed -- ${problem}`);
-}
-
-async function settle(promise: Promise<unknown>): Promise<{ ok: true; value: unknown } | { ok: false; error: unknown }> {
-  try {
-    return { ok: true, value: await promise };
-  } catch (error) {
-    return { ok: false, error };
-  }
-}
-
-export interface AsyncExpectation<T> extends Expectation<T> {
-  readonly rejects: {
-    toMatchObject<U = unknown>(expected: U): Promise<void>;
-    toThrow(expected?: RegExp | string): Promise<void>;
-  };
-  readonly resolves: {
-    toEqual(expected: unknown): Promise<void>;
-  };
-  toMatchObject(expected: unknown): void;
-}
-
-export function expect<T>(actual: T): AsyncExpectation<T> {
-  const base = bootstrapExpect(actual);
-  const rejected = async (): Promise<unknown> => {
-    const outcome = await settle(actual as Promise<unknown>);
-    if (outcome.ok) throw new Error("expected the promise to reject, but it resolved");
-    return outcome.error;
-  };
-  return Object.assign(base, {
-    toMatchObject: (expected: unknown) => toMatchObject(actual, expected),
-    rejects: {
-      toMatchObject: async <U>(expected: U) => toMatchObject(await rejected(), expected),
-      toThrow: async (expected?: RegExp | string) => {
-        const error = await rejected();
-        if (expected === undefined) return;
-        const text = error instanceof Error ? error.message : String(error);
-        const matches = typeof expected === "string" ? text.includes(expected) : expected.test(text);
-        if (!matches) throw new Error(`rejection ${JSON.stringify(text)} does not match ${String(expected)}`);
-      },
-    },
-    resolves: {
-      toEqual: async (expected: unknown) => {
-        const outcome = await settle(actual as Promise<unknown>);
-        if (!outcome.ok) throw outcome.error;
-        bootstrapExpect(outcome.value).toEqual(expected);
-      },
-    },
-  }) as AsyncExpectation<T>;
-}
+export { expect } from "@coding-adventures/test-bootstrap";
 
 /** `it` unless `condition`, in which case the case is registered as skipped. */
 export function itSkipIf(condition: boolean): typeof it {

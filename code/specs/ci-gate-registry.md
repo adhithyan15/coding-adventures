@@ -904,6 +904,20 @@ belongs in its own pull request rather than riding along with a performance fix.
 
 ## Adding a job
 
+### SafeX Rust full qualification
+
+Issue #21210 registers `safex-rust-qualification` as a job-scoped gate for
+`rust/regex-engine`. Its explicit path list includes the checked-engine package,
+Cargo manifests and ancestor Cargo configuration, Rust toolchain authority,
+independent source fixture and normative SafeX specifications, qualification
+verifier and controls, and Go selector implementation. These non-package inputs
+must remain explicit because they do not all map to a package. The selected job
+runs the fixed full profile, including the explicit ignored Unicode target; the
+existing `ci-gate` roll-up rejects any selected result other than success.
+The profile verifier also closes over every tracked Rust source file under
+`code/packages/rust/regex-engine/src`; it does not claim complete compiler-input
+or subprocess-memory coverage.
+
 ### Rust compiled grammars: reconciled lanes
 
 The VM-067 check regenerates the reconciled MacroOct and Nib `_grammar.rs`
