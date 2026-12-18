@@ -225,6 +225,34 @@ fields kept: `AGE_YRS` (the child alternative applies under 12), `SEX`, `VAX_DAT
 * **Clinician gold** is drawn from dev and test only (9).
 * **Test** is read once (12).
 
+### 4.3 The build (phase 1b; `results/build_2021.json`, counts only)
+
+`builder/build.py` reads the pinned 2021 zip, streams the data CSV, applies the seed
+screen and groups and splits the screened reports.
+
+| | Reports |
+|---|---:|
+| rows in the data CSV (one per `VAERS_ID`; no duplicate `VAERS_ID#ORDER`) | 768,704 |
+| with a COVID-19 mRNA vaccine record | 660,536 |
+| pass the seed screen | **7,064** |
+| ... through myocarditis or pericarditis | 4,317 |
+| ... through chest pain with troponin or a cardiac test | 2,747 |
+| near-duplicate groups | 6,401 (the largest has 149 members) |
+| train / dev / test | 4,881 / 1,040 / 1,143 |
+| `LAB_DATA` non-empty | 5,490 |
+| troponin mentioned in `LAB_DATA` but not in the narrative | **793** |
+| aged under 12 (the child alternative) / age missing | 45 / 314 |
+
+The screen counts equal the feasibility counts of section 3, which is a check on the
+builder.
+
+The test share (16.2%) is above 15% because whole groups move together, and one
+templated group of 149 reports hashed to test.
+
+793 reports carry their troponin only in `LAB_DATA`, so the document must include it
+(4.1a). A graph over the narrative alone would miss the troponin evidence for about one
+screened report in nine.
+
 ## 5. The graph for this task (vocabulary and schema)
 
 Per ADJ-PROVENANCE-GRAPH 3. Every node and edge cites its bytes, and the extractor never
