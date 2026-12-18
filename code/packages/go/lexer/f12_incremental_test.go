@@ -33,6 +33,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode/utf8"
 	"unsafe"
 )
 
@@ -157,7 +158,29 @@ func checkPullMatchesTokenize(c *Compiled, src string) error {
 	if eof.Type != TokenEOF {
 		return fmt.Errorf("the stream did not end after the LEX_ERROR: %v", eof)
 	}
+	// Its text: the whole reserved word Tokenize names, or the one
+	// character (one byte, if not UTF-8) Tokenize stopped at.
+	wantValue := ""
+	if _, err := fmt.Sscanf(le.Message, "Reserved keyword %q cannot be used as an identifier", &wantValue); err != nil {
+		work := c.newLexer(src).source // lowercased for case-insensitive grammars
+		rest := work[offsetOf(work, bad):]
+		_, size := utf8.DecodeRuneInString(rest)
+		wantValue = rest[:size]
+	}
+	if bad.Value != wantValue {
+		return fmt.Errorf("LEX_ERROR text %q, want %q (%v)", bad.Value, wantValue, werr)
+	}
 	return nil
+}
+
+// offsetOf is the byte offset of a token of src, from its line and column
+// (columns count bytes).
+func offsetOf(src string, tok Token) int {
+	off := 0
+	for line := 1; line < tok.Line; line++ {
+		off += strings.IndexByte(src[off:], '\n') + 1
+	}
+	return off + tok.Column - 1
 }
 
 // checkRestoresEverywhere records a snapshot before every token, then

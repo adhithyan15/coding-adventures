@@ -130,25 +130,27 @@ func TestLexErrorTheEOFAfterALexErrorIsNeverASuccessfulEnd(t *testing.T) {
 func TestLexErrorEitherMarkIsEnough(t *testing.T) {
 	// A hand-built token with only the TokenLexError type, or only the
 	// LEX_ERROR type name (a grammar may declare a token of that name), is
-	// refused just the same; the Tokenize-built control parses.
-	pg := "prog = NAME NAME ;"
-	for name, bad := range map[string]lexer.Token{
-		"type only":      {Type: lexer.TokenLexError, Value: "y", Line: 1, Column: 3},
-		"type name only": {Type: lexer.TokenName, Value: "y", Line: 1, Column: 3, TypeName: lexer.LexErrorTypeName},
-	} {
-		tokens := []lexer.Token{
-			{Type: lexer.TokenName, Value: "x", Line: 1, Column: 1, TypeName: "NAME"},
-			bad,
-			{Type: lexer.TokenEOF, Line: 1, Column: 4, TypeName: "EOF"},
+	// refused just the same, by a token reference and by a literal (which
+	// looks at the value alone); the lexer-built controls parse.
+	for _, pg := range []string{`prog = NAME NAME ;`, `prog = NAME "y" ;`} {
+		for name, bad := range map[string]lexer.Token{
+			"type only":      {Type: lexer.TokenLexError, Value: "y", Line: 1, Column: 3},
+			"type name only": {Type: lexer.TokenName, Value: "y", Line: 1, Column: 3, TypeName: lexer.LexErrorTypeName},
+		} {
+			tokens := []lexer.Token{
+				{Type: lexer.TokenName, Value: "x", Line: 1, Column: 1, TypeName: "NAME"},
+				bad,
+				{Type: lexer.TokenEOF, Line: 1, Column: 4, TypeName: "EOF"},
+			}
+			if _, err := parseLexErrorGrammar(t, pg, tokens); err == nil {
+				t.Errorf("%s, %s: consumed", pg, name)
+			}
 		}
-		if _, err := parseLexErrorGrammar(t, pg, tokens); err == nil {
-			t.Errorf("%s: consumed", name)
+		if _, err := parseLexErrorGrammar(t, pg, pullLexErrorTokens(t, "x y", false)); err != nil {
+			t.Fatalf("%s control: %v", pg, err)
 		}
 	}
 	if got := tokenTypeName(lexer.Token{Type: lexer.TokenLexError}); got != lexer.LexErrorTypeName {
 		t.Errorf("tokenTypeName = %q", got)
-	}
-	if _, err := parseLexErrorGrammar(t, pg, pullLexErrorTokens(t, "x y", false)); err != nil {
-		t.Fatal(err)
 	}
 }
