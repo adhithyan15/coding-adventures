@@ -1960,6 +1960,7 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	warrantEvidenceRow("gf256"),
 	warrantEvidenceRow("hash-functions"),
 	warrantEvidenceRow("indian-music-theory"),
+	warrantEvidenceRow("logic-engine"),
 	warrantEvidenceRow("logic-gates"),
 	warrantEvidenceRow("logic-core"),
 	logicGatesBasicRow(),
