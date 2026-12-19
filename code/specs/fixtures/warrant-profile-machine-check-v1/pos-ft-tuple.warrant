@@ -1,0 +1,12 @@
+-- expect: ok
+-- row: VER04y 3.2 (Bits<4>, Bool) accepted: 5 leaf bits
+warrant t v1 profile machine
+  model P = (Bits<4>, Bool)
+  record I(x: Bits<4>)
+  model s_init(s: P) -> Bool = true
+  model s_step(s: P, e: I) -> P = s
+  machine M:
+    state P
+    inputs I
+    init s_init
+    step s_step

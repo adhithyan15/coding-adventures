@@ -1,0 +1,7 @@
+-- expect: ok
+-- row: VER04y 3.4 == on one record type
+warrant t v1 profile hardware
+  record Acc(acc: Bits<4>, cy: Bool)
+  record Acc2(acc: Bits<4>, cy: Bool)
+  model f(a: Acc, b: Acc) -> Bool = a == b
+  model g(a: Acc, b: Acc) -> Bool = a != b

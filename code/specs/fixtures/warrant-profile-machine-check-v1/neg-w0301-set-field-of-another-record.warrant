@@ -1,0 +1,9 @@
+-- expect: W0301
+-- row: VER04y 3.5 a field of another record
+-- phase: check
+-- message: NoSuchField("Acc.zz")
+warrant t v1 profile hardware
+  record Acc(acc: Bits<4>, cy: Bool)
+  record Pair(lo: Acc, hi: Acc)
+  record Other(zz: Bits<4>)
+  model f(s: Acc, a: Bits<4>) -> Acc = set<zz>(s, a)

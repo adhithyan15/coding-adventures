@@ -1,0 +1,15 @@
+-- expect: ok
+-- row: VER04y 3.2 depth 4 accepted
+warrant t v1 profile machine
+  record D1(a: Bits<4>)
+  record D2(a: D1)
+  record D3(a: D2)
+  record D4(a: D3)
+  record I(x: Bits<4>)
+  model s_init(s: D4) -> Bool = true
+  model s_step(s: D4, e: I) -> D4 = s
+  machine M:
+    state D4
+    inputs I
+    init s_init
+    step s_step

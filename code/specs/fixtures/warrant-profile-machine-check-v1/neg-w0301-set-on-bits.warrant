@@ -1,0 +1,6 @@
+-- expect: W0301
+-- row: VER04y 3.5 set on a Bits value
+-- phase: check
+-- message: TypeMismatch { expected: "a tuple or record", actual: "Bits<4>" }
+warrant t v1 profile hardware
+  model f(a: Bits<4>) -> Bits<4> = set<acc>(a, a)

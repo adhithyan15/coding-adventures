@@ -1,0 +1,14 @@
+-- expect: W0817
+-- row: VER04y 3.2 record Bad1(x: Nat) is W0817 when used by a machine
+-- phase: check
+-- message: the state type: `Nat` is not a hardware value (only Bool, Bits<N> and records and tuples of them are)
+warrant t v1 profile machine
+  record Bad1(x: Nat)
+  record I(x: Bits<4>)
+  model s_init(s: Bad1) -> Bool = true
+  model s_step(s: Bad1, e: I) -> Bad1 = s
+  machine M:
+    state Bad1
+    inputs I
+    init s_init
+    step s_step

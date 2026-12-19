@@ -1,0 +1,9 @@
+-- expect: W0301
+-- row: VER04y 3.5 set with a Bool for a Bits field
+-- phase: check
+-- message: TypeMismatch { expected: "Bits<4>", actual: "Bool" }
+warrant t v1 profile hardware
+  record Acc(acc: Bits<4>, cy: Bool)
+  record Pair(lo: Acc, hi: Acc)
+  record Other(zz: Bits<4>)
+  model f(s: Acc) -> Acc = set<acc>(s, true)

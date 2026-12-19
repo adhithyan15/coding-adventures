@@ -19,11 +19,19 @@ use crate::bits::{self, BitsTy, MAX_BITS_INDEX, MAX_BITS_WIDTH};
 use crate::fixed::FixedTy;
 use crate::parser::{
     refuse_in_lane, AssumptionsDecl, BinaryOp, BoundDecl, Declaration, EnsuresDecl, Expression,
-    FieldDecl, InputDecl, LabelsDecl, Lane, LaneRefusal, Literal, MatchArm, ModelDecl, OpDecl,
-    Parameter, Pattern, Profile, ProjKey, QualifiedName, RefinesRow, TypeExpr, UnaryOp,
-    VectorsDecl, Version, WarrantFile, Width, MAX_PATTERN_DEPTH,
+    FieldDecl, InputDecl, LabelsDecl, Lane, LaneRefusal, Literal, MachineDecl, MachineRow,
+    MachineRowKind, MatchArm, ModelDecl, OpDecl, Parameter, Pattern, Profile, ProjKey,
+    QualifiedName, RefinesDecl, RefinesRow, TypeExpr, UnaryOp, VectorsDecl, Version, WarrantFile,
+    Width, MAX_PATTERN_DEPTH,
 };
 use crate::patterns::{self, PTy, Pat};
+
+mod machine;
+use machine::FtInfo;
+pub use machine::{
+    CheckedMachine, CheckedRefines, FlatLeaf, MachineLimits, MAX_FT_DEPTH, MAX_MACHINES,
+    MAX_PATH_BYTES, MAX_REFINES_CLAIMS,
+};
 
 /// Most nodes the shape of a `match` scrutinee may expand to.
 pub const MAX_SHAPE_NODES: usize = 4096;
@@ -147,11 +155,11 @@ pub const MAX_LIST_LITERAL: usize = 4096;
 /// segment (VER04k section 6.2).  v0 documents keep their unbounded names.
 pub const MAX_IDENTIFIER_BYTES: usize = 128;
 
-/// The five names the hardware profile adds (VER04w 3.5), reserved **only** inside a
+/// The names the hardware profile adds (VER04w 3.5; `set` is VER04y 3.5), reserved **only** inside a
 /// document that declares `profile hardware` (VER04w 3.6).  A pure v1 document may
 /// keep using them as its own model names; `is_reserved_builtin` therefore does not
 /// list them.
-const HARDWARE_FUNCTIONS: [&str; 5] = ["bits", "to_bits", "extract", "zext", "sext"];
+const HARDWARE_FUNCTIONS: [&str; 6] = ["bits", "to_bits", "extract", "zext", "sext", "set"];
 
 /// W0811 for a bad written width or static argument (VER04w 4.2, "the one width
 /// rule"), with a span on the offending expression.
@@ -310,13 +318,16 @@ pub enum DiagnosticCode {
     /// `profile machine`, or one of the two words used as a name inside one
     /// (VER04y section 2).
     W0814,
-    /// W0815: a malformed `machine`.  Slice 2 raises it only for a `machine` the
-    /// checker cannot yet check (fail closed); the row rules of VER04y 4.3 are
-    /// slice 3.
+    /// W0815: a malformed `machine`: a missing or repeated row, a name of the
+    /// wrong kind, a wrong signature (VER04y 4.3).
     W0815,
-    /// W0816: a malformed `refines`; as W0815, the row rules of VER04y 5.4 are
-    /// slice 3.
+    /// W0816: a malformed `refines`: the row rules, the `abs` wiring rules and the
+    /// completeness rules of VER04y 5.4.
     W0816,
+    /// W0817: an aggregate that is not a hardware value (VER04y 3.2): a field outside
+    /// `Bool` / `Bits<N>` / flat-able aggregates, nesting deeper than 4, a leaf-bit
+    /// limit exceeded, or a canonical path over 256 bytes.
+    W0817,
 }
 
 impl fmt::Display for DiagnosticCode {
@@ -350,6 +361,7 @@ impl fmt::Display for DiagnosticCode {
             Self::W0814 => write!(f, "W0814"),
             Self::W0815 => write!(f, "W0815"),
             Self::W0816 => write!(f, "W0816"),
+            Self::W0817 => write!(f, "W0817"),
         }
     }
 }
@@ -460,6 +472,11 @@ pub enum CheckerErrorKind {
     /// relation or an operator of section 6, W0811 for a bad width or static
     /// argument, W0808 for `Bits` outside the profile.
     BitsRule(String),
+    /// A rule of the machine profile that has its own message (VER04y 3.2, 3.5, 4.3,
+    /// 5.3 and 5.4): the text is the whole message.  The code says which: W0815 for a
+    /// `machine`, W0816 for a `refines`, W0817 for an aggregate that is not a
+    /// hardware value, W0602 for a document-size budget.
+    MachineRule(String),
 }
 
 /// Semantic checking error with source span.
@@ -505,7 +522,9 @@ impl fmt::Display for CheckerError {
                 }
             ),
             // The messages of VER04w section 6 are fixed text: print them as such.
-            CheckerErrorKind::BitsRule(msg) => write!(f, "{}: {msg}", self.code),
+            CheckerErrorKind::BitsRule(msg) | CheckerErrorKind::MachineRule(msg) => {
+                write!(f, "{}: {msg}", self.code)
+            }
             kind => write!(f, "{}: {:?}", self.code, kind),
         }
     }
@@ -736,7 +755,7 @@ pub struct CheckedAdt {
 }
 
 /// Successfully checked Warrant module.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq)]
 pub struct CheckedWarrantModule {
     pub module_name: String,
     pub type_aliases: BTreeMap<String, Type>,
@@ -745,6 +764,36 @@ pub struct CheckedWarrantModule {
     pub operations: BTreeMap<String, CheckedOp>,
     pub examples: Vec<String>,
     pub claims: Vec<String>,
+    /// VER04y 4: the checked `machine` declarations by name (empty outside
+    /// `profile machine`).
+    pub machines: BTreeMap<String, CheckedMachine>,
+    /// VER04y 5: the checked `refines` claims by name (empty outside
+    /// `profile machine`).
+    pub refinements: BTreeMap<String, CheckedRefines>,
+}
+
+/// `Debug` prints the seven original fields always, and `machines` / `refinements` only when
+/// non-empty.  The repository pins a hash of the `{:?}` text of the checked v0 documents
+/// (`tests/v0_compat.rs`); a document with no `machine` prints exactly what it printed before
+/// VER04y slice 3 added the two maps.
+impl std::fmt::Debug for CheckedWarrantModule {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut d = f.debug_struct("CheckedWarrantModule");
+        d.field("module_name", &self.module_name)
+            .field("type_aliases", &self.type_aliases)
+            .field("errors", &self.errors)
+            .field("models", &self.models)
+            .field("operations", &self.operations)
+            .field("examples", &self.examples)
+            .field("claims", &self.claims);
+        if !self.machines.is_empty() {
+            d.field("machines", &self.machines);
+        }
+        if !self.refinements.is_empty() {
+            d.field("refinements", &self.refinements);
+        }
+        d.finish()
+    }
 }
 
 /// A declared record or variant before its field types are resolved: whether it
@@ -794,6 +843,15 @@ pub struct Checker<'a> {
     // first appearance.  Private to the checker: no field is added to
     // `CheckedWarrantModule` (VER04k section 1.3, item 3).
     ensures: BTreeMap<String, &'a EnsuresDecl<'a>>,
+
+    // VER04y: the `machine` and `refines` declarations in source order, the limits
+    // of section 9, and the memo of the flat-able-type measure (one entry per named
+    // record, so a shared DAG of types costs linear work).
+    machine_decls: Vec<&'a MachineDecl<'a>>,
+    refines_decls: Vec<&'a RefinesDecl<'a>>,
+    machine_names: HashSet<String>,
+    machine_limits: MachineLimits,
+    ft_memo: HashMap<String, FtInfo>,
 }
 
 impl<'a> Checker<'a> {
@@ -837,7 +895,20 @@ impl<'a> Checker<'a> {
             bounds: BTreeMap::new(),
             inputs: BTreeMap::new(),
             ensures: BTreeMap::new(),
+            machine_decls: Vec::new(),
+            refines_decls: Vec::new(),
+            machine_names: HashSet::new(),
+            machine_limits: MachineLimits::default(),
+            ft_memo: HashMap::new(),
         }
+    }
+
+    /// Use these machine limits (VER04y section 9) in place of the defaults.  The
+    /// limits are validated against their ceilings when the check starts: a value
+    /// over its ceiling is W0602 and nothing else is read.
+    pub fn with_machine_limits(mut self, limits: MachineLimits) -> Self {
+        self.machine_limits = limits;
+        self
     }
 
     fn charge_work(&mut self, span: (usize, usize)) -> Result<(), CheckerError> {
@@ -902,6 +973,9 @@ impl<'a> Checker<'a> {
                     span: self.file.span,
                 });
             }
+            // VER04y 9: a limit above its ceiling is refused before anything is read,
+            // so before the declaration walk too.
+            self.machine_limits.validate()?;
             check_hardware_profile(self.file)?;
         }
 
@@ -927,6 +1001,10 @@ impl<'a> Checker<'a> {
 
         // Pass 5: Type-check model function bodies
         let checked_models = self.typecheck_models()?;
+
+        // Pass 5b (VER04y 3 to 5): the `machine` and `refines` declarations, once every
+        // model signature is known.  Types and names only: no model body is evaluated.
+        let (machines, refinements) = self.check_machines(&checked_models)?;
 
         // Pass 6: Type-check examples and claims
         self.typecheck_examples_and_claims()?;
@@ -968,6 +1046,8 @@ impl<'a> Checker<'a> {
             operations: checked_ops,
             examples,
             claims,
+            machines,
+            refinements,
         })
     }
 
@@ -1118,10 +1198,64 @@ impl<'a> Checker<'a> {
                 // (a hardware-family document is refused by `check_hardware_profile`
                 // first), so the declaration is out of its profile.
                 Declaration::Machine(d) => {
-                    return Err(machine_decl_refusal(self.file.profile, "machine", d.span));
+                    if self.file.profile != Profile::Machine {
+                        return Err(machine_decl_refusal(d.span));
+                    }
+                    // VER04y 4.3: a machine shares the module namespace with models,
+                    // records and types (W0201), and a document holds at most 64.
+                    // `Bits` is a type name too (VER04w 3.1), though it is not in the
+                    // built-in list.
+                    if d.name == "Bits" || !module_symbols.insert(d.name.to_string()) {
+                        return Err(CheckerError {
+                            code: DiagnosticCode::W0201,
+                            kind: CheckerErrorKind::DuplicateSymbol(d.name.to_string()),
+                            span: d.span,
+                        });
+                    }
+                    if self.machine_decls.len() >= MAX_MACHINES {
+                        return Err(CheckerError {
+                            code: DiagnosticCode::W0602,
+                            kind: CheckerErrorKind::MachineRule(format!(
+                                "more than {MAX_MACHINES} machines in one document"
+                            )),
+                            span: d.span,
+                        });
+                    }
+                    self.machine_names.insert(d.name.to_string());
+                    self.machine_decls.push(d);
                 }
                 Declaration::Refines(d) => {
-                    return Err(machine_decl_refusal(self.file.profile, "refines", d.span));
+                    if self.file.profile != Profile::Machine {
+                        return Err(machine_decl_refusal(d.span));
+                    }
+                    // A claim may not share its name with a machine, model or type
+                    // (VER04y 5.4); its name also joins the module namespace so a later
+                    // declaration of the same name is refused too.
+                    if !module_symbols.insert(d.name.to_string()) {
+                        return Err(CheckerError {
+                            code: DiagnosticCode::W0201,
+                            kind: CheckerErrorKind::DuplicateSymbol(d.name.to_string()),
+                            span: d.span,
+                        });
+                    }
+                    // A claim shares the test-name namespace (a published claim name).
+                    if !self.test_symbols.insert(d.name.to_string()) {
+                        return Err(CheckerError {
+                            code: DiagnosticCode::W0201,
+                            kind: CheckerErrorKind::DuplicateTestName(d.name.to_string()),
+                            span: d.span,
+                        });
+                    }
+                    if self.refines_decls.len() >= MAX_REFINES_CLAIMS {
+                        return Err(CheckerError {
+                            code: DiagnosticCode::W0602,
+                            kind: CheckerErrorKind::MachineRule(format!(
+                                "more than {MAX_REFINES_CLAIMS} refines claims in one document"
+                            )),
+                            span: d.span,
+                        });
+                    }
+                    self.refines_decls.push(d);
                 }
                 // WX-G: one `ensures` block per operation (W0201); that the
                 // operation exists is checked once every operation is known.
@@ -3914,6 +4048,9 @@ impl<'a> Checker<'a> {
         allow_ops: bool,
         span: (usize, usize),
     ) -> Result<Type, CheckerError> {
+        if name == "set" {
+            return self.typecheck_set(widths, args, env, allow_ops, span);
+        }
         let want_widths = if name == "extract" { 2 } else { 1 };
         let arity = |expected: usize, actual: usize| CheckerError {
             code: DiagnosticCode::W0301,
@@ -4011,6 +4148,65 @@ impl<'a> Checker<'a> {
                 }
             }
         }
+    }
+
+    /// `set<f>(r, e)` and `set<i>(t, e)` (VER04y 3.5): a copy of a record or tuple
+    /// with one field or component replaced.
+    ///
+    /// ```text
+    ///   set<acc>(s, e)     s: a record with a field `acc`;  e: that field's type
+    ///   set<0>(t, e)       t: a tuple with a component 0;   e: that component's type
+    ///   result type        the type of s (the other fields are as they were)
+    /// ```
+    ///
+    /// Order of checks: the count of static arguments and operands (W0301), then the
+    /// aggregate operand, then the static argument against its type, then `e` against
+    /// the field.  Every refusal is W0301; the parser has already refused a static
+    /// argument that is neither a name nor a literal.  `set` is wiring, not logic: it
+    /// costs no gate when the bit-blaster lowers it (VER04y 3.6).
+    fn typecheck_set(
+        &mut self,
+        widths: &[Width<'a>],
+        args: Option<&[Expression<'a>]>,
+        env: &HashMap<String, Type>,
+        allow_ops: bool,
+        span: (usize, usize),
+    ) -> Result<Type, CheckerError> {
+        let arity = |expected: usize, actual: usize| CheckerError {
+            code: DiagnosticCode::W0301,
+            kind: CheckerErrorKind::ArityMismatch { expected, actual },
+            span,
+        };
+        if widths.len() != 1 {
+            return Err(arity(1, widths.len()));
+        }
+        let list = args.ok_or_else(|| arity(2, 0))?;
+        if list.len() != 2 {
+            return Err(arity(2, list.len()));
+        }
+        let base = self.typecheck_expression(&list[0], env, None, allow_ops)?;
+        let key = match &widths[0] {
+            Width::Named(f) => ProjKey::Field(f),
+            // A component index that does not fit `usize` names no component.
+            Width::Literal(i) => ProjKey::Index(usize::try_from(*i).unwrap_or(usize::MAX)),
+        };
+        // `project_type` is the one place that knows which keys a record or a tuple
+        // has, so `set` refuses exactly what a projection refuses.
+        let field = self.project_type(&base, key, span)?;
+        let value = self.typecheck_expression(&list[1], env, Some(&field), allow_ops)?;
+        // VER04y 3.5: the value has exactly the field's type.  `is_assignable_to` would also
+        // let a `Nat` into an `Int` field; `set` replaces a field, it does not convert.
+        if value != field {
+            return Err(CheckerError {
+                code: DiagnosticCode::W0301,
+                kind: CheckerErrorKind::TypeMismatch {
+                    expected: field.display_name(),
+                    actual: value.display_name(),
+                },
+                span,
+            });
+        }
+        Ok(base)
     }
 
     /// The v1 built-ins that are **overloaded on `Bits`** (VER04w 3.5), and the ones
@@ -5433,7 +5629,10 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
     // VER04y 2: in `profile machine` (`machine == true`) the two declaration words are
     // reserved too, with their own code (W0814); VER04w 3.6's five are W0810.
     fn name_ok(machine: bool, name: &str, span: (usize, usize)) -> Result<(), CheckerError> {
-        if matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext") {
+        if matches!(
+            name,
+            "bits" | "to_bits" | "extract" | "zext" | "sext" | "set"
+        ) {
             return Err(refuse("reserved name", span));
         }
         if machine && matches!(name, "machine" | "refines") {
@@ -5573,14 +5772,20 @@ fn check_hardware_profile(file: &WarrantFile<'_>) -> Result<(), CheckerError> {
             Declaration::Bound(d) => return Err(refuse("bound declaration", d.span)),
             Declaration::Vectors(d) => return Err(refuse("vectors table", d.span)),
             Declaration::Ensures(d) => return Err(refuse("ensures block", d.span)),
-            // VER04y: fail closed.  Slice 2 reads `machine` and `refines`; slice 3
-            // checks them.  Until then a document that holds one is refused rather
-            // than accepted unchecked.
+            // VER04y 2: the two declarations belong to `profile machine` alone; an AST
+            // in another profile that holds one is W0814.  Inside the profile their
+            // rows are checked by the machine pass (`checker/machine.rs`).
             Declaration::Machine(d) => {
-                return Err(machine_decl_refusal(file.profile, "machine", d.span));
+                if !machine {
+                    return Err(machine_decl_refusal(d.span));
+                }
+                name_ok(machine, d.name, d.span)?;
             }
             Declaration::Refines(d) => {
-                return Err(machine_decl_refusal(file.profile, "refines", d.span));
+                if !machine {
+                    return Err(machine_decl_refusal(d.span));
+                }
+                name_ok(machine, d.name, d.span)?;
             }
             Declaration::Model(m) => {
                 name_ok(machine, m.name, m.span)?;
@@ -5643,32 +5848,17 @@ fn refines_row_names<'r, 'a>(row: &'r RefinesRow<'a>) -> Box<dyn Iterator<Item =
     }
 }
 
-/// The refusal of a `machine` or `refines` declaration that reaches the checker
-/// (VER04y 2).  Out of profile it is W0814.  In `profile machine` it is the
-/// *fail-closed* refusal of slice 2, which parses the declarations and leaves their
-/// checking to slice 3: W0815 for a `machine`, W0816 for a `refines`.
+/// The refusal of a `machine` or `refines` declaration out of its profile (VER04y 2):
+/// W0814.  Inside `profile machine` the declarations are checked by the machine pass,
+/// so this function is only reached for another profile.
 ///
 /// ```text
 /// profile hardware / algorithm / pure    W0814  construct needs `profile machine`
-/// profile machine                        W0815 / W0816  not checked yet (slice 3)
 /// ```
-fn machine_decl_refusal(profile: Profile, which: &str, span: (usize, usize)) -> CheckerError {
-    if profile != Profile::Machine {
-        return CheckerError {
-            code: DiagnosticCode::W0814,
-            kind: CheckerErrorKind::ProfileRefusal("construct needs `profile machine`".to_string()),
-            span,
-        };
-    }
+fn machine_decl_refusal(span: (usize, usize)) -> CheckerError {
     CheckerError {
-        code: if which == "machine" {
-            DiagnosticCode::W0815
-        } else {
-            DiagnosticCode::W0816
-        },
-        kind: CheckerErrorKind::ProfileRefusal(format!(
-            "`{which}` declarations are parsed but not yet checked (VER04y slice 3)"
-        )),
+        code: DiagnosticCode::W0814,
+        kind: CheckerErrorKind::ProfileRefusal("construct needs `profile machine`".to_string()),
         span,
     }
 }
@@ -5800,6 +5990,19 @@ pub fn check_warrant<'a>(file: &'a WarrantFile<'a>) -> Result<CheckedWarrantModu
 /// `profile` is W0808.
 pub fn check_hardware<'a>(file: &'a WarrantFile<'a>) -> Result<CheckedWarrantModule, CheckerError> {
     Checker::new_hardware(file, CheckerLimits::default()).check()
+}
+
+/// [`check_hardware`] with explicit machine limits (VER04y 9): the leaf-bit limits of a
+/// state and of an input or output type, and the largest `steps`.  A limit above its
+/// ceiling is W0602.
+pub fn check_hardware_with_machine_limits<'a>(
+    file: &'a WarrantFile<'a>,
+    limits: CheckerLimits,
+    machine_limits: MachineLimits,
+) -> Result<CheckedWarrantModule, CheckerError> {
+    Checker::new_hardware(file, limits)
+        .with_machine_limits(machine_limits)
+        .check()
 }
 
 /// Convenience driver to check an admitted Warrant AST with custom limits.
