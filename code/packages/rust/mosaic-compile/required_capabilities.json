@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/mosaic-compile",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the CLI spec JSON (code/specs/mosaic-compile.json, located by upward root search) through cli-builder's spec loader, the caller-named .mil/.mll/.msl inputs, and probes argument paths with fs::metadata during positional resolution. The root search also issues existence probes up the tree."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "Writes emitted backend sources to the caller-named output paths."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "Creates missing output parent directories (create_dir_all) before writing emitted sources."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "MOSAIC_STYLE_FINDINGS",
+      "justification": "When set to \"1\", enables extra style findings output."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "process working directory and executable path",
+      "justification": "find_root reads std::env::current_dir and std::env::current_exe (no narrower category exists in schema v1) as the two upward-search starting points for the repo sentinel; no other process state is consulted."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Emits compiled JSON, backend listings, and --help/--version text to stdout, diagnostics to stderr (no stderr category exists in schema v1)."
+    }
+  ],
+  "justification": "CLI compiler driver: argv carries the subcommand, flags, and file paths (no argv category exists); no standard-input reads, no network, no process spawning (ExitCode only), no clock, randomness, threads, or FFI. Tests-only I/O (temp_dir fixtures, remove_dir_all cleanup) is not declared."
+}
