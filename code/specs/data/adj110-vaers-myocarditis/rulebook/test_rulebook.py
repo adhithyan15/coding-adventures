@@ -8,6 +8,7 @@ is ``rulebook/equivalence.py``, and its results are in ``results/rulebook_equiva
 
 from __future__ import annotations
 
+import dataclasses
 import os
 import sys
 
@@ -183,14 +184,52 @@ def test_compare_is_exact_and_refuses_other_units():
         C.compare("not verified")
 
 
+@pytest.mark.parametrize("bad", ["C0", "c0), evil(x", "", "0c"])
+def test_lower_cmp_checks_the_document_atom(bad):
+    with pytest.raises(ValueError):
+        C.lower_cmp(bad, [("n3", "n4", "gt")])
+
+
+@pytest.mark.parametrize("fact", [("n3), evil(x", "n4", "gt"), ("n3", "e4", "gt"), ("n3", "n4", "gt), evil(x")])
+def test_lower_cmp_checks_ids_and_the_relation(fact):
+    """The ids and the relation are checked again before they reach program text (PG-3
+    security review), as the document atom is."""
+    assert C.lower_cmp("c0", [("n3", "n4", "gt")]) == ["relate cmp(c0, n3, n4, gt)"]
+    with pytest.raises(ValueError):
+        C.lower_cmp("c0", [fact])
+
+
 def test_grade_from_a_verified_graph():
     d = R.from_verified(troponin_graph(), "twelve_plus", C.compare(troponin_graph()))
     assert d["myocarditis"] == "subclinical_probable"
     assert {("trop_above", "n2"), ("trop_value", "n3"), ("trop_limit", "n4")} <= d["support"]
 
 
+def test_a_sectioned_graph_grades_as_its_flat_graph():
+    """PG-1.1: the same mentions under a ``lab_data`` Section (README 5.3 layout) give the
+    same grade, support and comparisons; the Section is structure, not evidence."""
+    header = b"LAB_DATA:\n"
+    doc = header + DOC + b"\n"
+    shift = len(header)
+    flat = troponin_graph()
+    nodes = [P.Node("n0", "Document", "document", (), origin="structural"),
+             P.Node("n9", "Section", "lab_data", ((shift, shift + len(DOC)),), origin="structural")]
+    nodes += [dataclasses.replace(n, spans=tuple((s + shift, e + shift) for s, e in n.spans))
+              for n in flat.graph.nodes if n.kind != "Document"]
+    edges = [dataclasses.replace(e, src="n9") if e.id == "e0" else
+             dataclasses.replace(e, cue_spans=tuple((s + shift, t + shift) for s, t in e.cue_spans))
+             for e in flat.graph.edges]
+    edges.append(P.Edge("e9", "Contains", "n0", "n9", origin="structural"))
+    r = V.verify(P.dumps(P.Graph.for_document(doc, nodes, edges)), doc, S.SCHEMA)
+    assert r.ok, r.failures
+    sectioned = R.from_verified(r.verified, "twelve_plus", C.compare(r.verified))
+    assert sectioned == R.from_verified(flat, "twelve_plus", C.compare(flat))
+    assert C.compare(r.verified) == C.compare(flat)
+
+
 def test_schema_vocabulary_is_closed_and_disjoint():
     assert S.SCHEMA.kind_of("troponin_test") == "Fact" and S.SCHEMA.kind_of("result_value") == "Quantity"
+    assert S.SCHEMA.kind_of("lab_data") == "Section" and S.SCHEMA.types["Section"] == frozenset(S.SECTIONS)
     assert len(set(S.MENTIONS)) == len(S.MENTIONS)
 
 

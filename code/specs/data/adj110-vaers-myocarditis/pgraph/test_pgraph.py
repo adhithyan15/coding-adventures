@@ -234,6 +234,194 @@ def test_v4_one_contains_tree():
     assert "V4" in run(graph(edges=edges)).checks_failed()
 
 
+# ---------------------------------------------------------------------------------------
+# Sections (PG-1.1): Document -> Section -> Sentence -> mention, over a document laid out
+# as ADJ110 5.3 lays out a report: each field under a header line, an empty field kept
+# as its header only (and given no Section node).
+# ---------------------------------------------------------------------------------------
+
+DOC_S = (b"SYMPTOM_TEXT:\nChest pain began.\n\nLAB_DATA:\nTroponin was 0.04 ng/mL.\n\nHISTORY:\n\n\n"
+         b"CUR_ILL:\nNone reported.\n")
+SECTION_TYPES = frozenset({"symptom_text", "lab_data", "history", "cur_ill"})
+SCHEMA_S = P.Schema(name="tests", types={**SCHEMA.types, "Section": SECTION_TYPES}, rels=SCHEMA.rels,
+                    functional=SCHEMA.functional)
+
+
+def _field(text: bytes) -> tuple[int, int]:
+    return sp(text, DOC_S)
+
+
+F1, F2, F3 = _field(b"Chest pain began."), _field(b"Troponin was 0.04 ng/mL."), _field(b"None reported.")
+
+
+def s_nodes() -> list[P.Node]:
+    return [
+        P.Node("n0", "Document", "document", (), origin="structural"),
+        P.Node("n1", "Section", "symptom_text", (F1,), origin="structural"),
+        P.Node("n2", "Sentence", "sentence", (F1,), origin="structural"),
+        P.Node("n3", "Fact", "chest_pain", (sp(b"Chest pain", DOC_S),)),
+        P.Node("n4", "Section", "lab_data", (F2,), origin="structural"),
+        P.Node("n5", "Sentence", "sentence", (F2,), origin="structural"),
+        P.Node("n6", "Fact", "troponin_test", (sp(b"Troponin", DOC_S),)),
+        P.Node("n7", "Quantity", "troponin_value", (sp(b"0.04 ng/mL", DOC_S),),
+               value={"t": "quantity", "mag": "0.04", "unit": "ng_per_ml"}),
+        P.Node("n8", "Section", "cur_ill", (F3,), origin="structural"),
+        P.Node("n9", "Sentence", "sentence", (F3,), origin="structural"),
+        P.Node("n10", "Uncertainty", "untyped", (sp(b"None", DOC_S),), polarity="Uncertain"),
+    ]
+
+
+S_CONTAINS = [("n0", "n1"), ("n1", "n2"), ("n2", "n3"), ("n0", "n4"), ("n4", "n5"), ("n5", "n6"), ("n5", "n7"),
+              ("n0", "n8"), ("n8", "n9"), ("n9", "n10")]
+
+
+def s_edges() -> list[P.Edge]:
+    edges = [P.Edge(f"e{i}", "Contains", a, b, origin="structural") for i, (a, b) in enumerate(S_CONTAINS)]
+    return edges + [P.Edge("e10", "result_of", "n6", "n7", (sp(b"was", DOC_S),))]
+
+
+def s_run(nodes=None, edges=None, schema: P.Schema = SCHEMA_S) -> V.Report:
+    g = P.Graph.for_document(DOC_S, s_nodes() if nodes is None else nodes, s_edges() if edges is None else edges)
+    return V.verify(P.dumps(g), DOC_S, schema)
+
+
+def s_swap_node(nid: str, **kw) -> list[P.Node]:
+    return [dataclasses.replace(n, **kw) if n.id == nid else n for n in s_nodes()]
+
+
+def s_swap_edge(eid: str, **kw) -> list[P.Edge]:
+    return [dataclasses.replace(e, **kw) if e.id == eid else e for e in s_edges()]
+
+
+def test_a_sectioned_graph_passes_and_its_headers_are_unaccounted():
+    r = s_run()
+    assert r.ok, r.failures
+    # V9: a Section is structural, not a mention, so its bytes are not "accounted for":
+    # the header lines and separators stay in the measure, with the gaps between mentions.
+    mention = set()
+    for n in s_nodes():
+        if n.kind in P.MENTION_KINDS:
+            for s, e in n.spans:
+                mention.update(range(s, e))
+    assert r.unaccounted_bytes == len(DOC_S) - len(mention)
+    headers = len(b"SYMPTOM_TEXT:\n") + len(b"\n\nLAB_DATA:\n") + len(b"\n\nHISTORY:\n\n\nCUR_ILL:\n") + 1
+    assert r.unaccounted_bytes > headers
+
+
+def test_a_section_lowers_as_a_node_and_its_contains_edges():
+    lines = L.lower(s_run().verified, "c0")
+    assert "relate node(c0, n4, lab_data, affirmed, present, structural)" in lines
+    assert "relate edge(c0, e3, contains, n0, n4, structural)" in lines      # Document -> Section
+    assert "relate edge(c0, e4, contains, n4, n5, structural)" in lines      # Section -> Sentence
+    # canonical order is by (start, end, id) as for every node: "Chest pain" ends before
+    # its field, and a Section comes before a Sentence over the same bytes by id number
+    obj = json.loads(P.dumps(P.Graph.for_document(DOC_S, s_nodes(), s_edges())))
+    assert [n["id"] for n in obj["nodes"][:4]] == ["n0", "n3", "n1", "n2"]
+
+
+def test_sections_are_structural_spans_not_mentions():
+    assert "Section" in P.KINDS and "Section" not in P.MENTION_KINDS | P.WORD_KINDS | P.VALUE_KINDS
+    # a field cut at its byte cap may end inside a word: not a V2 failure for a Section
+    cut = s_swap_node("n8", spans=((F3[0], F3[1] - 3),))           # "None report"
+    nodes = [dataclasses.replace(n, spans=((F3[0], F3[1] - 3),)) if n.id == "n9" else n for n in cut]
+    assert s_run(nodes).ok
+    assert s_run(edges=[e for e in s_edges() if e.dst != "n9" and e.src != "n9"],
+                 nodes=[n for n in s_nodes() if n.id not in ("n9", "n10")]).ok   # an empty Section is fine
+    assert_only(s_run(s_swap_node("n4", spans=())), "V4")                      # a Section has a span
+    assert_only(s_run(s_swap_node("n4", value={"t": "date", "y": 2021, "m": 5, "d": 3})), "V7")
+
+
+def test_v4_a_section_outside_its_document():
+    assert_only(s_run(edges=[e for e in s_edges() if e.id != "e3"]), "V4")           # not in the tree
+    assert_only(s_run(edges=s_swap_edge("e3", src="n2")), "V4")                      # under a Sentence
+    assert_only(s_run(edges=s_swap_edge("e3", src="n3")), "V4")                      # under a mention
+    assert_only(s_run(s_swap_node("n8", spans=((F3[0], len(DOC_S) + 5),))), "V1")    # past the end of D
+
+
+def test_v4_a_sentence_crossing_two_sections():
+    across = (F1[0], F2[1])
+    assert_only(s_run(s_swap_node("n2", spans=(across,))), "V4")
+    assert_only(s_run(s_swap_node("n5", spans=((F1[0], F2[1]),))), "V4")
+
+
+def test_v4_sections_throughout_or_not_at_all():
+    assert_only(s_run(edges=s_swap_edge("e4", src="n0")), "V4")       # one Sentence straight off the Document
+    # the other way round: the flat PG-1 fixture with a Section around its first sentence only
+    nodes = base_nodes() + [P.Node("n11", "Section", "symptom_text", (S1,), origin="structural")]
+    edges = swap_edge("e0", dst="n11") + [P.Edge("e99", "Contains", "n11", "n1", origin="structural")]
+    r = run(graph(nodes, edges), schema=SCHEMA_S)
+    assert r.checks_failed() == {"V4"} and any("outside every Section" in f.message for f in r.failures)
+    # its second sentence in a Section too: valid again
+    nodes += [P.Node("n12", "Section", "lab_data", (S2,), origin="structural")]
+    edges = [e for e in edges if e.id != "e4"] + [P.Edge("e98", "Contains", "n0", "n12", origin="structural"),
+                                                 P.Edge("e97", "Contains", "n12", "n5", origin="structural")]
+    assert run(graph(nodes, edges), schema=SCHEMA_S).ok
+    assert run(graph(), schema=SCHEMA_S).ok                            # and no Section at all is fine
+
+
+def test_v4_sections_do_not_overlap():
+    assert_only(s_run(s_swap_node("n1", spans=((F1[0], F2[1]),))), "V4")   # n1 swallows n4
+    assert_only(s_run(s_swap_node("n4", spans=((F1[0], F2[1]),))), "V4")   # n4 starts inside n1
+    # two Sections over the same bytes
+    nodes = s_nodes() + [P.Node("n11", "Section", "history", (F3,), origin="structural")]
+    edges = s_edges() + [P.Edge("e11", "Contains", "n0", "n11", origin="structural")]
+    assert_only(s_run(nodes, edges), "V4")
+    # touching is not overlapping: [a, b) and [b, c)
+    touching = s_swap_node("n1", spans=((F1[0], F2[0]),))
+    assert s_run(touching).ok
+
+
+def test_v4_a_section_under_a_section():
+    assert "V4" in s_run(edges=s_swap_edge("e3", src="n1")).checks_failed()
+    # nested cleanly inside its parent: still V4 (a Section cannot contain a Section)
+    nodes = s_nodes() + [P.Node("n11", "Section", "history", (F2,), origin="structural")]
+    edges = s_swap_edge("e4", src="n11") + [P.Edge("e11", "Contains", "n4", "n11", origin="structural")]
+    r = s_run(nodes, edges)
+    assert r.checks_failed() == {"V4"}
+    assert any("a Section cannot contain a Section" in f.message for f in r.failures)
+    assert_only(s_run(edges=s_swap_edge("e5", src="n4")), "V4")               # a Section cannot hold a Fact
+
+
+def test_v5_a_section_type_outside_the_schema():
+    assert_only(s_run(s_swap_node("n4", type="labs")), "V5")
+    assert_only(s_run(s_swap_node("n4", type="sentence")), "V5")              # another kind's word
+    assert s_run(schema=SCHEMA).checks_failed() == {"V5"}                       # a schema with no Sections
+
+
+@pytest.mark.parametrize("sections,found", [
+    ([], []),
+    ([("n1", [(0, 10)]), ("n2", [(10, 20)])], []),                          # touching
+    ([("n1", [(0, 10)]), ("n2", [(5, 20)])], [(0, 1, 5, 20)]),
+    ([("n1", [(0, 30)]), ("n2", [(5, 10)]), ("n3", [(12, 14)])], [(0, 1, 5, 10), (0, 2, 12, 14)]),
+    ([("n1", [(0, 10), (5, 20)])], []),                                     # one Section's own spans
+    ([("n1", [(0, 10), (5, 20)]), ("n2", [(15, 16)])], [(0, 1, 15, 16)]),
+    ([("n1", [(0, 10)]), ("n1", [(0, 10)])], [(0, 1, 0, 10)]),              # a duplicated id is two nodes
+    ([("n1", [(3, 3)]), ("n2", [(2, 4)])], []),                             # an empty span (V1) is skipped
+])
+def test_overlapping_sections_sweep(sections, found):
+    """Each item is (earlier node, later node, the later node's span), by node index."""
+    nodes = [P.Node(i, "Section", "lab_data", tuple(spans)) for i, spans in sections]
+    nodes.append(P.Node("n9", "Sentence", "sentence", ((0, 99),)))         # other kinds are ignored
+    assert V.overlapping_sections(nodes) == found
+
+
+def test_many_overlapping_sections_cost_one_sort_and_capped_messages():
+    import time
+
+    doc = b"x " * 50000
+    n = 20000
+    nodes = [P.Node("n0", "Document", "document", (), origin="structural")]
+    nodes += [P.Node(f"n{i}", "Section", "lab_data", ((0, len(doc)),), origin="structural") for i in range(1, n)]
+    edges = [P.Edge(f"e{i}", "Contains", "n0", f"n{i}", origin="structural") for i in range(1, n)]
+    raw = P.dumps(graph(nodes, edges, doc))
+    t = time.perf_counter()
+    r = V.verify(raw, doc, SCHEMA_S, limits=P.Limits(max_bytes=len(raw)))
+    assert time.perf_counter() - t < 10
+    assert r.checks_failed() == {"V4"}
+    v4 = [f for f in r.failures if f.check == "V4"]
+    assert len(v4) == V.MAX_MESSAGES_PER_CHECK + 1 and v4[-1].message.startswith(f"... and {n - 2 - 64} more V4")
+
+
 def test_v5_vocabulary_and_schema():
     assert_only(run(graph(swap_node("n6", type="myocarditis"))), "V5")             # type not in the vocabulary
     assert "V5" in run(graph(swap_node("n6", kind="Entity"))).checks_failed()     # a Fact type on an Entity
@@ -358,10 +546,75 @@ def test_every_failure_is_reported_at_once():
     {"types": {}, "rels": {"same_as": frozenset()}},                                          # collides with SameAs
     {"types": {}, "rels": {"Has-Dash": frozenset()}},
     {"types": {}, "rels": {}, "functional": (frozenset({"nope"}),)},
+    # functional groups: empty, repeated, overlapping (PG-3 security review)
+    {"types": {}, "rels": {"r": frozenset()}, "functional": (frozenset(),)},
+    {"types": {}, "rels": {"r": frozenset()}, "functional": (frozenset({"r"}), frozenset({"r"}))},
+    {"types": {}, "rels": {"r": frozenset(), "s": frozenset()}, "functional": (frozenset({"r", "s"}), frozenset({"s"}))},
 ])
 def test_schema_rejects_bad_vocabularies(kw):
     with pytest.raises(ValueError):
         P.Schema(name="bad", **kw)
+
+
+def _sized_schema(words: int = 1, rels: int = 1, pairs: int = 1, groups: int = 0) -> P.Schema:
+    return P.Schema(name="t", types={"Fact": frozenset(f"w{i}" for i in range(words))},
+                    rels={f"r{i}": frozenset((f"a{j}", f"b{i}") for j in range(pairs)) for i in range(rels)},
+                    functional=tuple(frozenset({f"r{i}"}) for i in range(groups)))
+
+
+@pytest.mark.parametrize("field,cap", [("words", P.SCHEMA_MAX_TYPE_WORDS), ("rels", P.SCHEMA_MAX_RELATIONS),
+                                       ("pairs", P.SCHEMA_MAX_RELATION_PAIRS // 64),
+                                       ("groups", P.SCHEMA_MAX_FUNCTIONAL_GROUPS)])
+def test_schema_sizes_are_capped(field, cap):
+    """Each cap admits its limit and refuses one more (the same caps as the Rust crate)."""
+    def make(n):
+        kw = {field: n}
+        if field == "pairs":
+            kw["rels"] = 64
+        if field == "groups":
+            kw["rels"] = n
+        return _sized_schema(**kw)
+    make(cap)
+    with pytest.raises(ValueError, match="at most"):
+        make(cap + 1)
+
+
+def test_schema_group_of_maps_each_functional_relation_to_its_group():
+    s = P.Schema(name="t", types={}, rels={"r": frozenset(), "Before": frozenset(), "After": frozenset()},
+                 functional=(frozenset({"r"}), frozenset({"Before", "After"})))
+    assert s.group_of == {"r": 0, "Before": 1, "After": 1}
+    assert s == P.Schema.from_json(s.to_json())                  # derived, so not compared
+
+
+def test_functional_failures_come_by_group_then_node():
+    s = P.Schema(name="t", types=dict(SCHEMA.types), rels=dict(SCHEMA.rels),
+                 functional=(frozenset({"result_of"}), frozenset({"at_time", "about_subject"})))
+    n = len(base_edges())
+    extra = [P.Edge(f"e{n}", "result_of", "n2", "n3", (sp(b"was"),)),
+             P.Edge(f"e{n + 1}", "about_subject", "n2", "n8", origin="inferred")]
+    r = run(graph(edges=base_edges() + extra), schema=s)
+    assert [f.message for f in r.failures if f.check == "V5"] == [
+        "node n2: 2 edges from single-valued group 0 (result_of, ...)",
+        "node n2: 2 edges from single-valued group 1 (about_subject, ...)",
+    ]
+
+
+def test_failure_messages_are_capped_per_check():
+    """200 V1 failures keep 64 messages and one summary, the same text as Rust's; the code
+    set and the V9 measure stay exact."""
+    far = len(DOC) + 10
+    def with_bad(k):
+        nodes = base_nodes() + [P.Node(f"n{1000 + i}", "Discarded", "boilerplate", ((far, far + 1),), origin="structural")
+                                for i in range(k)]
+        edges = base_edges() + [P.Edge(f"e{1000 + i}", "Contains", "n0", f"n{1000 + i}", origin="structural")
+                                for i in range(k)]
+        return run(graph(nodes, edges))
+    r = with_bad(200)
+    assert r.checks_failed() == {"V1"}
+    assert len(r.failures) == V.MAX_MESSAGES_PER_CHECK + 1
+    assert r.failures[-1].message == "... and 136 more V1 failures (64 messages are kept per check)"
+    assert r.unaccounted_bytes == run(graph()).unaccounted_bytes
+    assert len(with_bad(64).failures) == 64                        # at the cap: no summary
 
 
 def test_schema_kind_of():
@@ -425,6 +678,35 @@ def test_lowering_refuses_unverified_graphs_and_bad_atoms():
     for bad in ("C0", "c0) relate x(", "", "0c"):
         with pytest.raises(ValueError):
             L.lower(v, bad)
+
+
+@pytest.mark.parametrize("change,slot", [
+    ({"node": {"type": "x), evil(y"}}, "node type"),
+    ({"node": {"polarity": "Affirmed), evil(y"}}, "polarity"),
+    ({"node": {"polarity": "Inherit"}}, "polarity"),
+    ({"node": {"modality": "present"}}, "modality"),
+    ({"node": {"origin": "guessed"}}, "origin"),
+    ({"node": {"id": "n2), evil(y"}}, "node id"),
+    ({"node": {"value": {"t": "quantity", "mag": "1), evil(y", "unit": "ng_per_ml"}}}, "magnitude"),
+    ({"node": {"value": {"t": "duration", "n": "1e5", "unit": "days"}}}, "magnitude"),
+    ({"edge": {"rel": "r), evil(y"}}, "relation"),
+    ({"edge": {"dst": "n3), evil(y"}}, "edge endpoint"),
+    ({"edge": {"id": "e1x"}}, "edge id"),
+    ({"edge": {"id": "e011"}}, "edge id"),
+    ({"node": {"id": "n03"}}, "node id"),
+])
+def test_lowering_checks_every_token_without_trusting_the_verifier(change, slot):
+    """Defence in depth (PG-3 security review): a ``Verified`` made without ``verify``
+    (Python cannot stop that; Rust's control build can, by skipping V5) still cannot get a
+    token past its slot's whitelist into program text."""
+    g = graph()
+    nodes = [dataclasses.replace(n, **change["node"]) if n.id == "n3" else n for n in g.nodes] \
+        if "node" in change else list(g.nodes)
+    edges = [dataclasses.replace(e, **change["edge"]) if e.rel == "result_of" else e for e in g.edges] \
+        if "edge" in change else list(g.edges)
+    forged = V.Verified(dataclasses.replace(g, nodes=tuple(nodes), edges=tuple(edges)), "0" * 64, 0, "test")
+    with pytest.raises(ValueError, match=f"^{slot} "):
+        L.lower(forged, "c0")
 
 
 def test_ir_names_lower_to_snake_case():
@@ -631,3 +913,99 @@ def test_an_exception_in_a_check_is_a_failure_not_a_crash():
 
     r = V.verify(P.dumps(graph()), DOC, SCHEMA, read_value=boom)
     assert not r.ok and r.checks_failed() == {"V8"}
+
+
+# ---------------------------------------------------------------------------------------
+# PG-3: rules pinned down so the Rust implementation can match Python on every input
+# ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("big", [1 << 63, -(1 << 63) - 1, 10 ** 30])
+def test_v8_integers_outside_64_bits(big):
+    o = json.loads(P.dumps(graph()))
+    o["nodes"][2]["spans"][0][1] = big
+    assert_only(V.verify(json.dumps(o, sort_keys=True, separators=(",", ":")).encode(), DOC, SCHEMA), "V8")
+
+
+def test_the_64_bit_extremes_still_parse_and_fail_v1():
+    for edge in ((1 << 63) - 1, -(1 << 63)):
+        o = json.loads(P.dumps(graph()))
+        o["edges"][0]["cue_spans"] = [[0, edge]] if edge > 0 else [[edge, 1]]
+        o["edges"][0]["origin"] = "structural"
+        r = V.verify(json.dumps(o, sort_keys=True, separators=(",", ":")).encode(), DOC, SCHEMA)
+        assert r.checks_failed() == {"V1"}
+
+
+@pytest.mark.parametrize("field", ["type", "kind", "id", "polarity"])
+def test_v8_a_lone_surrogate_is_not_text(field):
+    raw = P.dumps(graph()).replace(f'"{field}":"'.encode(), f'"{field}":"\\ud800'.encode(), 1)
+    assert_only(V.verify(raw, DOC, SCHEMA), "V8")
+
+
+def test_a_surrogate_pair_is_one_character():
+    raw = P.dumps(graph()).replace(b'"type":"troponin_test"', b'"type":"\\ud83d\\ude00"')
+    assert V.verify(raw, DOC, SCHEMA).checks_failed() == {"V5"}      # written back as the same escapes
+
+
+@pytest.mark.parametrize("ident, number", [("n12", 12), ("e0", 0), ("n05", 5), ("x7", 7), ("n" + "9" * 40, int("9" * 40))])
+def test_id_number(ident, number):
+    assert P.id_number(ident) == number
+
+
+@pytest.mark.parametrize("ident", ["n", "", "n-1", "n+1", "n 1", "n1_0", "n\u0665", "n1.0"])
+def test_id_number_refuses_anything_but_ascii_digits(ident):
+    with pytest.raises(ValueError):
+        P.id_number(ident)
+
+
+def test_an_id_without_a_number_has_no_canonical_form():
+    nodes = swap_node("n10", id="n-1")
+    edges = swap_edge("e9", dst="n-1")
+    with pytest.raises(ValueError):
+        P.dumps(graph(nodes, edges))
+    raw = P.dumps(graph(nodes[:-1], edges))            # without the node, an edge may still name it
+    assert V.verify(raw, DOC, SCHEMA).checks_failed() == {"V3"}
+
+
+def test_schema_json_round_trip():
+    text = SCHEMA.to_json()
+    assert P.Schema.from_json(text) == SCHEMA
+    assert P.Schema.from_json(text).to_json() == text
+    assert text.endswith("}\n") and '"functional": [["result_of"]]' in text
+
+
+@pytest.mark.parametrize("text", [
+    "[]", '{"name":"x"}', '{"name":"x","types":{},"rels":{},"functional":[],"extra":1}',
+    '{"name":"x","name":"y","types":{},"rels":{},"functional":[]}',
+    '{"name":1,"types":{},"rels":{},"functional":[]}',
+    '{"name":"x","types":[],"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a","a"]},"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":[1]},"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":{}},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a"]]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a","a"],["a","a"]]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a",1]]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":["ab"]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{},"functional":[["r"]]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{},"functional":[["r","r"]]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"Contains":[]},"functional":[]}',
+    '{"name":"x","types":{"Phrase":["a"]},"rels":{},"functional":[]}',
+    '{"name":"X-1","types":{},"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[]},"functional":[]}',
+])
+def test_schema_from_json_is_strict(text):
+    if text.endswith('"rels":{"r":[]},"functional":[]}'):
+        assert P.Schema.from_json(text).rels == {"r": frozenset()}         # an empty relation is allowed
+        return
+    with pytest.raises(ValueError):
+        P.Schema.from_json(text)
+
+
+@pytest.mark.parametrize("text", [
+    "[" * 200000 + "]" * 200000,                                         # a RecursionError before the cap
+    '{"name":"x","types":{},"rels":{},"functional":[],"pad":"' + "a" * (1 << 20) + '"}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a","\\ud800"]]},"functional":[]}',
+    '{"name":"x\ud800","types":{},"rels":{},"functional":[]}',          # a str that is not UTF-8
+])
+def test_schema_from_json_caps_and_unicode_raise_value_error(text):
+    with pytest.raises(ValueError):
+        P.Schema.from_json(text)
