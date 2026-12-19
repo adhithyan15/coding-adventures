@@ -1,0 +1,22 @@
+{
+  "comment": "Digests and sizes of owner-supplied files. No data. Code refuses any file not listed here (README 2.1). The zip was re-packed on macOS: the __MACOSX/ AppleDouble members are metadata and are never read; only the three CSV members below are.",
+  "zips": {
+    "2021VAERSData.zip": {
+      "year": "2021",
+      "bytes": 185928987,
+      "sha256": "237b84048f585c94120efbdb2ca1702d4cd75d7603400e593fba622be84834d8",
+      "members": {
+        "2021VAERSData/2021VAERSDATA.csv": 663364628,
+        "2021VAERSData/2021VAERSSYMPTOMS.csv": 83433627,
+        "2021VAERSData/2021VAERSVAX.csv": 61468035
+      }
+    }
+  },
+  "documents": {
+    "mmwr-mm7027e2.pdf": {
+      "what": "Gargano JW et al. MMWR 2021;70(27):977-982 (Table 1: case definitions). Not committed.",
+      "bytes": 275100,
+      "sha256": "bc42217de217a52b17ae3c1ab4c7d87e9e7658e4951ae0b307b9045f12283183"
+    }
+  }
+}

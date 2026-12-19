@@ -17,7 +17,6 @@ from lexer import Token, TokenType
 
 from typescript_parser import create_typescript_parser, parse_typescript
 
-
 # ============================================================================
 # Helpers
 # ============================================================================
@@ -245,6 +244,78 @@ class TestVersionParameter:
         parser = create_typescript_parser("var x = 1;", "ts1.0")
         ast = parser.parse()
         assert ast.rule_name == "program"
+
+
+class TestTs58TemplateLiterals:
+    """Test ts5.8 template literals with and without substitutions.
+
+    The ts5.8 lexer uses lexer modes to split a template literal at each
+    ``${ ... }`` substitution::
+
+        source           tokens
+        ---------------  ----------------------------------------------------
+        `plain`          TEMPLATE_NO_SUB
+        `a${b}c`         TEMPLATE_HEAD  b  TEMPLATE_TAIL
+        `a${b}c${d}e`    TEMPLATE_HEAD  b  TEMPLATE_MIDDLE  d  TEMPLATE_TAIL
+        `${a}${b}`       TEMPLATE_HEAD  a  TEMPLATE_MIDDLE  b  TEMPLATE_TAIL
+
+    Every substitution is followed by MIDDLE or TAIL, so the grammar has to
+    read one more expression before the closing TEMPLATE_TAIL::
+
+        template_literal = TEMPLATE_NO_SUB
+                         | TEMPLATE_HEAD { expression TEMPLATE_MIDDLE }
+                           expression TEMPLATE_TAIL ;
+
+    The old rule (``TEMPLATE_HEAD { template_span } TEMPLATE_TAIL``, with
+    ``template_span = expression TEMPLATE_MIDDLE``) dropped that last
+    expression, so every template with a substitution failed to parse.
+    """
+
+    @staticmethod
+    def _template_token_types(source: str) -> list[str]:
+        """Parse ``source`` with ts5.8 and return its template's token types."""
+        ast = parse_typescript(source, "ts5.8")
+        assert ast.rule_name == "program"
+        templates = find_nodes(ast, "template_literal")
+        assert len(templates) == 1, f"expected 1 template_literal, got {len(templates)}"
+        return [_type_name(t) for t in find_tokens(templates[0])]
+
+    def test_one_substitution(self) -> None:
+        """``let x = `a${b}c`;`` — HEAD, one expression, TAIL."""
+        types = self._template_token_types("let x = `a${b}c`;")
+        assert types == ["TEMPLATE_HEAD", "NAME", "TEMPLATE_TAIL"]
+
+    def test_two_substitutions(self) -> None:
+        """``let y = `a${b}c${d}e`;`` — a MIDDLE between the two expressions."""
+        types = self._template_token_types("let y = `a${b}c${d}e`;")
+        assert types == [
+            "TEMPLATE_HEAD",
+            "NAME",
+            "TEMPLATE_MIDDLE",
+            "NAME",
+            "TEMPLATE_TAIL",
+        ]
+
+    def test_no_substitution(self) -> None:
+        """``let z = `plain`;`` — a single TEMPLATE_NO_SUB token."""
+        types = self._template_token_types("let z = `plain`;")
+        assert types == ["TEMPLATE_NO_SUB"]
+
+    def test_only_substitutions(self) -> None:
+        """``let w = `${a}${b}`;`` — no literal text around the expressions."""
+        types = self._template_token_types("let w = `${a}${b}`;")
+        assert types == [
+            "TEMPLATE_HEAD",
+            "NAME",
+            "TEMPLATE_MIDDLE",
+            "NAME",
+            "TEMPLATE_TAIL",
+        ]
+
+
+def _type_name(token: Token) -> str:
+    """Return a token's type name, whether it is a string or a ``TokenType``."""
+    return token.type if isinstance(token.type, str) else token.type.name
 
 
 @contextmanager
