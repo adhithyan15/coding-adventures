@@ -716,15 +716,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -733,14 +812,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -752,9 +845,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -763,6 +857,33 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1067,8 +1188,19 @@ fn acceptance_probe(seed: u64, tys: &[Ty], admit: Admit) -> Result<(), String> {
     acceptance_verdict(admitted, ACCEPT_PROBE)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1079,6 +1211,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let rescue = tys.iter().all(|t| exact_support(*t)) && within_budget(tys);
     let pool: std::cell::RefCell<Option<Vec<Vec<V>>>> = std::cell::RefCell::new(None);
     let probed = Cell::new(false);
@@ -1102,8 +1235,6 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
             let mut slot = pool.borrow_mut();
             let set = slot.get_or_insert_with(|| {
                 let set = admissible_set(tys, admit);
-                // Rescued cases repeat members of a small set: say how small, so
-                // the case count is not read as that many distinct cases.
                 eprintln!(
                     "# property {tag}: rescued by enumeration, {} distinct admissible case(s)",
                     set.len()
@@ -1125,7 +1256,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         shrink_vals,
     );
     let stats = Stats {
@@ -1134,7 +1265,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1163,15 +1317,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1186,6 +1346,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1194,16 +1355,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1215,12 +1390,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1277,6 +1485,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -1481,73 +1695,409 @@ fn negctl_result(caught: Vec<&str>, fault: &str) -> (Verdict, Stats, String) {
 // ---------------------------------------------------------------------------
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_add32_wraps(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_add32_wraps(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_add32_wraps("add32", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_add32(&[], &[V::Fixed(F::U32, 4294967295i128), V::Fixed(F::U32, 1i128)], fault)) == V::Fixed(F::U32, 0i128))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_add32_wraps(fault: Fault) -> bool {
-    V::Bool(op_add32(&[], &[V::Fixed(F::U32, 4294967295i128), V::Fixed(F::U32, 1i128)], fault) == V::Fixed(F::U32, 0i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_add32_wraps(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_sub8_wraps_below_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_sub8_wraps_below_zero(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_sub8_wraps_below_zero("sub8", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_sub8(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)], fault)) == V::Fixed(F::U8, 255i128))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_sub8_wraps_below_zero(fault: Fault) -> bool {
-    V::Bool(op_sub8(&[], &[V::Fixed(F::U8, 0i128), V::Fixed(F::U8, 1i128)], fault) == V::Fixed(F::U8, 255i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_sub8_wraps_below_zero(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_lt_i32_is_signed(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_lt_i32_is_signed(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_lt_i32_is_signed("lt_i32", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_lt_i32(&[], &[V::neg(&V::Fixed(F::I32, 1i128)), V::Fixed(F::I32, 0i128)], fault)) == V::Bool(true))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_lt_i32_is_signed(fault: Fault) -> bool {
-    V::Bool(op_lt_i32(&[], &[V::neg(&V::Fixed(F::I32, 1i128)), V::Fixed(F::I32, 0i128)], fault) == V::Bool(true)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_lt_i32_is_signed(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_try_u8_rejects_256(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_try_u8_rejects_256(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_try_u8_rejects_256("try_u8", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_try_u8(&[], &[V::Fixed(F::I16, 256i128)], fault)) == V::Opt(None))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_try_u8_rejects_256(fault: Fault) -> bool {
-    V::Bool(op_try_u8(&[], &[V::Fixed(F::I16, 256i128)], fault) == V::Opt(None)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_try_u8_rejects_256(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_sar8_fills_with_the_sign(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_sar8_fills_with_the_sign(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_sar8_fills_with_the_sign("sar8", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_sar8(&[], &[V::Fixed(F::I8, -128i128), V::Int(8i128)], fault)) == V::neg(&V::Fixed(F::I8, 1i128)))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_sar8_fills_with_the_sign(fault: Fault) -> bool {
-    V::Bool(op_sar8(&[], &[V::Fixed(F::I8, -128i128), V::Int(8i128)], fault) == V::neg(&V::Fixed(F::I8, 1i128))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_sar8_fills_with_the_sign(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_popcnt8_of_minus_one(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_popcnt8_of_minus_one(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_popcnt8_of_minus_one("popcnt8", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_popcnt8(&[], &[V::neg(&V::Fixed(F::I8, 1i128))], fault)) == V::Int(8i128))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_popcnt8_of_minus_one(fault: Fault) -> bool {
-    V::Bool(op_popcnt8(&[], &[V::neg(&V::Fixed(F::I8, 1i128))], fault) == V::Int(8i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_popcnt8_of_minus_one(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_rotl32_wraps_the_count(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_rotl32_wraps_the_count(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_rotl32_wraps_the_count("rotl32", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_rotl32(&[], &[V::Fixed(F::U32, 2147483649i128), V::Int(33i128)], fault)) == V::Fixed(F::U32, 3i128))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_rotl32_wraps_the_count(fault: Fault) -> bool {
-    V::Bool(op_rotl32(&[], &[V::Fixed(F::U32, 2147483649i128), V::Int(33i128)], fault) == V::Fixed(F::U32, 3i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_rotl32_wraps_the_count(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_narrow8_min(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_narrow8_min(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_narrow8_min("narrow8", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_narrow8(&[], &[V::neg(&V::Fixed(F::I32, 128i128))], fault)) == V::Ok(Box::new(V::Fixed(F::I8, -128i128))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_narrow8_min(fault: Fault) -> bool {
-    V::Bool(op_narrow8(&[], &[V::neg(&V::Fixed(F::I32, 128i128))], fault) == V::Ok(Box::new(V::Fixed(F::I8, -128i128)))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_narrow8_min(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_narrow8_rejects_200(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_narrow8_rejects_200(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_narrow8_rejects_200("narrow8", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_narrow8(&[], &[V::Fixed(F::I32, 200i128)], fault)) == V::err_of(V::Name("OUT_OF_RANGE".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_narrow8_rejects_200(fault: Fault) -> bool {
-    V::Bool(op_narrow8(&[], &[V::Fixed(F::I32, 200i128)], fault) == V::err_of(V::Name("OUT_OF_RANGE".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_narrow8_rejects_200(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_add32_carries_into_the_high_half(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_add32_carries_into_the_high_half(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_add32_carries_into_the_high_half("add32", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_add32(&[], &[V::Fixed(F::U32, 65535i128), V::Fixed(F::U32, 1i128)], fault)) == V::Fixed(F::U32, 65536i128))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_add32_carries_into_the_high_half(fault: Fault) -> bool {
-    V::Bool(op_add32(&[], &[V::Fixed(F::U32, 65535i128), V::Fixed(F::U32, 1i128)], fault) == V::Fixed(F::U32, 65536i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_add32_carries_into_the_high_half(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_add32_overflows_by_two(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_add32_overflows_by_two(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_add32_overflows_by_two("add32", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_add32(&[], &[V::Fixed(F::U32, 4294967295i128), V::Fixed(F::U32, 2i128)], fault)) == V::Fixed(F::U32, 1i128))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_add32_overflows_by_two(fault: Fault) -> bool {
-    V::Bool(op_add32(&[], &[V::Fixed(F::U32, 4294967295i128), V::Fixed(F::U32, 2i128)], fault) == V::Fixed(F::U32, 1i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_add32_overflows_by_two(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_mul16_wraps(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_mul16_wraps(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_mul16_wraps("mul16", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_mul16(&[], &[V::Fixed(F::U16, 65535i128), V::Fixed(F::U16, 2i128)], fault)) == V::Fixed(F::U16, 65534i128))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_mul16_wraps(fault: Fault) -> bool {
-    V::Bool(op_mul16(&[], &[V::Fixed(F::U16, 65535i128), V::Fixed(F::U16, 2i128)], fault) == V::Fixed(F::U16, 65534i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_mul16_wraps(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_rotr16_wraps_the_low_bits(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_rotr16_wraps_the_low_bits(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_rotr16_wraps_the_low_bits("rotr16", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_rotr16(&[], &[V::Fixed(F::U16, 3i128), V::Int(1i128)], fault)) == V::Fixed(F::U16, 32769i128))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_rotr16_wraps_the_low_bits(fault: Fault) -> bool {
-    V::Bool(op_rotr16(&[], &[V::Fixed(F::U16, 3i128), V::Int(1i128)], fault) == V::Fixed(F::U16, 32769i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_rotr16_wraps_the_low_bits(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_shl16_by_the_width_is_zero(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_shl16_by_the_width_is_zero(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_shl16_by_the_width_is_zero("shl16", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_shl16(&[], &[V::Fixed(F::U16, 1i128), V::Int(16i128)], fault)) == V::Fixed(F::U16, 0i128))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_shl16_by_the_width_is_zero(fault: Fault) -> bool {
-    V::Bool(op_shl16(&[], &[V::Fixed(F::U16, 1i128), V::Int(16i128)], fault) == V::Fixed(F::U16, 0i128)).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_shl16_by_the_width_is_zero(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_ADD32_IS_WRAPPING_ADD_NAMES: &[&str] = &["a", "b"];
@@ -1564,22 +2114,74 @@ fn claim_add32_is_wrapping_add_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add32_is_wrapping_add_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add32_is_wrapping_add(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add32_is_wrapping_add(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_add32(&[], &[b_a.clone(), b_b.clone()], fault) == V::arith(&b_a.clone(), &b_b.clone(), '+')).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_add32_is_wrapping_add("add32", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add32(&[], &[b_a.clone(), b_b.clone()], fault)) == V::arith(&b_a.clone(), &b_b.clone(), '+')) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_add32_is_wrapping_add_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add32_is_wrapping_add(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_add32_is_wrapping_add_holds(env: &[V], fault: Fault) -> bool {
+    claim_add32_is_wrapping_add_exh_case(env, fault).positive()
+}
+
+fn exh_add32_is_wrapping_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD32_IS_WRAPPING_ADD_TYS, claim_add32_is_wrapping_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_is_wrapping_add(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_add32_is_wrapping_add(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ADD32_IS_WRAPPING_ADD_TYS, claim_add32_is_wrapping_add_admit, claim_add32_is_wrapping_add_holds, fault)
+    let (v, s, _) = exh_add32_is_wrapping_add_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_add32_is_wrapping_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/add32_is_wrapping_add", CLAIM_ADD32_IS_WRAPPING_ADD_TYS, claim_add32_is_wrapping_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_is_wrapping_add(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add32_is_wrapping_add(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/add32_is_wrapping_add", CLAIM_ADD32_IS_WRAPPING_ADD_TYS, claim_add32_is_wrapping_add_admit, claim_add32_is_wrapping_add_holds, fault)
+    let (v, s, _) = prop_add32_is_wrapping_add_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_add32_is_wrapping_add_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/add32_is_wrapping_add", CLAIM_ADD32_IS_WRAPPING_ADD_TYS, claim_add32_is_wrapping_add_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_is_wrapping_add(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add32_is_wrapping_add(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/add32_is_wrapping_add", CLAIM_ADD32_IS_WRAPPING_ADD_TYS, claim_add32_is_wrapping_add_admit, claim_add32_is_wrapping_add_holds, fault, iterations)
+    let (v, s, _) = fuz_add32_is_wrapping_add_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_SUB8_IS_WRAPPING_SUB_NAMES: &[&str] = &["a", "b"];
@@ -1596,22 +2198,74 @@ fn claim_sub8_is_wrapping_sub_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_sub8_is_wrapping_sub_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_sub8_is_wrapping_sub(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_sub8_is_wrapping_sub(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_sub8(&[], &[b_a.clone(), b_b.clone()], fault) == V::arith(&b_a.clone(), &b_b.clone(), '-')).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_sub8_is_wrapping_sub("sub8", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_sub8(&[], &[b_a.clone(), b_b.clone()], fault)) == V::arith(&b_a.clone(), &b_b.clone(), '-')) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_sub8_is_wrapping_sub_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_sub8_is_wrapping_sub(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_sub8_is_wrapping_sub_holds(env: &[V], fault: Fault) -> bool {
+    claim_sub8_is_wrapping_sub_exh_case(env, fault).positive()
+}
+
+fn exh_sub8_is_wrapping_sub_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_SUB8_IS_WRAPPING_SUB_TYS, claim_sub8_is_wrapping_sub_admit, |env, case_fault| V::__warrant_d202_claim_eval_sub8_is_wrapping_sub(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_sub8_is_wrapping_sub(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_SUB8_IS_WRAPPING_SUB_TYS, claim_sub8_is_wrapping_sub_admit, claim_sub8_is_wrapping_sub_holds, fault)
+    let (v, s, _) = exh_sub8_is_wrapping_sub_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_sub8_is_wrapping_sub_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/sub8_is_wrapping_sub", CLAIM_SUB8_IS_WRAPPING_SUB_TYS, claim_sub8_is_wrapping_sub_admit, |env, case_fault| V::__warrant_d202_claim_eval_sub8_is_wrapping_sub(env, case_fault, target_op), fault)
 }
 
 pub fn prop_sub8_is_wrapping_sub(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/sub8_is_wrapping_sub", CLAIM_SUB8_IS_WRAPPING_SUB_TYS, claim_sub8_is_wrapping_sub_admit, claim_sub8_is_wrapping_sub_holds, fault)
+    let (v, s, _) = prop_sub8_is_wrapping_sub_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_sub8_is_wrapping_sub_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/sub8_is_wrapping_sub", CLAIM_SUB8_IS_WRAPPING_SUB_TYS, claim_sub8_is_wrapping_sub_admit, |env, case_fault| V::__warrant_d202_claim_eval_sub8_is_wrapping_sub(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_sub8_is_wrapping_sub(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/sub8_is_wrapping_sub", CLAIM_SUB8_IS_WRAPPING_SUB_TYS, claim_sub8_is_wrapping_sub_admit, claim_sub8_is_wrapping_sub_holds, fault, iterations)
+    let (v, s, _) = fuz_sub8_is_wrapping_sub_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_MUL16_IS_WRAPPING_MUL_NAMES: &[&str] = &["a", "b"];
@@ -1628,22 +2282,74 @@ fn claim_mul16_is_wrapping_mul_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_mul16_is_wrapping_mul_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_mul16_is_wrapping_mul(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_mul16_is_wrapping_mul(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_mul16(&[], &[b_a.clone(), b_b.clone()], fault) == V::arith(&b_a.clone(), &b_b.clone(), '*')).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_mul16_is_wrapping_mul("mul16", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_mul16(&[], &[b_a.clone(), b_b.clone()], fault)) == V::arith(&b_a.clone(), &b_b.clone(), '*')) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_mul16_is_wrapping_mul_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_mul16_is_wrapping_mul(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_mul16_is_wrapping_mul_holds(env: &[V], fault: Fault) -> bool {
+    claim_mul16_is_wrapping_mul_exh_case(env, fault).positive()
+}
+
+fn exh_mul16_is_wrapping_mul_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_MUL16_IS_WRAPPING_MUL_TYS, claim_mul16_is_wrapping_mul_admit, |env, case_fault| V::__warrant_d202_claim_eval_mul16_is_wrapping_mul(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_mul16_is_wrapping_mul(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_MUL16_IS_WRAPPING_MUL_TYS, claim_mul16_is_wrapping_mul_admit, claim_mul16_is_wrapping_mul_holds, fault)
+    let (v, s, _) = exh_mul16_is_wrapping_mul_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_mul16_is_wrapping_mul_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/mul16_is_wrapping_mul", CLAIM_MUL16_IS_WRAPPING_MUL_TYS, claim_mul16_is_wrapping_mul_admit, |env, case_fault| V::__warrant_d202_claim_eval_mul16_is_wrapping_mul(env, case_fault, target_op), fault)
 }
 
 pub fn prop_mul16_is_wrapping_mul(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/mul16_is_wrapping_mul", CLAIM_MUL16_IS_WRAPPING_MUL_TYS, claim_mul16_is_wrapping_mul_admit, claim_mul16_is_wrapping_mul_holds, fault)
+    let (v, s, _) = prop_mul16_is_wrapping_mul_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_mul16_is_wrapping_mul_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/mul16_is_wrapping_mul", CLAIM_MUL16_IS_WRAPPING_MUL_TYS, claim_mul16_is_wrapping_mul_admit, |env, case_fault| V::__warrant_d202_claim_eval_mul16_is_wrapping_mul(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_mul16_is_wrapping_mul(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/mul16_is_wrapping_mul", CLAIM_MUL16_IS_WRAPPING_MUL_TYS, claim_mul16_is_wrapping_mul_admit, claim_mul16_is_wrapping_mul_holds, fault, iterations)
+    let (v, s, _) = fuz_mul16_is_wrapping_mul_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_LT_I32_IS_SIGNED_ORDER_NAMES: &[&str] = &["a", "b"];
@@ -1660,22 +2366,74 @@ fn claim_lt_i32_is_signed_order_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_lt_i32_is_signed_order_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_lt_i32_is_signed_order(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_lt_i32_is_signed_order(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_lt_i32(&[], &[b_a.clone(), b_b.clone()], fault) == V::compare(&b_a.clone(), &b_b.clone(), "<")).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_lt_i32_is_signed_order("lt_i32", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_lt_i32(&[], &[b_a.clone(), b_b.clone()], fault)) == V::compare(&b_a.clone(), &b_b.clone(), "<")) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_lt_i32_is_signed_order_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_lt_i32_is_signed_order(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_lt_i32_is_signed_order_holds(env: &[V], fault: Fault) -> bool {
+    claim_lt_i32_is_signed_order_exh_case(env, fault).positive()
+}
+
+fn exh_lt_i32_is_signed_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_LT_I32_IS_SIGNED_ORDER_TYS, claim_lt_i32_is_signed_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_lt_i32_is_signed_order(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_lt_i32_is_signed_order(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_LT_I32_IS_SIGNED_ORDER_TYS, claim_lt_i32_is_signed_order_admit, claim_lt_i32_is_signed_order_holds, fault)
+    let (v, s, _) = exh_lt_i32_is_signed_order_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_lt_i32_is_signed_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/lt_i32_is_signed_order", CLAIM_LT_I32_IS_SIGNED_ORDER_TYS, claim_lt_i32_is_signed_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_lt_i32_is_signed_order(env, case_fault, target_op), fault)
 }
 
 pub fn prop_lt_i32_is_signed_order(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/lt_i32_is_signed_order", CLAIM_LT_I32_IS_SIGNED_ORDER_TYS, claim_lt_i32_is_signed_order_admit, claim_lt_i32_is_signed_order_holds, fault)
+    let (v, s, _) = prop_lt_i32_is_signed_order_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_lt_i32_is_signed_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/lt_i32_is_signed_order", CLAIM_LT_I32_IS_SIGNED_ORDER_TYS, claim_lt_i32_is_signed_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_lt_i32_is_signed_order(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_lt_i32_is_signed_order(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/lt_i32_is_signed_order", CLAIM_LT_I32_IS_SIGNED_ORDER_TYS, claim_lt_i32_is_signed_order_admit, claim_lt_i32_is_signed_order_holds, fault, iterations)
+    let (v, s, _) = fuz_lt_i32_is_signed_order_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_TRY_U8_IS_TRY_NAMES: &[&str] = &["x"];
@@ -1691,21 +2449,73 @@ fn claim_try_u8_is_try_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_try_u8_is_try_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_try_u8_is_try(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_try_u8_is_try(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_x = env[0].clone();
-    V::Bool(op_try_u8(&[], &[b_x.clone()], fault) == V::try_(F::U8, &b_x.clone())).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_try_u8_is_try("try_u8", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_try_u8(&[], &[b_x.clone()], fault)) == V::try_(F::U8, &b_x.clone())) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_try_u8_is_try_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_try_u8_is_try(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_try_u8_is_try_holds(env: &[V], fault: Fault) -> bool {
+    claim_try_u8_is_try_exh_case(env, fault).positive()
+}
+
+fn exh_try_u8_is_try_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_TRY_U8_IS_TRY_TYS, claim_try_u8_is_try_admit, |env, case_fault| V::__warrant_d202_claim_eval_try_u8_is_try(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_try_u8_is_try(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_TRY_U8_IS_TRY_TYS, claim_try_u8_is_try_admit, claim_try_u8_is_try_holds, fault)
+    let (v, s, _) = exh_try_u8_is_try_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_try_u8_is_try_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/try_u8_is_try", CLAIM_TRY_U8_IS_TRY_TYS, claim_try_u8_is_try_admit, |env, case_fault| V::__warrant_d202_claim_eval_try_u8_is_try(env, case_fault, target_op), fault)
 }
 
 pub fn prop_try_u8_is_try(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/try_u8_is_try", CLAIM_TRY_U8_IS_TRY_TYS, claim_try_u8_is_try_admit, claim_try_u8_is_try_holds, fault)
+    let (v, s, _) = prop_try_u8_is_try_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_try_u8_is_try_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/try_u8_is_try", CLAIM_TRY_U8_IS_TRY_TYS, claim_try_u8_is_try_admit, |env, case_fault| V::__warrant_d202_claim_eval_try_u8_is_try(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_try_u8_is_try(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/try_u8_is_try", CLAIM_TRY_U8_IS_TRY_TYS, claim_try_u8_is_try_admit, claim_try_u8_is_try_holds, fault, iterations)
+    let (v, s, _) = fuz_try_u8_is_try_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_SHL16_IS_TOTAL_SHIFT_NAMES: &[&str] = &["a", "n"];
@@ -1722,22 +2532,74 @@ fn claim_shl16_is_total_shift_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_shl16_is_total_shift_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_shl16_is_total_shift(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_shl16_is_total_shift(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_n = env[1].clone();
-    V::Bool(op_shl16(&[], &[b_a.clone(), b_n.clone()], fault) == V::shift("shl", &b_a.clone(), &b_n.clone())).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_shl16_is_total_shift("shl16", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_shl16(&[], &[b_a.clone(), b_n.clone()], fault)) == V::shift("shl", &b_a.clone(), &b_n.clone())) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_shl16_is_total_shift_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_shl16_is_total_shift(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_shl16_is_total_shift_holds(env: &[V], fault: Fault) -> bool {
+    claim_shl16_is_total_shift_exh_case(env, fault).positive()
+}
+
+fn exh_shl16_is_total_shift_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_SHL16_IS_TOTAL_SHIFT_TYS, claim_shl16_is_total_shift_admit, |env, case_fault| V::__warrant_d202_claim_eval_shl16_is_total_shift(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_shl16_is_total_shift(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_SHL16_IS_TOTAL_SHIFT_TYS, claim_shl16_is_total_shift_admit, claim_shl16_is_total_shift_holds, fault)
+    let (v, s, _) = exh_shl16_is_total_shift_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_shl16_is_total_shift_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/shl16_is_total_shift", CLAIM_SHL16_IS_TOTAL_SHIFT_TYS, claim_shl16_is_total_shift_admit, |env, case_fault| V::__warrant_d202_claim_eval_shl16_is_total_shift(env, case_fault, target_op), fault)
 }
 
 pub fn prop_shl16_is_total_shift(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/shl16_is_total_shift", CLAIM_SHL16_IS_TOTAL_SHIFT_TYS, claim_shl16_is_total_shift_admit, claim_shl16_is_total_shift_holds, fault)
+    let (v, s, _) = prop_shl16_is_total_shift_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_shl16_is_total_shift_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/shl16_is_total_shift", CLAIM_SHL16_IS_TOTAL_SHIFT_TYS, claim_shl16_is_total_shift_admit, |env, case_fault| V::__warrant_d202_claim_eval_shl16_is_total_shift(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_shl16_is_total_shift(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/shl16_is_total_shift", CLAIM_SHL16_IS_TOTAL_SHIFT_TYS, claim_shl16_is_total_shift_admit, claim_shl16_is_total_shift_holds, fault, iterations)
+    let (v, s, _) = fuz_shl16_is_total_shift_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_SAR8_IS_ARITHMETIC_NAMES: &[&str] = &["a", "n"];
@@ -1754,22 +2616,74 @@ fn claim_sar8_is_arithmetic_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_sar8_is_arithmetic_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_sar8_is_arithmetic(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_sar8_is_arithmetic(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_n = env[1].clone();
-    V::Bool(op_sar8(&[], &[b_a.clone(), b_n.clone()], fault) == V::shift("sar", &b_a.clone(), &b_n.clone())).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_sar8_is_arithmetic("sar8", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_sar8(&[], &[b_a.clone(), b_n.clone()], fault)) == V::shift("sar", &b_a.clone(), &b_n.clone())) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_sar8_is_arithmetic_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_sar8_is_arithmetic(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_sar8_is_arithmetic_holds(env: &[V], fault: Fault) -> bool {
+    claim_sar8_is_arithmetic_exh_case(env, fault).positive()
+}
+
+fn exh_sar8_is_arithmetic_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_SAR8_IS_ARITHMETIC_TYS, claim_sar8_is_arithmetic_admit, |env, case_fault| V::__warrant_d202_claim_eval_sar8_is_arithmetic(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_sar8_is_arithmetic(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_SAR8_IS_ARITHMETIC_TYS, claim_sar8_is_arithmetic_admit, claim_sar8_is_arithmetic_holds, fault)
+    let (v, s, _) = exh_sar8_is_arithmetic_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_sar8_is_arithmetic_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/sar8_is_arithmetic", CLAIM_SAR8_IS_ARITHMETIC_TYS, claim_sar8_is_arithmetic_admit, |env, case_fault| V::__warrant_d202_claim_eval_sar8_is_arithmetic(env, case_fault, target_op), fault)
 }
 
 pub fn prop_sar8_is_arithmetic(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/sar8_is_arithmetic", CLAIM_SAR8_IS_ARITHMETIC_TYS, claim_sar8_is_arithmetic_admit, claim_sar8_is_arithmetic_holds, fault)
+    let (v, s, _) = prop_sar8_is_arithmetic_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_sar8_is_arithmetic_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/sar8_is_arithmetic", CLAIM_SAR8_IS_ARITHMETIC_TYS, claim_sar8_is_arithmetic_admit, |env, case_fault| V::__warrant_d202_claim_eval_sar8_is_arithmetic(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_sar8_is_arithmetic(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/sar8_is_arithmetic", CLAIM_SAR8_IS_ARITHMETIC_TYS, claim_sar8_is_arithmetic_admit, claim_sar8_is_arithmetic_holds, fault, iterations)
+    let (v, s, _) = fuz_sar8_is_arithmetic_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_ROTL32_IS_ROTATE_NAMES: &[&str] = &["a", "n"];
@@ -1786,22 +2700,74 @@ fn claim_rotl32_is_rotate_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_rotl32_is_rotate_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_rotl32_is_rotate(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_rotl32_is_rotate(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_n = env[1].clone();
-    V::Bool(op_rotl32(&[], &[b_a.clone(), b_n.clone()], fault) == V::shift("rotl", &b_a.clone(), &b_n.clone())).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_rotl32_is_rotate("rotl32", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_rotl32(&[], &[b_a.clone(), b_n.clone()], fault)) == V::shift("rotl", &b_a.clone(), &b_n.clone())) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_rotl32_is_rotate_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_rotl32_is_rotate(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_rotl32_is_rotate_holds(env: &[V], fault: Fault) -> bool {
+    claim_rotl32_is_rotate_exh_case(env, fault).positive()
+}
+
+fn exh_rotl32_is_rotate_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ROTL32_IS_ROTATE_TYS, claim_rotl32_is_rotate_admit, |env, case_fault| V::__warrant_d202_claim_eval_rotl32_is_rotate(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_rotl32_is_rotate(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ROTL32_IS_ROTATE_TYS, claim_rotl32_is_rotate_admit, claim_rotl32_is_rotate_holds, fault)
+    let (v, s, _) = exh_rotl32_is_rotate_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_rotl32_is_rotate_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/rotl32_is_rotate", CLAIM_ROTL32_IS_ROTATE_TYS, claim_rotl32_is_rotate_admit, |env, case_fault| V::__warrant_d202_claim_eval_rotl32_is_rotate(env, case_fault, target_op), fault)
 }
 
 pub fn prop_rotl32_is_rotate(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/rotl32_is_rotate", CLAIM_ROTL32_IS_ROTATE_TYS, claim_rotl32_is_rotate_admit, claim_rotl32_is_rotate_holds, fault)
+    let (v, s, _) = prop_rotl32_is_rotate_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_rotl32_is_rotate_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/rotl32_is_rotate", CLAIM_ROTL32_IS_ROTATE_TYS, claim_rotl32_is_rotate_admit, |env, case_fault| V::__warrant_d202_claim_eval_rotl32_is_rotate(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_rotl32_is_rotate(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/rotl32_is_rotate", CLAIM_ROTL32_IS_ROTATE_TYS, claim_rotl32_is_rotate_admit, claim_rotl32_is_rotate_holds, fault, iterations)
+    let (v, s, _) = fuz_rotl32_is_rotate_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_ROTR16_IS_ROTATE_NAMES: &[&str] = &["a", "n"];
@@ -1818,22 +2784,74 @@ fn claim_rotr16_is_rotate_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_rotr16_is_rotate_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_rotr16_is_rotate(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_rotr16_is_rotate(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_n = env[1].clone();
-    V::Bool(op_rotr16(&[], &[b_a.clone(), b_n.clone()], fault) == V::shift("rotr", &b_a.clone(), &b_n.clone())).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_rotr16_is_rotate("rotr16", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_rotr16(&[], &[b_a.clone(), b_n.clone()], fault)) == V::shift("rotr", &b_a.clone(), &b_n.clone())) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_rotr16_is_rotate_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_rotr16_is_rotate(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_rotr16_is_rotate_holds(env: &[V], fault: Fault) -> bool {
+    claim_rotr16_is_rotate_exh_case(env, fault).positive()
+}
+
+fn exh_rotr16_is_rotate_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ROTR16_IS_ROTATE_TYS, claim_rotr16_is_rotate_admit, |env, case_fault| V::__warrant_d202_claim_eval_rotr16_is_rotate(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_rotr16_is_rotate(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ROTR16_IS_ROTATE_TYS, claim_rotr16_is_rotate_admit, claim_rotr16_is_rotate_holds, fault)
+    let (v, s, _) = exh_rotr16_is_rotate_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_rotr16_is_rotate_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/rotr16_is_rotate", CLAIM_ROTR16_IS_ROTATE_TYS, claim_rotr16_is_rotate_admit, |env, case_fault| V::__warrant_d202_claim_eval_rotr16_is_rotate(env, case_fault, target_op), fault)
 }
 
 pub fn prop_rotr16_is_rotate(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/rotr16_is_rotate", CLAIM_ROTR16_IS_ROTATE_TYS, claim_rotr16_is_rotate_admit, claim_rotr16_is_rotate_holds, fault)
+    let (v, s, _) = prop_rotr16_is_rotate_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_rotr16_is_rotate_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/rotr16_is_rotate", CLAIM_ROTR16_IS_ROTATE_TYS, claim_rotr16_is_rotate_admit, |env, case_fault| V::__warrant_d202_claim_eval_rotr16_is_rotate(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_rotr16_is_rotate(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/rotr16_is_rotate", CLAIM_ROTR16_IS_ROTATE_TYS, claim_rotr16_is_rotate_admit, claim_rotr16_is_rotate_holds, fault, iterations)
+    let (v, s, _) = fuz_rotr16_is_rotate_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_POPCNT8_COUNTS_THE_PATTERN_NAMES: &[&str] = &["a"];
@@ -1849,21 +2867,73 @@ fn claim_popcnt8_counts_the_pattern_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_popcnt8_counts_the_pattern_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_popcnt8_counts_the_pattern(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_popcnt8_counts_the_pattern(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_popcnt8(&[], &[b_a.clone()], fault) == V::bitcount("popcount", &b_a.clone())).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_popcnt8_counts_the_pattern("popcnt8", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_popcnt8(&[], &[b_a.clone()], fault)) == V::bitcount("popcount", &b_a.clone())) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_popcnt8_counts_the_pattern_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_popcnt8_counts_the_pattern(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_popcnt8_counts_the_pattern_holds(env: &[V], fault: Fault) -> bool {
+    claim_popcnt8_counts_the_pattern_exh_case(env, fault).positive()
+}
+
+fn exh_popcnt8_counts_the_pattern_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_POPCNT8_COUNTS_THE_PATTERN_TYS, claim_popcnt8_counts_the_pattern_admit, |env, case_fault| V::__warrant_d202_claim_eval_popcnt8_counts_the_pattern(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_popcnt8_counts_the_pattern(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_POPCNT8_COUNTS_THE_PATTERN_TYS, claim_popcnt8_counts_the_pattern_admit, claim_popcnt8_counts_the_pattern_holds, fault)
+    let (v, s, _) = exh_popcnt8_counts_the_pattern_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_popcnt8_counts_the_pattern_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/popcnt8_counts_the_pattern", CLAIM_POPCNT8_COUNTS_THE_PATTERN_TYS, claim_popcnt8_counts_the_pattern_admit, |env, case_fault| V::__warrant_d202_claim_eval_popcnt8_counts_the_pattern(env, case_fault, target_op), fault)
 }
 
 pub fn prop_popcnt8_counts_the_pattern(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/popcnt8_counts_the_pattern", CLAIM_POPCNT8_COUNTS_THE_PATTERN_TYS, claim_popcnt8_counts_the_pattern_admit, claim_popcnt8_counts_the_pattern_holds, fault)
+    let (v, s, _) = prop_popcnt8_counts_the_pattern_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_popcnt8_counts_the_pattern_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/popcnt8_counts_the_pattern", CLAIM_POPCNT8_COUNTS_THE_PATTERN_TYS, claim_popcnt8_counts_the_pattern_admit, |env, case_fault| V::__warrant_d202_claim_eval_popcnt8_counts_the_pattern(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_popcnt8_counts_the_pattern(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/popcnt8_counts_the_pattern", CLAIM_POPCNT8_COUNTS_THE_PATTERN_TYS, claim_popcnt8_counts_the_pattern_admit, claim_popcnt8_counts_the_pattern_holds, fault, iterations)
+    let (v, s, _) = fuz_popcnt8_counts_the_pattern_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_NARROW8_IS_TRY_INTO_I8_NAMES: &[&str] = &["x"];
@@ -1879,21 +2949,73 @@ fn claim_narrow8_is_try_into_i8_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_narrow8_is_try_into_i8_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_narrow8_is_try_into_i8(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_narrow8_is_try_into_i8(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_x = env[0].clone();
-    V::Bool(op_narrow8(&[], &[b_x.clone()], fault) == (if V::Bool(V::try_(F::I8, &b_x.clone()) == V::Opt(None)).truthy() { V::err_of(V::Name("OUT_OF_RANGE".into())) } else { V::Ok(Box::new(V::unwrap_or(&V::try_(F::I8, &b_x.clone()), &V::Fixed(F::I8, 0i128)))) })).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_narrow8_is_try_into_i8("narrow8", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_narrow8(&[], &[b_x.clone()], fault)) == (if V::Bool(V::try_(F::I8, &b_x.clone()) == V::Opt(None)).truthy() { V::err_of(V::Name("OUT_OF_RANGE".into())) } else { V::Ok(Box::new(V::unwrap_or(&V::try_(F::I8, &b_x.clone()), &V::Fixed(F::I8, 0i128)))) })) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_narrow8_is_try_into_i8_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_narrow8_is_try_into_i8(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_narrow8_is_try_into_i8_holds(env: &[V], fault: Fault) -> bool {
+    claim_narrow8_is_try_into_i8_exh_case(env, fault).positive()
+}
+
+fn exh_narrow8_is_try_into_i8_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_NARROW8_IS_TRY_INTO_I8_TYS, claim_narrow8_is_try_into_i8_admit, |env, case_fault| V::__warrant_d202_claim_eval_narrow8_is_try_into_i8(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_narrow8_is_try_into_i8(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_NARROW8_IS_TRY_INTO_I8_TYS, claim_narrow8_is_try_into_i8_admit, claim_narrow8_is_try_into_i8_holds, fault)
+    let (v, s, _) = exh_narrow8_is_try_into_i8_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_narrow8_is_try_into_i8_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/narrow8_is_try_into_i8", CLAIM_NARROW8_IS_TRY_INTO_I8_TYS, claim_narrow8_is_try_into_i8_admit, |env, case_fault| V::__warrant_d202_claim_eval_narrow8_is_try_into_i8(env, case_fault, target_op), fault)
 }
 
 pub fn prop_narrow8_is_try_into_i8(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/narrow8_is_try_into_i8", CLAIM_NARROW8_IS_TRY_INTO_I8_TYS, claim_narrow8_is_try_into_i8_admit, claim_narrow8_is_try_into_i8_holds, fault)
+    let (v, s, _) = prop_narrow8_is_try_into_i8_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_narrow8_is_try_into_i8_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/narrow8_is_try_into_i8", CLAIM_NARROW8_IS_TRY_INTO_I8_TYS, claim_narrow8_is_try_into_i8_admit, |env, case_fault| V::__warrant_d202_claim_eval_narrow8_is_try_into_i8(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_narrow8_is_try_into_i8(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/narrow8_is_try_into_i8", CLAIM_NARROW8_IS_TRY_INTO_I8_TYS, claim_narrow8_is_try_into_i8_admit, claim_narrow8_is_try_into_i8_holds, fault, iterations)
+    let (v, s, _) = fuz_narrow8_is_try_into_i8_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_ADD32_CHECKED_IS_OVERFLOW_AWARE_NAMES: &[&str] = &["a", "b"];
@@ -1910,22 +3032,74 @@ fn claim_add32_checked_is_overflow_aware_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add32_checked_is_overflow_aware_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add32_checked_is_overflow_aware(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add32_checked_is_overflow_aware(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(V::checked('+', &b_a.clone(), &b_b.clone()) == (if V::compare(&op_add32(&[], &[b_a.clone(), b_b.clone()], fault), &b_a.clone(), "<").truthy() { V::Opt(None) } else { V::Opt(Some(Box::new(op_add32(&[], &[b_a.clone(), b_b.clone()], fault)))) })).truthy()
+        let result = match V::Bool(V::checked('+', &b_a.clone(), &b_b.clone()) == (if V::compare(&V::__warrant_d202_claim_after_adapter_add32_checked_is_overflow_aware("add32", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add32(&[], &[b_a.clone(), b_b.clone()], fault)), &b_a.clone(), "<").truthy() { V::Opt(None) } else { V::Opt(Some(Box::new(V::__warrant_d202_claim_after_adapter_add32_checked_is_overflow_aware("add32", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add32(&[], &[b_a.clone(), b_b.clone()], fault))))) })) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_add32_checked_is_overflow_aware_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add32_checked_is_overflow_aware(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_add32_checked_is_overflow_aware_holds(env: &[V], fault: Fault) -> bool {
+    claim_add32_checked_is_overflow_aware_exh_case(env, fault).positive()
+}
+
+fn exh_add32_checked_is_overflow_aware_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD32_CHECKED_IS_OVERFLOW_AWARE_TYS, claim_add32_checked_is_overflow_aware_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_checked_is_overflow_aware(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_add32_checked_is_overflow_aware(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ADD32_CHECKED_IS_OVERFLOW_AWARE_TYS, claim_add32_checked_is_overflow_aware_admit, claim_add32_checked_is_overflow_aware_holds, fault)
+    let (v, s, _) = exh_add32_checked_is_overflow_aware_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_add32_checked_is_overflow_aware_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/add32_checked_is_overflow_aware", CLAIM_ADD32_CHECKED_IS_OVERFLOW_AWARE_TYS, claim_add32_checked_is_overflow_aware_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_checked_is_overflow_aware(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add32_checked_is_overflow_aware(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/add32_checked_is_overflow_aware", CLAIM_ADD32_CHECKED_IS_OVERFLOW_AWARE_TYS, claim_add32_checked_is_overflow_aware_admit, claim_add32_checked_is_overflow_aware_holds, fault)
+    let (v, s, _) = prop_add32_checked_is_overflow_aware_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_add32_checked_is_overflow_aware_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/add32_checked_is_overflow_aware", CLAIM_ADD32_CHECKED_IS_OVERFLOW_AWARE_TYS, claim_add32_checked_is_overflow_aware_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_checked_is_overflow_aware(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add32_checked_is_overflow_aware(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/add32_checked_is_overflow_aware", CLAIM_ADD32_CHECKED_IS_OVERFLOW_AWARE_TYS, claim_add32_checked_is_overflow_aware_admit, claim_add32_checked_is_overflow_aware_holds, fault, iterations)
+    let (v, s, _) = fuz_add32_checked_is_overflow_aware_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_ADD32_MATCHES_THE_XOR_CARRY_IDENTITY_NAMES: &[&str] = &["a", "b"];
@@ -1942,22 +3116,74 @@ fn claim_add32_matches_the_xor_carry_identity_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add32_matches_the_xor_carry_identity_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add32_matches_the_xor_carry_identity(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add32_matches_the_xor_carry_identity(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
     let b_b = env[1].clone();
-    V::Bool(op_add32(&[], &[b_a.clone(), b_b.clone()], fault) == op_add32(&[], &[V::bitop('^', &b_a.clone(), &b_b.clone()), V::shift("shl", &V::bitop('&', &b_a.clone(), &b_b.clone()), &V::Int(1i128))], fault)).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_add32_matches_the_xor_carry_identity("add32", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add32(&[], &[b_a.clone(), b_b.clone()], fault)) == V::__warrant_d202_claim_after_adapter_add32_matches_the_xor_carry_identity("add32", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add32(&[], &[V::bitop('^', &b_a.clone(), &b_b.clone()), V::shift("shl", &V::bitop('&', &b_a.clone(), &b_b.clone()), &V::Int(1i128))], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_add32_matches_the_xor_carry_identity_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add32_matches_the_xor_carry_identity(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_add32_matches_the_xor_carry_identity_holds(env: &[V], fault: Fault) -> bool {
+    claim_add32_matches_the_xor_carry_identity_exh_case(env, fault).positive()
+}
+
+fn exh_add32_matches_the_xor_carry_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD32_MATCHES_THE_XOR_CARRY_IDENTITY_TYS, claim_add32_matches_the_xor_carry_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_matches_the_xor_carry_identity(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_add32_matches_the_xor_carry_identity(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ADD32_MATCHES_THE_XOR_CARRY_IDENTITY_TYS, claim_add32_matches_the_xor_carry_identity_admit, claim_add32_matches_the_xor_carry_identity_holds, fault)
+    let (v, s, _) = exh_add32_matches_the_xor_carry_identity_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_add32_matches_the_xor_carry_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/add32_matches_the_xor_carry_identity", CLAIM_ADD32_MATCHES_THE_XOR_CARRY_IDENTITY_TYS, claim_add32_matches_the_xor_carry_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_matches_the_xor_carry_identity(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add32_matches_the_xor_carry_identity(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/add32_matches_the_xor_carry_identity", CLAIM_ADD32_MATCHES_THE_XOR_CARRY_IDENTITY_TYS, claim_add32_matches_the_xor_carry_identity_admit, claim_add32_matches_the_xor_carry_identity_holds, fault)
+    let (v, s, _) = prop_add32_matches_the_xor_carry_identity_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_add32_matches_the_xor_carry_identity_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/add32_matches_the_xor_carry_identity", CLAIM_ADD32_MATCHES_THE_XOR_CARRY_IDENTITY_TYS, claim_add32_matches_the_xor_carry_identity_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_matches_the_xor_carry_identity(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add32_matches_the_xor_carry_identity(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/add32_matches_the_xor_carry_identity", CLAIM_ADD32_MATCHES_THE_XOR_CARRY_IDENTITY_TYS, claim_add32_matches_the_xor_carry_identity_admit, claim_add32_matches_the_xor_carry_identity_holds, fault, iterations)
+    let (v, s, _) = fuz_add32_matches_the_xor_carry_identity_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_ADD32_ROUND_TRIPS_THROUGH_BIG_ENDIAN_NAMES: &[&str] = &["a"];
@@ -1973,21 +3199,73 @@ fn claim_add32_round_trips_through_big_endian_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add32_round_trips_through_big_endian_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add32_round_trips_through_big_endian(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add32_round_trips_through_big_endian(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(V::from_endian(true, F::U32, &V::endian_bytes(true, &op_add32(&[], &[b_a.clone(), V::Fixed(F::U32, 0i128)], fault))) == b_a.clone()).truthy()
+        let result = match V::Bool(V::from_endian(true, F::U32, &V::endian_bytes(true, &V::__warrant_d202_claim_after_adapter_add32_round_trips_through_big_endian("add32", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add32(&[], &[b_a.clone(), V::Fixed(F::U32, 0i128)], fault)))) == b_a.clone()) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_add32_round_trips_through_big_endian_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add32_round_trips_through_big_endian(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_add32_round_trips_through_big_endian_holds(env: &[V], fault: Fault) -> bool {
+    claim_add32_round_trips_through_big_endian_exh_case(env, fault).positive()
+}
+
+fn exh_add32_round_trips_through_big_endian_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD32_ROUND_TRIPS_THROUGH_BIG_ENDIAN_TYS, claim_add32_round_trips_through_big_endian_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_round_trips_through_big_endian(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_add32_round_trips_through_big_endian(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ADD32_ROUND_TRIPS_THROUGH_BIG_ENDIAN_TYS, claim_add32_round_trips_through_big_endian_admit, claim_add32_round_trips_through_big_endian_holds, fault)
+    let (v, s, _) = exh_add32_round_trips_through_big_endian_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_add32_round_trips_through_big_endian_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/add32_round_trips_through_big_endian", CLAIM_ADD32_ROUND_TRIPS_THROUGH_BIG_ENDIAN_TYS, claim_add32_round_trips_through_big_endian_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_round_trips_through_big_endian(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add32_round_trips_through_big_endian(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/add32_round_trips_through_big_endian", CLAIM_ADD32_ROUND_TRIPS_THROUGH_BIG_ENDIAN_TYS, claim_add32_round_trips_through_big_endian_admit, claim_add32_round_trips_through_big_endian_holds, fault)
+    let (v, s, _) = prop_add32_round_trips_through_big_endian_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_add32_round_trips_through_big_endian_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/add32_round_trips_through_big_endian", CLAIM_ADD32_ROUND_TRIPS_THROUGH_BIG_ENDIAN_TYS, claim_add32_round_trips_through_big_endian_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_round_trips_through_big_endian(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add32_round_trips_through_big_endian(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/add32_round_trips_through_big_endian", CLAIM_ADD32_ROUND_TRIPS_THROUGH_BIG_ENDIAN_TYS, claim_add32_round_trips_through_big_endian_admit, claim_add32_round_trips_through_big_endian_holds, fault, iterations)
+    let (v, s, _) = fuz_add32_round_trips_through_big_endian_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_ADD32_ROUND_TRIPS_THROUGH_LITTLE_ENDIAN_NAMES: &[&str] = &["a"];
@@ -2003,21 +3281,73 @@ fn claim_add32_round_trips_through_little_endian_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_add32_round_trips_through_little_endian_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_add32_round_trips_through_little_endian(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_add32_round_trips_through_little_endian(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(V::from_endian(false, F::U32, &V::endian_bytes(false, &b_a.clone())) == op_add32(&[], &[b_a.clone(), V::Fixed(F::U32, 0i128)], fault)).truthy()
+        let result = match V::Bool(V::from_endian(false, F::U32, &V::endian_bytes(false, &b_a.clone())) == V::__warrant_d202_claim_after_adapter_add32_round_trips_through_little_endian("add32", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_add32(&[], &[b_a.clone(), V::Fixed(F::U32, 0i128)], fault))) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_add32_round_trips_through_little_endian_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_add32_round_trips_through_little_endian(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_add32_round_trips_through_little_endian_holds(env: &[V], fault: Fault) -> bool {
+    claim_add32_round_trips_through_little_endian_exh_case(env, fault).positive()
+}
+
+fn exh_add32_round_trips_through_little_endian_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_ADD32_ROUND_TRIPS_THROUGH_LITTLE_ENDIAN_TYS, claim_add32_round_trips_through_little_endian_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_round_trips_through_little_endian(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_add32_round_trips_through_little_endian(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_ADD32_ROUND_TRIPS_THROUGH_LITTLE_ENDIAN_TYS, claim_add32_round_trips_through_little_endian_admit, claim_add32_round_trips_through_little_endian_holds, fault)
+    let (v, s, _) = exh_add32_round_trips_through_little_endian_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_add32_round_trips_through_little_endian_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/add32_round_trips_through_little_endian", CLAIM_ADD32_ROUND_TRIPS_THROUGH_LITTLE_ENDIAN_TYS, claim_add32_round_trips_through_little_endian_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_round_trips_through_little_endian(env, case_fault, target_op), fault)
 }
 
 pub fn prop_add32_round_trips_through_little_endian(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/add32_round_trips_through_little_endian", CLAIM_ADD32_ROUND_TRIPS_THROUGH_LITTLE_ENDIAN_TYS, claim_add32_round_trips_through_little_endian_admit, claim_add32_round_trips_through_little_endian_holds, fault)
+    let (v, s, _) = prop_add32_round_trips_through_little_endian_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_add32_round_trips_through_little_endian_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/add32_round_trips_through_little_endian", CLAIM_ADD32_ROUND_TRIPS_THROUGH_LITTLE_ENDIAN_TYS, claim_add32_round_trips_through_little_endian_admit, |env, case_fault| V::__warrant_d202_claim_eval_add32_round_trips_through_little_endian(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_add32_round_trips_through_little_endian(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/add32_round_trips_through_little_endian", CLAIM_ADD32_ROUND_TRIPS_THROUGH_LITTLE_ENDIAN_TYS, claim_add32_round_trips_through_little_endian_admit, claim_add32_round_trips_through_little_endian_holds, fault, iterations)
+    let (v, s, _) = fuz_add32_round_trips_through_little_endian_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 const CLAIM_SUB8_NEGATION_IS_COMPLEMENT_PLUS_ONE_NAMES: &[&str] = &["a"];
@@ -2033,21 +3363,73 @@ fn claim_sub8_negation_is_complement_plus_one_admit(env: &[V]) -> bool {
 }
 
 #[allow(unused_variables)]
-fn claim_sub8_negation_is_complement_plus_one_holds(env: &[V], fault: Fault) -> bool {
+impl V {
+    fn __warrant_d202_claim_after_adapter_sub8_negation_is_complement_plus_one(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_sub8_negation_is_complement_plus_one(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_a = env[0].clone();
-    V::Bool(op_sub8(&[], &[V::Fixed(F::U8, 0i128), b_a.clone()], fault) == V::arith(&V::bit_not(&b_a.clone()), &V::Fixed(F::U8, 1i128), '+')).truthy()
+        let result = match V::Bool(V::__warrant_d202_claim_after_adapter_sub8_negation_is_complement_plus_one("sub8", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_sub8(&[], &[V::Fixed(F::U8, 0i128), b_a.clone()], fault)) == V::arith(&V::bit_not(&b_a.clone()), &V::Fixed(F::U8, 1i128), '+')) {
+        V::Bool(true) => CaseEvaluation::Satisfied,
+        V::Bool(false) => CaseEvaluation::Refuted,
+        _ => CaseEvaluation::Unavailable,
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_sub8_negation_is_complement_plus_one_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_sub8_negation_is_complement_plus_one(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_sub8_negation_is_complement_plus_one_holds(env: &[V], fault: Fault) -> bool {
+    claim_sub8_negation_is_complement_plus_one_exh_case(env, fault).positive()
+}
+
+fn exh_sub8_negation_is_complement_plus_one_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    let (v, s, detection) = exhaustive_core(CLAIM_SUB8_NEGATION_IS_COMPLEMENT_PLUS_ONE_TYS, claim_sub8_negation_is_complement_plus_one_admit, |env, case_fault| V::__warrant_d202_claim_eval_sub8_negation_is_complement_plus_one(env, case_fault, target_op), fault);
+    (v, s, detection)
 }
 
 pub fn exh_sub8_negation_is_complement_plus_one(fault: Fault) -> (Verdict, Stats) {
-    exhaustive(CLAIM_SUB8_NEGATION_IS_COMPLEMENT_PLUS_ONE_TYS, claim_sub8_negation_is_complement_plus_one_admit, claim_sub8_negation_is_complement_plus_one_holds, fault)
+    let (v, s, _) = exh_sub8_negation_is_complement_plus_one_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn prop_sub8_negation_is_complement_plus_one_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    property_member("claim/wx_fixed/sub8_negation_is_complement_plus_one", CLAIM_SUB8_NEGATION_IS_COMPLEMENT_PLUS_ONE_TYS, claim_sub8_negation_is_complement_plus_one_admit, |env, case_fault| V::__warrant_d202_claim_eval_sub8_negation_is_complement_plus_one(env, case_fault, target_op), fault)
 }
 
 pub fn prop_sub8_negation_is_complement_plus_one(fault: Fault) -> (Verdict, Stats) {
-    property("claim/wx_fixed/sub8_negation_is_complement_plus_one", CLAIM_SUB8_NEGATION_IS_COMPLEMENT_PLUS_ONE_TYS, claim_sub8_negation_is_complement_plus_one_admit, claim_sub8_negation_is_complement_plus_one_holds, fault)
+    let (v, s, _) = prop_sub8_negation_is_complement_plus_one_member(::std::option::Option::None, fault);
+    (v, s)
+}
+
+fn fuz_sub8_negation_is_complement_plus_one_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
+    fuzz_claim_member("fuzz/wx_fixed/sub8_negation_is_complement_plus_one", CLAIM_SUB8_NEGATION_IS_COMPLEMENT_PLUS_ONE_TYS, claim_sub8_negation_is_complement_plus_one_admit, |env, case_fault| V::__warrant_d202_claim_eval_sub8_negation_is_complement_plus_one(env, case_fault, target_op), fault, iterations)
 }
 
 pub fn fuz_sub8_negation_is_complement_plus_one(fault: Fault, iterations: u64) -> (Verdict, Stats) {
-    fuzz_claim("fuzz/wx_fixed/sub8_negation_is_complement_plus_one", CLAIM_SUB8_NEGATION_IS_COMPLEMENT_PLUS_ONE_TYS, claim_sub8_negation_is_complement_plus_one_admit, claim_sub8_negation_is_complement_plus_one_holds, fault, iterations)
+    let (v, s, _) = fuz_sub8_negation_is_complement_plus_one_member(::std::option::Option::None, fault, iterations);
+    (v, s)
 }
 
 fn op_add32(_w: &[u64], args: &[V], fault: Fault) -> V {
@@ -2190,252 +3572,364 @@ fn op_narrow8(_w: &[u64], args: &[V], fault: Fault) -> V {
     }
 }
 
-fn neg_ex_add32_wraps(fault: Fault) -> Verdict {
-    example_verdict(example_add32_wraps(fault))
+fn neg_ex_add32_wraps(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_add32_wraps(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_sub8_wraps_below_zero(fault: Fault) -> Verdict {
-    example_verdict(example_sub8_wraps_below_zero(fault))
+fn neg_ex_sub8_wraps_below_zero(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_sub8_wraps_below_zero(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_lt_i32_is_signed(fault: Fault) -> Verdict {
-    example_verdict(example_lt_i32_is_signed(fault))
+fn neg_ex_lt_i32_is_signed(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_lt_i32_is_signed(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_try_u8_rejects_256(fault: Fault) -> Verdict {
-    example_verdict(example_try_u8_rejects_256(fault))
+fn neg_ex_try_u8_rejects_256(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_try_u8_rejects_256(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_sar8_fills_with_the_sign(fault: Fault) -> Verdict {
-    example_verdict(example_sar8_fills_with_the_sign(fault))
+fn neg_ex_sar8_fills_with_the_sign(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_sar8_fills_with_the_sign(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_popcnt8_of_minus_one(fault: Fault) -> Verdict {
-    example_verdict(example_popcnt8_of_minus_one(fault))
+fn neg_ex_popcnt8_of_minus_one(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_popcnt8_of_minus_one(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_rotl32_wraps_the_count(fault: Fault) -> Verdict {
-    example_verdict(example_rotl32_wraps_the_count(fault))
+fn neg_ex_rotl32_wraps_the_count(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_rotl32_wraps_the_count(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_narrow8_min(fault: Fault) -> Verdict {
-    example_verdict(example_narrow8_min(fault))
+fn neg_ex_narrow8_min(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_narrow8_min(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_narrow8_rejects_200(fault: Fault) -> Verdict {
-    example_verdict(example_narrow8_rejects_200(fault))
+fn neg_ex_narrow8_rejects_200(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_narrow8_rejects_200(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_add32_carries_into_the_high_half(fault: Fault) -> Verdict {
-    example_verdict(example_add32_carries_into_the_high_half(fault))
+fn neg_ex_add32_carries_into_the_high_half(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_add32_carries_into_the_high_half(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_add32_overflows_by_two(fault: Fault) -> Verdict {
-    example_verdict(example_add32_overflows_by_two(fault))
+fn neg_ex_add32_overflows_by_two(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_add32_overflows_by_two(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_mul16_wraps(fault: Fault) -> Verdict {
-    example_verdict(example_mul16_wraps(fault))
+fn neg_ex_mul16_wraps(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_mul16_wraps(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_rotr16_wraps_the_low_bits(fault: Fault) -> Verdict {
-    example_verdict(example_rotr16_wraps_the_low_bits(fault))
+fn neg_ex_rotr16_wraps_the_low_bits(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_rotr16_wraps_the_low_bits(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_shl16_by_the_width_is_zero(fault: Fault) -> Verdict {
-    example_verdict(example_shl16_by_the_width_is_zero(fault))
+fn neg_ex_shl16_by_the_width_is_zero(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_shl16_by_the_width_is_zero(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_exh_add32_is_wrapping_add(fault: Fault) -> Verdict {
-    exh_add32_is_wrapping_add(fault).0
+fn neg_exh_add32_is_wrapping_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add32_is_wrapping_add_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_add32_is_wrapping_add(fault: Fault) -> Verdict {
-    prop_add32_is_wrapping_add(fault).0
+fn neg_prop_add32_is_wrapping_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add32_is_wrapping_add_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_add32_is_wrapping_add(fault: Fault) -> Verdict {
-    fuz_add32_is_wrapping_add(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add32_is_wrapping_add(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add32_is_wrapping_add_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_sub8_is_wrapping_sub(fault: Fault) -> Verdict {
-    exh_sub8_is_wrapping_sub(fault).0
+fn neg_exh_sub8_is_wrapping_sub(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_sub8_is_wrapping_sub_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_sub8_is_wrapping_sub(fault: Fault) -> Verdict {
-    prop_sub8_is_wrapping_sub(fault).0
+fn neg_prop_sub8_is_wrapping_sub(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_sub8_is_wrapping_sub_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_sub8_is_wrapping_sub(fault: Fault) -> Verdict {
-    fuz_sub8_is_wrapping_sub(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_sub8_is_wrapping_sub(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_sub8_is_wrapping_sub_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_mul16_is_wrapping_mul(fault: Fault) -> Verdict {
-    exh_mul16_is_wrapping_mul(fault).0
+fn neg_exh_mul16_is_wrapping_mul(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_mul16_is_wrapping_mul_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_mul16_is_wrapping_mul(fault: Fault) -> Verdict {
-    prop_mul16_is_wrapping_mul(fault).0
+fn neg_prop_mul16_is_wrapping_mul(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_mul16_is_wrapping_mul_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_mul16_is_wrapping_mul(fault: Fault) -> Verdict {
-    fuz_mul16_is_wrapping_mul(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_mul16_is_wrapping_mul(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_mul16_is_wrapping_mul_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_lt_i32_is_signed_order(fault: Fault) -> Verdict {
-    exh_lt_i32_is_signed_order(fault).0
+fn neg_exh_lt_i32_is_signed_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_lt_i32_is_signed_order_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_lt_i32_is_signed_order(fault: Fault) -> Verdict {
-    prop_lt_i32_is_signed_order(fault).0
+fn neg_prop_lt_i32_is_signed_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_lt_i32_is_signed_order_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_lt_i32_is_signed_order(fault: Fault) -> Verdict {
-    fuz_lt_i32_is_signed_order(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_lt_i32_is_signed_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_lt_i32_is_signed_order_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_try_u8_is_try(fault: Fault) -> Verdict {
-    exh_try_u8_is_try(fault).0
+fn neg_exh_try_u8_is_try(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_try_u8_is_try_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_try_u8_is_try(fault: Fault) -> Verdict {
-    prop_try_u8_is_try(fault).0
+fn neg_prop_try_u8_is_try(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_try_u8_is_try_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_try_u8_is_try(fault: Fault) -> Verdict {
-    fuz_try_u8_is_try(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_try_u8_is_try(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_try_u8_is_try_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_shl16_is_total_shift(fault: Fault) -> Verdict {
-    exh_shl16_is_total_shift(fault).0
+fn neg_exh_shl16_is_total_shift(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_shl16_is_total_shift_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_shl16_is_total_shift(fault: Fault) -> Verdict {
-    prop_shl16_is_total_shift(fault).0
+fn neg_prop_shl16_is_total_shift(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_shl16_is_total_shift_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_shl16_is_total_shift(fault: Fault) -> Verdict {
-    fuz_shl16_is_total_shift(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_shl16_is_total_shift(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_shl16_is_total_shift_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_sar8_is_arithmetic(fault: Fault) -> Verdict {
-    exh_sar8_is_arithmetic(fault).0
+fn neg_exh_sar8_is_arithmetic(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_sar8_is_arithmetic_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_sar8_is_arithmetic(fault: Fault) -> Verdict {
-    prop_sar8_is_arithmetic(fault).0
+fn neg_prop_sar8_is_arithmetic(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_sar8_is_arithmetic_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_sar8_is_arithmetic(fault: Fault) -> Verdict {
-    fuz_sar8_is_arithmetic(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_sar8_is_arithmetic(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_sar8_is_arithmetic_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_rotl32_is_rotate(fault: Fault) -> Verdict {
-    exh_rotl32_is_rotate(fault).0
+fn neg_exh_rotl32_is_rotate(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_rotl32_is_rotate_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_rotl32_is_rotate(fault: Fault) -> Verdict {
-    prop_rotl32_is_rotate(fault).0
+fn neg_prop_rotl32_is_rotate(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_rotl32_is_rotate_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_rotl32_is_rotate(fault: Fault) -> Verdict {
-    fuz_rotl32_is_rotate(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_rotl32_is_rotate(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_rotl32_is_rotate_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_rotr16_is_rotate(fault: Fault) -> Verdict {
-    exh_rotr16_is_rotate(fault).0
+fn neg_exh_rotr16_is_rotate(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_rotr16_is_rotate_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_rotr16_is_rotate(fault: Fault) -> Verdict {
-    prop_rotr16_is_rotate(fault).0
+fn neg_prop_rotr16_is_rotate(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_rotr16_is_rotate_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_rotr16_is_rotate(fault: Fault) -> Verdict {
-    fuz_rotr16_is_rotate(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_rotr16_is_rotate(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_rotr16_is_rotate_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_popcnt8_counts_the_pattern(fault: Fault) -> Verdict {
-    exh_popcnt8_counts_the_pattern(fault).0
+fn neg_exh_popcnt8_counts_the_pattern(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_popcnt8_counts_the_pattern_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_popcnt8_counts_the_pattern(fault: Fault) -> Verdict {
-    prop_popcnt8_counts_the_pattern(fault).0
+fn neg_prop_popcnt8_counts_the_pattern(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_popcnt8_counts_the_pattern_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_popcnt8_counts_the_pattern(fault: Fault) -> Verdict {
-    fuz_popcnt8_counts_the_pattern(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_popcnt8_counts_the_pattern(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_popcnt8_counts_the_pattern_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_narrow8_is_try_into_i8(fault: Fault) -> Verdict {
-    exh_narrow8_is_try_into_i8(fault).0
+fn neg_exh_narrow8_is_try_into_i8(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_narrow8_is_try_into_i8_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_narrow8_is_try_into_i8(fault: Fault) -> Verdict {
-    prop_narrow8_is_try_into_i8(fault).0
+fn neg_prop_narrow8_is_try_into_i8(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_narrow8_is_try_into_i8_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_narrow8_is_try_into_i8(fault: Fault) -> Verdict {
-    fuz_narrow8_is_try_into_i8(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_narrow8_is_try_into_i8(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_narrow8_is_try_into_i8_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_add32_checked_is_overflow_aware(fault: Fault) -> Verdict {
-    exh_add32_checked_is_overflow_aware(fault).0
+fn neg_exh_add32_checked_is_overflow_aware(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add32_checked_is_overflow_aware_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_add32_checked_is_overflow_aware(fault: Fault) -> Verdict {
-    prop_add32_checked_is_overflow_aware(fault).0
+fn neg_prop_add32_checked_is_overflow_aware(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add32_checked_is_overflow_aware_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_add32_checked_is_overflow_aware(fault: Fault) -> Verdict {
-    fuz_add32_checked_is_overflow_aware(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add32_checked_is_overflow_aware(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add32_checked_is_overflow_aware_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_add32_matches_the_xor_carry_identity(fault: Fault) -> Verdict {
-    exh_add32_matches_the_xor_carry_identity(fault).0
+fn neg_exh_add32_matches_the_xor_carry_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add32_matches_the_xor_carry_identity_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_add32_matches_the_xor_carry_identity(fault: Fault) -> Verdict {
-    prop_add32_matches_the_xor_carry_identity(fault).0
+fn neg_prop_add32_matches_the_xor_carry_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add32_matches_the_xor_carry_identity_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_add32_matches_the_xor_carry_identity(fault: Fault) -> Verdict {
-    fuz_add32_matches_the_xor_carry_identity(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add32_matches_the_xor_carry_identity(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add32_matches_the_xor_carry_identity_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_add32_round_trips_through_big_endian(fault: Fault) -> Verdict {
-    exh_add32_round_trips_through_big_endian(fault).0
+fn neg_exh_add32_round_trips_through_big_endian(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add32_round_trips_through_big_endian_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_add32_round_trips_through_big_endian(fault: Fault) -> Verdict {
-    prop_add32_round_trips_through_big_endian(fault).0
+fn neg_prop_add32_round_trips_through_big_endian(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add32_round_trips_through_big_endian_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_add32_round_trips_through_big_endian(fault: Fault) -> Verdict {
-    fuz_add32_round_trips_through_big_endian(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add32_round_trips_through_big_endian(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add32_round_trips_through_big_endian_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_add32_round_trips_through_little_endian(fault: Fault) -> Verdict {
-    exh_add32_round_trips_through_little_endian(fault).0
+fn neg_exh_add32_round_trips_through_little_endian(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_add32_round_trips_through_little_endian_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_add32_round_trips_through_little_endian(fault: Fault) -> Verdict {
-    prop_add32_round_trips_through_little_endian(fault).0
+fn neg_prop_add32_round_trips_through_little_endian(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_add32_round_trips_through_little_endian_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_add32_round_trips_through_little_endian(fault: Fault) -> Verdict {
-    fuz_add32_round_trips_through_little_endian(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_add32_round_trips_through_little_endian(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_add32_round_trips_through_little_endian_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_sub8_negation_is_complement_plus_one(fault: Fault) -> Verdict {
-    exh_sub8_negation_is_complement_plus_one(fault).0
+fn neg_exh_sub8_negation_is_complement_plus_one(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_sub8_negation_is_complement_plus_one_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_sub8_negation_is_complement_plus_one(fault: Fault) -> Verdict {
-    prop_sub8_negation_is_complement_plus_one(fault).0
+fn neg_prop_sub8_negation_is_complement_plus_one(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_sub8_negation_is_complement_plus_one_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_sub8_negation_is_complement_plus_one(fault: Fault) -> Verdict {
-    fuz_sub8_negation_is_complement_plus_one(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_sub8_negation_is_complement_plus_one(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_sub8_negation_is_complement_plus_one_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2675,363 +4169,363 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "saturate-add".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/add32/saturate-add", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("add32_wraps", neg_ex_add32_wraps), ("add32_carries_into_the_high_half", neg_ex_add32_carries_into_the_high_half), ("add32_overflows_by_two", neg_ex_add32_overflows_by_two)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 3] = [("add32_wraps", neg_ex_add32_wraps), ("add32_carries_into_the_high_half", neg_ex_add32_carries_into_the_high_half), ("add32_overflows_by_two", neg_ex_add32_overflows_by_two)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("add32", Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-add")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-add".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/add32/trap-as-zero-add", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("add32_wraps", neg_ex_add32_wraps), ("add32_carries_into_the_high_half", neg_ex_add32_carries_into_the_high_half), ("add32_overflows_by_two", neg_ex_add32_overflows_by_two)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 3] = [("add32_wraps", neg_ex_add32_wraps), ("add32_carries_into_the_high_half", neg_ex_add32_carries_into_the_high_half), ("add32_overflows_by_two", neg_ex_add32_overflows_by_two)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("add32", Fault::TrapAsZeroAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-add")
     });
     reg(&mut suite, Meta { fault: "narrow-width".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/add32/narrow-width", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 3] = [("add32_wraps", neg_ex_add32_wraps), ("add32_carries_into_the_high_half", neg_ex_add32_carries_into_the_high_half), ("add32_overflows_by_two", neg_ex_add32_overflows_by_two)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 3] = [("add32_wraps", neg_ex_add32_wraps), ("add32_carries_into_the_high_half", neg_ex_add32_carries_into_the_high_half), ("add32_overflows_by_two", neg_ex_add32_overflows_by_two)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("add32", Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "saturate-add".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/add32/saturate-add", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_exh_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_exh_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_exh_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_exh_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_exh_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("add32_is_wrapping_add", neg_exh_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_exh_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_exh_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_exh_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_exh_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_member(&f("add32", Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-add")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-add".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/add32/trap-as-zero-add", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_exh_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_exh_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_exh_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_exh_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_exh_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("add32_is_wrapping_add", neg_exh_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_exh_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_exh_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_exh_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_exh_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_member(&f("add32", Fault::TrapAsZeroAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-add")
     });
     reg(&mut suite, Meta { fault: "narrow-width".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/add32/narrow-width", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_exh_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_exh_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_exh_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_exh_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_exh_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("add32_is_wrapping_add", neg_exh_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_exh_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_exh_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_exh_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_exh_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_member(&f("add32", Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "saturate-add".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/add32/saturate-add", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_prop_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_prop_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_prop_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_prop_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_prop_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("add32_is_wrapping_add", neg_prop_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_prop_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_prop_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_prop_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_prop_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_member(&f("add32", Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-add")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-add".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/add32/trap-as-zero-add", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_prop_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_prop_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_prop_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_prop_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_prop_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("add32_is_wrapping_add", neg_prop_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_prop_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_prop_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_prop_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_prop_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_member(&f("add32", Fault::TrapAsZeroAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-add")
     });
     reg(&mut suite, Meta { fault: "narrow-width".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/add32/narrow-width", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_prop_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_prop_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_prop_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_prop_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_prop_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("add32_is_wrapping_add", neg_prop_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_prop_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_prop_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_prop_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_prop_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_member(&f("add32", Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "saturate-add".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/add32/saturate-add", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_member(&f("add32", Fault::SaturateAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-add")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-add".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/add32/trap-as-zero-add", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroAdd))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_member(&f("add32", Fault::TrapAsZeroAdd))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-add")
     });
     reg(&mut suite, Meta { fault: "narrow-width".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/add32/narrow-width", "negctl", "add32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
-        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("add32_is_wrapping_add", neg_fuz_add32_is_wrapping_add), ("add32_checked_is_overflow_aware", neg_fuz_add32_checked_is_overflow_aware), ("add32_matches_the_xor_carry_identity", neg_fuz_add32_matches_the_xor_carry_identity), ("add32_round_trips_through_big_endian", neg_fuz_add32_round_trips_through_big_endian), ("add32_round_trips_through_little_endian", neg_fuz_add32_round_trips_through_little_endian)];
+        let caught: Vec<&str> = attacking("add32", || runs.iter().find(|(_, f)| is_detected_member(&f("add32", Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "sign-confuse".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/lt_i32/sign-confuse", "negctl", "lt_i32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("lt_i32_is_signed", neg_ex_lt_i32_is_signed)];
-        let caught: Vec<&str> = attacking("lt_i32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SignConfuse))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("lt_i32_is_signed", neg_ex_lt_i32_is_signed)];
+        let caught: Vec<&str> = attacking("lt_i32", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("lt_i32", Fault::SignConfuse))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "sign-confuse")
     });
     reg(&mut suite, Meta { fault: "sign-confuse".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/lt_i32/sign-confuse", "negctl", "lt_i32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("lt_i32_is_signed_order", neg_exh_lt_i32_is_signed_order)];
-        let caught: Vec<&str> = attacking("lt_i32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SignConfuse))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("lt_i32_is_signed_order", neg_exh_lt_i32_is_signed_order)];
+        let caught: Vec<&str> = attacking("lt_i32", || runs.iter().find(|(_, f)| is_detected_member(&f("lt_i32", Fault::SignConfuse))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "sign-confuse")
     });
     reg(&mut suite, Meta { fault: "sign-confuse".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/lt_i32/sign-confuse", "negctl", "lt_i32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("lt_i32_is_signed_order", neg_prop_lt_i32_is_signed_order)];
-        let caught: Vec<&str> = attacking("lt_i32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SignConfuse))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("lt_i32_is_signed_order", neg_prop_lt_i32_is_signed_order)];
+        let caught: Vec<&str> = attacking("lt_i32", || runs.iter().find(|(_, f)| is_detected_member(&f("lt_i32", Fault::SignConfuse))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "sign-confuse")
     });
     reg(&mut suite, Meta { fault: "sign-confuse".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/lt_i32/sign-confuse", "negctl", "lt_i32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("lt_i32_is_signed_order", neg_fuz_lt_i32_is_signed_order)];
-        let caught: Vec<&str> = attacking("lt_i32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SignConfuse))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("lt_i32_is_signed_order", neg_fuz_lt_i32_is_signed_order)];
+        let caught: Vec<&str> = attacking("lt_i32", || runs.iter().find(|(_, f)| is_detected_member(&f("lt_i32", Fault::SignConfuse))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "sign-confuse")
     });
     reg(&mut suite, Meta { fault: "saturate-mul".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/mul16/saturate-mul", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_wraps", neg_ex_mul16_wraps)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateMul))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("mul16_wraps", neg_ex_mul16_wraps)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("mul16", Fault::SaturateMul))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-mul")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-mul".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/mul16/trap-as-zero-mul", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_wraps", neg_ex_mul16_wraps)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroMul))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("mul16_wraps", neg_ex_mul16_wraps)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("mul16", Fault::TrapAsZeroMul))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-mul")
     });
     reg(&mut suite, Meta { fault: "narrow-width".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/mul16/narrow-width", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_wraps", neg_ex_mul16_wraps)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("mul16_wraps", neg_ex_mul16_wraps)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("mul16", Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "saturate-mul".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/mul16/saturate-mul", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_exh_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateMul))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("mul16_is_wrapping_mul", neg_exh_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_member(&f("mul16", Fault::SaturateMul))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-mul")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-mul".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/mul16/trap-as-zero-mul", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_exh_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroMul))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("mul16_is_wrapping_mul", neg_exh_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_member(&f("mul16", Fault::TrapAsZeroMul))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-mul")
     });
     reg(&mut suite, Meta { fault: "narrow-width".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/mul16/narrow-width", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_exh_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("mul16_is_wrapping_mul", neg_exh_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_member(&f("mul16", Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "saturate-mul".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/mul16/saturate-mul", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_prop_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateMul))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("mul16_is_wrapping_mul", neg_prop_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_member(&f("mul16", Fault::SaturateMul))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-mul")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-mul".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/mul16/trap-as-zero-mul", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_prop_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroMul))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("mul16_is_wrapping_mul", neg_prop_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_member(&f("mul16", Fault::TrapAsZeroMul))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-mul")
     });
     reg(&mut suite, Meta { fault: "narrow-width".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/mul16/narrow-width", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_prop_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("mul16_is_wrapping_mul", neg_prop_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_member(&f("mul16", Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "saturate-mul".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/mul16/saturate-mul", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateMul))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_member(&f("mul16", Fault::SaturateMul))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-mul")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-mul".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/mul16/trap-as-zero-mul", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroMul))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_member(&f("mul16", Fault::TrapAsZeroMul))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-mul")
     });
     reg(&mut suite, Meta { fault: "narrow-width".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/mul16/narrow-width", "negctl", "mul16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
-        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("mul16_is_wrapping_mul", neg_fuz_mul16_is_wrapping_mul)];
+        let caught: Vec<&str> = attacking("mul16", || runs.iter().find(|(_, f)| is_detected_member(&f("mul16", Fault::NarrowWidth))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "narrow-width")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/narrow8/missing-error", "negctl", "narrow8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("narrow8_min", neg_ex_narrow8_min), ("narrow8_rejects_200", neg_ex_narrow8_rejects_200)];
-        let caught: Vec<&str> = attacking("narrow8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 2] = [("narrow8_min", neg_ex_narrow8_min), ("narrow8_rejects_200", neg_ex_narrow8_rejects_200)];
+        let caught: Vec<&str> = attacking("narrow8", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("narrow8", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/narrow8/missing-error", "negctl", "narrow8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("narrow8_is_try_into_i8", neg_exh_narrow8_is_try_into_i8)];
-        let caught: Vec<&str> = attacking("narrow8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("narrow8_is_try_into_i8", neg_exh_narrow8_is_try_into_i8)];
+        let caught: Vec<&str> = attacking("narrow8", || runs.iter().find(|(_, f)| is_detected_member(&f("narrow8", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/narrow8/missing-error", "negctl", "narrow8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("narrow8_is_try_into_i8", neg_prop_narrow8_is_try_into_i8)];
-        let caught: Vec<&str> = attacking("narrow8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("narrow8_is_try_into_i8", neg_prop_narrow8_is_try_into_i8)];
+        let caught: Vec<&str> = attacking("narrow8", || runs.iter().find(|(_, f)| is_detected_member(&f("narrow8", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/narrow8/missing-error", "negctl", "narrow8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("narrow8_is_try_into_i8", neg_fuz_narrow8_is_try_into_i8)];
-        let caught: Vec<&str> = attacking("narrow8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("narrow8_is_try_into_i8", neg_fuz_narrow8_is_try_into_i8)];
+        let caught: Vec<&str> = attacking("narrow8", || runs.iter().find(|(_, f)| is_detected_member(&f("narrow8", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "popcount-off".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/popcnt8/popcount-off", "negctl", "popcnt8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("popcnt8_of_minus_one", neg_ex_popcnt8_of_minus_one)];
-        let caught: Vec<&str> = attacking("popcnt8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::PopcountOff))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("popcnt8_of_minus_one", neg_ex_popcnt8_of_minus_one)];
+        let caught: Vec<&str> = attacking("popcnt8", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("popcnt8", Fault::PopcountOff))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "popcount-off")
     });
     reg(&mut suite, Meta { fault: "popcount-off".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/popcnt8/popcount-off", "negctl", "popcnt8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("popcnt8_counts_the_pattern", neg_exh_popcnt8_counts_the_pattern)];
-        let caught: Vec<&str> = attacking("popcnt8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::PopcountOff))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("popcnt8_counts_the_pattern", neg_exh_popcnt8_counts_the_pattern)];
+        let caught: Vec<&str> = attacking("popcnt8", || runs.iter().find(|(_, f)| is_detected_member(&f("popcnt8", Fault::PopcountOff))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "popcount-off")
     });
     reg(&mut suite, Meta { fault: "popcount-off".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/popcnt8/popcount-off", "negctl", "popcnt8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("popcnt8_counts_the_pattern", neg_prop_popcnt8_counts_the_pattern)];
-        let caught: Vec<&str> = attacking("popcnt8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::PopcountOff))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("popcnt8_counts_the_pattern", neg_prop_popcnt8_counts_the_pattern)];
+        let caught: Vec<&str> = attacking("popcnt8", || runs.iter().find(|(_, f)| is_detected_member(&f("popcnt8", Fault::PopcountOff))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "popcount-off")
     });
     reg(&mut suite, Meta { fault: "popcount-off".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/popcnt8/popcount-off", "negctl", "popcnt8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("popcnt8_counts_the_pattern", neg_fuz_popcnt8_counts_the_pattern)];
-        let caught: Vec<&str> = attacking("popcnt8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::PopcountOff))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("popcnt8_counts_the_pattern", neg_fuz_popcnt8_counts_the_pattern)];
+        let caught: Vec<&str> = attacking("popcnt8", || runs.iter().find(|(_, f)| is_detected_member(&f("popcnt8", Fault::PopcountOff))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "popcount-off")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-left".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/rotl32/rotate-as-shift-left", "negctl", "rotl32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("rotl32_wraps_the_count", neg_ex_rotl32_wraps_the_count)];
-        let caught: Vec<&str> = attacking("rotl32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RotateAsShiftLeft))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("rotl32_wraps_the_count", neg_ex_rotl32_wraps_the_count)];
+        let caught: Vec<&str> = attacking("rotl32", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("rotl32", Fault::RotateAsShiftLeft))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "rotate-as-shift-left")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-left".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/rotl32/rotate-as-shift-left", "negctl", "rotl32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("rotl32_is_rotate", neg_exh_rotl32_is_rotate)];
-        let caught: Vec<&str> = attacking("rotl32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RotateAsShiftLeft))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("rotl32_is_rotate", neg_exh_rotl32_is_rotate)];
+        let caught: Vec<&str> = attacking("rotl32", || runs.iter().find(|(_, f)| is_detected_member(&f("rotl32", Fault::RotateAsShiftLeft))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "rotate-as-shift-left")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-left".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/rotl32/rotate-as-shift-left", "negctl", "rotl32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("rotl32_is_rotate", neg_prop_rotl32_is_rotate)];
-        let caught: Vec<&str> = attacking("rotl32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RotateAsShiftLeft))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("rotl32_is_rotate", neg_prop_rotl32_is_rotate)];
+        let caught: Vec<&str> = attacking("rotl32", || runs.iter().find(|(_, f)| is_detected_member(&f("rotl32", Fault::RotateAsShiftLeft))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "rotate-as-shift-left")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-left".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/rotl32/rotate-as-shift-left", "negctl", "rotl32", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("rotl32_is_rotate", neg_fuz_rotl32_is_rotate)];
-        let caught: Vec<&str> = attacking("rotl32", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RotateAsShiftLeft))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("rotl32_is_rotate", neg_fuz_rotl32_is_rotate)];
+        let caught: Vec<&str> = attacking("rotl32", || runs.iter().find(|(_, f)| is_detected_member(&f("rotl32", Fault::RotateAsShiftLeft))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "rotate-as-shift-left")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-right".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/rotr16/rotate-as-shift-right", "negctl", "rotr16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("rotr16_wraps_the_low_bits", neg_ex_rotr16_wraps_the_low_bits)];
-        let caught: Vec<&str> = attacking("rotr16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RotateAsShiftRight))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("rotr16_wraps_the_low_bits", neg_ex_rotr16_wraps_the_low_bits)];
+        let caught: Vec<&str> = attacking("rotr16", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("rotr16", Fault::RotateAsShiftRight))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "rotate-as-shift-right")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-right".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/rotr16/rotate-as-shift-right", "negctl", "rotr16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("rotr16_is_rotate", neg_exh_rotr16_is_rotate)];
-        let caught: Vec<&str> = attacking("rotr16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RotateAsShiftRight))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("rotr16_is_rotate", neg_exh_rotr16_is_rotate)];
+        let caught: Vec<&str> = attacking("rotr16", || runs.iter().find(|(_, f)| is_detected_member(&f("rotr16", Fault::RotateAsShiftRight))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "rotate-as-shift-right")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-right".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/rotr16/rotate-as-shift-right", "negctl", "rotr16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("rotr16_is_rotate", neg_prop_rotr16_is_rotate)];
-        let caught: Vec<&str> = attacking("rotr16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RotateAsShiftRight))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("rotr16_is_rotate", neg_prop_rotr16_is_rotate)];
+        let caught: Vec<&str> = attacking("rotr16", || runs.iter().find(|(_, f)| is_detected_member(&f("rotr16", Fault::RotateAsShiftRight))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "rotate-as-shift-right")
     });
     reg(&mut suite, Meta { fault: "rotate-as-shift-right".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/rotr16/rotate-as-shift-right", "negctl", "rotr16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("rotr16_is_rotate", neg_fuz_rotr16_is_rotate)];
-        let caught: Vec<&str> = attacking("rotr16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::RotateAsShiftRight))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("rotr16_is_rotate", neg_fuz_rotr16_is_rotate)];
+        let caught: Vec<&str> = attacking("rotr16", || runs.iter().find(|(_, f)| is_detected_member(&f("rotr16", Fault::RotateAsShiftRight))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "rotate-as-shift-right")
     });
     reg(&mut suite, Meta { fault: "sar-as-shr".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/sar8/sar-as-shr", "negctl", "sar8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sar8_fills_with_the_sign", neg_ex_sar8_fills_with_the_sign)];
-        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SarAsShr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("sar8_fills_with_the_sign", neg_ex_sar8_fills_with_the_sign)];
+        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("sar8", Fault::SarAsShr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "sar-as-shr")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/sar8/shift-mask", "negctl", "sar8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sar8_fills_with_the_sign", neg_ex_sar8_fills_with_the_sign)];
-        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("sar8_fills_with_the_sign", neg_ex_sar8_fills_with_the_sign)];
+        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("sar8", Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "sar-as-shr".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/sar8/sar-as-shr", "negctl", "sar8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sar8_is_arithmetic", neg_exh_sar8_is_arithmetic)];
-        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SarAsShr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("sar8_is_arithmetic", neg_exh_sar8_is_arithmetic)];
+        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected_member(&f("sar8", Fault::SarAsShr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "sar-as-shr")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/sar8/shift-mask", "negctl", "sar8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sar8_is_arithmetic", neg_exh_sar8_is_arithmetic)];
-        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("sar8_is_arithmetic", neg_exh_sar8_is_arithmetic)];
+        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected_member(&f("sar8", Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "sar-as-shr".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/sar8/sar-as-shr", "negctl", "sar8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sar8_is_arithmetic", neg_prop_sar8_is_arithmetic)];
-        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SarAsShr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("sar8_is_arithmetic", neg_prop_sar8_is_arithmetic)];
+        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected_member(&f("sar8", Fault::SarAsShr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "sar-as-shr")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/sar8/shift-mask", "negctl", "sar8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sar8_is_arithmetic", neg_prop_sar8_is_arithmetic)];
-        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("sar8_is_arithmetic", neg_prop_sar8_is_arithmetic)];
+        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected_member(&f("sar8", Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "sar-as-shr".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/sar8/sar-as-shr", "negctl", "sar8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sar8_is_arithmetic", neg_fuz_sar8_is_arithmetic)];
-        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SarAsShr))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("sar8_is_arithmetic", neg_fuz_sar8_is_arithmetic)];
+        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected_member(&f("sar8", Fault::SarAsShr))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "sar-as-shr")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/sar8/shift-mask", "negctl", "sar8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sar8_is_arithmetic", neg_fuz_sar8_is_arithmetic)];
-        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("sar8_is_arithmetic", neg_fuz_sar8_is_arithmetic)];
+        let caught: Vec<&str> = attacking("sar8", || runs.iter().find(|(_, f)| is_detected_member(&f("sar8", Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/shl16/shift-mask", "negctl", "shl16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl16_by_the_width_is_zero", neg_ex_shl16_by_the_width_is_zero)];
-        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("shl16_by_the_width_is_zero", neg_ex_shl16_by_the_width_is_zero)];
+        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("shl16", Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "shift-ub".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/shl16/shift-ub", "negctl", "shl16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl16_by_the_width_is_zero", neg_ex_shl16_by_the_width_is_zero)];
-        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftUb))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("shl16_by_the_width_is_zero", neg_ex_shl16_by_the_width_is_zero)];
+        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("shl16", Fault::ShiftUb))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-ub")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/shl16/shift-mask", "negctl", "shl16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl16_is_total_shift", neg_exh_shl16_is_total_shift)];
-        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("shl16_is_total_shift", neg_exh_shl16_is_total_shift)];
+        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected_member(&f("shl16", Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "shift-ub".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/shl16/shift-ub", "negctl", "shl16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl16_is_total_shift", neg_exh_shl16_is_total_shift)];
-        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftUb))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("shl16_is_total_shift", neg_exh_shl16_is_total_shift)];
+        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected_member(&f("shl16", Fault::ShiftUb))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-ub")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/shl16/shift-mask", "negctl", "shl16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl16_is_total_shift", neg_prop_shl16_is_total_shift)];
-        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("shl16_is_total_shift", neg_prop_shl16_is_total_shift)];
+        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected_member(&f("shl16", Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "shift-ub".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/shl16/shift-ub", "negctl", "shl16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl16_is_total_shift", neg_prop_shl16_is_total_shift)];
-        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftUb))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("shl16_is_total_shift", neg_prop_shl16_is_total_shift)];
+        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected_member(&f("shl16", Fault::ShiftUb))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-ub")
     });
     reg(&mut suite, Meta { fault: "shift-mask".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/shl16/shift-mask", "negctl", "shl16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl16_is_total_shift", neg_fuz_shl16_is_total_shift)];
-        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("shl16_is_total_shift", neg_fuz_shl16_is_total_shift)];
+        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected_member(&f("shl16", Fault::ShiftMask))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-mask")
     });
     reg(&mut suite, Meta { fault: "shift-ub".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/shl16/shift-ub", "negctl", "shl16", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("shl16_is_total_shift", neg_fuz_shl16_is_total_shift)];
-        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected(&f(Fault::ShiftUb))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("shl16_is_total_shift", neg_fuz_shl16_is_total_shift)];
+        let caught: Vec<&str> = attacking("shl16", || runs.iter().find(|(_, f)| is_detected_member(&f("shl16", Fault::ShiftUb))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "shift-ub")
     });
     reg(&mut suite, Meta { fault: "saturate-sub".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/sub8/saturate-sub", "negctl", "sub8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sub8_wraps_below_zero", neg_ex_sub8_wraps_below_zero)];
-        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("sub8_wraps_below_zero", neg_ex_sub8_wraps_below_zero)];
+        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("sub8", Fault::SaturateSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-sub")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-sub".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/sub8/trap-as-zero-sub", "negctl", "sub8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("sub8_wraps_below_zero", neg_ex_sub8_wraps_below_zero)];
-        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("sub8_wraps_below_zero", neg_ex_sub8_wraps_below_zero)];
+        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("sub8", Fault::TrapAsZeroSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-sub")
     });
     reg(&mut suite, Meta { fault: "saturate-sub".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/sub8/saturate-sub", "negctl", "sub8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("sub8_is_wrapping_sub", neg_exh_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_exh_sub8_negation_is_complement_plus_one)];
-        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("sub8_is_wrapping_sub", neg_exh_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_exh_sub8_negation_is_complement_plus_one)];
+        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected_member(&f("sub8", Fault::SaturateSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-sub")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-sub".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/sub8/trap-as-zero-sub", "negctl", "sub8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("sub8_is_wrapping_sub", neg_exh_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_exh_sub8_negation_is_complement_plus_one)];
-        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("sub8_is_wrapping_sub", neg_exh_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_exh_sub8_negation_is_complement_plus_one)];
+        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected_member(&f("sub8", Fault::TrapAsZeroSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-sub")
     });
     reg(&mut suite, Meta { fault: "saturate-sub".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/sub8/saturate-sub", "negctl", "sub8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("sub8_is_wrapping_sub", neg_prop_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_prop_sub8_negation_is_complement_plus_one)];
-        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("sub8_is_wrapping_sub", neg_prop_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_prop_sub8_negation_is_complement_plus_one)];
+        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected_member(&f("sub8", Fault::SaturateSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-sub")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-sub".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/sub8/trap-as-zero-sub", "negctl", "sub8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("sub8_is_wrapping_sub", neg_prop_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_prop_sub8_negation_is_complement_plus_one)];
-        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("sub8_is_wrapping_sub", neg_prop_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_prop_sub8_negation_is_complement_plus_one)];
+        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected_member(&f("sub8", Fault::TrapAsZeroSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-sub")
     });
     reg(&mut suite, Meta { fault: "saturate-sub".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/sub8/saturate-sub", "negctl", "sub8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("sub8_is_wrapping_sub", neg_fuz_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_fuz_sub8_negation_is_complement_plus_one)];
-        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::SaturateSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("sub8_is_wrapping_sub", neg_fuz_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_fuz_sub8_negation_is_complement_plus_one)];
+        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected_member(&f("sub8", Fault::SaturateSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "saturate-sub")
     });
     reg(&mut suite, Meta { fault: "trap-as-zero-sub".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/sub8/trap-as-zero-sub", "negctl", "sub8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("sub8_is_wrapping_sub", neg_fuz_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_fuz_sub8_negation_is_complement_plus_one)];
-        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::TrapAsZeroSub))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("sub8_is_wrapping_sub", neg_fuz_sub8_is_wrapping_sub), ("sub8_negation_is_complement_plus_one", neg_fuz_sub8_negation_is_complement_plus_one)];
+        let caught: Vec<&str> = attacking("sub8", || runs.iter().find(|(_, f)| is_detected_member(&f("sub8", Fault::TrapAsZeroSub))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "trap-as-zero-sub")
     });
     reg(&mut suite, Meta { fault: "off-by-one-range".into(), target: "example".into(), ..Meta::new("warrant/wx_fixed/negctl/example/try_u8/off-by-one-range", "negctl", "try_u8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("try_u8_rejects_256", neg_ex_try_u8_rejects_256)];
-        let caught: Vec<&str> = attacking("try_u8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneRange))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("try_u8_rejects_256", neg_ex_try_u8_rejects_256)];
+        let caught: Vec<&str> = attacking("try_u8", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("try_u8", Fault::OffByOneRange))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-range")
     });
     reg(&mut suite, Meta { fault: "off-by-one-range".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fixed/negctl/exhaustive/try_u8/off-by-one-range", "negctl", "try_u8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("try_u8_is_try", neg_exh_try_u8_is_try)];
-        let caught: Vec<&str> = attacking("try_u8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneRange))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("try_u8_is_try", neg_exh_try_u8_is_try)];
+        let caught: Vec<&str> = attacking("try_u8", || runs.iter().find(|(_, f)| is_detected_member(&f("try_u8", Fault::OffByOneRange))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-range")
     });
     reg(&mut suite, Meta { fault: "off-by-one-range".into(), target: "property".into(), ..Meta::new("warrant/wx_fixed/negctl/property/try_u8/off-by-one-range", "negctl", "try_u8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("try_u8_is_try", neg_prop_try_u8_is_try)];
-        let caught: Vec<&str> = attacking("try_u8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneRange))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("try_u8_is_try", neg_prop_try_u8_is_try)];
+        let caught: Vec<&str> = attacking("try_u8", || runs.iter().find(|(_, f)| is_detected_member(&f("try_u8", Fault::OffByOneRange))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-range")
     });
     reg(&mut suite, Meta { fault: "off-by-one-range".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fixed/negctl/fuzz/try_u8/off-by-one-range", "negctl", "try_u8", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("try_u8_is_try", neg_fuz_try_u8_is_try)];
-        let caught: Vec<&str> = attacking("try_u8", || runs.iter().find(|(_, f)| is_detected(&f(Fault::OffByOneRange))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("try_u8_is_try", neg_fuz_try_u8_is_try)];
+        let caught: Vec<&str> = attacking("try_u8", || runs.iter().find(|(_, f)| is_detected_member(&f("try_u8", Fault::OffByOneRange))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "off-by-one-range")
     });
     suite

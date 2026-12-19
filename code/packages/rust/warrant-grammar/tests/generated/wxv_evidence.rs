@@ -1333,15 +1333,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1350,14 +1429,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1369,9 +1462,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1380,6 +1474,33 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1780,8 +1901,19 @@ fn shrink_comp(tys: &[Ty], cand: Vec<V>, prop_raw: &dyn Fn(&Vec<V>) -> bool) -> 
     (cur, steps)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1792,6 +1924,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let gen = |rng: &mut SplitMix64| -> Result<Vec<V>, String> {
         for _ in 0..100 {
             let mode = rng.bounded(8) as u8;
@@ -1811,7 +1944,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
     );
     let stats = Stats {
@@ -1820,7 +1953,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1852,15 +2008,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1875,6 +2037,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1883,16 +2046,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1904,12 +2081,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1966,6 +2176,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -2187,8 +2403,32 @@ fn negctl_result(caught: Vec<&str>, fault: &str) -> (Verdict, Stats, String) {
 // ---------------------------------------------------------------------------
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_digest_of_a_three_byte_message(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_digest_of_a_three_byte_message(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_digest_of_a_three_byte_message("digest", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_digest(&[], &[V::Bytes(vec![0x03, 0x0a, 0x11])], fault)) == V::Bytes(vec![0x6a, 0xb0, 0xdb, 0xa1, 0xf4, 0xf1, 0xdf, 0xbb, 0x37, 0xb4, 0xf9, 0xee, 0xb0, 0x92, 0xc0, 0x9f, 0xca, 0x49, 0x00, 0xad, 0x32, 0xbd, 0xcd, 0x14, 0x7d, 0x8d, 0xde, 0x35, 0xd6, 0xc8, 0x7c, 0x35]))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_digest_of_a_three_byte_message(fault: Fault) -> bool {
-    V::Bool(op_digest(&[], &[V::Bytes(vec![0x03, 0x0a, 0x11])], fault) == V::Bytes(vec![0x6a, 0xb0, 0xdb, 0xa1, 0xf4, 0xf1, 0xdf, 0xbb, 0x37, 0xb4, 0xf9, 0xee, 0xb0, 0x92, 0xc0, 0x9f, 0xca, 0x49, 0x00, 0xad, 0x32, 0xbd, 0xcd, 0x14, 0x7d, 0x8d, 0xde, 0x35, 0xd6, 0xc8, 0x7c, 0x35])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_digest_of_a_three_byte_message(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_FIRST_BYTE_IS_OK_EXACTLY_WHEN_THE_MESSAGE_IS_NONEMPTY_NAMES: &[&str] = &["m"];
@@ -2203,42 +2443,88 @@ fn claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_admit(env: &[V]) 
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_holds(env: &[V], fault: Fault) -> bool {
-    let b_m = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| (|| -> V {
-let s = op_first_byte(&[], &[b_m.clone()], fault);
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_x = it.next().expect("binder"); return V::compare(&b_m.clone().length(), &V::Int(0i128), ">"); } }
-{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_e = it.next().expect("binder"); return V::Bool(b_m.clone().length() == V::Int(0i128)); } }
-panic!("non-exhaustive match")
-})().truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_first_byte_is_ok_exactly_when_the_message_is_nonempty(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_first_byte_is_ok_exactly_when_the_message_is_nonempty(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_m = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| (|| -> V {
+let s = V::__warrant_d202_claim_after_adapter_first_byte_is_ok_exactly_when_the_message_is_nonempty("first_byte", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_first_byte(&[], &[b_m.clone()], fault));
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Ok(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_x = it.next().expect("binder"); return V::compare(&b_m.clone().length(), &V::Int(0i128), ">"); } }
+{ let mut bs: Vec<V> = Vec::new(); if pat_match(&Pat::Err(&Pat::Bind), &s, &mut bs) { let mut it = bs.into_iter(); let b_e = it.next().expect("binder"); return V::Bool(b_m.clone().length() == V::Int(0i128)); } }
+panic!("non-exhaustive match")
+})())) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_first_byte_is_ok_exactly_when_the_message_is_nonempty(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_holds(env: &[V], fault: Fault) -> bool {
+    claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_exh_case(env, fault).positive()
+}
+
+fn exh_first_byte_is_ok_exactly_when_the_message_is_nonempty_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_FIRST_BYTE_IS_OK_EXACTLY_WHEN_THE_MESSAGE_IS_NONEMPTY_TYS, claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_admit, claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_FIRST_BYTE_IS_OK_EXACTLY_WHEN_THE_MESSAGE_IS_NONEMPTY_TYS, claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_admit, |env, case_fault| V::__warrant_d202_claim_eval_first_byte_is_ok_exactly_when_the_message_is_nonempty(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_first_byte_is_ok_exactly_when_the_message_is_nonempty_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_first_byte_is_ok_exactly_when_the_message_is_nonempty_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wxv/first_byte_is_ok_exactly_when_the_message_is_nonempty", CLAIM_FIRST_BYTE_IS_OK_EXACTLY_WHEN_THE_MESSAGE_IS_NONEMPTY_TYS, claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_admit, |env, case_fault| V::__warrant_d202_claim_eval_first_byte_is_ok_exactly_when_the_message_is_nonempty(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wxv/first_byte_is_ok_exactly_when_the_message_is_nonempty", CLAIM_FIRST_BYTE_IS_OK_EXACTLY_WHEN_THE_MESSAGE_IS_NONEMPTY_TYS, claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_admit, claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_first_byte_is_ok_exactly_when_the_message_is_nonempty_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wxv/first_byte_is_ok_exactly_when_the_message_is_nonempty", CLAIM_FIRST_BYTE_IS_OK_EXACTLY_WHEN_THE_MESSAGE_IS_NONEMPTY_TYS, claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_admit, claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wxv/first_byte_is_ok_exactly_when_the_message_is_nonempty", CLAIM_FIRST_BYTE_IS_OK_EXACTLY_WHEN_THE_MESSAGE_IS_NONEMPTY_TYS, claim_first_byte_is_ok_exactly_when_the_message_is_nonempty_admit, |env, case_fault| V::__warrant_d202_claim_eval_first_byte_is_ok_exactly_when_the_message_is_nonempty(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2323,20 +2609,28 @@ fn neg_tab_synthetic_results(fault: Fault) -> Verdict {
     tab_synthetic_results(fault).0
 }
 
-fn neg_ex_digest_of_a_three_byte_message(fault: Fault) -> Verdict {
-    example_verdict(example_digest_of_a_three_byte_message(fault))
+fn neg_ex_digest_of_a_three_byte_message(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_digest_of_a_three_byte_message(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_exh_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault) -> Verdict {
-    exh_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault).0
+fn neg_exh_first_byte_is_ok_exactly_when_the_message_is_nonempty(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_first_byte_is_ok_exactly_when_the_message_is_nonempty_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault) -> Verdict {
-    prop_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault).0
+fn neg_prop_first_byte_is_ok_exactly_when_the_message_is_nonempty(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_first_byte_is_ok_exactly_when_the_message_is_nonempty_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault: Fault) -> Verdict {
-    fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2365,13 +2659,13 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, Stats::default(), String::new())
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/wxv/negctl/example/digest/flip-result-bit", "negctl", "digest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("digest_of_a_three_byte_message", neg_ex_digest_of_a_three_byte_message)];
-        let caught: Vec<&str> = attacking("digest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("digest_of_a_three_byte_message", neg_ex_digest_of_a_three_byte_message)];
+        let caught: Vec<&str> = attacking("digest", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("digest", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "example".into(), ..Meta::new("warrant/wxv/negctl/example/digest/drop-last-result-byte", "negctl", "digest", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("digest_of_a_three_byte_message", neg_ex_digest_of_a_three_byte_message)];
-        let caught: Vec<&str> = attacking("digest", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("digest_of_a_three_byte_message", neg_ex_digest_of_a_three_byte_message)];
+        let caught: Vec<&str> = attacking("digest", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("digest", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "table".into(), ..Meta::new("warrant/wxv/negctl/table/digest/flip-result-bit", "negctl", "digest", "") }, || {
@@ -2385,18 +2679,18 @@ pub fn build_suite(fault: Fault) -> Suite {
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/wxv/negctl/exhaustive/first_byte/missing-error", "negctl", "first_byte", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("first_byte_is_ok_exactly_when_the_message_is_nonempty", neg_exh_first_byte_is_ok_exactly_when_the_message_is_nonempty)];
-        let caught: Vec<&str> = attacking("first_byte", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("first_byte_is_ok_exactly_when_the_message_is_nonempty", neg_exh_first_byte_is_ok_exactly_when_the_message_is_nonempty)];
+        let caught: Vec<&str> = attacking("first_byte", || runs.iter().find(|(_, f)| is_detected_member(&f("first_byte", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/wxv/negctl/property/first_byte/missing-error", "negctl", "first_byte", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("first_byte_is_ok_exactly_when_the_message_is_nonempty", neg_prop_first_byte_is_ok_exactly_when_the_message_is_nonempty)];
-        let caught: Vec<&str> = attacking("first_byte", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("first_byte_is_ok_exactly_when_the_message_is_nonempty", neg_prop_first_byte_is_ok_exactly_when_the_message_is_nonempty)];
+        let caught: Vec<&str> = attacking("first_byte", || runs.iter().find(|(_, f)| is_detected_member(&f("first_byte", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/wxv/negctl/fuzz/first_byte/missing-error", "negctl", "first_byte", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("first_byte_is_ok_exactly_when_the_message_is_nonempty", neg_fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty)];
-        let caught: Vec<&str> = attacking("first_byte", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("first_byte_is_ok_exactly_when_the_message_is_nonempty", neg_fuz_first_byte_is_ok_exactly_when_the_message_is_nonempty)];
+        let caught: Vec<&str> = attacking("first_byte", || runs.iter().find(|(_, f)| is_detected_member(&f("first_byte", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "table".into(), ..Meta::new("warrant/wxv/negctl/table/first_byte/missing-error", "negctl", "first_byte", "") }, || {

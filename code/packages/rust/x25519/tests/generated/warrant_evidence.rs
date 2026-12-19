@@ -1148,15 +1148,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1165,14 +1244,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1184,9 +1277,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1195,6 +1289,33 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+impl V {
+    /// `Some(false)` is Detected, `Some(true)` is NoDetection, and `None`
+    /// is Inconclusive. The public example still uses `truthy()` directly.
+    fn __warrant_d202_example_classify(value: V) -> ::std::option::Option<bool> {
+        match value {
+            V::Bool(false) => ::std::option::Option::Some(false),
+            V::Bool(true) => ::std::option::Option::Some(true),
+            _ => ::std::option::Option::None,
+        }
+    }
+}
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1595,8 +1716,19 @@ fn shrink_comp(tys: &[Ty], cand: Vec<V>, prop_raw: &dyn Fn(&Vec<V>) -> bool) -> 
     (cur, steps)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1607,6 +1739,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let gen = |rng: &mut SplitMix64| -> Result<Vec<V>, String> {
         for _ in 0..100 {
             let mode = rng.bounded(8) as u8;
@@ -1626,7 +1759,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
     );
     let stats = Stats {
@@ -1635,7 +1768,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1667,15 +1823,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1690,6 +1852,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1698,16 +1861,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1719,12 +1896,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1781,6 +1991,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -1998,48 +2214,264 @@ fn model_unclamped(b_a: V, b_m: V, b_z: V) -> V {
 }
 
 #[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_rfc7748_5_2_vector_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_rfc7748_5_2_vector_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_rfc7748_5_2_vector_1("x25519", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_x25519(&[], &[V::Bytes(vec![0xa5, 0x46, 0xe3, 0x6b, 0xf0, 0x52, 0x7c, 0x9d, 0x3b, 0x16, 0x15, 0x4b, 0x82, 0x46, 0x5e, 0xdd, 0x62, 0x14, 0x4c, 0x0a, 0xc1, 0xfc, 0x5a, 0x18, 0x50, 0x6a, 0x22, 0x44, 0xba, 0x44, 0x9a, 0xc4]), V::Bytes(vec![0xe6, 0xdb, 0x68, 0x67, 0x58, 0x30, 0x30, 0xdb, 0x35, 0x94, 0xc1, 0xa4, 0x24, 0xb1, 0x5f, 0x7c, 0x72, 0x66, 0x24, 0xec, 0x26, 0xb3, 0x35, 0x3b, 0x10, 0xa9, 0x03, 0xa6, 0xd0, 0xab, 0x1c, 0x4c])], fault)) == V::Ok(Box::new(V::Bytes(vec![0xc3, 0xda, 0x55, 0x37, 0x9d, 0xe9, 0xc6, 0x90, 0x8e, 0x94, 0xea, 0x4d, 0xf2, 0x8d, 0x08, 0x4f, 0x32, 0xec, 0xcf, 0x03, 0x49, 0x1c, 0x71, 0xf7, 0x54, 0xb4, 0x07, 0x55, 0x77, 0xa2, 0x85, 0x52]))))
+    }
+}
+
+#[allow(unused_variables)]
 pub fn example_rfc7748_5_2_vector_1(fault: Fault) -> bool {
-    V::Bool(op_x25519(&[], &[V::Bytes(vec![0xa5, 0x46, 0xe3, 0x6b, 0xf0, 0x52, 0x7c, 0x9d, 0x3b, 0x16, 0x15, 0x4b, 0x82, 0x46, 0x5e, 0xdd, 0x62, 0x14, 0x4c, 0x0a, 0xc1, 0xfc, 0x5a, 0x18, 0x50, 0x6a, 0x22, 0x44, 0xba, 0x44, 0x9a, 0xc4]), V::Bytes(vec![0xe6, 0xdb, 0x68, 0x67, 0x58, 0x30, 0x30, 0xdb, 0x35, 0x94, 0xc1, 0xa4, 0x24, 0xb1, 0x5f, 0x7c, 0x72, 0x66, 0x24, 0xec, 0x26, 0xb3, 0x35, 0x3b, 0x10, 0xa9, 0x03, 0xa6, 0xd0, 0xab, 0x1c, 0x4c])], fault) == V::Ok(Box::new(V::Bytes(vec![0xc3, 0xda, 0x55, 0x37, 0x9d, 0xe9, 0xc6, 0x90, 0x8e, 0x94, 0xea, 0x4d, 0xf2, 0x8d, 0x08, 0x4f, 0x32, 0xec, 0xcf, 0x03, 0x49, 0x1c, 0x71, 0xf7, 0x54, 0xb4, 0x07, 0x55, 0x77, 0xa2, 0x85, 0x52])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_rfc7748_5_2_vector_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_rfc7748_5_2_vector_2(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_rfc7748_5_2_vector_2(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_rfc7748_5_2_vector_2("x25519", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_x25519(&[], &[V::Bytes(vec![0x4b, 0x66, 0xe9, 0xd4, 0xd1, 0xb4, 0x67, 0x3c, 0x5a, 0xd2, 0x26, 0x91, 0x95, 0x7d, 0x6a, 0xf5, 0xc1, 0x1b, 0x64, 0x21, 0xe0, 0xea, 0x01, 0xd4, 0x2c, 0xa4, 0x16, 0x9e, 0x79, 0x18, 0xba, 0x0d]), V::Bytes(vec![0xe5, 0x21, 0x0f, 0x12, 0x78, 0x68, 0x11, 0xd3, 0xf4, 0xb7, 0x95, 0x9d, 0x05, 0x38, 0xae, 0x2c, 0x31, 0xdb, 0xe7, 0x10, 0x6f, 0xc0, 0x3c, 0x3e, 0xfc, 0x4c, 0xd5, 0x49, 0xc7, 0x15, 0xa4, 0x93])], fault)) == V::Ok(Box::new(V::Bytes(vec![0x95, 0xcb, 0xde, 0x94, 0x76, 0xe8, 0x90, 0x7d, 0x7a, 0xad, 0xe4, 0x5c, 0xb4, 0xb8, 0x73, 0xf8, 0x8b, 0x59, 0x5a, 0x68, 0x79, 0x9f, 0xa1, 0x52, 0xe6, 0xf8, 0xf7, 0x64, 0x7a, 0xac, 0x79, 0x57]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_rfc7748_5_2_vector_2(fault: Fault) -> bool {
-    V::Bool(op_x25519(&[], &[V::Bytes(vec![0x4b, 0x66, 0xe9, 0xd4, 0xd1, 0xb4, 0x67, 0x3c, 0x5a, 0xd2, 0x26, 0x91, 0x95, 0x7d, 0x6a, 0xf5, 0xc1, 0x1b, 0x64, 0x21, 0xe0, 0xea, 0x01, 0xd4, 0x2c, 0xa4, 0x16, 0x9e, 0x79, 0x18, 0xba, 0x0d]), V::Bytes(vec![0xe5, 0x21, 0x0f, 0x12, 0x78, 0x68, 0x11, 0xd3, 0xf4, 0xb7, 0x95, 0x9d, 0x05, 0x38, 0xae, 0x2c, 0x31, 0xdb, 0xe7, 0x10, 0x6f, 0xc0, 0x3c, 0x3e, 0xfc, 0x4c, 0xd5, 0x49, 0xc7, 0x15, 0xa4, 0x93])], fault) == V::Ok(Box::new(V::Bytes(vec![0x95, 0xcb, 0xde, 0x94, 0x76, 0xe8, 0x90, 0x7d, 0x7a, 0xad, 0xe4, 0x5c, 0xb4, 0xb8, 0x73, 0xf8, 0x8b, 0x59, 0x5a, 0x68, 0x79, 0x9f, 0xa1, 0x52, 0xe6, 0xf8, 0xf7, 0x64, 0x7a, 0xac, 0x79, 0x57])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_rfc7748_5_2_vector_2(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_rfc7748_5_2_one_iteration(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_rfc7748_5_2_one_iteration(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_rfc7748_5_2_one_iteration("x25519", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_x25519(&[], &[V::Bytes(vec![0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), V::Bytes(vec![0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault)) == V::Ok(Box::new(V::Bytes(vec![0x42, 0x2c, 0x8e, 0x7a, 0x62, 0x27, 0xd7, 0xbc, 0xa1, 0x35, 0x0b, 0x3e, 0x2b, 0xb7, 0x27, 0x9f, 0x78, 0x97, 0xb8, 0x7b, 0xb6, 0x85, 0x4b, 0x78, 0x3c, 0x60, 0xe8, 0x03, 0x11, 0xae, 0x30, 0x79]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_rfc7748_5_2_one_iteration(fault: Fault) -> bool {
-    V::Bool(op_x25519(&[], &[V::Bytes(vec![0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), V::Bytes(vec![0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault) == V::Ok(Box::new(V::Bytes(vec![0x42, 0x2c, 0x8e, 0x7a, 0x62, 0x27, 0xd7, 0xbc, 0xa1, 0x35, 0x0b, 0x3e, 0x2b, 0xb7, 0x27, 0x9f, 0x78, 0x97, 0xb8, 0x7b, 0xb6, 0x85, 0x4b, 0x78, 0x3c, 0x60, 0xe8, 0x03, 0x11, 0xae, 0x30, 0x79])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_rfc7748_5_2_one_iteration(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_rfc7748_6_1_alice_public(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_rfc7748_6_1_alice_public(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_rfc7748_6_1_alice_public("x25519_base", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_x25519_base(&[], &[V::Bytes(vec![0x77, 0x07, 0x6d, 0x0a, 0x73, 0x18, 0xa5, 0x7d, 0x3c, 0x16, 0xc1, 0x72, 0x51, 0xb2, 0x66, 0x45, 0xdf, 0x4c, 0x2f, 0x87, 0xeb, 0xc0, 0x99, 0x2a, 0xb1, 0x77, 0xfb, 0xa5, 0x1d, 0xb9, 0x2c, 0x2a])], fault)) == V::Ok(Box::new(V::Bytes(vec![0x85, 0x20, 0xf0, 0x09, 0x89, 0x30, 0xa7, 0x54, 0x74, 0x8b, 0x7d, 0xdc, 0xb4, 0x3e, 0xf7, 0x5a, 0x0d, 0xbf, 0x3a, 0x0d, 0x26, 0x38, 0x1a, 0xf4, 0xeb, 0xa4, 0xa9, 0x8e, 0xaa, 0x9b, 0x4e, 0x6a]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_rfc7748_6_1_alice_public(fault: Fault) -> bool {
-    V::Bool(op_x25519_base(&[], &[V::Bytes(vec![0x77, 0x07, 0x6d, 0x0a, 0x73, 0x18, 0xa5, 0x7d, 0x3c, 0x16, 0xc1, 0x72, 0x51, 0xb2, 0x66, 0x45, 0xdf, 0x4c, 0x2f, 0x87, 0xeb, 0xc0, 0x99, 0x2a, 0xb1, 0x77, 0xfb, 0xa5, 0x1d, 0xb9, 0x2c, 0x2a])], fault) == V::Ok(Box::new(V::Bytes(vec![0x85, 0x20, 0xf0, 0x09, 0x89, 0x30, 0xa7, 0x54, 0x74, 0x8b, 0x7d, 0xdc, 0xb4, 0x3e, 0xf7, 0x5a, 0x0d, 0xbf, 0x3a, 0x0d, 0x26, 0x38, 0x1a, 0xf4, 0xeb, 0xa4, 0xa9, 0x8e, 0xaa, 0x9b, 0x4e, 0x6a])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_rfc7748_6_1_alice_public(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_rfc7748_6_1_bob_public(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_rfc7748_6_1_bob_public(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_rfc7748_6_1_bob_public("x25519_base", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_x25519_base(&[], &[V::Bytes(vec![0x5d, 0xab, 0x08, 0x7e, 0x62, 0x4a, 0x8a, 0x4b, 0x79, 0xe1, 0x7f, 0x8b, 0x83, 0x80, 0x0e, 0xe6, 0x6f, 0x3b, 0xb1, 0x29, 0x26, 0x18, 0xb6, 0xfd, 0x1c, 0x2f, 0x8b, 0x27, 0xff, 0x88, 0xe0, 0xeb])], fault)) == V::Ok(Box::new(V::Bytes(vec![0xde, 0x9e, 0xdb, 0x7d, 0x7b, 0x7d, 0xc1, 0xb4, 0xd3, 0x5b, 0x61, 0xc2, 0xec, 0xe4, 0x35, 0x37, 0x3f, 0x83, 0x43, 0xc8, 0x5b, 0x78, 0x67, 0x4d, 0xad, 0xfc, 0x7e, 0x14, 0x6f, 0x88, 0x2b, 0x4f]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_rfc7748_6_1_bob_public(fault: Fault) -> bool {
-    V::Bool(op_x25519_base(&[], &[V::Bytes(vec![0x5d, 0xab, 0x08, 0x7e, 0x62, 0x4a, 0x8a, 0x4b, 0x79, 0xe1, 0x7f, 0x8b, 0x83, 0x80, 0x0e, 0xe6, 0x6f, 0x3b, 0xb1, 0x29, 0x26, 0x18, 0xb6, 0xfd, 0x1c, 0x2f, 0x8b, 0x27, 0xff, 0x88, 0xe0, 0xeb])], fault) == V::Ok(Box::new(V::Bytes(vec![0xde, 0x9e, 0xdb, 0x7d, 0x7b, 0x7d, 0xc1, 0xb4, 0xd3, 0x5b, 0x61, 0xc2, 0xec, 0xe4, 0x35, 0x37, 0x3f, 0x83, 0x43, 0xc8, 0x5b, 0x78, 0x67, 0x4d, 0xad, 0xfc, 0x7e, 0x14, 0x6f, 0x88, 0x2b, 0x4f])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_rfc7748_6_1_bob_public(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_rfc7748_6_1_shared_secret_alice(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_rfc7748_6_1_shared_secret_alice(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_rfc7748_6_1_shared_secret_alice("x25519", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_x25519(&[], &[V::Bytes(vec![0x77, 0x07, 0x6d, 0x0a, 0x73, 0x18, 0xa5, 0x7d, 0x3c, 0x16, 0xc1, 0x72, 0x51, 0xb2, 0x66, 0x45, 0xdf, 0x4c, 0x2f, 0x87, 0xeb, 0xc0, 0x99, 0x2a, 0xb1, 0x77, 0xfb, 0xa5, 0x1d, 0xb9, 0x2c, 0x2a]), V::Bytes(vec![0xde, 0x9e, 0xdb, 0x7d, 0x7b, 0x7d, 0xc1, 0xb4, 0xd3, 0x5b, 0x61, 0xc2, 0xec, 0xe4, 0x35, 0x37, 0x3f, 0x83, 0x43, 0xc8, 0x5b, 0x78, 0x67, 0x4d, 0xad, 0xfc, 0x7e, 0x14, 0x6f, 0x88, 0x2b, 0x4f])], fault)) == V::Ok(Box::new(V::Bytes(vec![0x4a, 0x5d, 0x9d, 0x5b, 0xa4, 0xce, 0x2d, 0xe1, 0x72, 0x8e, 0x3b, 0xf4, 0x80, 0x35, 0x0f, 0x25, 0xe0, 0x7e, 0x21, 0xc9, 0x47, 0xd1, 0x9e, 0x33, 0x76, 0xf0, 0x9b, 0x3c, 0x1e, 0x16, 0x17, 0x42]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_rfc7748_6_1_shared_secret_alice(fault: Fault) -> bool {
-    V::Bool(op_x25519(&[], &[V::Bytes(vec![0x77, 0x07, 0x6d, 0x0a, 0x73, 0x18, 0xa5, 0x7d, 0x3c, 0x16, 0xc1, 0x72, 0x51, 0xb2, 0x66, 0x45, 0xdf, 0x4c, 0x2f, 0x87, 0xeb, 0xc0, 0x99, 0x2a, 0xb1, 0x77, 0xfb, 0xa5, 0x1d, 0xb9, 0x2c, 0x2a]), V::Bytes(vec![0xde, 0x9e, 0xdb, 0x7d, 0x7b, 0x7d, 0xc1, 0xb4, 0xd3, 0x5b, 0x61, 0xc2, 0xec, 0xe4, 0x35, 0x37, 0x3f, 0x83, 0x43, 0xc8, 0x5b, 0x78, 0x67, 0x4d, 0xad, 0xfc, 0x7e, 0x14, 0x6f, 0x88, 0x2b, 0x4f])], fault) == V::Ok(Box::new(V::Bytes(vec![0x4a, 0x5d, 0x9d, 0x5b, 0xa4, 0xce, 0x2d, 0xe1, 0x72, 0x8e, 0x3b, 0xf4, 0x80, 0x35, 0x0f, 0x25, 0xe0, 0x7e, 0x21, 0xc9, 0x47, 0xd1, 0x9e, 0x33, 0x76, 0xf0, 0x9b, 0x3c, 0x1e, 0x16, 0x17, 0x42])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_rfc7748_6_1_shared_secret_alice(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_rfc7748_6_1_shared_secret_bob(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_rfc7748_6_1_shared_secret_bob(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_rfc7748_6_1_shared_secret_bob("x25519", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_x25519(&[], &[V::Bytes(vec![0x5d, 0xab, 0x08, 0x7e, 0x62, 0x4a, 0x8a, 0x4b, 0x79, 0xe1, 0x7f, 0x8b, 0x83, 0x80, 0x0e, 0xe6, 0x6f, 0x3b, 0xb1, 0x29, 0x26, 0x18, 0xb6, 0xfd, 0x1c, 0x2f, 0x8b, 0x27, 0xff, 0x88, 0xe0, 0xeb]), V::Bytes(vec![0x85, 0x20, 0xf0, 0x09, 0x89, 0x30, 0xa7, 0x54, 0x74, 0x8b, 0x7d, 0xdc, 0xb4, 0x3e, 0xf7, 0x5a, 0x0d, 0xbf, 0x3a, 0x0d, 0x26, 0x38, 0x1a, 0xf4, 0xeb, 0xa4, 0xa9, 0x8e, 0xaa, 0x9b, 0x4e, 0x6a])], fault)) == V::Ok(Box::new(V::Bytes(vec![0x4a, 0x5d, 0x9d, 0x5b, 0xa4, 0xce, 0x2d, 0xe1, 0x72, 0x8e, 0x3b, 0xf4, 0x80, 0x35, 0x0f, 0x25, 0xe0, 0x7e, 0x21, 0xc9, 0x47, 0xd1, 0x9e, 0x33, 0x76, 0xf0, 0x9b, 0x3c, 0x1e, 0x16, 0x17, 0x42]))))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_rfc7748_6_1_shared_secret_bob(fault: Fault) -> bool {
-    V::Bool(op_x25519(&[], &[V::Bytes(vec![0x5d, 0xab, 0x08, 0x7e, 0x62, 0x4a, 0x8a, 0x4b, 0x79, 0xe1, 0x7f, 0x8b, 0x83, 0x80, 0x0e, 0xe6, 0x6f, 0x3b, 0xb1, 0x29, 0x26, 0x18, 0xb6, 0xfd, 0x1c, 0x2f, 0x8b, 0x27, 0xff, 0x88, 0xe0, 0xeb]), V::Bytes(vec![0x85, 0x20, 0xf0, 0x09, 0x89, 0x30, 0xa7, 0x54, 0x74, 0x8b, 0x7d, 0xdc, 0xb4, 0x3e, 0xf7, 0x5a, 0x0d, 0xbf, 0x3a, 0x0d, 0x26, 0x38, 0x1a, 0xf4, 0xeb, 0xa4, 0xa9, 0x8e, 0xaa, 0x9b, 0x4e, 0x6a])], fault) == V::Ok(Box::new(V::Bytes(vec![0x4a, 0x5d, 0x9d, 0x5b, 0xa4, 0xce, 0x2d, 0xe1, 0x72, 0x8e, 0x3b, 0xf4, 0x80, 0x35, 0x0f, 0x25, 0xe0, 0x7e, 0x21, 0xc9, 0x47, 0xd1, 0x9e, 0x33, 0x76, 0xf0, 0x9b, 0x3c, 0x1e, 0x16, 0x17, 0x42])))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_rfc7748_6_1_shared_secret_bob(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_clamp_of_rfc_scalar_1(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_clamp_of_rfc_scalar_1(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_clamp_of_rfc_scalar_1("clamp_scalar", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_clamp_scalar(&[], &[V::Bytes(vec![0xa5, 0x46, 0xe3, 0x6b, 0xf0, 0x52, 0x7c, 0x9d, 0x3b, 0x16, 0x15, 0x4b, 0x82, 0x46, 0x5e, 0xdd, 0x62, 0x14, 0x4c, 0x0a, 0xc1, 0xfc, 0x5a, 0x18, 0x50, 0x6a, 0x22, 0x44, 0xba, 0x44, 0x9a, 0xc4])], fault)) == V::Bytes(vec![0xa0, 0x46, 0xe3, 0x6b, 0xf0, 0x52, 0x7c, 0x9d, 0x3b, 0x16, 0x15, 0x4b, 0x82, 0x46, 0x5e, 0xdd, 0x62, 0x14, 0x4c, 0x0a, 0xc1, 0xfc, 0x5a, 0x18, 0x50, 0x6a, 0x22, 0x44, 0xba, 0x44, 0x9a, 0x44]))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_clamp_of_rfc_scalar_1(fault: Fault) -> bool {
-    V::Bool(op_clamp_scalar(&[], &[V::Bytes(vec![0xa5, 0x46, 0xe3, 0x6b, 0xf0, 0x52, 0x7c, 0x9d, 0x3b, 0x16, 0x15, 0x4b, 0x82, 0x46, 0x5e, 0xdd, 0x62, 0x14, 0x4c, 0x0a, 0xc1, 0xfc, 0x5a, 0x18, 0x50, 0x6a, 0x22, 0x44, 0xba, 0x44, 0x9a, 0xc4])], fault) == V::Bytes(vec![0xa0, 0x46, 0xe3, 0x6b, 0xf0, 0x52, 0x7c, 0x9d, 0x3b, 0x16, 0x15, 0x4b, 0x82, 0x46, 0x5e, 0xdd, 0x62, 0x14, 0x4c, 0x0a, 0xc1, 0xfc, 0x5a, 0x18, 0x50, 0x6a, 0x22, 0x44, 0xba, 0x44, 0x9a, 0x44])).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_clamp_of_rfc_scalar_1(fault, ::std::option::Option::None, &completed).truthy()
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_example_after_adapter_zero_point_is_refused(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+
+    fn __warrant_d202_example_eval_zero_point_is_refused(
+        fault: Fault,
+        __warrant_d202_example_target_op: ::std::option::Option<&str>,
+        __warrant_d202_example_completed: &::std::cell::Cell<bool>,
+    ) -> V {
+        V::Bool(V::__warrant_d202_example_after_adapter_zero_point_is_refused("x25519", __warrant_d202_example_target_op, __warrant_d202_example_completed, op_x25519(&[], &[V::Bytes(vec![0xa5, 0x46, 0xe3, 0x6b, 0xf0, 0x52, 0x7c, 0x9d, 0x3b, 0x16, 0x15, 0x4b, 0x82, 0x46, 0x5e, 0xdd, 0x62, 0x14, 0x4c, 0x0a, 0xc1, 0xfc, 0x5a, 0x18, 0x50, 0x6a, 0x22, 0x44, 0xba, 0x44, 0x9a, 0xc4]), V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault)) == V::err_of(V::Name("LOW_ORDER".into())))
+    }
 }
 
 #[allow(unused_variables)]
 pub fn example_zero_point_is_refused(fault: Fault) -> bool {
-    V::Bool(op_x25519(&[], &[V::Bytes(vec![0xa5, 0x46, 0xe3, 0x6b, 0xf0, 0x52, 0x7c, 0x9d, 0x3b, 0x16, 0x15, 0x4b, 0x82, 0x46, 0x5e, 0xdd, 0x62, 0x14, 0x4c, 0x0a, 0xc1, 0xfc, 0x5a, 0x18, 0x50, 0x6a, 0x22, 0x44, 0xba, 0x44, 0x9a, 0xc4]), V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault) == V::err_of(V::Name("LOW_ORDER".into()))).truthy()
+    let completed = ::std::cell::Cell::new(false);
+    V::__warrant_d202_example_eval_zero_point_is_refused(fault, ::std::option::Option::None, &completed).truthy()
 }
 
 const CLAIM_CLAMP_EDGES_MATCH_THE_DEFINITION_NAMES: &[&str] = &["a", "z"];
@@ -2055,38 +2487,84 @@ fn claim_clamp_edges_match_the_definition_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_clamp_edges_match_the_definition_holds(env: &[V], fault: Fault) -> bool {
-    let b_a = env[0].clone();
-    let b_z = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_clamp_scalar(&[], &[model_unclamped(b_a.clone(), V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), b_z.clone())], fault) == model_clamped(b_a.clone(), V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), b_z.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_clamp_edges_match_the_definition(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_clamp_edges_match_the_definition(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_clamp_edges_match_the_definition(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_a = env[0].clone();
+    let b_z = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_clamp_edges_match_the_definition("clamp_scalar", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_clamp_scalar(&[], &[model_unclamped(b_a.clone(), V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), b_z.clone())], fault)) == model_clamped(b_a.clone(), V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00]), b_z.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_clamp_edges_match_the_definition_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_clamp_edges_match_the_definition(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_clamp_edges_match_the_definition_holds(env: &[V], fault: Fault) -> bool {
+    claim_clamp_edges_match_the_definition_exh_case(env, fault).positive()
+}
+
+fn exh_clamp_edges_match_the_definition_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_CLAMP_EDGES_MATCH_THE_DEFINITION_TYS, claim_clamp_edges_match_the_definition_admit, claim_clamp_edges_match_the_definition_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_CLAMP_EDGES_MATCH_THE_DEFINITION_TYS, claim_clamp_edges_match_the_definition_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_edges_match_the_definition(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_clamp_edges_match_the_definition(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_clamp_edges_match_the_definition_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_clamp_edges_match_the_definition_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/x25519/clamp_edges_match_the_definition", CLAIM_CLAMP_EDGES_MATCH_THE_DEFINITION_TYS, claim_clamp_edges_match_the_definition_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_edges_match_the_definition(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_clamp_edges_match_the_definition(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/x25519/clamp_edges_match_the_definition", CLAIM_CLAMP_EDGES_MATCH_THE_DEFINITION_TYS, claim_clamp_edges_match_the_definition_admit, claim_clamp_edges_match_the_definition_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_clamp_edges_match_the_definition_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_clamp_edges_match_the_definition(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_clamp_edges_match_the_definition_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/x25519/clamp_edges_match_the_definition", CLAIM_CLAMP_EDGES_MATCH_THE_DEFINITION_TYS, claim_clamp_edges_match_the_definition_admit, claim_clamp_edges_match_the_definition_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/x25519/clamp_edges_match_the_definition", CLAIM_CLAMP_EDGES_MATCH_THE_DEFINITION_TYS, claim_clamp_edges_match_the_definition_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_edges_match_the_definition(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_clamp_edges_match_the_definition(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_clamp_edges_match_the_definition_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2102,37 +2580,83 @@ fn claim_clamp_leaves_the_middle_alone_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_clamp_leaves_the_middle_alone_holds(env: &[V], fault: Fault) -> bool {
-    let b_m = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_clamp_scalar(&[], &[model_unclamped(V::Bytes(vec![0xff]), b_m.clone(), V::Bytes(vec![0xff]))], fault) == model_clamped(V::Bytes(vec![0xff]), b_m.clone(), V::Bytes(vec![0xff]))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_clamp_leaves_the_middle_alone(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_clamp_leaves_the_middle_alone(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_clamp_leaves_the_middle_alone(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_m = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_clamp_leaves_the_middle_alone("clamp_scalar", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_clamp_scalar(&[], &[model_unclamped(V::Bytes(vec![0xff]), b_m.clone(), V::Bytes(vec![0xff]))], fault)) == model_clamped(V::Bytes(vec![0xff]), b_m.clone(), V::Bytes(vec![0xff]))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_clamp_leaves_the_middle_alone_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_clamp_leaves_the_middle_alone(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_clamp_leaves_the_middle_alone_holds(env: &[V], fault: Fault) -> bool {
+    claim_clamp_leaves_the_middle_alone_exh_case(env, fault).positive()
+}
+
+fn exh_clamp_leaves_the_middle_alone_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_CLAMP_LEAVES_THE_MIDDLE_ALONE_TYS, claim_clamp_leaves_the_middle_alone_admit, claim_clamp_leaves_the_middle_alone_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_CLAMP_LEAVES_THE_MIDDLE_ALONE_TYS, claim_clamp_leaves_the_middle_alone_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_leaves_the_middle_alone(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_clamp_leaves_the_middle_alone(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_clamp_leaves_the_middle_alone_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_clamp_leaves_the_middle_alone_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/x25519/clamp_leaves_the_middle_alone", CLAIM_CLAMP_LEAVES_THE_MIDDLE_ALONE_TYS, claim_clamp_leaves_the_middle_alone_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_leaves_the_middle_alone(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_clamp_leaves_the_middle_alone(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/x25519/clamp_leaves_the_middle_alone", CLAIM_CLAMP_LEAVES_THE_MIDDLE_ALONE_TYS, claim_clamp_leaves_the_middle_alone_admit, claim_clamp_leaves_the_middle_alone_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_clamp_leaves_the_middle_alone_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_clamp_leaves_the_middle_alone(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_clamp_leaves_the_middle_alone_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/x25519/clamp_leaves_the_middle_alone", CLAIM_CLAMP_LEAVES_THE_MIDDLE_ALONE_TYS, claim_clamp_leaves_the_middle_alone_admit, claim_clamp_leaves_the_middle_alone_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/x25519/clamp_leaves_the_middle_alone", CLAIM_CLAMP_LEAVES_THE_MIDDLE_ALONE_TYS, claim_clamp_leaves_the_middle_alone_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_leaves_the_middle_alone(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_clamp_leaves_the_middle_alone(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_clamp_leaves_the_middle_alone_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2148,37 +2672,83 @@ fn claim_clamp_is_idempotent_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_clamp_is_idempotent_holds(env: &[V], fault: Fault) -> bool {
-    let b_k = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_clamp_scalar(&[], &[op_clamp_scalar(&[], &[b_k.clone()], fault)], fault) == op_clamp_scalar(&[], &[b_k.clone()], fault)).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_clamp_is_idempotent(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_clamp_is_idempotent(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_clamp_is_idempotent(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_k = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_clamp_is_idempotent("clamp_scalar", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_clamp_scalar(&[], &[V::__warrant_d202_claim_after_adapter_clamp_is_idempotent("clamp_scalar", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_clamp_scalar(&[], &[b_k.clone()], fault))], fault)) == V::__warrant_d202_claim_after_adapter_clamp_is_idempotent("clamp_scalar", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_clamp_scalar(&[], &[b_k.clone()], fault))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_clamp_is_idempotent_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_clamp_is_idempotent(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_clamp_is_idempotent_holds(env: &[V], fault: Fault) -> bool {
+    claim_clamp_is_idempotent_exh_case(env, fault).positive()
+}
+
+fn exh_clamp_is_idempotent_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_CLAMP_IS_IDEMPOTENT_TYS, claim_clamp_is_idempotent_admit, claim_clamp_is_idempotent_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_CLAMP_IS_IDEMPOTENT_TYS, claim_clamp_is_idempotent_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_is_idempotent(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_clamp_is_idempotent(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_clamp_is_idempotent_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_clamp_is_idempotent_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/x25519/clamp_is_idempotent", CLAIM_CLAMP_IS_IDEMPOTENT_TYS, claim_clamp_is_idempotent_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_is_idempotent(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_clamp_is_idempotent(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/x25519/clamp_is_idempotent", CLAIM_CLAMP_IS_IDEMPOTENT_TYS, claim_clamp_is_idempotent_admit, claim_clamp_is_idempotent_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_clamp_is_idempotent_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_clamp_is_idempotent(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_clamp_is_idempotent_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/x25519/clamp_is_idempotent", CLAIM_CLAMP_IS_IDEMPOTENT_TYS, claim_clamp_is_idempotent_admit, claim_clamp_is_idempotent_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/x25519/clamp_is_idempotent", CLAIM_CLAMP_IS_IDEMPOTENT_TYS, claim_clamp_is_idempotent_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_is_idempotent(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_clamp_is_idempotent(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_clamp_is_idempotent_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2194,37 +2764,83 @@ fn claim_clamp_keeps_thirty_two_bytes_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_clamp_keeps_thirty_two_bytes_holds(env: &[V], fault: Fault) -> bool {
-    let b_k = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_clamp_scalar(&[], &[b_k.clone()], fault).length() == V::Int(32i128)).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_clamp_keeps_thirty_two_bytes(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_clamp_keeps_thirty_two_bytes(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_clamp_keeps_thirty_two_bytes(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_k = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_clamp_keeps_thirty_two_bytes("clamp_scalar", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_clamp_scalar(&[], &[b_k.clone()], fault)).length() == V::Int(32i128)))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_clamp_keeps_thirty_two_bytes_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_clamp_keeps_thirty_two_bytes(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_clamp_keeps_thirty_two_bytes_holds(env: &[V], fault: Fault) -> bool {
+    claim_clamp_keeps_thirty_two_bytes_exh_case(env, fault).positive()
+}
+
+fn exh_clamp_keeps_thirty_two_bytes_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_CLAMP_KEEPS_THIRTY_TWO_BYTES_TYS, claim_clamp_keeps_thirty_two_bytes_admit, claim_clamp_keeps_thirty_two_bytes_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_CLAMP_KEEPS_THIRTY_TWO_BYTES_TYS, claim_clamp_keeps_thirty_two_bytes_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_keeps_thirty_two_bytes(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_clamp_keeps_thirty_two_bytes(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_clamp_keeps_thirty_two_bytes_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_clamp_keeps_thirty_two_bytes_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/x25519/clamp_keeps_thirty_two_bytes", CLAIM_CLAMP_KEEPS_THIRTY_TWO_BYTES_TYS, claim_clamp_keeps_thirty_two_bytes_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_keeps_thirty_two_bytes(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_clamp_keeps_thirty_two_bytes(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/x25519/clamp_keeps_thirty_two_bytes", CLAIM_CLAMP_KEEPS_THIRTY_TWO_BYTES_TYS, claim_clamp_keeps_thirty_two_bytes_admit, claim_clamp_keeps_thirty_two_bytes_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_clamp_keeps_thirty_two_bytes_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_clamp_keeps_thirty_two_bytes(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_clamp_keeps_thirty_two_bytes_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/x25519/clamp_keeps_thirty_two_bytes", CLAIM_CLAMP_KEEPS_THIRTY_TWO_BYTES_TYS, claim_clamp_keeps_thirty_two_bytes_admit, claim_clamp_keeps_thirty_two_bytes_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/x25519/clamp_keeps_thirty_two_bytes", CLAIM_CLAMP_KEEPS_THIRTY_TWO_BYTES_TYS, claim_clamp_keeps_thirty_two_bytes_admit, |env, case_fault| V::__warrant_d202_claim_eval_clamp_keeps_thirty_two_bytes(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_clamp_keeps_thirty_two_bytes(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_clamp_keeps_thirty_two_bytes_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2241,38 +2857,84 @@ fn claim_x25519_clamps_its_scalar_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_x25519_clamps_its_scalar_holds(env: &[V], fault: Fault) -> bool {
-    let b_k = env[0].clone();
-    let b_u = env[1].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_x25519(&[], &[b_k.clone(), b_u.clone()], fault) == op_x25519(&[], &[op_clamp_scalar(&[], &[b_k.clone()], fault), b_u.clone()], fault)).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_x25519_clamps_its_scalar(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_x25519_clamps_its_scalar(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_x25519_clamps_its_scalar(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_k = env[0].clone();
+    let b_u = env[1].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_x25519_clamps_its_scalar("x25519", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_x25519(&[], &[b_k.clone(), b_u.clone()], fault)) == V::__warrant_d202_claim_after_adapter_x25519_clamps_its_scalar("x25519", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_x25519(&[], &[V::__warrant_d202_claim_after_adapter_x25519_clamps_its_scalar("clamp_scalar", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_clamp_scalar(&[], &[b_k.clone()], fault)), b_u.clone()], fault))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_x25519_clamps_its_scalar_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_x25519_clamps_its_scalar(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_x25519_clamps_its_scalar_holds(env: &[V], fault: Fault) -> bool {
+    claim_x25519_clamps_its_scalar_exh_case(env, fault).positive()
+}
+
+fn exh_x25519_clamps_its_scalar_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_X25519_CLAMPS_ITS_SCALAR_TYS, claim_x25519_clamps_its_scalar_admit, claim_x25519_clamps_its_scalar_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_X25519_CLAMPS_ITS_SCALAR_TYS, claim_x25519_clamps_its_scalar_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_clamps_its_scalar(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_x25519_clamps_its_scalar(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_x25519_clamps_its_scalar_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_x25519_clamps_its_scalar_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/x25519/x25519_clamps_its_scalar", CLAIM_X25519_CLAMPS_ITS_SCALAR_TYS, claim_x25519_clamps_its_scalar_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_clamps_its_scalar(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_x25519_clamps_its_scalar(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/x25519/x25519_clamps_its_scalar", CLAIM_X25519_CLAMPS_ITS_SCALAR_TYS, claim_x25519_clamps_its_scalar_admit, claim_x25519_clamps_its_scalar_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_x25519_clamps_its_scalar_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_x25519_clamps_its_scalar(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_x25519_clamps_its_scalar_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/x25519/x25519_clamps_its_scalar", CLAIM_X25519_CLAMPS_ITS_SCALAR_TYS, claim_x25519_clamps_its_scalar_admit, claim_x25519_clamps_its_scalar_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/x25519/x25519_clamps_its_scalar", CLAIM_X25519_CLAMPS_ITS_SCALAR_TYS, claim_x25519_clamps_its_scalar_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_clamps_its_scalar(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_x25519_clamps_its_scalar(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_x25519_clamps_its_scalar_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2288,37 +2950,83 @@ fn claim_x25519_at_zero_is_low_order_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_x25519_at_zero_is_low_order_holds(env: &[V], fault: Fault) -> bool {
-    let b_k = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_x25519(&[], &[b_k.clone(), V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault) == V::err_of(V::Name("LOW_ORDER".into()))).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_x25519_at_zero_is_low_order(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_x25519_at_zero_is_low_order(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_x25519_at_zero_is_low_order(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_k = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_x25519_at_zero_is_low_order("x25519", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_x25519(&[], &[b_k.clone(), V::Bytes(vec![0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault)) == V::err_of(V::Name("LOW_ORDER".into()))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_x25519_at_zero_is_low_order_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_x25519_at_zero_is_low_order(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_x25519_at_zero_is_low_order_holds(env: &[V], fault: Fault) -> bool {
+    claim_x25519_at_zero_is_low_order_exh_case(env, fault).positive()
+}
+
+fn exh_x25519_at_zero_is_low_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_X25519_AT_ZERO_IS_LOW_ORDER_TYS, claim_x25519_at_zero_is_low_order_admit, claim_x25519_at_zero_is_low_order_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_X25519_AT_ZERO_IS_LOW_ORDER_TYS, claim_x25519_at_zero_is_low_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_at_zero_is_low_order(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_x25519_at_zero_is_low_order(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_x25519_at_zero_is_low_order_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_x25519_at_zero_is_low_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/x25519/x25519_at_zero_is_low_order", CLAIM_X25519_AT_ZERO_IS_LOW_ORDER_TYS, claim_x25519_at_zero_is_low_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_at_zero_is_low_order(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_x25519_at_zero_is_low_order(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/x25519/x25519_at_zero_is_low_order", CLAIM_X25519_AT_ZERO_IS_LOW_ORDER_TYS, claim_x25519_at_zero_is_low_order_admit, claim_x25519_at_zero_is_low_order_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_x25519_at_zero_is_low_order_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_x25519_at_zero_is_low_order(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_x25519_at_zero_is_low_order_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/x25519/x25519_at_zero_is_low_order", CLAIM_X25519_AT_ZERO_IS_LOW_ORDER_TYS, claim_x25519_at_zero_is_low_order_admit, claim_x25519_at_zero_is_low_order_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/x25519/x25519_at_zero_is_low_order", CLAIM_X25519_AT_ZERO_IS_LOW_ORDER_TYS, claim_x25519_at_zero_is_low_order_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_at_zero_is_low_order(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_x25519_at_zero_is_low_order(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_x25519_at_zero_is_low_order_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2334,37 +3042,83 @@ fn claim_x25519_at_nine_is_base_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_x25519_at_nine_is_base_holds(env: &[V], fault: Fault) -> bool {
-    let b_k = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_x25519(&[], &[b_k.clone(), V::Bytes(vec![0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault) == op_x25519_base(&[], &[b_k.clone()], fault)).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_x25519_at_nine_is_base(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_x25519_at_nine_is_base(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_x25519_at_nine_is_base(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_k = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_x25519_at_nine_is_base("x25519", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_x25519(&[], &[b_k.clone(), V::Bytes(vec![0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault)) == V::__warrant_d202_claim_after_adapter_x25519_at_nine_is_base("x25519_base", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_x25519_base(&[], &[b_k.clone()], fault))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_x25519_at_nine_is_base_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_x25519_at_nine_is_base(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_x25519_at_nine_is_base_holds(env: &[V], fault: Fault) -> bool {
+    claim_x25519_at_nine_is_base_exh_case(env, fault).positive()
+}
+
+fn exh_x25519_at_nine_is_base_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_X25519_AT_NINE_IS_BASE_TYS, claim_x25519_at_nine_is_base_admit, claim_x25519_at_nine_is_base_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_X25519_AT_NINE_IS_BASE_TYS, claim_x25519_at_nine_is_base_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_at_nine_is_base(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_x25519_at_nine_is_base(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_x25519_at_nine_is_base_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_x25519_at_nine_is_base_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/x25519/x25519_at_nine_is_base", CLAIM_X25519_AT_NINE_IS_BASE_TYS, claim_x25519_at_nine_is_base_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_at_nine_is_base(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_x25519_at_nine_is_base(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/x25519/x25519_at_nine_is_base", CLAIM_X25519_AT_NINE_IS_BASE_TYS, claim_x25519_at_nine_is_base_admit, claim_x25519_at_nine_is_base_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_x25519_at_nine_is_base_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_x25519_at_nine_is_base(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_x25519_at_nine_is_base_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/x25519/x25519_at_nine_is_base", CLAIM_X25519_AT_NINE_IS_BASE_TYS, claim_x25519_at_nine_is_base_admit, claim_x25519_at_nine_is_base_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/x25519/x25519_at_nine_is_base", CLAIM_X25519_AT_NINE_IS_BASE_TYS, claim_x25519_at_nine_is_base_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_at_nine_is_base(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_x25519_at_nine_is_base(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_x25519_at_nine_is_base_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2380,37 +3134,83 @@ fn claim_x25519_base_is_x25519_at_nine_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_x25519_base_is_x25519_at_nine_holds(env: &[V], fault: Fault) -> bool {
-    let b_k = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_x25519_base(&[], &[b_k.clone()], fault) == op_x25519(&[], &[b_k.clone(), V::Bytes(vec![0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault)).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_x25519_base_is_x25519_at_nine(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_x25519_base_is_x25519_at_nine(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_x25519_base_is_x25519_at_nine(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_k = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_x25519_base_is_x25519_at_nine("x25519_base", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_x25519_base(&[], &[b_k.clone()], fault)) == V::__warrant_d202_claim_after_adapter_x25519_base_is_x25519_at_nine("x25519", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_x25519(&[], &[b_k.clone(), V::Bytes(vec![0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00])], fault))))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_x25519_base_is_x25519_at_nine_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_x25519_base_is_x25519_at_nine(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_x25519_base_is_x25519_at_nine_holds(env: &[V], fault: Fault) -> bool {
+    claim_x25519_base_is_x25519_at_nine_exh_case(env, fault).positive()
+}
+
+fn exh_x25519_base_is_x25519_at_nine_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_X25519_BASE_IS_X25519_AT_NINE_TYS, claim_x25519_base_is_x25519_at_nine_admit, claim_x25519_base_is_x25519_at_nine_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_X25519_BASE_IS_X25519_AT_NINE_TYS, claim_x25519_base_is_x25519_at_nine_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_base_is_x25519_at_nine(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_x25519_base_is_x25519_at_nine(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_x25519_base_is_x25519_at_nine_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_x25519_base_is_x25519_at_nine_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/x25519/x25519_base_is_x25519_at_nine", CLAIM_X25519_BASE_IS_X25519_AT_NINE_TYS, claim_x25519_base_is_x25519_at_nine_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_base_is_x25519_at_nine(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_x25519_base_is_x25519_at_nine(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/x25519/x25519_base_is_x25519_at_nine", CLAIM_X25519_BASE_IS_X25519_AT_NINE_TYS, claim_x25519_base_is_x25519_at_nine_admit, claim_x25519_base_is_x25519_at_nine_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_x25519_base_is_x25519_at_nine_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_x25519_base_is_x25519_at_nine(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_x25519_base_is_x25519_at_nine_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/x25519/x25519_base_is_x25519_at_nine", CLAIM_X25519_BASE_IS_X25519_AT_NINE_TYS, claim_x25519_base_is_x25519_at_nine_admit, claim_x25519_base_is_x25519_at_nine_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/x25519/x25519_base_is_x25519_at_nine", CLAIM_X25519_BASE_IS_X25519_AT_NINE_TYS, claim_x25519_base_is_x25519_at_nine_admit, |env, case_fault| V::__warrant_d202_claim_eval_x25519_base_is_x25519_at_nine(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_x25519_base_is_x25519_at_nine(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_x25519_base_is_x25519_at_nine_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2463,136 +3263,208 @@ fn op_x25519_base(_w: &[u64], args: &[V], fault: Fault) -> V {
     }
 }
 
-fn neg_ex_rfc7748_5_2_vector_1(fault: Fault) -> Verdict {
-    example_verdict(example_rfc7748_5_2_vector_1(fault))
+fn neg_ex_rfc7748_5_2_vector_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_rfc7748_5_2_vector_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_rfc7748_5_2_vector_2(fault: Fault) -> Verdict {
-    example_verdict(example_rfc7748_5_2_vector_2(fault))
+fn neg_ex_rfc7748_5_2_vector_2(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_rfc7748_5_2_vector_2(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_rfc7748_5_2_one_iteration(fault: Fault) -> Verdict {
-    example_verdict(example_rfc7748_5_2_one_iteration(fault))
+fn neg_ex_rfc7748_5_2_one_iteration(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_rfc7748_5_2_one_iteration(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_rfc7748_6_1_alice_public(fault: Fault) -> Verdict {
-    example_verdict(example_rfc7748_6_1_alice_public(fault))
+fn neg_ex_rfc7748_6_1_alice_public(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_rfc7748_6_1_alice_public(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_rfc7748_6_1_bob_public(fault: Fault) -> Verdict {
-    example_verdict(example_rfc7748_6_1_bob_public(fault))
+fn neg_ex_rfc7748_6_1_bob_public(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_rfc7748_6_1_bob_public(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_rfc7748_6_1_shared_secret_alice(fault: Fault) -> Verdict {
-    example_verdict(example_rfc7748_6_1_shared_secret_alice(fault))
+fn neg_ex_rfc7748_6_1_shared_secret_alice(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_rfc7748_6_1_shared_secret_alice(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_rfc7748_6_1_shared_secret_bob(fault: Fault) -> Verdict {
-    example_verdict(example_rfc7748_6_1_shared_secret_bob(fault))
+fn neg_ex_rfc7748_6_1_shared_secret_bob(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_rfc7748_6_1_shared_secret_bob(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_clamp_of_rfc_scalar_1(fault: Fault) -> Verdict {
-    example_verdict(example_clamp_of_rfc_scalar_1(fault))
+fn neg_ex_clamp_of_rfc_scalar_1(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_clamp_of_rfc_scalar_1(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_ex_zero_point_is_refused(fault: Fault) -> Verdict {
-    example_verdict(example_zero_point_is_refused(fault))
+fn neg_ex_zero_point_is_refused(target_op: &'static str, fault: Fault) -> ::std::option::Option<bool> {
+    let completed = ::std::cell::Cell::new(false);
+    match catch_unwind(AssertUnwindSafe(|| V::__warrant_d202_example_eval_zero_point_is_refused(fault, ::std::option::Option::Some(target_op), &completed))) {
+        Ok(value) => match V::__warrant_d202_example_classify(value) {
+            ::std::option::Option::Some(false) if completed.get() => ::std::option::Option::Some(false),
+            ::std::option::Option::Some(true) => ::std::option::Option::Some(true),
+            ::std::option::Option::Some(false) | ::std::option::Option::None => ::std::option::Option::None,
+        },
+        Err(_) => ::std::option::Option::None,
+    }
 }
 
-fn neg_exh_clamp_edges_match_the_definition(fault: Fault) -> Verdict {
-    exh_clamp_edges_match_the_definition(fault).0
+fn neg_exh_clamp_edges_match_the_definition(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_clamp_edges_match_the_definition_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_clamp_edges_match_the_definition(fault: Fault) -> Verdict {
-    prop_clamp_edges_match_the_definition(fault).0
+fn neg_prop_clamp_edges_match_the_definition(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_clamp_edges_match_the_definition_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_clamp_edges_match_the_definition(fault: Fault) -> Verdict {
-    fuz_clamp_edges_match_the_definition(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_clamp_edges_match_the_definition(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_clamp_edges_match_the_definition_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_clamp_leaves_the_middle_alone(fault: Fault) -> Verdict {
-    exh_clamp_leaves_the_middle_alone(fault).0
+fn neg_exh_clamp_leaves_the_middle_alone(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_clamp_leaves_the_middle_alone_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_clamp_leaves_the_middle_alone(fault: Fault) -> Verdict {
-    prop_clamp_leaves_the_middle_alone(fault).0
+fn neg_prop_clamp_leaves_the_middle_alone(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_clamp_leaves_the_middle_alone_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_clamp_leaves_the_middle_alone(fault: Fault) -> Verdict {
-    fuz_clamp_leaves_the_middle_alone(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_clamp_leaves_the_middle_alone(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_clamp_leaves_the_middle_alone_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_clamp_is_idempotent(fault: Fault) -> Verdict {
-    exh_clamp_is_idempotent(fault).0
+fn neg_exh_clamp_is_idempotent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_clamp_is_idempotent_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_clamp_is_idempotent(fault: Fault) -> Verdict {
-    prop_clamp_is_idempotent(fault).0
+fn neg_prop_clamp_is_idempotent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_clamp_is_idempotent_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_clamp_is_idempotent(fault: Fault) -> Verdict {
-    fuz_clamp_is_idempotent(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_clamp_is_idempotent(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_clamp_is_idempotent_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_clamp_keeps_thirty_two_bytes(fault: Fault) -> Verdict {
-    exh_clamp_keeps_thirty_two_bytes(fault).0
+fn neg_exh_clamp_keeps_thirty_two_bytes(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_clamp_keeps_thirty_two_bytes_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_clamp_keeps_thirty_two_bytes(fault: Fault) -> Verdict {
-    prop_clamp_keeps_thirty_two_bytes(fault).0
+fn neg_prop_clamp_keeps_thirty_two_bytes(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_clamp_keeps_thirty_two_bytes_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_clamp_keeps_thirty_two_bytes(fault: Fault) -> Verdict {
-    fuz_clamp_keeps_thirty_two_bytes(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_clamp_keeps_thirty_two_bytes(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_clamp_keeps_thirty_two_bytes_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_x25519_clamps_its_scalar(fault: Fault) -> Verdict {
-    exh_x25519_clamps_its_scalar(fault).0
+fn neg_exh_x25519_clamps_its_scalar(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_x25519_clamps_its_scalar_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_x25519_clamps_its_scalar(fault: Fault) -> Verdict {
-    prop_x25519_clamps_its_scalar(fault).0
+fn neg_prop_x25519_clamps_its_scalar(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_x25519_clamps_its_scalar_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_x25519_clamps_its_scalar(fault: Fault) -> Verdict {
-    fuz_x25519_clamps_its_scalar(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_x25519_clamps_its_scalar(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_x25519_clamps_its_scalar_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_x25519_at_zero_is_low_order(fault: Fault) -> Verdict {
-    exh_x25519_at_zero_is_low_order(fault).0
+fn neg_exh_x25519_at_zero_is_low_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_x25519_at_zero_is_low_order_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_x25519_at_zero_is_low_order(fault: Fault) -> Verdict {
-    prop_x25519_at_zero_is_low_order(fault).0
+fn neg_prop_x25519_at_zero_is_low_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_x25519_at_zero_is_low_order_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_x25519_at_zero_is_low_order(fault: Fault) -> Verdict {
-    fuz_x25519_at_zero_is_low_order(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_x25519_at_zero_is_low_order(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_x25519_at_zero_is_low_order_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_x25519_at_nine_is_base(fault: Fault) -> Verdict {
-    exh_x25519_at_nine_is_base(fault).0
+fn neg_exh_x25519_at_nine_is_base(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_x25519_at_nine_is_base_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_x25519_at_nine_is_base(fault: Fault) -> Verdict {
-    prop_x25519_at_nine_is_base(fault).0
+fn neg_prop_x25519_at_nine_is_base(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_x25519_at_nine_is_base_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_x25519_at_nine_is_base(fault: Fault) -> Verdict {
-    fuz_x25519_at_nine_is_base(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_x25519_at_nine_is_base(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_x25519_at_nine_is_base_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_x25519_base_is_x25519_at_nine(fault: Fault) -> Verdict {
-    exh_x25519_base_is_x25519_at_nine(fault).0
+fn neg_exh_x25519_base_is_x25519_at_nine(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_x25519_base_is_x25519_at_nine_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_x25519_base_is_x25519_at_nine(fault: Fault) -> Verdict {
-    prop_x25519_base_is_x25519_at_nine(fault).0
+fn neg_prop_x25519_base_is_x25519_at_nine(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_x25519_base_is_x25519_at_nine_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_x25519_base_is_x25519_at_nine(fault: Fault) -> Verdict {
-    fuz_x25519_base_is_x25519_at_nine(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_x25519_base_is_x25519_at_nine(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_x25519_base_is_x25519_at_nine_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2721,103 +3593,103 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/x25519/negctl/example/clamp_scalar/flip-result-bit", "negctl", "clamp_scalar", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("clamp_of_rfc_scalar_1", neg_ex_clamp_of_rfc_scalar_1)];
-        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("clamp_of_rfc_scalar_1", neg_ex_clamp_of_rfc_scalar_1)];
+        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("clamp_scalar", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "example".into(), ..Meta::new("warrant/x25519/negctl/example/clamp_scalar/drop-last-result-byte", "negctl", "clamp_scalar", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("clamp_of_rfc_scalar_1", neg_ex_clamp_of_rfc_scalar_1)];
-        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 1] = [("clamp_of_rfc_scalar_1", neg_ex_clamp_of_rfc_scalar_1)];
+        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("clamp_scalar", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "exhaustive".into(), ..Meta::new("warrant/x25519/negctl/exhaustive/clamp_scalar/flip-result-bit", "negctl", "clamp_scalar", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("clamp_edges_match_the_definition", neg_exh_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_exh_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_exh_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_exh_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_exh_x25519_clamps_its_scalar)];
-        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("clamp_edges_match_the_definition", neg_exh_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_exh_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_exh_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_exh_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_exh_x25519_clamps_its_scalar)];
+        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected_member(&f("clamp_scalar", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "exhaustive".into(), ..Meta::new("warrant/x25519/negctl/exhaustive/clamp_scalar/drop-last-result-byte", "negctl", "clamp_scalar", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("clamp_edges_match_the_definition", neg_exh_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_exh_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_exh_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_exh_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_exh_x25519_clamps_its_scalar)];
-        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("clamp_edges_match_the_definition", neg_exh_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_exh_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_exh_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_exh_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_exh_x25519_clamps_its_scalar)];
+        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected_member(&f("clamp_scalar", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "property".into(), ..Meta::new("warrant/x25519/negctl/property/clamp_scalar/flip-result-bit", "negctl", "clamp_scalar", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("clamp_edges_match_the_definition", neg_prop_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_prop_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_prop_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_prop_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_prop_x25519_clamps_its_scalar)];
-        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("clamp_edges_match_the_definition", neg_prop_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_prop_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_prop_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_prop_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_prop_x25519_clamps_its_scalar)];
+        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected_member(&f("clamp_scalar", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "property".into(), ..Meta::new("warrant/x25519/negctl/property/clamp_scalar/drop-last-result-byte", "negctl", "clamp_scalar", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("clamp_edges_match_the_definition", neg_prop_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_prop_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_prop_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_prop_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_prop_x25519_clamps_its_scalar)];
-        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("clamp_edges_match_the_definition", neg_prop_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_prop_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_prop_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_prop_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_prop_x25519_clamps_its_scalar)];
+        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected_member(&f("clamp_scalar", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/x25519/negctl/fuzz/clamp_scalar/flip-result-bit", "negctl", "clamp_scalar", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("clamp_edges_match_the_definition", neg_fuz_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_fuz_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_fuz_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_fuz_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_fuz_x25519_clamps_its_scalar)];
-        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("clamp_edges_match_the_definition", neg_fuz_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_fuz_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_fuz_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_fuz_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_fuz_x25519_clamps_its_scalar)];
+        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected_member(&f("clamp_scalar", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "drop-last-result-byte".into(), target: "fuzz".into(), ..Meta::new("warrant/x25519/negctl/fuzz/clamp_scalar/drop-last-result-byte", "negctl", "clamp_scalar", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 5] = [("clamp_edges_match_the_definition", neg_fuz_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_fuz_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_fuz_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_fuz_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_fuz_x25519_clamps_its_scalar)];
-        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected(&f(Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 5] = [("clamp_edges_match_the_definition", neg_fuz_clamp_edges_match_the_definition), ("clamp_leaves_the_middle_alone", neg_fuz_clamp_leaves_the_middle_alone), ("clamp_is_idempotent", neg_fuz_clamp_is_idempotent), ("clamp_keeps_thirty_two_bytes", neg_fuz_clamp_keeps_thirty_two_bytes), ("x25519_clamps_its_scalar", neg_fuz_x25519_clamps_its_scalar)];
+        let caught: Vec<&str> = attacking("clamp_scalar", || runs.iter().find(|(_, f)| is_detected_member(&f("clamp_scalar", Fault::DropLastResultByte))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "drop-last-result-byte")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/x25519/negctl/example/x25519/flip-result-bit", "negctl", "x25519", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("rfc7748_5_2_vector_1", neg_ex_rfc7748_5_2_vector_1), ("rfc7748_5_2_vector_2", neg_ex_rfc7748_5_2_vector_2), ("rfc7748_5_2_one_iteration", neg_ex_rfc7748_5_2_one_iteration), ("rfc7748_6_1_shared_secret_alice", neg_ex_rfc7748_6_1_shared_secret_alice), ("rfc7748_6_1_shared_secret_bob", neg_ex_rfc7748_6_1_shared_secret_bob), ("zero_point_is_refused", neg_ex_zero_point_is_refused)];
-        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("rfc7748_5_2_vector_1", neg_ex_rfc7748_5_2_vector_1), ("rfc7748_5_2_vector_2", neg_ex_rfc7748_5_2_vector_2), ("rfc7748_5_2_one_iteration", neg_ex_rfc7748_5_2_one_iteration), ("rfc7748_6_1_shared_secret_alice", neg_ex_rfc7748_6_1_shared_secret_alice), ("rfc7748_6_1_shared_secret_bob", neg_ex_rfc7748_6_1_shared_secret_bob), ("zero_point_is_refused", neg_ex_zero_point_is_refused)];
+        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("x25519", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "example".into(), ..Meta::new("warrant/x25519/negctl/example/x25519/missing-error", "negctl", "x25519", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 6] = [("rfc7748_5_2_vector_1", neg_ex_rfc7748_5_2_vector_1), ("rfc7748_5_2_vector_2", neg_ex_rfc7748_5_2_vector_2), ("rfc7748_5_2_one_iteration", neg_ex_rfc7748_5_2_one_iteration), ("rfc7748_6_1_shared_secret_alice", neg_ex_rfc7748_6_1_shared_secret_alice), ("rfc7748_6_1_shared_secret_bob", neg_ex_rfc7748_6_1_shared_secret_bob), ("zero_point_is_refused", neg_ex_zero_point_is_refused)];
-        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 6] = [("rfc7748_5_2_vector_1", neg_ex_rfc7748_5_2_vector_1), ("rfc7748_5_2_vector_2", neg_ex_rfc7748_5_2_vector_2), ("rfc7748_5_2_one_iteration", neg_ex_rfc7748_5_2_one_iteration), ("rfc7748_6_1_shared_secret_alice", neg_ex_rfc7748_6_1_shared_secret_alice), ("rfc7748_6_1_shared_secret_bob", neg_ex_rfc7748_6_1_shared_secret_bob), ("zero_point_is_refused", neg_ex_zero_point_is_refused)];
+        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("x25519", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "exhaustive".into(), ..Meta::new("warrant/x25519/negctl/exhaustive/x25519/flip-result-bit", "negctl", "x25519", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("x25519_clamps_its_scalar", neg_exh_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_exh_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_exh_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_exh_x25519_base_is_x25519_at_nine)];
-        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("x25519_clamps_its_scalar", neg_exh_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_exh_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_exh_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_exh_x25519_base_is_x25519_at_nine)];
+        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected_member(&f("x25519", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "exhaustive".into(), ..Meta::new("warrant/x25519/negctl/exhaustive/x25519/missing-error", "negctl", "x25519", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("x25519_clamps_its_scalar", neg_exh_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_exh_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_exh_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_exh_x25519_base_is_x25519_at_nine)];
-        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("x25519_clamps_its_scalar", neg_exh_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_exh_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_exh_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_exh_x25519_base_is_x25519_at_nine)];
+        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected_member(&f("x25519", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "property".into(), ..Meta::new("warrant/x25519/negctl/property/x25519/flip-result-bit", "negctl", "x25519", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("x25519_clamps_its_scalar", neg_prop_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_prop_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_prop_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_prop_x25519_base_is_x25519_at_nine)];
-        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("x25519_clamps_its_scalar", neg_prop_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_prop_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_prop_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_prop_x25519_base_is_x25519_at_nine)];
+        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected_member(&f("x25519", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "property".into(), ..Meta::new("warrant/x25519/negctl/property/x25519/missing-error", "negctl", "x25519", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("x25519_clamps_its_scalar", neg_prop_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_prop_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_prop_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_prop_x25519_base_is_x25519_at_nine)];
-        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("x25519_clamps_its_scalar", neg_prop_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_prop_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_prop_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_prop_x25519_base_is_x25519_at_nine)];
+        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected_member(&f("x25519", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/x25519/negctl/fuzz/x25519/flip-result-bit", "negctl", "x25519", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("x25519_clamps_its_scalar", neg_fuz_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_fuz_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_fuz_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_fuz_x25519_base_is_x25519_at_nine)];
-        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("x25519_clamps_its_scalar", neg_fuz_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_fuz_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_fuz_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_fuz_x25519_base_is_x25519_at_nine)];
+        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected_member(&f("x25519", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "missing-error".into(), target: "fuzz".into(), ..Meta::new("warrant/x25519/negctl/fuzz/x25519/missing-error", "negctl", "x25519", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 4] = [("x25519_clamps_its_scalar", neg_fuz_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_fuz_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_fuz_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_fuz_x25519_base_is_x25519_at_nine)];
-        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected(&f(Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 4] = [("x25519_clamps_its_scalar", neg_fuz_x25519_clamps_its_scalar), ("x25519_at_zero_is_low_order", neg_fuz_x25519_at_zero_is_low_order), ("x25519_at_nine_is_base", neg_fuz_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_fuz_x25519_base_is_x25519_at_nine)];
+        let caught: Vec<&str> = attacking("x25519", || runs.iter().find(|(_, f)| is_detected_member(&f("x25519", Fault::MissingError))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "missing-error")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "example".into(), ..Meta::new("warrant/x25519/negctl/example/x25519_base/flip-result-bit", "negctl", "x25519_base", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("rfc7748_6_1_alice_public", neg_ex_rfc7748_6_1_alice_public), ("rfc7748_6_1_bob_public", neg_ex_rfc7748_6_1_bob_public)];
-        let caught: Vec<&str> = attacking("x25519_base", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> ::std::option::Option<bool>); 2] = [("rfc7748_6_1_alice_public", neg_ex_rfc7748_6_1_alice_public), ("rfc7748_6_1_bob_public", neg_ex_rfc7748_6_1_bob_public)];
+        let caught: Vec<&str> = attacking("x25519_base", || runs.iter().find(|(_, f)| (|result: &::std::option::Option<bool>| *result == ::std::option::Option::Some(false))(&f("x25519_base", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "exhaustive".into(), ..Meta::new("warrant/x25519/negctl/exhaustive/x25519_base/flip-result-bit", "negctl", "x25519_base", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("x25519_at_nine_is_base", neg_exh_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_exh_x25519_base_is_x25519_at_nine)];
-        let caught: Vec<&str> = attacking("x25519_base", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("x25519_at_nine_is_base", neg_exh_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_exh_x25519_base_is_x25519_at_nine)];
+        let caught: Vec<&str> = attacking("x25519_base", || runs.iter().find(|(_, f)| is_detected_member(&f("x25519_base", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "property".into(), ..Meta::new("warrant/x25519/negctl/property/x25519_base/flip-result-bit", "negctl", "x25519_base", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("x25519_at_nine_is_base", neg_prop_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_prop_x25519_base_is_x25519_at_nine)];
-        let caught: Vec<&str> = attacking("x25519_base", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("x25519_at_nine_is_base", neg_prop_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_prop_x25519_base_is_x25519_at_nine)];
+        let caught: Vec<&str> = attacking("x25519_base", || runs.iter().find(|(_, f)| is_detected_member(&f("x25519_base", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     reg(&mut suite, Meta { fault: "flip-result-bit".into(), target: "fuzz".into(), ..Meta::new("warrant/x25519/negctl/fuzz/x25519_base/flip-result-bit", "negctl", "x25519_base", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("x25519_at_nine_is_base", neg_fuz_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_fuz_x25519_base_is_x25519_at_nine)];
-        let caught: Vec<&str> = attacking("x25519_base", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("x25519_at_nine_is_base", neg_fuz_x25519_at_nine_is_base), ("x25519_base_is_x25519_at_nine", neg_fuz_x25519_base_is_x25519_at_nine)];
+        let caught: Vec<&str> = attacking("x25519_base", || runs.iter().find(|(_, f)| is_detected_member(&f("x25519_base", Fault::FlipResultBit))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "flip-result-bit")
     });
     suite

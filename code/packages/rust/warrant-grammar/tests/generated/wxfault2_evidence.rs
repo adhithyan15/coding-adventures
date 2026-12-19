@@ -1150,15 +1150,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1167,14 +1246,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1186,9 +1279,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1197,6 +1291,22 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1597,8 +1707,19 @@ fn shrink_comp(tys: &[Ty], cand: Vec<V>, prop_raw: &dyn Fn(&Vec<V>) -> bool) -> 
     (cur, steps)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1609,6 +1730,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let gen = |rng: &mut SplitMix64| -> Result<Vec<V>, String> {
         for _ in 0..100 {
             let mode = rng.bounded(8) as u8;
@@ -1628,7 +1750,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
     );
     let stats = Stats {
@@ -1637,7 +1759,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1669,15 +1814,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1692,6 +1843,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1700,16 +1852,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1721,12 +1887,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1783,6 +1982,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -2079,40 +2284,86 @@ fn claim_direct_status_matches_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_direct_status_matches_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_direct_status_matches(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_direct_status_matches(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_ready = env[0].clone();
     let b_visible = env[1].clone();
     let b_nested = env[2].clone();
     let b_code = env[3].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_direct(&[], &[b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault) == model_status_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_direct_status_matches("direct", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_direct(&[], &[b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault)) == model_status_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_direct_status_matches(fault: Fault) -> (Verdict, Stats) {
+fn claim_direct_status_matches_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_direct_status_matches(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_direct_status_matches_holds(env: &[V], fault: Fault) -> bool {
+    claim_direct_status_matches_exh_case(env, fault).positive()
+}
+
+fn exh_direct_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_DIRECT_STATUS_MATCHES_TYS, claim_direct_status_matches_admit, claim_direct_status_matches_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_DIRECT_STATUS_MATCHES_TYS, claim_direct_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_direct_status_matches(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_direct_status_matches(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_direct_status_matches_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_direct_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wx_fault2/direct_status_matches", CLAIM_DIRECT_STATUS_MATCHES_TYS, claim_direct_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_direct_status_matches(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_direct_status_matches(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wx_fault2/direct_status_matches", CLAIM_DIRECT_STATUS_MATCHES_TYS, claim_direct_status_matches_admit, claim_direct_status_matches_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_direct_status_matches_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_direct_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_direct_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wx_fault2/direct_status_matches", CLAIM_DIRECT_STATUS_MATCHES_TYS, claim_direct_status_matches_admit, claim_direct_status_matches_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wx_fault2/direct_status_matches", CLAIM_DIRECT_STATUS_MATCHES_TYS, claim_direct_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_direct_status_matches(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_direct_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_direct_status_matches_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2132,41 +2383,87 @@ fn claim_wrapped_status_matches_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_wrapped_status_matches_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_wrapped_status_matches(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_wrapped_status_matches(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_ready = env[0].clone();
     let b_visible = env[1].clone();
     let b_accepted = env[2].clone();
     let b_nested = env[3].clone();
     let b_code = env[4].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_wrapped(&[], &[b_accepted.clone(), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault) == model_wrapped_model(b_accepted.clone(), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_wrapped_status_matches("wrapped", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_wrapped(&[], &[b_accepted.clone(), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault)) == model_wrapped_model(b_accepted.clone(), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_wrapped_status_matches(fault: Fault) -> (Verdict, Stats) {
+fn claim_wrapped_status_matches_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_wrapped_status_matches(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_wrapped_status_matches_holds(env: &[V], fault: Fault) -> bool {
+    claim_wrapped_status_matches_exh_case(env, fault).positive()
+}
+
+fn exh_wrapped_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_WRAPPED_STATUS_MATCHES_TYS, claim_wrapped_status_matches_admit, claim_wrapped_status_matches_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_WRAPPED_STATUS_MATCHES_TYS, claim_wrapped_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_wrapped_status_matches(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_wrapped_status_matches(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_wrapped_status_matches_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_wrapped_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wx_fault2/wrapped_status_matches", CLAIM_WRAPPED_STATUS_MATCHES_TYS, claim_wrapped_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_wrapped_status_matches(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_wrapped_status_matches(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wx_fault2/wrapped_status_matches", CLAIM_WRAPPED_STATUS_MATCHES_TYS, claim_wrapped_status_matches_admit, claim_wrapped_status_matches_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_wrapped_status_matches_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_wrapped_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_wrapped_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wx_fault2/wrapped_status_matches", CLAIM_WRAPPED_STATUS_MATCHES_TYS, claim_wrapped_status_matches_admit, claim_wrapped_status_matches_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wx_fault2/wrapped_status_matches", CLAIM_WRAPPED_STATUS_MATCHES_TYS, claim_wrapped_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_wrapped_status_matches(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_wrapped_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_wrapped_status_matches_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2185,40 +2482,86 @@ fn claim_wrapped_ok_status_matches_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_wrapped_ok_status_matches_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_wrapped_ok_status_matches(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_wrapped_ok_status_matches(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_ready = env[0].clone();
     let b_visible = env[1].clone();
     let b_nested = env[2].clone();
     let b_code = env[3].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_wrapped(&[], &[V::Bool(true), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault) == model_wrapped_ok_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_wrapped_ok_status_matches("wrapped", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_wrapped(&[], &[V::Bool(true), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault)) == model_wrapped_ok_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_wrapped_ok_status_matches(fault: Fault) -> (Verdict, Stats) {
+fn claim_wrapped_ok_status_matches_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_wrapped_ok_status_matches(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_wrapped_ok_status_matches_holds(env: &[V], fault: Fault) -> bool {
+    claim_wrapped_ok_status_matches_exh_case(env, fault).positive()
+}
+
+fn exh_wrapped_ok_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_WRAPPED_OK_STATUS_MATCHES_TYS, claim_wrapped_ok_status_matches_admit, claim_wrapped_ok_status_matches_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_WRAPPED_OK_STATUS_MATCHES_TYS, claim_wrapped_ok_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_wrapped_ok_status_matches(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_wrapped_ok_status_matches(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_wrapped_ok_status_matches_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_wrapped_ok_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wx_fault2/wrapped_ok_status_matches", CLAIM_WRAPPED_OK_STATUS_MATCHES_TYS, claim_wrapped_ok_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_wrapped_ok_status_matches(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_wrapped_ok_status_matches(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wx_fault2/wrapped_ok_status_matches", CLAIM_WRAPPED_OK_STATUS_MATCHES_TYS, claim_wrapped_ok_status_matches_admit, claim_wrapped_ok_status_matches_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_wrapped_ok_status_matches_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_wrapped_ok_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_wrapped_ok_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wx_fault2/wrapped_ok_status_matches", CLAIM_WRAPPED_OK_STATUS_MATCHES_TYS, claim_wrapped_ok_status_matches_admit, claim_wrapped_ok_status_matches_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wx_fault2/wrapped_ok_status_matches", CLAIM_WRAPPED_OK_STATUS_MATCHES_TYS, claim_wrapped_ok_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_wrapped_ok_status_matches(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_wrapped_ok_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_wrapped_ok_status_matches_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2238,41 +2581,87 @@ fn claim_optional_status_matches_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_optional_status_matches_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_optional_status_matches(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_optional_status_matches(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_present = env[0].clone();
     let b_ready = env[1].clone();
     let b_visible = env[2].clone();
     let b_nested = env[3].clone();
     let b_code = env[4].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_optional(&[], &[b_present.clone(), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault) == model_optional_model(b_present.clone(), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_optional_status_matches("optional", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_optional(&[], &[b_present.clone(), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault)) == model_optional_model(b_present.clone(), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_optional_status_matches(fault: Fault) -> (Verdict, Stats) {
+fn claim_optional_status_matches_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_optional_status_matches(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_optional_status_matches_holds(env: &[V], fault: Fault) -> bool {
+    claim_optional_status_matches_exh_case(env, fault).positive()
+}
+
+fn exh_optional_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_OPTIONAL_STATUS_MATCHES_TYS, claim_optional_status_matches_admit, claim_optional_status_matches_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_OPTIONAL_STATUS_MATCHES_TYS, claim_optional_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_optional_status_matches(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_optional_status_matches(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_optional_status_matches_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_optional_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wx_fault2/optional_status_matches", CLAIM_OPTIONAL_STATUS_MATCHES_TYS, claim_optional_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_optional_status_matches(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_optional_status_matches(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wx_fault2/optional_status_matches", CLAIM_OPTIONAL_STATUS_MATCHES_TYS, claim_optional_status_matches_admit, claim_optional_status_matches_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_optional_status_matches_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_optional_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_optional_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wx_fault2/optional_status_matches", CLAIM_OPTIONAL_STATUS_MATCHES_TYS, claim_optional_status_matches_admit, claim_optional_status_matches_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wx_fault2/optional_status_matches", CLAIM_OPTIONAL_STATUS_MATCHES_TYS, claim_optional_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_optional_status_matches(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_optional_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_optional_status_matches_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2291,40 +2680,86 @@ fn claim_optional_some_status_matches_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_optional_some_status_matches_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_optional_some_status_matches(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_optional_some_status_matches(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_ready = env[0].clone();
     let b_visible = env[1].clone();
     let b_nested = env[2].clone();
     let b_code = env[3].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_optional(&[], &[V::Bool(true), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault) == model_optional_some_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_optional_some_status_matches("optional", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_optional(&[], &[V::Bool(true), b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault)) == model_optional_some_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_optional_some_status_matches(fault: Fault) -> (Verdict, Stats) {
+fn claim_optional_some_status_matches_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_optional_some_status_matches(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_optional_some_status_matches_holds(env: &[V], fault: Fault) -> bool {
+    claim_optional_some_status_matches_exh_case(env, fault).positive()
+}
+
+fn exh_optional_some_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_OPTIONAL_SOME_STATUS_MATCHES_TYS, claim_optional_some_status_matches_admit, claim_optional_some_status_matches_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_OPTIONAL_SOME_STATUS_MATCHES_TYS, claim_optional_some_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_optional_some_status_matches(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_optional_some_status_matches(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_optional_some_status_matches_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_optional_some_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wx_fault2/optional_some_status_matches", CLAIM_OPTIONAL_SOME_STATUS_MATCHES_TYS, claim_optional_some_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_optional_some_status_matches(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_optional_some_status_matches(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wx_fault2/optional_some_status_matches", CLAIM_OPTIONAL_SOME_STATUS_MATCHES_TYS, claim_optional_some_status_matches_admit, claim_optional_some_status_matches_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_optional_some_status_matches_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_optional_some_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_optional_some_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wx_fault2/optional_some_status_matches", CLAIM_OPTIONAL_SOME_STATUS_MATCHES_TYS, claim_optional_some_status_matches_admit, claim_optional_some_status_matches_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wx_fault2/optional_some_status_matches", CLAIM_OPTIONAL_SOME_STATUS_MATCHES_TYS, claim_optional_some_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_optional_some_status_matches(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_optional_some_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_optional_some_status_matches_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2343,40 +2778,86 @@ fn claim_plain_status_matches_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_plain_status_matches_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_plain_status_matches(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_plain_status_matches(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_ready = env[0].clone();
     let b_visible = env[1].clone();
     let b_nested = env[2].clone();
     let b_code = env[3].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_plain(&[], &[b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault) == model_status_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_plain_status_matches("plain", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_plain(&[], &[b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault)) == model_status_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_plain_status_matches(fault: Fault) -> (Verdict, Stats) {
+fn claim_plain_status_matches_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_plain_status_matches(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_plain_status_matches_holds(env: &[V], fault: Fault) -> bool {
+    claim_plain_status_matches_exh_case(env, fault).positive()
+}
+
+fn exh_plain_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_PLAIN_STATUS_MATCHES_TYS, claim_plain_status_matches_admit, claim_plain_status_matches_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_PLAIN_STATUS_MATCHES_TYS, claim_plain_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_plain_status_matches(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_plain_status_matches(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_plain_status_matches_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_plain_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wx_fault2/plain_status_matches", CLAIM_PLAIN_STATUS_MATCHES_TYS, claim_plain_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_plain_status_matches(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_plain_status_matches(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wx_fault2/plain_status_matches", CLAIM_PLAIN_STATUS_MATCHES_TYS, claim_plain_status_matches_admit, claim_plain_status_matches_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_plain_status_matches_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_plain_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_plain_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wx_fault2/plain_status_matches", CLAIM_PLAIN_STATUS_MATCHES_TYS, claim_plain_status_matches_admit, claim_plain_status_matches_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wx_fault2/plain_status_matches", CLAIM_PLAIN_STATUS_MATCHES_TYS, claim_plain_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_plain_status_matches(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_plain_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_plain_status_matches_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2395,40 +2876,86 @@ fn claim_numeric_status_matches_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_numeric_status_matches_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_numeric_status_matches(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_numeric_status_matches(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_ready = env[0].clone();
     let b_visible = env[1].clone();
     let b_nested = env[2].clone();
     let b_code = env[3].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_numeric(&[], &[b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault) == model_status_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_numeric_status_matches("numeric", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_numeric(&[], &[b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault)) == model_status_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_numeric_status_matches(fault: Fault) -> (Verdict, Stats) {
+fn claim_numeric_status_matches_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_numeric_status_matches(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_numeric_status_matches_holds(env: &[V], fault: Fault) -> bool {
+    claim_numeric_status_matches_exh_case(env, fault).positive()
+}
+
+fn exh_numeric_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_NUMERIC_STATUS_MATCHES_TYS, claim_numeric_status_matches_admit, claim_numeric_status_matches_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_NUMERIC_STATUS_MATCHES_TYS, claim_numeric_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_numeric_status_matches(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_numeric_status_matches(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_numeric_status_matches_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_numeric_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wx_fault2/numeric_status_matches", CLAIM_NUMERIC_STATUS_MATCHES_TYS, claim_numeric_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_numeric_status_matches(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_numeric_status_matches(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wx_fault2/numeric_status_matches", CLAIM_NUMERIC_STATUS_MATCHES_TYS, claim_numeric_status_matches_admit, claim_numeric_status_matches_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_numeric_status_matches_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_numeric_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_numeric_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wx_fault2/numeric_status_matches", CLAIM_NUMERIC_STATUS_MATCHES_TYS, claim_numeric_status_matches_admit, claim_numeric_status_matches_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wx_fault2/numeric_status_matches", CLAIM_NUMERIC_STATUS_MATCHES_TYS, claim_numeric_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_numeric_status_matches(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_numeric_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_numeric_status_matches_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2447,40 +2974,86 @@ fn claim_both_status_matches_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_both_status_matches_holds(env: &[V], fault: Fault) -> bool {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_both_status_matches(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
+        }
+        value
+    }
+}
+
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_both_status_matches(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
     let b_ready = env[0].clone();
     let b_visible = env[1].clone();
     let b_nested = env[2].clone();
     let b_code = env[3].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_both(&[], &[b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault) == model_status_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
-        }
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_both_status_matches("both", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_both(&[], &[b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone()], fault)) == model_status_model(b_ready.clone(), b_visible.clone(), b_nested.clone(), b_code.clone())))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
         Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
     }
 }
 
-pub fn exh_both_status_matches(fault: Fault) -> (Verdict, Stats) {
+fn claim_both_status_matches_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_both_status_matches(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_both_status_matches_holds(env: &[V], fault: Fault) -> bool {
+    claim_both_status_matches_exh_case(env, fault).positive()
+}
+
+fn exh_both_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_BOTH_STATUS_MATCHES_TYS, claim_both_status_matches_admit, claim_both_status_matches_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_BOTH_STATUS_MATCHES_TYS, claim_both_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_both_status_matches(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_both_status_matches(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_both_status_matches_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_both_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/wx_fault2/both_status_matches", CLAIM_BOTH_STATUS_MATCHES_TYS, claim_both_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_both_status_matches(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_both_status_matches(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/wx_fault2/both_status_matches", CLAIM_BOTH_STATUS_MATCHES_TYS, claim_both_status_matches_admit, claim_both_status_matches_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_both_status_matches_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_both_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_both_status_matches_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/wx_fault2/both_status_matches", CLAIM_BOTH_STATUS_MATCHES_TYS, claim_both_status_matches_admit, claim_both_status_matches_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/wx_fault2/both_status_matches", CLAIM_BOTH_STATUS_MATCHES_TYS, claim_both_status_matches_admit, |env, case_fault| V::__warrant_d202_claim_eval_both_status_matches(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_both_status_matches(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_both_status_matches_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2595,100 +3168,100 @@ const HARNESS_OPS: &[&str] = &["both", "direct", "numeric", "optional", "plain",
 
 const HARNESS_BOOL_FIELD_FLIP_OPS: &[&str] = &["both", "direct", "optional", "wrapped"];
 
-fn neg_exh_direct_status_matches(fault: Fault) -> Verdict {
-    exh_direct_status_matches(fault).0
+fn neg_exh_direct_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_direct_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_direct_status_matches(fault: Fault) -> Verdict {
-    prop_direct_status_matches(fault).0
+fn neg_prop_direct_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_direct_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_direct_status_matches(fault: Fault) -> Verdict {
-    fuz_direct_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_direct_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_direct_status_matches_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_wrapped_status_matches(fault: Fault) -> Verdict {
-    exh_wrapped_status_matches(fault).0
+fn neg_exh_wrapped_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_wrapped_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_wrapped_status_matches(fault: Fault) -> Verdict {
-    prop_wrapped_status_matches(fault).0
+fn neg_prop_wrapped_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_wrapped_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_wrapped_status_matches(fault: Fault) -> Verdict {
-    fuz_wrapped_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_wrapped_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_wrapped_status_matches_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_wrapped_ok_status_matches(fault: Fault) -> Verdict {
-    exh_wrapped_ok_status_matches(fault).0
+fn neg_exh_wrapped_ok_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_wrapped_ok_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_wrapped_ok_status_matches(fault: Fault) -> Verdict {
-    prop_wrapped_ok_status_matches(fault).0
+fn neg_prop_wrapped_ok_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_wrapped_ok_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_wrapped_ok_status_matches(fault: Fault) -> Verdict {
-    fuz_wrapped_ok_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_wrapped_ok_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_wrapped_ok_status_matches_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_optional_status_matches(fault: Fault) -> Verdict {
-    exh_optional_status_matches(fault).0
+fn neg_exh_optional_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_optional_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_optional_status_matches(fault: Fault) -> Verdict {
-    prop_optional_status_matches(fault).0
+fn neg_prop_optional_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_optional_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_optional_status_matches(fault: Fault) -> Verdict {
-    fuz_optional_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_optional_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_optional_status_matches_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_optional_some_status_matches(fault: Fault) -> Verdict {
-    exh_optional_some_status_matches(fault).0
+fn neg_exh_optional_some_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_optional_some_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_optional_some_status_matches(fault: Fault) -> Verdict {
-    prop_optional_some_status_matches(fault).0
+fn neg_prop_optional_some_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_optional_some_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_optional_some_status_matches(fault: Fault) -> Verdict {
-    fuz_optional_some_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_optional_some_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_optional_some_status_matches_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_plain_status_matches(fault: Fault) -> Verdict {
-    exh_plain_status_matches(fault).0
+fn neg_exh_plain_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_plain_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_plain_status_matches(fault: Fault) -> Verdict {
-    prop_plain_status_matches(fault).0
+fn neg_prop_plain_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_plain_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_plain_status_matches(fault: Fault) -> Verdict {
-    fuz_plain_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_plain_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_plain_status_matches_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_numeric_status_matches(fault: Fault) -> Verdict {
-    exh_numeric_status_matches(fault).0
+fn neg_exh_numeric_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_numeric_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_numeric_status_matches(fault: Fault) -> Verdict {
-    prop_numeric_status_matches(fault).0
+fn neg_prop_numeric_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_numeric_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_numeric_status_matches(fault: Fault) -> Verdict {
-    fuz_numeric_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_numeric_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_numeric_status_matches_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_both_status_matches(fault: Fault) -> Verdict {
-    exh_both_status_matches(fault).0
+fn neg_exh_both_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_both_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_both_status_matches(fault: Fault) -> Verdict {
-    prop_both_status_matches(fault).0
+fn neg_prop_both_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_both_status_matches_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_both_status_matches(fault: Fault) -> Verdict {
-    fuz_both_status_matches(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_both_status_matches(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_both_status_matches_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2790,108 +3363,108 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/both/field-flip", "negctl", "both", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("both_status_matches", neg_exh_both_status_matches)];
-        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("both_status_matches", neg_exh_both_status_matches)];
+        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected_member(&f("both", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/both/bool-field-flip", "negctl", "both", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("both_status_matches", neg_exh_both_status_matches)];
-        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("both_status_matches", neg_exh_both_status_matches)];
+        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected_member(&f("both", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "property".into(), ..Meta::new("warrant/wx_fault2/negctl/property/both/field-flip", "negctl", "both", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("both_status_matches", neg_prop_both_status_matches)];
-        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("both_status_matches", neg_prop_both_status_matches)];
+        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected_member(&f("both", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "property".into(), ..Meta::new("warrant/wx_fault2/negctl/property/both/bool-field-flip", "negctl", "both", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("both_status_matches", neg_prop_both_status_matches)];
-        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("both_status_matches", neg_prop_both_status_matches)];
+        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected_member(&f("both", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/both/field-flip", "negctl", "both", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("both_status_matches", neg_fuz_both_status_matches)];
-        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("both_status_matches", neg_fuz_both_status_matches)];
+        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected_member(&f("both", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/both/bool-field-flip", "negctl", "both", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("both_status_matches", neg_fuz_both_status_matches)];
-        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("both_status_matches", neg_fuz_both_status_matches)];
+        let caught: Vec<&str> = attacking("both", || runs.iter().find(|(_, f)| is_detected_member(&f("both", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/direct/bool-field-flip", "negctl", "direct", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("direct_status_matches", neg_exh_direct_status_matches)];
-        let caught: Vec<&str> = attacking("direct", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("direct_status_matches", neg_exh_direct_status_matches)];
+        let caught: Vec<&str> = attacking("direct", || runs.iter().find(|(_, f)| is_detected_member(&f("direct", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "property".into(), ..Meta::new("warrant/wx_fault2/negctl/property/direct/bool-field-flip", "negctl", "direct", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("direct_status_matches", neg_prop_direct_status_matches)];
-        let caught: Vec<&str> = attacking("direct", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("direct_status_matches", neg_prop_direct_status_matches)];
+        let caught: Vec<&str> = attacking("direct", || runs.iter().find(|(_, f)| is_detected_member(&f("direct", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/direct/bool-field-flip", "negctl", "direct", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("direct_status_matches", neg_fuz_direct_status_matches)];
-        let caught: Vec<&str> = attacking("direct", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("direct_status_matches", neg_fuz_direct_status_matches)];
+        let caught: Vec<&str> = attacking("direct", || runs.iter().find(|(_, f)| is_detected_member(&f("direct", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/numeric/field-flip", "negctl", "numeric", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("numeric_status_matches", neg_exh_numeric_status_matches)];
-        let caught: Vec<&str> = attacking("numeric", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("numeric_status_matches", neg_exh_numeric_status_matches)];
+        let caught: Vec<&str> = attacking("numeric", || runs.iter().find(|(_, f)| is_detected_member(&f("numeric", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "property".into(), ..Meta::new("warrant/wx_fault2/negctl/property/numeric/field-flip", "negctl", "numeric", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("numeric_status_matches", neg_prop_numeric_status_matches)];
-        let caught: Vec<&str> = attacking("numeric", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("numeric_status_matches", neg_prop_numeric_status_matches)];
+        let caught: Vec<&str> = attacking("numeric", || runs.iter().find(|(_, f)| is_detected_member(&f("numeric", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/numeric/field-flip", "negctl", "numeric", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("numeric_status_matches", neg_fuz_numeric_status_matches)];
-        let caught: Vec<&str> = attacking("numeric", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("numeric_status_matches", neg_fuz_numeric_status_matches)];
+        let caught: Vec<&str> = attacking("numeric", || runs.iter().find(|(_, f)| is_detected_member(&f("numeric", Fault::FieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/optional/bool-field-flip", "negctl", "optional", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("optional_status_matches", neg_exh_optional_status_matches), ("optional_some_status_matches", neg_exh_optional_some_status_matches)];
-        let caught: Vec<&str> = attacking("optional", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("optional_status_matches", neg_exh_optional_status_matches), ("optional_some_status_matches", neg_exh_optional_some_status_matches)];
+        let caught: Vec<&str> = attacking("optional", || runs.iter().find(|(_, f)| is_detected_member(&f("optional", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "property".into(), ..Meta::new("warrant/wx_fault2/negctl/property/optional/bool-field-flip", "negctl", "optional", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("optional_status_matches", neg_prop_optional_status_matches), ("optional_some_status_matches", neg_prop_optional_some_status_matches)];
-        let caught: Vec<&str> = attacking("optional", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("optional_status_matches", neg_prop_optional_status_matches), ("optional_some_status_matches", neg_prop_optional_some_status_matches)];
+        let caught: Vec<&str> = attacking("optional", || runs.iter().find(|(_, f)| is_detected_member(&f("optional", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/optional/bool-field-flip", "negctl", "optional", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("optional_status_matches", neg_fuz_optional_status_matches), ("optional_some_status_matches", neg_fuz_optional_some_status_matches)];
-        let caught: Vec<&str> = attacking("optional", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("optional_status_matches", neg_fuz_optional_status_matches), ("optional_some_status_matches", neg_fuz_optional_some_status_matches)];
+        let caught: Vec<&str> = attacking("optional", || runs.iter().find(|(_, f)| is_detected_member(&f("optional", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/plain/field-zero", "negctl", "plain", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("plain_status_matches", neg_exh_plain_status_matches)];
-        let caught: Vec<&str> = attacking("plain", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("plain_status_matches", neg_exh_plain_status_matches)];
+        let caught: Vec<&str> = attacking("plain", || runs.iter().find(|(_, f)| is_detected_member(&f("plain", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "property".into(), ..Meta::new("warrant/wx_fault2/negctl/property/plain/field-zero", "negctl", "plain", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("plain_status_matches", neg_prop_plain_status_matches)];
-        let caught: Vec<&str> = attacking("plain", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("plain_status_matches", neg_prop_plain_status_matches)];
+        let caught: Vec<&str> = attacking("plain", || runs.iter().find(|(_, f)| is_detected_member(&f("plain", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "field-zero".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/plain/field-zero", "negctl", "plain", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("plain_status_matches", neg_fuz_plain_status_matches)];
-        let caught: Vec<&str> = attacking("plain", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("plain_status_matches", neg_fuz_plain_status_matches)];
+        let caught: Vec<&str> = attacking("plain", || runs.iter().find(|(_, f)| is_detected_member(&f("plain", Fault::FieldZero))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-zero")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "exhaustive".into(), ..Meta::new("warrant/wx_fault2/negctl/exhaustive/wrapped/bool-field-flip", "negctl", "wrapped", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("wrapped_status_matches", neg_exh_wrapped_status_matches), ("wrapped_ok_status_matches", neg_exh_wrapped_ok_status_matches)];
-        let caught: Vec<&str> = attacking("wrapped", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("wrapped_status_matches", neg_exh_wrapped_status_matches), ("wrapped_ok_status_matches", neg_exh_wrapped_ok_status_matches)];
+        let caught: Vec<&str> = attacking("wrapped", || runs.iter().find(|(_, f)| is_detected_member(&f("wrapped", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "property".into(), ..Meta::new("warrant/wx_fault2/negctl/property/wrapped/bool-field-flip", "negctl", "wrapped", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("wrapped_status_matches", neg_prop_wrapped_status_matches), ("wrapped_ok_status_matches", neg_prop_wrapped_ok_status_matches)];
-        let caught: Vec<&str> = attacking("wrapped", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("wrapped_status_matches", neg_prop_wrapped_status_matches), ("wrapped_ok_status_matches", neg_prop_wrapped_ok_status_matches)];
+        let caught: Vec<&str> = attacking("wrapped", || runs.iter().find(|(_, f)| is_detected_member(&f("wrapped", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     reg(&mut suite, Meta { fault: "bool-field-flip".into(), target: "fuzz".into(), ..Meta::new("warrant/wx_fault2/negctl/fuzz/wrapped/bool-field-flip", "negctl", "wrapped", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 2] = [("wrapped_status_matches", neg_fuz_wrapped_status_matches), ("wrapped_ok_status_matches", neg_fuz_wrapped_ok_status_matches)];
-        let caught: Vec<&str> = attacking("wrapped", || runs.iter().find(|(_, f)| is_detected(&f(Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 2] = [("wrapped_status_matches", neg_fuz_wrapped_status_matches), ("wrapped_ok_status_matches", neg_fuz_wrapped_ok_status_matches)];
+        let caught: Vec<&str> = attacking("wrapped", || runs.iter().find(|(_, f)| is_detected_member(&f("wrapped", Fault::BoolFieldFlip))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "bool-field-flip")
     });
     suite

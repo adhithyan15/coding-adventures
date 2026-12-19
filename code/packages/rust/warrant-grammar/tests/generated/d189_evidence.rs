@@ -1218,15 +1218,94 @@ fn counterexample_message(what: &str, env: &[V]) -> String {
 type Admit = fn(&[V]) -> bool;
 type Holds = fn(&[V], Fault) -> bool;
 
-/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
-pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+/// The result of the one evaluation used by a D202b ordinary exhaustive case.
+/// Only an actual `V::Bool(false)` is a semantic refutation.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum CaseEvaluation {
+    Satisfied,
+    Refuted,
+    Skipped,
+    Unavailable,
+}
+
+impl CaseEvaluation {
+    fn positive(self) -> bool {
+        matches!(self, Self::Satisfied | Self::Skipped)
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum MemberDetection {
+    Detected,
+    NoDetection,
+    Inconclusive,
+}
+
+#[derive(Default)]
+struct FirstFailureOrigin(std::sync::OnceLock<MemberDetection>);
+
+impl FirstFailureOrigin {
+    fn observe(&self, evaluation: CaseEvaluation) -> bool {
+        match evaluation {
+            CaseEvaluation::Satisfied | CaseEvaluation::Skipped => true,
+            CaseEvaluation::Refuted => {
+                let _ = self.0.set(MemberDetection::Detected);
+                false
+            }
+            CaseEvaluation::Unavailable => {
+                let _ = self.0.set(MemberDetection::Inconclusive);
+                false
+            }
+        }
+    }
+
+    fn record_crash(&self, detection: MemberDetection) {
+        let _ = self.0.set(detection);
+    }
+
+    fn after_failure(&self) -> MemberDetection {
+        self.0.get().copied().unwrap_or(MemberDetection::Inconclusive)
+    }
+}
+
+fn is_detected_member(result: &MemberDetection) -> bool {
+    matches!(result, MemberDetection::Detected)
+}
+
+fn legacy_member_detection(verdict: &Verdict) -> MemberDetection {
+    if is_detected(verdict) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+fn legacy_member_detection_fuzz(result: &(Verdict, Stats)) -> MemberDetection {
+    if is_detected_fuzz(result) {
+        MemberDetection::Detected
+    } else {
+        MemberDetection::NoDetection
+    }
+}
+
+/// D202b's bounded first slice: retain the public exhaustive verdict and stats
+/// while privately attributing only an observed Bool(false) from an admitted
+/// case to a negative-control member.
+fn exhaustive_core<Evaluate>(
+    tys: &[Ty],
+    admit: Admit,
+    mut evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: FnMut(&[V], Fault) -> CaseEvaluation,
+{
     let mut stats = Stats::default();
-    // Check the budget BEFORE materialising any domain: a hostile width would
-    // otherwise allocate gigabytes first and be refused afterwards.
     if !within_budget(tys) {
         return (
             Verdict::fail("corpus-malformed", "exhaustive domain exceeds the budget"),
             stats,
+            MemberDetection::Inconclusive,
         );
     }
     let domains: Vec<Vec<V>> = tys.iter().map(|t| domain(*t)).collect();
@@ -1235,14 +1314,28 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
         let env: Vec<V> = idx.iter().zip(&domains).map(|(i, d)| d[*i].clone()).collect();
         if admit(&env) {
             stats.cases += 1;
-            if !holds(&env, fault) {
-                return (
-                    Verdict::fail(
-                        "property-counterexample",
-                        counterexample_message("exhaustive suite falsified the claim", &env),
-                    ),
-                    stats,
-                );
+            match evaluate(&env, fault) {
+                CaseEvaluation::Satisfied | CaseEvaluation::Skipped => {}
+                CaseEvaluation::Refuted => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Detected,
+                    );
+                }
+                CaseEvaluation::Unavailable => {
+                    return (
+                        Verdict::fail(
+                            "property-counterexample",
+                            counterexample_message("exhaustive suite falsified the claim", &env),
+                        ),
+                        stats,
+                        MemberDetection::Inconclusive,
+                    );
+                }
             }
         } else {
             stats.discarded += 1;
@@ -1254,9 +1347,10 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
                     return (
                         Verdict::fail("property-exhausted", "refinement admitted no case"),
                         stats,
+                        MemberDetection::Inconclusive,
                     );
                 }
-                return (Verdict::Pass, stats);
+                return (Verdict::Pass, stats, MemberDetection::NoDetection);
             }
             pos -= 1;
             idx[pos] += 1;
@@ -1265,6 +1359,22 @@ pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verd
             }
             idx[pos] = 0;
         }
+    }
+}
+
+/// Bounded-exhaustive enumeration of the Cartesian product of binder domains.
+pub fn exhaustive(tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = exhaustive_core(tys, admit, |env, fault| exhaustive_bool_case(holds, env, fault), fault);
+    (verdict, stats)
+}
+
+/// The public boolean runner shares the typed campaign loop but discards its
+/// private origin classification, preserving the established API and rows.
+fn exhaustive_bool_case(holds: Holds, env: &[V], fault: Fault) -> CaseEvaluation {
+    if holds(env, fault) {
+        CaseEvaluation::Satisfied
+    } else {
+        CaseEvaluation::Refuted
     }
 }
 
@@ -1665,8 +1775,19 @@ fn shrink_comp(tys: &[Ty], cand: Vec<V>, prop_raw: &dyn Fn(&Vec<V>) -> bool) -> 
     (cur, steps)
 }
 
-/// L2 property suite over relation-biased generators.
-pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+// D202b ordinary-profile negative controls use this same property campaign
+// with a typed result from each predicate invocation. The public runner above
+// remains the compatibility path for every other profile.
+fn property_core<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
     let seed = SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64();
     let options = PbtOptions {
         num_tests: PROPERTY_CASES as usize,
@@ -1677,6 +1798,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
     let cases = Cell::new(0u64);
     let discarded = Cell::new(0u64);
     let equal = Cell::new(0u64);
+    let origin = FirstFailureOrigin::default();
     let gen = |rng: &mut SplitMix64| -> Result<Vec<V>, String> {
         for _ in 0..100 {
             let mode = rng.bounded(8) as u8;
@@ -1696,7 +1818,7 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         seed,
         &options,
         gen,
-        move |env: &Vec<V>| holds(env, fault),
+        |env: &Vec<V>| origin.observe(evaluate(env, fault)),
         |c: Vec<V>, p: &dyn Fn(&Vec<V>) -> bool| shrink_comp(tys, c, p),
     );
     let stats = Stats {
@@ -1705,7 +1827,30 @@ pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault)
         equal: equal.get(),
         ..Stats::default()
     };
+    let detection = match &verdict {
+        Verdict::Pass => MemberDetection::NoDetection,
+        Verdict::Fail { .. } => origin.after_failure(),
+    };
+    (verdict, stats, detection)
+}
+pub fn property(tag: &str, tys: &[Ty], admit: Admit, holds: Holds, fault: Fault) -> (Verdict, Stats) {
+    let (verdict, stats, _) = property_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault);
     (verdict, stats)
+}
+
+fn property_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation + std::panic::RefUnwindSafe,
+{
+    property_core(tag, tys, admit, evaluate, fault)
 }
 
 fn cover(cov: &mut CoverageBitmap, env: &[V]) {
@@ -1737,15 +1882,21 @@ fn cover(cov: &mut CoverageBitmap, env: &[V]) {
     }
 }
 
-/// Coverage-guided fuzz campaign; the claim body is the oracle.
-pub fn fuzz_claim(
+// D202b ordinary-profile fuzz controls preserve the existing campaign and
+// minimizer calls while retaining only the first original crash's typed
+// source. Probe callbacks remain observable to the public counters, but cannot
+// replace the campaign's first failure origin.
+fn fuzz_claim_core<Evaluate>(
     tag: &str,
     tys: &[Ty],
     admit: Admit,
-    holds: Holds,
+    evaluate: Evaluate,
     fault: Fault,
     iterations: u64,
-) -> (Verdict, Stats) {
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
     let opts = FuzzOptions {
         max_iterations: iterations as usize,
         seed: SplitMix64::new(EVIDENCE_SEED ^ fnv1a64(tag.as_bytes())).next_u64(),
@@ -1760,6 +1911,7 @@ pub fn fuzz_claim(
         })
         .collect();
     let admitted = Cell::new(0u64);
+    let first_origin = FirstFailureOrigin::default();
     let report = fuzz::fuzz_target(&corpus, &opts, |input, cov| {
         let env = decode(input, tys);
         cover(cov, &env);
@@ -1768,16 +1920,30 @@ pub fn fuzz_claim(
             return FuzzOutcome::Pass;
         }
         admitted.set(admitted.get() + 1);
-        match catch_unwind(AssertUnwindSafe(|| holds(&env, fault))) {
-            Ok(true) => FuzzOutcome::Pass,
-            Ok(false) => FuzzOutcome::Crash {
-                kind: "claim-violated".into(),
-                frames: vec![tag.to_string()],
-            },
-            Err(_) => FuzzOutcome::Crash {
-                kind: "panic".into(),
-                frames: vec![tag.to_string()],
-            },
+        let result = catch_unwind(AssertUnwindSafe(|| evaluate(&env, fault)));
+        match result {
+            Ok(CaseEvaluation::Satisfied | CaseEvaluation::Skipped) => FuzzOutcome::Pass,
+            Ok(CaseEvaluation::Refuted) => {
+                first_origin.record_crash(MemberDetection::Detected);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Ok(CaseEvaluation::Unavailable) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "claim-violated".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
+            Err(_) => {
+                first_origin.record_crash(MemberDetection::Inconclusive);
+                FuzzOutcome::Crash {
+                    kind: "panic".into(),
+                    frames: vec![tag.to_string()],
+                }
+            }
         }
     });
     let stats = Stats {
@@ -1789,12 +1955,45 @@ pub fn fuzz_claim(
         return (
             Verdict::fail(FID_FUZZ_CRASH, format!("fuzz campaign found {} ({} hits)", c.kind, c.hits)),
             stats,
+            first_origin.after_failure(),
         );
     }
     if stats.admitted == 0 {
-        return (Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"), stats);
+        return (
+            Verdict::fail("corpus-mismatch", "fuzz campaign admitted no input"),
+            stats,
+            MemberDetection::Inconclusive,
+        );
     }
-    (Verdict::Pass, stats)
+    (Verdict::Pass, stats, MemberDetection::NoDetection)
+}
+
+pub fn fuzz_claim(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    holds: Holds,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats) {
+    let (verdict, stats, _) = fuzz_claim_core(tag, tys, admit, |env, fault| {
+        if holds(env, fault) { CaseEvaluation::Satisfied } else { CaseEvaluation::Refuted }
+    }, fault, iterations);
+    (verdict, stats)
+}
+
+fn fuzz_claim_member<Evaluate>(
+    tag: &str,
+    tys: &[Ty],
+    admit: Admit,
+    evaluate: Evaluate,
+    fault: Fault,
+    iterations: u64,
+) -> (Verdict, Stats, MemberDetection)
+where
+    Evaluate: Fn(&[V], Fault) -> CaseEvaluation,
+{
+    fuzz_claim_core(tag, tys, admit, evaluate, fault, iterations)
 }
 
 // ----- manifest recording ---------------------------------------------------
@@ -1851,6 +2050,12 @@ fn is_detected(v: &Verdict) -> bool {
         }
         Verdict::Pass => false,
     }
+}
+
+/// A fuzz negative-control member with no admitted inputs did not evaluate
+/// its claim and cannot attribute a caught fault (VER04h 6.1, D202a).
+fn is_detected_fuzz(result: &(Verdict, Stats)) -> bool {
+    result.1.admitted > 0 && is_detected(&result.0)
 }
 
 fn seed_of(tag: &str) -> u64 {
@@ -2119,37 +2324,83 @@ fn claim_preserve_choice_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_preserve_choice_holds(env: &[V], fault: Fault) -> bool {
-    let b_b = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_advance(&[], &[V::Con("Impl", 0, "Impl", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 7i128)])], fault).proj(1).field("choice") == V::Fixed(F::U8, 7i128)).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_preserve_choice(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_preserve_choice(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_preserve_choice(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_preserve_choice("advance", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_advance(&[], &[V::Con("Impl", 0, "Impl", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 7i128)])], fault)).proj(1).field("choice") == V::Fixed(F::U8, 7i128)))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_preserve_choice_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_preserve_choice(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_preserve_choice_holds(env: &[V], fault: Fault) -> bool {
+    claim_preserve_choice_exh_case(env, fault).positive()
+}
+
+fn exh_preserve_choice_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_PRESERVE_CHOICE_TYS, claim_preserve_choice_admit, claim_preserve_choice_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_PRESERVE_CHOICE_TYS, claim_preserve_choice_admit, |env, case_fault| V::__warrant_d202_claim_eval_preserve_choice(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_preserve_choice(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_preserve_choice_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_preserve_choice_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/d189/preserve_choice", CLAIM_PRESERVE_CHOICE_TYS, claim_preserve_choice_admit, |env, case_fault| V::__warrant_d202_claim_eval_preserve_choice(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_preserve_choice(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/d189/preserve_choice", CLAIM_PRESERVE_CHOICE_TYS, claim_preserve_choice_admit, claim_preserve_choice_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_preserve_choice_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_preserve_choice(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_preserve_choice_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/d189/preserve_choice", CLAIM_PRESERVE_CHOICE_TYS, claim_preserve_choice_admit, claim_preserve_choice_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/d189/preserve_choice", CLAIM_PRESERVE_CHOICE_TYS, claim_preserve_choice_admit, |env, case_fault| V::__warrant_d202_claim_eval_preserve_choice(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_preserve_choice(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_preserve_choice_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2165,37 +2416,83 @@ fn claim_preserve_record_choice_admit(env: &[V]) -> bool {
     true
 }
 
-#[allow(unused_variables, unused_mut)]
-fn claim_preserve_record_choice_holds(env: &[V], fault: Fault) -> bool {
-    let b_b = env[0].clone();
-    match catch_unwind(AssertUnwindSafe(|| V::Bool(op_preserve_record(&[], &[V::Con("Impl", 0, "Impl", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 9i128)])], fault).field("choice") == V::Fixed(F::U8, 9i128)).truthy())) {
-        Ok(v) => v,
-        Err(p) if p.is::<Unreachable>() => {
-            count_unreach();
-            true
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_after_adapter_preserve_record_choice(
+        actual_op: &str,
+        target_op: ::std::option::Option<&str>,
+        completed: &::std::cell::Cell<bool>,
+        value: V,
+    ) -> V {
+        if target_op == ::std::option::Option::Some(actual_op) {
+            completed.set(true);
         }
-        Err(p) => std::panic::resume_unwind(p),
+        value
     }
 }
 
-pub fn exh_preserve_record_choice(fault: Fault) -> (Verdict, Stats) {
+#[allow(unused_variables)]
+impl V {
+    fn __warrant_d202_claim_eval_preserve_record_choice(env: &[V], fault: Fault, __warrant_d202_claim_target_op: ::std::option::Option<&str>) -> CaseEvaluation {
+        let __warrant_d202_claim_completed = ::std::cell::Cell::new(false);
+    let b_b = env[0].clone();
+        let result = match catch_unwind(AssertUnwindSafe(|| V::Bool(V::__warrant_d202_claim_after_adapter_preserve_record_choice("preserve_record", __warrant_d202_claim_target_op, &__warrant_d202_claim_completed, op_preserve_record(&[], &[V::Con("Impl", 0, "Impl", vec![V::Fixed(F::U8, 1i128), V::Fixed(F::U8, 9i128)])], fault)).field("choice") == V::Fixed(F::U8, 9i128)))) {
+        Ok(V::Bool(true)) => CaseEvaluation::Satisfied,
+        Ok(V::Bool(false)) => CaseEvaluation::Refuted,
+        Ok(_non_bool) => CaseEvaluation::Unavailable,
+        Err(p) if p.is::<Unreachable>() => { count_unreach(); CaseEvaluation::Skipped },
+        Err(p) => std::panic::resume_unwind(p),
+    };
+        if __warrant_d202_claim_target_op.is_some() && result == CaseEvaluation::Refuted && !__warrant_d202_claim_completed.get() {
+            CaseEvaluation::Unavailable
+        } else {
+            result
+        }
+    }
+}
+
+fn claim_preserve_record_choice_exh_case(env: &[V], fault: Fault) -> CaseEvaluation {
+    V::__warrant_d202_claim_eval_preserve_record_choice(env, fault, ::std::option::Option::None)
+}
+
+#[allow(unused_variables)]
+fn claim_preserve_record_choice_holds(env: &[V], fault: Fault) -> bool {
+    claim_preserve_record_choice_exh_case(env, fault).positive()
+}
+
+fn exh_preserve_record_choice_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = exhaustive(CLAIM_PRESERVE_RECORD_CHOICE_TYS, claim_preserve_record_choice_admit, claim_preserve_record_choice_holds, fault);
+    let (v, mut s, detection) = exhaustive_core(CLAIM_PRESERVE_RECORD_CHOICE_TYS, claim_preserve_record_choice_admit, |env, case_fault| V::__warrant_d202_claim_eval_preserve_record_choice(env, case_fault, target_op), fault);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn exh_preserve_record_choice(fault: Fault) -> (Verdict, Stats) {
+    let (v, s, _) = exh_preserve_record_choice_member(::std::option::Option::None, fault);
     (v, s)
+}
+
+fn prop_preserve_record_choice_member(target_op: ::std::option::Option<&'static str>, fault: Fault) -> (Verdict, Stats, MemberDetection) {
+    take_unreach();
+    let (v, mut s, detection) = property_member("claim/d189/preserve_record_choice", CLAIM_PRESERVE_RECORD_CHOICE_TYS, claim_preserve_record_choice_admit, |env, case_fault| V::__warrant_d202_claim_eval_preserve_record_choice(env, case_fault, target_op), fault);
+    s.unreachable = take_unreach();
+    (v, s, detection)
 }
 
 pub fn prop_preserve_record_choice(fault: Fault) -> (Verdict, Stats) {
-    take_unreach();
-    let (v, mut s) = property("claim/d189/preserve_record_choice", CLAIM_PRESERVE_RECORD_CHOICE_TYS, claim_preserve_record_choice_admit, claim_preserve_record_choice_holds, fault);
-    s.unreachable = take_unreach();
+    let (v, s, _) = prop_preserve_record_choice_member(::std::option::Option::None, fault);
     (v, s)
 }
 
-pub fn fuz_preserve_record_choice(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+fn fuz_preserve_record_choice_member(target_op: ::std::option::Option<&'static str>, fault: Fault, iterations: u64) -> (Verdict, Stats, MemberDetection) {
     take_unreach();
-    let (v, mut s) = fuzz_claim("fuzz/d189/preserve_record_choice", CLAIM_PRESERVE_RECORD_CHOICE_TYS, claim_preserve_record_choice_admit, claim_preserve_record_choice_holds, fault, iterations);
+    let (v, mut s, detection) = fuzz_claim_member("fuzz/d189/preserve_record_choice", CLAIM_PRESERVE_RECORD_CHOICE_TYS, claim_preserve_record_choice_admit, |env, case_fault| V::__warrant_d202_claim_eval_preserve_record_choice(env, case_fault, target_op), fault, iterations);
     s.unreachable = take_unreach();
+    (v, s, detection)
+}
+
+pub fn fuz_preserve_record_choice(fault: Fault, iterations: u64) -> (Verdict, Stats) {
+    let (v, s, _) = fuz_preserve_record_choice_member(::std::option::Option::None, fault, iterations);
     (v, s)
 }
 
@@ -2234,28 +2531,28 @@ const HARNESS_D021_ATTACKS: &[(&str, &str)] = &[("advance", "tuple1-field-flip-l
 
 const HARNESS_OPS: &[&str] = &["advance", "preserve_record"];
 
-fn neg_exh_preserve_choice(fault: Fault) -> Verdict {
-    exh_preserve_choice(fault).0
+fn neg_exh_preserve_choice(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_preserve_choice_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_preserve_choice(fault: Fault) -> Verdict {
-    prop_preserve_choice(fault).0
+fn neg_prop_preserve_choice(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_preserve_choice_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_preserve_choice(fault: Fault) -> Verdict {
-    fuz_preserve_choice(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_preserve_choice(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_preserve_choice_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
-fn neg_exh_preserve_record_choice(fault: Fault) -> Verdict {
-    exh_preserve_record_choice(fault).0
+fn neg_exh_preserve_record_choice(target_op: &'static str, fault: Fault) -> MemberDetection {
+    exh_preserve_record_choice_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_prop_preserve_record_choice(fault: Fault) -> Verdict {
-    prop_preserve_record_choice(fault).0
+fn neg_prop_preserve_record_choice(target_op: &'static str, fault: Fault) -> MemberDetection {
+    prop_preserve_record_choice_member(::std::option::Option::Some(target_op), fault).2
 }
 
-fn neg_fuz_preserve_record_choice(fault: Fault) -> Verdict {
-    fuz_preserve_record_choice(fault, NEGCTL_FUZZ_ITERATIONS).0
+fn neg_fuz_preserve_record_choice(target_op: &'static str, fault: Fault) -> MemberDetection {
+    fuz_preserve_record_choice_member(::std::option::Option::Some(target_op), fault, NEGCTL_FUZZ_ITERATIONS).2
 }
 
 pub fn build_suite(fault: Fault) -> Suite {
@@ -2285,33 +2582,33 @@ pub fn build_suite(fault: Fault) -> Suite {
         (v, s, String::new())
     });
     reg(&mut suite, Meta { fault: "tuple1-field-flip-last".into(), target: "exhaustive".into(), ..Meta::new("warrant/d189/negctl/exhaustive/advance/tuple1-field-flip-last", "negctl", "advance", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("preserve_choice", neg_exh_preserve_choice)];
-        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected(&f(Fault::Tuple1FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("preserve_choice", neg_exh_preserve_choice)];
+        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected_member(&f("advance", Fault::Tuple1FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "tuple1-field-flip-last")
     });
     reg(&mut suite, Meta { fault: "tuple1-field-flip-last".into(), target: "property".into(), ..Meta::new("warrant/d189/negctl/property/advance/tuple1-field-flip-last", "negctl", "advance", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("preserve_choice", neg_prop_preserve_choice)];
-        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected(&f(Fault::Tuple1FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("preserve_choice", neg_prop_preserve_choice)];
+        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected_member(&f("advance", Fault::Tuple1FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "tuple1-field-flip-last")
     });
     reg(&mut suite, Meta { fault: "tuple1-field-flip-last".into(), target: "fuzz".into(), ..Meta::new("warrant/d189/negctl/fuzz/advance/tuple1-field-flip-last", "negctl", "advance", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("preserve_choice", neg_fuz_preserve_choice)];
-        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected(&f(Fault::Tuple1FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("preserve_choice", neg_fuz_preserve_choice)];
+        let caught: Vec<&str> = attacking("advance", || runs.iter().find(|(_, f)| is_detected_member(&f("advance", Fault::Tuple1FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "tuple1-field-flip-last")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "exhaustive".into(), ..Meta::new("warrant/d189/negctl/exhaustive/preserve_record/field-flip-last", "negctl", "preserve_record", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("preserve_record_choice", neg_exh_preserve_record_choice)];
-        let caught: Vec<&str> = attacking("preserve_record", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("preserve_record_choice", neg_exh_preserve_record_choice)];
+        let caught: Vec<&str> = attacking("preserve_record", || runs.iter().find(|(_, f)| is_detected_member(&f("preserve_record", Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "property".into(), ..Meta::new("warrant/d189/negctl/property/preserve_record/field-flip-last", "negctl", "preserve_record", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("preserve_record_choice", neg_prop_preserve_record_choice)];
-        let caught: Vec<&str> = attacking("preserve_record", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("preserve_record_choice", neg_prop_preserve_record_choice)];
+        let caught: Vec<&str> = attacking("preserve_record", || runs.iter().find(|(_, f)| is_detected_member(&f("preserve_record", Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     reg(&mut suite, Meta { fault: "field-flip-last".into(), target: "fuzz".into(), ..Meta::new("warrant/d189/negctl/fuzz/preserve_record/field-flip-last", "negctl", "preserve_record", "") }, || {
-        let runs: [(&str, fn(Fault) -> Verdict); 1] = [("preserve_record_choice", neg_fuz_preserve_record_choice)];
-        let caught: Vec<&str> = attacking("preserve_record", || runs.iter().find(|(_, f)| is_detected(&f(Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
+        let runs: [(&str, fn(&'static str, Fault) -> MemberDetection); 1] = [("preserve_record_choice", neg_fuz_preserve_record_choice)];
+        let caught: Vec<&str> = attacking("preserve_record", || runs.iter().find(|(_, f)| is_detected_member(&f("preserve_record", Fault::FieldFlipLast))).map(|(n, _)| *n).into_iter().collect());
         negctl_result(caught, "field-flip-last")
     });
     suite
