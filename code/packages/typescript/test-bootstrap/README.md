@@ -11,6 +11,23 @@ Zero-dependency TypeScript/JavaScript Level 0 bootstrap harness, TFV v1 parser, 
 5. **Drop-in Matchers:** Familiar `describe`, `it`, and `expect` assertions to retire third-party test runners cleanly.
 6. **Declarative CLI Runner:** Built with internal `@coding-adventures/cli-builder` supporting `--seed`, `--sabotage`, `--reporter`, `--filter`, and `--bail`.
 
+## Frozen public objects (CI-S16 R5)
+
+`Expectation` (constructor and prototype), `expect`, the asymmetric matcher
+objects and classes, `vi`, `AssertionError`, `Ctx`, `Suite` and `LBool` are
+frozen with `Object.freeze`. In strict mode (every ES module) a write such as
+`Expectation.prototype.rejects = ...`, `expect.foo = 1`, `vi.fn = ...`,
+`Object.defineProperty(Expectation.prototype, ...)` or
+`Object.setPrototypeOf(Expectation.prototype, ...)` throws `TypeError` at the
+patch site. Patching a shared test library makes every consumer depend on its
+internals, and breaks them all when an internal such as a method changing into
+a getter moves.
+
+Do not patch these objects. If you need a matcher that is missing, add it to
+test-bootstrap, or write a standalone helper function (or a local wrapper such
+as `ExtendedExpectation` that calls `expect(...)` and delegates). The mocks
+returned by `fn()` and `spyOn()` are per-call objects and are not frozen.
+
 ## Testing without module mocks or fake timers
 
 test-bootstrap provides `fn()` / `spyOn()` call recording, parameterised tests

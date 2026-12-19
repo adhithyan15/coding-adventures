@@ -26,6 +26,7 @@ fn string(value: &JsonValue) -> &str {
 fn integer(value: &JsonValue) -> u64 {
     match value {
         JsonValue::Number(JsonNumber::Integer(number)) => *number as u64,
+        JsonValue::Number(JsonNumber::UInteger(number)) => *number,
         JsonValue::String(text) => parse_u64(text),
         _ => panic!("expected unsigned integer/string, got {value:?}"),
     }
