@@ -15,15 +15,12 @@
 //! - and that the JSON trail is unchanged when `--explain` is absent (the human
 //!   view is opt-in, not a replacement).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs4e_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 /// Run the CLI with the given extra args before the program path; returns
 /// (success, stdout, stderr).

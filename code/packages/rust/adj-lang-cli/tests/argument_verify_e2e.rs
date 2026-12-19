@@ -11,16 +11,13 @@
 //! pinned source) fails the run — the byte-anchor catching an argument that no longer holds
 //! against its sources.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use logic_engine::ContentHash;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("argverify_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 fn write(dir: &Path, name: &str, src: &str) -> PathBuf {
     let p = dir.join(name);

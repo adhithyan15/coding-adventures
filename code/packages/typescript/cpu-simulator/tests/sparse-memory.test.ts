@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { SparseMemory } from "../src/sparse-memory.js";
 
 describe("SparseMemory", () => {

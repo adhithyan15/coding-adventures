@@ -1,0 +1,21 @@
+{
+ "batches_equal": true,
+ "bit_identical": true,
+ "config": "C1",
+ "full_batches": "fcddf89fc30f2f4b60a1195b27fda5ab6f56daf55a189d307a1aad1e9e051683",
+ "full_weights": "550be8aebff6f64c2496739d84c0a3ba47044dacfd86ee7fe4bb8966f5060fec",
+ "replay_batches": "fcddf89fc30f2f4b60a1195b27fda5ab6f56daf55a189d307a1aad1e9e051683",
+ "replay_weights": "550be8aebff6f64c2496739d84c0a3ba47044dacfd86ee7fe4bb8966f5060fec",
+ "same_inputs": {
+  "code": true,
+  "config": true,
+  "hparams": true,
+  "init": true,
+  "init_seed": true,
+  "steps": true,
+  "trainers": true,
+  "training_data_files_sha256": true
+ },
+ "step": 150,
+ "weights_equal": true
+}

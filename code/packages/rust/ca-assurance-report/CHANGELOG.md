@@ -2,6 +2,48 @@
 
 ## Unreleased
 
+- **Bricks in the hardware evidence reader (ING05 K1b).** `hardware_receipts` reads the brick trailer
+  words (`brick <name> v<N> params <p> contract <sha256|->`, after `kind bounded cites`), the
+  `brick-claim` line and the `brick-cite` line, with code written separately from `hw-proof`'s
+  (`parse_receipt_full`, `parse_brick_claim`, `parse_brick_cite`); `parse_receipt` still returns the
+  rows only and refuses a receipt that holds brick lines instead of dropping them. The trailer `kind`
+  is now checked against the known kinds (and `block`, for brick rows only).
+  **Manifest-chip rule amended:** a pinned receipt of chip token `brick` is admitted only when a
+  `brick-cite` of the chip's own receipts reaches it, and only the rows the citations rely on enter the
+  manifest; each claim is re-derived (`claim-sha` recomputed, required obligations checked, module
+  digest compared). **Pinned and re-run (VER18 8.8.1):** the manifest has an optional `brick_cites`
+  array whose entries are labelled `pinned` or `re-run`; `HwReport::brick_cites` and `render` show
+  both, with the rung of the weakest relied row. A manifest without `brick_cites` (the Ingot-4 ones)
+  is read and printed exactly as before. New `tests/test_brick_cites.rs` and the fixture
+  `tests/fixtures/brick_cite/` (written by `hw-proof`; a shared damage corpus checks that both parsers
+  accept exactly the same lines). `test_hardware.rs` expects 12 proposed ids (three added for ING05).
+  `effect_certificate.json` regenerated (only `source_digest`).
+
+- **Brick review round 2 (ING05 K1b).** A citation's `relies` must include the kind's minimum
+  (comb: the miter; seq: a reset row, a functional step row, every invariant base and step) and is closed
+  under row cites. The manifest's `brick_cites` entry now has `version` as the string `"v<N>"` (a JSON
+  number would also read as `1.0` or `1e0`), `requires` (the rows the claim lists), one id per `relies`
+  element (at most 64, checked before any join) and no unknown key. The report prints
+  `brick-cite <name> v<N> params <p> | label <x> (claimed) | <rung> | relies <n>/<m>`: the label is the
+  chip client's statement and the report cannot verify it. Forbidden words in `params` are refused in
+  the receipt reader and in `brick_cites`; a base and its step pair by exact id; a step row cites each
+  base and its step; a block `miter` is the functional row of a `seq` brick only if `sat-drat`;
+  `bounded` goes with the kind `bmc` and its label (`N >= 1`). Caps: 256 pinned receipts, 4 MiB per
+  receipt. `differs()` and the receipt-list error echo at most 160 printable characters. One isolating
+  test per refusal (each proved by deleting its check; every one killed), the vacuous asserts fixed, an
+  Ingot-4 render golden file (`tests/fixtures/brick_cite/ingot4-render.txt`, equal to the text the merge
+  base prints), and the shared damage corpus extended as in `hw-proof`'s changelog. `effect_certificate.json`
+  regenerated.
+
+- **Brick review round (ING05 K1b).** The row reader applies the same value grammar per head field as
+  `hw-proof`'s (ids, digests, numbers, `domain`, `iface` shape, `collapsed`, `control`, the exact
+  labels, at most 256 cites) and the `chip`, `budget` and `enum-bits` lines; the damage corpus now
+  covers every word of five whole rows. A chip receipt may not hold a `gate/brick/` row; brick ids have
+  at most 16 non-empty segments; `brick-cite` lines are strictly ascending; one brick key may not be
+  claimed in two pinned receipts; `claim-sha` is over `brick-claim-sha 1`, the kind and the rows; a
+  step row must cite every invariant base; a citation's `relies` must be closed under row cites. One negative test per refusal of `cross_check`, each
+  confirmed to fail when its check is removed. Formatting-only churn in files this slice does not
+  change was reverted.
 - The hardware evidence reader checks input directories below the pinned roots and opens leaf files without following links on Unix and Windows. The gate requires a stable, trusted checkout.
 - On Unix the leaf open uses `std::fs::OpenOptions` with `libc::O_NOFOLLOW | libc::O_NONBLOCK` (the standard library adds `O_CLOEXEC`) instead of `rustix`. The behaviour is the same, and `libc` is already on the repository's approved Rust dependency list, whereas `rustix` is not; the third-party dependency policy refused the new name. The capability analyzer counts any `libc::` path as foreign-function use, so `required_capabilities.json` declares `ffi:call` with target `libc` (only the two flag constants are read; no foreign function is called), and `src/capabilities.rs` and the effect certificate are regenerated.
 

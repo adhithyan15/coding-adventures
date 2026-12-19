@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Changed
+
+- Port test suite off `pytest` onto `python/test-bootstrap` (`tests/run_tests.py`).
+
 ### Fixed
 
 - Enforce D18T invariant 3, "all grants before visibility". Replay reloaded and

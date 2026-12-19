@@ -296,6 +296,7 @@ fn string<'a>(value: &'a JsonValue, where_: &str) -> Result<&'a str, String> {
 fn finite_f64(value: &JsonValue, where_: &str) -> Result<f64, String> {
     let number = match value {
         JsonValue::Number(JsonNumber::Integer(number)) => *number as f64,
+        JsonValue::Number(JsonNumber::UInteger(number)) => *number as f64,
         JsonValue::Number(JsonNumber::Float(number)) => *number,
         _ => return Err(format!("{where_} must be a JSON number")),
     };

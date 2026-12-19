@@ -3,6 +3,7 @@
 ## Unreleased
 
 ### Changed
+- Migrated tests from kotlin.test/JUnit 5 to `kotlin/test-bootstrap` (L0 runner via `runTests`); wired `BUILD`/`BUILD_windows`/`settings.gradle.kts`.
 - Enforce finite construction, angular-frequency overflow, and finite-time
   validation required by PHY01.
 - Use the local composite-build `trig` dependency with reduced time and phase.

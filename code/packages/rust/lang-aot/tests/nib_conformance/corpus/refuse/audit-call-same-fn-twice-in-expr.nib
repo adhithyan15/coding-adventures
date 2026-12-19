@@ -1,0 +1,1 @@
+fn d(x: u8) -> u8 { return x + 1; } fn main() -> u8 { return d(1) * 10 + d(2); }

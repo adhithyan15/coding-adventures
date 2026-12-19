@@ -242,7 +242,7 @@ pub fn lower<'a, B: Backend>(
         limits,
         nodes: 0,
         depth: 0,
-        stack: vec![model.to_string()],
+        stack: vec![decl.name],
     };
     let body = decl.body.as_ref().ok_or_else(|| BlastError::unknown_model(model))?;
     let out = lowerer.expr(body, &env)?;
@@ -305,21 +305,21 @@ struct Lowerer<'x, 'a, B: Backend> {
     /// The one depth counter, across call boundaries.
     depth: u32,
     /// The models being lowered, innermost last (for diagnostics).
-    stack: Vec<String>,
+    stack: Vec<&'a str>,
 }
 
 type Env<'a, V> = HashMap<&'a str, Val<V>>;
 
 impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
     fn model(&self) -> &str {
-        self.stack.last().map_or("", String::as_str)
+        self.stack.last().copied().unwrap_or("")
     }
 
-    fn not_blastable(&self, what: impl Into<String>, span: (usize, usize)) -> BlastError {
+    fn not_blastable(&self, what: impl AsRef<str>, span: (usize, usize)) -> BlastError {
         BlastError::not_blastable(self.model(), what, span)
     }
 
-    fn ill_typed(&self, what: impl Into<String>, span: (usize, usize)) -> BlastError {
+    fn ill_typed(&self, what: impl AsRef<str>, span: (usize, usize)) -> BlastError {
         BlastError::ill_typed(self.model(), what, span)
     }
 
@@ -550,7 +550,7 @@ impl<'x, 'a, B: Backend> Lowerer<'x, 'a, B> {
             callee_env.insert(param.name, value);
         }
         let body = decl.body.as_ref().ok_or_else(|| BlastError::unknown_model(name))?;
-        self.stack.push(name.to_string());
+        self.stack.push(decl.name);
         let out = self.expr(body, &callee_env);
         self.stack.pop();
         let out = out?;

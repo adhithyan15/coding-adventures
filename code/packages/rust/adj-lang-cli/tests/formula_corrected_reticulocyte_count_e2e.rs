@@ -12,6 +12,10 @@
 //! `"value":N`: the result 2 is a leading-digit prefix of the patient-Hct 20 and the normal-Hct 40, so a
 //! bare `"value":2` substring could spuriously match. The name-anchored adjacent form is collision-proof.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -22,13 +26,6 @@ fn shipped_crc_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/corrected-reticulocyte-count.adj")
         .canonicalize()
         .expect("shipped corrected-reticulocyte-count.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_crc_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

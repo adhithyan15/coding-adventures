@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 / kotlin.test to test-bootstrap (L0 runner); wired BUILD, BUILD_windows and settings.gradle.kts.
+
 ## 0.1.0 — Initial release
 
 - Lossless transforms: `flipHorizontal`, `flipVertical`, `rotate90CW`,

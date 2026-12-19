@@ -4,127 +4,196 @@
 
 package com.codingadventures.scytalecipher
 
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
-class ScytaleCipherTest {
+private inline fun <reified T : Throwable> captureThrown(action: () -> Unit): T {
+    try {
+        action()
+    } catch (error: Throwable) {
+        if (error is T) return error
+        throw BootstrapAssertionError(
+            "expected ${T::class.java.name}, got ${error.javaClass.name}",
+        )
+    }
+    throw BootstrapAssertionError("expected ${T::class.java.name}, but nothing was thrown")
+}
+
+fun buildSuite(): Suite {
+    val suite = Suite()
+    registerGeneratedClassicalCipherFixtureCases(suite)
 
     // =========================================================================
     // 1. encrypt
     // =========================================================================
 
-    @Test
-    fun encryptSimple() =
+    suite.add("encryptSimple") {
         // "HELLOSPARTANS" key=4 → cols HORS|EST_|LPA_|LAN_ → "HORSEST LPA LAN "
-        assertEquals("HORSEST LPA LAN ", ScytaleCipher.encrypt("HELLOSPARTANS", 4))
+        expect(ScytaleCipher.encrypt("HELLOSPARTANS", 4)).toBe("HORSEST LPA LAN ")
+        Verdict.Pass
+    }
 
-    @Test fun encryptKey2() = assertEquals("ACEBDF", ScytaleCipher.encrypt("ABCDEF", 2))
+    suite.add("encryptKey2") {
+        expect(ScytaleCipher.encrypt("ABCDEF", 2)).toBe("ACEBDF")
+        Verdict.Pass
+    }
 
-    @Test fun encryptKey3Even() = assertEquals("ADBECF", ScytaleCipher.encrypt("ABCDEF", 3))
+    suite.add("encryptKey3Even") {
+        expect(ScytaleCipher.encrypt("ABCDEF", 3)).toBe("ADBECF")
+        Verdict.Pass
+    }
 
-    @Test
-    fun encryptPadsLastRow() =
+    suite.add("encryptPadsLastRow") {
         // "HELLO" key=3: [H E L][L O _] → cols HL|EO|L_ → "HLEOL "
-        assertEquals("HLEOL ", ScytaleCipher.encrypt("HELLO", 3))
+        expect(ScytaleCipher.encrypt("HELLO", 3)).toBe("HLEOL ")
+        Verdict.Pass
+    }
 
-    @Test fun encryptEmptyString() = assertEquals("", ScytaleCipher.encrypt("", 3))
+    suite.add("encryptEmptyString") {
+        expect(ScytaleCipher.encrypt("", 3)).toBe("")
+        Verdict.Pass
+    }
 
-    @Test fun encryptSingleRow() = assertEquals("ABCD", ScytaleCipher.encrypt("ABCD", 4))
+    suite.add("encryptSingleRow") {
+        expect(ScytaleCipher.encrypt("ABCD", 4)).toBe("ABCD")
+        Verdict.Pass
+    }
 
-    @Test
-    fun encryptPreservesNonAlpha() =
+    suite.add("encryptPreservesNonAlpha") {
         // "ABCCDD" key=3: [A B C][C D D] → cols AC|BD|CD → "ACBDCD"
-        assertEquals("ACBDCD", ScytaleCipher.encrypt("ABCCDD", 3))
+        expect(ScytaleCipher.encrypt("ABCCDD", 3)).toBe("ACBDCD")
+        Verdict.Pass
+    }
 
     // =========================================================================
     // 2. decrypt
     // =========================================================================
 
-    @Test fun decryptSimple() = assertEquals("HELLOSPARTANS", ScytaleCipher.decrypt("HORSEST LPA LAN ", 4))
-    @Test fun decryptKey2()  = assertEquals("ABCDEF", ScytaleCipher.decrypt("ACEBDF", 2))
-    @Test fun decryptKey3()  = assertEquals("ABCDEF", ScytaleCipher.decrypt("ADBECF", 3))
+    suite.add("decryptSimple") {
+        expect(ScytaleCipher.decrypt("HORSEST LPA LAN ", 4)).toBe("HELLOSPARTANS")
+        Verdict.Pass
+    }
 
-    @Test
-    fun decryptStripsPadding() = assertEquals("HELLO", ScytaleCipher.decrypt("HLEOL ", 3))
+    suite.add("decryptKey2") {
+        expect(ScytaleCipher.decrypt("ACEBDF", 2)).toBe("ABCDEF")
+        Verdict.Pass
+    }
 
-    @Test fun decryptEmptyString() = assertEquals("", ScytaleCipher.decrypt("", 4))
+    suite.add("decryptKey3") {
+        expect(ScytaleCipher.decrypt("ADBECF", 3)).toBe("ABCDEF")
+        Verdict.Pass
+    }
 
-    @Test
-    fun portableScalarRaggedAndPaddingVectorsMatch() {
-        assertEquals("Aé😀 B ", ScytaleCipher.encrypt("A😀Bé", 3))
-        assertEquals("A😀Bé", ScytaleCipher.decrypt("Aé😀 B ", 3))
-        assertEquals("ABe \u0301 ", ScytaleCipher.encrypt("Ae\u0301B", 3))
-        assertEquals("Ae\u0301B", ScytaleCipher.decrypt("ABe \u0301 ", 3))
-        assertEquals("ACEFBD", ScytaleCipher.decrypt("ABCDEF", 4))
-        assertEquals("AB\t", ScytaleCipher.decrypt("A\tB ", 2))
-        assertEquals("A\t\n\u00a0", ScytaleCipher.decrypt("A\u00a0\t \n ", 3))
+    suite.add("decryptStripsPadding") {
+        expect(ScytaleCipher.decrypt("HLEOL ", 3)).toBe("HELLO")
+        Verdict.Pass
+    }
+
+    suite.add("decryptEmptyString") {
+        expect(ScytaleCipher.decrypt("", 4)).toBe("")
+        Verdict.Pass
+    }
+
+    suite.add("portableScalarRaggedAndPaddingVectorsMatch") {
+        expect(ScytaleCipher.encrypt("A😀Bé", 3)).toBe("Aé😀 B ")
+        expect(ScytaleCipher.decrypt("Aé😀 B ", 3)).toBe("A😀Bé")
+        expect(ScytaleCipher.encrypt("Ae\u0301B", 3)).toBe("ABe \u0301 ")
+        expect(ScytaleCipher.decrypt("ABe \u0301 ", 3)).toBe("Ae\u0301B")
+        expect(ScytaleCipher.decrypt("ABCDEF", 4)).toBe("ACEFBD")
+        expect(ScytaleCipher.decrypt("A\tB ", 2)).toBe("AB\t")
+        expect(ScytaleCipher.decrypt("A\u00a0\t \n ", 3)).toBe("A\t\n\u00a0")
+        Verdict.Pass
     }
 
     // =========================================================================
     // 3. roundtrip
     // =========================================================================
 
-    @Test
-    fun roundtripNoSpecialChars() {
+    suite.add("roundtripNoSpecialChars") {
         val texts = listOf("HELLOSPARTANS", "ABCDEFGHIJKLMNOP", "ATTACKATDAWN")
         val keys  = listOf(2, 3, 4, 5)
         for (text in texts) for (key in keys) {
             if (key <= text.length) {
-                assertEquals(
-                    text,
-                    ScytaleCipher.decrypt(ScytaleCipher.encrypt(text, key), key),
-                    "Roundtrip failed: text='$text', key=$key"
-                )
+                expect(ScytaleCipher.decrypt(ScytaleCipher.encrypt(text, key), key)).toBe(text)
             }
         }
+        Verdict.Pass
     }
 
-    @Test
-    fun roundtripWithSpacesInMiddle() {
+    suite.add("roundtripWithSpacesInMiddle") {
         val text = "HELLO WORLD"
-        assertEquals(text, ScytaleCipher.decrypt(ScytaleCipher.encrypt(text, 4), 4))
+        expect(ScytaleCipher.decrypt(ScytaleCipher.encrypt(text, 4), 4)).toBe(text)
+        Verdict.Pass
     }
 
     // =========================================================================
     // 4. Input validation
     // =========================================================================
 
-    @Test fun encryptRejectsKey1()       = assertThrows<IllegalArgumentException> { ScytaleCipher.encrypt("HELLO", 1) }
-    @Test fun encryptRejectsKey0()       = assertThrows<IllegalArgumentException> { ScytaleCipher.encrypt("HELLO", 0) }
-    @Test fun encryptRejectsNegativeKey()= assertThrows<IllegalArgumentException> { ScytaleCipher.encrypt("HELLO", -1) }
-    @Test fun encryptRejectsKeyTooLarge()= assertThrows<IllegalArgumentException> { ScytaleCipher.encrypt("HI", 5) }
-    @Test fun decryptRejectsKey1()       = assertThrows<IllegalArgumentException> { ScytaleCipher.decrypt("KHOOR", 1) }
+    suite.add("encryptRejectsKey1") {
+        expectThrown { ScytaleCipher.encrypt("HELLO", 1) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
+    }
+
+    suite.add("encryptRejectsKey0") {
+        expectThrown { ScytaleCipher.encrypt("HELLO", 0) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
+    }
+
+    suite.add("encryptRejectsNegativeKey") {
+        expectThrown { ScytaleCipher.encrypt("HELLO", -1) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
+    }
+
+    suite.add("encryptRejectsKeyTooLarge") {
+        expectThrown { ScytaleCipher.encrypt("HI", 5) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
+    }
+
+    suite.add("decryptRejectsKey1") {
+        expectThrown { ScytaleCipher.decrypt("KHOOR", 1) }.toThrow<IllegalArgumentException>()
+        Verdict.Pass
+    }
 
     // =========================================================================
     // 5. bruteForce
     // =========================================================================
 
-    @Test fun bruteForceTooShortReturnsEmpty() {
-        assertEquals(0, ScytaleCipher.bruteForce("HI").size)
-        assertEquals(0, ScytaleCipher.bruteForce("HEL").size)
+    suite.add("bruteForceTooShortReturnsEmpty") {
+        expect(ScytaleCipher.bruteForce("HI").size).toBe(0)
+        expect(ScytaleCipher.bruteForce("HEL").size).toBe(0)
+        Verdict.Pass
     }
 
-    @Test
-    fun bruteForceReturnsCorrectKeys() {
+    suite.add("bruteForceReturnsCorrectKeys") {
         val results = ScytaleCipher.bruteForce("ACEBDF")  // length 6 → keys 2, 3
-        assertEquals(2, results[0].key)
-        assertEquals(3, results[1].key)
+        expect(results[0].key).toBe(2)
+        expect(results[1].key).toBe(3)
+        Verdict.Pass
     }
 
-    @Test
-    fun bruteForceContainsCorrectDecryption() {
+    suite.add("bruteForceContainsCorrectDecryption") {
         val ciphertext = ScytaleCipher.encrypt("HELLOSPARTANS", 4)
         val results = ScytaleCipher.bruteForce(ciphertext)
-        assertTrue(results.any { it.key == 4 && it.text == "HELLOSPARTANS" },
-            "brute force should find key=4 → HELLOSPARTANS")
+        expect(results.any { it.key == 4 && it.text == "HELLOSPARTANS" }).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun bruteForceRejectsOversizedScalarInput() {
+    suite.add("bruteForceRejectsOversizedScalarInput") {
         val oversized = "A".repeat(ScytaleCipher.MAX_BRUTE_FORCE_TEXT_LENGTH + 1)
-        val error = assertThrows<IllegalArgumentException> { ScytaleCipher.bruteForce(oversized) }
-        assertEquals("scytale-brute-force-limit", error.message)
+        val error = captureThrown<IllegalArgumentException> { ScytaleCipher.bruteForce(oversized) }
+        expect(error.message).toBe("scytale-brute-force-limit")
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

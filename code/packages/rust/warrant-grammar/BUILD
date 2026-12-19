@@ -10,6 +10,8 @@ cargo test --release -p coding_adventures_warrant_grammar --test bits_eval
 # VER04y slice 3: the machine checker corpus, limits and hostile-input tests also run in release.
 cargo test --release -p coding_adventures_warrant_grammar --test machine_checker
 cargo test --release -p coding_adventures_warrant_grammar --lib bits::
+# Depth caps must answer before a 2 MB stack runs out in release too (hostile chains, issue #21525).
+cargo test --release -p coding_adventures_warrant_grammar --test hardware_walk_depth
 cargo run -q -p coding_adventures_warrant_grammar --example regenerate -- --check
 python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p coding_adventures_warrant_grammar --test self_corpus -- --sabotage always-pass
 python3 ../../../scripts/warrant_syntax_corpus.py

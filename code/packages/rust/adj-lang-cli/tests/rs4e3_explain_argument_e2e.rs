@@ -14,19 +14,16 @@
 //! DERIVED conclusion (not the still-open query variable), every line carries its
 //! own provenance, and the render is deterministic (P4).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The committed worked-example directory (shared with `argument_worked_example_e2e`).
 fn data_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../specs/data/adj-argument-ir")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs4e3_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn write(dir: &Path, name: &str, src: &str) -> PathBuf {

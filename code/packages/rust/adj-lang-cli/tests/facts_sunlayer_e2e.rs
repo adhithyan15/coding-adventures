@@ -18,6 +18,12 @@
 //!
 //! The envelope is plain ASCII and names NEITHER layer.
 
+mod common;
+
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -26,13 +32,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_sun_layer_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -76,7 +75,7 @@ fn only_citation(span: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("astronomy/sun-layer.adj"))
         .expect("read shipped sun-layer.adj");
-    adj[adj.find("table sun_layer").expect("table")..].to_string()
+    common::table_onward(&adj, "sun_layer").to_string()
 }
 
 #[test]
@@ -358,7 +357,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // zero for it too. One history was real and one was not, and the needle
     // that cannot tell them apart reports the same zero for both.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "this table ships no corroboration at any indent: {body}"
     );
     assert_eq!(

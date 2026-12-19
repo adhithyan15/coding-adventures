@@ -5,6 +5,12 @@ Format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
 ---
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 / kotlin.test to test-bootstrap (L0 runner, `runTests` JavaExec with JaCoCo attached); wired BUILD/BUILD_windows/settings.
+
 ## [0.1.0] — 2026-06-30
 
 ### Added

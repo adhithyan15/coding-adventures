@@ -39,7 +39,9 @@ fn strict_source_refuses_dynamic_and_narrow_boundaries() {
     for (lang, src, hint) in [
         (Language::Twig, "(define (addone n) (+ n 1)) (addone 2147483647)", "any"),
         (Language::McCarthyLisp, "4294967296", "ref<any>"),
-        (Language::Nib, "fn main() -> u8 { return 86 % 7; }", "u8"),
+        // (This row used `86 % 7`; NIB00 N13 removed `%` from Nib, so the
+        // narrow `u8` boundary is now reached through `+`.)
+        (Language::Nib, "fn main() -> u8 { return 86 + 7; }", "u8"),
     ] {
         let err = compile_source_to_typed_cil_artifact(lang, src, "Refusal").err().expect("must refuse");
         match err {

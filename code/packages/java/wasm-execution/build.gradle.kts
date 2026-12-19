@@ -1,3 +1,7 @@
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
 layout.buildDirectory = file("gradle-build")
 
 plugins {
@@ -22,19 +26,44 @@ tasks.withType<JavaCompile> {
 dependencies {
     api("com.codingadventures:wasm-leb128")
     api("com.codingadventures:wasm-types")
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
+}
+
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.wasmexecution.WasmExecutionAllTests")
+    outputs.upToDateWhen { false }
+}
+
+// Coverage is measured on the runTests JavaExec (the suite's real runner),
+// not on the disabled Gradle `test` task.
+jacoco.applyTo(runTests.get())
+runTests.configure {
+    extensions.configure<JacocoTaskExtension> {
+        destinationFile = layout.buildDirectory.file("jacoco/runTests.exec").get().asFile
+    }
 }
 
 tasks.test {
-    useJUnitPlatform()
-    finalizedBy(tasks.jacocoTestReport)
+    enabled = false
+    dependsOn(runTests)
 }
 
-tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+val jacocoRunTestsReport = tasks.register<JacocoReport>("jacocoRunTestsReport") {
+    group = "verification"
+    dependsOn(runTests)
+    executionData(runTests)
+    sourceSets(sourceSets["main"])
+    classDirectories.setFrom(sourceSets["main"].output)
     reports {
         xml.required.set(true)
         html.required.set(true)
     }
+}
+
+tasks.named("check") {
+    dependsOn(jacocoRunTestsReport)
 }

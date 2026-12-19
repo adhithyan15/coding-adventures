@@ -79,6 +79,11 @@ npx tsc --noEmit
 npm run deploy:dry-run   # needs GITHUB_TOKEN; lists writes, touches nothing
 ```
 
+`npm run build` runs Forme with `--max-old-space-size=4096`. The site has about
+2,200 pages, all built in one process, and the peak is above V8's default heap
+on some runners (macOS). Raise the limit there rather than with an inline
+`NODE_OPTIONS=` prefix, which Windows shells do not understand.
+
 Set `PORTFOLIO_PRIVACY_WORDLIST` to an untracked file of private words to extend
 the privacy lint; if set but unreadable the build fails.
 
@@ -283,7 +288,7 @@ titles clipped to 120 characters (each row links to the full text), and a byte
 budget per list that drops the oldest rows first. `now-building-size.test.ts`
 renders the page from hostile input (400-character titles of `&`, the largest
 PR numbers, hundreds of rows) and checks it stays under `NOW_BUILDING_MAX_BYTES`
-(44 KiB); the blog's web-quality ceiling for the page (48 KiB) is checked to sit
+(45 KiB); the blog's web-quality ceiling for the page (48 KiB) is checked to sit
 just above that bound.
 
 ## Forme stress test (PF-021)
@@ -305,7 +310,7 @@ and the tests in this directory. Re-run `stress.ts` to refresh them.
 | Page weight | largest 76,731 B (the generated CLI Builder usage page, 353 linked spec files), median 19,235 B, 1,074,099 B in total |
 | Link checker (`link-check.ts`) | 44 pages, 1,328 internal links resolved to an emitted file and anchor, 147 links to other GitHub Pages deploys checked against the preserved/deployed route lists, 1,711 external links counted and not fetched; 0 broken. It runs in `verify.ts` after every build and in `product-build.test.ts` |
 | Two clean builds byte-identical | yes: `product-build.test.ts` builds twice and compares the sha256 of every file (docs pages and the generated pages included) |
-| Lighthouse (performance / accessibility, median of 5) | wayback 0.97 / 1.00 (was 0.95), wayback gate-level zoo 0.98 / 1.00, CLI Builder "Spec format reference" 0.98 / 1.00, Forme "Stages, the DAG and capabilities" 0.98 / 1.00; the catalog, kiln, lessons, playbook and about pages are unchanged at 0.97 to 0.99 and `/factory/` is still exactly 0.95 |
+| Lighthouse (performance / accessibility, median of 5) | wayback 0.97 / 1.00 (was 0.95), wayback gate-level zoo 0.98 / 1.00, CLI Builder "Spec format reference" 0.98 / 1.00, Forme "Stages, the DAG and capabilities" 0.98 / 1.00; the catalog, kiln, lessons, playbook and about pages are unchanged at 0.97 to 0.99 and `/factory/` is 0.97 on five of five samples at about 55 KB (it had drifted to 65 KB and 0.96 as the activity feed grew; the compact feed and capped lessons list now have a proved 60 KiB bound) |
 
 Not a Lighthouse target: the generated "Used across the repository" page. Linking
 all 353 spec files puts it at 76 KB, 0.95 to 0.96 on a bare probe, which is the

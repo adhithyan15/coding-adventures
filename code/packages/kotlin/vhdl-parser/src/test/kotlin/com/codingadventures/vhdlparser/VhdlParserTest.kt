@@ -1,33 +1,51 @@
+// Test suite for vhdl-parser.
+//
+// This suite runs on test-bootstrap's L0 runner (TAP v14), not on JUnit or
+// kotlin.test: `./gradlew test` delegates to the `runTests` JavaExec task,
+// which calls main() below.
 package com.codingadventures.vhdlparser
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class VhdlParserTest {
-    @Test
-    fun parsesSimpleEntity() {
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("vhdl-parser/parsesSimpleEntity") {
         val ast = VhdlParser.parseVhdl("entity top is end entity top;")
 
-        assertEquals("design_file", ast.ruleName)
-        assertTrue(ast.descendantCount() > 0)
+        expect(ast.ruleName).toBe("design_file")
+        expect(ast.descendantCount() > 0).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun defaultVersionMatchesExplicit2008() {
+    suite.add("vhdl-parser/defaultVersionMatchesExplicit2008") {
         val defaultAst = VhdlParser.parseVhdl("entity top is end entity top;")
         val explicitAst = VhdlParser.parseVhdl("entity top is end entity top;", "2008")
 
-        assertEquals(defaultAst.ruleName, explicitAst.ruleName)
+        expect(explicitAst.ruleName).toBe(defaultAst.ruleName)
+        Verdict.Pass
     }
 
-    @Test
-    fun rejectsUnknownVersion() {
-        val error = assertFailsWith<IllegalArgumentException> {
+    suite.add("vhdl-parser/rejectsUnknownVersion") {
+        var error: IllegalArgumentException? = null
+        try {
             VhdlParser.parseVhdl("entity top is end entity top;", "2099")
+            throw AssertionError("expected IllegalArgumentException to be thrown")
+        } catch (e: IllegalArgumentException) {
+            error = e
         }
 
-        assertTrue(error.message!!.contains("Unknown VHDL version"))
+        expect(error!!.message!!.contains("Unknown VHDL version")).toBeTrue()
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

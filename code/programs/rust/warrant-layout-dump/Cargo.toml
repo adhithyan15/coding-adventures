@@ -1,0 +1,15 @@
+[package]
+name = "warrant-layout-dump"
+version = "0.1.0"
+edition = "2021"
+description = "Writes and checks the Rust reader's answers on the shared warrant-layout-v1 fixtures (VER04z G1), which the independent Go reader must match"
+# A fixture tool, not a published package.
+publish = false
+
+# A standalone cargo root, like the other programs under code/programs/rust.
+# Every dependency is an in-repository path dependency.
+[workspace]
+
+[dependencies]
+coding_adventures_warrant_grammar = { path = "../../../packages/rust/warrant-grammar" }
+coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }

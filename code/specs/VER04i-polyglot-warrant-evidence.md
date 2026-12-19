@@ -370,8 +370,8 @@ VER04s (recursive types) took **no** tag: a value of a recursive type is a varia
 | `W0780` to `W0800` | free | none | free |
 | `W0801` to `W0807` | algorithm profile header, refusals and `realizes` bindings | VER33 | implemented (ADL-001a) |
 | `W0808` to `W0813` | hardware profile (`Bits<N>`): construct without the profile, unsupported in this lane, construct not admitted, bad width, not bit-blastable, bit-blast budget | VER04w 4.4 | specified 2026-12-13; slices 1 to 3 implemented (header and type parsing and the lane gate, then the checker: W0808, W0809, W0810, W0811); slices 4 and 5 implemented (the evaluator; then the bit-blaster, `warrant-bitblast`, which owns W0812 and W0813 as `BlastCode`, because the diagnostic enums of `warrant-grammar` are per phase and the lowering lives outside it) |
-| `W0814` to `W0819` | reserved for `machine` and `refines` (#20811) | VER04w 4.4 | reserved |
-| `W0820` and up | free | none | free |
+| `W0814` to `W0821` | `profile machine` (`machine` and `refines`): construct without the profile or reserved name; malformed `machine`; malformed `refines`; aggregate that is not a hardware value; refuted (replay-confirmed); inconclusive (budget, `Unknown`); vacuous or controls dead; tool fault. `W0814` to `W0819` are the block VER04w 4.4 reserved; `W0820` and `W0821` extend it | VER04y 8 | specified 2026-12-15 (spec only; no implementation) |
+| `W0822` and up | free | none | free |
 
 On 2026-11-16 the registry was built by reading every specification under
 `code/specs` that allocates either kind. **Stream tags had three collisions**

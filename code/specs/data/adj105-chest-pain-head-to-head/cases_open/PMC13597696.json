@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13597696",
+ "license": "cc by",
+ "source_doi": "10.3389/fmed.2026.1902558",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A male patient in his late 30s was admitted to the emergency department on May 28, 2019, with sudden chest tightness and chest pain for more than 10 h. The patient had experienced severe nausea and vomiting after eating on May 27, 2019. He had a history of gastric bleeding treated with interventional embolisation of the left gastric artery in 2015. On physical examination, the patient appeared lethargic and pale, with a temperature of 37 °C, heart rate of 91 beats/min, and blood pressure of 113/80 mmHg. Subcutaneous emphysema was palpable at the root of the neck. Breath sounds were diminished in both lower lungs with moist rales.",
+ "ground_truth_excerpts": {
+  "acs": "After induction of general anaesthesia, upper gastrointestinal endoscopy revealed a large rupture along the left side of the thoracic oesophagus, with food debris and necrotic tissue within the oesophageal lumen.",
+  "final_dx": "Combining the history, clinical manifestations, and imaging features, spontaneous oesophageal rupture was confirmed. After induction of general anaesthesia, upper gastrointestinal endoscopy revealed a large rupture along the left side of the thoracic oesophagus, with food debris and necrotic tissue within the oesophageal lumen.",
+  "disposition": "Emergency surgery was performed on May 28, 2019."
+ }
+}

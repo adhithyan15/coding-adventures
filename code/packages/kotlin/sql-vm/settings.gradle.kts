@@ -17,3 +17,5 @@ includeBuild("../sql-optimizer")
 includeBuild("../sql-codegen")
 
 rootProject.name = "coding-adventures-sql-vm"
+
+includeBuild("../test-bootstrap") { name = "test-bootstrap-kt" }

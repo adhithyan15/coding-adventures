@@ -1,8 +1,11 @@
-use board_vm_host::{write_blink_module, BlinkProgram, HostError, HostSession, DEFAULT_HOST_NAME};
+use board_vm_host::{
+    crc32_ieee, write_blink_module, BlinkProgram, HostError, HostSession, DEFAULT_HOST_NAME,
+};
 use board_vm_protocol::{
     decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
     decode_program_begin, decode_program_chunk, decode_program_end, decode_run_report_header,
-    ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProtocolError,
+    ErrorPayload, HelloAck, MessageType, ProgramBegin, ProgramChunk, ProgramEnd, ProgramFormat,
+    ProtocolError,
     RunReportHeader, RunStatus, Value, FLAG_IS_ERROR_RESPONSE, FLAG_IS_RESPONSE,
     FLAG_RESPONSE_REQUIRED, PROTOCOL_VERSION,
 };
@@ -367,6 +370,19 @@ where
         let payload =
             self.exchange_checked(written.request_id, written.len, MessageType::PROGRAM_BEGIN)?;
         let begin = decode_program_begin(payload)?;
+        // program_begin_frame already rejects lengths above u32::MAX.
+        let expected_begin = ProgramBegin {
+            program_id,
+            format: ProgramFormat::BvmModule,
+            total_len: module.len() as u32,
+            program_crc32: crc32_ieee(module),
+        };
+        if begin != expected_begin {
+            return Err(ClientError::UnexpectedMessage {
+                expected: MessageType::PROGRAM_BEGIN,
+                actual: MessageType::PROGRAM_BEGIN,
+            });
+        }
 
         let written = self.session.program_chunk_frame(
             program_id,
@@ -378,7 +394,7 @@ where
         let payload =
             self.exchange_checked(written.request_id, written.len, MessageType::PROGRAM_CHUNK)?;
         let chunk = decode_program_chunk(payload)?;
-        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes.len() != module.len()
+        if chunk.program_id != program_id || chunk.offset != 0 || chunk.bytes != module
         {
             return Err(ClientError::UnexpectedMessage {
                 expected: MessageType::PROGRAM_CHUNK,
@@ -451,7 +467,10 @@ where
 
     pub fn ping(&mut self) -> Result<(), ClientError> {
         let written = self.session.ping_frame(&mut self.request)?;
-        self.exchange_checked(written.request_id, written.len, MessageType::PONG)?;
+        let payload = self.exchange_checked(written.request_id, written.len, MessageType::PONG)?;
+        if !payload.is_empty() {
+            return Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch));
+        }
         Ok(())
     }
 
@@ -1063,6 +1082,51 @@ mod tests {
         let stop = client.stop().unwrap();
         assert_eq!(stop.status, RunStatus::Stopped);
         assert_eq!(stop.open_handles, 0);
+    }
+
+    #[test]
+    fn legacy_ping_accepts_only_literal_empty_pong_payload() {
+        const REQUEST: &[u8] = &[0x01, 0x01, 0x14, 0x01, 0x00, 0x00, 0x87, 0x07];
+        const RESPONSES: &[(&[u8], bool)] = &[
+            (&[0x01, 0x02, 0x15, 0x01, 0x00, 0x00, 0xe1, 0x9f], true),
+            (
+                &[0x01, 0x02, 0x15, 0x01, 0x00, 0x01, 0x01, 0x46, 0xb0],
+                false,
+            ),
+            (
+                &[
+                    0x01, 0x02, 0x15, 0x01, 0x00, 0x03, 0x01, 0x02, 0x03, 0x66, 0x8d,
+                ],
+                false,
+            ),
+            (
+                &[
+                    0x01, 0x02, 0x15, 0x01, 0x00, 0x04, 0x01, 0x02, 0x03, 0x04, 0x75, 0x01,
+                ],
+                false,
+            ),
+            (
+                &[
+                    0x01, 0x02, 0x15, 0x01, 0x00, 0x05, 0x01, 0x02, 0x03, 0x04, 0x05, 0x24, 0x70,
+                ],
+                false,
+            ),
+        ];
+        for (response, accepted) in RESPONSES {
+            let transport = ScriptedResetTransport::new(vec![response.to_vec()]);
+            let mut client: BoardVmClient<_, 512, 768, 768> = BoardVmClient::new(transport);
+            let actual = client.ping();
+            if *accepted {
+                assert_eq!(actual, Ok(()));
+            } else {
+                assert_eq!(
+                    actual,
+                    Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch))
+                );
+            }
+            let transport = client.into_transport();
+            assert_eq!(transport.requests, vec![REQUEST.to_vec()]);
+        }
     }
 
     #[test]

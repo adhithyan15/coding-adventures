@@ -1,0 +1,16 @@
+-- Offline release-size integer projection only. Locally executed; not source-bound.
+-- This companion is separate from NN59's existing exact19 runner admission.
+-- Parser/digest correctness, Python behavior, producer evidence, HTTP, SAT and
+-- general CWE absence remain independent incomplete obligations.
+warrant nn59_release_descriptor
+  model assets_admitted(count: Int) -> Bool = count == 10
+  model descriptor_admitted(size: Int) -> Bool = size > 0 and size <= 8192
+  model total_admitted(run: Int, descriptor: Int) -> Bool = run >= 0 and run <= 102400 and descriptor_admitted(descriptor) and run + descriptor <= 110592
+  example exact_ten_assets:
+    assets_admitted(10)
+  example oversized_descriptor_rejected:
+    not descriptor_admitted(8193)
+  claim admitted_descriptor_is_bounded:
+    forall size: Int. if descriptor_admitted(size) then size <= 8192 else true
+  claim admitted_total_is_bounded:
+    forall run: Int, descriptor: Int. if total_admitted(run, descriptor) then run + descriptor <= 110592 else true

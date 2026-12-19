@@ -1,0 +1,1 @@
+fn bcd_add(a: bcd, b: bcd) -> bcd { return a + b; } fn bcd_carry(a: bcd, b: bcd) -> bool { let s: bcd = a + b; return s < a; } fn main() -> u8 { let d: bcd = bcd_add(7, 5); if bcd_carry(7, 5) { if d == 2 { return 1; } } return 0; }

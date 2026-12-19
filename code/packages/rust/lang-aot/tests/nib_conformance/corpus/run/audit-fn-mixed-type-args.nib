@@ -1,0 +1,1 @@
+fn f(a: u4, b: u8, c: bool, d: bcd) -> u8 { if c { if a == 3 { if d == 7 { return b; } } } return 0; } fn main() -> u8 { return f(3, 100, true, 7); }

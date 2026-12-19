@@ -1,23 +1,23 @@
 package com.codingadventures.testbootstrap.fuzz;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotEquals;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertArrayEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNotEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNotNull;
+import static com.codingadventures.testbootstrap.support.Assertions.assertSame;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Function;
-import org.junit.jupiter.api.Test;
 
 /** The executor, minimiser and campaign (VER06f sections 5 and 6). */
-class FuzzEngineTest {
+public class FuzzEngineTest {
   static Options opts(int iterations, long seed) {
     return Options.defaults().withMaxIterations(iterations).withSeed(seed);
   }
@@ -46,7 +46,6 @@ class FuzzEngineTest {
     return Fuzz.runTarget(t, input, h);
   }
 
-  @Test
   void aThrownExceptionIsACrashWithKindAndInnermostFirstFrames() {
     Outcome o = exec((d, h) -> boom(d, h));
     assertEquals(Outcome.Kind.CRASH, o.kind());
@@ -61,7 +60,6 @@ class FuzzEngineTest {
     assertEquals(2, o.frames().size(), "the stack is cut at the executor: " + o.frames());
   }
 
-  @Test
   void everyKindOfThrowableIsACrashNeverAnEscape() {
     assertEquals("java.lang.Exception", exec((d, h) -> { throw new Exception("checked"); }).crashKind());
     assertEquals("java.lang.AssertionError", exec((d, h) -> { throw new AssertionError("x"); }).crashKind());
@@ -72,7 +70,6 @@ class FuzzEngineTest {
     assertEquals(Outcome.Kind.PASS, exec((d, h) -> { }).kind());
   }
 
-  @Test
   void theMessageIsNeverPartOfTheSignatureOrAnyOutput() {
     Target t = (d, h) -> boom(d, h);
     Outcome a = exec(t, new byte[] {1});
@@ -86,7 +83,6 @@ class FuzzEngineTest {
     return recurse(depth + 1) + 1;
   }
 
-  @Test
   void stackOverflowIsACrashAndRecursiveFramesCollapse() {
     Outcome a = exec((d, h) -> recurse(0));
     Outcome b = exec((d, h) -> recurse(0));
@@ -123,7 +119,6 @@ class FuzzEngineTest {
     }
   }
 
-  @Test
   void aHostileStackTraceStillYieldsACrashWithNoFrames() {
     for (Target t : new Target[] {(d, h) -> { throw new HostileTrace(); }, (d, h) -> { throw new NullTrace(); }, (d, h) -> { throw new RecursiveTrace(); }}) {
       Outcome o = exec(t);
@@ -164,7 +159,6 @@ class FuzzEngineTest {
     }
   }
 
-  @Test
   void aStackTraceThatThrowsAnyErrorNeverEndsTheCampaign() {
     for (Target t : new Target[] {(d, h) -> { throw new InternalErrorTrace(); }, (d, h) -> { throw new CustomErrorTrace(); }}) {
       Outcome o = exec(t);
@@ -180,7 +174,6 @@ class FuzzEngineTest {
     assertEquals(1, r.ooms());
   }
 
-  @Test
   void budgetExhaustionIsStickyAndSharedBetweenTickAndReserve() {
     // A swallowed MEMORY breach followed by reserve(1): still stopped, reported as OOM, not PASS.
     Handle h1 = new Handle(1000, 100);
@@ -240,7 +233,6 @@ class FuzzEngineTest {
     assertTrue(r.admittedSeeds() >= 1, "the clean seed ran with a fresh budget");
   }
 
-  @Test
   void aTargetThatSwallowsTheSentinelThenReturnsOrThrowsIsStillTimeoutOrOom() {
     Target swallowSteps = (d, h) -> { try { h.tick(); h.tick(); } catch (Throwable s) { } };
     Target swallowMem = (d, h) -> { try { h.reserve(1000); } catch (Throwable s) { } };
@@ -265,7 +257,6 @@ class FuzzEngineTest {
     assertEquals(Outcome.Kind.CRASH, Fuzz.runTarget((d, h) -> { throw new IllegalStateException(); }, new byte[0], new Handle(10, 100)).kind());
   }
 
-  @Test
   void framesOfInspectsAtMostMaxWalkElementsAndKeepsSixtyFour() {
     StackTraceElement[] many = new StackTraceElement[10_000];
     for (int i = 0; i < many.length; i++) {
@@ -295,7 +286,6 @@ class FuzzEngineTest {
     assertEquals(List.of("Target.go", "Other.go"), Fuzz.framesOf(mixed));
   }
 
-  @Test
   void differentFailuresGetDifferentSignatures() {
     Outcome a = exec((d, h) -> { throw new IllegalStateException(); });
     Outcome b = exec((d, h) -> { throw new IllegalArgumentException(); });
@@ -304,7 +294,6 @@ class FuzzEngineTest {
     assertNotEquals(Signature.crashSignature(a.crashKind(), a.frames()), Signature.crashSignature(c.crashKind(), c.frames()));
   }
 
-  @Test
   void aRealOutOfMemoryErrorIsAnOomOutcomeAndNothingIsRendered() {
     Outcome o = exec((d, h) -> { throw new OutOfMemoryError("Java heap space: " + Arrays.toString(d)); });
     assertEquals(Outcome.Kind.OOM, o.kind());
@@ -312,7 +301,6 @@ class FuzzEngineTest {
     assertEquals(List.of(), o.frames());
   }
 
-  @Test
   void tickIsADeterministicStepBudgetThatCannotBeSwallowed() {
     Handle h = new Handle(3, 100);
     h.cov = new Bitmap();
@@ -346,7 +334,6 @@ class FuzzEngineTest {
     assertEquals(Outcome.Kind.TIMEOUT, zero.kind());
   }
 
-  @Test
   void reserveAccountsBytesWithoutOverflow() {
     Handle h = new Handle(10, 100);
     h.reserve(60);
@@ -366,7 +353,6 @@ class FuzzEngineTest {
     assertEquals(Outcome.Kind.PASS, Fuzz.runTarget((d, hh) -> hh.reserve(100), new byte[0], new Handle(10, 100)).kind());
   }
 
-  @Test
   void aForeignBudgetSentinelIsRethrownToItsOwner() {
     Handle mine = new Handle(1, 1);
     Handle other = new Handle(1, 1);
@@ -376,7 +362,6 @@ class FuzzEngineTest {
     assertEquals(Outcome.Kind.OOM, Fuzz.classify(new Handle.BudgetExceeded(mine, Handle.Budget.MEMORY), mine).kind());
   }
 
-  @Test
   void nestedCampaignsDoNotClaimEachOthersTimeouts() {
     Options inner = opts(5, 1).withStepBudget(1_000_000);
     Options outer = opts(5, 1).withStepBudget(5);
@@ -394,7 +379,6 @@ class FuzzEngineTest {
     assertTrue(r.crashes().isEmpty());
   }
 
-  @Test
   void theTargetReceivesItsOwnCopyOfTheInput() {
     byte[] original = {1, 2, 3};
     Report r = run(seeds(original), opts(20, 1), (d, h) -> Arrays.fill(d, (byte) 9));
@@ -402,7 +386,6 @@ class FuzzEngineTest {
     assertArrayEquals(new byte[] {1, 2, 3}, r.corpus().get(0));
   }
 
-  @Test
   void edgeIdIsAStableFnvOfTheLabel() {
     assertEquals(Handle.edgeId("a"), Handle.edgeId("a"));
     assertNotEquals(Handle.edgeId("a"), Handle.edgeId("b"));
@@ -415,7 +398,6 @@ class FuzzEngineTest {
     return crash ? Outcome.crash(kind, List.of("f")) : Outcome.pass();
   }
 
-  @Test
   void theMinimiserReachesTheEmptyInput() {
     String sig = Signature.crashSignature("k", List.of("f"));
     byte[] out = Fuzz.minimizeCrashingInput(new byte[] {7}, sig, d -> crashOn(true, "k"), 100);
@@ -424,7 +406,6 @@ class FuzzEngineTest {
     assertEquals(0, Fuzz.minimizeCrashingInput(new byte[40], sig, d -> crashOn(true, "k"), 1000).length);
   }
 
-  @Test
   void theMinimiserKeepsTheExactSignatureAndZeroesBytes() {
     String sig = Signature.crashSignature("k", List.of("f"));
     // Crashes iff byte 3 is 0x42 and the input is at least 4 long.
@@ -433,7 +414,6 @@ class FuzzEngineTest {
     assertArrayEquals(new byte[] {0, 0, 0, 0x42}, out);
   }
 
-  @Test
   void theMinimiserNeverTradesOneCrashForAnother() {
     String sig = Signature.crashSignature("k", List.of("f"));
     // Shorter inputs crash with a DIFFERENT kind: they must be rejected.
@@ -444,7 +424,6 @@ class FuzzEngineTest {
     assertEquals(6, Fuzz.minimizeCrashingInput(new byte[6], sig, d -> d.length == 6 ? crashOn(true, "k") : Outcome.pass(), 1000).length);
   }
 
-  @Test
   void everyCandidateExecutionCountsAgainstTheBudgetRejectedOnesIncluded() {
     String sig = Signature.crashSignature("k", List.of("f"));
     AtomicInteger runs = new AtomicInteger();
@@ -474,7 +453,6 @@ class FuzzEngineTest {
     assertEquals(3, runs.get());
   }
 
-  @Test
   void theMinimiserSkipsBytesThatAreAlreadyZeroAndValidatesItsArguments() {
     String sig = Signature.crashSignature("k", List.of("f"));
     AtomicInteger runs = new AtomicInteger();
@@ -510,7 +488,6 @@ class FuzzEngineTest {
     };
   }
 
-  @Test
   void coverageFeedbackCracksAStaircaseBlindMutationDoesNot() {
     int[] cracked = new int[2];
     for (boolean instrumented : new boolean[] {true, false}) {
@@ -525,7 +502,6 @@ class FuzzEngineTest {
     assertEquals(0, cracked[1], "blind mutation cracked " + cracked[1] + " of 8: the staircase is not a feedback test");
   }
 
-  @Test
   void aCampaignIsDeterministicAndSeedSensitive() {
     Report a = run(seeds(new byte[4]), opts(2000, 3), staircase(true));
     Report b = run(seeds(new byte[4]), opts(2000, 3), staircase(true));
@@ -542,7 +518,6 @@ class FuzzEngineTest {
     assertTrue(differs, "a different seed must explore differently");
   }
 
-  @Test
   void budgetLengthCapAndEmptyCorpus() {
     int[] longest = {0};
     List<Integer> firstLens = new ArrayList<>();
@@ -570,7 +545,6 @@ class FuzzEngineTest {
     assertEquals(20, z.iterations());
   }
 
-  @Test
   void crashingSeedsAreNotMutatedAndNeverClean() {
     AtomicInteger runs = new AtomicInteger();
     Report r =
@@ -592,7 +566,6 @@ class FuzzEngineTest {
     }
   }
 
-  @Test
   void everyExecutionLandsInABucketAndIsCleanIsHonest() {
     // Pass-only: clean.
     Report clean = run(seeds(new byte[2]), opts(50, 1), (d, h) -> h.edge(1));
@@ -616,7 +589,6 @@ class FuzzEngineTest {
     assertEquals(c.crashes().size(), c.uniqueCrashes());
   }
 
-  @Test
   void dedupKeepsOneRecordPerSignatureWithCorrectHitsAndTheShorterInput() {
     ExecFuncs.Counter counter = new ExecFuncs.Counter();
     Fuzz.ExecFunc exec =
@@ -635,7 +607,6 @@ class FuzzEngineTest {
     assertTrue(m.crashes().get(0).minimized());
   }
 
-  @Test
   void aLongerReHitNeverReplacesTheShorterInput() {
     Fuzz.ExecFunc exec = (d, cov) -> Outcome.crash("k", List.of("f"));
     Report r = Fuzz.runOutcomes(seeds(new byte[] {1}, new byte[] {2, 2, 2}), opts(0, 1), exec);
@@ -643,7 +614,6 @@ class FuzzEngineTest {
     assertEquals(2, r.crashes().get(0).hits());
   }
 
-  @Test
   void theCrashTableIsCappedAndCountsDroppedSignatures() {
     List<byte[]> many = new ArrayList<>();
     for (int i = 0; i < Fuzz.MAX_CRASHES + 25; i++) {
@@ -658,7 +628,6 @@ class FuzzEngineTest {
     assertThrows(UnsupportedOperationException.class, () -> r.crashes().add(null));
   }
 
-  @Test
   void coverageAdmissionGrowsTheCorpusAndTiersAreHonest() {
     Report r = run(seeds(new byte[] {0}), opts(500, 1), (d, h) -> { if (d.length > 0) { h.edge(d[0] & 0xFF); } });
     assertTrue(r.admittedSeeds() > 1);
@@ -671,7 +640,6 @@ class FuzzEngineTest {
     assertTrue(blind.isClean());
   }
 
-  @Test
   void minimisationWorkIsBoundedByMaxIterationsAcrossTheCampaign() {
     AtomicInteger execs = new AtomicInteger();
     List<byte[]> many = new ArrayList<>();
@@ -712,7 +680,6 @@ class FuzzEngineTest {
     assertTrue(execs.get() - 1 <= 7, execs.get() + " probes for minimizeBudget 7");
   }
 
-  @Test
   void optionsAndArgumentsAreValidated() {
     Target ok = (d, h) -> { };
     List<byte[]> one = seeds(new byte[1]);
@@ -750,7 +717,6 @@ class FuzzEngineTest {
 
   // ---- retained bytes cap --------------------------------------------------------------------
 
-  @Test
   void theRetainedBytesCapRefusesAdmissionsAndCrashInputsVisibly() {
     // Every distinct first byte is a new edge, so everything would be admitted.
     Fuzz.ExecFunc cover = (d, cov) -> { cov.record(d.length == 0 ? 0 : (d[0] & 0xFF) + 1L); return Outcome.pass(); };
@@ -777,7 +743,6 @@ class FuzzEngineTest {
 
   // ---- privacy of every rendering -------------------------------------------------------------
 
-  @Test
   void noRenderingOfAReportOrARecordShowsSeedsOrBytes() {
     byte[] secret = {(byte) 0xde, (byte) 0xad, (byte) 0xbe, (byte) 0xef, 0x13, 0x37};
     Report r =
@@ -810,7 +775,6 @@ class FuzzEngineTest {
     }
   }
 
-  @Test
   void accessorsReturnCopies() {
     Report r = run(seeds(new byte[] {1, 2, 3}), opts(5, 1).withMinimizeBudget(0), (d, h) -> { if (d.length == 3 && d[0] == 1) { throw new IllegalStateException(); } });
     CrashRecord c = r.crashes().get(0);
@@ -824,5 +788,49 @@ class FuzzEngineTest {
     assertEquals(c.frames(), List.copyOf(c.frames()));
     assertNotNull(c.signature());
     assertEquals(8, c.signature().length());
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code FuzzEngineTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("FuzzEngineTest.aThrownExceptionIsACrashWithKindAndInnermostFirstFrames", () -> new FuzzEngineTest().aThrownExceptionIsACrashWithKindAndInnermostFirstFrames());
+    cases.add("FuzzEngineTest.everyKindOfThrowableIsACrashNeverAnEscape", () -> new FuzzEngineTest().everyKindOfThrowableIsACrashNeverAnEscape());
+    cases.add("FuzzEngineTest.theMessageIsNeverPartOfTheSignatureOrAnyOutput", () -> new FuzzEngineTest().theMessageIsNeverPartOfTheSignatureOrAnyOutput());
+    cases.add("FuzzEngineTest.stackOverflowIsACrashAndRecursiveFramesCollapse", () -> new FuzzEngineTest().stackOverflowIsACrashAndRecursiveFramesCollapse());
+    cases.add("FuzzEngineTest.aHostileStackTraceStillYieldsACrashWithNoFrames", () -> new FuzzEngineTest().aHostileStackTraceStillYieldsACrashWithNoFrames());
+    cases.add("FuzzEngineTest.aStackTraceThatThrowsAnyErrorNeverEndsTheCampaign", () -> new FuzzEngineTest().aStackTraceThatThrowsAnyErrorNeverEndsTheCampaign());
+    cases.add("FuzzEngineTest.budgetExhaustionIsStickyAndSharedBetweenTickAndReserve", () -> new FuzzEngineTest().budgetExhaustionIsStickyAndSharedBetweenTickAndReserve());
+    cases.add("FuzzEngineTest.aTargetThatSwallowsTheSentinelThenReturnsOrThrowsIsStillTimeoutOrOom", () -> new FuzzEngineTest().aTargetThatSwallowsTheSentinelThenReturnsOrThrowsIsStillTimeoutOrOom());
+    cases.add("FuzzEngineTest.framesOfInspectsAtMostMaxWalkElementsAndKeepsSixtyFour", () -> new FuzzEngineTest().framesOfInspectsAtMostMaxWalkElementsAndKeepsSixtyFour());
+    cases.add("FuzzEngineTest.differentFailuresGetDifferentSignatures", () -> new FuzzEngineTest().differentFailuresGetDifferentSignatures());
+    cases.add("FuzzEngineTest.aRealOutOfMemoryErrorIsAnOomOutcomeAndNothingIsRendered", () -> new FuzzEngineTest().aRealOutOfMemoryErrorIsAnOomOutcomeAndNothingIsRendered());
+    cases.add("FuzzEngineTest.tickIsADeterministicStepBudgetThatCannotBeSwallowed", () -> new FuzzEngineTest().tickIsADeterministicStepBudgetThatCannotBeSwallowed());
+    cases.add("FuzzEngineTest.reserveAccountsBytesWithoutOverflow", () -> new FuzzEngineTest().reserveAccountsBytesWithoutOverflow());
+    cases.add("FuzzEngineTest.aForeignBudgetSentinelIsRethrownToItsOwner", () -> new FuzzEngineTest().aForeignBudgetSentinelIsRethrownToItsOwner());
+    cases.add("FuzzEngineTest.nestedCampaignsDoNotClaimEachOthersTimeouts", () -> new FuzzEngineTest().nestedCampaignsDoNotClaimEachOthersTimeouts());
+    cases.add("FuzzEngineTest.theTargetReceivesItsOwnCopyOfTheInput", () -> new FuzzEngineTest().theTargetReceivesItsOwnCopyOfTheInput());
+    cases.add("FuzzEngineTest.edgeIdIsAStableFnvOfTheLabel", () -> new FuzzEngineTest().edgeIdIsAStableFnvOfTheLabel());
+    cases.add("FuzzEngineTest.theMinimiserReachesTheEmptyInput", () -> new FuzzEngineTest().theMinimiserReachesTheEmptyInput());
+    cases.add("FuzzEngineTest.theMinimiserKeepsTheExactSignatureAndZeroesBytes", () -> new FuzzEngineTest().theMinimiserKeepsTheExactSignatureAndZeroesBytes());
+    cases.add("FuzzEngineTest.theMinimiserNeverTradesOneCrashForAnother", () -> new FuzzEngineTest().theMinimiserNeverTradesOneCrashForAnother());
+    cases.add("FuzzEngineTest.everyCandidateExecutionCountsAgainstTheBudgetRejectedOnesIncluded", () -> new FuzzEngineTest().everyCandidateExecutionCountsAgainstTheBudgetRejectedOnesIncluded());
+    cases.add("FuzzEngineTest.theMinimiserSkipsBytesThatAreAlreadyZeroAndValidatesItsArguments", () -> new FuzzEngineTest().theMinimiserSkipsBytesThatAreAlreadyZeroAndValidatesItsArguments());
+    cases.add("FuzzEngineTest.coverageFeedbackCracksAStaircaseBlindMutationDoesNot", () -> new FuzzEngineTest().coverageFeedbackCracksAStaircaseBlindMutationDoesNot());
+    cases.add("FuzzEngineTest.aCampaignIsDeterministicAndSeedSensitive", () -> new FuzzEngineTest().aCampaignIsDeterministicAndSeedSensitive());
+    cases.add("FuzzEngineTest.budgetLengthCapAndEmptyCorpus", () -> new FuzzEngineTest().budgetLengthCapAndEmptyCorpus());
+    cases.add("FuzzEngineTest.crashingSeedsAreNotMutatedAndNeverClean", () -> new FuzzEngineTest().crashingSeedsAreNotMutatedAndNeverClean());
+    cases.add("FuzzEngineTest.everyExecutionLandsInABucketAndIsCleanIsHonest", () -> new FuzzEngineTest().everyExecutionLandsInABucketAndIsCleanIsHonest());
+    cases.add("FuzzEngineTest.dedupKeepsOneRecordPerSignatureWithCorrectHitsAndTheShorterInput", () -> new FuzzEngineTest().dedupKeepsOneRecordPerSignatureWithCorrectHitsAndTheShorterInput());
+    cases.add("FuzzEngineTest.aLongerReHitNeverReplacesTheShorterInput", () -> new FuzzEngineTest().aLongerReHitNeverReplacesTheShorterInput());
+    cases.add("FuzzEngineTest.theCrashTableIsCappedAndCountsDroppedSignatures", () -> new FuzzEngineTest().theCrashTableIsCappedAndCountsDroppedSignatures());
+    cases.add("FuzzEngineTest.coverageAdmissionGrowsTheCorpusAndTiersAreHonest", () -> new FuzzEngineTest().coverageAdmissionGrowsTheCorpusAndTiersAreHonest());
+    cases.add("FuzzEngineTest.minimisationWorkIsBoundedByMaxIterationsAcrossTheCampaign", () -> new FuzzEngineTest().minimisationWorkIsBoundedByMaxIterationsAcrossTheCampaign());
+    cases.add("FuzzEngineTest.optionsAndArgumentsAreValidated", () -> new FuzzEngineTest().optionsAndArgumentsAreValidated());
+    cases.add("FuzzEngineTest.theRetainedBytesCapRefusesAdmissionsAndCrashInputsVisibly", () -> new FuzzEngineTest().theRetainedBytesCapRefusesAdmissionsAndCrashInputsVisibly());
+    cases.add("FuzzEngineTest.noRenderingOfAReportOrARecordShowsSeedsOrBytes", () -> new FuzzEngineTest().noRenderingOfAReportOrARecordShowsSeedsOrBytes());
+    cases.add("FuzzEngineTest.accessorsReturnCopies", () -> new FuzzEngineTest().accessorsReturnCopies());
   }
 }

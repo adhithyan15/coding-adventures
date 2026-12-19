@@ -10,6 +10,10 @@
 //! rendered value. This is the cardiology product-cousin of the shipped shock-index.adj (SI = HR
 //! ÷ SBP), pairing the same two vitals the other way.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,13 +24,6 @@ fn shipped_rpp_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/rate-pressure-product.adj")
         .canonicalize()
         .expect("shipped rate-pressure-product.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rpp_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

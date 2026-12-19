@@ -1,18 +1,25 @@
 package com.codingadventures.rankstatistics
 
-import com.fasterxml.jackson.databind.ObjectMapper
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.Random
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = RankStatisticsTest()
+    suite.test("medianEdgesAndOwnership", t::medianEdgesAndOwnership)
+    suite.test("exactCutoffMatchesIndependentSignEnumeration", t::exactCutoffMatchesIndependentSignEnumeration)
+    suite.test("deterministicGeneratedSamplesRespectOrderInvariants", t::deterministicGeneratedSamplesRespectOrderInvariants)
+    suite.test("canonicalFixtureDoesNotDrift", t::canonicalFixtureDoesNotDrift)
+    suite.test("wideExactCutoffVectorsPinOrderStatisticEndpoints", t::wideExactCutoffVectorsPinOrderStatisticEndpoints)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 class RankStatisticsTest {
-    @Test fun medianEdgesAndOwnership() {
+    fun medianEdgesAndOwnership() {
         val values = doubleArrayOf(4.0, 1.0, 3.0, 2.0)
         assertEquals(2.5, RankStatistics.median(values))
         assertContentEquals(doubleArrayOf(4.0, 1.0, 3.0, 2.0), values)
@@ -30,7 +37,7 @@ class RankStatisticsTest {
         assertFailsWith<IllegalArgumentException> { RankStatistics.medianInterval(doubleArrayOf(1.0), 0) }
     }
 
-    @Test fun exactCutoffMatchesIndependentSignEnumeration() {
+    fun exactCutoffMatchesIndependentSignEnumeration() {
         for (n in 1..12) for (confidence in 1..99) {
             var want = 0
             for (k in 1..(n / 2)) {
@@ -42,7 +49,7 @@ class RankStatisticsTest {
         }
     }
 
-    @Test fun deterministicGeneratedSamplesRespectOrderInvariants() {
+    fun deterministicGeneratedSamplesRespectOrderInvariants() {
         val random = Random(0x5eedL)
         repeat(500) {
             val values = DoubleArray(1 + random.nextInt(96)) { (random.nextInt(2001) - 1000).toDouble() }
@@ -55,11 +62,11 @@ class RankStatisticsTest {
         }
     }
 
-    @Test fun canonicalFixtureDoesNotDrift() {
+    fun canonicalFixtureDoesNotDrift() {
         val local = Path.of("testdata", "microbenchmark-pairs-v1.json")
         val canonical = Path.of("../../../specs/fixtures/microbenchmark-pairs-v1.json")
         assertContentEquals(Files.readAllBytes(canonical), Files.readAllBytes(local))
-        val root = ObjectMapper().readTree(local.toFile())
+        val root = Node.read(local)
         for (sample in root.path("cases")) {
             val ratios = sample.path("candidate_ns").map { it.longValue() / sample.path("baseline_ns").longValue().toDouble() }.toDoubleArray()
             assertEquals(sample.path("ratio").doubleValue(), RankStatistics.median(ratios), 1e-12)
@@ -73,7 +80,7 @@ class RankStatisticsTest {
         }
     }
 
-    @Test fun wideExactCutoffVectorsPinOrderStatisticEndpoints() {
+    fun wideExactCutoffVectorsPinOrderStatisticEndpoints() {
         val vectors = listOf(
             intArrayOf(64, 95, 23, 40), intArrayOf(65, 99, 21, 43),
             intArrayOf(127, 95, 51, 75), intArrayOf(128, 95, 52, 75),

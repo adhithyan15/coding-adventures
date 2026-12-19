@@ -1,6 +1,6 @@
 // store.test.ts — MosaicStore dispatch, state, subscribe, select.
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, fn } from "@coding-adventures/test-bootstrap";
 import { MosaicStore } from "../src/store.js";
 import type { MosaicAction } from "../src/action.js";
 
@@ -58,7 +58,7 @@ describe("MosaicStore", () => {
 describe("MosaicStore.subscribe — fine-grained subscription", () => {
   it("fires subscriber when the selected slice changes", () => {
     const store = new MosaicStore<CounterState>({ initialState: initial });
-    const cb = vi.fn();
+    const cb = fn();
     store.subscribe((s) => s.count, cb);
     store.dispatch(new Increment());
     expect(cb).toHaveBeenCalledTimes(1);
@@ -67,7 +67,7 @@ describe("MosaicStore.subscribe — fine-grained subscription", () => {
 
   it("does NOT fire when an unrelated slice changes", () => {
     const store = new MosaicStore<CounterState>({ initialState: initial });
-    const countCb = vi.fn();
+    const countCb = fn();
     store.subscribe((s) => s.count, countCb);
     store.dispatch(new SetLabel("anything"));
     // count didn't change, so countCb should not fire
@@ -91,7 +91,7 @@ describe("MosaicStore.subscribe — fine-grained subscription", () => {
 
   it("unsubscribe stops further notifications", () => {
     const store = new MosaicStore<CounterState>({ initialState: initial });
-    const cb = vi.fn();
+    const cb = fn();
     const unsub = store.subscribe((s) => s.count, cb);
     store.dispatch(new Increment());
     unsub();
@@ -130,7 +130,7 @@ describe("MosaicStore.subscribe — fine-grained subscription", () => {
     const store = new MosaicStore<ArrayState>({
       initialState: { list: [1, 2, 3] },
     });
-    const cb = vi.fn();
+    const cb = fn();
     // Use deep equality so semantically-same arrays don't trigger
     const deepEqual = (a: number[], b: number[]): boolean =>
       a.length === b.length && a.every((v, i) => v === b[i]);
@@ -151,7 +151,7 @@ describe("MosaicStore.subscribe — fine-grained subscription", () => {
 
   it("no-op action (apply returns same reference) skips subscriber notification", () => {
     const store = new MosaicStore<CounterState>({ initialState: initial });
-    const cb = vi.fn();
+    const cb = fn();
     store.subscribe((s) => s.count, cb);
     store.dispatch(new NoOp());
     expect(cb).not.toHaveBeenCalled();
@@ -185,5 +185,24 @@ describe("MosaicStore.middleware", () => {
     });
     store.dispatch(new NoOp());
     expect(counter).toBe(1);
+  });
+});
+
+describe("MosaicStore middleware failure reporting", () => {
+  it("reports a throwing middleware to the injected log instead of console", () => {
+    const log = { error: fn() };
+    const store = new MosaicStore<{ n: number }>({
+      initialState: { n: 0 },
+      middleware: [
+        () => {
+          throw new Error("boom");
+        },
+        () => {},
+      ],
+      log,
+    });
+    store.dispatch({ apply: (s: { n: number }) => ({ n: s.n + 1 }) });
+    expect(store.state).toEqual({ n: 1 });
+    expect(log.error).toHaveBeenCalledTimes(1);
   });
 });

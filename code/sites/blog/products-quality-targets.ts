@@ -148,9 +148,13 @@ export const productsTargets: readonly QualityTarget[] = [
     // The prose pages.  The playbook and about ceilings leave about 40% headroom
     // over the built sizes (~27 KB and ~13 KB).  /factory/ and /factory/lessons/
     // carry the generated feeds, so their ceilings are looser; both cap their
-    // lists (3 items per product line and 5 lessons on /factory/, a byte-bounded feed on /factory/now-building/, 60 lessons) because an uncapped
+    // lists (a compact feed of at most 3 lines x 2 changes and 3 lessons on /factory/, a byte-bounded feed on /factory/now-building/, 60 lessons) because an uncapped
     // lessons list (368 items, ~235 KB) scored 0.81 on performance.
-    { id: "factory", path: "factory", total: 72 * 1024, performance: 0.97, selectors: ["main#main section#workflow ol.steps", "main#main section#now-building ul.recent", "main#main table", "main#main figure.chart svg[role=img]"], text: 4_000 },
+    // The 62 KiB ceiling is the 60 KiB bound the generators prove for /factory/
+    // under hostile input (products-site now-building-size.test.ts) plus response
+    // headers; the built page is ~54 KB.  It used to be 72 KB, which let the page drift to 0.96 before this
+    // size check noticed.
+    { id: "factory", path: "factory", total: 62 * 1024, performance: 0.97, selectors: ["main#main section#workflow ol.steps", "main#main section#now-building ul.recent", "main#main table", "main#main figure.chart svg[role=img]"], text: 4_000 },
     // The full "Now building" feed, split off /factory/ so the front page stays under ~53 KB.
     // Its size is bounded by construction (code/sites/products/now-building-budget.ts):
     // at most 10 product lines, 8 newest changes each, 3 product and 3 spec links per
@@ -158,11 +162,12 @@ export const productsTargets: readonly QualityTarget[] = [
     // the oldest rows first. The arithmetic:
     //   rows    20 KiB merged + 5 KiB in progress + 7 KiB open PRs   = 32 KiB
     //   chrome  head + sliced CSS, header, footer, lede, stats, group
-    //           headings and "and N more" lines (~10 KB measured)    <= 12 KiB
+    //           headings and "and N more" lines (~11 KB measured)    <= 13 KiB
     //   document bound NOW_BUILDING_MAX_BYTES (proved by the products
-    //           test now-building-size.test.ts on hostile input)      = 44 KiB
-    //   + response headers (< 1 KiB) + 3 KiB for edits to the shared shell and CSS
-    //   = 48 KiB. The worst case measured 42.7 KB and the real page 38.5 KB on
+    //           test now-building-size.test.ts on hostile input)      = 45 KiB
+    //   + response headers (< 1 KiB) + 2 KiB for edits to the shared shell and CSS
+    //   = 48 KiB (design pass B grew the shared CSS by about 0.7 KB on every page,
+    //   so the bound moved from 44 to 45 KiB). The worst case measured 42.7 KB and the real page 38.5 KB on
     //   2026-12-13 (it was 65.8 KB on 2026-12-12 with count caps alone, which forced
     //   the ceiling from 48 to 64 KiB (#21117) and then to 80 KiB (#21266)).
     // products-quality-targets.test.ts keeps this ceiling above the bound.

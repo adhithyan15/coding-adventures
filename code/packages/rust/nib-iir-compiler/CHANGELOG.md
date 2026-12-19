@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+- **NIB00 0.3.0 N17 (14a, #21520): the conversion built-ins `lo`, `hi`,
+  `widen` and `digit` lower in the IIR with no backend change.**  Each
+  is lowered in place to the existing `and`/`shr`/`mov`/`const` ops, never to a
+  `call` (they are not call-graph edges, N10, and a target may not need a
+  helper routine for them, N12):
+
+  | built-in | IIR |
+  |----------|-----|
+  | `lo(x)` | `const 0xF`, `and x, c` with the `u4` hint (`x & 0xF`) |
+  | `hi(x)` | `const 4`, `shr x, c` with the `u8` hint (`x >> 4`, logical) |
+  | `widen(x)` | `mov x` (zero-extension: a conforming `u4` slot is already a masked, non-negative value) |
+  | `digit(x)` | `mov x` (a conforming bcd digit 0..9 read as a `u4`; a non-conforming bcd value from `+`/`+?` is #21473 and is not masked here) |
+
+  `hi` carries the operand's width (`u8`) rather than the result's, so a
+  backend that narrows operands to the hint width cannot truncate `x` to its
+  low nibble before shifting.  `fold_const_binary` and the const folder are
+  untouched: a call in an initialiser is refused by the type checker (E24) and
+  by the folder's own backstop.  Measured on the nib-conformance ledger: native,
+  WASM, JVM, CLR, BEAM and the VM pass every built-in row; `hi` does not compile on
+  LLVM (no `shr`, #21477); the JIT did not run these rows as compiled code (#21482).
+- `compile_source` now reports `nib.E28-mixed-precedence` and the built-in
+  argument errors (E07, E08, E01, E02, E09, E11, E12, E18, E24) through the
+  type checker, with their ids at the front of the message.
+- New `tests/n17_builtins.rs`: every input of every built-in on the VM (256, 256,
+  16 and 10 values) against the arithmetic definition, the lowering shape (no
+  `call`, the documented ops and hints), the wasm, JVM, CLR and BEAM validators,
+  an unchecked wrong-arity tree (a clean `Unsupported`, not a panic), and the
+  refusal ids.  The conformance matrix rows are in `lang-aot`.
+
+- Harden the const folder (`fold_const_binary`) against panics on an unchecked AST (#21539).  Checked Nib cannot reach these cases, but `compile_typed` called directly on an AST that skipped the checker could panic in a debug build.  Now `+`, `-` and `*` use `checked_*` and refuse an i64 overflow; `/` and `%` refuse `i64::MIN` divided or reduced by `-1` (`checked_div` / `checked_rem`), next to the existing zero-divisor refusals; and `<<` and `>>` refuse a negative shift amount.  Each refusal is the folder's existing `Err(String)`, so it reaches the caller as a clean compile error.  Two behaviours are deliberately unchanged: `+%` still wraps (it is the explicit wrapping add), and a shift of 64 or more still folds to 0, because checked Nib can write `x << 64` and it must keep its value.  Every value a checked program can produce is unchanged.  The tests in `src/lib.rs` cover each case, the source-driven ones through `compile_typed` on an empty type table and the rest through `fold_const_binary` directly.
+
+- `compile_source` goes through `nib_type_checker::check_source`, so a lexical error is a `CompileError::Parse` value carrying `nib.E26-syntax` instead of a panic in the lexer, and every refusal reaches the caller with its NIB00 id (#21481).
+
+- Tests (#21481): NIB00 v1 refuses `while`, `*`, `/`, `%` (`nib.E25-not-in-v1`) and `print` (`nib.E10-unknown-function`) in the type checker, so the tests that pinned their lowering now lower an unchecked tree through `compile_typed` (the backstop for an AST that skips the checker), and `v1_excluded_forms_are_refused_by_compile_source` pins that the public entry point refuses the same programs. `const_expression_rejects_calls` gained the `main` NIB00 N11 requires. The lowering code itself is unchanged and is now reachable only through `compile_typed`.
+
 - Test: `const_folder_still_refuses_calls_on_an_unchecked_ast` keeps the
   folder's own "calls are not const-expressions" backstop pinned now that the
   checker refuses calls in initialisers first (E24).

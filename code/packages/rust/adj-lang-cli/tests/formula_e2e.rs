@@ -4,6 +4,10 @@
 //! formula. The CLI must compute the value on the CPU and render the applied
 //! formula's citation in the `derived` section — the auditable answer.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -14,13 +18,6 @@ fn shipped_bmi_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/bmi.adj")
         .canonicalize()
         .expect("shipped bmi.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_formula_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

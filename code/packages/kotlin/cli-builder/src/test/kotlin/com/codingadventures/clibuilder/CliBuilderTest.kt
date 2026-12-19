@@ -21,6 +21,7 @@ fun main(args: Array<String>) {
     add(suite, "returnsHelpAndVersionResults", t::returnsHelpAndVersionResults)
     add(suite, "inheritsParentCommandFlagsForNestedCommands", t::inheritsParentCommandFlagsForNestedCommands)
     add(suite, "reportsConflictingFlags", t::reportsConflictingFlags)
+    add(suite, "rejectsNumbersOutsideTheirRange", t::rejectsNumbersOutsideTheirRange)
 
     exitProcess(L0Runner.runMain(suite, args))
 }
@@ -286,6 +287,46 @@ class CliBuilderTest {
         expect(result.flags["dry-run"]).toBe(true)
         expect(result.arguments["name"]).toBe("origin")
         expect(result.commandPath).toBe(listOf("git", "remote", "add"))
+    }
+
+    private fun specWithArgument(extraArgumentFields: String, flagDefault: String): String =
+        "{\"cli_builder_spec_version\":\"1.0\",\"name\":\"x\",\"description\":\"d\"," +
+            "\"flags\":[{\"id\":\"f\",\"long\":\"f\",\"description\":\"d\",\"type\":\"integer\"$flagDefault}]," +
+            "\"arguments\":[{\"id\":\"a\",\"name\":\"A\",\"description\":\"d\",\"type\":\"string\"," +
+            "\"variadic\":true$extraArgumentFields}]}"
+
+    fun rejectsNumbersOutsideTheirRange() {
+        val loader = SpecLoader()
+        // In range: accepted, including the exact int and long limits and numeric strings.
+        val ok = loader.loadString(specWithArgument(",\"variadic_min\":\"2\",\"variadic_max\":2147483647", ",\"default\":-9223372036854775808"))
+        expect(ok.arguments[0].variadicMax).toBe(2147483647)
+        expect(ok.arguments[0].variadicMin).toBe(2)
+        expect(ok.flags[0].defaultValue).toBe(Long.MIN_VALUE)
+        // Out of range: refused instead of wrapping (4294967297 used to become 1) or saturating.
+        for (fields in listOf(
+            ",\"variadic_max\":4294967297", ",\"variadic_max\":-2147483649", ",\"variadic_min\":2147483648",
+            ",\"variadic_max\":1e10", ",\"variadic_max\":-1e10", ",\"variadic_max\":\"4294967297\"",
+            ",\"variadic_max\":\"1e10\"", ",\"variadic_max\":\"NaN\"",
+            ",\"variadic_max\":123456789012345678901234567890",
+        )) {
+            val error = expectThrows<SpecError> { loader.loadString(specWithArgument(fields, "")) }
+            expect(error.message!!.contains("out of range for a 32-bit integer")).toBe(true)
+        }
+        // A numeric string has no length cap of its own: a million digits is refused
+        // by length, fast, with a short message (BigInteger parsing is quadratic).
+        val million = ",\"variadic_max\":\"" + "9".repeat(1_000_000) + "\""
+        val started = System.nanoTime()
+        val huge = expectThrows<SpecError> { loader.loadString(specWithArgument(million, "")) }
+        expect((System.nanoTime() - started) / 1_000_000 < 2_000).toBe(true)
+        expect(huge.message!!.length < 200).toBe(true)
+        // Leading zeros are not significant: still in range.
+        expect(loader.loadString(specWithArgument(",\"variadic_max\":\"000000000000007\"", "")).arguments[0].variadicMax).toBe(7)
+        // An unparseable string still falls back to the default, as before.
+        expect(loader.loadString(specWithArgument(",\"variadic_max\":\"abc\"", "")).arguments[0].variadicMax).toBe(0)
+        for (bigDefault in listOf(",\"default\":9223372036854775808", ",\"default\":-9223372036854775809")) {
+            val error = expectThrows<SpecError> { loader.loadString(specWithArgument("", bigDefault)) }
+            expect(error.message!!.contains("out of range for a 64-bit integer")).toBe(true)
+        }
     }
 
     fun reportsConflictingFlags() {

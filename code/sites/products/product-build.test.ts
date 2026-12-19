@@ -17,6 +17,9 @@ import { packageRoutes } from "./render-packages.ts";
 const execFileAsync = promisify(execFile);
 const here = dirname(fileURLToPath(import.meta.url));
 const forme = resolve(here, "../../packages/typescript/forme-cli/bin/forme.mjs");
+// The same explicit V8 heap as `npm run build` (package.json): a full build of the
+// ~2,200 pages peaks above Node's default old-space limit on the macOS runner.
+const NODE_HEAP = "--max-old-space-size=4096";
 
 describe("reproducible build", () => {
   it("produces byte-identical output from two clean builds", async () => {
@@ -54,7 +57,12 @@ describe("reproducible build", () => {
     const links = checkLinks(resolve(here, "dist"), productsLinkOptions(here));
     expect(links.problems).toEqual([]);
     expect(links.pages).toBeGreaterThan(40);
-  }, 600_000);
+    // Two clean builds of ~2,200 pages plus a full link check. On the Windows
+    // runner the whole products package took ~890s in a passing run and timed
+    // out here at 10 minutes in the next, so a 10-minute budget for this one
+    // test left no margin as the site grows. 20 minutes keeps it a hang guard,
+    // not a performance gate; build speed is tracked separately.
+  }, 1_200_000);
 });
 
 async function cleanBuild(): Promise<Record<string, string>> {
@@ -72,7 +80,7 @@ async function run(...args: string[]): Promise<void> {
   const configArgs = process.env.PRODUCTS_BUILD_ACTIVITY_FIXTURE === "1"
     ? ["--config", "forme.activity-test.config.ts"]
     : [];
-  const result = await execFileAsync(process.execPath, [forme, ...args, ...configArgs], { cwd: here });
+  const result = await execFileAsync(process.execPath, [NODE_HEAP, forme, ...args, ...configArgs], { cwd: here });
   expect(result.stderr).toBe("");
 }
 

@@ -1,0 +1,377 @@
+{
+ "bank_sizes": {
+  "abbreviations": 496,
+  "distractors": 909,
+  "headers": 39,
+  "item_sentences": 145,
+  "pairs": 400,
+  "structural": 1121,
+  "traps": 261,
+  "values": 2110
+ },
+ "cutoff": "2026-07-01",
+ "exclusions_file": "phrasebank/exclusions.json",
+ "file_sha256": {
+  "abbreviations": "37ae27eeeb4f888e45e3df31b2f466e93de2e69dbaa5fde0c11399c400ae5ddf",
+  "distractors": "ab4478fca9d8a1827c79cc27383a51880b1c38c09c956ae48de3d0afa40a2933",
+  "headers": "0afc725f423cf029779f8fe4d81f0ad7f65caf1fe625bd94ce9555df68a8f953",
+  "item_sentences": "4064e29df62f0adda96924e79a80fe99afcc7bcf391e0df35616764f6aed0da8",
+  "pairs": "689e6ddd9019c5c7013889c6afebf9e5c196cf176bc679a3d03cbc4b8b660346",
+  "structural": "7232357cceb58487bf203c0aa145f1117331ab44c83ccef8a89018ffe6c3d198",
+  "traps": "c0117b0e9b17b9f2e3466fafccb9fdec893b706014111eb4c08399fd57a9a371",
+  "values": "be02763e77d503be8394019728e2ef12d653cb6eac4fc5d75406eb1cee15fc48"
+ },
+ "item_sentences_before_dedup": {
+  "alternative_causes=absent": 12,
+  "alternative_causes=present": 7,
+  "dechallenge=negative": 2,
+  "dechallenge=not_done": 1,
+  "dechallenge=positive": 35,
+  "drug_level_toxic=not_toxic": 5,
+  "drug_level_toxic=toxic": 1,
+  "objective_evidence=yes": 5,
+  "previous_similar_reaction=no": 3,
+  "prior_literature_reports=no": 8,
+  "prior_literature_reports=yes": 51,
+  "rechallenge=not_done": 6,
+  "rechallenge=positive": 6,
+  "temporal_sequence=compatible": 9
+ },
+ "item_sentences_per_predicate_value": {
+  "alternative_causes=absent": {
+   "by_corpus": {
+    "epmc": 5,
+    "multicare": 6,
+    "real_naranjo": 1
+   },
+   "hedge": 2,
+   "neg": 10,
+   "table_corroborated": 1,
+   "total": 12
+  },
+  "alternative_causes=present": {
+   "by_corpus": {
+    "epmc": 2,
+    "multicare": 5
+   },
+   "hedge": 5,
+   "neg": 6,
+   "table_corroborated": 0,
+   "total": 7
+  },
+  "dechallenge=negative": {
+   "by_corpus": {
+    "epmc": 1,
+    "multicare": 1
+   },
+   "hedge": 0,
+   "neg": 1,
+   "table_corroborated": 0,
+   "total": 2
+  },
+  "dechallenge=not_done": {
+   "by_corpus": {
+    "multicare": 1
+   },
+   "hedge": 0,
+   "neg": 1,
+   "table_corroborated": 0,
+   "total": 1
+  },
+  "dechallenge=positive": {
+   "by_corpus": {
+    "epmc": 17,
+    "multicare": 12,
+    "real_naranjo": 4
+   },
+   "hedge": 2,
+   "neg": 0,
+   "table_corroborated": 4,
+   "total": 33
+  },
+  "dose_response=no": {
+   "by_corpus": {},
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 0
+  },
+  "dose_response=yes": {
+   "by_corpus": {},
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 0
+  },
+  "drug_level_toxic=not_toxic": {
+   "by_corpus": {
+    "epmc": 1,
+    "multicare": 4
+   },
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 5
+  },
+  "drug_level_toxic=toxic": {
+   "by_corpus": {
+    "multicare": 1
+   },
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 1
+  },
+  "objective_evidence=no": {
+   "by_corpus": {},
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 0
+  },
+  "objective_evidence=yes": {
+   "by_corpus": {
+    "multicare": 5
+   },
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 5
+  },
+  "placebo_given=no_reaction": {
+   "by_corpus": {},
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 0
+  },
+  "placebo_given=reaction_recurred": {
+   "by_corpus": {},
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 0
+  },
+  "previous_similar_reaction=no": {
+   "by_corpus": {
+    "multicare": 3
+   },
+   "hedge": 0,
+   "neg": 3,
+   "table_corroborated": 0,
+   "total": 3
+  },
+  "previous_similar_reaction=yes": {
+   "by_corpus": {},
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 0
+  },
+  "prior_literature_reports=no": {
+   "by_corpus": {
+    "epmc": 4,
+    "multicare": 1,
+    "real_naranjo": 3
+   },
+   "hedge": 1,
+   "neg": 4,
+   "table_corroborated": 2,
+   "total": 8
+  },
+  "prior_literature_reports=yes": {
+   "by_corpus": {
+    "epmc": 28,
+    "multicare": 9,
+    "real_naranjo": 11
+   },
+   "hedge": 4,
+   "neg": 0,
+   "table_corroborated": 10,
+   "total": 48
+  },
+  "rechallenge=negative": {
+   "by_corpus": {},
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 0
+  },
+  "rechallenge=not_done": {
+   "by_corpus": {
+    "epmc": 5,
+    "multicare": 1
+   },
+   "hedge": 0,
+   "neg": 5,
+   "table_corroborated": 0,
+   "total": 6
+  },
+  "rechallenge=positive": {
+   "by_corpus": {
+    "epmc": 5,
+    "multicare": 1
+   },
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 6
+  },
+  "temporal_sequence=compatible": {
+   "by_corpus": {
+    "epmc": 5,
+    "multicare": 2,
+    "real_naranjo": 1
+   },
+   "hedge": 1,
+   "neg": 0,
+   "table_corroborated": 1,
+   "total": 8
+  },
+  "temporal_sequence=incompatible": {
+   "by_corpus": {},
+   "hedge": 0,
+   "neg": 0,
+   "table_corroborated": 0,
+   "total": 0
+  }
+ },
+ "log": {
+  "abbreviations:dropped_full_form_starts_with_stopword": 28,
+  "dedup:distractors": 36,
+  "dedup:items": 6,
+  "dedup:structural": 93,
+  "dedup:traps": 4,
+  "epmc:admitted": 229,
+  "epmc:already_real_tier": 107,
+  "epmc:candidates": 613,
+  "epmc:docs_with_suspect_drug": 137,
+  "epmc:docs_without_suspect_drug": 92,
+  "epmc:excluded_adj105_benchmark": 0,
+  "epmc:excluded_adj106_benchmark": 0,
+  "epmc:excluded_published_on_or_after_2026-07-01": 0,
+  "epmc:licence_rejected_nc_nd_or_missing": 5,
+  "epmc:no_xml": 11,
+  "epmc:not_case_report": 112,
+  "epmc:not_train_split": 149,
+  "lexicon:drugs": 910,
+  "lexicon:events": 1522,
+  "multicare:admitted": 22973,
+  "multicare:cases_in_filtered_file": 32847,
+  "multicare:docs_not_adr_context": 17075,
+  "multicare:docs_with_suspect_drug": 1505,
+  "multicare:docs_without_suspect_drug": 4393,
+  "multicare:excluded_benchmark": 0,
+  "multicare:not_train_split": 9874,
+  "phee:records": 2897,
+  "phee:reject:bad_token": 4,
+  "phee:reject:digit_left": 131,
+  "phee:reject:duplicate_slot_type": 253,
+  "phee:reject:entity_like_word_left": 69,
+  "phee:reject:leakage_word": 7,
+  "phee:reject:length": 75,
+  "phee:reject:lexicon_entity_left": 90,
+  "phee:reject:overlapping_spans": 386,
+  "phee:reject:proper_noun_left": 51,
+  "phee:reject:rare_long_word_left": 116,
+  "phee:reject:several_events": 102,
+  "phee:reject:spans_cross_sentences": 1,
+  "phee:reject:therapeutic_or_unmapped_span": 220,
+  "phee:reject:unknown_acronym_left": 178,
+  "real_naranjo:admitted": 72,
+  "real_naranjo:docs_with_suspect_drug": 49,
+  "real_naranjo:docs_without_suspect_drug": 23,
+  "real_naranjo:documents": 107,
+  "real_naranjo:excluded_adj105_benchmark": 0,
+  "real_naranjo:excluded_adj106_benchmark": 0,
+  "real_naranjo:excluded_published_on_or_after_2026-07-01": 0,
+  "real_naranjo:not_train_split": 35,
+  "reject:age_or_year_inside": 23555,
+  "reject:bad_token": 21325,
+  "reject:both_pronouns": 101,
+  "reject:contradicts_authors_table": 5,
+  "reject:dose_inside": 8365,
+  "reject:drug_is_not_the_suspect": 176,
+  "reject:entity_like_word_left": 323,
+  "reject:gate_alt_cause_names_the_drug": 9,
+  "reject:gate_alt_cause_not_about_causes": 30,
+  "reject:gate_level_discussion": 1,
+  "reject:gate_level_not_a_drug_level": 2,
+  "reject:gate_level_not_a_measurement": 1,
+  "reject:gate_no_drug": 97,
+  "reject:gate_no_event": 162,
+  "reject:gate_no_past_tense": 32,
+  "reject:gate_previous_not_drug": 11,
+  "reject:gate_temporal_needs_named_drug": 20,
+  "reject:leakage_word": 4462,
+  "reject:length": 12604,
+  "reject:literature_sentence_not_about_a_reaction": 346,
+  "reject:long_compound": 1609,
+  "reject:methods_or_review_sentence": 6488,
+  "reject:multi_item": 21,
+  "reject:not_a_full_sentence": 3059,
+  "reject:not_clinical_context": 1,
+  "reject:proper_noun_left": 105,
+  "reject:rare_long_word_left": 154,
+  "reject:second_classifier_disagrees:alternative_causes": 40,
+  "reject:second_classifier_disagrees:dechallenge": 133,
+  "reject:second_classifier_disagrees:dose_response": 6,
+  "reject:second_classifier_disagrees:drug_level_toxic": 22,
+  "reject:second_classifier_disagrees:objective_evidence": 18,
+  "reject:second_classifier_disagrees:previous_similar_reaction": 3,
+  "reject:second_classifier_disagrees:prior_literature_reports": 90,
+  "reject:second_classifier_disagrees:rechallenge": 41,
+  "reject:second_classifier_disagrees:temporal_sequence": 2,
+  "reject:several_drugs": 74,
+  "reject:several_events": 17,
+  "reject:sex_word_inside": 716,
+  "reject:trap_but_second_classifier_fires": 944,
+  "reject:trap_slotting_or_residual": 501,
+  "reject:unbalanced_paren": 182,
+  "reject:unknown_acronym_left": 205
+ },
+ "second_classifier": "llm_synth/ls_checks.py classify_item (written for another purpose); first classifier: phrasebank/cues.py",
+ "structural_by_corpus": {
+  "phee": 1121
+ },
+ "structural_by_signature": {
+  "AE+AGE+DOSE+DRUG+IND+SEX": 5,
+  "AE+AGE+DRUG": 26,
+  "AE+AGE+DRUG+IND": 15,
+  "AE+AGE+DRUG+IND+ONSET+SEX": 6,
+  "AE+AGE+DRUG+IND+ROUTE": 4,
+  "AE+AGE+DRUG+IND+ROUTE+SEX": 6,
+  "AE+AGE+DRUG+IND+SEX": 25,
+  "AE+AGE+DRUG+ROUTE": 4,
+  "AE+AGE+DRUG+SEX": 19,
+  "AE+DIS+DRUG": 26,
+  "AE+DIS+DRUG+IND": 16,
+  "AE+DOSE+DRUG": 25,
+  "AE+DOSE+DRUG+IND": 11,
+  "AE+DOSE+DRUG+ROUTE": 7,
+  "AE+DRUG": 491,
+  "AE+DRUG+DUR": 16,
+  "AE+DRUG+DUR+IND": 6,
+  "AE+DRUG+IND": 186,
+  "AE+DRUG+IND+ONSET": 5,
+  "AE+DRUG+IND+ROUTE": 27,
+  "AE+DRUG+IND+SEX": 9,
+  "AE+DRUG+ONSET": 23,
+  "AE+DRUG+ONSET+SEX": 4,
+  "AE+DRUG+ROUTE": 49,
+  "AE+DRUG+SEX": 9
+ },
+ "values_per_slot": {
+  "AE": 942,
+  "AGE": 90,
+  "DIS": 61,
+  "DOSE": 60,
+  "DRUG": 518,
+  "DUR": 29,
+  "FREQ": 10,
+  "IND": 286,
+  "ONSET": 56,
+  "ROUTE": 46,
+  "SEX": 12
+ }
+}

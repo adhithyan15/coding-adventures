@@ -20,7 +20,9 @@
 
 import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { parseTypescript } from "../src/parser.js";
-import { isASTNode } from "@coding-adventures/parser";
+import { GrammarParser, isASTNode } from "@coding-adventures/parser";
+import { tokenizeTypescript } from "@coding-adventures/typescript-lexer";
+import { PARSER_GRAMMAR as PARSER_GRAMMAR_TS5_8 } from "../src/_grammar_ts5_8.js";
 import type { ASTNode } from "@coding-adventures/parser";
 import type { Token } from "@coding-adventures/lexer";
 
@@ -170,5 +172,87 @@ describe("version-aware parsing", () => {
     expect(() => parseTypescript("let x = 1;", "ts99.0")).toThrow(
       /Unknown TypeScript version "ts99.0"/
     );
+  });
+});
+
+// ---------------------------------------------------------------------------
+// ts5.8 template literals (compiled ts5.8 parser grammar)
+// ---------------------------------------------------------------------------
+//
+// The ts5.8 lexer uses lexer modes to split a template literal at each
+// `${ ... }` substitution:
+//
+//   source           tokens
+//   ---------------  -----------------------------------------------------
+//   `plain`          TEMPLATE_NO_SUB
+//   `a${b}c`         TEMPLATE_HEAD  b  TEMPLATE_TAIL
+//   `a${b}c${d}e`    TEMPLATE_HEAD  b  TEMPLATE_MIDDLE  d  TEMPLATE_TAIL
+//   `${a}${b}`       TEMPLATE_HEAD  a  TEMPLATE_MIDDLE  b  TEMPLATE_TAIL
+//
+// Every substitution is followed by MIDDLE or TAIL, so the grammar rule has
+// to read one more expression before the closing TEMPLATE_TAIL:
+//
+//   template_literal = TEMPLATE_NO_SUB
+//                    | TEMPLATE_HEAD { expression TEMPLATE_MIDDLE }
+//                      expression TEMPLATE_TAIL ;
+//
+// The old rule (`TEMPLATE_HEAD { template_span } TEMPLATE_TAIL`, with
+// `template_span = expression TEMPLATE_MIDDLE`) dropped that last
+// expression, so any template with a substitution failed to parse.
+//
+// These tests drive the compiled `_grammar_ts5_8.ts` grammar directly with
+// the ts5.8 token stream. `parseTypescript` itself always parses with the
+// generic grammar, whatever version it is given, so it cannot exercise the
+// versioned rule.
+
+function parseTs58(source: string): ASTNode {
+  const tokens = tokenizeTypescript(source, "ts5.8");
+  return new GrammarParser(tokens, PARSER_GRAMMAR_TS5_8).parse();
+}
+
+describe("ts5.8 template literals", () => {
+  it("parses a template with one substitution", () => {
+    const ast = parseTs58("let x = `a${b}c`;");
+    expect(ast.ruleName).toBe("program");
+    const templates = findNodes(ast, "template_literal");
+    expect(templates).toHaveLength(1);
+    const types = findTokens(templates[0]).map((t) => t.type);
+    expect(types).toEqual(["TEMPLATE_HEAD", "NAME", "TEMPLATE_TAIL"]);
+  });
+
+  it("parses a template with two substitutions", () => {
+    const ast = parseTs58("let y = `a${b}c${d}e`;");
+    const templates = findNodes(ast, "template_literal");
+    expect(templates).toHaveLength(1);
+    const types = findTokens(templates[0]).map((t) => t.type);
+    expect(types).toEqual([
+      "TEMPLATE_HEAD",
+      "NAME",
+      "TEMPLATE_MIDDLE",
+      "NAME",
+      "TEMPLATE_TAIL",
+    ]);
+  });
+
+  it("parses a template with no substitution", () => {
+    const ast = parseTs58("let z = `plain`;");
+    const templates = findNodes(ast, "template_literal");
+    expect(templates).toHaveLength(1);
+    const types = findTokens(templates[0]).map((t) => t.type);
+    expect(types).toEqual(["TEMPLATE_NO_SUB"]);
+  });
+
+  it("parses a template made only of substitutions", () => {
+    const ast = parseTs58("let w = `${a}${b}`;");
+    const templates = findNodes(ast, "template_literal");
+    expect(templates).toHaveLength(1);
+    const types = findTokens(templates[0]).map((t) => t.type);
+    expect(types).toEqual([
+      "TEMPLATE_HEAD",
+      "NAME",
+      "TEMPLATE_MIDDLE",
+      "NAME",
+      "TEMPLATE_TAIL",
+    ]);
   });
 });

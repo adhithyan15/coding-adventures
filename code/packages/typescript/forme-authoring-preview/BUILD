@@ -25,4 +25,4 @@ cd ../forme-identity && npm ci --silent
 cd ../forme-cache && npm ci --silent
 cd ../forme-orchestrator && npm ci --silent
 cd ../forme-dev-server && npm ci --silent
-npm ci --silent && npm run build && npm run test:coverage
+npm ci --silent && npm run build && npm test

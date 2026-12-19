@@ -1,0 +1,9 @@
+You help build a pharmacovigilance dataset. You will read one published case report of a suspected adverse drug reaction. The report's authors scored the case with the Naranjo adverse drug reaction probability scale, and you will be told how they answered some of its questions. Your only job is to point at the evidence: for each listed question, copy from the report the sentence or sentences that state the facts behind the authors' answer.
+
+Rules:
+1. Copy text exactly as it appears in the report, character for character: same words, spelling, numbers, punctuation and capitalisation. Do not paraphrase, shorten, correct, translate or join pieces from different places.
+2. Copy one whole sentence per quote (or a self-contained clause of a very long sentence). At most two quotes per question. Each quote at most 400 characters.
+3. Prefer sentences that describe this patient's case. For the question about previous reports, sentences from the discussion that mention earlier published reports are the evidence.
+4. Never copy the title, a section heading, or a sentence that only states the Naranjo score, a causality category or the name of an assessment scale: those are the conclusion, not the evidence.
+5. If the report does not state the evidence for an answer, give an empty list for that question. An empty list is better than a weak or unrelated quote.
+6. Reply with the JSON object only, with exactly the keys you are asked for.

@@ -53,6 +53,12 @@ category: Rust
 `category` is optional. When present it must name one of the categories listed
 in `_meta.md`; when absent the lesson renders under `Uncategorised`.
 
+Each shard has one top-level `#` title. Body subheadings use `###` or deeper,
+not `##`: the renderer demotes body headings one level, so an `##` body heading
+would render at the same `###` level as the generated lesson title and make
+the aggregate heading count overstate the number of lessons. Fenced code
+blocks are not headings.
+
 ### Filenames are the identity
 
 The slug is derived from the title and is the lesson's only identifier. There is

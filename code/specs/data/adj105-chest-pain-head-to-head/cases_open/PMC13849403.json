@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13849403",
+ "license": "cc by",
+ "source_doi": "10.7759/cureus.119342",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A young male patient in his 30s presented to the accident and emergency department with a six-day history of sore throat, lethargy and swollen cervical lymph nodes. He had a fever three days ago and also complained of generalised body ache and fatigue. Accompanying this, he had a four-day history of moderate constricting chest pain, which was constant and all over his chest and involved the left shoulder. The pain improved on leaning forward and sitting up but was not affected by inspiration or expiration. There was no associated palpitation, presyncope or syncope. His clinical examination revealed swollen bilateral cervical lymphadenopathy, but otherwise, the chest was clear, heart sounds were normal and there was no pericardial rub. He did not have any significant past medical history except eczema and spontaneous pneumothorax 11 years ago. He was not on any regular medications. He was a current smoker, having smoked for 20 years, 4-5 cigarettes daily. He was a social drinker and occasionally smoked cannabis. His electrocardiogram (ECG) on admission showed diffuse ST-segment elevation of approximately 1 mm, most prominent in the inferior leads, with PR depression (Figure ). His troponin I showed a dynamic rise from 860 ng/L to a peak of 1681 ng/L.",
+ "ground_truth_excerpts": {
+  "acs": "Angiography demonstrated a significant diffuse thrombus burden in the proximal and distal LAD, with an unobstructed left main stem, left circumflex artery and right coronary artery (Figure ). Angiographic flow in the LAD was preserved, with Thrombolysis in Myocardial Infarction (TIMI) 3 flow, and the vessel was not obstructed by a fixed stenosis.",
+  "final_dx": "Angiography demonstrated a significant diffuse thrombus burden in the proximal and distal LAD, with an unobstructed left main stem, left circumflex artery and right coronary artery (Figure ). Angiographic flow in the LAD was preserved, with Thrombolysis in Myocardial Infarction (TIMI) 3 flow, and the vessel was not obstructed by a fixed stenosis.",
+  "disposition": "In view of the regional TTE abnormalities, apical thrombus, dynamic ECG changes and rising troponin, the patient was transferred to a tertiary cardiac centre for emergency coronary angiography."
+ }
+}

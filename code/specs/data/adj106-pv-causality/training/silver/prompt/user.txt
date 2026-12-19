@@ -1,0 +1,9 @@
+Case report:
+<<<
+{report}
+>>>
+
+Questions, each with the authors' answer and what evidence for that answer looks like:
+{questions}
+
+For each key below, give a list of verbatim quotes from the report (at most two), or an empty list if the report does not state the evidence: {keys}.

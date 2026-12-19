@@ -1,0 +1,297 @@
+# ADJ-PROVENANCE-GRAPH — byte-provenance graphs from a small CPU extractor
+
+**Status:** spec-first. This is the graph format of
+[ADJ110](data/adj110-vaers-myocarditis/README.md), written as a general spec so that
+later experiments reuse it. No code exists yet; the staging is in section 10.
+
+**The owner's direction, which this spec implements:** simple facts are a good starting
+point, but complex documents will be graphs. A simple fact should become a very flat
+tree. More specialised text should become a richer graph. The ADJ language reasons over
+the graph, including constraint solving.
+
+---
+
+## 1. Why
+
+ADJ107 and ADJ109 read VAERS narratives with a small byte-level extractor that runs on
+CPU. Each output is a **flat list** of facts `{kind, span, attributes}`. That was enough
+for one fact (time to onset) and for one-place criteria (was the patient hospitalised).
+
+Clinical text is relational. Take this invented, illustrative sentence:
+
+> Troponin I 2.3 ng/mL (ref < 0.04) on 5/3, 2 days after dose 2; his father had an MI.
+
+A flat list cannot say which value belongs to which test, which limit belongs to which
+value, which date belongs to which measurement, or that "MI" is about the father. Each
+of those is a link between spans. A rulebook that grades a case definition needs
+exactly those links. The reason is that the definition says things like "troponin above
+the upper limit of normal" and "symptoms after vaccination".
+
+So the extractor must emit a **graph**. Every node and every edge points at the bytes it
+was read from. The ADJ engine then reasons over the graph, and solves constraints over
+its values, with provenance preserved.
+
+## 2. What already exists (reuse map)
+
+Almost all of this is built or specified already. The one gap is the small extractor.
+
+| Piece | Where | Status | Used here for |
+|---|---|---|---|
+| IR nodes and edges with byte spans, polarity, modality, `Contains`, `Discarded` | `adjudication-ir` (`IRNode`, `IREdge`, `Span`) | implemented (Rust) | the data model (section 3) |
+| Hierarchical decomposition: Document → Sentence → Phrase → Claim → TypedComponent | [ADJ25](ADJ25-hierarchical-decomposition.md) | implemented and benchmarked, with an LLM decomposer | the containment tree (3.1) |
+| Byte accounting at every layer: nothing is dropped silently | [ADJ51](ADJ51-byte-recursive-provenance.md) | specified, with worked cases | coverage (4, V9) |
+| A byte-grounded graph that lowers to adj-lang facts and rules | [ADJ-ARGUMENT-IR](ADJ-ARGUMENT-IR.md) | spec | lowering (6), origins (3.3) |
+| Dimensional values (quantity, date, duration) and a constraint solver with provenance | [ADJ-CONSTRAINTS](data/adj-language-expansion/ADJ-CONSTRAINTS-DESIGN.md), `adj-constraint-solver` | **implemented** (C1, C2) | values (3.4), solving (6.2) |
+| A store of decomposed sources, built once and reused | [ADJ41](ADJ41-decomposed-source-ir-store.md) | spec | later (9) |
+
+**The gap.** Every graph-shaped design above assumes a large LLM as the decomposer. The
+small extractor that ADJ107 and ADJ109 proved on CPU emits a flat list. It has never
+emitted the IR. Three more pieces are missing:
+
+* a serialization of the IR that the Python experiments and the Rust crates can share;
+* a lowering from extractor output to rulebook facts that keeps relations;
+* a proof that the flat case is a special case, with nothing lost.
+
+## 3. The model
+
+A provenance graph (PG) over a document `D` (a byte string, identified by its sha256) is
+an `adjudication-ir` document. This spec fixes how a small extractor fills it.
+
+### 3.1 Two layers
+
+1. **The containment tree.** `Document → Sentence → Mention` through `Contains` edges,
+   as in ADJ25. Each child's span lies inside its parent's. This layer is
+   deterministic: a segmenter produces the sentences, and the extractor produces the
+   mentions.
+2. **The semantic layer.** Typed edges between mentions, such as "result of", "measured
+   on", "about subject" or "after event". This is where relations live.
+
+**A simple fact is the flattest possible graph:**
+
+```
+Document ─Contains→ Sentence ─Contains→ Mention(type=hospitalised, polarity, ...)
+```
+
+There are no semantic edges. An ADJ109 fact is exactly this shape (8, PG-2).
+Specialised text adds mention types, value nodes and edges. The format does not change.
+
+### 3.2 Nodes
+
+| Field | Meaning |
+|---|---|
+| `id` | unique within the document; `n<k>` for nodes, `e<k>` for edges (`k` a decimal number, no leading zeros), so ids are safe Adj-Lang atoms and sort numerically |
+| `kind` | an `adjudication-ir` `NodeKind`: `Document`, `Sentence`, `Fact` for a typed mention, `Quantity`, `TimeRef`, `Entity`, `Uncertainty` for an untyped mention (3.5), or `Discarded` |
+| `type` | the task's closed vocabulary, for example `troponin_test`, `chest_pain` or `hospitalised`; recorded in `metadata["adj.type"]` |
+| `spans` | byte spans `[start, end)` into `D`; non-empty for every node except `Document` and synthesized `Entity` nodes |
+| `polarity` | `Affirmed`, `Denied` or `Uncertain` (IR `Polarity`) |
+| `modality` | IR `Modality`: `Present`, `Past`, `FamilyHistory`, `RuledOut`, `Hypothetical`, ... |
+| `value` | for `Quantity` and `TimeRef` nodes, a dimensioned value (3.4) |
+| `origin` | `extracted`, `structural` or `inferred` (3.3) |
+| `score` | the extractor's mean probability over the span; informational, read only by thresholds that are fixed in advance. A decimal string in [0, 1] with no trailing zeros (`"0.91"`, never `"0.910"`), so one score has one spelling |
+
+The subject (patient, another person, unknown) is an edge to an `Entity` node, not an
+attribute. "His father had an MI" makes an `about_subject` edge from the MI mention to
+an `Entity(father)` node whose span is "his father".
+
+### 3.3 Edges and their origins
+
+| Field | Meaning |
+|---|---|
+| `id`, `from`, `to` | endpoints are node ids |
+| `rel` | an IR `EdgeRelation` where one fits (`Contains`, `Before`, `After`, `During`, `SameAs`, ...); otherwise a task relation in `metadata["adj.rel"]` with `EdgeRelation::Refers` |
+| `cue_spans` | the bytes that signal the relation, such as "on", "after", "his", "ref <" (the IR rule: an edge cites its marker, not its endpoints) |
+| `polarity`, `modality` | as for nodes; `Inherit` is not allowed on edges (IR rule) |
+| `origin` | see below |
+
+Every edge says how it was made:
+
+* **`extracted`:** the relation is signalled by cue bytes, and `cue_spans` cites them.
+* **`structural`:** the relation comes from layout alone. Examples are a number
+  directly followed by a unit, or a value inside parentheses after a test name.
+  `cue_spans` cites the bytes between the endpoints, which may be empty.
+* **`inferred`:** the extractor proposes a link that no bytes signal. It is allowed but
+  marked. The rulebook decides how much to trust it, and the derivation shows the
+  origin. Nothing inferred passes as extracted.
+
+### 3.4 Values: the extractor reads, the engine computes
+
+A `Quantity` or `TimeRef` node carries a value in ADJ-CONSTRAINTS form:
+`quantity(magnitude, unit)`, `date(y, m, d)`, `duration(n, days)`. The magnitude is an
+exact decimal string and is never a float.
+
+* **Parsing is deterministic code.** A unit table and a date reader turn the cited
+  bytes into a value, and the parse can be re-run from the span (V7).
+* **The extractor never compares or computes.** It does not emit "above the limit" or
+  "2 days later". Comparisons, differences and unit checks are the engine's job, with
+  dimensional typing, so every computed result has a derivation. A narrative's own
+  words, for example "elevated", are a separate `Fact` mention, kept distinct from any
+  computed comparison.
+
+### 3.5 Extractor abstention
+
+When the extractor sees text that looks like a finding but cannot type it, it emits an
+`Uncertainty` node over those bytes with `metadata["adj.type"] = "untyped"`. It never
+drops the text silently. The rulebook can treat an untyped mention near a criterion as
+grounds for typed abstention rather than "absent". This keeps the rule "abstain rather
+than hallucinate" in the extractor as well as in the rulebook.
+
+## 4. Invariants (a deterministic verifier, fail-closed)
+
+A graph is rejected, and nothing downstream runs on it, unless every check passes. Graphs from LLM arms and teacher models are untrusted input and pass the same checks:
+
+| | Check |
+|---|---|
+| V1 | Every span is inside `D`, has `start < end` and sits on UTF-8 boundaries. |
+| V2 | Every `Fact`, `Quantity` and `TimeRef` span starts and ends on a word boundary. This is the ADJ109 2c–2e lesson: fragments are errors, not mentions. |
+| V3 | Ids are unique, and every edge endpoint exists. |
+| V4 | `Contains` forms one tree rooted at the `Document` node, and each child span lies inside its parent's. `Contains` edges are `structural`. A `Document` contains `Sentence`, `Entity` and `Discarded` nodes; a `Sentence` contains mentions. Only the `Document` and synthesized `Entity` nodes have no spans, and a span-less `Entity` hangs directly off the `Document`. |
+| V5 | Every `type` is in the task vocabulary, every enum value is in its enum, and every `rel` is allowed between its endpoint types by the task schema. A schema may also name **single-valued groups** of relations (timing: `Before` or `After`): a node has at most one outgoing edge from each group, so a view reading that attribute is a function, not a guess. Type words are distinct across kinds, so a type alone tells its kind. |
+| V6 | `extracted` edges have non-empty `cue_spans`; `inferred` edges have none. |
+| V7 | Re-parsing a value node's span gives the recorded value. |
+| V0 | The graph is bound to its document: `doc_sha256` and `doc_len` equal the sha256 and length of the `D` the verifier was given. |
+| V8 | Limits hold, and the input-size limits are enforced **before or during parsing**, not after, because graphs from LLM arms and teachers are untrusted input. Limits: a byte-size cap on the PG-JSON, a nesting-depth cap, caps on spans per node and on string lengths, at most `N_max` nodes and `E_max` edges per document (fixed per task), and no edge linking nodes in different documents. |
+| V9 | Byte accounting: the number of bytes covered by no mention or `Discarded` node is recorded. It is a reported measure, not a gate, because narratives are mostly irrelevant text. It is never hidden. |
+| V10 | The canonical serialization (5) round-trips byte for byte, and its sha256 is the graph's digest. The verifier requires its input to *be* canonical: a graph written with other whitespace or order is rejected, not normalised. |
+
+Every check has a negative-control test, a graph built to fail that one check.
+
+## 5. Serialization (PG-JSON)
+
+Canonical JSON: UTF-8, sorted keys, no insignificant whitespace, integers for offsets,
+strings for magnitudes.
+
+* **Top level:** `{"pg": 1, "doc_sha256": ..., "doc_len": ..., "nodes": [...], "edges": [...]}`.
+* **Order:** nodes sorted by `(first span start, first span end, id number)`, with
+  span-less nodes first, and edges by id number, so the same graph always serializes to
+  the same bytes. Optional fields (`value`, `score`) are omitted when absent, never
+  `null`. No floats appear anywhere.
+* **Values:** `{"t":"quantity","mag":"0.04","unit":"ng_per_ml"}`,
+  `{"t":"date","y":2021,"m":5,"d":3}` or `{"t":"duration","n":"2","unit":"days"}`.
+  Magnitudes are decimal strings exactly as the document wrote them.
+* **No text:** a PG-JSON file carries offsets, never document text. Under the privacy
+  rules a narrative's graph is still per-report output: it is written through
+  `open_private` and never committed.
+* **The map to the IR:** PG-JSON maps one to one onto `adjudication-ir`'s `IRDocument`.
+  Fields the IR keeps in `metadata` (`adj.type`, `adj.rel`, `adj.origin`, `adj.value`)
+  appear as top-level fields in PG-JSON.
+
+## 6. Lowering to adj-lang
+
+### 6.1 Facts
+
+A verified graph lowers to ground facts. Spans stay with the reader, and ids are the key
+back to them, as in ADJ109's rulebook:
+
+```
+node(Doc, Id, Type, Polarity, Modality, Origin).
+value(Doc, Id, quantity(Mag, Unit)).      % or date(Y, M, D), duration(N, days)
+edge(Doc, EdgeId, Rel, From, To, Origin).
+```
+
+A derivation names node and edge ids, and the reader turns them into byte spans. So
+every leaf of an explanation is a cited span, or a marked `inferred` edge.
+
+### 6.2 Rules and constraints
+
+Task rules match patterns over nodes and edges. Comparisons and date arithmetic go
+through ADJ-CONSTRAINTS (implemented), for example:
+
+* `troponin above limit` means a `result_of` path ending in a `Quantity`, a
+  `limit_of` path ending in a reference `Quantity` of the same dimension, and the solver
+  proving `value > limit`;
+* `onset after dose` means `date(onset) − date(dose)` is a `Duration` in a given window.
+
+Infeasible or untyped comparisons, such as mg/dL against ng/mL with no conversion fact,
+are refused with a certificate. They are never guessed.
+
+### 6.3 Flat facts are a view
+
+ADJ109's rulebook reads `fact(Case, Id, Kind, Polarity, Subject, Timing, Setting)`. In
+the graph path, view rules derive `fact/7` from `node/6` plus three attribute edges, and
+the ADJ109 rulebook runs unchanged. PG-2 (10) proves the two paths give the same
+decisions.
+
+| Flat field | Graph form | Default (no edge) |
+|---|---|---|
+| Kind | the `Fact` node's type | |
+| Polarity | the node's polarity (`Affirmed`/`Denied`/`Uncertain` for ADJ109's affirmed/negated/uncertain) | |
+| Subject | `about_subject` edge to `Entity(other_person)` or `Entity(unknown_subject)` | patient |
+| Timing | `Before` or `After` edge to `Entity(vaccination)` | unknown |
+| Setting | `in_setting` edge to `Entity(er_setting)` or `Entity(observation_setting)` | none |
+
+The defaults are ADJ109's own (a mention is about the patient unless a cue says
+otherwise), so a default needs no edge, and the simplest report is exactly the flat tree
+of 3.1. The view writes each default with negation as failure over the edge, which keeps
+the rules stratified. An attribute edge whose cue bytes were located is `extracted` and
+cites them; one without is `inferred`. The setting edge was added during PG-1: the first
+draft of this section named only the subject and timing edges.
+
+## 7. The extractor that emits a PG
+
+It stays small, CPU-only and extraction-only. It points into the input and never
+generates text.
+
+* **Mentions.** The ADJ109 byte-level encoder (about 0.7M parameters), with span tagging
+  that is word-aware from the start. Majority-of-word snapping (ADJ109 19) is built into
+  the training targets and the decoder, not added afterwards.
+* **Values.** Deterministic readers for numbers, units and dates over the mention bytes.
+* **Relations.** A small head scores pairs of mentions in the same sentence, or within
+  `K` bytes of each other, and outputs a relation or `none`. Its inputs are the two
+  pooled span vectors, a distance bucket and the pooled bytes between them. It also
+  predicts whether the link is signalled by a cue word. A predicted relation becomes an
+  edge whose origin is set by the verifier from that cue signal (3.3).
+* **Shared backbone.** One encoder with a small head per task. Fixing one task's head
+  cannot move another task's decisions, and replay plus a diff prove it. Whether a
+  shared backbone beats separate models is an experiment in ADJ110, phase 5.
+* **Training labels**, under the owner's terms rules:
+  * licensed real text plus deterministic code, giving silver mentions, values and
+    structural edges;
+  * a local, permissively licensed open-weights model as a teacher, on train only;
+  * the owner and clinicians.
+
+  Claude writes code, prompts, reviews and audits. It never writes training text or
+  labels.
+
+## 8. Correction and blame
+
+Every decision records:
+
+* the rulebook version;
+* the extractor weight digests;
+* the graph digest;
+* the derivation: rule ids, node and edge ids, and spans.
+
+When a clinician marks a decision wrong, the record blames one layer:
+
+| Layer | Evidence in the record | Fix |
+|---|---|---|
+| a node (missed, fragment, wrong type) | the cited span, or its absence near an `untyped` node | lexicon, labels, retraining |
+| an edge (wrong link, missing link) | the edge, its origin and its cue span | relation labels, cue rules |
+| a value parse | V7's re-parse | the deterministic reader |
+| a rule | the rule id that fired, or a missing rule behind a typed abstention | edit the rule |
+| the gold label | the trace is right, and the label disagrees | correct the label |
+
+Before a fix merges, the whole corpus is re-run, and the exact set of decisions that
+change (its blast radius) is reported and reviewed against a regression set of
+adjudicated cases. ADJ110 phase 4 measures this loop.
+
+## 9. Not in scope yet
+
+* **Open-vocabulary decomposition of any document.** Vocabularies are per task. The
+  route to general decomposition is a ladder of tasks on a shared backbone (ADJ110 13).
+  The general version will be claimed only if that ladder's scaling curve supports it.
+* **Cross-document links.** Graphs are one document each for now. The ADJ41 store and
+  `SameAs` across documents come later.
+* **Replacing the LLM decomposer of ADJ25.** The small extractor emits the same IR, so
+  the two can be compared on the same documents.
+
+## 10. Staging
+
+Each stage is its own PR: spec sync, tests, code, security review.
+
+| Stage | Content | Needs new data? |
+|---|---|---|
+| PG-1 | A Python reference: PG-JSON reader and writer, the V0–V10 verifier with a negative control per check, lowering to adj-lang facts (6.1), and the `fact/7` view (6.3). It lives in ADJ110's directory (`pgraph/`) and becomes a package once it has a second user outside ADJ109 and ADJ110. **Done:** 102 tests, 99% line coverage; the Adj-Lang view is also run through the real engine when `ADJRUN` is set. | no |
+| PG-2 | The equivalence proof: ADJ109's flat facts for all 5,209 dev reports go through the graph path (to PG-JSON, verify, lower, view, the unchanged rulebook), and every decision, criterion and rejection reason must match the flat path. A negative control (a view rule broken on purpose) must fail. **Done** (`pgraph/pg2_equivalence.py`, `results/pg2_equivalence.json`): 5,209 of 5,209 dev graphs pass V0–V10. Python view and Adj-Lang view (real `adjrun`) agree with the flat path on 5,209 of 5,209. Each broken-view control finds 38 mismatches. | no (2019 dev, already local) |
+| PG-3 | A Rust reader and validator for PG-JSON into `adjudication-ir`. A cross-check: the Python and Rust verifiers agree on a generated corpus of valid and invalid graphs, as ADJ109 1b did for the rulebook. | no |
+| PG-4 | The relation head in the extractor, trained in ADJ110 phase 2. | yes (ADJ110) |

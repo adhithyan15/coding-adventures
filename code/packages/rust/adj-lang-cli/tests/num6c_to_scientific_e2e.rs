@@ -8,15 +8,11 @@
 //! and a bad `figures` is a clean compile error rather than a silent mis-format
 //! (ADJ-NUMERIC-SUBSTRATE §4.1, §4.3).
 
-use std::path::PathBuf;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
 
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_num6c_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use std::process::Command;
 
 fn run(src: &str, tag: &str) -> (bool, String) {
     let dir = scratch(tag);

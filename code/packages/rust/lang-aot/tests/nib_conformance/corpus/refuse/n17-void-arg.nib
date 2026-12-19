@@ -1,0 +1,1 @@
+fn v() { } fn main() -> u8 { let a: u4 = lo(v()); return 0; }

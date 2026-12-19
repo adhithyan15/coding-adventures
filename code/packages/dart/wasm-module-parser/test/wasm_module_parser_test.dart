@@ -49,8 +49,9 @@ void main() {
       ]),
     );
 
-    expect(module.types.single.params.map((value) => value.code), [_i32, _i32]);
-    expect(module.types.single.results.map((value) => value.code), [_i32]);
+    expect(
+        module.types.single.params.map((value) => value.byteTag), [_i32, _i32]);
+    expect(module.types.single.results.map((value) => value.byteTag), [_i32]);
     expect(module.functions, [0]);
     expect(module.exports.single.name, 'main');
     expect(module.code.single.code, [0x20, 0x00, 0x20, 0x01, 0x6a, 0x0b]);
@@ -93,7 +94,9 @@ void main() {
     expect(module.imports[3].kind.code, 0x03);
   });
 
-  test('parses memory, table, global, data, element, start, and custom sections', () {
+  test(
+      'parses memory, table, global, data, element, start, and custom sections',
+      () {
     final module = parser.parse(
       _wasm([
         _section(0, [..._string('debug'), 0xde, 0xad]),
@@ -118,16 +121,20 @@ void main() {
   test('parses all four value types in a signature', () {
     final module = parser.parse(
       _wasm([
-        _section(1, [1, 0x60, 4, _i32, _i64, _f32, _f64, 4, _f64, _f32, _i64, _i32]),
+        _section(
+            1, [1, 0x60, 4, _i32, _i64, _f32, _f64, 4, _f64, _f32, _i64, _i32]),
       ]),
     );
 
-    expect(module.types.single.params.map((value) => value.code), [_i32, _i64, _f32, _f64]);
-    expect(module.types.single.results.map((value) => value.code), [_f64, _f32, _i64, _i32]);
+    expect(module.types.single.params.map((value) => value.byteTag),
+        [_i32, _i64, _f32, _f64]);
+    expect(module.types.single.results.map((value) => value.byteTag),
+        [_f64, _f32, _i64, _i32]);
   });
 
   test('rejects invalid headers', () {
-    expect(() => parser.parse([0x00, 0x00]), throwsA(isA<WasmParseException>()));
+    expect(
+        () => parser.parse([0x00, 0x00]), throwsA(isA<WasmParseException>()));
     expect(
       () => parser.parse([0x00, 0x61, 0x73, 0x6e, 0x01, 0x00, 0x00, 0x00]),
       throwsA(isA<WasmParseException>()),

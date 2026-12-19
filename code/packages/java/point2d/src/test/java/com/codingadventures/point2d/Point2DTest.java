@@ -1,18 +1,49 @@
 package com.codingadventures.point2d;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static com.codingadventures.point2d.Check.*;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.nio.file.Path;
 import java.util.HashSet;
 import java.util.Set;
-import org.junit.jupiter.api.Test;
 
 /** Native G2D00 laws and the four checked language-neutral normalization seams. */
-class Point2DTest {
-    @Test
-    void pointArithmeticIsImmutable() {
+public final class Point2DTest {
+
+    private Point2DTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "pointArithmeticIsImmutable", Point2DTest::pointArithmeticIsImmutable);
+        test(suite, "vectorGeometryAndAngles", Point2DTest::vectorGeometryAndAngles);
+        test(suite, "rectanglesHaveHalfOpenBoundsAndEmptyIdentities", Point2DTest::rectanglesHaveHalfOpenBoundsAndEmptyIdentities);
+        test(suite, "consumesAllAndOnlyCheckedPointFixtures", Point2DTest::consumesAllAndOnlyCheckedPointFixtures);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+    static void pointArithmeticIsImmutable() {
         Point a = new Point(1, 2);
         Point b = new Point(3, 4);
         assertEquals(Point.origin(), new Point(0, 0));
@@ -24,8 +55,7 @@ class Point2DTest {
         assertEquals(new Point(3, 4), b);
     }
 
-    @Test
-    void vectorGeometryAndAngles() {
+    static void vectorGeometryAndAngles() {
         Point right = new Point(1, 0);
         Point up = new Point(0, 1);
         Point threeFour = new Point(3, 4);
@@ -48,8 +78,7 @@ class Point2DTest {
         assertEquals(-Math.PI / 2, new Point(0, -1).angle(), 1e-9);
     }
 
-    @Test
-    void rectanglesHaveHalfOpenBoundsAndEmptyIdentities() {
+    static void rectanglesHaveHalfOpenBoundsAndEmptyIdentities() {
         Rect a = new Rect(0, 0, 10, 10);
         Rect b = new Rect(5, 5, 10, 10);
         assertEquals(Rect.zero(), new Rect(0, 0, 0, 0));
@@ -76,13 +105,12 @@ class Point2DTest {
         assertEquals(a, new Rect(1, 1, 8, 8).expandBy(1));
     }
 
-    @Test
-    void consumesAllAndOnlyCheckedPointFixtures() throws Exception {
-        JsonNode corpus = new ObjectMapper().readTree(Path.of("../../../specs/fixtures/geometry2d-v1/cases.json").toFile());
+    static void consumesAllAndOnlyCheckedPointFixtures() throws Exception {
+        Node corpus = Node.read(Path.of("../../../specs/fixtures/geometry2d-v1/cases.json"));
         assertEquals(1, corpus.path("version").asInt());
         assertEquals(1e-12, corpus.path("absolute_tolerance").asDouble());
         Set<String> seen = new HashSet<>();
-        for (JsonNode fixture : corpus.path("cases")) {
+        for (Node fixture : corpus.path("cases")) {
             if (!"point-normalize".equals(fixture.path("operation").asText())) continue;
             String id = fixture.path("id").asText();
             assertTrue(seen.add(id), "duplicate fixture: " + id);

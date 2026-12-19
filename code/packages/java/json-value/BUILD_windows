@@ -1,0 +1,2 @@
+# build-tool: deps=java/test-bootstrap,java/grammar-tools,java/lexer,java/parser,java/json-lexer,java/json-parser
+gradle --no-daemon --no-build-cache --max-workers=1 test check

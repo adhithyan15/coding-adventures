@@ -1,7 +1,8 @@
 package org.mosaic.flux
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 
 private data class MwS(val v: Int = 0)
 
@@ -10,19 +11,16 @@ private class MwBump : MosaicAction<MwS> {
 }
 
 class MiddlewareTest {
-    @Test
     fun emptyComposeIsNoOp() {
         val m = composeMiddleware<MwS>(emptyList())
         m(MwBump(), MwS(), MwS(v = 1))
     }
 
-    @Test
     fun singleMiddlewareReturnedVerbatim() {
         val m: Middleware<MwS> = { _, _, _ -> }
         assertEquals(m, composeMiddleware(listOf(m)))
     }
 
-    @Test
     fun runsInOrder() {
         val calls = mutableListOf<String>()
         val composed = composeMiddleware<MwS>(listOf(
@@ -34,7 +32,6 @@ class MiddlewareTest {
         assertEquals(listOf("a", "b", "c"), calls)
     }
 
-    @Test
     fun isolatesThrows() {
         val calls = mutableListOf<String>()
         val composed = composeMiddleware<MwS>(listOf(
@@ -46,9 +43,32 @@ class MiddlewareTest {
         assertEquals(listOf("a", "c"), calls)
     }
 
-    @Test
     fun loggerMiddlewareDoesNotThrow() {
         val m = loggerMiddleware<MwS>()
         m(MwBump(), MwS(), MwS(v = 1))
+    }
+}
+
+/** Registers every case of [MiddlewareTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerMiddlewareTest(suite: Suite) {
+    suite.add("mosaic-flux-compose/emptyComposeIsNoOp") {
+        MiddlewareTest().emptyComposeIsNoOp()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/singleMiddlewareReturnedVerbatim") {
+        MiddlewareTest().singleMiddlewareReturnedVerbatim()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/runsInOrder") {
+        MiddlewareTest().runsInOrder()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/isolatesThrows") {
+        MiddlewareTest().isolatesThrows()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/loggerMiddlewareDoesNotThrow") {
+        MiddlewareTest().loggerMiddlewareDoesNotThrow()
+        Verdict.Pass
     }
 }

@@ -1,6 +1,15 @@
 from __future__ import annotations
 
-import pytest
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    expect,
+    run_main,
+)
 
 from cil_bytecode_builder import (
     CILBranchKind,
@@ -28,10 +37,12 @@ def test_encode_ldc_i4_uses_compact_forms() -> None:
 
 
 def test_encode_ldc_i4_rejects_values_outside_int32() -> None:
-    with pytest.raises(CILBuilderError, match="outside int32 range"):
-        encode_ldc_i4(2**31)
-    with pytest.raises(CILBuilderError, match="outside int32 range"):
-        encode_i4(-(2**31) - 1)
+    expect(lambda: encode_ldc_i4(2**31)).to_raise(
+        CILBuilderError, "outside int32 range"
+    )
+    expect(lambda: encode_i4(-(2**31) - 1)).to_raise(
+        CILBuilderError, "outside int32 range"
+    )
 
 
 def test_encode_local_and_argument_slots() -> None:
@@ -53,25 +64,30 @@ def test_encode_local_and_argument_slots() -> None:
 
 
 def test_indexed_helpers_reject_slots_outside_uint16() -> None:
-    with pytest.raises(CILBuilderError, match="outside uint16 range"):
-        encode_ldloc(-1)
-    with pytest.raises(CILBuilderError, match="outside uint16 range"):
-        encode_starg(65536)
+    expect(lambda: encode_ldloc(-1)).to_raise(
+        CILBuilderError, "outside uint16 range"
+    )
+    expect(lambda: encode_starg(65536)).to_raise(
+        CILBuilderError, "outside uint16 range"
+    )
 
 
 def test_metadata_token_encoding() -> None:
     assert encode_metadata_token(0x0A000001) == bytes([0x01, 0x00, 0x00, 0x0A])
-    with pytest.raises(CILBuilderError, match="outside uint32 range"):
-        encode_metadata_token(2**32)
+    expect(lambda: encode_metadata_token(2**32)).to_raise(
+        CILBuilderError, "outside uint32 range"
+    )
 
 
 def test_builder_rejects_invalid_opcode_values() -> None:
     builder = CILBytecodeBuilder()
 
-    with pytest.raises(CILBuilderError, match="outside uint8 range"):
-        builder.emit_opcode(0x100)
-    with pytest.raises(CILBuilderError, match="outside uint8 range"):
-        builder.emit_token_instruction(-1, 0x06000001)
+    expect(lambda: builder.emit_opcode(0x100)).to_raise(
+        CILBuilderError, "outside uint8 range"
+    )
+    expect(lambda: builder.emit_token_instruction(-1, 0x06000001)).to_raise(
+        CILBuilderError, "outside uint8 range"
+    )
 
 
 def test_builder_emits_arithmetic_method_body() -> None:
@@ -173,20 +189,25 @@ def test_branch_can_be_forced_long() -> None:
 
 
 def test_builder_rejects_label_errors() -> None:
-    with pytest.raises(CILBuilderError, match="label must not be empty"):
-        CILBytecodeBuilder().mark("")
-    with pytest.raises(CILBuilderError, match="branch label must not be empty"):
-        CILBytecodeBuilder().emit_branch(CILBranchKind.ALWAYS, "")
-    with pytest.raises(CILBuilderError, match="unknown label"):
-        CILBytecodeBuilder().emit_branch(CILBranchKind.ALWAYS, "missing").assemble()
-    with pytest.raises(CILBuilderError, match="unknown branch kind"):
-        CILBytecodeBuilder().emit_branch("maybe", "target")  # type: ignore[arg-type]
+    expect(lambda: CILBytecodeBuilder().mark("")).to_raise(
+        CILBuilderError, "label must not be empty"
+    )
+    expect(
+        lambda: CILBytecodeBuilder().emit_branch(CILBranchKind.ALWAYS, "")
+    ).to_raise(CILBuilderError, "branch label must not be empty")
+    expect(
+        lambda: (
+            CILBytecodeBuilder().emit_branch(CILBranchKind.ALWAYS, "missing").assemble()
+        )
+    ).to_raise(CILBuilderError, "unknown label")
+    expect(
+        lambda: CILBytecodeBuilder().emit_branch("maybe", "target")  # type: ignore[arg-type]
+    ).to_raise(CILBuilderError, "unknown branch kind")
 
     builder = CILBytecodeBuilder()
     builder.mark("same")
     builder.mark("same")
-    with pytest.raises(CILBuilderError, match="duplicate label"):
-        builder.assemble()
+    expect(builder.assemble).to_raise(CILBuilderError, "duplicate label")
 
 
 def test_fluent_helpers_return_builder() -> None:
@@ -207,3 +228,27 @@ def test_fluent_helpers_return_builder() -> None:
     assert builder.assemble() == bytes(
         [0x00, 0x25, 0x02, 0x10, 0x00, 0x59, 0x5A, 0x5B, 0x2A]
     )
+
+
+def _wrap_test(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all CIL bytecode builder tests into ``suite``."""
+    for name, obj in list(globals().items()):
+        if name.startswith("test_") and callable(obj):
+            suite.add(f"builder/{name}", _wrap_test(obj))
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

@@ -25,6 +25,16 @@
       "note": "one checked three-input majority definition is emitted as dependency-free Rust, Go, Python, TypeScript, C and C++ (#20837); verify.py regenerates each file byte for byte, runs all eight inputs in every lane and was run for this page, with 8/8 in all six lanes"
     },
     {
+      "badge": "Tested",
+      "path": "code/packages/rust/warrant-grammar/tests/profile_hardware.rs",
+      "note": "VER04w slice 2 teaches the Rust parser the hardware profile and the Bits<N> type (width 1 to 16) and refuses such documents by default in every non-hardware entry point (#21496); with hardware_lane_gate.rs and the corpus generator's hardware_refused.rs, 23, 26 and 4 tests pass, run for this page. This test covers the parser slice only; checking, evaluation and circuit building for Bits landed in later slices with their own tests (#21526, #21537, #21591), not re-run for this page"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/scripts/warrant_negctl.py",
+      "note": "a pure accounting value for bounded stdout and stderr reads by a capture parent (VER04x, #21395); it performs no I/O. The test_warrant_negctl.py suite, 94 tests, passes and was run for this page"
+    },
+    {
       "badge": "Planned",
       "path": "code/specs/VER-BACKLOG.d/warrant-adl.md",
       "note": "algorithm to idiomatic code in every lane is the VER33 draft and its backlog queue; only two bounded emitter examples exist (a three-input majority and one Twig branch predicate), and general generation is not implemented"
@@ -35,7 +45,8 @@
   "how": [
     "A claim is written in a small .warrant language (VER04) with a grammar-driven parser. A Rust generator turns the models into a portable corpus of vectors, and an independent Python oracle (#19499) re-derives the same corpus so the generator is not marking its own homework.",
     "Each language lane re-enumerates the finite input domains on its own and compares input and expected-output digests with the Rust corpus. The ct-compare pilot corpus is 572,109 cases, and each lane also runs 8 negative controls that must be caught. A shared 461-case conformance kit gates any new lane.",
-    "Corpus v2 adds binding and session-observation work. The Python lane executes all 176 shared binding vectors (#20952) and the TypeScript lane has a generic observed runner that loads bound exports and runs examples, suites and fault controls (#20966). Specifications for a source-bound real-session handoff (VER04u, #21354) and guardian byte capture (VER04v, #21379) say what a verifier must prove before a real SDK session counts as evidence.",
+    "Corpus v2 adds binding and session-observation work. The Python lane executes all 176 shared binding vectors (#20952) and the TypeScript lane has a generic observed runner that loads bound exports and runs examples, suites and fault controls (#20966). Specifications for a source-bound real-session handoff (VER04u, #21354) and guardian byte capture (VER04v, #21379) say what a verifier must prove before a real SDK session counts as evidence, and a parent-side read-accounting value for that capture is implemented as a private helper (VER04x, #21395).",
+    "A hardware profile for Warrant (VER04w) adds a fixed-width Bits<N> type for describing small CPU state, which the Ingot chip family needs. The Rust parser reads `profile hardware` and Bits<1> to Bits<16>, and every ordinary entry point refuses such a document with W0809 so it cannot enter a corpus by accident (#21496); a spec-only slice came first (#21397). The Bits<N> checker (#21526), evaluator (#21537) and bit-blaster (#21591, warrant-bitblast) have since landed. A further profile, VER04y, adds `machine` and `refines` declarations (the transition-system and refinement claims Ingot-4 needs): its specification (#21595) and parser slice (#21629) are on main, the parser reads them and every non-hardware entry point refuses them, and the hw-proof refine driver was generalised to take a transition system (#21724). The checker, evaluator and Warrant-to-hw-proof glue for machines are not built, so no refines claim is checked yet.",
     "ca-assurance-report derives the report from the evidence manifests. Run on logic-gates with no flags, it fails closed on 9 static attestations that no tool re-runs.",
     "Warrant models can also be emitted as source. A three-input majority definition is emitted in six languages and verified end to end (#20837). A first Twig component, a branch-consequence predicate for refinement narrowing, uses the same route and, per its PR description, runs 8 Boolean inputs and 25 integer witnesses in each lane (#21127); that run was not repeated for this page.",
     "typescript/warrant-compiler is a zero-dependency parser, type checker, evaluator and claim verifier that can run in a browser."
@@ -62,10 +73,11 @@
   "limitations": [
     "Warrant compiles claims into evidence today, not into implementations. Generating idiomatic Rust, Python, TypeScript and Go from one algorithm is VER33 (a draft awaiting owner approval) and its backlog queue. Only two bounded emitter examples exist, the majority function and one Twig branch predicate, and production Twig bindings are not built. That is Planned work.",
     "The 572,109-case corpus is the ct-compare pilot. Other packages have Warrant claims, but they are not replayed by three lanes.",
-    "Of about 270 claims across 56 assurance_report.json files, 265 carry no assurance label, 3 are bounded and 1 is proved. The proved one is ct_eq_u64_soundness, a narrow DRAT certificate (recorded from the 2026-11-30 audit).",
+    "Of 304 claims across 63 assurance_report.json files (counted for this page), 300 have no proof object, 3 are labelled bounded(128) and 1 is labelled proved; all four are in ct-compare. The proved one is ct_eq_u64_soundness, a narrow DRAT certificate.",
     "The logic-gates verdict is report-only, and its BUILD passes --allow-unverified because the report still cites static attestations that no tool checks.",
     "The kernel-checked proofs of the logic gates (G-M1) are not on main; see the proof-kernel page.",
-    "Corpus v2 (VER04r) is in progress. The v1 corpus lane count is three, not every language lane. For v2, Python executes the 176 binding vectors and TypeScript has an observed runner; no Go v2 runner is on main. The real-session handoff (VER04u) and guardian byte capture (VER04v, VER04t) are specifications whose implementations are not merged, so CRC-only evidence does not show that a real SDK session ran the inputs.",
+    "Corpus v2 (VER04r) is in progress. The v1 corpus lane count is three, not every language lane. For v2, Python executes the 176 binding vectors and TypeScript has an observed runner; no Go v2 runner is on main. The real-session handoff (VER04u) and guardian byte capture (VER04v, VER04t) are specifications whose implementations are not merged, so CRC-only evidence does not show that a real SDK session ran the inputs. The VER04x accounting value does no reading, process handling or cleanup and has no provider integration or qualification.",
+    "Hardware support is partial. Bits<N> is parsed, type-checked, evaluated and bit-blasted for small models (warrant-bitblast checks the circuit against the evaluator), but no hardware model is replayed by any lane and hardware documents are refused by the corpus generator and the other lanes. VER04y `machine` and `refines` are specified and parsed only: the checker refuses a document that holds one (parsed but not yet checked), and the glue that would discharge a refines claim through the bit-blaster and hw-proof is not built.",
     "The model checks in CI cover abstract bounded integer and rational evaluator behaviour, for example for a Torch embedding package (#21329) and its normalization layers (#21362). They do not prove equivalence with the Python source, binary64 behaviour or the absence of general weaknesses."
   ],
   "timeline": [
@@ -118,6 +130,31 @@
       "pr": 21354,
       "date": "2026-12-13",
       "note": "Specification of the source-bound real-session handoff; guardian byte capture (VER04v) followed in #21379."
+    },
+    {
+      "pr": 21395,
+      "date": "2026-12-14",
+      "note": "Parent-side bounded read accounting for byte capture (VER04x), with its negative controls."
+    },
+    {
+      "pr": 21397,
+      "date": "2026-12-14",
+      "note": "VER04w: specification of the Warrant hardware profile and Bits<N>."
+    },
+    {
+      "pr": 21496,
+      "date": "2026-12-14",
+      "note": "VER04w slice 2: the Rust parser accepts the hardware profile, and other entry points refuse it."
+    },
+    {
+      "pr": 21595,
+      "date": "2026-12-15",
+      "note": "VER04y: specification of the Warrant machine profile and refines claims (specification only)."
+    },
+    {
+      "pr": 21629,
+      "date": "2026-12-15",
+      "note": "VER04y slice 2: the Rust parser accepts profile machine, machine and refines; other entry points refuse them."
     }
   ],
   "paths": [
@@ -141,6 +178,11 @@
     "code/specs/VER04t-warrant-bounded-byte-capture.md",
     "code/specs/VER04u-warrant-real-session-handoff.md",
     "code/specs/VER04v-warrant-guardian-byte-capture.md",
+    "code/specs/VER04w-warrant-bits.md",
+    "code/specs/VER04y-warrant-machine-refines.md",
+    "code/specs/VER04x-warrant-parent-read-accounting.md",
+    "code/specs/fixtures/warrant-profile-hardware-v1",
+    "code/scripts/warrant_negctl.py",
     "code/specs/TW06-warrant-refinement-consequence-seed.md"
   ],
   "builtFrom": [
@@ -153,5 +195,9 @@
   ],
   "posts": [
     "2026-12-10-evidence-that-computes-itself"
-  ]
+  ],
+  "measuredAt": {
+    "sha": "54041a5d0b5",
+    "date": "2026-12-17"
+  }
 }

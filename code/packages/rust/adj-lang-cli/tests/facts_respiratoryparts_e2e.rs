@@ -5,6 +5,12 @@
 //! the source's NCI SEER Training Modules citation, and abstains on a word that
 //! is not one of these respiratory parts (the stomach) — 0 model calls.
 
+#[path = "common/envelope.rs"]
+mod envelope;
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -13,13 +19,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_factst_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -279,7 +278,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
     let adj = std::fs::read_to_string(facts_stdlib().join("anatomy/respiratory-parts.adj"))
         .expect("read shipped respiratory-parts.adj");
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"Respiration is the sequence of events that results in the exchange of oxygen and carbon dioxide between the atmosphere and the body cells.\"\n    locator \"https://training.seer.cancer.gov/anatomy/respiratory/\"\n    trust authoritative"
         ),
         "the envelope carries the module's definition of respiration, verbatim"

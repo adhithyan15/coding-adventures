@@ -7,6 +7,10 @@
 //! the definition's citation + trust tier in the `derived` section (the auditable
 //! answer). The two formulas INVERT: 60 / 3 = 20, and 20 * 3 = 60.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -17,13 +21,6 @@ fn shipped_density_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/physics/density.adj")
         .canonicalize()
         .expect("shipped density.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_dens_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
