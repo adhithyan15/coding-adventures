@@ -32,7 +32,9 @@ import { parseActivity, parseOpenPrs, type ActivityContext } from "./activity.ts
 import { readLessons, repoLessonIo } from "./lessons.ts";
 import { LINES } from "./model.ts";
 import { NOW_BUILDING_PAGE } from "./now-building-page.ts";
-import { NOW_BUILDING_LIMITS as L, NOW_BUILDING_MAX_BYTES, byteLength, clip, fill, renderNowBuilding } from "./render-activity.ts";
+import { parsePageModel } from "./page-model.ts";
+import { FACTORY_MAX_BYTES, NOW_BUILDING_COMPACT_MAX_BYTES } from "./now-building-budget.ts";
+import { NOW_BUILDING_LIMITS as L, NOW_BUILDING_MAX_BYTES, byteLength, clip, fill, renderNowBuilding, renderRecentLessons } from "./render-activity.ts";
 import { renderPage } from "./render-pages.ts";
 import { loadSiteCss } from "./site-styles.ts";
 import { loadStats } from "./stats.ts";
@@ -187,5 +189,68 @@ describe("the real feed shape", () => {
     const dropped = candidates.filter(item => !shown.includes(item.pr));
     expect(dropped.length).toBeGreaterThan(0);
     for (const item of dropped) expect(day(item.pr)).toBeLessThanOrEqual(oldestShown);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// /factory/ (the front page) has a byte budget too.
+//
+// Lighthouse scores /factory/ on document bytes and the gate needs 0.97, which
+// the page only reached with no headroom (53 KB, then 64 KB once the feed grew).
+// The compact "Now building" block and the capped "Recently learned" list are
+// the only parts of the page that grow with repository activity, so bounding
+// them bounds the page.  The rest (charts, tables, prose) changes only by hand
+// or by one monthly point.
+// ---------------------------------------------------------------------------
+
+const factoryPage = parsePageModel(JSON.parse(await readFile(resolve(here, "data/pages/factory.page"), "utf8")), "factory.page");
+
+/** A feed with the lesson fields at their widest (400 characters, 500 later citations). */
+function hostileLessonFeed(item: (i: number) => { title: string; products: string[]; ids: { id: string; path: string | null }[] }): unknown {
+  const feed = hostileFeed(500, item) as { lessons: unknown };
+  feed.lessons = {
+    added: MAX_INT, withChange: MAX_INT, sharePercent: 100, laterCitations: MAX_INT,
+    items: Array.from({ length: 400 }, (_, i) => ({
+      file: `lesson-${i}`, title: LONG, category: "c".repeat(40), date: "2026-12-13", pr: MAX_INT - i,
+      change: { files: MAX_INT, kinds: [], text: LONG, withChange: true },
+      appliedLater: Array.from({ length: 500 }, (_, j) => MAX_INT - j),
+    })),
+  };
+  return feed;
+}
+
+describe("the /factory/ size bound", () => {
+  for (const [name, item] of [["maximal fields", wide], ["near-limit rows", nearLimit], ["many tiny rows", tiny]] as const) {
+    it(`holds for ${name}`, () => {
+      const activity: ActivityContext = { data: parseActivity(hostileLessonFeed(item)), openPrs: parseOpenPrs(hostileOpenPrs(LONG)) };
+      const page = renderPage(factoryPage, { css, stats, ci, lessons, activity });
+      expect(byteLength(page)).toBeLessThanOrEqual(FACTORY_MAX_BYTES);
+      // Nothing is lost: the full feed is linked, and the cut is announced.
+      expect(page).toContain('href="/coding-adventures/factory/now-building/"');
+      expect(page).toContain("more merged in this window.");
+    });
+  }
+
+  it("keeps the compact Now building fragment under its own bound", () => {
+    for (const item of [wide, nearLimit, tiny]) {
+      const data = parseActivity(hostileLessonFeed(item));
+      expect(byteLength(renderNowBuilding({ data, openPrs: null }, "now-building", 2))).toBeLessThanOrEqual(NOW_BUILDING_COMPACT_MAX_BYTES);
+    }
+  });
+
+  it("shows at most the compact number of lines, changes per line and backlog rows", () => {
+    const out = renderNowBuilding({ data: parseActivity(hostileLessonFeed(tiny)), openPrs: null }, "now-building", 2);
+    expect((out.match(/<h3 id="activity-/g) ?? []).length).toBe(L.compactGroups);
+    expect((out.match(/<li><a href="[^"]*\/pull\//g) ?? []).length).toBeLessThanOrEqual(L.compactGroups * 2);
+    expect(out).not.toContain('id="open-prs"');
+  });
+
+  it("clips lessons on a capped list but keeps the full text on the uncapped one", () => {
+    const data = parseActivity(hostileLessonFeed(tiny));
+    const capped = renderRecentLessons(3, { data, openPrs: null });
+    expect((capped.match(/<li><a href="[^"]*lessons\.d\//g) ?? []).length).toBe(3);
+    expect(capped).not.toContain(LONG.replaceAll("&", "&amp;"));
+    expect(capped).toContain("+497 more");
+    expect(renderRecentLessons(null, { data, openPrs: null })).toContain(LONG.replaceAll("&", "&amp;"));
   });
 });

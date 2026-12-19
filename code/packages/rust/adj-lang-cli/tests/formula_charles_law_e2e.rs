@@ -8,6 +8,10 @@
 //! `derived` section (the auditable answer). The four readings all turn on the same
 //! conserved cross-product V₁T₂ = V₂T₁ = 12, around V₁=2, T₁=4, V₂=3, T₂=6.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,13 +22,6 @@ fn shipped_charles_law_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/chemistry/charles-law.adj")
         .canonicalize()
         .expect("shipped charles-law.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_charles_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

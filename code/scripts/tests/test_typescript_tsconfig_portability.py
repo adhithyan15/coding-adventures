@@ -619,7 +619,9 @@ console.log(prose, nested);
         # so tsconfig.json emits dist/index.js from src/ only.
         # +1: unix-history-simulator reads its shared JSON fixture via Node fs/path/url APIs in tests; shipped src stays Node-API-free.
         # +1: board-vm-client's Node TCP adapter and node:test suite use Node APIs.
-        self.assertEqual(summary.node_api_projects, 92)
+        # -1: sql-csv-source reads tables through an injected CsvTableReader
+        # instead of node:fs, so neither src nor tests use Node APIs.
+        self.assertEqual(summary.node_api_projects, 91)
         # +1: script-ductus owns `@types/node` directly, because its tests
         # read the shipped fonts off disk to verify the pen paths.
         # +1: chief-of-staff-channel-store owns the test-only Node provider.
@@ -659,7 +661,8 @@ console.log(prose, nested);
         # into tsconfig.test.json (shipped src uses no Node APIs).
         # +1: unix-history-simulator directly owns @types/node for its test fixture reader.
         # +1: board-vm-client owns its Node compiler types for the TCP adapter.
-        self.assertEqual(summary.node_provider_projects, 92)
+        # -1: see node_api_projects -- sql-csv-source no longer uses Node APIs.
+        self.assertEqual(summary.node_provider_projects, 91)
         self.assertEqual(summary.missing_node_provider_projects, 0)
         self.assertEqual(summary.stale_node_provider_locks, 0)
         # 0: matrix-rust-napi's lock exemption is retired; it commits a lock.

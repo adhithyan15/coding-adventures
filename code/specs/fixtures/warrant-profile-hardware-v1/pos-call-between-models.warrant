@@ -1,0 +1,4 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model inc(a: Bits<12>) -> Bits<12> = a + bits<12>(1)
+  model twice(a: Bits<12>) -> Bits<12> = inc(inc(a))

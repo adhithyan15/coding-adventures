@@ -1,0 +1,874 @@
+{
+  "evidence_seed": "5498692050031166798",
+  "module": "logic_engine",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "fd6be44bb8b1a75b5c8b1688e5d0d088ea46f03046a0007c801dcec397dd89d5",
+  "spec": "code/specs/logic-engine.warrant",
+  "spec_sha256": "4af9446c425a0e2e2fdca5bfa629abe58ace198167974954a72389e367362fcc",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/facts_0",
+      "kind": "example",
+      "op": "sld_facts_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/facts_1",
+      "kind": "example",
+      "op": "sld_facts_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/facts_2",
+      "kind": "example",
+      "op": "sld_facts_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/facts_3",
+      "kind": "example",
+      "op": "sld_facts_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/facts_4",
+      "kind": "example",
+      "op": "sld_facts_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/facts_5",
+      "kind": "example",
+      "op": "sld_facts_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/facts_6",
+      "kind": "example",
+      "op": "sld_facts_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/facts_7",
+      "kind": "example",
+      "op": "sld_facts_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/facts_huge",
+      "kind": "example",
+      "op": "sld_facts_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/rules_0",
+      "kind": "example",
+      "op": "sld_rules_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/rules_1",
+      "kind": "example",
+      "op": "sld_rules_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/rules_2",
+      "kind": "example",
+      "op": "sld_rules_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/rules_3",
+      "kind": "example",
+      "op": "sld_rules_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/rules_4",
+      "kind": "example",
+      "op": "sld_rules_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/rules_5",
+      "kind": "example",
+      "op": "sld_rules_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/rules_6",
+      "kind": "example",
+      "op": "sld_rules_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/rules_huge",
+      "kind": "example",
+      "op": "sld_rules_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/negation_0",
+      "kind": "example",
+      "op": "sld_negation_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/negation_1",
+      "kind": "example",
+      "op": "sld_negation_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/negation_2",
+      "kind": "example",
+      "op": "sld_negation_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/negation_3",
+      "kind": "example",
+      "op": "sld_negation_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/negation_4",
+      "kind": "example",
+      "op": "sld_negation_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/negation_huge",
+      "kind": "example",
+      "op": "sld_negation_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/limits_0",
+      "kind": "example",
+      "op": "sld_limits_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/limits_1",
+      "kind": "example",
+      "op": "sld_limits_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/limits_2",
+      "kind": "example",
+      "op": "sld_limits_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/limits_3",
+      "kind": "example",
+      "op": "sld_limits_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/limits_4",
+      "kind": "example",
+      "op": "sld_limits_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/limits_5",
+      "kind": "example",
+      "op": "sld_limits_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/limits_huge",
+      "kind": "example",
+      "op": "sld_limits_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/dag_0",
+      "kind": "example",
+      "op": "dag_queries_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/dag_1",
+      "kind": "example",
+      "op": "dag_queries_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/dag_2",
+      "kind": "example",
+      "op": "dag_queries_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/dag_3",
+      "kind": "example",
+      "op": "dag_queries_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/dag_4",
+      "kind": "example",
+      "op": "dag_queries_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/logic_engine/example/dag_huge",
+      "kind": "example",
+      "op": "dag_queries_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 8,
+      "claim": "facts_law",
+      "demoted": [],
+      "discarded": 57,
+      "domain": "c: Nat set(65)",
+      "id": "warrant/logic_engine/exhaustive/facts_law",
+      "kind": "exhaustive",
+      "op": "sld_facts_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "facts_law",
+      "discarded": 28960,
+      "equal_cases": 0,
+      "id": "warrant/logic_engine/property/facts_law",
+      "kind": "property",
+      "op": "sld_facts_bytes",
+      "seed": "1977363041676678840",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 826,
+      "claim": "facts_law",
+      "id": "warrant/logic_engine/fuzz/facts_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "sld_facts_bytes",
+      "seed": "11099929346813556006",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 7,
+      "claim": "rules_law",
+      "demoted": [],
+      "discarded": 58,
+      "domain": "c: Nat set(65)",
+      "id": "warrant/logic_engine/exhaustive/rules_law",
+      "kind": "exhaustive",
+      "op": "sld_rules_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "rules_law",
+      "discarded": 34185,
+      "equal_cases": 0,
+      "id": "warrant/logic_engine/property/rules_law",
+      "kind": "property",
+      "op": "sld_rules_bytes",
+      "seed": "1967025890214253561",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 801,
+      "claim": "rules_law",
+      "id": "warrant/logic_engine/fuzz/rules_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "sld_rules_bytes",
+      "seed": "3299318511068540257",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 5,
+      "claim": "negation_law",
+      "demoted": [],
+      "discarded": 60,
+      "domain": "c: Nat set(65)",
+      "id": "warrant/logic_engine/exhaustive/negation_law",
+      "kind": "exhaustive",
+      "op": "sld_negation_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "negation_law",
+      "discarded": 49765,
+      "equal_cases": 0,
+      "id": "warrant/logic_engine/property/negation_law",
+      "kind": "property",
+      "op": "sld_negation_bytes",
+      "seed": "2206179794337619240",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 614,
+      "claim": "negation_law",
+      "id": "warrant/logic_engine/fuzz/negation_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "sld_negation_bytes",
+      "seed": "3727641907695686630",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 6,
+      "claim": "limits_law",
+      "demoted": [],
+      "discarded": 59,
+      "domain": "c: Nat set(65)",
+      "id": "warrant/logic_engine/exhaustive/limits_law",
+      "kind": "exhaustive",
+      "op": "sld_limits_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "limits_law",
+      "discarded": 40632,
+      "equal_cases": 0,
+      "id": "warrant/logic_engine/property/limits_law",
+      "kind": "property",
+      "op": "sld_limits_bytes",
+      "seed": "8892985936549689960",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 566,
+      "claim": "limits_law",
+      "id": "warrant/logic_engine/fuzz/limits_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "sld_limits_bytes",
+      "seed": "4535302898450668639",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 5,
+      "claim": "dag_law",
+      "demoted": [],
+      "discarded": 60,
+      "domain": "c: Nat set(65)",
+      "id": "warrant/logic_engine/exhaustive/dag_law",
+      "kind": "exhaustive",
+      "op": "dag_queries_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "dag_law",
+      "discarded": 50577,
+      "equal_cases": 0,
+      "id": "warrant/logic_engine/property/dag_law",
+      "kind": "property",
+      "op": "dag_queries_bytes",
+      "seed": "15520170029218149268",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 901,
+      "claim": "dag_law",
+      "id": "warrant/logic_engine/fuzz/dag_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "dag_queries_bytes",
+      "seed": "15532357631653797260",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "dag_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/example/dag_queries_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "dag_queries_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "dag_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/example/dag_queries_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "dag_queries_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "dag_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/exhaustive/dag_queries_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "dag_queries_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "dag_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/exhaustive/dag_queries_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "dag_queries_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "dag_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/property/dag_queries_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "dag_queries_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "dag_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/property/dag_queries_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "dag_queries_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "dag_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/fuzz/dag_queries_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "dag_queries_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "dag_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/fuzz/dag_queries_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "dag_queries_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "facts_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/example/sld_facts_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_facts_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "facts_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/example/sld_facts_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_facts_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "facts_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/exhaustive/sld_facts_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_facts_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "facts_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/exhaustive/sld_facts_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_facts_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "facts_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/property/sld_facts_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_facts_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "facts_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/property/sld_facts_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_facts_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "facts_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/fuzz/sld_facts_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_facts_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "facts_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/fuzz/sld_facts_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_facts_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "limits_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/example/sld_limits_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_limits_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "limits_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/example/sld_limits_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_limits_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "limits_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/exhaustive/sld_limits_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_limits_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "limits_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/exhaustive/sld_limits_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_limits_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "limits_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/property/sld_limits_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_limits_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "limits_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/property/sld_limits_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_limits_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "limits_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/fuzz/sld_limits_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_limits_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "limits_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/fuzz/sld_limits_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_limits_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "negation_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/example/sld_negation_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_negation_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "negation_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/example/sld_negation_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_negation_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "negation_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/exhaustive/sld_negation_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_negation_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "negation_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/exhaustive/sld_negation_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_negation_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "negation_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/property/sld_negation_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_negation_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "negation_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/property/sld_negation_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_negation_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "negation_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/fuzz/sld_negation_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_negation_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "negation_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/fuzz/sld_negation_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_negation_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "rules_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/example/sld_rules_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_rules_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "rules_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/example/sld_rules_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_rules_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "rules_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/exhaustive/sld_rules_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_rules_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "rules_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/exhaustive/sld_rules_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_rules_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "rules_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/property/sld_rules_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_rules_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "rules_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/property/sld_rules_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_rules_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "rules_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/logic_engine/negctl/fuzz/sld_rules_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "sld_rules_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "rules_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/logic_engine/negctl/fuzz/sld_rules_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "sld_rules_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}

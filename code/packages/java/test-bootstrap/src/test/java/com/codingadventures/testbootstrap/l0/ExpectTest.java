@@ -1,18 +1,17 @@
 package com.codingadventures.testbootstrap.l0;
 
+import com.codingadventures.testbootstrap.support.Cases;
 import static com.codingadventures.testbootstrap.l0.Expect.expect;
 import static com.codingadventures.testbootstrap.l0.Expect.expectThrown;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
 
 import java.math.BigDecimal;
 import java.math.BigInteger;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.Test;
 
-class ExpectTest {
+public class ExpectTest {
 
-  @Test
   void identityAndDeepEqualityMatchers() {
     expect(42).toBe(42);
     expect("abc").not().toBe("xyz");
@@ -35,7 +34,6 @@ class ExpectTest {
     assertThrows(BootstrapAssertionError.class, () -> expect(List.of(1)).toEqual(List.of(2)));
   }
 
-  @Test
   void booleanNullAndTruthinessMatchers() {
     expect(null).toBeNull();
     expect("x").toBeNotNull();
@@ -69,7 +67,6 @@ class ExpectTest {
     assertThrows(BootstrapAssertionError.class, () -> expect(true).toBeFalse());
   }
 
-  @Test
   void numericOrderingAndCloseToMatchers() {
     expect(10).toBeGreaterThan(5);
     expect(10L).toBeGreaterThanOrEqual(10);
@@ -86,7 +83,6 @@ class ExpectTest {
     assertThrows(BootstrapAssertionError.class, () -> expect(2.0).toBeCloseTo(1.0));
   }
 
-  @Test
   void collectionLengthInstanceAndThrowMatchers() {
     expect("hello world").toContain("world");
     expect(List.of(1, 2, 3)).toContain(2);
@@ -138,5 +134,17 @@ class ExpectTest {
                     })
                 .toThrow("missing"));
     assertThrows(BootstrapAssertionError.class, () -> expect("not a lambda").toThrow());
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code ExpectTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("ExpectTest.identityAndDeepEqualityMatchers", () -> new ExpectTest().identityAndDeepEqualityMatchers());
+    cases.add("ExpectTest.booleanNullAndTruthinessMatchers", () -> new ExpectTest().booleanNullAndTruthinessMatchers());
+    cases.add("ExpectTest.numericOrderingAndCloseToMatchers", () -> new ExpectTest().numericOrderingAndCloseToMatchers());
+    cases.add("ExpectTest.collectionLengthInstanceAndThrowMatchers", () -> new ExpectTest().collectionLengthInstanceAndThrowMatchers());
   }
 }

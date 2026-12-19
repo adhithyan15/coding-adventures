@@ -1,3 +1,5 @@
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+
 layout.buildDirectory = file("gradle-build")
 
 plugins {
@@ -22,40 +24,46 @@ tasks.withType<JavaCompile> {
 
 dependencies {
     testImplementation("com.codingadventures:test-bootstrap:0.5.0")
-    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
+    testImplementation("com.codingadventures:json-value")
 }
 
+// Tests are a test-bootstrap L0 suite with a main(), not a JUnit discovery run.
 val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
     dependsOn(tasks.testClasses)
     classpath = sourceSets["test"].runtimeClasspath
     mainClass.set("com.codingadventures.dertlv.DerTlvTest")
     outputs.upToDateWhen { false }
-    finalizedBy(tasks.jacocoTestReport)
 }
 
 tasks.test {
     enabled = false
     dependsOn(runTests)
-    finalizedBy(tasks.jacocoTestReport)
 }
 
 jacoco {
     toolVersion = "0.8.12"
 }
 
+// Attach the JaCoCo agent to the JavaExec run (the `test` task no longer runs
+// anything, so the default jacoco hook on it would record nothing).
 jacoco.applyTo(runTests.get())
+runTests.configure {
+    extensions.configure<JacocoTaskExtension> {
+        destinationFile = layout.buildDirectory.file("jacoco/runTests.exec").get().asFile
+    }
+}
 
 tasks.jacocoTestReport {
     dependsOn(runTests)
-    executionData.setFrom(runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile)
-    reports {
-        xml.required.set(true)
-        html.required.set(true)
-    }
+    executionData(runTests)
+    reports { xml.required.set(true); html.required.set(true) }
 }
 
 tasks.jacocoTestCoverageVerification {
     dependsOn(tasks.jacocoTestReport)
+    executionData(runTests)
     executionData.setFrom(runTests.get().extensions.getByType<JacocoTaskExtension>().destinationFile)
     violationRules {
         rule {

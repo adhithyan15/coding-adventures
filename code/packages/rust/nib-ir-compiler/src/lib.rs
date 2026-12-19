@@ -710,6 +710,12 @@ impl Compiler {
             self.unsupported("call without a function name".to_string());
             return;
         };
+        // NIB00 N17 (14a) / N12: a built-in is never a call.  There is no
+        // `_fn_lo` to call, so it is inlined here or refused.
+        if matches!(function_name.as_str(), "lo" | "hi" | "widen" | "digit") {
+            self.emit_builtin(&function_name, node, dest, locals);
+            return;
+        }
         let param_types = self
             .fn_params
             .get(&function_name)
@@ -725,6 +731,50 @@ impl Compiler {
         );
         if dest != REG_RETURN {
             self.copy_register(dest, REG_RETURN);
+        }
+    }
+
+    /// Inline one NIB00 N17 conversion built-in (decision 14a).
+    ///
+    /// ```text
+    /// widen(x)  u4 -> u8    copy            (zero-extension: same integer)
+    /// digit(x)  bcd -> u4   copy            (the digit 0..9 is already a u4)
+    /// lo(x)     u8 -> u4    and x, 15       (x mod 16)
+    /// hi(x)     u8 -> u4    REFUSED         (needs a right shift; this IR has none)
+    /// ```
+    ///
+    /// N12 lets a target that cannot lower a built-in refuse it, which is what
+    /// `hi` does here, with a clean error rather than a call to a function that
+    /// does not exist.
+    fn emit_builtin(&mut self, name: &str, node: &GrammarASTNode, dest: usize, locals: &Locals) {
+        if name == "hi" {
+            self.unsupported(
+                "built-in `hi` (NIB00 N17) needs a shift, which this IR does not have".to_string(),
+            );
+            return;
+        }
+        let args = call_arguments(node);
+        let [arg] = args.as_slice() else {
+            self.unsupported(format!("built-in `{name}` takes exactly 1 argument"));
+            return;
+        };
+        let param_ty = if name == "widen" {
+            NibType::U4
+        } else if name == "digit" {
+            NibType::Bcd
+        } else {
+            NibType::U8
+        };
+        let value = self.eval(arg, locals, &param_ty);
+        if name == "lo" {
+            let mask = self.alloc_temp();
+            self.emit(
+                IrOp::LoadImm,
+                vec![IrOperand::Register(mask), IrOperand::Immediate(15)],
+            );
+            self.emit_regs(IrOp::And, dest, value, mask);
+        } else {
+            self.copy_register(dest, value);
         }
     }
 
@@ -993,7 +1043,7 @@ mod tests {
 
     #[test]
     fn compiles_functions_and_returns() {
-        let typed = check_source("fn answer() -> u4 { return 7; }");
+        let typed = check_source("fn answer() -> u4 { return 7; } fn main() { }");
         assert!(typed.ok, "type check failed: {:?}", typed.errors);
         let result = compile_nib(typed.typed_ast, release_config());
         assert!(result.program.instructions.iter().any(|instruction| {
@@ -1014,9 +1064,76 @@ mod tests {
     }
 
     #[test]
+    fn builtins_are_inlined_and_never_called() {
+        for src in [
+            "fn main() -> u8 { let x: u8 = 0xAB; let a: u4 = lo(x); return 1; }",
+            "fn main() -> u8 { let x: u4 = 7; let a: u8 = widen(x); return 1; }",
+            "fn main() -> u8 { let x: bcd = 7; let a: u4 = digit(x); return 1; }",
+            "fn main() -> u8 { let a: u4 = lo(widen(lo(0xFF))); return 1; }",
+        ] {
+            let result = compile(src).expect(src);
+            let builtin_calls = result
+                .program
+                .instructions
+                .iter()
+                .filter(|i| {
+                    i.opcode == IrOp::Call
+                        && matches!(&i.operands[..], [IrOperand::Label(l)]
+                            if ["lo", "hi", "widen", "digit"]
+                                .iter()
+                                .any(|n| l == &format!("_fn_{n}")))
+                })
+                .count();
+            assert_eq!(builtin_calls, 0, "{src}");
+        }
+        let lo = ops("fn main() -> u8 { let x: u8 = 0xAB; let a: u4 = lo(x); return 1; }");
+        assert!(lo.contains(&IrOp::And));
+        let widen = ops("fn main() -> u8 { let x: u4 = 7; let a: u8 = widen(x); return 1; }");
+        assert!(!widen.contains(&IrOp::And));
+    }
+
+    #[test]
+    fn lo_masks_with_fifteen() {
+        let result =
+            compile("fn main() -> u8 { let x: u8 = 0xAB; let a: u4 = lo(x); return 1; }").unwrap();
+        let instrs = &result.program.instructions;
+        let and_at = instrs.iter().position(|i| i.opcode == IrOp::And).unwrap();
+        let mask_reg = match &instrs[and_at].operands[2] {
+            IrOperand::Register(r) => *r,
+            other => panic!("{other:?}"),
+        };
+        assert!(instrs[..and_at].iter().any(|i| i.opcode == IrOp::LoadImm
+            && i.operands == vec![IrOperand::Register(mask_reg), IrOperand::Immediate(15)]));
+    }
+
+    #[test]
+    fn hi_is_a_clean_refusal_not_a_call_or_a_panic() {
+        let error = compile("fn main() -> u8 { let x: u8 = 0xAB; let a: u4 = hi(x); return 1; }")
+            .unwrap_err();
+        assert!(
+            error.message.contains("`hi`") && error.message.contains("shift"),
+            "{error}"
+        );
+        // A nested use is refused too.
+        assert!(compile("fn main() -> u8 { return widen(hi(0xAB)); }").is_err());
+    }
+
+    #[test]
+    fn a_builtin_with_the_wrong_arity_on_an_unchecked_tree_is_an_error() {
+        let typed = check_source("fn main() -> u8 { let a: u4 = lo(); return 1; }").typed_ast;
+        assert!(try_compile_nib(typed, release_config()).is_err());
+    }
+
+    #[test]
     fn while_loops_are_an_error_not_dropped() {
-        let error =
-            compile("fn main() { let x: u4 = 1; while x < 3 { x = x +% 1; } }").unwrap_err();
+        // NIB00 v1 refuses `while` (`nib.E25-not-in-v1`), so the checker's
+        // verdict is "not ok"; the lowering's own refusal is the backstop for a
+        // tree that reaches it unchecked, and is what is pinned here.
+        let source = "fn main() { let x: u4 = 1; while x < 3 { x = x +% 1; } }";
+        let checked = check_source(source);
+        assert!(!checked.ok);
+        assert!(checked.errors[0].message.starts_with("nib.E25-not-in-v1"));
+        let error = try_compile_nib(checked.typed_ast, release_config()).unwrap_err();
         assert!(error.message.contains("while_stmt"), "{error}");
     }
 
@@ -1049,8 +1166,19 @@ mod tests {
 
     #[test]
     fn a_for_bound_that_does_not_fit_the_loop_type_is_an_error() {
-        let error = compile("fn main() { for i: u4 in 0..16 { } }").unwrap_err();
-        assert!(error.message.contains("does not fit"), "{error}");
+        // The type checker refuses it first (`nib.E01-literal-range`), so the
+        // IR compiler never sees the program.
+        let checked = check_source("fn main() { for i: u4 in 0..16 { } }");
+        assert!(!checked.ok);
+        assert!(
+            checked
+                .errors
+                .iter()
+                .any(|e| e.message.contains("nib.E01-literal-range")
+                    && e.message.contains("does not fit")),
+            "{:?}",
+            checked.errors
+        );
         assert!(compile("fn main() { for i: u8 in 0..16 { } }").is_ok());
     }
 
@@ -1151,9 +1279,16 @@ mod tests {
             wrap_mask_of("fn main() { let a: u8 = 1; let r: u8 = a +% 1; }"),
             255
         );
-        assert_eq!(
-            wrap_mask_of("fn main() { let a: bcd = 1; let r: bcd = a +% 1; }"),
-            255
+        // `+%` is not defined on `bcd` (NIB00 N3, `nib.E03-operator-type`), so
+        // the type checker refuses what this test used to assert a mask for.
+        let checked = check_source("fn main() { let a: bcd = 1; let r: bcd = a +% 1; }");
+        assert!(
+            checked
+                .errors
+                .iter()
+                .any(|e| e.message.contains("nib.E03-operator-type")),
+            "{:?}",
+            checked.errors
         );
     }
 
@@ -1161,12 +1296,18 @@ mod tests {
     fn wrapping_add_of_literals_takes_the_context_type() {
         assert_eq!(wrap_mask_of("fn main() { let r: u8 = 200 +% 100; }"), 255);
         assert_eq!(wrap_mask_of("fn main() { let r: u4 = 2 +% 3; }"), 15);
-        assert_eq!(wrap_mask_of("fn f() -> u8 { return 200 +% 100; }"), 255);
+        assert_eq!(
+            wrap_mask_of("fn f() -> u8 { return 200 +% 100; } fn main() { }"),
+            255
+        );
     }
 
     #[test]
     fn wrapping_add_uses_parameter_and_call_types() {
-        assert_eq!(wrap_mask_of("fn f(x: u8) -> u8 { return x +% 1; }"), 255);
+        assert_eq!(
+            wrap_mask_of("fn f(x: u8) -> u8 { return x +% 1; } fn main() { }"),
+            255
+        );
         assert_eq!(
             wrap_mask_of("fn g() -> u8 { return 1; } fn main() { let r: u8 = g() +% 1; }"),
             255

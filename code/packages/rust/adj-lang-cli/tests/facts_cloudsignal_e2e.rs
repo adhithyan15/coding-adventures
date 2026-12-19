@@ -10,6 +10,12 @@
 //! too. The stratus sentence has a NON-BREAKING SPACE (U+00A0) after
 //! "precipitation-free", which the table shipped as an ordinary space.
 
+mod common;
+
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -18,13 +24,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_cloudsignal_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -72,7 +71,7 @@ fn row_citation(sentence: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("meteorology/cloud-signal.adj"))
         .expect("read shipped cloud-signal.adj");
-    adj[adj.find("table cloud_signal").expect("table")..].to_string()
+    common::table_onward(&adj, "cloud_signal").to_string()
 }
 
 fn ask(tag: &str, query: &str) -> String {
@@ -145,7 +144,7 @@ fn the_table_shape_is_one_source_per_row_and_a_framing_envelope() {
         ROWS.len() + 1,
         "the row sources and one envelope, at any indentation"
     );
-    assert!(!body.lines().any(|l| l.trim_start().starts_with("cites ")), "no corroboration anywhere");
+    assert!(!common::has_code_word(&body, "cites"), "no corroboration anywhere");
     assert!(
         !body.lines().any(|l| l.starts_with("        locator ") || l.starts_with("        trust ")),
         "no row restates the envelope's locator or trust (ADJ-TABLES section 4)"

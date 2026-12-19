@@ -1,0 +1,56 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/play-gba",
+  "capabilities": [
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads OS command-line arguments via std::env::args_os() to parse flags and reject invalid UTF-8 inputs safely."
+    },
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads bounded scripted command lines when --scripted - is explicitly selected."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Writes bounded ASCII GBA frames, HUD telemetry, audio meter output, summaries, and diagnostics while ignoring BrokenPipe."
+    },
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads explicit --gba GBA ROM files (<= 32 MiB) and --replay-stream WCIS v1 input streams (<= 4 MiB)."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "Writes explicit --record-stream WCIS v1 input stream files (<= 4 MiB)."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "Creates explicit --record-stream WCIS v1 output files when requested."
+    },
+    {
+      "category": "ui",
+      "action": "write",
+      "target": "gba-window-surface",
+      "justification": "Updates the software presentation window surface and requests redraws via window-core in --mode window."
+    },
+    {
+      "category": "ui",
+      "action": "event",
+      "target": "gba-window-surface",
+      "justification": "Polls and normalizes window_core::WindowEvent batches into GBA KEYINPUT states in --mode window."
+    }
+  ],
+  "justification": "Playable Shell 7 executable hosting deterministic Game Boy Advance hardware simulation (PPU Modes 0-5, DMA0-3, DirectSound FIFO A/B, DMG APU, Timers 0-3, ARM7TDMI CPU) with bounded ROM/WCIS file I/O, CLI argument parsing, stdout/stdin rendering, and window-core host presentation."
+}

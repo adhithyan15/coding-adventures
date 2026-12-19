@@ -16,6 +16,7 @@
 //! to are epsilon no-ops in the first two modes.
 
 use crate::ast::{Assertion, Ast, Class, Flags, ParseError};
+use crate::scalar::scalar_range_relation;
 use std::rc::Rc;
 
 /// One VM instruction.
@@ -1675,12 +1676,12 @@ impl Program {
             meter.charge()?;
             let mid = low + (high - low) / 2;
             let range = class.ranges[mid];
-            if ch < range.start {
-                high = mid;
-            } else if ch > range.end {
-                low = mid + 1;
-            } else {
-                return Ok(!class.negated);
+            match scalar_range_relation(u32::from(ch), u32::from(range.start), u32::from(range.end))
+            {
+                0 => high = mid,
+                1 => return Ok(!class.negated),
+                2 => low = mid + 1,
+                _ => unreachable!("scalar range relation has three result codes"),
             }
         }
         Ok(class.negated)
@@ -2037,6 +2038,352 @@ mod checked_program_validation_tests {
         assert_eq!(
             validate(program, expected_instructions, expected_ranges, 2, false),
             Err(expected)
+        );
+    }
+}
+
+#[cfg(test)]
+mod micro_nfa_model_tests {
+    use super::{compile_checked, Inst, Program};
+    use crate::ast;
+    use crate::checked::runtime::{DecodeMeter, MatchError, MatchLimits, MatchMode, WorkMeter};
+    use crate::checked::CompileLimits;
+    use std::collections::BTreeSet;
+
+    const FIXTURES: [(&str, usize); 3] = [("", 3), ("a|a", 7), ("(?:a?)*b", 8)];
+
+    fn checked_program(source: &str) -> Program {
+        let limits = CompileLimits::default();
+        let (ast, groups, flags) = ast::parse_checked(
+            source,
+            limits.max_parse_steps,
+            limits.max_ast_nodes,
+            limits.max_nesting,
+            limits.max_repeat,
+        )
+        .expect("fixture is admitted by the checked parser");
+        compile_checked(
+            &ast,
+            groups,
+            flags,
+            limits.max_compile_steps,
+            limits.max_instructions,
+        )
+        .expect("fixture is admitted by the checked compiler")
+    }
+
+    fn assert_fixture_shape(program: &Program, source: &str, expected_instructions: usize) {
+        assert_eq!(program.insts.len(), expected_instructions, "{source:?}");
+        assert!(matches!(&program.insts[0], Inst::Save(0)));
+        assert!(matches!(
+            &program.insts[expected_instructions - 2],
+            Inst::Save(1)
+        ));
+        assert!(matches!(
+            &program.insts[expected_instructions - 1],
+            Inst::Match
+        ));
+        for (pc, inst) in program.insts.iter().enumerate() {
+            match inst {
+                Inst::Jmp(target) => assert!(*target < expected_instructions, "pc {pc}"),
+                Inst::Split(first, second) => {
+                    assert!(*first < expected_instructions, "pc {pc}");
+                    assert!(*second < expected_instructions, "pc {pc}");
+                }
+                Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) => {
+                    assert!(pc + 1 < expected_instructions, "pc {pc} falls off program");
+                }
+                Inst::Assert(_) | Inst::Save(_) | Inst::Match => {}
+            }
+        }
+        match source {
+            "" => {
+                assert!(matches!(
+                    program.insts.as_slice(),
+                    [Inst::Save(0), Inst::Save(1), Inst::Match]
+                ));
+            }
+            "a|a" => {
+                assert!(matches!(
+                    program.insts.as_slice(),
+                    [
+                        Inst::Save(0),
+                        Inst::Split(2, 4),
+                        Inst::Char('a'),
+                        Inst::Jmp(5),
+                        Inst::Char('a'),
+                        Inst::Save(1),
+                        Inst::Match
+                    ]
+                ));
+            }
+            "(?:a?)*b" => {
+                assert!(matches!(
+                    program.insts.as_slice(),
+                    [
+                        Inst::Save(0),
+                        Inst::Split(2, 5),
+                        Inst::Split(3, 4),
+                        Inst::Char('a'),
+                        Inst::Split(2, 5),
+                        Inst::Char('b'),
+                        Inst::Save(1),
+                        Inst::Match
+                    ]
+                ));
+            }
+            _ => unreachable!("only finite fixed fixtures are admitted"),
+        }
+    }
+
+    fn finite_inputs() -> Vec<String> {
+        let mut inputs = Vec::new();
+        for length in 0..=3 {
+            for mask in 0..(1usize << length) {
+                let mut input = String::new();
+                for index in 0..length {
+                    input.push(if (mask >> index) & 1 == 0 { 'a' } else { 'b' });
+                }
+                inputs.push(input);
+            }
+        }
+        assert_eq!(inputs.len(), 15);
+        inputs
+    }
+
+    fn epsilon_closure(program: &Program, seeds: &BTreeSet<usize>) -> BTreeSet<usize> {
+        let mut states = seeds.clone();
+        loop {
+            let before = states.len();
+            for pc in 0..program.insts.len() {
+                if !states.contains(&pc) {
+                    continue;
+                }
+                match &program.insts[pc] {
+                    Inst::Save(_) => {
+                        assert!(pc + 1 < program.insts.len());
+                        states.insert(pc + 1);
+                    }
+                    Inst::Jmp(target) => {
+                        states.insert(*target);
+                    }
+                    Inst::Split(first, second) => {
+                        states.insert(*first);
+                        states.insert(*second);
+                    }
+                    Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {}
+                    Inst::Assert(_) => panic!("assertions are outside this finite oracle domain"),
+                }
+            }
+            if states.len() == before {
+                return states;
+            }
+        }
+    }
+
+    fn product_oracle(program: &Program, text: &str, mode: MatchMode) -> (bool, usize) {
+        assert!(
+            !program.anchored_start,
+            "fixtures are intentionally unanchored"
+        );
+        let scalars: Vec<char> = text.chars().collect();
+        let mut carried = BTreeSet::new();
+        let mut peak_active = 0;
+        for position in 0..=scalars.len() {
+            let mut seeds = std::mem::take(&mut carried);
+            if position == 0 || mode == MatchMode::Search {
+                seeds.insert(0);
+            }
+            let closure = epsilon_closure(program, &seeds);
+            let active: Vec<usize> = closure
+                .iter()
+                .copied()
+                .filter(|pc| {
+                    matches!(
+                        &program.insts[*pc],
+                        Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match
+                    )
+                })
+                .collect();
+            peak_active = peak_active.max(active.len());
+            assert!(active.len() <= program.insts.len());
+            let accepts = active
+                .iter()
+                .any(|pc| matches!(&program.insts[*pc], Inst::Match));
+            if accepts && (mode == MatchMode::Search || position == scalars.len()) {
+                return (true, peak_active);
+            }
+            if position == scalars.len() {
+                break;
+            }
+            let scalar = scalars[position];
+            for pc in active {
+                match &program.insts[pc] {
+                    Inst::Char(expected) if *expected == scalar => {
+                        assert!(pc + 1 < program.insts.len());
+                        carried.insert(pc + 1);
+                    }
+                    Inst::Char(_) | Inst::Any { .. } | Inst::Class(_) | Inst::Match => {}
+                    Inst::Assert(_) | Inst::Save(_) | Inst::Split(_, _) | Inst::Jmp(_) => {
+                        unreachable!()
+                    }
+                }
+            }
+        }
+        (false, peak_active)
+    }
+
+    fn workspace_bytes(instruction_count: usize, max_live_threads: usize) -> usize {
+        let n = instruction_count;
+        let seen = 2 * n * std::mem::size_of::<u32>();
+        let list_capacity = max_live_threads.min(n);
+        let lists = 2 * list_capacity * std::mem::size_of::<usize>();
+        let stack = (2 * n + 1) * std::mem::size_of::<usize>();
+        seen + lists + stack
+    }
+
+    fn run(
+        program: &Program,
+        text: &str,
+        mode: MatchMode,
+        limits: MatchLimits,
+    ) -> (Result<bool, MatchError>, usize) {
+        let mut decoder = DecodeMeter::new(limits.max_decode_steps);
+        let mut meter = WorkMeter::new(limits.max_match_steps);
+        let result = program.is_match_checked(text, mode, limits, &mut decoder, &mut meter);
+        (result, meter.used_steps())
+    }
+
+    fn test_limits(
+        program: &Program,
+        max_match_steps: usize,
+        max_live_threads: usize,
+    ) -> MatchLimits {
+        MatchLimits {
+            max_input_bytes: 3,
+            max_decode_steps: 3,
+            max_decoded_bytes: 0,
+            max_match_steps,
+            max_live_threads,
+            max_working_memory_bytes: workspace_bytes(program.insts.len(), max_live_threads),
+        }
+    }
+
+    #[test]
+    fn finite_checked_graphs_agree_with_product_state_fixed_point_oracle() {
+        let inputs = finite_inputs();
+        let mut tuples_checked = 0usize;
+        for (source, expected_count) in FIXTURES {
+            let program = checked_program(source);
+            assert_fixture_shape(&program, source, expected_count);
+            for input in &inputs {
+                for mode in [MatchMode::FullMatch, MatchMode::Search] {
+                    let (expected, _oracle_peak) = product_oracle(&program, input, mode);
+                    let limits = test_limits(&program, 4_096, program.insts.len());
+                    let (actual, _) = run(&program, input, mode, limits);
+                    assert_eq!(actual, Ok(expected), "{source:?} {input:?} {mode:?}");
+                    tuples_checked += 1;
+                }
+            }
+        }
+        assert_eq!(tuples_checked, 90);
+        eprintln!(
+            "bounded VM model check: tuples={tuples_checked} graphs={} inputs={} modes=2; VM executed the three compiler-produced graphs and the separate fixed-point model checked their graph transitions. This is not compiler/source-semantic validation, arbitrary-program coverage, or proof of complete work charging.",
+            FIXTURES.len(),
+            inputs.len()
+        );
+    }
+
+    #[test]
+    fn epsilon_cycle_work_budget_has_exact_and_one_under_boundaries() {
+        let program = checked_program("(?:a?)*b");
+        assert_fixture_shape(&program, "(?:a?)*b", 8);
+        let mut observed_steps = Vec::new();
+        for (input, expected) in [("aab", true), ("aaa", false)] {
+            assert_eq!(
+                product_oracle(&program, input, MatchMode::FullMatch).0,
+                expected
+            );
+            let base = test_limits(&program, 4_096, program.insts.len());
+            let (result, used) = run(&program, input, MatchMode::FullMatch, base);
+            assert_eq!(result, Ok(expected), "baseline {input:?}");
+            assert!(used > 0);
+
+            let exact = MatchLimits {
+                max_match_steps: used,
+                ..base
+            };
+            assert_eq!(
+                run(&program, input, MatchMode::FullMatch, exact).0,
+                Ok(expected),
+                "exact charged-work budget {used} for {input:?}"
+            );
+            let one_under = MatchLimits {
+                max_match_steps: used - 1,
+                ..base
+            };
+            assert_eq!(
+                run(&program, input, MatchMode::FullMatch, one_under).0,
+                Err(MatchError::MatchLimitExceeded { limit: used - 1 }),
+                "one-under charged-work budget must remain an error for {input:?}"
+            );
+            observed_steps.push(used);
+        }
+        eprintln!(
+            "bounded VM work boundaries: nullable-cycle FullMatch measured steps for aab/aaa={observed_steps:?}; exact limits completed and one-under limits returned MatchLimitExceeded. This tests the meter's boundary for charged operations, not completeness of work charging."
+        );
+    }
+
+    #[test]
+    fn converged_split_states_have_exact_and_one_under_live_state_limits() {
+        let program = checked_program("a|a");
+        assert_fixture_shape(&program, "a|a", 7);
+        let (expected, peak) = product_oracle(&program, "a", MatchMode::FullMatch);
+        assert!(expected);
+        assert_eq!(peak, 2, "both duplicate branches are distinct active PCs");
+        let exact = test_limits(&program, 4_096, peak);
+        assert_eq!(run(&program, "a", MatchMode::FullMatch, exact).0, Ok(true));
+        let one_under = MatchLimits {
+            max_live_threads: peak - 1,
+            ..exact
+        };
+        assert_eq!(
+            run(&program, "a", MatchMode::FullMatch, one_under).0,
+            Err(MatchError::MatchStateLimitExceeded { limit: peak - 1 })
+        );
+        eprintln!(
+            "bounded VM live-state boundary: a|a on a peak-per-list={peak}; exact limit completed and one-under returned MatchStateLimitExceeded."
+        );
+    }
+
+    #[test]
+    fn workspace_bound_has_exact_and_one_under_boundaries() {
+        let program = checked_program("a");
+        let instruction_count = program.insts.len();
+        assert_eq!(instruction_count, 4);
+        let exact_bytes = workspace_bytes(instruction_count, instruction_count);
+        let exact = MatchLimits {
+            max_input_bytes: 1,
+            max_decode_steps: 1,
+            max_decoded_bytes: 0,
+            max_match_steps: 4_096,
+            max_live_threads: instruction_count,
+            max_working_memory_bytes: exact_bytes,
+        };
+        assert_eq!(run(&program, "a", MatchMode::FullMatch, exact).0, Ok(true));
+        let one_under = MatchLimits {
+            max_working_memory_bytes: exact_bytes - 1,
+            ..exact
+        };
+        assert_eq!(
+            run(&program, "a", MatchMode::FullMatch, one_under).0,
+            Err(MatchError::WorkingMemoryLimitExceeded {
+                required_bytes: exact_bytes,
+                limit_bytes: exact_bytes - 1,
+            })
+        );
+        eprintln!(
+            "bounded VM workspace boundary: literal a instructions={instruction_count}, logical bytes={exact_bytes}; exact limit completed and one-byte-under returned WorkingMemoryLimitExceeded."
         );
     }
 }

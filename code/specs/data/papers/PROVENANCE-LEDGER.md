@@ -7,7 +7,7 @@ hash and every span. Source blob `b1ecc7cc245d35ba`:
 73,522 bytes, sha256
 `b1ecc7cc245d35ba4f76e2ab26956702bff2d653a51cf1b7f58d74155a37adad`.
 
-**Totals — claims grounded: 14 · spans verified: 20 · unverified: 0**
+**Totals — claims grounded: 26 · spans verified: 38 · unverified: 0**
 
 Blob stored at `cas/objects/sha256/b1ecc7cc…37adad` via the Mac CAS
 backend (put + readback verified 12-12); the `.txt` remains the
@@ -35,6 +35,27 @@ human-readable source.
 | `t36-enumerable` | 5 | grounded | src:b1ecc7cc245d35ba | [21311:21367] ✓ [21436:21457] ✓ |
 | `t36-satisfactory` | 5 | grounded | src:b1ecc7cc245d35ba | [22068:22113] ✓ [22123:22151] ✓ |
 
-Next: Sections 6-8 claims (universal machine, diagonal argument), then a
-papers dictionary plus adj-lang rulebook form once the claim set is wide
-enough to need the compiler.
+## Sections 6-8
+
+| claim | section | status | source | spans |
+|---|---|---|---|---|
+| `t36-universal-exists` | 6 | grounded | src:b1ecc7cc245d35ba | [22315:22385] ✓ |
+| `t36-universal-input` | 6 | grounded | src:b1ecc7cc245d35ba | [22481:22527] ✓ |
+| `t36-universal-behavior` | 6 | grounded | src:b1ecc7cc245d35ba | [22592:22632] ✓ |
+| `t36-diagonal-fallacy` | 8 | grounded | src:b1ecc7cc245d35ba | [30839:30895] ✓ [30915:30988] ✓ |
+| `t36-enumeration-equivalence` | 8 | grounded | src:b1ecc7cc245d35ba | [31064:31132] ✓ [31134:31212] ✓ |
+| `t36-no-general-process` | 8 | grounded | src:b1ecc7cc245d35ba | [31283:31352] ✓ |
+
+## Sections 9-11
+
+| claim | section | status | source | spans |
+|---|---|---|---|---|
+| `t36-no-proof-yet` | 9 | grounded | src:b1ecc7cc245d35ba | [37443:37488] ✓ |
+| `t36-intuition-appeal` | 9 | grounded | src:b1ecc7cc245d35ba | [37590:37658] ✓ [37660:37731] ✓ |
+| `t36-three-kinds` | 9 | grounded | src:b1ecc7cc245d35ba | [37857:37908] ✓ |
+| `t36-computable-function` | 10 | grounded | src:b1ecc7cc245d35ba | [52091:52162] ✓ [52236:52300] ✓ |
+| `t36-no-solution` | 11 | grounded | src:b1ecc7cc245d35ba | [60133:60202] ✓ [67601:67626] ✓ |
+| `t36-reduction` | 11 | grounded | src:b1ecc7cc245d35ba | [67312:67375] ✓ [67447:67523] ✓ |
+
+Turing 1936 decomposition complete at 26 claims. Next: a papers dictionary
+plus adj-lang rulebook form over this claim set, then paper 2 (Multics).

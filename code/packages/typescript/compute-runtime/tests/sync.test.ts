@@ -2,7 +2,7 @@
  * Tests for synchronization primitives -- Fence, Semaphore, Event.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { Fence, Semaphore, Event } from "../src/index.js";
 
 describe("Fence", () => {

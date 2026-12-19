@@ -1,0 +1,6 @@
+# needs-toolchain: python
+cargo test --locked -p warrant-bitblast
+cargo clippy --locked -p warrant-bitblast --all-targets -- -D warnings
+cargo test --locked --release -p warrant-bitblast --test hostile
+cargo test --locked --release -p warrant-bitblast --test differential
+python ../../../scripts/warrant_negctl.py -- cargo test -q --release -p warrant-bitblast --test differential -- --sabotage always-pass

@@ -24,7 +24,7 @@
 //! wrap-around and on an empty stack) is identical, which the 10 000-cycle
 //! random test checks against `intel4004-gatelevel`.
 
-use hnl_builder::datapath::{stack, stack_module, StackCfg, StackOut};
+use hnl_bricks_mem::{stack, stack_module, StackCfg, StackOut};
 use hnl_builder::{Bus, NetlistBuilder, Sig};
 
 use crate::one;

@@ -1,63 +1,87 @@
+// Test suite for nib-wasm-compiler.
+//
+// This suite runs on test-bootstrap's L0 runner (TAP v14), not on JUnit or
+// kotlin.test: `gradle test` delegates to the `runTests` JavaExec task,
+// which calls main() below.
 package com.codingadventures.nibwasmcompiler
 
 import com.codingadventures.wasmruntime.WasmRuntime
 import java.nio.file.Files
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class NibWasmCompilerTest {
-    @Test
-    fun compilesSimpleFunction() {
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("nib-wasm-compiler/compilesSimpleFunction") {
         val result = NibWasmCompiler.compileSource("fn answer() -> u4 { return 7; }")
-        assertTrue(result.wasmBytes.size > 8)
-        assertEquals("answer", result.functions.first().name)
+        expect(result.wasmBytes.size > 8).toBeTrue()
+        expect(result.functions.first().name).toBe("answer")
+        Verdict.Pass
     }
 
-    @Test
-    fun aliasesPackSource() {
-        assertEquals(
-            NibWasmCompiler.compileSource("fn answer() -> u4 { return 7; }").wasmBytes.size,
-            NibWasmCompiler.packSource("fn answer() -> u4 { return 7; }").wasmBytes.size,
-        )
+    suite.add("nib-wasm-compiler/aliasesPackSource") {
+        expect(NibWasmCompiler.packSource("fn answer() -> u4 { return 7; }").wasmBytes.size)
+            .toBe(NibWasmCompiler.compileSource("fn answer() -> u4 { return 7; }").wasmBytes.size)
+        Verdict.Pass
     }
 
-    @Test
-    fun runsAnswerThroughRuntime() {
+    suite.add("nib-wasm-compiler/runsAnswerThroughRuntime") {
         val result = NibWasmCompiler.compileSource("fn answer() -> u4 { return 7; }")
-        assertEquals(listOf(7), WasmRuntime().loadAndRun(result.wasmBytes, "answer", emptyList()))
+        expect(WasmRuntime().loadAndRun(result.wasmBytes, "answer", emptyList())).toBe(listOf(7))
+        Verdict.Pass
     }
 
-    @Test
-    fun runsWrappingAdditionThroughRuntime() {
+    suite.add("nib-wasm-compiler/runsWrappingAdditionThroughRuntime") {
         val source = "fn add(a: u4, b: u4) -> u4 { return a +% b; }"
         val result = NibWasmCompiler.compileSource(source)
-        assertEquals(listOf(3), WasmRuntime().loadAndRun(result.wasmBytes, "add", listOf(14, 5)))
+        expect(WasmRuntime().loadAndRun(result.wasmBytes, "add", listOf(14, 5))).toBe(listOf(3))
+        Verdict.Pass
     }
 
-    @Test
-    fun writesWasmBytes() {
+    suite.add("nib-wasm-compiler/writesWasmBytes") {
         val path = Files.createTempFile("kotlin-nib", ".wasm")
         val result = NibWasmCompiler.writeWasmFile("fn answer() -> u4 { return 7; }", path)
-        assertEquals(path, result.wasmPath)
-        assertTrue(Files.size(path) > 8)
+        expect(result.wasmPath).toBe(path)
+        expect(Files.size(path) > 8).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun reportsInvalidNib() {
-        val error = assertFailsWith<PackageError> { NibWasmCompiler.compileSource("fn bad() -> u4 { return 99; }") }
-        assertEquals("validate", error.stage)
+    suite.add("nib-wasm-compiler/reportsInvalidNib") {
+        var error: PackageError? = null
+        try {
+            NibWasmCompiler.compileSource("fn bad() -> u4 { return 99; }")
+            throw AssertionError("expected PackageError to be thrown")
+        } catch (e: PackageError) {
+            error = e
+        }
+        expect(error!!.stage).toBe("validate")
+        Verdict.Pass
     }
 
-    @Test
-    fun rejectsExcessiveExpressionNesting() {
+    suite.add("nib-wasm-compiler/rejectsExcessiveExpressionNesting") {
         var expression = "0"
         repeat(258) {
             expression = "id($expression)"
         }
         val source = "fn id(x: u4) -> u4 { return x; }\nfn main() -> u4 { return $expression; }"
-        val error = assertFailsWith<PackageError> { NibWasmCompiler.compileSource(source) }
-        assertEquals("validate", error.stage)
+        var error: PackageError? = null
+        try {
+            NibWasmCompiler.compileSource(source)
+            throw AssertionError("expected PackageError to be thrown")
+        } catch (e: PackageError) {
+            error = e
+        }
+        expect(error!!.stage).toBe("validate")
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

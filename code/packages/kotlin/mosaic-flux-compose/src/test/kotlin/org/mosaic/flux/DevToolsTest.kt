@@ -1,7 +1,8 @@
 package org.mosaic.flux
 
-import kotlin.test.Test
-import kotlin.test.assertEquals
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 
 private data class DtS(val v: Int = 0)
 
@@ -10,19 +11,16 @@ private class DtBump : MosaicAction<DtS> {
 }
 
 class DevToolsTest {
-    @Test
     fun callable() {
         val m = devToolsMiddleware<DtS>()
         m(DtBump(), DtS(), DtS(v = 1))
     }
 
-    @Test
     fun customStoreName() {
         val m = devToolsMiddleware<DtS>("my-grid")
         m(DtBump(), DtS(), DtS(v = 1))
     }
 
-    @Test
     fun integratesWithStore() {
         var probeRuns = 0
         val store = MosaicStore<DtS>(
@@ -33,5 +31,21 @@ class DevToolsTest {
         store.dispatch(DtBump())
         assertEquals(2, probeRuns)
         assertEquals(2, store.state.v)
+    }
+}
+
+/** Registers every case of [DevToolsTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerDevToolsTest(suite: Suite) {
+    suite.add("mosaic-flux-compose/callable") {
+        DevToolsTest().callable()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/customStoreName") {
+        DevToolsTest().customStoreName()
+        Verdict.Pass
+    }
+    suite.add("mosaic-flux-compose/integratesWithStore") {
+        DevToolsTest().integratesWithStore()
+        Verdict.Pass
     }
 }

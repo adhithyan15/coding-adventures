@@ -1,0 +1,107 @@
+{
+  "slug": "crypto-primitives",
+  "name": "Crypto Primitives",
+  "line": "Trust & Security",
+  "status": "Ready",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/ed25519",
+      "note": "The Rust Ed25519 crate has 29 unit tests, including the four RFC 8032 section 7.1 vectors (empty, one-byte, two-byte and 1,023-byte messages), plus 3 doc-tests; the Go lane has the same four vectors. Both were run for this page and pass."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/sha256",
+      "note": "31 unit tests and 4 further tests in the generated warrant-evidence target, all passing when run for this page."
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/specs/fixtures/se04-xchacha20-poly1305-v1/cases.json",
+      "note": "One JSON fixture (1 HChaCha20, 2 XChaCha20, 3 AEAD cases and 5 tamper mutations) is read by test files in six lanes: Rust, Go, Python, Ruby, TypeScript and Elixir. The fixture covers XChaCha20-Poly1305 only; no other primitive has a shared fixture."
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/rust/aes",
+      "note": "Each primitive is ported lane by lane: SHA-256, SHA-512, SHA-1 and MD5 exist in 17 lanes, AES, HMAC, BLAKE2b, HKDF, PBKDF2, ChaCha20-Poly1305, X25519 and Argon2 in 15, scrypt in 12 and Ed25519 in 13 (counted from the package directories for this page). Rigour varies by lane."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/ct-compare",
+      "note": "A separate constant-time comparison package used by HMAC, Shamir and the vault crates. Its assurance report has verdict report-only, with bounded(128) claims, not proofs."
+    }
+  ],
+  "pitch": "Hashes, MACs, key-derivation functions, ciphers, authenticated encryption and signatures written from scratch in up to 17 languages, with the standard test vectors.",
+  "why": "Everything above the primitives, from vault packages to a secure agent channel, needs SHA-256, HMAC, AES, ChaCha20-Poly1305, X25519 and Ed25519. Writing them from the specifications in a form a newcomer can read, and keeping them dependency-free, lets higher layers be built and audited inside the repository. They are educational implementations. They are not a substitute for a reviewed library such as libsodium or the platform's own cryptography.",
+  "how": [
+    "Each algorithm has a numbered specification (HF03 SHA-256, HF04 SHA-512, HF05 HMAC, HF06 BLAKE2b, KD01 PBKDF2, KD02 scrypt, KD03 Argon2, SE01 AES, SE02 AES modes, SE03 ChaCha20-Poly1305, SE04 XChaCha20-Poly1305, plus ed25519, x25519, hkdf, md5 and sha1) and one package per language under code/packages/<language>/<name>. Signatures build on hashes: Ed25519 is built on SHA-512, and the HMAC and HKDF packages are built on the hash packages.",
+    "Correctness is checked against published known-answer vectors. For example, the Ed25519 packages reproduce the RFC 8032 section 7.1 signatures. A few primitives also have repository-wide fixtures that several lanes read, such as the XChaCha20-Poly1305 fixture.",
+    "Some Rust packages have a second, narrower API for callers that handle secrets. The SHA-256 and HMAC packages have fixed-memory paths, AES-128 has a fixed-memory block encryption that computes SubBytes with fixed-work arithmetic instead of secret-indexed table lookups, and key-derived intermediates are wiped on drop. The README for each package says the older allocating APIs remain educational and compatibility surfaces.",
+    "HMAC and several other Rust packages compare secrets with the separate ct-compare package. Its README describes this as compiler-preserved full-scan equality that closes the early-exit leak, and states that it is not a claim of general timing-side-channel resistance.",
+    "The deployed page at /coding-adventures/crypto/ is a different product: a visualizer for classical ciphers (Caesar, Atbash and frequency analysis). Its package.json depends only on the Caesar and Atbash cipher packages, not on any of the modern primitives here, so it is not used as this product's demo."
+  ],
+  "demo": { "kind": "none", "href": "", "label": "" },
+  "commands": [
+    {
+      "cmd": "cargo test --manifest-path code/packages/rust/Cargo.toml -p coding_adventures_ed25519 vector",
+      "expected": "Exit code 0. Runs the four RFC 8032 vector tests: test_vector_1_empty_message, test_vector_2_one_byte, test_vector_3_two_bytes and test_vector_4_1023_bytes all print ok, followed by: test result: ok. 4 passed; 0 failed; 25 filtered out."
+    },
+    {
+      "cmd": "cd code/packages/go/ed25519 && go test -v -run TestVector .",
+      "expected": "Exit code 0. The same four RFC 8032 vectors in the Go lane (TestVector1EmptyMessage through TestVector4_1023Bytes) print PASS, then: ok  github.com/example/coding-adventures/code/packages/go/ed25519"
+    },
+    {
+      "cmd": "cargo test --manifest-path code/packages/rust/Cargo.toml -p coding_adventures_sha256",
+      "expected": "Exit code 0. Two result lines: test result: ok. 31 passed; 0 failed, and test result: ok. 4 passed; 0 failed. Run as cargo test -p coding_adventures_sha256 from code/packages/rust for this page."
+    }
+  ],
+  "limitations": [
+    "Educational implementations. They have not had an external security audit and must not protect real secrets.",
+    "Side-channel resistance is not broadly claimed or measured. The AES specification says production AES must avoid cache-timing leaks and that educational implementations may only note this. The older AES, ChaCha20-Poly1305 and Ed25519 APIs allocate and are not documented as constant-time end to end. No timing-measurement test (such as a statistical leakage test) was found for any primitive.",
+    "The constant-time work that exists is narrow. The fixed-memory AES-128 path encrypts one block only (no AES-192, AES-256, GCM or decryption on that path). The ct-compare package covers equality comparison, and its assurance report is report-only, with bounded(128) results and 20 open assumptions of the repository's own, so it is not a proof.",
+    "Coverage differs by lane. Ed25519 exists in 13 lanes and is missing from C, C++, Java and Kotlin; scrypt in 12; AES, HMAC and the other primitives listed under the Mirror badge in 15 (not Java or Kotlin). The shared-fixture check exists only for XChaCha20-Poly1305. Only 3 of the 121 hash packages (the Rust hash-functions, SHA-1 and SHA-256 packages) have the repository's stronger verification evidence; the roadmap for the rest is a plan.",
+    "Test counts here are for the Rust and Go lanes run for this page. The other lanes were not run for this page, so passing in those languages is not claimed.",
+    "The packages provide no random-number generator, key storage or protocol. Callers must supply random keys and nonces, and nonce uniqueness is the caller's responsibility. MD5 and SHA-1 are included for compatibility and teaching and are broken for collision resistance.",
+    "Nothing is published to a package registry, and there is no hosted demo for these primitives."
+  ],
+  "timeline": [
+    { "pr": 542, "date": "2026-04-05", "note": "SHA-256 (HF03) lands across the first nine languages." },
+    { "pr": 599, "date": "2026-04-07", "note": "HMAC (HF05) across nine languages, with the DES specification." },
+    { "pr": 659, "date": "2026-04-12", "note": "DES and AES block ciphers across the core languages." },
+    { "pr": 677, "date": "2026-04-13", "note": "AES modes and ChaCha20-Poly1305 in nine languages, with the vault crypto specifications." },
+    { "pr": 711, "date": "2026-04-14", "note": "Ed25519 signatures (RFC 8032) in nine languages." },
+    { "pr": 1029, "date": "2026-04-21", "note": "HChaCha20 and XChaCha20-Poly1305 added to the Rust package." },
+    { "pr": 9767, "date": "2026-08-03", "note": "Rust Ed25519 verification rejects low-order points." },
+    { "pr": 18593, "date": "2026-10-30", "note": "Fixed-memory AES-128 block encryption in Rust." },
+    { "pr": 21312, "date": "2026-12-13", "note": "Roadmap for bringing the hash packages up to the repository's verification bar." }
+  ],
+  "paths": [
+    "code/packages/rust/sha256",
+    "code/packages/rust/aes",
+    "code/packages/rust/chacha20-poly1305",
+    "code/packages/rust/ed25519",
+    "code/packages/rust/hmac",
+    "code/packages/rust/ct-compare",
+    "code/packages/go/ed25519",
+    "code/packages/typescript/ed25519",
+    "code/specs/HF03-sha256.md",
+    "code/specs/HF05-hmac.md",
+    "code/specs/SE01-aes.md",
+    "code/specs/SE03-chacha20-poly1305.md",
+    "code/specs/SE04-xchacha20-poly1305.md",
+    "code/specs/ed25519.md",
+    "code/specs/x25519.md",
+    "code/specs/KD03-argon2.md",
+    "code/specs/HASH00-hash-ver-adoption-roadmap.md",
+    "code/specs/fixtures/se04-xchacha20-poly1305-v1/cases.json",
+    "code/programs/typescript/cryptography-visualizer"
+  ],
+  "builtFrom": [],
+  "usedBy": [
+    "chief-of-staff"
+  ],
+  "posts": ["2026-12-09-we-broke-our-own-md5-in-nine-languages"],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
+}

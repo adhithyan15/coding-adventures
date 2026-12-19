@@ -1,0 +1,159 @@
+-- GBL-051 -- Game Replay & Checkpoint: Deterministic Replay Log, Versioned Binary Wire Codec,
+-- and SHA-256-Integrity Checkpoint Ring built over game-input-frame (GBL-050), game-clock (GAME10),
+-- and coding_adventures_sha256.
+--
+-- Warrant document for game-replay-checkpoint (VER04j and VER04m: state=explicit).
+-- Formal verification contract for header bounds, log capacity bounds, symmetric axis range
+-- (-32767..=32767), wire size bounds (CWE-20 / CWE-400 / CWE-345), and checkpoint ring limits.
+
+warrant game_replay_checkpoint v1
+  error ReplayError = InvalidMagic | UnsupportedVersion | InvalidFixedTimestep | InvalidMaxPlayers | InvalidCapacity | InvalidAxisValue | NonMonotonicTick | DuplicateTickPlayer | TooManyPlayersForTick | LogFull | PayloadTooLarge | BufferTooSmall | TruncatedInput | TrailingBytes | CorruptFrameEncoding | ChecksumMismatch | CheckpointTooLarge | CheckpointNotFound | CheckpointCorrupt | DesyncDetected | MissingStateDigest
+
+  model Unit = Bool
+
+  -- Header validation model:
+  -- format_version == 1, fixed_dt_ns in 1..=10_000_000_000 (game-clock HARD_MAX_DELTA_NS),
+  -- max_players in 1..=8 (MAX_PLAYERS).
+  model valid_header_params(format_version: Nat, fixed_dt_ns: Nat, max_players: Nat) -> Result<Unit, ReplayError> = if format_version == 1 then (if fixed_dt_ns == 0 or fixed_dt_ns > 10000000000 then Err(ReplayError.InvalidFixedTimestep) else if max_players == 0 or max_players > 8 then Err(ReplayError.InvalidMaxPlayers) else Ok(true)) else Err(ReplayError.UnsupportedVersion)
+
+  -- Replay log capacity is bounded to 1..=65_536 frames (CWE-400).
+  model valid_log_capacity(capacity: Nat) -> Result<Unit, ReplayError> = if capacity >= 1 and capacity <= 65536 then Ok(true) else Err(ReplayError.InvalidCapacity)
+
+  -- Axis levels match game-input-frame v1 symmetric range -32767..=32767 (CWE-20).
+  model valid_axis_level(axis: Int) -> Result<Unit, ReplayError> = if axis >= -32767 and axis <= 32767 then Ok(true) else Err(ReplayError.InvalidAxisValue)
+
+  -- Wire blob size must fit minimum header+SHA256 (95 bytes) and <= MAX_WIRE_BYTES (4 MiB = 4_194_304 bytes).
+  model valid_wire_size(wire_bytes: Nat) -> Result<Unit, ReplayError> = if wire_bytes < 95 then Err(ReplayError.TruncatedInput) else if wire_bytes > 4194304 then Err(ReplayError.PayloadTooLarge) else Ok(true)
+
+  -- Checkpoint store configuration: 1..=64 slots, 1..=262_144 bytes per slot (CWE-400).
+  model valid_checkpoint_config(max_slots: Nat, max_payload_bytes: Nat) -> Result<Unit, ReplayError> = if max_slots >= 1 and max_slots <= 64 and max_payload_bytes >= 1 and max_payload_bytes <= 262144 then Ok(true) else Err(ReplayError.InvalidCapacity)
+
+  -- Checkpoint payload size must fit configured slot capacity (CWE-400).
+  model valid_checkpoint_payload(payload_bytes: Nat, max_payload_bytes: Nat) -> Result<Unit, ReplayError> = if max_payload_bytes == 0 or max_payload_bytes > 262144 then Err(ReplayError.InvalidCapacity) else if payload_bytes > max_payload_bytes then Err(ReplayError.CheckpointTooLarge) else Ok(true)
+
+  op validate_header_params(format_version: Nat, fixed_dt_ns: Nat, max_players: Nat) -> Result<Unit, ReplayError>
+  op validate_log_capacity(capacity: Nat) -> Result<Unit, ReplayError>
+  op validate_axis_level(axis: Int) -> Result<Unit, ReplayError>
+  op validate_wire_size(wire_bytes: Nat) -> Result<Unit, ReplayError>
+  op validate_checkpoint_config(max_slots: Nat, max_payload_bytes: Nat) -> Result<Unit, ReplayError>
+  op validate_checkpoint_payload(payload_bytes: Nat, max_payload_bytes: Nat) -> Result<Unit, ReplayError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_header_params:
+    format_version public
+    fixed_dt_ns public
+    max_players public
+  labels validate_log_capacity:
+    capacity public
+  labels validate_axis_level:
+    axis public
+  labels validate_wire_size:
+    wire_bytes public
+  labels validate_checkpoint_config:
+    max_slots public
+    max_payload_bytes public
+  labels validate_checkpoint_payload:
+    payload_bytes public
+    max_payload_bytes public
+
+  input validate_header_params.format_version:
+    hostile
+    ensures no_panic, terminates
+  input validate_header_params.fixed_dt_ns:
+    hostile
+    ensures no_panic, terminates
+  input validate_header_params.max_players:
+    hostile
+    ensures no_panic, terminates
+  input validate_log_capacity.capacity:
+    hostile
+    ensures no_panic, terminates
+  input validate_axis_level.axis:
+    hostile
+    ensures no_panic, terminates
+  input validate_wire_size.wire_bytes:
+    hostile
+    ensures no_panic, terminates
+  input validate_checkpoint_config.max_slots:
+    hostile
+    ensures no_panic, terminates
+  input validate_checkpoint_config.max_payload_bytes:
+    hostile
+    ensures no_panic, terminates
+  input validate_checkpoint_payload.payload_bytes:
+    hostile
+    ensures no_panic, terminates
+  input validate_checkpoint_payload.max_payload_bytes:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_header_params:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_log_capacity:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_axis_level:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_wire_size:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_checkpoint_config:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_checkpoint_payload:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example header_valid_60hz:
+    validate_header_params(1, 16666667, 4) == Ok(true)
+  example header_bad_version:
+    validate_header_params(2, 16666667, 4) == Err(ReplayError.UnsupportedVersion)
+  example header_zero_dt:
+    validate_header_params(1, 0, 4) == Err(ReplayError.InvalidFixedTimestep)
+  example header_zero_players:
+    validate_header_params(1, 16666667, 0) == Err(ReplayError.InvalidMaxPlayers)
+  example log_cap_max:
+    validate_log_capacity(65536) == Ok(true)
+  example log_cap_over:
+    validate_log_capacity(65537) == Err(ReplayError.InvalidCapacity)
+  example axis_min_valid:
+    validate_axis_level(-32767) == Ok(true)
+  example axis_min_invalid:
+    validate_axis_level(-32768) == Err(ReplayError.InvalidAxisValue)
+  example wire_min_valid:
+    validate_wire_size(95) == Ok(true)
+  example wire_truncated:
+    validate_wire_size(94) == Err(ReplayError.TruncatedInput)
+  example wire_oversized:
+    validate_wire_size(4194305) == Err(ReplayError.PayloadTooLarge)
+  example ckpt_cfg_max:
+    validate_checkpoint_config(64, 262144) == Ok(true)
+  example ckpt_cfg_zero:
+    validate_checkpoint_config(0, 1024) == Err(ReplayError.InvalidCapacity)
+  example ckpt_payload_over:
+    validate_checkpoint_payload(4097, 4096) == Err(ReplayError.CheckpointTooLarge)
+
+  claim validate_header_params_matches_model:
+    forall v: Nat, dt: Nat, p: Nat. validate_header_params(v, dt, p) == valid_header_params(v, dt, p)
+  claim validate_log_capacity_matches_model:
+    forall c: Nat. validate_log_capacity(c) == valid_log_capacity(c)
+  claim validate_axis_level_matches_model:
+    forall a: Int. validate_axis_level(a) == valid_axis_level(a)
+  claim validate_wire_size_matches_model:
+    forall w: Nat. validate_wire_size(w) == valid_wire_size(w)
+  claim validate_checkpoint_config_matches_model:
+    forall s: Nat, b: Nat. validate_checkpoint_config(s, b) == valid_checkpoint_config(s, b)
+  claim validate_checkpoint_payload_matches_model:
+    forall p: Nat, m: Nat. validate_checkpoint_payload(p, m) == valid_checkpoint_payload(p, m)

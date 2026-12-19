@@ -29,7 +29,13 @@
     "The engine arm made zero fabrications in all seven scorecards; its failures are abstentions. Rungs 4 to 157 are different: they are engine-only gold programs with no model in the loop. They show the engine and the item sets are sound, not that a small model can write those programs, and must be read that way.",
     "Negative results are published. A localisation experiment (E2) is a clean null: pooled difference -0.097, confidence interval (-0.31, 0.10). An earlier headline that favoured the framework was traced to a format confound and a tiny sample.",
     "A measurement audit found that the 'defensibility' metric in one earlier evaluation was a format detector: a one-line regex identified the arm 100% of the time. Rescoring with format normalised reversed the sign of the headline, and the audit then triaged every older run that used a blind judge against the same failure mode.",
-    "On a 200-item, 20-domain regulatory benchmark, rulebook byte-accounting was 100/100 and 98/100 on two corpora, with no hallucinated rules (100/100 both); the two misses were the input gate firing, not leakage. A separate audit of the project's own citations found fabricated ones, and the repair rule is that every citation must come from an extraction."
+    "On a 200-item, 20-domain regulatory benchmark, rulebook byte-accounting was 100/100 and 98/100 on two corpora, with no hallucinated rules (100/100 both); the two misses were the input gate firing, not leakage. A separate audit of the project's own citations found fabricated ones, and the repair rule is that every citation must come from an extraction.",
+    "ADJ102 to ADJ106 (December 2026) move from the ladder to a different question: can a small model be made to say where each output came from, as a claim a CPU can check, and can the checking be separated from the model? ADJ102 is a toy: a character-level transformer of about 0.1 M parameters on a synthetic key=value lookup, with a pointer head so that each copied character names the input position it came from. With copy-only decoding the pointer's provenance was 100 / 98.4 / 95.6% correct on values of 2-4, 5-6 and 7-8 characters, against 91.6 / 88.2 / 83.5% for the best attention head, but whole answers on 7-8 character values were right only about 73% of the time, and at least 3.2% of copied characters were the right character cited to the wrong place.",
+    "ADJ103 and ADJ104 build a record-and-verifier on synthetic family-relation documents (seed 0, models of 0.11 to 0.14 M parameters). In ADJ103 the model cites the sentences it used, a deterministic loop does the multi-hop composition, and a standalone verifier replays the record from the cited bytes. Ungated, the models were wrong on 8.5% of depth-1 queries and 10.7 to 31.3% of the four unanswerable conditions; with the verifier's symbolic checks as a gate, 0 of 1,600 outputs were wrong across nine conditions, at the cost of coverage (for example 66.7% answered-correct at depth 2). The gate rests on a hand-written parser for the same seven templates the generator uses, so this is an in-distribution result. A signed reviewer override fixed 15 of 15 disputes with no collateral change; fine-tuning on the same disputes changed other outputs every time. The plain end-to-end baselines collapsed to answering none.",
+    "ADJ104 asks the same of contradictory sources: extract the claims, do not resolve them, and let a CPU rulebook decide or abstain with a typed reason. With the verifier gate it gave 0 wrong answers in 1,900 queries, answering 46.5% correctly against 59.2% ungated. The extractor itself was not accurate (86.4% per-sentence label accuracy, 41% on held-out templates), so the gate, not the model, carried the defensibility. All of ADJ102 to ADJ104 are one seed on synthetic data; none of it is evidence about real text.",
+    "ADJ105 (chest pain) and ADJ106 (pharmacovigilance causality) are the first attempts at real text. ADJ105 so far is data only: a frozen benchmark of 97 post-2026-07-01 open-access chest-pain case reports (37 dev, 60 test) with byte-range citations and a leakage audit, plus a byte-verified training set (3,000 template examples from sentences mined from CC BY and CC BY-SA reports, and 14 real-text examples). The ADJ105 README (phase 0 status) states that no model arm has been run, and its training-set card describes only data, not results.",
+    "ADJ106 has a frozen benchmark of 165 post-cutoff case reports (52 dev, 113 test) scored against the Naranjo category the report's authors gave, a deterministic Naranjo and WHO-UMC rulebook (written in Python, not adj-lang), and a fail-closed verifier that traces every training byte to its source. Its phase 3 result is negative. On the 52 dev cases, always answering 'probable' is right 38 times (73.1%). The provenance-aware extractor abstains on 51 of 52 cases because it finds the timing fact (Naranjo question 2) in only 4 of the 52 narratives, and the one case it answers it gets wrong. The best local LLM arm (Qwen3-8B answering directly) is right 35 of 52 (67.3%), 5.8 points below the baseline (paired bootstrap 95% CI -15.4 to +3.9), and Phi-4-mini answering directly is worse at 24 of 52. When the LLMs fill in the ten questions with quotes and the rulebook decides, only 15 to 19% of cases are answered and selective accuracy is no better than the baseline on the same cases.",
+    "ADJ106 phase 4, the single run on the 113-case test split, is on hold and has not been run. The spec's own words (README 11.14): 'Phase 4 (the one-shot test run) is not being run now', because 'running it now would spend it on an arm that dev already shows is broken'; it 'waits until the extractor's recall on real case narratives is fixed (using training and validation data, never the test split)'. The freeze file records the phase-3 state and will be regenerated deliberately when that happens."
   ],
   "demo": {
     "kind": "none",
@@ -61,7 +67,10 @@
     "Several evaluations were pre-registered and falsified or came out null. The format-confounded earlier result was corrected by rescoring, and the rescored headline still scores a judged, self-defined construct.",
     "The model-driven end-to-end demos need a local model server and were not run for this page.",
     "There is no browser playground and no published paper: the manuscript is a skeleton with specs and data in the repository.",
-    "Honest gap: no end-to-end measurement on externally authored data at n >= 100 with a second model family."
+    "Honest gap: no end-to-end measurement on externally authored data at n >= 100 with a second model family. ADJ106 is the nearest attempt: 52 dev cases against case-report authors' own Naranjo categories, two local open-weight LLM families as comparison arms. It is below n = 100, the 113-case test split has not been run (phase 4 is on hold), and on dev no arm beat the majority baseline.",
+    "ADJ102 to ADJ104 are synthetic, one seed, with models of about 0.1 M parameters on CPU. ADJ104's own results say its 0 wrong answers come from a hand-written reader that knows the templates and that circularity makes rulebook-on-true-claims 100% by definition. ADJ105 has no model-arm results yet.",
+    "ADJ106's rulebook is a Python evaluator, not adj-lang, and adj-lang-cli was not built or run in that phase (README 6.4), so its category answers are not produced by the engine this page describes elsewhere. Its dev numbers come from 52 cases (a Wilson interval on 38/52 is about +-12 points) and its LLM arms ran on a shared CPU box (5.2 hours of wall time for the four arms).",
+    "The ADJ102 to ADJ106 results were read from the committed FINDINGS, README and CHANGELOG files in the repository. They were not re-run for this page."
   ],
   "timeline": [
     {
@@ -98,6 +107,61 @@
       "pr": 8765,
       "date": "2026-07-22",
       "note": "adj-verify, the step-level proof re-checker."
+    },
+    {
+      "pr": 21651,
+      "date": "2026-12-15",
+      "note": "ADJ102: pointer provenance on a toy copy task, with the right-character-cited-to-the-wrong-place failure reported."
+    },
+    {
+      "pr": 21656,
+      "date": "2026-12-16",
+      "note": "ADJ-CPU-FIRST: record nondeterminism at the edges, recompute in the core (spec)."
+    },
+    {
+      "pr": 21660,
+      "date": "2026-12-16",
+      "note": "ADJ103: cited-evidence inference with CPU replay, a verifier with 15 tamper controls, and local corrections (synthetic, one seed)."
+    },
+    {
+      "pr": 21682,
+      "date": "2026-12-16",
+      "note": "ADJ104: contradictory sources, extract-don't-resolve, with a correction loop (synthetic, one seed)."
+    },
+    {
+      "pr": 21689,
+      "date": "2026-12-16",
+      "note": "ADJ105 phase 0: frozen 97-case chest-pain benchmark."
+    },
+    {
+      "pr": 21690,
+      "date": "2026-12-16",
+      "note": "ADJ105 phase 1: byte-verified chest-pain training set. No model arm run."
+    },
+    {
+      "pr": 21702,
+      "date": "2026-12-16",
+      "note": "ADJ106 phase 0a: pharmacovigilance training data and the Naranjo rulebook."
+    },
+    {
+      "pr": 21703,
+      "date": "2026-12-16",
+      "note": "ADJ106 phase 0b: post-cutoff Naranjo-scored benchmark, 165 cases (52 dev, 113 test)."
+    },
+    {
+      "pr": 21710,
+      "date": "2026-12-16",
+      "note": "ADJ106: fail-closed dataset verifier, every training byte traced to its source."
+    },
+    {
+      "pr": 21722,
+      "date": "2026-12-16",
+      "note": "ADJ106: extractor v2 with two label layers, and verifier follow-ups."
+    },
+    {
+      "pr": 21727,
+      "date": "2026-12-16",
+      "note": "ADJ106 phase 3: local LLM arms on dev, none beats the majority baseline; phase 4 (test split) put on hold."
     }
   ],
   "paths": [
@@ -110,6 +174,12 @@
     "code/packages/rust/adj-constraint-solver",
     "code/specs/data/adj-ladder",
     "code/specs/data/adj-argument-ir",
+    "code/specs/ADJ-CPU-FIRST.md",
+    "code/specs/data/adj102-pointer-provenance",
+    "code/specs/data/adj103-rulebook-inference",
+    "code/specs/data/adj104-contradictory-sources",
+    "code/specs/data/adj105-chest-pain-head-to-head",
+    "code/specs/data/adj106-pv-causality",
     "code/specs/data/e2-correctability/FINDINGS.md",
     "code/specs/papers/MEASUREMENT-VALIDITY-AUDIT.md"
   ],
@@ -117,5 +187,9 @@
     "grammar-engine"
   ],
   "usedBy": [],
-  "posts": []
+  "posts": ["2026-12-15-the-llm-decomposes-the-engine-decides"],
+  "measuredAt": {
+    "sha": "54041a5d0b5",
+    "date": "2026-12-17"
+  }
 }

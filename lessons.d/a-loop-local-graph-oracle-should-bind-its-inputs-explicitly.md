@@ -17,3 +17,7 @@ arguments even when the current call is immediate; later deferred use must not
 silently pick up the next mutation. Its first lint run also caught nested
 context managers: combine independent contexts while preserving their entry
 and exit order, especially when an assertion must surround transport cleanup.
+The NN58 state-preflight regression repeated this exact mistake in an
+immediately invoked rejection lambda: Ruff reported B023 for the candidate,
+sequence and cursor loop variables. Bind all three as lambda defaults, retain
+the failing lint output, and rerun the final changed-file check after the edit.

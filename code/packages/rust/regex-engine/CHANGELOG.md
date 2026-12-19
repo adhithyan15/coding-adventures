@@ -2,6 +2,10 @@
 
 ## 0.6.0 — Unreleased
 
+### Bounded checked VM model tests
+
+- Added finite model comparisons for three checked-compiler-produced VM graphs over 15 short ASCII inputs in `FullMatch` and `Search`, including exact and one-under work-budget checks. This regression evidence does not establish compiler correctness or source-language semantics.
+
 ### Structured SafeX compile diagnostics
 
 - Checked compilation now returns stable diagnostic IDs and optional UTF-8 byte
@@ -27,6 +31,22 @@
   remain typed errors with no legacy-engine fallback.
 - Captures, extents, iteration, and replacement remain outside the checked v0
   runtime until their own resource accounting is implemented.
+- Extracted the checked explicit-range predicate into a private scalar helper.
+  The caller retains its existing per-probe work charge and binary-search
+  transitions; tests cover interval boundaries, reversed endpoint priority, and
+  checked positive/negated classes with multiple ranges.
+- Added a test-only source-bound receipt adopter for the selected scalar helper.
+  It binds the reviewed eight-file source frame to a separate bit-level model,
+  reconstructs the expected WIR obligation, and replays the retained DRAT
+  artifact. The receipt keeps source-to-WIR semantics assumed and production
+  linkage unestablished; it is not a source-level proof or language-wide claim.
+- Positive receipt exports require a fresh output directory and exclusively
+  create every artifact file, refusing existing paths and symlinks without
+  truncating their contents.
+
+### Unicode scalar qualification
+
+- Add an ignored, fixed-domain Unicode scalar qualification for four source families and UTF-8 marker offsets; its finite scope and exclusions are specified in SAFEX14.
 
 ### SafeX evidence development
 

@@ -1580,15 +1580,17 @@ func createNativeChild(parent *os.File, parentPath, name string) (string, error)
 // nativePreparedRun owns only private preparation state. Close releases its
 // held descriptors; it does not erase staging residue or represent execution.
 type nativePreparedRun struct {
-	ReceiptVersion int
-	Capture        *nativePreparedCapture
-	Frozen         *frozenNativePlan
-	Plan           NativePlan
-	Executables    nativeStagedExecutables
-	Layout         *nativeLayout
-	Build          *nativeWorkspace
-	Test           *nativeWorkspace
-	Configs        map[string]nativeSealedConfig
+	ReceiptVersion   int
+	RequestAudit     bool
+	requestAssertion *nativeRequestAssertion
+	Capture          *nativePreparedCapture
+	Frozen           *frozenNativePlan
+	Plan             NativePlan
+	Executables      nativeStagedExecutables
+	Layout           *nativeLayout
+	Build            *nativeWorkspace
+	Test             *nativeWorkspace
+	Configs          map[string]nativeSealedConfig
 }
 
 type nativeSealedConfig struct {
@@ -1599,6 +1601,7 @@ type nativeSealedConfig struct {
 }
 
 func (p *nativePreparedRun) Close() error {
+	retireNativeRequestAssertion(p)
 	var first error
 	for _, closeFn := range []func() error{
 		func() error {
@@ -1640,17 +1643,31 @@ func prepareNativeRun(root, pkg, home string, rawPins []string) (result *nativeP
 }
 
 func prepareNativeRunVersion(root, pkg, home string, rawPins []string, receiptVersion int) (result *nativePreparedRun, retErr error) {
+	return prepareNativeRunWithOptions(root, pkg, home, rawPins, nativeRunOptions{receiptVersion: receiptVersion})
+}
+
+type nativeRunOptions struct {
+	receiptVersion int
+	requestAudit   bool
+}
+
+func prepareNativeRunWithOptions(root, pkg, home string, rawPins []string, opts nativeRunOptions) (result *nativePreparedRun, retErr error) {
+	receiptVersion := opts.receiptVersion
 	if receiptVersion != 1 && receiptVersion != 2 {
 		return nil, nativeBuildFail("ADMISSION", "", 0, "", errors.New("unsupported native receipt version"))
+	}
+	if opts.requestAudit && receiptVersion != 2 {
+		return nil, nativeBuildFail("ADMISSION", "", 0, "", errors.New("native request audit requires receipt version 2"))
 	}
 	frozen, err := prepareFrozenNativePlan(root, pkg)
 	if err != nil {
 		return nil, nativeBuildFail("INPUT", "", 0, "", err)
 	}
-	prepared := &nativePreparedRun{ReceiptVersion: receiptVersion, Frozen: frozen, Plan: frozen.Plan, Configs: map[string]nativeSealedConfig{}}
+	prepared := &nativePreparedRun{ReceiptVersion: receiptVersion, RequestAudit: opts.requestAudit, Frozen: frozen, Plan: frozen.Plan, Configs: map[string]nativeSealedConfig{}}
 	failed := true
 	defer func() {
 		if failed {
+			retireNativeRequestAssertion(prepared)
 			var cleanupErr error
 			runID := ""
 			var priorCleanupFailure *nativeLayoutCleanupFailure
@@ -1714,6 +1731,12 @@ func prepareNativeRunVersion(root, pkg, home string, rawPins []string, receiptVe
 	prepared.Build, prepared.Test, err = createNativePhaseWorkspacesWithCapture(prepared.Layout, frozen, receiptVersion == 2)
 	if err != nil {
 		return nil, nativeBuildFail("INPUT", "", 0, "", err)
+	}
+	if opts.requestAudit {
+		prepared.requestAssertion, err = sealNativeRequestInputs(prepared)
+		if err != nil {
+			return nil, nativeBuildFail("ADMISSION", "", 0, "", err)
+		}
 	}
 	for _, phase := range prepared.Plan.Phases {
 		workspace := prepared.Build

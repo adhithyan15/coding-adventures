@@ -1,20 +1,56 @@
 package com.codingadventures.barcodelayout1d;
 
+import static com.codingadventures.barcodelayout1d.Check.*;
+
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import com.codingadventures.paintinstructions.PaintInstruction;
 import com.codingadventures.paintinstructions.PaintScene;
-import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-import static org.junit.jupiter.api.Assertions.*;
 
 /** Small native examples beside the complete, data-driven v1 corpus. */
-class BarcodeLayout1DTest {
-    @Test
-    void binaryExpansionCoalescesAdjacentModules() {
+public final class BarcodeLayout1DTest {
+
+    private BarcodeLayout1DTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "binaryExpansionCoalescesAdjacentModules", BarcodeLayout1DTest::binaryExpansionCoalescesAdjacentModules);
+        test(suite, "layoutAssignsGapToPrecedingSymbol", BarcodeLayout1DTest::layoutAssignsGapToPrecedingSymbol);
+        test(suite, "sceneContainsBarsOnlyAndOwnsInputCollections", BarcodeLayout1DTest::sceneContainsBarsOnlyAndOwnsInputCollections);
+        test(suite, "textValueFailsBeforeNativeResolution", BarcodeLayout1DTest::textValueFailsBeforeNativeResolution);
+        test(suite, "textEnabledFailsBeforeNativeResolution", BarcodeLayout1DTest::textEnabledFailsBeforeNativeResolution);
+        test(suite, "hostileFixturesFailBeforeDispatch", BarcodeLayout1DConformanceTest::hostileFixturesFailBeforeDispatch);
+        BarcodeLayout1DConformanceTest.registerNeutralCases(suite);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+    static void binaryExpansionCoalescesAdjacentModules() {
         var runs = BarcodeLayout1DV1.expandBinary("110100", "*", -1, "start");
         assertEquals(List.of(2, 1, 1, 2), runs.stream().map(BarcodeLayout1DV1.Run::modules).toList());
         assertEquals(List.of("bar", "space", "bar", "space"),
@@ -22,8 +58,7 @@ class BarcodeLayout1DTest {
         assertThrows(UnsupportedOperationException.class, () -> runs.add(runs.get(0)));
     }
 
-    @Test
-    void layoutAssignsGapToPrecedingSymbol() {
+    static void layoutAssignsGapToPrecedingSymbol() {
         var runs = List.of(
                 new BarcodeLayout1DV1.Run("bar", 1, "*", -1, "start"),
                 new BarcodeLayout1DV1.Run("space", 1, "", -1, "inter-character-gap"),
@@ -34,8 +69,7 @@ class BarcodeLayout1DTest {
         assertEquals(2, layout.symbolLayouts().get(1).startModule());
     }
 
-    @Test
-    void sceneContainsBarsOnlyAndOwnsInputCollections() {
+    static void sceneContainsBarsOnlyAndOwnsInputCollections() {
         var runs = new ArrayList<>(List.of(
                 new BarcodeLayout1DV1.Run("bar", 1, "A", 0, "data"),
                 new BarcodeLayout1DV1.Run("space", 1, "A", 0, "data")));
@@ -61,8 +95,7 @@ class BarcodeLayout1DTest {
                 .metadata.get("sourceLabel"));
     }
 
-    @Test
-    void textValueFailsBeforeNativeResolution() {
+    static void textValueFailsBeforeNativeResolution() {
         var invalidRuns = List.of(new BarcodeLayout1DV1.Run("bar", 0, "A", 0, "data"));
         var options = new BarcodeLayout1DV1.SceneOptions(
                 0, 0, "#000000", "#ffffff", "Demo", Map.of(), "123", false, null);
@@ -71,8 +104,7 @@ class BarcodeLayout1DTest {
         assertEquals("human-readable-text-unsupported", error.errorId());
     }
 
-    @Test
-    void textEnabledFailsBeforeNativeResolution() {
+    static void textEnabledFailsBeforeNativeResolution() {
         var invalidRuns = List.of(new BarcodeLayout1DV1.Run("bar", 0, "A", 0, "data"));
         var options = new BarcodeLayout1DV1.SceneOptions(
                 0, 0, "#000000", "#ffffff", "Demo", Map.of(), null, true, null);

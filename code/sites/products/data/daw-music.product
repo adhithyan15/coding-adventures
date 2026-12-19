@@ -1,0 +1,145 @@
+{
+  "slug": "daw-music",
+  "name": "DAW and Music Synthesis",
+  "line": "Interfaces & Apps",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/daw-studio-engine",
+      "note": "14 tests across three suites (7, 5 and 2 tests) passed when 'cargo test -q -p daw-studio-engine' was run for this page"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/synth-subtractive",
+      "note": "the synthesizer, Indian music theory and mixer crates' tests were run for this page and passed (cargo test -q -p synth-subtractive -p indian-music-theory -p daw-mixer)"
+    },
+    {
+      "badge": "Mirror",
+      "path": "code/packages/typescript/daw-studio-web",
+      "note": "the building blocks also exist as packages in C, C++, Go, Python and TypeScript directories; those lanes were not run for this page"
+    },
+    {
+      "badge": "Planned",
+      "path": "code/specs/DAW07-studio-session-and-host.md",
+      "note": "DAW07 specifies the studio session, a confined C ABI and a browser host; only the engine, ABI crate and browser engine package exist, no user interface"
+    }
+  ],
+  "pitch": "A multi-track studio engine built from small tested pieces: synthesizers, Indian classical instruments, MIDI, a mixer and effects, rendered to a WAV file.",
+  "why": "A digital audio workstation is a good stress test for the repository's habits: real-time-shaped code with hard numeric limits, many small packages that must compose, and output that a person can listen to. The work also gives equal weight to Indian classical music (22-shruti tuning, ragas, talas and tabla bols) alongside Western synthesis, instead of treating it as a plug-in afterwards.",
+  "how": [
+    "Each stage is its own package with a spec: envelopes, LFOs and a modulation matrix (DAW01), a multichannel mixer with buses and a true-peak limiter (DAW02), MIDI, MPE and standard MIDI files (DAW03), a timeline with bars, beats and talas (DAW04), parametric EQ, compressor and loudness meter (DAW05), and delay, chorus, flanger, phaser and reverb (DAW06).",
+    "Synthesis comes in three families (SYN01-03): subtractive with band-limited oscillators and filters, FM and wavetable, and physical modelling and granular. Indian instruments (IND01-04) cover music theory with shrutis, ragas and talas; plucked and drone instruments; wind, bowed and reed instruments; and percussion driven by bol syllables.",
+    "DAW07 composes all of them into a studio session: up to 64 tracks and 18 instrument kinds, per-track effects, a project that serialises to bounded JSON, and an offline bounce to a 16-bit stereo WAV. daw-studio-engine is the Rust implementation, daw-studio-ffi a narrow C-ABI boundary, and daw-studio-web a TypeScript engine with an AudioWorklet host adapter.",
+    "The pieces are written to be deterministic and bounded: no unsafe code in the engine, explicit limits on project size and JSON depth, and generated evidence files (.warrant) next to the packages."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test -q -p daw-studio-engine",
+      "expected": "Exit code 0. Prints three 'test result: ok' lines with 7, 5 and 2 passed (plus an empty doctest line), observed when run for this page."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test -q -p synth-subtractive -p indian-music-theory -p daw-mixer",
+      "expected": "Exit code 0. Every 'test result' line reports ok with 0 failed (observed when run for this page)."
+    }
+  ],
+  "limitations": [
+    "There is no user interface and no deployed demo. daw-studio-web is a library; no page in the products or landing sites loads it, so nothing can be heard in a browser today.",
+    "The tests check numeric properties (finite samples, sample range, bounds on hostile input, determinism). No listening test or reference-recording comparison has been done, so how the instruments sound, in particular the Indian instrument models, has not been assessed.",
+    "Real-time playback is not demonstrated end to end: the engine renders blocks and bounces to WAV, and the audio-device crates cover a CoreAudio (macOS) sink and a Web Audio sink separately.",
+    "The other language lanes of the building blocks (C, C++, Go, Python, TypeScript) are not shown to agree with the Rust ones."
+  ],
+  "timeline": [
+    {
+      "pr": 19422,
+      "date": "2026-11-15",
+      "note": "Oscillator and pcm-audio crates, the first audio building blocks."
+    },
+    {
+      "pr": 20340,
+      "date": "2026-11-29",
+      "note": "DAW01: envelope, LFO, smoother and modulation matrix."
+    },
+    {
+      "pr": 20349,
+      "date": "2026-11-29",
+      "note": "SYN01: subtractive polyphonic synthesizer."
+    },
+    {
+      "pr": 20358,
+      "date": "2026-11-29",
+      "note": "IND01: Indian music theory (shruti, raga, tala)."
+    },
+    {
+      "pr": 20375,
+      "date": "2026-11-29",
+      "note": "DAW04: timeline and sequencer."
+    },
+    {
+      "pr": 20341,
+      "date": "2026-12-01",
+      "note": "DAW02: multichannel mixer, bus graph and true-peak limiter."
+    },
+    {
+      "pr": 20346,
+      "date": "2026-12-03",
+      "note": "DAW05: EQ, compressor, limiter, gate and loudness meter."
+    },
+    {
+      "pr": 21377,
+      "date": "2026-12-13",
+      "note": "DAW07: studio session engine, FFI boundary and browser engine package."
+    }
+  ],
+  "paths": [
+    "code/specs/DAW01-envelope-lfo-modulation.md",
+    "code/specs/DAW02-studio-mixer-and-buses.md",
+    "code/specs/DAW03-midi-mpe-smf-core.md",
+    "code/specs/DAW04-daw-timeline-and-sequencer.md",
+    "code/specs/DAW05-studio-eq-and-dynamics.md",
+    "code/specs/DAW06-studio-time-and-modulation-fx.md",
+    "code/specs/DAW07-studio-session-and-host.md",
+    "code/specs/IND01-indian-music-theory-shruti-raga-tala.md",
+    "code/specs/IND02-indian-plucked-and-drone-instruments.md",
+    "code/specs/IND03-indian-wind-bowed-and-reed-instruments.md",
+    "code/specs/IND04-indian-percussion-and-bol-engine.md",
+    "code/specs/SYN01-subtractive-poly-synth.md",
+    "code/specs/SYN02-fm-and-wavetable-synth.md",
+    "code/specs/SYN03-physical-modeling-and-granular-synth.md",
+    "code/specs/daw-studio-engine.warrant",
+    "code/packages/rust/daw-envelope-lfo",
+    "code/packages/rust/daw-mixer",
+    "code/packages/rust/midi-core",
+    "code/packages/rust/daw-timeline",
+    "code/packages/rust/daw-eq-dynamics",
+    "code/packages/rust/daw-time-fx",
+    "code/packages/rust/daw-studio-engine",
+    "code/packages/rust/daw-studio-ffi",
+    "code/packages/rust/synth-subtractive",
+    "code/packages/rust/synth-fm-wavetable",
+    "code/packages/rust/synth-physical-granular",
+    "code/packages/rust/indian-music-theory",
+    "code/packages/rust/indian-plucked-drone",
+    "code/packages/rust/indian-wind-bowed-reed",
+    "code/packages/rust/indian-percussion",
+    "code/packages/rust/pcm-audio",
+    "code/packages/rust/audio-device-sink",
+    "code/packages/rust/audio-device-coreaudio",
+    "code/packages/typescript/daw-studio-web",
+    "code/packages/typescript/web-audio-sink"
+  ],
+  "builtFrom": [
+    "warrant"
+  ],
+  "usedBy": [],
+  "posts": [],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
+}

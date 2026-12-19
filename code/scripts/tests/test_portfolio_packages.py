@@ -21,6 +21,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import types
 import unittest
 from pathlib import Path
 
@@ -703,6 +704,52 @@ class Ladder(Fixture):
         self.assertIn("does not parse", by["gone"]["lanes"][0]["rung"]["why"])
         self.assertIn("does not parse", by["array"]["lanes"][0]["rung"]["why"])
         self.assertIsNone(by["empty"]["lanes"][0]["rung"]["tier"])
+
+    def test_gate_sibling_imports_load_from_the_snapshot_not_the_caller(self) -> None:
+        # Regression: the real gate imports ``ver35_candidate`` from its own
+        # directory.  The snapshot must carry that sibling (at the same commit),
+        # load it even when the caller's sys.path cannot see it (python3 -I),
+        # and ignore a same-named module the caller already imported.
+        helper_gate = (
+            "import sys\n"
+            "from pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).resolve().parent))\n"
+            "import pp_gate_helper as helper\n"
+            + GATE_STUB.replace('return {"rung": claim.get("rung", "tested")}', 'return {"rung": helper.RUNG}')
+        )
+        impostor = types.ModuleType("pp_gate_helper")
+        impostor.RUNG = "from-the-caller"  # type: ignore[attr-defined]
+        sys.modules["pp_gate_helper"] = impostor
+        path_before = list(sys.path)
+        try:
+            with tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp)
+                run(repo, "init", "-q", "-b", "main")
+                files = dict(fixture_files())
+                files["code/scripts/release_gate.py"] = helper_gate
+                files["code/scripts/pp_gate_helper.py"] = 'RUNG = "from-the-snapshot"\n'
+                commit_all(repo, files)
+                data = json.loads(pp.generate(repo, "HEAD"))
+            self.assertIs(sys.modules["pp_gate_helper"], impostor)
+            self.assertEqual(sys.path, path_before)
+        finally:
+            sys.modules.pop("pp_gate_helper", None)
+        alpha = next(p for p in data["packages"] if p["slug"] == "alpha")
+        rung = next(r for r in alpha["lanes"] if r["lane"] == "rust")["rung"]
+        self.assertEqual(rung["tier"], "from-the-snapshot", rung.get("why"))
+
+    def test_gate_whose_sibling_is_missing_says_so(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            run(repo, "init", "-q", "-b", "main")
+            files = dict(fixture_files())
+            files["code/scripts/release_gate.py"] = "import pp_gate_helper_absent\n" + GATE_STUB
+            commit_all(repo, files)
+            data = json.loads(pp.generate(repo, "HEAD"))
+        alpha = next(p for p in data["packages"] if p["slug"] == "alpha")
+        rung = next(r for r in alpha["lanes"] if r["lane"] == "rust")["rung"]
+        self.assertIsNone(rung["tier"])
+        self.assertIn("pp_gate_helper_absent", rung["why"])
 
     def test_gate_errors_become_a_reason_not_a_rung(self) -> None:
         report = alpha_report()

@@ -1,0 +1,1 @@
+fn f() -> u8 { for i: u8 in 0..10 { if i == 5 { return i + 100; } } return 7; } fn main() -> u8 { return f(); }

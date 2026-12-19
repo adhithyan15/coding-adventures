@@ -12,10 +12,6 @@ plugins {
 group = "com.codingadventures"
 version = "0.1.0"
 
-repositories {
-    mavenCentral()
-}
-
 tasks.withType<JavaCompile> {
     sourceCompatibility = "21"
     targetCompatibility = "21"
@@ -23,15 +19,23 @@ tasks.withType<JavaCompile> {
 }
 
 dependencies {
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
 }
 
-tasks.test {
-    useJUnitPlatform()
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.md5native.Md5NativeTest")
     val rustReleaseDir = projectDir.parentFile.parentFile
         .resolve("rust/target/release")
         .absolutePath
     jvmArgs("-Djava.library.path=$rustReleaseDir")
-    testLogging { events("passed", "skipped", "failed") }
+    outputs.upToDateWhen { false }
+}
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
 }

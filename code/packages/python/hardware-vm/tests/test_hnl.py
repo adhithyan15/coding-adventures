@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from gate_netlist_format import (
     Direction,
     Instance,
@@ -191,16 +191,16 @@ def test_combinational_cells_truth():
 
 def test_combinational_loop_is_rejected():
     insts = [Instance("inv", "NOT", {"A": sl("x"), "Y": sl("x")})]
-    with pytest.raises(RuntimeError, match="combinational loop"):
+    with raises(RuntimeError, match="combinational loop"):
         HnlSimulator(mk([], [Net("x", 1)], insts))
 
 
 def test_unsupported_cell_and_bad_names():
     insts = [Instance("l", "DLATCH", {"D": sl("x"), "EN": sl("x"), "Q": sl("y")})]
-    with pytest.raises(NotImplementedError):
+    with raises(NotImplementedError):
         HnlSimulator(mk([], [Net("x", 1), Net("y", 1)], insts))
     sim = HnlSimulator(shift2())
-    with pytest.raises(KeyError):
+    with raises(KeyError):
         sim.set_input("b", 1)  # output port
-    with pytest.raises(KeyError):
+    with raises(KeyError):
         sim.read("nope")

@@ -1,0 +1,36 @@
+{
+ "by_verdict_and_split": {
+  "B:confirmed": {
+   "n": 78,
+   "v2_agrees": 1
+  },
+  "B:contradicted": {
+   "n": 8,
+   "v2_agrees": 0
+  },
+  "B:silent": {
+   "n": 64,
+   "v2_agrees": 2
+  },
+  "split:test": {
+   "n": 29,
+   "v2_agrees": 1
+  },
+  "split:train": {
+   "n": 104,
+   "v2_agrees": 2
+  },
+  "split:validation": {
+   "n": 17,
+   "v2_agrees": 0
+  }
+ },
+ "n": 150,
+ "rate": 0.02,
+ "thresholds": {
+  "item": 0.9,
+  "other": 0.5
+ },
+ "v2_agrees": 3,
+ "weights_sha256": "eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612"
+}

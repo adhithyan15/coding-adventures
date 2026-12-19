@@ -1,0 +1,1 @@
+fn f(acc: u8) -> u8 { for i: u8 in 0..7 { acc = acc + 6; } return acc; } fn main() -> u8 { let x: u8 = 0; let y: u8 = f(x); return x + y; }

@@ -1,0 +1,126 @@
+{
+ "arch": {
+  "D": 128,
+  "FF": 512,
+  "KCONV": 5,
+  "NC": 37,
+  "NH": 4,
+  "NL": 3,
+  "NLAB_per_layer": [
+   45,
+   31
+  ],
+  "W": 320,
+  "layers": [
+   "item",
+   "other"
+  ],
+  "version": 2
+ },
+ "checkpoint_batches_sha256": {
+  "150": "fcddf89fc30f2f4b60a1195b27fda5ab6f56daf55a189d307a1aad1e9e051683",
+  "500": "9b11b8700d80bd1c261505464f799f8bc7bff8f00556a0a070a29a6379b6e919",
+  "1000": "682e82c624926d57feb0a6dc6388c9363556ffb0e5fbe3fd56de2c64a452ec8b",
+  "1500": "4bcc65a7842636ccb4c0251d7c0937b7fe7bb2aa2dfc4516a405bdb76dc6930d",
+  "2000": "3aed51d4e4c3a833aa7b2d4272a37ded7e3d7fd07a4826879acf4849c5169516",
+  "2500": "77078478e66ff4fa443d50ec928df361d72c965c33be238d3016f09f280c561f",
+  "3000": "9c174d917cd6d595321af878c64c144fc8aa1938f49786a24714d745c12d5a49",
+  "3500": "df940b685cbb7597811edc8301875b087bee40de374a4c5e58259c9173b772d0",
+  "4000": "5c946ee7721d398c6189c171b5417aabe6a4edbe63e70078832676ff317b5670",
+  "4500": "12a5cf387dbc7ee9433bad810cc43afb732ee05870db0be41d6487d957353efe"
+ },
+ "checkpoint_weights_sha256": {
+  "150": "e3f06deb221098a72d1fbb6dd1caf9238d2588af1c3f106dc6336c72f8b63e04",
+  "500": "1d5e1a21a5a6092c58ca2684741b2e796c9050276a82ff0a6408667380a9e3b5",
+  "1000": "16e8dbd6738c599ba17fa7c8ce9ab453e84947f6bb88522c243e30435fec6d27",
+  "1500": "9f5c533ddc40e1d7cf8e303728bddb4892419a6ab1e060716b6d5e01eaa68ceb",
+  "2000": "ceaa9b2d05f04795e908360c6c2acbb3584fdd0c7252f2f45611593133a5b901",
+  "2500": "6e41d9c4c5655dca10bc1507f72d169c1361e37f697735599330b3182aaa8c8c",
+  "3000": "061175970585adafb40c595a99ca4c218129fda4e6663012f3112a0097870ee9",
+  "3500": "b2c77b573777fee654bde603563fe648ad5f56d2d26422f6c445cf6daf0477e4",
+  "4000": "a2340ca2e286370871cd57ead1d2b4b9c412d3dc9318b2d4aabe4b32226141a9",
+  "4500": "8f4e6cf1265c934f94b6e7429159ddb10390ac08247daa895b8b53d1e6d8e191"
+ },
+ "code_sha256": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+ "code_sha256_at_end": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+ "data_manifest_files_sha256": {
+  "phee_test.jsonl.gz": "31f6dae47d7e38b2947e5e2f3f471bc4271a50c1a86c4b5f43542ba9807eb1d2",
+  "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+  "phee_validation.jsonl.gz": "faa7b962bb3830369588b15feadb218b5f537536c922e78c7836f96f88dec42f",
+  "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+  "real_silver.jsonl.gz": "47cb211b52245c7d3c7ebca30a018cdd14cbba9804372a364bf6001410a388a5",
+  "template.jsonl.gz": "85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e"
+ },
+ "data_manifest_json_sha256": "e30e95784a7ea323a139b3665d92692a6ee269b9ac07cb6c348249512ac67d94",
+ "data_seed": 1000,
+ "facts_lost_to_window_cut": {
+  "phee": 4,
+  "real_naranjo": 0,
+  "real_silver": 25,
+  "template": 186
+ },
+ "final_loss": 0.7874069213867188,
+ "gold_overlap_dropped": {
+  "phee": 880,
+  "real_naranjo": 0,
+  "real_silver": 13,
+  "template": 0
+ },
+ "hparams": {
+  "bs": 32,
+  "clip": 1.0,
+  "final_frac": 0.05,
+  "lr": 0.002,
+  "mix": {
+   "phee": 10,
+   "real_naranjo": 4,
+   "real_silver": 6,
+   "template": 12
+  },
+  "real_pos_frac": 0.5,
+  "silver_pos_frac": 0.75,
+  "warmup": 150,
+  "wd": 0.01
+ },
+ "init_seed": 0,
+ "manifest_def": "sha256 over x bytes then y bytes of every batch, in step order",
+ "numerics": {
+  "backend": "cpu",
+  "devices": "[CpuDevice(id=0)]",
+  "dtype": "float32",
+  "jax": "0.12.1",
+  "numpy": "2.5.5",
+  "optax": "0.2.9",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1"
+ },
+ "optimizer": "adamw+clip",
+ "param_count": 677836,
+ "real_narrative_windows_removed": 3491,
+ "schedule": "warmup_cosine_decay",
+ "steps": 4500,
+ "steps_run": 4500,
+ "train_seconds": 5423.635516405106,
+ "train_windows": {
+  "phee": 2924,
+  "real_naranjo": 1400,
+  "real_silver": 3305,
+  "template": 10123
+ },
+ "trainer": "train_silver.py (README 12.8)",
+ "trainer_sha256": "f04b12e8f8e1a4cf7f1b07ed8fd2c000e195c6c378ba080b729ccf9547d5a412",
+ "trainer_sha256_at_end": "f04b12e8f8e1a4cf7f1b07ed8fd2c000e195c6c378ba080b729ccf9547d5a412",
+ "training_data_files_sha256": {
+  "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+  "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+  "real_silver.jsonl.gz": "47cb211b52245c7d3c7ebca30a018cdd14cbba9804372a364bf6001410a388a5",
+  "template.jsonl.gz": "85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e"
+ },
+ "training_data_manifest_sha256": "12a5cf387dbc7ee9433bad810cc43afb732ee05870db0be41d6487d957353efe",
+ "weights_sha256": "8f4e6cf1265c934f94b6e7429159ddb10390ac08247daa895b8b53d1e6d8e191",
+ "windows_with_fact": {
+  "phee": 2905,
+  "real_naranjo": 232,
+  "real_silver": 187,
+  "template": 9533
+ }
+}

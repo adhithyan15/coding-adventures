@@ -23,6 +23,11 @@
       "badge": "Cross-language",
       "path": "code/specs/fixtures/database-media-v1",
       "note": "the HDD and NAND simulators read the same fixture files in C, C++, Go, Python and TypeScript lanes"
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/go/storage-leveldb-read-write",
+      "note": "opens a LevelDB-format directory for point reads and durable writes, creates a new one, rotates and flushes the write-ahead log into a checked SSTable and reopens it cold (#20994, #20998, #21008, #21046); the package tests were run for this page and pass"
     }
   ],
   "pitch": "A database built layer by layer from a model of a NAND cell, through flash translation and a write-ahead log, up to a B+ tree.",
@@ -32,7 +37,8 @@
     "Crash cuts are first-class. The NAND page-program and block-erase models and the HDD write model enumerate where a power loss can land, so the layers above are tested against interrupted writes, not only against clean ones.",
     "The flash translation layer maps logical to physical pages, reclaims blocks, plans evacuation and retirement, and keeps its own metadata and checkpoints crash-safe.",
     "On top, a write-ahead log commits transactions behind confirmed publication and recovers by replaying committed images, and the B+ tree publishes page edits, splits leaves and deletes through the same storage layer.",
-    "Scale, counted from the tree: 178 Go packages (100 storage, 53 flash translation, 14 NAND, 11 HDD) and about 139,000 lines of Go, begun in the last week of November 2026."
+    "A second line of work builds a LevelDB-format engine in Go on the real file system, in 81 storage-leveldb-* packages: checked SSTable reads and point lookup (#20993), a concurrent read-only open (#20994), durable batch writes and database creation (#20998), WAL rotation (#21008) and flushing WAL runs to SSTables with cold reopen (#21046), then bounded WAL recovery and merge components (#21055). It is tracked as one LevelDB- and RocksDB-style engine effort and does not sit on the NAND and flash translation layers above.",
+    "Scale, counted from the tree on current main: 289 Go packages named storage-*, ftl-*, nand-* or hdd-* (210 storage, 54 flash translation, 14 NAND, 11 HDD), and 200,835 lines of Go in them, of which 37,913 are outside _test.go files. Begun in the last week of November 2026."
   ],
   "demo": {
     "kind": "none",
@@ -43,10 +49,15 @@
     {
       "cmd": "cd code/packages/go && for p in storage-wal-recovery ftl-page-map storage-bplus-leaf-split hdd-write-crash-cuts nand-page-program-cuts; do (cd $p && go test -count=1 ./...); done",
       "expected": "Each package prints ok. These cover WAL replay and recovery, the flash translation page map, B+ leaf splits, and the HDD and NAND crash-cut models. Run with Go 1.26 on macOS."
+    },
+    {
+      "cmd": "cd code/packages/go/storage-leveldb-read-write && go test -count=1 ./...",
+      "expected": "ok. Run for this page with Go on Linux; the locked-directory profile is Linux-only and fails closed elsewhere."
     }
   ],
   "limitations": [
-    "There is no SQL layer and no integrated Open(): the layers are separate packages that do not yet form a database you can open and query. The pieces are tested one by one.",
+    "There is no SQL layer, and the device-up stack is not one database: the NAND, flash translation, write-ahead-log and B+ tree layers are separate packages without a shared Open(). The separate LevelDB-format engine has Get and Write on an existing or newly created directory, but it has no SQL, no automatic compaction and no Open over the flash stack. The pieces are tested one by one.",
+    "The LevelDB-format engine needs the caller to own the database directory exclusively, supports its locked profile on Linux only, and compaction, rotation and flush are explicit operations. Compatibility with files written by the C++ LevelDB library was not checked for this page.",
     "No web demo exists. A crash-cut demo page that shows power loss mid-write followed by recovery is planned, not built.",
     "No performance numbers and no comparison against a real database.",
     "The device models are simulations built for testing, not measurements of real hardware.",
@@ -54,19 +65,9 @@
   ],
   "timeline": [
     {
-      "pr": 20200,
-      "date": "2026-11-27",
-      "note": "Deterministic HDD simulators and shared fixture routing."
-    },
-    {
       "pr": 20226,
       "date": "2026-11-27",
       "note": "The verified Go HDD simulator."
-    },
-    {
-      "pr": 20230,
-      "date": "2026-11-28",
-      "note": "The HDD crash-cut model."
     },
     {
       "pr": 20237,
@@ -87,6 +88,31 @@
       "pr": 20418,
       "date": "2026-11-29",
       "note": "One SLC NAND flash cell modelled in Go."
+    },
+    {
+      "pr": 20993,
+      "date": "2026-12-07",
+      "note": "Checked SSTable reads and point lookup for the LevelDB-format engine."
+    },
+    {
+      "pr": 20994,
+      "date": "2026-12-07",
+      "note": "A concurrent read-only LevelDB engine."
+    },
+    {
+      "pr": 20998,
+      "date": "2026-12-07",
+      "note": "Durable writes and database creation."
+    },
+    {
+      "pr": 21046,
+      "date": "2026-12-08",
+      "note": "Flush WAL runs to SSTables and reopen cold."
+    },
+    {
+      "pr": 21055,
+      "date": "2026-12-08",
+      "note": "Bounded WAL recovery limits and merge components."
     }
   ],
   "paths": [
@@ -100,9 +126,15 @@
     "code/packages/go/storage-wal-commit",
     "code/packages/go/storage-bplus-leaf-split",
     "code/specs/fixtures/database-media-v1",
-    "code/specs/DB-E177-go-ftl-page-map-release.md"
+    "code/specs/DB-E177-go-ftl-page-map-release.md",
+    "code/packages/go/storage-leveldb-read-only",
+    "code/packages/go/storage-leveldb-read-write"
   ],
   "builtFrom": [],
   "usedBy": [],
-  "posts": []
+  "posts": [],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
 }

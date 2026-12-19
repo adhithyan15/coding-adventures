@@ -1,0 +1,1 @@
+fn main() -> u8 { bump(); bump(); return count + K; } fn bump() { count = count + 1; } static count: u8 = 0; const K: u8 = 40;

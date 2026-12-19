@@ -1,0 +1,4 @@
+-- expect: W0301
+-- span: extract<3,5>(a)
+warrant m v1 profile hardware
+  model f(a: Bits<8>) -> Bits<1> = extract<3,5>(a)

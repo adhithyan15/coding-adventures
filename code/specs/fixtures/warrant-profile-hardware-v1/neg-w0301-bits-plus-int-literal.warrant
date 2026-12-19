@@ -1,0 +1,4 @@
+-- expect: W0301
+-- span: a + 1
+warrant m v1 profile hardware
+  model f(a: Bits<4>) -> Bits<4> = a + 1

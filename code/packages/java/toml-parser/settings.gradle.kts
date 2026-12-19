@@ -7,3 +7,5 @@ includeBuild("../lexer")
 includeBuild("../parser")
 
 includeBuild("../toml-lexer")
+
+includeBuild("../test-bootstrap")

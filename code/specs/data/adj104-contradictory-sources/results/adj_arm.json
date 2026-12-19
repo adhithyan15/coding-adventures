@@ -1,0 +1,23 @@
+{
+ "n_considered": 799,
+ "per_policy": {
+  "P1_reliability": {
+   "adj_equals_python": 799,
+   "bad_citations": 0,
+   "cli_cpu_ms_per_query": 8.891121401752185,
+   "cli_wall_ms_per_query": 33.57379238674385,
+   "mismatches": [],
+   "n": 799
+  },
+  "P2_latest": {
+   "adj_equals_python": 799,
+   "bad_citations": 0,
+   "cli_cpu_ms_per_query": 5.798618272841052,
+   "cli_wall_ms_per_query": 30.270640282834847,
+   "mismatches": [],
+   "n": 799
+  }
+ },
+ "skipped_negation": 151,
+ "source": "trained extractor X"
+}

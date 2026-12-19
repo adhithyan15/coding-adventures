@@ -1,0 +1,26 @@
+{
+  "schema": "hnl-verilog-votes 1",
+  "name": "dir_vec_clk",
+  "role": "directed: the clock is one bit of a vector input; R and D share the vector",
+  "hnlf_sha256": "0a0c00c2a7685e259b6bebbe3aada9ec7d703bfe9c232c181d090be53db4100f",
+  "verilog_header_hnlf_sha256": "0a0c00c2a7685e259b6bebbe3aada9ec7d703bfe9c232c181d090be53db4100f",
+  "verilog_sha256": "bee2ddcc9bcb7e834809ba02aedc0fd810f1da5700c0d6fa6214c4a3b7f0f8c3",
+  "gold_sha256": "4aa1c4235fc511d2004f960af640429f90f9cf0147bbad54b02fd85732d043c4",
+  "testbench_sha256": "16598d33405f9bb173c6400ce764e593bb414718bb9f694bdd78e3f3d35357c3",
+  "xedge_testbench_sha256": "none",
+  "strict_async": "accepted",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)",
+    "iverilog": "Icarus Verilog version 12.0 (stable) ()",
+    "verilator": "Verilator 5.020 2024-01-01 rev (Debian 5.020-1)",
+    "sky130_liberty_sha256": "ec0e1067a35c8bf20b11e58d1e8ac53326067e4dac84a125cc1b917a3518d0d9"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 3 matched pairs (ports and flop q_eff) proven by induction from a free initial state"},
+    "yosys_structure": {"outcome": "pass", "detail": "1 flops (0 dff, 1 adff, 0 dffsr), no dlatch/aldff/sr, 0 Complex async reset warnings, check -assert clean"},
+    "yosys_mutants": {"outcome": "pass", "detail": "3 of 3 mutants rejected by the equivalence: and_to_or d_inverted reset_value"},
+    "icarus_sim": {"outcome": "pass", "detail": "201 event-by-event comparisons with hnl_flat::Machine, 0 mismatches"},
+    "verilator_lint": {"outcome": "pass", "detail": "--lint-only -Wall: no warnings(only the documented UNUSEDSIGNAL and SYNCASYNCNET are allowed)"},
+    "sky130_postmap": {"outcome": "pass", "detail": "mapped netlist equivalent to the gold model; flops: dfrtp_1 x1 ; escaped-name wires kept by write_verilog: 6"}
+  }
+}

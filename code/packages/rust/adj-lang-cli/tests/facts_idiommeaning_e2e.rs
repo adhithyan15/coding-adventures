@@ -12,6 +12,12 @@
 //! `piece_of_cake`'s own meaning, and so was the primary source of 22
 //! answers it said nothing about.
 
+mod common;
+
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -20,13 +26,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_idiommeaning_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -45,7 +44,7 @@ fn place_lib(dir: &Path) {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("language/idiom-meaning.adj"))
         .expect("read shipped idiom-meaning.adj");
-    adj[adj.find("table idiom_meaning").expect("table")..].to_string()
+    common::table_onward(&adj, "idiom_meaning").to_string()
 }
 
 const LOCATOR: &str = "https://www.oxfordinternationalenglish.com/30-useful-english-idiomatic-expressions-their-meanings/";
@@ -248,8 +247,9 @@ fn no_row_carries_a_source_because_no_line_names_its_idiom() {
         23,
         "every row opens its own block"
     );
+    // A token count, so a `cites` appended to a row line moves it too.
     assert_eq!(
-        body.lines().filter(|l| l.trim_start().starts_with("cites \"")).count(),
+        common::count_code_word(&body, "cites"),
         23,
         "each row carries exactly one corroboration"
     );
@@ -324,8 +324,16 @@ fn apostrophes_are_the_pages_own_curly_ones() {
         );
         assert!(!span.contains('\''), "{idiom}: no straight apostrophe in a page line");
     }
+    // Guard: every `cites` token must sit on a line the quote-start collection
+    // sees, or the apostrophe check below would miss it.
+    let cites_lines = common::raw_lines_where_code(&body, |c| c.trim_start().starts_with("cites \""));
+    assert_eq!(
+        cites_lines.len(),
+        common::count_code_word(&body, "cites"),
+        "every cites token is on a line that starts with `cites \"`, so the apostrophe check sees it"
+    );
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites \"") && l.contains('\'')),
+        !cites_lines.iter().any(|l| l.contains('\'')),
         "no shipped cites line carries a straight apostrophe"
     );
 }

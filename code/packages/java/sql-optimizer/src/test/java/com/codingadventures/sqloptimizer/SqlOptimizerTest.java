@@ -1,13 +1,17 @@
 package com.codingadventures.sqloptimizer;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect.ThrowingRunnable;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+import static com.codingadventures.sqloptimizer.Assertions.*;
+
 import com.codingadventures.sqlplanner.SqlPlanner;
-import org.junit.jupiter.api.DisplayName;
-import org.junit.jupiter.api.Nested;
-import org.junit.jupiter.api.Test;
 
 import java.util.List;
 
-import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * SqlOptimizerTest — comprehensive JUnit 5 test suite for the SQL optimizer.
@@ -23,7 +27,8 @@ import static org.junit.jupiter.api.Assertions.*;
  * Every test uses direct plan construction (no real schema required) so tests
  * are self-contained and fast.
  */
-class SqlOptimizerTest {
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
+public class SqlOptimizerTest {
 
     // ── Convenience factories ─────────────────────────────────────────────────
 
@@ -126,7 +131,6 @@ class SqlOptimizerTest {
     // API surface
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test @DisplayName("defaultPasses() returns 5 passes in correct order")
     void defaultPassesOrderAndCount() {
         var passes = SqlOptimizer.defaultPasses();
         assertEquals(5, passes.size());
@@ -137,7 +141,6 @@ class SqlOptimizerTest {
         assertEquals("LimitPushdown",       passes.get(4).name());
     }
 
-    @Test @DisplayName("Pass.name() returns correct string for each pass")
     void passNames() {
         assertEquals("ConstantFolding",     new SqlOptimizer.ConstantFolding().name());
         assertEquals("PredicatePushdown",   new SqlOptimizer.PredicatePushdown().name());
@@ -146,7 +149,6 @@ class SqlOptimizerTest {
         assertEquals("LimitPushdown",       new SqlOptimizer.LimitPushdown().name());
     }
 
-    @Test @DisplayName("optimizeWithPasses with custom single pass")
     void customSinglePass() {
         // A no-op pass that returns the plan unchanged.
         SqlOptimizer.Pass noOp = new SqlOptimizer.Pass() {
@@ -159,7 +161,6 @@ class SqlOptimizerTest {
         assertInstanceOf(SqlOptimizer.OptimizedPlan.Scan.class, result);
     }
 
-    @Test @DisplayName("optimize returns same structure if no optimizations apply")
     void optimizeNoOp() {
         // A simple scan with a non-constant predicate — nothing can be optimized.
         var logical = new SqlPlanner.LogicalPlan.Filter(
@@ -177,7 +178,6 @@ class SqlOptimizerTest {
     // lift()
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Test @DisplayName("lift() correctly converts Scan")
     void liftScan() {
         var plan = new SqlPlanner.LogicalPlan.Scan("t", "a");
         var opt  = SqlOptimizer.lift(plan);
@@ -189,7 +189,6 @@ class SqlOptimizerTest {
         assertNull(s.scanLimit());
     }
 
-    @Test @DisplayName("lift() correctly converts all LogicalPlan variants")
     void liftAllVariants() {
         var scan   = new SqlPlanner.LogicalPlan.Scan("t", "t");
         var filter = new SqlPlanner.LogicalPlan.Filter(scan, lit(true));
@@ -237,47 +236,39 @@ class SqlOptimizerTest {
     // ConstantFolding
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("ConstantFolding")
     class ConstantFoldingTests {
 
-        @Test @DisplayName("1 + 2 → Literal(3)")
         void addTwoInts() {
             var result = fold(add(lit(1L), lit(2L)));
             assertEquals(new SqlPlanner.SqlExpr.Literal(3L), result);
         }
 
-        @Test @DisplayName("TRUE AND FALSE → Literal(false)")
         void andTrueAndFalse() {
             var result = fold(and(lit(true), lit(false)));
             assertEquals(new SqlPlanner.SqlExpr.Literal(false), result);
         }
 
-        @Test @DisplayName("NULL + 5 → Literal(null)")
         void nullPropagationAdd() {
             var result = fold(add(lit(null), lit(5L)));
             assertEquals(new SqlPlanner.SqlExpr.Literal(null), result);
         }
 
-        @Test @DisplayName("NOT TRUE → Literal(false)")
         void notTrue() {
             var result = fold(not(lit(true)));
             assertEquals(new SqlPlanner.SqlExpr.Literal(false), result);
         }
 
-        @Test @DisplayName("x AND TRUE → x (identity simplification)")
         void andTrueIsIdentity() {
             var x = col("u", "active");
             var result = fold(and(x, lit(true)));
             assertEquals(x, result);
         }
 
-        @Test @DisplayName("TRUE OR unknown → TRUE (short circuit)")
         void orTrueShortCircuits() {
             var result = fold(or(lit(true), col("u", "x")));
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), result);
         }
 
-        @Test @DisplayName("NULL OR TRUE → TRUE (short circuit before null propagation)")
         void nullOrTrueIsTrue() {
             var result = fold(or(lit(null), lit(true)));
             // TRUE short circuits: TRUE OR _ → TRUE, so order matters.
@@ -286,19 +277,16 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), result);
         }
 
-        @Test @DisplayName("IsNull(Literal(null)) → Literal(true)")
         void isNullOfNull() {
             var result = fold(isNull(lit(null)));
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), result);
         }
 
-        @Test @DisplayName("IsNotNull(Literal(42)) → Literal(true)")
         void isNotNullOfNonNull() {
             var result = fold(isNotNull(lit(42L)));
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), result);
         }
 
-        @Test @DisplayName("Division by zero not folded")
         void divisionByZeroNotFolded() {
             var expr   = div(lit(10L), lit(0L));
             var result = fold(expr);
@@ -306,31 +294,26 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlPlanner.SqlExpr.BinaryOp.class, result);
         }
 
-        @Test @DisplayName("SUB, MUL arithmetic fold")
         void arithmeticSubAndMul() {
             assertEquals(new SqlPlanner.SqlExpr.Literal(3L),  fold(sub(lit(5L), lit(2L))));
             assertEquals(new SqlPlanner.SqlExpr.Literal(6L),  fold(mul(lit(2L), lit(3L))));
         }
 
-        @Test @DisplayName("1 < 2 → Literal(true)")
         void comparisonLessThan() {
             var result = fold(lt(lit(1L), lit(2L)));
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), result);
         }
 
-        @Test @DisplayName("NEG on literal: NEG(-5) → Literal(5)")
         void negOnLiteral() {
             var result = fold(neg(lit(-5L)));
             assertEquals(new SqlPlanner.SqlExpr.Literal(5L), result);
         }
 
-        @Test @DisplayName("FALSE AND x → FALSE (short circuit with non-literal x)")
         void falseAndXIsAlwaysFalse() {
             var result = fold(and(lit(false), col("u", "x")));
             assertEquals(new SqlPlanner.SqlExpr.Literal(false), result);
         }
 
-        @Test @DisplayName("Constant folding propagates through plan nodes")
         void foldingPropagatesThroughPlan() {
             // Filter(Scan, 1+2=3) — the predicate 1+2 should be folded to 3.
             var plan = filter(scan("t", "t"),
@@ -347,10 +330,8 @@ class SqlOptimizerTest {
     // PredicatePushdown
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("PredicatePushdown")
     class PredicatePushdownTests {
 
-        @Test @DisplayName("Filter above Project pushed below Project")
         void filterPushedThroughProject() {
             // Filter(Project(Scan("u","u"), [u.name]), u.id = 1)
             // predicate references alias "u" which exists below Project → push down
@@ -368,7 +349,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Filter.class, p.input());
         }
 
-        @Test @DisplayName("AND predicate splits — each half pushed to correct join side")
         void andSplitsAndPushesToBothSides() {
             // Filter(Join(Scan(u), Scan(o)), u.id=1 AND o.user_id=2)
             // Left conjunct (u.id=1) goes to left side; right conjunct to right.
@@ -392,7 +372,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Filter.class, j.right());
         }
 
-        @Test @DisplayName("HAVING filter is not pushed below Aggregate")
         void havingNotPushedBelowAggregate() {
             // Filter(Aggregate(Scan), count > 5)
             // Aggregate is a barrier — the filter must stay above.
@@ -410,7 +389,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Aggregate.class, f.input());
         }
 
-        @Test @DisplayName("Filter pushed through Sort")
         void filterPushedThroughSort() {
             var pred = eq(col("u", "id"), lit(1L));
             var s    = sort(scan("u", "u"), List.of(asc(col("u", "name"))));
@@ -423,7 +401,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Filter.class, sortResult.input());
         }
 
-        @Test @DisplayName("Filter pushed through Distinct")
         void filterPushedThroughDistinct() {
             var pred = eq(col("u", "id"), lit(1L));
             var d    = distinct(scan("u", "u"));
@@ -436,7 +413,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Filter.class, distResult.input());
         }
 
-        @Test @DisplayName("LEFT JOIN: right-side predicate NOT pushed to right")
         void leftJoinRightNotPushed() {
             var predRight = eq(col("o", "user_id"), lit(2L));
             var scanU = scan("users", "u");
@@ -451,7 +427,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Filter.class, result);
         }
 
-        @Test @DisplayName("Predicate referencing both join sides stays above join")
         void predicateSpanningBothSidesStaysAbove() {
             // u.id = o.user_id references both sides — cannot push to either.
             var pred    = eq(col("u", "id"), col("o", "user_id"));
@@ -473,10 +448,8 @@ class SqlOptimizerTest {
     // ProjectionPruning
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("ProjectionPruning")
     class ProjectionPruningTests {
 
-        @Test @DisplayName("Scan gains requiredColumns from Project above it")
         void scanGetsRequiredColumns() {
             // Project(Scan("users", "u"), [u.name])
             var scanU = scan("users", "u");
@@ -491,7 +464,6 @@ class SqlOptimizerTest {
             assertTrue(s.requiredColumns().contains("name"));
         }
 
-        @Test @DisplayName("SELECT * disables projection pruning (requiredColumns stays null)")
         void selectStarDisablesPruning() {
             var scanU = scan("users", "u");
             var proj  = project(scanU, List.of(starCol()));
@@ -505,7 +477,6 @@ class SqlOptimizerTest {
             assertNull(s.requiredColumns());
         }
 
-        @Test @DisplayName("ProjectionPruning with join condition adds its cols")
         void pruningWithJoinCondition() {
             var scanU  = scan("users", "u");
             var scanO  = scan("orders", "o");
@@ -530,7 +501,6 @@ class SqlOptimizerTest {
             assertTrue(scanOResult.requiredColumns().contains("user_id"));
         }
 
-        @Test @DisplayName("ProjectionPruning with sort key adds sort columns")
         void pruningWithSortKey() {
             var scanU  = scan("users", "u");
             var sortP  = sort(scanU, List.of(asc(col("u", "age"))));
@@ -553,26 +523,22 @@ class SqlOptimizerTest {
     // DeadCodeElimination
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("DeadCodeElimination")
     class DeadCodeEliminationTests {
 
         final SqlOptimizer.DeadCodeElimination dce = new SqlOptimizer.DeadCodeElimination();
 
-        @Test @DisplayName("Filter(child, Literal(false)) → EmptyResult")
         void filterFalseBecomesEmpty() {
             var plan = filter(scan("t", "t"), lit(false));
             var result = dce.apply(plan);
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("Filter(child, Literal(null)) → EmptyResult")
         void filterNullBecomesEmpty() {
             var plan = filter(scan("t", "t"), lit(null));
             var result = dce.apply(plan);
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("Filter(child, Literal(true)) → child (filter removed)")
         void filterTrueRemoved() {
             var scanT  = scan("t", "t");
             var plan   = filter(scanT, lit(true));
@@ -581,14 +547,12 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Scan.class, result);
         }
 
-        @Test @DisplayName("Limit(child, count=0, offset=null) → EmptyResult")
         void limitZeroBecomesEmpty() {
             var plan   = limit(scan("t", "t"), 0L, null);
             var result = dce.apply(plan);
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("Union(EmptyResult, scan) → scan")
         void unionWithEmptyLeft() {
             var scanT = scan("t", "t");
             var plan  = new SqlOptimizer.OptimizedPlan.Union(
@@ -598,7 +562,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Scan.class, result);
         }
 
-        @Test @DisplayName("Inner Join with EmptyResult → EmptyResult")
         void innerJoinEmptyResultCollapses() {
             var plan = join(
                 new SqlOptimizer.OptimizedPlan.EmptyResult(),
@@ -608,7 +571,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("Aggregate(EmptyResult) NOT collapsed — COUNT(*) from empty")
         void aggregateEmptyNotCollapsed() {
             var plan = agg(
                 new SqlOptimizer.OptimizedPlan.EmptyResult(),
@@ -617,7 +579,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Aggregate.class, result);
         }
 
-        @Test @DisplayName("Filter(FALSE) under Sort → EmptyResult propagates up")
         void emptyPropagatesUpThroughSort() {
             var falseScan = filter(scan("t", "t"), lit(false));
             var plan = sort(falseScan, List.of(asc(col("t", "id"))));
@@ -625,7 +586,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("Project(EmptyResult) → EmptyResult")
         void projectEmptyResult() {
             var plan = project(new SqlOptimizer.OptimizedPlan.EmptyResult(),
                                List.of(exprCol(col("t", "id"), "id")));
@@ -633,7 +593,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("CROSS Join with EmptyResult right side → EmptyResult")
         void crossJoinEmptyRightCollapses() {
             var plan = join(
                 scan("t", "t"),
@@ -643,14 +602,12 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("Distinct(EmptyResult) → EmptyResult")
         void distinctEmpty() {
             var plan = distinct(new SqlOptimizer.OptimizedPlan.EmptyResult());
             var result = dce.apply(plan);
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("Sort(EmptyResult) → EmptyResult")
         void sortEmpty() {
             var plan = sort(new SqlOptimizer.OptimizedPlan.EmptyResult(),
                             List.of(asc(col("t", "id"))));
@@ -658,14 +615,12 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("Limit(EmptyResult) → EmptyResult")
         void limitEmpty() {
             var plan = limit(new SqlOptimizer.OptimizedPlan.EmptyResult(), 10L, null);
             var result = dce.apply(plan);
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("Having(EmptyResult) → EmptyResult")
         void havingEmpty() {
             var plan = new SqlOptimizer.OptimizedPlan.Having(
                 new SqlOptimizer.OptimizedPlan.EmptyResult(), lit(true));
@@ -678,12 +633,10 @@ class SqlOptimizerTest {
     // LimitPushdown
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("LimitPushdown")
     class LimitPushdownTests {
 
         final SqlOptimizer.LimitPushdown lp = new SqlOptimizer.LimitPushdown();
 
-        @Test @DisplayName("Limit annotates Scan with scanLimit through Project")
         void limitPropagatesThroughProject() {
             var scanU = scan("users", "u");
             var proj  = project(scanU, List.of(starCol()));
@@ -697,7 +650,6 @@ class SqlOptimizerTest {
             assertEquals(10L, scanResult.scanLimit());
         }
 
-        @Test @DisplayName("Limit does NOT push through Sort")
         void limitDoesNotPushThroughSort() {
             var scanU = scan("users", "u");
             var sortP = sort(scanU, List.of(asc(col("u", "name"))));
@@ -712,7 +664,6 @@ class SqlOptimizerTest {
             assertNull(scanResult.scanLimit());
         }
 
-        @Test @DisplayName("Limit pushes through Filter")
         void limitPropagatesThroughFilter() {
             var scanU   = scan("users", "u");
             var filtP   = filter(scanU, col("u", "active"));
@@ -726,7 +677,6 @@ class SqlOptimizerTest {
             assertEquals(5L, scanResult.scanLimit());
         }
 
-        @Test @DisplayName("Limit with offset > 0 is NOT pushed to Scan")
         void limitWithOffsetNotPushed() {
             var scanU = scan("users", "u");
             var lim   = limit(scanU, 10L, 5L);   // LIMIT 10 OFFSET 5
@@ -739,7 +689,6 @@ class SqlOptimizerTest {
             assertNull(scanResult.scanLimit());
         }
 
-        @Test @DisplayName("Limit with offset=0 IS pushed")
         void limitWithZeroOffsetIsPushed() {
             var scanU = scan("users", "u");
             var lim   = limit(scanU, 10L, 0L);   // LIMIT 10 OFFSET 0
@@ -756,10 +705,8 @@ class SqlOptimizerTest {
     // Combined / integration
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("Combined")
     class CombinedTests {
 
-        @Test @DisplayName("All five passes applied in sequence")
         void allFivePassesTogether() {
             // SELECT u.name FROM users u WHERE 1=1 LIMIT 10
             // After optimize():
@@ -797,7 +744,6 @@ class SqlOptimizerTest {
             assertEquals(10L, scan.scanLimit());
         }
 
-        @Test @DisplayName("Filter(FALSE) under aggregate → DCE does not collapse aggregate")
         void falseFilterUnderAggregate() {
             // SELECT COUNT(*) FROM t WHERE 1=2
             // The DCE should make Filter(Scan, false) → EmptyResult,
@@ -822,7 +768,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, agg.input());
         }
 
-        @Test @DisplayName("ConstantFolding + DCE: NULL in predicate → EmptyResult")
         void nullPredicateBecomesEmpty() {
             // Filter(Scan, NULL) → after CF stays null lit, DCE removes the scan.
             var plan = new SqlPlanner.LogicalPlan.Filter(
@@ -833,7 +778,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("PredicatePushdown + Limit: push both down through Project")
         void predPushdownAndLimitTogether() {
             // SELECT u.name FROM users u WHERE u.id = 1 LIMIT 5
             var logical = new SqlPlanner.LogicalPlan.Limit(
@@ -861,118 +805,97 @@ class SqlOptimizerTest {
     // Extended ConstantFolding coverage
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("ConstantFolding Extended")
     class ConstantFoldingExtendedTests {
 
-        @Test @DisplayName("MOD: 10 mod 3 → 1")
         void modFolding() {
             var expr = binOp(SqlPlanner.BinaryOperator.MOD, lit(10L), lit(3L));
             assertEquals(new SqlPlanner.SqlExpr.Literal(1L), fold(expr));
         }
 
-        @Test @DisplayName("MOD by zero not folded")
         void modByZeroNotFolded() {
             var expr = binOp(SqlPlanner.BinaryOperator.MOD, lit(10L), lit(0L));
             assertInstanceOf(SqlPlanner.SqlExpr.BinaryOp.class, fold(expr));
         }
 
-        @Test @DisplayName("EQ on literals: 5 = 5 → true")
         void eqLiterals() {
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), fold(eq(lit(5L), lit(5L))));
         }
 
-        @Test @DisplayName("NOT_EQ on literals: 3 != 5 → true")
         void notEqLiterals() {
             var expr = binOp(SqlPlanner.BinaryOperator.NOT_EQ, lit(3L), lit(5L));
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), fold(expr));
         }
 
-        @Test @DisplayName("GT: 5 > 3 → true")
         void gtLiterals() {
             var expr = binOp(SqlPlanner.BinaryOperator.GT, lit(5L), lit(3L));
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), fold(expr));
         }
 
-        @Test @DisplayName("GTE: 5 >= 5 → true")
         void gteLiterals() {
             var expr = binOp(SqlPlanner.BinaryOperator.GTE, lit(5L), lit(5L));
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), fold(expr));
         }
 
-        @Test @DisplayName("LTE: 3 <= 5 → true")
         void lteLiterals() {
             var expr = binOp(SqlPlanner.BinaryOperator.LTE, lit(3L), lit(5L));
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), fold(expr));
         }
 
-        @Test @DisplayName("AND of two Boolean literals: true AND true → true")
         void andBothTrue() {
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), fold(and(lit(true), lit(true))));
         }
 
-        @Test @DisplayName("OR of two Boolean literals: false OR false → false")
         void orBothFalse() {
             assertEquals(new SqlPlanner.SqlExpr.Literal(false), fold(or(lit(false), lit(false))));
         }
 
-        @Test @DisplayName("FALSE OR x → x (short circuit)")
         void falseOrXIsX() {
             var x = col("u", "flag");
             var result = fold(or(lit(false), x));
             assertEquals(x, result);
         }
 
-        @Test @DisplayName("x AND FALSE → FALSE (right-side short circuit)")
         void xAndFalseIsFalse() {
             var x = col("u", "flag");
             assertEquals(new SqlPlanner.SqlExpr.Literal(false), fold(and(x, lit(false))));
         }
 
-        @Test @DisplayName("x OR FALSE → x (right-side identity)")
         void xOrFalseIsX() {
             var x = col("u", "flag");
             assertEquals(x, fold(or(x, lit(false))));
         }
 
-        @Test @DisplayName("TRUE AND x → x (left-side identity)")
         void trueAndXIsX() {
             var x = col("u", "flag");
             assertEquals(x, fold(and(lit(true), x)));
         }
 
-        @Test @DisplayName("DIV of longs: 10 / 3 → 3 (integer division)")
         void divLongs() {
             assertEquals(new SqlPlanner.SqlExpr.Literal(3L), fold(div(lit(10L), lit(3L))));
         }
 
-        @Test @DisplayName("NULL AND FALSE → FALSE (AND short-circuit before null prop)")
         void nullAndFalseIsFalse() {
             // FALSE short-circuits AND before null propagation applies.
             assertEquals(new SqlPlanner.SqlExpr.Literal(false), fold(and(lit(null), lit(false))));
         }
 
-        @Test @DisplayName("IsNull(Literal(42)) → false")
         void isNullOfNonNull() {
             assertEquals(new SqlPlanner.SqlExpr.Literal(false), fold(isNull(lit(42L))));
         }
 
-        @Test @DisplayName("IsNotNull(Literal(null)) → false")
         void isNotNullOfNull() {
             assertEquals(new SqlPlanner.SqlExpr.Literal(false), fold(isNotNull(lit(null))));
         }
 
-        @Test @DisplayName("NOT(non-Boolean literal) not folded")
         void notNonBooleanNotFolded() {
             var result = fold(not(lit(42L)));
             assertInstanceOf(SqlPlanner.SqlExpr.UnaryOp.class, result);
         }
 
-        @Test @DisplayName("NEG(null) → null (null propagation)")
         void negNull() {
             assertEquals(new SqlPlanner.SqlExpr.Literal(null), fold(neg(lit(null))));
         }
 
-        @Test @DisplayName("FuncCall args are folded")
         void funcCallArgsFolded() {
             var expr = new SqlPlanner.SqlExpr.FuncCall("ABS", List.of(add(lit(1L), lit(2L))));
             var result = fold(expr);
@@ -981,7 +904,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(3L), fc.args().get(0));
         }
 
-        @Test @DisplayName("Between children are folded")
         void betweenFolded() {
             var expr = new SqlPlanner.SqlExpr.Between(
                 add(lit(1L), lit(1L)),
@@ -992,7 +914,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(2L), b.value());
         }
 
-        @Test @DisplayName("In items are folded")
         void inFolded() {
             var expr = new SqlPlanner.SqlExpr.In(
                 col("u", "x"),
@@ -1003,7 +924,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(2L), in.items().get(0));
         }
 
-        @Test @DisplayName("NotIn items are folded")
         void notInFolded() {
             var expr = new SqlPlanner.SqlExpr.NotIn(
                 col("u", "x"),
@@ -1014,7 +934,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(5L), nin.items().get(0));
         }
 
-        @Test @DisplayName("Double arithmetic: 1.5 + 2.5 → 4.0")
         void doubleArithmetic() {
             var result = fold(add(lit(1.5), lit(2.5)));
             assertInstanceOf(SqlPlanner.SqlExpr.Literal.class, result);
@@ -1022,12 +941,10 @@ class SqlOptimizerTest {
             assertEquals(4.0, (Double) lit.value(), 1e-9);
         }
 
-        @Test @DisplayName("NULL + NULL → NULL")
         void nullPlusNull() {
             assertEquals(new SqlPlanner.SqlExpr.Literal(null), fold(add(lit(null), lit(null))));
         }
 
-        @Test @DisplayName("String comparison: 'a' < 'b' → true")
         void stringComparison() {
             var result = fold(lt(lit("a"), lit("b")));
             assertEquals(new SqlPlanner.SqlExpr.Literal(true), result);
@@ -1038,10 +955,8 @@ class SqlOptimizerTest {
     // Extended ProjectionPruning coverage
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("ProjectionPruning Extended")
     class ProjectionPruningExtendedTests {
 
-        @Test @DisplayName("ProjectionPruning with AggArg.Star: no column refs, scan stays null")
         void aggStarDoesNotPruneColumns() {
             // Aggregate(Scan, [], [COUNT(*)])
             var scanT = scan("t", "t");
@@ -1060,7 +975,6 @@ class SqlOptimizerTest {
             assertNull(s.requiredColumns());
         }
 
-        @Test @DisplayName("ProjectionPruning with Having: having predicate columns added")
         void havingPredicateAddsColumns() {
             // Having(Scan, col(t, cnt) > 5) with Scan("t", "t")
             var scanT = scan("t", "t");
@@ -1075,7 +989,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Scan.class, h.input());
         }
 
-        @Test @DisplayName("ProjectionPruning passes through Distinct")
         void pruningPassesThroughDistinct() {
             var scanU = scan("u", "u");
             var proj  = project(distinct(scanU), List.of(exprCol(col("u", "name"), "n")));
@@ -1090,7 +1003,6 @@ class SqlOptimizerTest {
             assertTrue(s.requiredColumns().contains("name"));
         }
 
-        @Test @DisplayName("ProjectionPruning passes through Limit")
         void pruningPassesThroughLimit() {
             var scanU = scan("u", "u");
             var lim   = limit(scanU, 10L, null);
@@ -1105,7 +1017,6 @@ class SqlOptimizerTest {
             assertNotNull(s.requiredColumns());
         }
 
-        @Test @DisplayName("ProjectionPruning with Union passes required to both sides")
         void pruningWithUnion() {
             var scanA = scan("a", "a");
             var scanB = scan("b", "b");
@@ -1118,7 +1029,6 @@ class SqlOptimizerTest {
             assertNull(((SqlOptimizer.OptimizedPlan.Scan) un.right()).requiredColumns());
         }
 
-        @Test @DisplayName("ProjectionPruning collectColRefs handles AggArg.Expr path")
         void aggExprColRefPath() {
             // Project(Aggregate(Scan("t","t"), [], [SUM(t.amount)]), [t.amount])
             // The project feeds required = {t:amount} to aggregate.
@@ -1146,10 +1056,8 @@ class SqlOptimizerTest {
     // Extended PredicatePushdown coverage
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("PredicatePushdown Extended")
     class PredicatePushdownExtendedTests {
 
-        @Test @DisplayName("RIGHT JOIN: left-side predicate NOT pushed")
         void rightJoinLeftNotPushed() {
             var predLeft = eq(col("u", "id"), lit(1L));
             var scanU = scan("users", "u");
@@ -1163,7 +1071,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Filter.class, result);
         }
 
-        @Test @DisplayName("FULL JOIN: no predicate pushed")
         void fullJoinNothingPushed() {
             var pred = eq(col("u", "id"), lit(1L));
             var scanU = scan("users", "u");
@@ -1183,7 +1090,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Scan.class, j.right());
         }
 
-        @Test @DisplayName("INNER JOIN: right-side predicate IS pushed to right")
         void innerJoinRightPushed() {
             var predRight = eq(col("o", "status"), lit("active"));
             var scanU = scan("users", "u");
@@ -1199,7 +1105,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Filter.class, j.right());
         }
 
-        @Test @DisplayName("Predicate with no column refs pushed to left by convention")
         void noColRefPredicatePushedLeft() {
             var pred = lit(true);   // no column references
             var scanU = scan("users", "u");
@@ -1213,7 +1118,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Join.class, result);
         }
 
-        @Test @DisplayName("Filter through Project: predicate referencing non-scan alias stays above")
         void filterThroughProjectNonMatchingAlias() {
             // Project(Scan("t","t"), ...) filtered by col("x", "y")
             // "x" is not a scan alias below the project → stays above.
@@ -1229,7 +1133,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Project.class, f.input());
         }
 
-        @Test @DisplayName("splitAnd correctly splits 3-way AND")
         void splitAndThreeWay() {
             var a = col("u", "a");
             var b = col("u", "b");
@@ -1239,7 +1142,6 @@ class SqlOptimizerTest {
             assertEquals(3, parts.size());
         }
 
-        @Test @DisplayName("columnAliases returns correct alias set")
         void columnAliasesHelper() {
             var expr = and(col("u", "id"), col("o", "uid"));
             var aliases = SqlOptimizer.PredicatePushdown.columnAliases(expr);
@@ -1247,7 +1149,6 @@ class SqlOptimizerTest {
             assertTrue(aliases.contains("o"));
         }
 
-        @Test @DisplayName("Filter not pushed through Limit (barrier)")
         void filterNotPushedThroughLimit() {
             var pred = eq(col("t", "id"), lit(1L));
             var lim  = limit(scan("t", "t"), 10L, null);
@@ -1261,7 +1162,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Limit.class, fr.input());
         }
 
-        @Test @DisplayName("collectAliases includes aliases from nested Join")
         void collectAliasesNestedJoin() {
             var j = join(scan("u","u"), scan("o","o"), SqlPlanner.JoinKind.INNER, null);
             var aliases = SqlOptimizer.PredicatePushdown.collectAliases(j);
@@ -1274,10 +1174,8 @@ class SqlOptimizerTest {
     // Extended LimitPushdown coverage
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("LimitPushdown Extended")
     class LimitPushdownExtendedTests {
 
-        @Test @DisplayName("LimitPushdown does not push through Aggregate (barrier)")
         void limitDoesNotPushThroughAggregate() {
             var scanT = scan("t", "t");
             var aggP  = agg(scanT, List.of(), List.of());
@@ -1290,7 +1188,6 @@ class SqlOptimizerTest {
             assertNull(scanResult.scanLimit());
         }
 
-        @Test @DisplayName("LimitPushdown does not push through Distinct (barrier)")
         void limitDoesNotPushThroughDistinct() {
             var scanT = scan("t", "t");
             var distP = distinct(scanT);
@@ -1303,7 +1200,6 @@ class SqlOptimizerTest {
             assertNull(scanResult.scanLimit());
         }
 
-        @Test @DisplayName("Multiple nested limits: min(5, 10) = 5 pushed to scan")
         void nestedLimitsTakeMin() {
             var scanT = scan("t", "t");
             var inner = limit(scanT, 10L, null);
@@ -1316,7 +1212,6 @@ class SqlOptimizerTest {
             assertEquals(5L, scanResult.scanLimit());
         }
 
-        @Test @DisplayName("LimitPushdown does not push through Join (barrier)")
         void limitDoesNotPushThroughJoin() {
             var j   = join(scan("u","u"), scan("o","o"), SqlPlanner.JoinKind.INNER, null);
             var lim = limit(j, 5L, null);
@@ -1327,7 +1222,6 @@ class SqlOptimizerTest {
             assertNull(((SqlOptimizer.OptimizedPlan.Scan) jResult.left()).scanLimit());
         }
 
-        @Test @DisplayName("LimitPushdown does not push through Union (barrier)")
         void limitDoesNotPushThroughUnion() {
             var u   = new SqlOptimizer.OptimizedPlan.Union(scan("a","a"), scan("b","b"), false);
             var lim = limit(u, 5L, null);
@@ -1338,7 +1232,6 @@ class SqlOptimizerTest {
             assertNull(((SqlOptimizer.OptimizedPlan.Scan) uResult.left()).scanLimit());
         }
 
-        @Test @DisplayName("LimitPushdown: null count does not annotate scan")
         void nullCountDoesNotAnnotateScan() {
             // Limit(Scan, null, null) — no count to push
             var scanT = scan("t", "t");
@@ -1355,12 +1248,10 @@ class SqlOptimizerTest {
     // ConstantFolding plan-level traversal coverage
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("ConstantFolding Plan Traversal")
     class ConstantFoldingPlanTraversalTests {
 
         private final SqlOptimizer.ConstantFolding cf = new SqlOptimizer.ConstantFolding();
 
-        @Test @DisplayName("CF folds expression in Sort key")
         void foldSortKey() {
             // Sort by add(1,2) — should fold the key expression.
             var plan = sort(scan("t","t"), List.of(
@@ -1372,7 +1263,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(3L), s.keys().get(0).keyExpr());
         }
 
-        @Test @DisplayName("CF traverses Limit node")
         void foldLimit() {
             // Filter(Scan, 1+2) under Limit
             var plan = limit(filter(scan("t","t"), add(lit(1L), lit(2L))), 5L, null);
@@ -1383,7 +1273,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(3L), f.predicate());
         }
 
-        @Test @DisplayName("CF traverses Distinct node")
         void foldDistinct() {
             var plan = distinct(filter(scan("t","t"), add(lit(1L), lit(1L))));
             var result = cf.apply(plan);
@@ -1392,7 +1281,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(2L), f.predicate());
         }
 
-        @Test @DisplayName("CF traverses Union node")
         void foldUnion() {
             var leftF  = filter(scan("a","a"), add(lit(1L), lit(1L)));
             var rightF = filter(scan("b","b"), add(lit(2L), lit(2L)));
@@ -1405,7 +1293,6 @@ class SqlOptimizerTest {
                 ((SqlOptimizer.OptimizedPlan.Filter) u.right()).predicate());
         }
 
-        @Test @DisplayName("CF traverses Having node")
         void foldHaving() {
             var plan = new SqlOptimizer.OptimizedPlan.Having(
                 scan("t","t"), add(lit(3L), lit(4L)));
@@ -1414,7 +1301,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(7L), h.predicate());
         }
 
-        @Test @DisplayName("CF traverses Aggregate groupBy expressions")
         void foldAggGroupBy() {
             var plan = agg(scan("t","t"),
                 List.of(add(lit(1L), lit(1L))),
@@ -1424,7 +1310,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(2L), a.groupBy().get(0));
         }
 
-        @Test @DisplayName("CF traverses Join: folds condition and recurses into children")
         void foldJoin() {
             var lf = filter(scan("u","u"), add(lit(1L), lit(2L)));
             var rf = filter(scan("o","o"), add(lit(3L), lit(4L)));
@@ -1438,7 +1323,6 @@ class SqlOptimizerTest {
                 ((SqlOptimizer.OptimizedPlan.Filter) j.right()).predicate());
         }
 
-        @Test @DisplayName("CF traverses Join with null condition")
         void foldJoinNullCondition() {
             var plan = join(scan("u","u"), scan("o","o"), SqlPlanner.JoinKind.CROSS, null);
             var result = cf.apply(plan);
@@ -1446,14 +1330,12 @@ class SqlOptimizerTest {
             assertNull(((SqlOptimizer.OptimizedPlan.Join) result).condition());
         }
 
-        @Test @DisplayName("CF: NEG on Double literal")
         void negDouble() {
             assertEquals(new SqlPlanner.SqlExpr.Literal(-3.14), fold(neg(lit(-(-3.14)))));
             var r = fold(neg(lit(2.5)));
             assertEquals(new SqlPlanner.SqlExpr.Literal(-2.5), r);
         }
 
-        @Test @DisplayName("CF: AND with two non-boolean non-null literals stays as BinaryOp")
         void andNonBooleanLiterals() {
             // AND(42, 99) — both non-null, non-boolean → returns BinaryOp unchanged.
             var expr = and(lit(42L), lit(99L));
@@ -1461,26 +1343,22 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlPlanner.SqlExpr.BinaryOp.class, result);
         }
 
-        @Test @DisplayName("CF: OR with two non-boolean non-null literals stays as BinaryOp")
         void orNonBooleanLiterals() {
             var expr = or(lit(42L), lit(99L));
             var result = fold(expr);
             assertInstanceOf(SqlPlanner.SqlExpr.BinaryOp.class, result);
         }
 
-        @Test @DisplayName("CF: DIV zero-check for Double 0.0")
         void divByDoubleZeroNotFolded() {
             var expr = div(lit(10.0), lit(0.0));
             assertInstanceOf(SqlPlanner.SqlExpr.BinaryOp.class, fold(expr));
         }
 
-        @Test @DisplayName("CF: MOD zero-check for Double 0.0")
         void modByDoubleZeroNotFolded() {
             var expr = binOp(SqlPlanner.BinaryOperator.MOD, lit(10.0), lit(0.0));
             assertInstanceOf(SqlPlanner.SqlExpr.BinaryOp.class, fold(expr));
         }
 
-        @Test @DisplayName("CF: Integer + Long → Long")
         void intPlusLong() {
             // Box as Integer (not Long) for the Integer+Long branch.
             var result = fold(add(
@@ -1489,7 +1367,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(7L), result);
         }
 
-        @Test @DisplayName("CF: Long + Integer → Long")
         void longPlusInt() {
             var result = fold(add(
                 lit(10L),
@@ -1497,7 +1374,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(15L), result);
         }
 
-        @Test @DisplayName("CF: Integer + Integer → Long")
         void intPlusInt() {
             var result = fold(add(
                 new SqlPlanner.SqlExpr.Literal(Integer.valueOf(2)),
@@ -1505,7 +1381,6 @@ class SqlOptimizerTest {
             assertEquals(new SqlPlanner.SqlExpr.Literal(5L), result);
         }
 
-        @Test @DisplayName("CF: OutputColumn.Star passthrough in Project")
         void projectStarPassthrough() {
             var plan = project(scan("t","t"), List.of(starCol()));
             var result = cf.apply(plan);
@@ -1514,7 +1389,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlPlanner.OutputColumn.Star.class, p.columns().get(0));
         }
 
-        @Test @DisplayName("CF: default branch returns DML nodes unchanged")
         void defaultBranchDml() {
             var ins = new SqlOptimizer.OptimizedPlan.Insert("t",
                 List.of("id"), List.of(List.of(lit(1L))));
@@ -1527,10 +1401,8 @@ class SqlOptimizerTest {
     // Extended DeadCodeElimination coverage
     // ─────────────────────────────────────────────────────────────────────────
 
-    @Nested @DisplayName("DeadCodeElimination Extended")
     class DeadCodeEliminationExtendedTests {
 
-        @Test @DisplayName("Union(left, EmptyResult) → left")
         void unionWithEmptyRight() {
             var scanT = scan("t", "t");
             var u = new SqlOptimizer.OptimizedPlan.Union(
@@ -1541,7 +1413,6 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Scan.class, result);
         }
 
-        @Test @DisplayName("LEFT JOIN with EmptyResult left — NOT collapsed (left outer join)")
         void leftJoinEmptyLeftNotCollapsed() {
             // LEFT JOIN: even when left side is empty, we don't collapse
             // (outer joins can still produce rows via null padding from right side
@@ -1558,14 +1429,12 @@ class SqlOptimizerTest {
             assertInstanceOf(SqlOptimizer.OptimizedPlan.Join.class, result);
         }
 
-        @Test @DisplayName("Limit(EmptyResult) → EmptyResult even with non-zero count")
         void limitNonZeroCountWithEmptyInput() {
             var plan = limit(new SqlOptimizer.OptimizedPlan.EmptyResult(), 10L, null);
             var result = new SqlOptimizer.DeadCodeElimination().apply(plan);
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
 
-        @Test @DisplayName("DCE recurses: Filter(Filter(Scan, false), pred) → EmptyResult")
         void dceRecursesIntoFilter() {
             var innerFalse = filter(scan("t","t"), lit(false));
             var outer = filter(innerFalse, col("t","x"));
@@ -1573,5 +1442,151 @@ class SqlOptimizerTest {
             // Inner becomes EmptyResult, outer filter of EmptyResult → EmptyResult.
             assertInstanceOf(SqlOptimizer.OptimizedPlan.EmptyResult.class, result);
         }
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 entry point
+    // =========================================================================
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "defaultPassesOrderAndCount", () -> new SqlOptimizerTest().defaultPassesOrderAndCount());
+        add(suite, "passNames", () -> new SqlOptimizerTest().passNames());
+        add(suite, "customSinglePass", () -> new SqlOptimizerTest().customSinglePass());
+        add(suite, "optimizeNoOp", () -> new SqlOptimizerTest().optimizeNoOp());
+        add(suite, "liftScan", () -> new SqlOptimizerTest().liftScan());
+        add(suite, "liftAllVariants", () -> new SqlOptimizerTest().liftAllVariants());
+        add(suite, "ConstantFoldingTests.addTwoInts", () -> new SqlOptimizerTest().new ConstantFoldingTests().addTwoInts());
+        add(suite, "ConstantFoldingTests.andTrueAndFalse", () -> new SqlOptimizerTest().new ConstantFoldingTests().andTrueAndFalse());
+        add(suite, "ConstantFoldingTests.nullPropagationAdd", () -> new SqlOptimizerTest().new ConstantFoldingTests().nullPropagationAdd());
+        add(suite, "ConstantFoldingTests.notTrue", () -> new SqlOptimizerTest().new ConstantFoldingTests().notTrue());
+        add(suite, "ConstantFoldingTests.andTrueIsIdentity", () -> new SqlOptimizerTest().new ConstantFoldingTests().andTrueIsIdentity());
+        add(suite, "ConstantFoldingTests.orTrueShortCircuits", () -> new SqlOptimizerTest().new ConstantFoldingTests().orTrueShortCircuits());
+        add(suite, "ConstantFoldingTests.nullOrTrueIsTrue", () -> new SqlOptimizerTest().new ConstantFoldingTests().nullOrTrueIsTrue());
+        add(suite, "ConstantFoldingTests.isNullOfNull", () -> new SqlOptimizerTest().new ConstantFoldingTests().isNullOfNull());
+        add(suite, "ConstantFoldingTests.isNotNullOfNonNull", () -> new SqlOptimizerTest().new ConstantFoldingTests().isNotNullOfNonNull());
+        add(suite, "ConstantFoldingTests.divisionByZeroNotFolded", () -> new SqlOptimizerTest().new ConstantFoldingTests().divisionByZeroNotFolded());
+        add(suite, "ConstantFoldingTests.arithmeticSubAndMul", () -> new SqlOptimizerTest().new ConstantFoldingTests().arithmeticSubAndMul());
+        add(suite, "ConstantFoldingTests.comparisonLessThan", () -> new SqlOptimizerTest().new ConstantFoldingTests().comparisonLessThan());
+        add(suite, "ConstantFoldingTests.negOnLiteral", () -> new SqlOptimizerTest().new ConstantFoldingTests().negOnLiteral());
+        add(suite, "ConstantFoldingTests.falseAndXIsAlwaysFalse", () -> new SqlOptimizerTest().new ConstantFoldingTests().falseAndXIsAlwaysFalse());
+        add(suite, "ConstantFoldingTests.foldingPropagatesThroughPlan", () -> new SqlOptimizerTest().new ConstantFoldingTests().foldingPropagatesThroughPlan());
+        add(suite, "PredicatePushdownTests.filterPushedThroughProject", () -> new SqlOptimizerTest().new PredicatePushdownTests().filterPushedThroughProject());
+        add(suite, "PredicatePushdownTests.andSplitsAndPushesToBothSides", () -> new SqlOptimizerTest().new PredicatePushdownTests().andSplitsAndPushesToBothSides());
+        add(suite, "PredicatePushdownTests.havingNotPushedBelowAggregate", () -> new SqlOptimizerTest().new PredicatePushdownTests().havingNotPushedBelowAggregate());
+        add(suite, "PredicatePushdownTests.filterPushedThroughSort", () -> new SqlOptimizerTest().new PredicatePushdownTests().filterPushedThroughSort());
+        add(suite, "PredicatePushdownTests.filterPushedThroughDistinct", () -> new SqlOptimizerTest().new PredicatePushdownTests().filterPushedThroughDistinct());
+        add(suite, "PredicatePushdownTests.leftJoinRightNotPushed", () -> new SqlOptimizerTest().new PredicatePushdownTests().leftJoinRightNotPushed());
+        add(suite, "PredicatePushdownTests.predicateSpanningBothSidesStaysAbove", () -> new SqlOptimizerTest().new PredicatePushdownTests().predicateSpanningBothSidesStaysAbove());
+        add(suite, "ProjectionPruningTests.scanGetsRequiredColumns", () -> new SqlOptimizerTest().new ProjectionPruningTests().scanGetsRequiredColumns());
+        add(suite, "ProjectionPruningTests.selectStarDisablesPruning", () -> new SqlOptimizerTest().new ProjectionPruningTests().selectStarDisablesPruning());
+        add(suite, "ProjectionPruningTests.pruningWithJoinCondition", () -> new SqlOptimizerTest().new ProjectionPruningTests().pruningWithJoinCondition());
+        add(suite, "ProjectionPruningTests.pruningWithSortKey", () -> new SqlOptimizerTest().new ProjectionPruningTests().pruningWithSortKey());
+        add(suite, "DeadCodeEliminationTests.filterFalseBecomesEmpty", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().filterFalseBecomesEmpty());
+        add(suite, "DeadCodeEliminationTests.filterNullBecomesEmpty", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().filterNullBecomesEmpty());
+        add(suite, "DeadCodeEliminationTests.filterTrueRemoved", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().filterTrueRemoved());
+        add(suite, "DeadCodeEliminationTests.limitZeroBecomesEmpty", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().limitZeroBecomesEmpty());
+        add(suite, "DeadCodeEliminationTests.unionWithEmptyLeft", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().unionWithEmptyLeft());
+        add(suite, "DeadCodeEliminationTests.innerJoinEmptyResultCollapses", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().innerJoinEmptyResultCollapses());
+        add(suite, "DeadCodeEliminationTests.aggregateEmptyNotCollapsed", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().aggregateEmptyNotCollapsed());
+        add(suite, "DeadCodeEliminationTests.emptyPropagatesUpThroughSort", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().emptyPropagatesUpThroughSort());
+        add(suite, "DeadCodeEliminationTests.projectEmptyResult", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().projectEmptyResult());
+        add(suite, "DeadCodeEliminationTests.crossJoinEmptyRightCollapses", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().crossJoinEmptyRightCollapses());
+        add(suite, "DeadCodeEliminationTests.distinctEmpty", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().distinctEmpty());
+        add(suite, "DeadCodeEliminationTests.sortEmpty", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().sortEmpty());
+        add(suite, "DeadCodeEliminationTests.limitEmpty", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().limitEmpty());
+        add(suite, "DeadCodeEliminationTests.havingEmpty", () -> new SqlOptimizerTest().new DeadCodeEliminationTests().havingEmpty());
+        add(suite, "LimitPushdownTests.limitPropagatesThroughProject", () -> new SqlOptimizerTest().new LimitPushdownTests().limitPropagatesThroughProject());
+        add(suite, "LimitPushdownTests.limitDoesNotPushThroughSort", () -> new SqlOptimizerTest().new LimitPushdownTests().limitDoesNotPushThroughSort());
+        add(suite, "LimitPushdownTests.limitPropagatesThroughFilter", () -> new SqlOptimizerTest().new LimitPushdownTests().limitPropagatesThroughFilter());
+        add(suite, "LimitPushdownTests.limitWithOffsetNotPushed", () -> new SqlOptimizerTest().new LimitPushdownTests().limitWithOffsetNotPushed());
+        add(suite, "LimitPushdownTests.limitWithZeroOffsetIsPushed", () -> new SqlOptimizerTest().new LimitPushdownTests().limitWithZeroOffsetIsPushed());
+        add(suite, "CombinedTests.allFivePassesTogether", () -> new SqlOptimizerTest().new CombinedTests().allFivePassesTogether());
+        add(suite, "CombinedTests.falseFilterUnderAggregate", () -> new SqlOptimizerTest().new CombinedTests().falseFilterUnderAggregate());
+        add(suite, "CombinedTests.nullPredicateBecomesEmpty", () -> new SqlOptimizerTest().new CombinedTests().nullPredicateBecomesEmpty());
+        add(suite, "CombinedTests.predPushdownAndLimitTogether", () -> new SqlOptimizerTest().new CombinedTests().predPushdownAndLimitTogether());
+        add(suite, "ConstantFoldingExtendedTests.modFolding", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().modFolding());
+        add(suite, "ConstantFoldingExtendedTests.modByZeroNotFolded", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().modByZeroNotFolded());
+        add(suite, "ConstantFoldingExtendedTests.eqLiterals", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().eqLiterals());
+        add(suite, "ConstantFoldingExtendedTests.notEqLiterals", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().notEqLiterals());
+        add(suite, "ConstantFoldingExtendedTests.gtLiterals", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().gtLiterals());
+        add(suite, "ConstantFoldingExtendedTests.gteLiterals", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().gteLiterals());
+        add(suite, "ConstantFoldingExtendedTests.lteLiterals", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().lteLiterals());
+        add(suite, "ConstantFoldingExtendedTests.andBothTrue", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().andBothTrue());
+        add(suite, "ConstantFoldingExtendedTests.orBothFalse", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().orBothFalse());
+        add(suite, "ConstantFoldingExtendedTests.falseOrXIsX", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().falseOrXIsX());
+        add(suite, "ConstantFoldingExtendedTests.xAndFalseIsFalse", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().xAndFalseIsFalse());
+        add(suite, "ConstantFoldingExtendedTests.xOrFalseIsX", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().xOrFalseIsX());
+        add(suite, "ConstantFoldingExtendedTests.trueAndXIsX", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().trueAndXIsX());
+        add(suite, "ConstantFoldingExtendedTests.divLongs", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().divLongs());
+        add(suite, "ConstantFoldingExtendedTests.nullAndFalseIsFalse", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().nullAndFalseIsFalse());
+        add(suite, "ConstantFoldingExtendedTests.isNullOfNonNull", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().isNullOfNonNull());
+        add(suite, "ConstantFoldingExtendedTests.isNotNullOfNull", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().isNotNullOfNull());
+        add(suite, "ConstantFoldingExtendedTests.notNonBooleanNotFolded", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().notNonBooleanNotFolded());
+        add(suite, "ConstantFoldingExtendedTests.negNull", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().negNull());
+        add(suite, "ConstantFoldingExtendedTests.funcCallArgsFolded", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().funcCallArgsFolded());
+        add(suite, "ConstantFoldingExtendedTests.betweenFolded", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().betweenFolded());
+        add(suite, "ConstantFoldingExtendedTests.inFolded", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().inFolded());
+        add(suite, "ConstantFoldingExtendedTests.notInFolded", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().notInFolded());
+        add(suite, "ConstantFoldingExtendedTests.doubleArithmetic", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().doubleArithmetic());
+        add(suite, "ConstantFoldingExtendedTests.nullPlusNull", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().nullPlusNull());
+        add(suite, "ConstantFoldingExtendedTests.stringComparison", () -> new SqlOptimizerTest().new ConstantFoldingExtendedTests().stringComparison());
+        add(suite, "ProjectionPruningExtendedTests.aggStarDoesNotPruneColumns", () -> new SqlOptimizerTest().new ProjectionPruningExtendedTests().aggStarDoesNotPruneColumns());
+        add(suite, "ProjectionPruningExtendedTests.havingPredicateAddsColumns", () -> new SqlOptimizerTest().new ProjectionPruningExtendedTests().havingPredicateAddsColumns());
+        add(suite, "ProjectionPruningExtendedTests.pruningPassesThroughDistinct", () -> new SqlOptimizerTest().new ProjectionPruningExtendedTests().pruningPassesThroughDistinct());
+        add(suite, "ProjectionPruningExtendedTests.pruningPassesThroughLimit", () -> new SqlOptimizerTest().new ProjectionPruningExtendedTests().pruningPassesThroughLimit());
+        add(suite, "ProjectionPruningExtendedTests.pruningWithUnion", () -> new SqlOptimizerTest().new ProjectionPruningExtendedTests().pruningWithUnion());
+        add(suite, "ProjectionPruningExtendedTests.aggExprColRefPath", () -> new SqlOptimizerTest().new ProjectionPruningExtendedTests().aggExprColRefPath());
+        add(suite, "PredicatePushdownExtendedTests.rightJoinLeftNotPushed", () -> new SqlOptimizerTest().new PredicatePushdownExtendedTests().rightJoinLeftNotPushed());
+        add(suite, "PredicatePushdownExtendedTests.fullJoinNothingPushed", () -> new SqlOptimizerTest().new PredicatePushdownExtendedTests().fullJoinNothingPushed());
+        add(suite, "PredicatePushdownExtendedTests.innerJoinRightPushed", () -> new SqlOptimizerTest().new PredicatePushdownExtendedTests().innerJoinRightPushed());
+        add(suite, "PredicatePushdownExtendedTests.noColRefPredicatePushedLeft", () -> new SqlOptimizerTest().new PredicatePushdownExtendedTests().noColRefPredicatePushedLeft());
+        add(suite, "PredicatePushdownExtendedTests.filterThroughProjectNonMatchingAlias", () -> new SqlOptimizerTest().new PredicatePushdownExtendedTests().filterThroughProjectNonMatchingAlias());
+        add(suite, "PredicatePushdownExtendedTests.splitAndThreeWay", () -> new SqlOptimizerTest().new PredicatePushdownExtendedTests().splitAndThreeWay());
+        add(suite, "PredicatePushdownExtendedTests.columnAliasesHelper", () -> new SqlOptimizerTest().new PredicatePushdownExtendedTests().columnAliasesHelper());
+        add(suite, "PredicatePushdownExtendedTests.filterNotPushedThroughLimit", () -> new SqlOptimizerTest().new PredicatePushdownExtendedTests().filterNotPushedThroughLimit());
+        add(suite, "PredicatePushdownExtendedTests.collectAliasesNestedJoin", () -> new SqlOptimizerTest().new PredicatePushdownExtendedTests().collectAliasesNestedJoin());
+        add(suite, "LimitPushdownExtendedTests.limitDoesNotPushThroughAggregate", () -> new SqlOptimizerTest().new LimitPushdownExtendedTests().limitDoesNotPushThroughAggregate());
+        add(suite, "LimitPushdownExtendedTests.limitDoesNotPushThroughDistinct", () -> new SqlOptimizerTest().new LimitPushdownExtendedTests().limitDoesNotPushThroughDistinct());
+        add(suite, "LimitPushdownExtendedTests.nestedLimitsTakeMin", () -> new SqlOptimizerTest().new LimitPushdownExtendedTests().nestedLimitsTakeMin());
+        add(suite, "LimitPushdownExtendedTests.limitDoesNotPushThroughJoin", () -> new SqlOptimizerTest().new LimitPushdownExtendedTests().limitDoesNotPushThroughJoin());
+        add(suite, "LimitPushdownExtendedTests.limitDoesNotPushThroughUnion", () -> new SqlOptimizerTest().new LimitPushdownExtendedTests().limitDoesNotPushThroughUnion());
+        add(suite, "LimitPushdownExtendedTests.nullCountDoesNotAnnotateScan", () -> new SqlOptimizerTest().new LimitPushdownExtendedTests().nullCountDoesNotAnnotateScan());
+        add(suite, "ConstantFoldingPlanTraversalTests.foldSortKey", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().foldSortKey());
+        add(suite, "ConstantFoldingPlanTraversalTests.foldLimit", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().foldLimit());
+        add(suite, "ConstantFoldingPlanTraversalTests.foldDistinct", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().foldDistinct());
+        add(suite, "ConstantFoldingPlanTraversalTests.foldUnion", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().foldUnion());
+        add(suite, "ConstantFoldingPlanTraversalTests.foldHaving", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().foldHaving());
+        add(suite, "ConstantFoldingPlanTraversalTests.foldAggGroupBy", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().foldAggGroupBy());
+        add(suite, "ConstantFoldingPlanTraversalTests.foldJoin", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().foldJoin());
+        add(suite, "ConstantFoldingPlanTraversalTests.foldJoinNullCondition", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().foldJoinNullCondition());
+        add(suite, "ConstantFoldingPlanTraversalTests.negDouble", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().negDouble());
+        add(suite, "ConstantFoldingPlanTraversalTests.andNonBooleanLiterals", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().andNonBooleanLiterals());
+        add(suite, "ConstantFoldingPlanTraversalTests.orNonBooleanLiterals", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().orNonBooleanLiterals());
+        add(suite, "ConstantFoldingPlanTraversalTests.divByDoubleZeroNotFolded", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().divByDoubleZeroNotFolded());
+        add(suite, "ConstantFoldingPlanTraversalTests.modByDoubleZeroNotFolded", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().modByDoubleZeroNotFolded());
+        add(suite, "ConstantFoldingPlanTraversalTests.intPlusLong", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().intPlusLong());
+        add(suite, "ConstantFoldingPlanTraversalTests.longPlusInt", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().longPlusInt());
+        add(suite, "ConstantFoldingPlanTraversalTests.intPlusInt", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().intPlusInt());
+        add(suite, "ConstantFoldingPlanTraversalTests.projectStarPassthrough", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().projectStarPassthrough());
+        add(suite, "ConstantFoldingPlanTraversalTests.defaultBranchDml", () -> new SqlOptimizerTest().new ConstantFoldingPlanTraversalTests().defaultBranchDml());
+        add(suite, "DeadCodeEliminationExtendedTests.unionWithEmptyRight", () -> new SqlOptimizerTest().new DeadCodeEliminationExtendedTests().unionWithEmptyRight());
+        add(suite, "DeadCodeEliminationExtendedTests.leftJoinEmptyLeftNotCollapsed", () -> new SqlOptimizerTest().new DeadCodeEliminationExtendedTests().leftJoinEmptyLeftNotCollapsed());
+        add(suite, "DeadCodeEliminationExtendedTests.limitNonZeroCountWithEmptyInput", () -> new SqlOptimizerTest().new DeadCodeEliminationExtendedTests().limitNonZeroCountWithEmptyInput());
+        add(suite, "DeadCodeEliminationExtendedTests.dceRecursesIntoFilter", () -> new SqlOptimizerTest().new DeadCodeEliminationExtendedTests().dceRecursesIntoFilter());
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, String.valueOf(e.getMessage()));
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.PANIC, t.toString());
+            }
+        });
     }
 }

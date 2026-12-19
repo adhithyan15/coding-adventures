@@ -1,0 +1,120 @@
+-- expect: ok
+warrant worked_values v1 profile hardware
+  -- Every worked value of VER04w 5.1, as an `example`.  N = 4 unless stated.
+  -- These run in the evaluator (tests/bits_eval.rs): each body must be true.
+
+  -- bits<N>(k)
+  example lit_nine:
+    to_nat(bits<4>(9)) == 9
+  example lit_hex:
+    bits<4>(0xf) == bits<4>(15)
+  example lit_widest:
+    to_nat(bits<16>(65535)) == 65535
+
+  -- a + b, a - b: modulo 2^N
+  example add_wraps:
+    bits<4>(9) + bits<4>(8) == bits<4>(1)
+  example sub_wraps:
+    bits<4>(3) - bits<4>(5) == bits<4>(14)
+
+  -- bit_and, bit_or, bit_xor, bit_not
+  example and_1100_1010:
+    bit_and(bits<4>(12), bits<4>(10)) == bits<4>(8)
+  example or_1100_1010:
+    bit_or(bits<4>(12), bits<4>(10)) == bits<4>(14)
+  example xor_1100_1010:
+    bit_xor(bits<4>(12), bits<4>(10)) == bits<4>(6)
+  example not_0101:
+    bit_not(bits<4>(5)) == bits<4>(10)
+
+  -- shl, shr: a count of N or more gives zero, however large the count
+  example shl_1:
+    shl(bits<4>(9), 1) == bits<4>(2)
+  example shl_n:
+    shl(bits<4>(9), 4) == bits<4>(0)
+  example shl_70:
+    shl(bits<4>(9), 70) == bits<4>(0)
+  example shl_u32_trap:
+    shl(bits<4>(9), 4294967296) == bits<4>(0)
+  example shl_u64_max:
+    shl(bits<4>(9), 18446744073709551615) == bits<4>(0)
+  example shr_1:
+    shr(bits<4>(9), 1) == bits<4>(4)
+  example shr_n:
+    shr(bits<4>(9), 4) == bits<4>(0)
+
+  -- sar: the sign bit is copied in; the count clamps to N - 1
+  example sar_1:
+    sar(bits<4>(9), 1) == bits<4>(12)
+  example sar_9:
+    sar(bits<4>(9), 9) == bits<4>(15)
+  example sar_positive:
+    sar(bits<4>(6), 5) == bits<4>(0)
+  example sar_width_one_1:
+    sar(bits<1>(1), 5) == bits<1>(1)
+  example sar_width_one_0:
+    sar(bits<1>(0), 5) == bits<1>(0)
+
+  -- ==, !=, and the unsigned order
+  example eq_nine:
+    bits<4>(9) == bits<4>(9)
+  example ne_nine_three:
+    bits<4>(9) != bits<4>(3)
+  example lt_unsigned:
+    bits<4>(3) < bits<4>(12)
+  example lt_nine_three:
+    not (bits<4>(9) < bits<4>(3))
+  example gt_nine_three:
+    bits<4>(9) > bits<4>(3)
+  example le_equal:
+    bits<4>(9) <= bits<4>(9)
+  example ge_equal:
+    bits<4>(9) >= bits<4>(9)
+
+  -- if c then a else b
+  example if_true:
+    (if true then bits<4>(9) else bits<4>(3)) == bits<4>(9)
+  example if_false:
+    (if false then bits<4>(9) else bits<4>(3)) == bits<4>(3)
+
+  -- extract, concat (the first argument is the HIGH part)
+  example extract_2_1:
+    extract<2,1>(bits<4>(11)) == bits<2>(1)
+  example extract_all:
+    extract<3,0>(bits<4>(11)) == bits<4>(11)
+  example concat_2_3:
+    concat(bits<2>(2), bits<3>(5)) == bits<5>(21)
+
+  -- zext, sext (M is the TARGET width)
+  example zext_8:
+    zext<8>(bits<4>(9)) == bits<8>(9)
+  example zext_same:
+    zext<4>(bits<4>(9)) == bits<4>(9)
+  example sext_8:
+    sext<8>(bits<4>(9)) == bits<8>(249)
+  example sext_one_1:
+    sext<4>(bits<1>(1)) == bits<4>(15)
+  example sext_one_0:
+    sext<4>(bits<1>(0)) == bits<4>(0)
+
+  -- bit(a, i): false once i >= N
+  example bit_0:
+    bit(bits<4>(9), 0)
+  example bit_1:
+    not bit(bits<4>(9), 1)
+  example bit_3:
+    bit(bits<4>(9), 3)
+  example bit_4:
+    not bit(bits<4>(9), 4)
+  example bit_u64_max:
+    not bit(bits<4>(9), 18446744073709551615)
+
+  -- to_nat, to_bits<N>: Euclidean modulo 2^N
+  example to_nat_9:
+    to_nat(bits<4>(9)) == 9
+  example to_bits_19:
+    to_bits<4>(19) == bits<4>(3)
+  example to_bits_neg_1:
+    to_bits<4>(-1) == bits<4>(15)
+  example to_bits_neg_17:
+    to_bits<4>(-17) == bits<4>(15)

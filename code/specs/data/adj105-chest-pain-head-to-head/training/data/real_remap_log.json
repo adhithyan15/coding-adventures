@@ -1,0 +1,20 @@
+{
+ "docs_in": 16,
+ "docs_rejected": [
+  {
+   "pmcid": "PMC11396252",
+   "why": "no_fact_survived_remap"
+  },
+  {
+   "pmcid": "PMC11907711",
+   "why": "no_fact_survived_remap"
+  }
+ ],
+ "facts_in": 28,
+ "anchored": 28,
+ "anchored_by_ordinal_among_repeats": 0,
+ "dropped": [],
+ "licence_rejected": [],
+ "docs_out": 14,
+ "facts_out": 28
+}

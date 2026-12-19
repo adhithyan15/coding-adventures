@@ -43,6 +43,12 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+mod unify_evidence;
+
+pub use unify_evidence::{
+    compound_bytes, ground_bytes, list_bytes, occurs_bytes, var_bind_bytes, var_var_bytes,
+};
+
 // ---------------------------------------------------------------------------
 // Numbers — int and float kept distinct so equality is exact for integers
 // ---------------------------------------------------------------------------
@@ -353,8 +359,8 @@ impl Substitution {
 ///
 /// ## Cases
 ///
-/// - **Two variables**: bind one to the other (the lower id is kept as
-///   the representative purely for determinism).
+/// - **Two variables**: bind one to the other (the left variable binds
+///   to the right one regardless of ids; deterministic in argument order).
 /// - **Variable and non-variable**: bind the variable to the term,
 ///   provided it does not occur inside the term (occurs-check).
 /// - **Two atoms / numbers / strings**: succeed iff equal.

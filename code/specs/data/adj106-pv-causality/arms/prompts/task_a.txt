@@ -1,0 +1,1 @@
+Mode A: give the Naranjo category for {drug} and {event}.

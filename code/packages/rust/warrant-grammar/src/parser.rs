@@ -82,6 +82,34 @@ pub enum ParserErrorKind {
     /// `ensures`, `driver`, `mut`, `mutable`, `state`, `effect`, `io`) in an
     /// algorithm-profile document (VER33 section 4.5: the profile is pure).
     ProfileEffect,
+    /// W0808: a hardware construct (`Bits<..>`) in a document that did not declare
+    /// `profile hardware` (VER04w 4.2).  The gate runs before the width check, so
+    /// `Bits<17>` in a pure document is this and not W0811.
+    HardwareConstruct,
+    /// W0809: the document uses `profile hardware` and this entry point is not the
+    /// hardware lane (VER04w section 9).  [`ParserError::lane`] names the lane.
+    UnsupportedLane,
+    /// W0810: a construct the hardware profile does not admit (VER04w 4.3): an `op`,
+    /// `vectors`, `input`, `bound`, `labels` or `ensures` declaration, a float type,
+    /// or one of the five reserved names used as a model, binding, constructor or
+    /// type name (VER04w 3.6).
+    HardwareNotAdmitted,
+    /// W0811: a written `Bits` width that is missing, is not an integer literal, or
+    /// is outside `1..=16` (VER04w 4.2, "the one width rule").
+    BadWidth,
+    /// W0814 (VER04y 2): a `machine` or `refines` declaration in a document whose
+    /// profile is not `machine`, or one of the two words used as a model, binding,
+    /// constructor, record or type name inside a `profile machine` document.
+    MachineConstruct,
+    /// W0815 (VER04y 4.3): a `machine` block the grammar of VER04y 4.1 cannot read:
+    /// no name, no colon, no rows, a row word that is not one of the six, a row
+    /// without exactly one name, or two rows on one line.
+    MalformedMachine,
+    /// W0816 (VER04y 5.1, 5.4): a `refines` block the grammar of VER04y 5.1 cannot
+    /// read: a row word that is not one of the ten, a row of the wrong shape (one
+    /// row per line), a `steps` that is not an integer literal, or the reserved
+    /// `impl netlist`.
+    MalformedRefines,
 }
 
 /// Parser error with a stable diagnostic code and safe message: `W0001` for
@@ -90,12 +118,48 @@ pub enum ParserErrorKind {
 pub struct ParserError {
     kind: ParserErrorKind,
     span: Option<(usize, usize)>,
+    /// Only for [`ParserErrorKind::UnsupportedLane`]: which lane refused.
+    lane: Option<Lane>,
+    /// Only for [`ParserErrorKind::UnsupportedLane`]: the profile it refused.
+    profile: Profile,
 }
 
 impl ParserError {
     #[track_caller]
     pub fn new(kind: ParserErrorKind, span: Option<(usize, usize)>) -> Self {
-        Self { kind, span }
+        Self {
+            kind,
+            span,
+            lane: None,
+            profile: Profile::Hardware,
+        }
+    }
+
+    /// A W0809 refusal by `lane` of a `profile hardware` document (VER04w 9.2).
+    pub fn unsupported_lane(lane: Lane) -> Self {
+        Self::unsupported_lane_for(lane, Profile::Hardware)
+    }
+
+    /// A W0809 refusal by `lane` of a document in `profile` (VER04w 9.2, VER04y 2):
+    /// the sentence names the profile, `hardware` or `machine`.
+    pub fn unsupported_lane_for(lane: Lane, profile: Profile) -> Self {
+        Self {
+            kind: ParserErrorKind::UnsupportedLane,
+            span: None,
+            lane: Some(lane),
+            profile,
+        }
+    }
+
+    /// The lane that refused, for a W0809 error; `None` for every other error.
+    pub fn lane(&self) -> Option<Lane> {
+        self.lane
+    }
+
+    /// The profile that was refused, for a W0809 error (`hardware` or `machine`);
+    /// `None` for every other error.
+    pub fn refused_profile(&self) -> Option<Profile> {
+        self.lane.map(|_| self.profile)
     }
 
     pub fn code(&self) -> &'static str {
@@ -110,6 +174,13 @@ impl ParserError {
             ParserErrorKind::ProfileUnboundedLoop => "W0803",
             ParserErrorKind::ProfileFloat => "W0804",
             ParserErrorKind::ProfileEffect => "W0805",
+            ParserErrorKind::HardwareConstruct => "W0808",
+            ParserErrorKind::UnsupportedLane => "W0809",
+            ParserErrorKind::HardwareNotAdmitted => "W0810",
+            ParserErrorKind::BadWidth => "W0811",
+            ParserErrorKind::MachineConstruct => "W0814",
+            ParserErrorKind::MalformedMachine => "W0815",
+            ParserErrorKind::MalformedRefines => "W0816",
             _ => "W0001",
         }
     }
@@ -125,6 +196,18 @@ impl ParserError {
 
 impl fmt::Display for ParserError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // W0809 is the one diagnostic whose full text is fixed by a specification
+        // (VER04w 9.2), so it is printed as that sentence and nothing else.
+        if let (ParserErrorKind::UnsupportedLane, Some(lane)) = (self.kind, self.lane) {
+            return write!(
+                f,
+                "{}",
+                LaneRefusal {
+                    lane,
+                    profile: self.profile
+                }
+            );
+        }
         let msg = match self.kind {
             ParserErrorKind::InvalidLimits => "invalid parser limits",
             ParserErrorKind::Work => "parse work budget exceeded",
@@ -147,6 +230,19 @@ impl fmt::Display for ParserError {
             ParserErrorKind::ProfileEffect => {
                 "effects and state are not admitted in the algorithm profile"
             }
+            ParserErrorKind::HardwareConstruct => {
+                "a hardware construct needs `profile hardware` in the header"
+            }
+            ParserErrorKind::UnsupportedLane => "unsupported in this lane",
+            ParserErrorKind::HardwareNotAdmitted => {
+                "not admitted in the hardware profile, or a name it reserves"
+            }
+            ParserErrorKind::BadWidth => "a Bits width must be an integer literal in 1..=16",
+            ParserErrorKind::MachineConstruct => {
+                "construct needs `profile machine`, or a name the machine profile reserves"
+            }
+            ParserErrorKind::MalformedMachine => "malformed `machine` declaration",
+            ParserErrorKind::MalformedRefines => "malformed `refines` declaration",
         };
         write!(f, "{}: {msg}", self.code())
     }
@@ -163,6 +259,142 @@ impl fmt::Debug for ParserError {
 }
 
 impl std::error::Error for ParserError {}
+
+// ── The lane gate (VER04w section 9) ────────────────────────────────────────
+
+/// The lanes that can refuse a hardware document: the ids of VER04w 9.2.
+///
+/// A lane is a *reader* of Warrant source or of what is generated from it.  The
+/// hardware profile has exactly one reader (the `_hardware` entry points of this
+/// crate and, from a later slice, `warrant-bitblast`); every other reader names
+/// itself with one of these ids when it refuses.
+///
+/// ```text
+///   rust-parse        parser::parse_document
+///   rust-check        checker::check_warrant, Checker::check
+///   rust-eval         codegen::Evaluator::new(..).eval
+///   rust-l0           the L0 harness generator and the TFV compiler
+///   rust-evidence     the VER04h evidence generator and planner
+///   corpus-v1         corpus::generate_corpus
+///   corpus-v2         the warrant-corpus-gen crate
+///   realizes-binding  binding.rs model modules
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Lane {
+    RustParse,
+    RustCheck,
+    RustEval,
+    RustL0,
+    RustEvidence,
+    CorpusV1,
+    CorpusV2,
+    RealizesBinding,
+    RustDomain,
+}
+
+impl Lane {
+    /// Every lane id, in the order of VER04w 9.2.
+    pub const ALL: [Lane; 9] = [
+        Lane::RustParse,
+        Lane::RustCheck,
+        Lane::RustEval,
+        Lane::RustL0,
+        Lane::RustEvidence,
+        Lane::CorpusV1,
+        Lane::CorpusV2,
+        Lane::RealizesBinding,
+        Lane::RustDomain,
+    ];
+
+    /// The lane id as it appears in the diagnostic (`rust-parse`, ...).
+    pub fn id(self) -> &'static str {
+        match self {
+            Lane::RustParse => "rust-parse",
+            Lane::RustCheck => "rust-check",
+            Lane::RustEval => "rust-eval",
+            Lane::RustL0 => "rust-l0",
+            Lane::RustEvidence => "rust-evidence",
+            Lane::CorpusV1 => "corpus-v1",
+            Lane::CorpusV2 => "corpus-v2",
+            Lane::RealizesBinding => "realizes-binding",
+            Lane::RustDomain => "rust-domain",
+        }
+    }
+}
+
+impl fmt::Display for Lane {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.id())
+    }
+}
+
+/// The diagnostic `W0809`: a hardware document reached a lane that is not the
+/// hardware lane.  Its `Display` is the exact sentence of VER04w 9.2.
+///
+/// ```text
+/// W0809 unsupported in this lane: this document uses the `hardware` profile, which only the Rust lane implements (lane: rust-check)
+/// W0809 unsupported in this lane: this document uses the `machine` profile, which only the Rust lane implements (lane: rust-check)
+/// ```
+///
+/// The middle clause is ING00 section 5's sentence, word for word.  The text never
+/// echoes anything from the document: it names the profile and the lane, so it is
+/// safe to print.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct LaneRefusal {
+    /// The lane that refused.
+    pub lane: Lane,
+    /// The profile it refused: [`Profile::Hardware`] or [`Profile::Machine`] (the
+    /// sentence names it).  Any other value prints as `hardware`, the original text.
+    pub profile: Profile,
+}
+
+impl LaneRefusal {
+    /// The diagnostic code, `W0809`.
+    pub fn code(&self) -> &'static str {
+        "W0809"
+    }
+}
+
+impl fmt::Display for LaneRefusal {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let profile = if self.profile == Profile::Machine {
+            "machine"
+        } else {
+            "hardware"
+        };
+        write!(
+            f,
+            "W0809 unsupported in this lane: this document uses the `{profile}` profile, \
+             which only the Rust lane implements (lane: {})",
+            self.lane.id()
+        )
+    }
+}
+
+impl std::error::Error for LaneRefusal {}
+
+/// The one shared lane check (VER04w 9.1, layer 2): `Err(W0809)` if `file` is a
+/// `profile hardware` document, `Ok(())` for every other profile.
+///
+/// Every public entry that is not the hardware lane calls this first, with its own
+/// [`Lane`], and every generator in a non-Rust lane calls it too.  It reads the
+/// `profile` field of the AST, not the source text, so a hardware `WarrantFile`
+/// obtained any other way is refused as well.
+///
+/// ```text
+/// refuse_in_lane(pure_file, Lane::RustCheck)       Ok(())
+/// refuse_in_lane(hardware_file, Lane::RustCheck)   Err(W0809 .. (lane: rust-check))
+/// ```
+pub fn refuse_in_lane(file: &WarrantFile<'_>, lane: Lane) -> Result<(), LaneRefusal> {
+    if file.profile.is_hardware_family() {
+        Err(LaneRefusal {
+            lane,
+            profile: file.profile,
+        })
+    } else {
+        Ok(())
+    }
+}
 
 // ── AST Definitions ─────────────────────────────────────────────────────────
 
@@ -189,6 +421,8 @@ pub enum Version {
 ///                                           -- additions that also tightens meaning
 /// ```
 ///
+/// `Hardware` is an *addition* guarded by an opt-in and a lane gate (VER04w).
+///
 /// `Algorithm` is a *restriction*: a document that opts in is parsed by the
 /// same grammar but the guarded parser refuses `measure`, unbounded loops and
 /// recursion, floats, and every effect or state construct, each with its own
@@ -201,6 +435,32 @@ pub enum Profile {
     Pure,
     /// `profile algorithm` (VER33 section 4).
     Algorithm,
+    /// `profile hardware` (VER04w): `Bits<N>` and its operations, for the Ingot chip
+    /// family.  A profile selects a rule set, not a different language: every v1
+    /// form the profile does not exclude (VER04w 4.3) means what it always meant.
+    /// Only the explicit `_hardware` entry points accept such a document; every
+    /// other entry refuses it with W0809 (see [`refuse_in_lane`]).
+    Hardware,
+    /// `profile machine` (VER04y): everything `profile hardware` admits, plus the two
+    /// declarations `machine` and `refines`.  It is gated exactly as `Hardware` is
+    /// (same entries, same W0809, the sentence names `machine`), and `machine` and
+    /// `refines` are reserved words only inside such a document.
+    Machine,
+}
+
+impl Profile {
+    /// `true` for the two profiles that only the explicit `_hardware` entries read:
+    /// [`Profile::Hardware`] and [`Profile::Machine`] (VER04y decision 1: machine
+    /// implies everything hardware admits).  Every rule VER04w states for "the
+    /// hardware profile" is a rule of this family.
+    ///
+    /// ```text
+    /// Pure       false      Hardware   true
+    /// Algorithm  false      Machine    true
+    /// ```
+    pub fn is_hardware_family(self) -> bool {
+        matches!(self, Profile::Hardware | Profile::Machine)
+    }
 }
 
 /// A parsed Warrant file.
@@ -234,6 +494,10 @@ pub enum Declaration<'a> {
     /// WX-G: `ensures op:` and one to 32 Bool rows over the parameters and
     /// `result` (v1 only).
     Ensures(EnsuresDecl<'a>),
+    /// VER04y 4.1: `machine NAME:` and its rows (`profile machine` only).
+    Machine(MachineDecl<'a>),
+    /// VER04y 5.1: `refines NAME:` and its rows (`profile machine` only).
+    Refines(RefinesDecl<'a>),
 }
 
 /// `ensures NAME:` (VER04k section 4.2): the postcondition rows of one operation.
@@ -339,6 +603,189 @@ pub struct CtorDecl<'a> {
 pub struct VariantDecl<'a> {
     pub name: &'a str,
     pub ctors: Vec<CtorDecl<'a>>,
+    pub span: (usize, usize),
+}
+
+// ── VER04y: `machine` and `refines` ─────────────────────────────────────────
+
+/// Most rows a `machine` block may hold.  VER04y 4.1 has six row words and each may
+/// appear once, so a valid block has at most 6; the parser keeps duplicates so the
+/// checker (slice 3) can name them (W0815), and bounds how many it will hold.
+pub const MAX_MACHINE_ROWS: usize = 64;
+/// Most rows a `refines` block may hold: `ext`, `done` and `obs` take up to
+/// `3 * MAX_REFINE_K (8)` rows and there are seven other words, so a valid block has
+/// at most 31; the rest of the budget lets the checker report a duplicate.
+pub const MAX_REFINES_ROWS: usize = 256;
+/// Most leaf paths on one `control` row: the leaf-bit ceiling of VER04y 9 (1024) is
+/// also the most leaves a state can have.
+pub const MAX_CONTROL_PATHS: usize = 1024;
+/// Most segments in one leaf path.  Aggregates nest at most 4 deep (VER04y 3.2), so
+/// a valid path has at most 4; the parser reads up to 16 and the checker refuses
+/// the rest as a path that names nothing.
+pub const MAX_PATH_SEGMENTS: usize = 16;
+
+/// The six row words of a `machine` block (VER04y 4.1).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MachineRowKind {
+    State,
+    Inputs,
+    Init,
+    Step,
+    Inv,
+    Out,
+}
+
+impl MachineRowKind {
+    /// The row word as written.
+    pub fn word(self) -> &'static str {
+        match self {
+            MachineRowKind::State => "state",
+            MachineRowKind::Inputs => "inputs",
+            MachineRowKind::Init => "init",
+            MachineRowKind::Step => "step",
+            MachineRowKind::Inv => "inv",
+            MachineRowKind::Out => "out",
+        }
+    }
+
+    fn from_word(w: &str) -> Option<Self> {
+        Some(match w {
+            "state" => MachineRowKind::State,
+            "inputs" => MachineRowKind::Inputs,
+            "init" => MachineRowKind::Init,
+            "step" => MachineRowKind::Step,
+            "inv" => MachineRowKind::Inv,
+            "out" => MachineRowKind::Out,
+            _ => return None,
+        })
+    }
+}
+
+/// One `word NAME` row of a `machine` block.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineRow<'a> {
+    pub kind: MachineRowKind,
+    /// The type (`state`, `inputs`) or model (the rest) the row names.
+    pub name: &'a str,
+    pub span: (usize, usize),
+}
+
+/// `machine NAME:` and its rows, in source order, duplicates kept (VER04y 4.1).
+///
+/// ```text
+/// machine Isa:
+///   state  IsaState
+///   inputs IsaIn
+///   init   isa_init
+///   step   isa_step
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MachineDecl<'a> {
+    pub name: &'a str,
+    pub rows: Vec<MachineRow<'a>>,
+    pub span: (usize, usize),
+}
+
+/// A canonical leaf path of a `control` row (VER04y 3.6): field names and tuple
+/// indices joined by `.` with no space, such as `pc`, `lo.cy` or `0.1`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LeafPath<'a> {
+    /// The segments, in order: a field name, or the digits of a tuple index.
+    pub segments: Vec<&'a str>,
+    pub span: (usize, usize),
+}
+
+/// One row of a `refines` block (VER04y 5.1).  The shapes are fixed by the row word:
+/// the parser reads exactly the shape and leaves meaning (a name that is a machine,
+/// `steps` in range, `k` in `1..=K`) to the checker.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RefinesRow<'a> {
+    /// `impl M`
+    Impl { name: &'a str, span: (usize, usize) },
+    /// `spec M`
+    Spec { name: &'a str, span: (usize, usize) },
+    /// `abs f`
+    Abs { name: &'a str, span: (usize, usize) },
+    /// `steps K`: the integer literal as written.
+    Steps { value: u64, span: (usize, usize) },
+    /// `inv f`
+    Inv { name: &'a str, span: (usize, usize) },
+    /// `boundary f`
+    Boundary { name: &'a str, span: (usize, usize) },
+    /// `control p1 p2 ...`: one or more leaf paths.
+    Control {
+        paths: Vec<LeafPath<'a>>,
+        span: (usize, usize),
+    },
+    /// `ext k f`
+    Ext {
+        index: u64,
+        name: &'a str,
+        span: (usize, usize),
+    },
+    /// `done k f`
+    Done {
+        index: u64,
+        name: &'a str,
+        span: (usize, usize),
+    },
+    /// `obs k f`
+    Obs {
+        index: u64,
+        name: &'a str,
+        span: (usize, usize),
+    },
+}
+
+impl RefinesRow<'_> {
+    /// The row word as written.
+    pub fn word(&self) -> &'static str {
+        match self {
+            RefinesRow::Impl { .. } => "impl",
+            RefinesRow::Spec { .. } => "spec",
+            RefinesRow::Abs { .. } => "abs",
+            RefinesRow::Steps { .. } => "steps",
+            RefinesRow::Inv { .. } => "inv",
+            RefinesRow::Boundary { .. } => "boundary",
+            RefinesRow::Control { .. } => "control",
+            RefinesRow::Ext { .. } => "ext",
+            RefinesRow::Done { .. } => "done",
+            RefinesRow::Obs { .. } => "obs",
+        }
+    }
+
+    /// The byte span of the whole row.
+    pub fn span(&self) -> (usize, usize) {
+        match self {
+            RefinesRow::Impl { span, .. }
+            | RefinesRow::Spec { span, .. }
+            | RefinesRow::Abs { span, .. }
+            | RefinesRow::Steps { span, .. }
+            | RefinesRow::Inv { span, .. }
+            | RefinesRow::Boundary { span, .. }
+            | RefinesRow::Control { span, .. }
+            | RefinesRow::Ext { span, .. }
+            | RefinesRow::Done { span, .. }
+            | RefinesRow::Obs { span, .. } => *span,
+        }
+    }
+}
+
+/// `refines NAME:` and its rows, in source order, duplicates kept (VER04y 5.1).
+///
+/// ```text
+/// refines acc_two_clock:
+///   impl     AccCarry2
+///   spec     AccCarry
+///   abs      acc2_abs
+///   steps    2
+///   control  phase lo c2 hib
+///   ext 1 ext1
+/// ```
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RefinesDecl<'a> {
+    pub name: &'a str,
+    pub rows: Vec<RefinesRow<'a>>,
     pub span: (usize, usize),
 }
 
@@ -518,6 +965,14 @@ pub enum TypeExpr<'a> {
         elems: Vec<TypeExpr<'a>>,
         span: (usize, usize),
     },
+    /// VER04w: `Bits<N>`, a vector of exactly `N` bits, `1 <= N <= 16`
+    /// ([`crate::bits::MAX_BITS_WIDTH`]).  Only a `profile hardware` document can
+    /// contain one, and the parser has already range-checked `width`, so every
+    /// `TypeExpr::Bits` in an AST holds a valid width.
+    Bits {
+        width: u32,
+        span: (usize, usize),
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -600,7 +1055,11 @@ impl<'a> Expression<'a> {
     /// of a reference (a column of a `vectors` table, a parameter of an
     /// operation's bound).  Patterns bind fresh names, which the checker has
     /// already kept distinct from every name in scope.
-    pub fn mentioned_names(&self, names: &std::collections::HashSet<&str>, out: &mut std::collections::BTreeSet<String>) {
+    pub fn mentioned_names(
+        &self,
+        names: &std::collections::HashSet<&str>,
+        out: &mut std::collections::BTreeSet<String>,
+    ) {
         match self {
             Expression::Reference { name, args, .. } => {
                 if let Some(first) = name.segments.first() {
@@ -757,6 +1216,10 @@ struct Parser<'a> {
     work_done: usize,
     version: Version,
     profile: Profile,
+    /// May this parse accept a `profile hardware` document?  `false` for the
+    /// ordinary entry (it refuses at the header, VER04w 9.1); `true` only for
+    /// [`parse_hardware_document`].
+    accept_hardware: bool,
 }
 
 impl<'a> Parser<'a> {
@@ -764,6 +1227,7 @@ impl<'a> Parser<'a> {
         tokens: &'a [LayoutToken<'a>],
         doc: &'a SourceDocument<'a>,
         limits: ParserLimits,
+        accept_hardware: bool,
     ) -> Result<Self, ParserError> {
         if limits.max_nodes == 0
             || limits.max_nodes > MAX_NODES_CEILING
@@ -785,6 +1249,7 @@ impl<'a> Parser<'a> {
             work_done: 0,
             version: Version::V0,
             profile: Profile::Pure,
+            accept_hardware,
         })
     }
 
@@ -812,6 +1277,123 @@ impl<'a> Parser<'a> {
 
     fn leave_depth(&mut self) {
         self.depth = self.depth.saturating_sub(1);
+    }
+
+    /// The depth of the tree `Binary { left, right }` would have, refused with
+    /// `RecursionDepth` when it passes `max_depth` (issue #21525).
+    ///
+    /// # Why the call-depth guard is not enough
+    ///
+    /// `enter_depth` counts *calls*.  A left-associative chain is built in a
+    /// `while` loop, which makes no calls: `a + a + a + ...` folds each new
+    /// term over the tree built so far, so N terms are an N-level tree while
+    /// the call depth never moves.  Every pass that later walks the tree
+    /// recursively (the checker's, the hardware profile's, the AST's own
+    /// `Drop`) follows it all the way down and can abort the process on a
+    /// small stack.  Bounding the *tree* depth where the tree is built bounds
+    /// every one of those walks at once.
+    ///
+    /// ```text
+    ///   left_depth      depth of the tree built so far (a leaf is 1)
+    ///   right           the operand about to be attached beside it
+    ///   result          1 + max(left_depth, depth(right))
+    /// ```
+    ///
+    /// The limit is the same `max_depth` as for nested forms (default 64).
+    /// Together with [`Parser::wrapped_depth`], which measures the constructs
+    /// that wrap a sub-expression in one node, it makes the *whole* parsed
+    /// tree at most `max_depth` deep, so every later walk (the checker's, the
+    /// hardware profile's, `Drop`) starts from a tree that is no deeper than
+    /// the parser's own limit, whatever combination of forms built it.  The
+    /// depth of `right` is measured by [`expression_depth`], which stops
+    /// descending as soon as it passes the limit, so the measurement is itself
+    /// bounded in both time and stack.
+    fn joined_depth(
+        &self,
+        left_depth: usize,
+        right: &Expression<'a>,
+    ) -> Result<usize, ParserError> {
+        let limit = self.limits.max_depth;
+        let deeper = left_depth.max(expression_depth(right, limit)) + 1;
+        if deeper > limit {
+            return Err(ParserError::new(
+                ParserErrorKind::RecursionDepth,
+                self.current_raw_span(),
+            ));
+        }
+        Ok(deeper)
+    }
+
+    /// The depth of a finished operand, or `RecursionDepth` if it is already
+    /// past the limit (an operand is a tree built by nested forms).
+    fn operand_depth(&self, e: &Expression<'a>) -> Result<usize, ParserError> {
+        let limit = self.limits.max_depth;
+        let d = expression_depth(e, limit);
+        if d > limit {
+            return Err(ParserError::new(
+                ParserErrorKind::RecursionDepth,
+                self.current_raw_span(),
+            ));
+        }
+        Ok(d)
+    }
+
+    /// The depth of a node that wraps `children`, refused with `RecursionDepth`
+    /// when it passes `max_depth` (issue #21525).
+    ///
+    /// # Which mechanism bounds which construct
+    ///
+    /// The tree the parser returns is at most `max_depth` deep.  Two
+    /// mechanisms, working together, make that true:
+    ///
+    /// ```text
+    ///   loop-built    `or` `and` `+` `-` `*` comparison, `.0.0` projection
+    ///                 joined_depth / operand_depth / parse_projections carry
+    ///                 the depth along: they make no calls, so only counting
+    ///                 levels can bound them.
+    ///   wrapper       `=>` `if` `forall`/`exists` `match` `not` unary `-`
+    ///                 `( )` `( , )` `[ ]` `f( , )`
+    ///                 each makes ONE node around already-parsed operands and
+    ///                 calls this function on them before building it.
+    /// ```
+    ///
+    /// Why the wrappers are measured and not left to the call-depth guard: the
+    /// guard counts calls, and an operand can already be `max_depth` deep
+    /// from a loop (which cost no call depth), so `a => <64-term chain>` would
+    /// otherwise come out `max_depth + 1` deep, and a stack of such wrappers
+    /// `max_depth * 2` or more.  The call-depth guard still bounds the
+    /// *recursion* of the parser itself; this bounds the *tree*.  Types
+    /// (`parse_type`) and declarations hold expressions only as the root of a
+    /// fresh tree (a body, a `holds`, a parameter's refinement, a row), so
+    /// they add no level to one.  The one refinement that *is* inside another
+    /// expression is a quantifier binder's (`forall x: T | <expr>. body`):
+    /// it is a child of the quantifier node, measured with the body.
+    ///
+    /// Cost: one bounded `expression_depth` walk per wrapper per operand.  An
+    /// operand is therefore walked once for each enclosing wrapper, and
+    /// enclosing wrappers are at most `max_depth` (the tree cannot nest
+    /// deeper), so the total is at most `max_depth * nodes`, itself bounded by
+    /// `max_nodes`.  It is not charged to `max_parse_work` for that reason.
+    fn wrapped_depth<'e>(
+        &self,
+        children: impl IntoIterator<Item = &'e Expression<'a>>,
+    ) -> Result<usize, ParserError>
+    where
+        'a: 'e,
+    {
+        let limit = self.limits.max_depth;
+        let deepest = children
+            .into_iter()
+            .map(|c| expression_depth(c, limit))
+            .max()
+            .unwrap_or(0);
+        if deepest + 1 > limit {
+            return Err(ParserError::new(
+                ParserErrorKind::RecursionDepth,
+                self.current_raw_span(),
+            ));
+        }
+        Ok(deepest + 1)
     }
 
     fn count_node(&mut self) -> Result<(), ParserError> {
@@ -988,8 +1570,8 @@ impl<'a> Parser<'a> {
     /// ```
     ///
     /// The most restrictive reading: a profile requires a `v1` document, and
-    /// `algorithm` is the only profile name (`pure` is the *absence* of a clause,
-    /// never spelled).
+    /// `algorithm`, `hardware` and `machine` are the only profile names (`pure` is the
+    /// *absence* of a clause, never spelled).
     fn parse_profile_clause(&mut self) -> Result<(), ParserError> {
         if !matches!(self.peek_kind(), Some(LayoutTokenKind::Word("profile"))) {
             return Ok(());
@@ -1005,6 +1587,17 @@ impl<'a> Parser<'a> {
             Some(LayoutTokenKind::Word("algorithm")) => {
                 self.advance()?;
                 self.profile = Profile::Algorithm;
+            }
+            // VER04w: `hardware` is a NAME, so the grammar files do not change.
+            Some(LayoutTokenKind::Word("hardware")) => {
+                self.advance()?;
+                self.profile = Profile::Hardware;
+            }
+            // VER04y: `machine` is a NAME too (decision 2), so the grammar files and
+            // their pins do not change.  It implies everything `hardware` admits.
+            Some(LayoutTokenKind::Word("machine")) => {
+                self.advance()?;
+                self.profile = Profile::Machine;
             }
             _ => return Err(bad(self)),
         }
@@ -1073,6 +1666,115 @@ impl<'a> Parser<'a> {
         Ok(())
     }
 
+    // ── The hardware profile (VER04w) ───────────────────────────────────────
+
+    /// W0810 on the current token, if the document is in `profile hardware`: the
+    /// declaration or clause that starts here is one the profile does not admit
+    /// (VER04w 4.3).  A model file has models, records, variants, examples, claims
+    /// and `assume`; it has no `op` and nothing built from one.
+    ///
+    /// ```text
+    /// warrant m v1 profile hardware
+    ///   op f(a: Bool) -> Bool        W0810, span on `op`
+    ///   model op(a: Bool) -> Bool..  not this check: `op` is a name here, not a clause
+    /// ```
+    ///
+    /// This is decided on the keyword that *starts a declaration*, never by scanning
+    /// for the word, so a field or a model that is merely *called* `driver` or
+    /// `input` is not refused.
+    fn refuse_declaration_in_hardware(&self) -> Result<(), ParserError> {
+        if self.profile.is_hardware_family() {
+            return Err(ParserError::new(
+                ParserErrorKind::HardwareNotAdmitted,
+                self.current_raw_span(),
+            ));
+        }
+        Ok(())
+    }
+
+    /// W0810 if `name` is one of the five names a hardware document reserves
+    /// (VER04w 3.6) and `profile hardware` is on.  The span is the name's own.
+    ///
+    /// ```text
+    /// bits  to_bits  extract  zext  sext      reserved ONLY under `profile hardware`
+    /// ```
+    ///
+    /// Without the profile they are ordinary identifiers, so no existing document
+    /// changes meaning.  With it, a model `extract` would shadow the builtin or be
+    /// shadowed by it, and a reader could not tell which one ran.
+    fn refuse_reserved_name(&self, name: &str, span: (usize, usize)) -> Result<(), ParserError> {
+        if self.profile.is_hardware_family()
+            && matches!(name, "bits" | "to_bits" | "extract" | "zext" | "sext")
+        {
+            return Err(ParserError::new(
+                ParserErrorKind::HardwareNotAdmitted,
+                Some(span),
+            ));
+        }
+        // VER04y section 2: inside `profile machine` the two declaration words are
+        // reserved names, W0814, so a reader never wonders whether `machine` is a
+        // model or the head of a declaration.  Outside the profile they are ordinary.
+        if self.profile == Profile::Machine && matches!(name, "machine" | "refines") {
+            return Err(ParserError::new(
+                ParserErrorKind::MachineConstruct,
+                Some(span),
+            ));
+        }
+        Ok(())
+    }
+
+    /// `Bits` `<` width `>`, after the `Bits` word has been consumed.
+    ///
+    /// ```text
+    /// Bits<4>                       TypeExpr::Bits { width: 4 }
+    /// Bits<17>  Bits<0>  Bits<W>    W0811, span on the width token
+    /// Bits                          W0811, span on `Bits` (the width is missing)
+    /// Bits<>  Bits<-1>  Bits<4,4>   W0001, the existing parse error
+    /// Bits<4  Bits<Bits<4>>         W0001
+    /// ```
+    ///
+    /// *Syntax first, then meaning.*  The tokens are read exactly as for
+    /// `Bytes<..>` (a number or a name, then `>`), so a malformed generic is the same
+    /// W0001 for both.  Only a well-formed `Bits<token>` is then range-checked, and
+    /// the check is made on the `u64` before any narrowing
+    /// ([`crate::bits::checked_width`]).
+    ///
+    /// Outside `profile hardware` the *gate* answers first (W0808, span on `Bits`),
+    /// so `Bits<17>` in a pure document is W0808 and the width is never looked at.
+    /// A bare `Bits` with no `<` is still an ordinary type name there.
+    fn parse_bits_type(&mut self, bits_span: (usize, usize)) -> Result<TypeExpr<'a>, ParserError> {
+        let has_args = matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("<")));
+        if !self.profile.is_hardware_family() {
+            if has_args {
+                return Err(ParserError::new(
+                    ParserErrorKind::HardwareConstruct,
+                    Some(bits_span),
+                ));
+            }
+            return Ok(TypeExpr::Named {
+                name: "Bits",
+                span: bits_span,
+            });
+        }
+        if !has_args {
+            return Err(ParserError::new(ParserErrorKind::BadWidth, Some(bits_span)));
+        }
+        self.advance()?; // `<`
+        let width_span = self.current_raw_span();
+        let written = self.parse_width()?;
+        let gt = self.expect_symbol(">")?;
+        let end = self.token_span_range(gt);
+        let width = match written {
+            Width::Literal(v) => crate::bits::checked_width(v),
+            Width::Named(_) => None,
+        }
+        .ok_or_else(|| ParserError::new(ParserErrorKind::BadWidth, width_span))?;
+        Ok(TypeExpr::Bits {
+            width,
+            span: (bits_span.0, end.1),
+        })
+    }
+
     // ── Parse Top-Level File ────────────────────────────────────────────────
 
     fn parse_file(&mut self) -> Result<WarrantFile<'a>, ParserError> {
@@ -1098,6 +1800,15 @@ impl<'a> Parser<'a> {
             }
         }
         self.parse_profile_clause()?;
+        // The lane gate (VER04w 9.1, layer 2): the ordinary entry refuses a hardware
+        // document here, on the header, before one byte of the body is read.  It is
+        // the *default*: only `parse_hardware_document` sets `accept_hardware`.
+        if self.profile.is_hardware_family() && !self.accept_hardware {
+            return Err(ParserError::unsupported_lane_for(
+                Lane::RustParse,
+                self.profile,
+            ));
+        }
         self.expect_newline()?;
         self.expect_indent()?;
         self.refuse_outside_algorithm_profile(name_pos)?;
@@ -1147,6 +1858,8 @@ impl<'a> Parser<'a> {
                 Declaration::Variant(v) => v.span,
                 Declaration::Vectors(v) => v.span,
                 Declaration::Ensures(e) => e.span,
+                Declaration::Machine(m) => m.span,
+                Declaration::Refines(r) => r.span,
             })
             .unwrap_or(start_span);
 
@@ -1165,7 +1878,10 @@ impl<'a> Parser<'a> {
         let result = match self.peek_kind() {
             Some(LayoutTokenKind::Word("model")) => self.parse_model_decl().map(Declaration::Model),
             Some(LayoutTokenKind::Word("error")) => self.parse_error_decl().map(Declaration::Error),
-            Some(LayoutTokenKind::Word("op")) => self.parse_op_decl().map(Declaration::Op),
+            Some(LayoutTokenKind::Word("op")) => self
+                .refuse_declaration_in_hardware()
+                .and_then(|()| self.parse_op_decl())
+                .map(Declaration::Op),
             Some(LayoutTokenKind::Word("example")) => {
                 self.parse_example_decl().map(Declaration::Example)
             }
@@ -1173,11 +1889,18 @@ impl<'a> Parser<'a> {
             Some(LayoutTokenKind::Word("assume")) => {
                 self.parse_assumptions_decl().map(Declaration::Assumptions)
             }
-            Some(LayoutTokenKind::Word("labels")) => {
-                self.parse_labels_decl().map(Declaration::Labels)
-            }
-            Some(LayoutTokenKind::Word("input")) => self.parse_input_decl().map(Declaration::Input),
-            Some(LayoutTokenKind::Word("bound")) => self.parse_bound_decl().map(Declaration::Bound),
+            Some(LayoutTokenKind::Word("labels")) => self
+                .refuse_declaration_in_hardware()
+                .and_then(|()| self.parse_labels_decl())
+                .map(Declaration::Labels),
+            Some(LayoutTokenKind::Word("input")) => self
+                .refuse_declaration_in_hardware()
+                .and_then(|()| self.parse_input_decl())
+                .map(Declaration::Input),
+            Some(LayoutTokenKind::Word("bound")) => self
+                .refuse_declaration_in_hardware()
+                .and_then(|()| self.parse_bound_decl())
+                .map(Declaration::Bound),
             Some(LayoutTokenKind::Word("record")) => {
                 self.require_v1()?;
                 self.parse_record_decl().map(Declaration::Record)
@@ -1188,6 +1911,7 @@ impl<'a> Parser<'a> {
             }
             Some(LayoutTokenKind::Word("vectors")) => {
                 self.require_v1()?;
+                self.refuse_declaration_in_hardware()?;
                 self.parse_vectors_decl().map(Declaration::Vectors)
             }
             // WX-G: `ensures` is reserved since VER04 section 2 but was only ever
@@ -1195,7 +1919,23 @@ impl<'a> Parser<'a> {
             // it is new in v1 (VER04k section 1.2): W0101 in a v0 document.
             Some(LayoutTokenKind::Word("ensures")) => {
                 self.require_v1()?;
+                self.refuse_declaration_in_hardware()?;
                 self.parse_ensures_decl().map(Declaration::Ensures)
+            }
+            // VER04y: `machine` and `refines` are contextual: a declaration head only
+            // in `profile machine`, and W0814 anywhere else.  (Before this slice the
+            // same text was the generic W0001; no pinned document contains it.)
+            Some(LayoutTokenKind::Word(word @ ("machine" | "refines"))) => {
+                if self.profile != Profile::Machine {
+                    Err(ParserError::new(
+                        ParserErrorKind::MachineConstruct,
+                        self.current_raw_span(),
+                    ))
+                } else if word == "machine" {
+                    self.parse_machine_decl().map(Declaration::Machine)
+                } else {
+                    self.parse_refines_decl().map(Declaration::Refines)
+                }
             }
             Some(_) => Err(ParserError::new(
                 ParserErrorKind::UnexpectedToken,
@@ -1212,7 +1952,8 @@ impl<'a> Parser<'a> {
     fn parse_model_decl(&mut self) -> Result<ModelDecl<'a>, ParserError> {
         let start_tok = self.expect_word("model")?;
         let start_span = self.token_span_range(start_tok);
-        let (name, _) = self.expect_name()?;
+        let (name, name_span) = self.expect_name()?;
+        self.refuse_reserved_name(name, name_span)?;
 
         let mut params = Vec::new();
         let target_type;
@@ -1257,16 +1998,19 @@ impl<'a> Parser<'a> {
     fn parse_error_decl(&mut self) -> Result<ErrorDecl<'a>, ParserError> {
         let start_tok = self.expect_word("error")?;
         let start_span = self.token_span_range(start_tok);
-        let (name, _) = self.expect_name()?;
+        let (name, name_span) = self.expect_name()?;
+        self.refuse_reserved_name(name, name_span)?;
         self.expect_symbol("=")?;
 
         let mut variants = Vec::new();
         let (first_var, mut end_span) = self.expect_name()?;
+        self.refuse_reserved_name(first_var, end_span)?;
         variants.push(first_var);
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("|"))) {
             self.advance()?;
             let (v, sp) = self.expect_name()?;
+            self.refuse_reserved_name(v, sp)?;
             variants.push(v);
             end_span = sp;
         }
@@ -1627,7 +2371,10 @@ impl<'a> Parser<'a> {
                 return Err(ParserError::new(ParserErrorKind::DuplicateName, Some(span)));
             }
             if fields.len() == MAX_FIELDS {
-                return Err(ParserError::new(ParserErrorKind::UnexpectedToken, Some(span)));
+                return Err(ParserError::new(
+                    ParserErrorKind::UnexpectedToken,
+                    Some(span),
+                ));
             }
             fields.push(FieldDecl { name, ty, span });
             if matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol(","))) {
@@ -1642,7 +2389,8 @@ impl<'a> Parser<'a> {
     fn parse_record_decl(&mut self) -> Result<RecordDecl<'a>, ParserError> {
         let start_tok = self.expect_word("record")?;
         let start_span = self.token_span_range(start_tok);
-        let (name, _) = self.expect_name()?;
+        let (name, name_span) = self.expect_name()?;
+        self.refuse_reserved_name(name, name_span)?;
         self.expect_symbol("(")?;
         let fields = self.parse_fields()?;
         let close = self.expect_symbol(")")?;
@@ -1659,12 +2407,14 @@ impl<'a> Parser<'a> {
     fn parse_variant_decl(&mut self) -> Result<VariantDecl<'a>, ParserError> {
         let start_tok = self.expect_word("variant")?;
         let start_span = self.token_span_range(start_tok);
-        let (name, _) = self.expect_name()?;
+        let (name, name_span) = self.expect_name()?;
+        self.refuse_reserved_name(name, name_span)?;
         self.expect_symbol("=")?;
         let mut ctors: Vec<CtorDecl<'a>> = Vec::new();
         loop {
             self.count_node()?;
             let (cname, cstart) = self.expect_name()?;
+            self.refuse_reserved_name(cname, cstart)?;
             let mut fields = Vec::new();
             let mut end = cstart;
             if matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("("))) {
@@ -1725,10 +2475,16 @@ impl<'a> Parser<'a> {
                     // The lexer keeps an unterminated quote as a Text token whose
                     // range lacks the closing quote.
                     if end - start != text.len() + 2 {
-                        return Err(ParserError::new(ParserErrorKind::UnexpectedToken, Some(span)));
+                        return Err(ParserError::new(
+                            ParserErrorKind::UnexpectedToken,
+                            Some(span),
+                        ));
                     }
                     if !valid_table_path(text) {
-                        return Err(ParserError::new(ParserErrorKind::TableIntegrity, Some(span)));
+                        return Err(ParserError::new(
+                            ParserErrorKind::TableIntegrity,
+                            Some(span),
+                        ));
                     }
                     Ok(text)
                 }
@@ -1748,11 +2504,17 @@ impl<'a> Parser<'a> {
                 let tok = self.advance()?.unwrap();
                 let span = self.token_span_range(tok);
                 if raw.len() < 3 || !raw.starts_with("b\"") || !raw.ends_with('"') {
-                    return Err(ParserError::new(ParserErrorKind::UnexpectedToken, Some(span)));
+                    return Err(ParserError::new(
+                        ParserErrorKind::UnexpectedToken,
+                        Some(span),
+                    ));
                 }
                 let hex = &raw[2..raw.len() - 1];
                 if hex.len() != 64 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-                    return Err(ParserError::new(ParserErrorKind::TableIntegrity, Some(span)));
+                    return Err(ParserError::new(
+                        ParserErrorKind::TableIntegrity,
+                        Some(span),
+                    ));
                 }
                 Ok(hex)
             }
@@ -1776,7 +2538,10 @@ impl<'a> Parser<'a> {
                     && (n == "0" || !n.starts_with('0'));
                 match (plain, n.parse::<u64>()) {
                     (true, Ok(v)) => Ok(v),
-                    _ => Err(ParserError::new(ParserErrorKind::UnexpectedToken, Some(span))),
+                    _ => Err(ParserError::new(
+                        ParserErrorKind::UnexpectedToken,
+                        Some(span),
+                    )),
                 }
             }
             Some(_) => Err(ParserError::new(
@@ -1822,7 +2587,10 @@ impl<'a> Parser<'a> {
                 return Err(ParserError::new(ParserErrorKind::DuplicateName, Some(span)));
             }
             if columns.len() == MAX_FIELDS {
-                return Err(ParserError::new(ParserErrorKind::UnexpectedToken, Some(span)));
+                return Err(ParserError::new(
+                    ParserErrorKind::UnexpectedToken,
+                    Some(span),
+                ));
             }
             columns.push(ColumnDecl {
                 name: cname,
@@ -1861,7 +2629,10 @@ impl<'a> Parser<'a> {
         self.parse_parameter_list(true)
     }
 
-    fn parse_parameter_list(&mut self, allow_inout: bool) -> Result<Vec<Parameter<'a>>, ParserError> {
+    fn parse_parameter_list(
+        &mut self,
+        allow_inout: bool,
+    ) -> Result<Vec<Parameter<'a>>, ParserError> {
         let mut params = Vec::new();
         params.push(self.parse_parameter(allow_inout)?);
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol(","))) {
@@ -1888,6 +2659,7 @@ impl<'a> Parser<'a> {
     fn parse_parameter(&mut self, allow_inout: bool) -> Result<Parameter<'a>, ParserError> {
         self.count_node()?;
         let (name, start_span) = self.expect_name()?;
+        self.refuse_reserved_name(name, start_span)?;
         self.expect_symbol(":")?;
         let mut inout = false;
         if allow_inout && self.at_inout_mode() {
@@ -1944,6 +2716,334 @@ impl<'a> Parser<'a> {
             rows,
             span: (start_span.0, end.1),
         })
+    }
+
+    // ── `machine` and `refines` (VER04y 4.1 and 5.1) ───────────────────────
+
+    /// Re-label the two *shape* failures of the generic reader (`UnexpectedToken`,
+    /// `UnexpectedEof`) as the malformed-declaration code of the block being read.
+    /// Budget and depth failures (`Work`, `NodeBudget`, `RecursionDepth`) keep their
+    /// own kind: a hostile document is reported as exactly what it is.
+    fn relabel(err: ParserError, kind: ParserErrorKind) -> ParserError {
+        match err.kind {
+            ParserErrorKind::UnexpectedToken | ParserErrorKind::UnexpectedEof => {
+                ParserError { kind, ..err }
+            }
+            _ => err,
+        }
+    }
+
+    /// A malformed-block error of `kind` on the current token.
+    fn malformed(&self, kind: ParserErrorKind) -> ParserError {
+        ParserError::new(kind, self.current_raw_span())
+    }
+
+    /// `machine NAME ":" NEWLINE INDENT machine_row { machine_row } DEDENT`
+    /// (VER04y 4.1), `machine_row = ROWWORD NAME NEWLINE`.
+    ///
+    /// ```text
+    /// machine AccCarry:
+    ///   state  AccState        row word, then ONE name, then end of line
+    ///   inputs AccIn
+    ///   init   acc_init
+    ///   step   acc_step
+    /// ```
+    ///
+    /// The parser reads the *shape* and keeps every row in order, duplicates
+    /// included: whether a required row is missing or a row repeats is the
+    /// checker's W0815 (slice 3).  What is refused here is a block that is not a
+    /// block of `WORD NAME` lines at all (W0815): a row word outside the six, a row
+    /// with no name or two names (one row per line), a missing colon, no rows.
+    ///
+    /// ```text
+    /// machine M:  / state S T      W0815  (two names: one row per line)
+    /// machine M:  / flavour S      W0815  (not a row word)
+    /// machine M                    W0815  (no colon)
+    /// ```
+    fn parse_machine_decl(&mut self) -> Result<MachineDecl<'a>, ParserError> {
+        self.parse_machine_inner()
+            .map_err(|e| Self::relabel(e, ParserErrorKind::MalformedMachine))
+    }
+
+    fn parse_machine_inner(&mut self) -> Result<MachineDecl<'a>, ParserError> {
+        let start_tok = self.expect_word("machine")?;
+        let start_span = self.token_span_range(start_tok);
+        let (name, name_span) = self.expect_name()?;
+        self.refuse_reserved_name(name, name_span)?;
+        self.expect_symbol(":")?;
+        self.expect_newline()?;
+        self.expect_indent()?;
+        let mut rows: Vec<MachineRow<'a>> = Vec::new();
+        let mut end;
+        loop {
+            self.count_node()?;
+            if rows.len() >= MAX_MACHINE_ROWS {
+                return Err(self.malformed(ParserErrorKind::MalformedMachine));
+            }
+            let Some(LayoutTokenKind::Word(word)) = self.peek_kind() else {
+                return Err(self.malformed(ParserErrorKind::MalformedMachine));
+            };
+            let Some(kind) = MachineRowKind::from_word(word) else {
+                return Err(self.malformed(ParserErrorKind::MalformedMachine));
+            };
+            let word_tok = self.advance()?.unwrap();
+            let word_span = self.token_span_range(word_tok);
+            let (row_name, row_name_span) = self.expect_name()?;
+            self.refuse_reserved_name(row_name, row_name_span)?;
+            // One row per line: the name must be the last token of the line.
+            if !matches!(
+                self.peek_kind(),
+                Some(LayoutTokenKind::Newline) | Some(LayoutTokenKind::Dedent) | None
+            ) {
+                return Err(self.malformed(ParserErrorKind::MalformedMachine));
+            }
+            self.expect_newline()?;
+            end = row_name_span;
+            rows.push(MachineRow {
+                kind,
+                name: row_name,
+                span: (word_span.0, row_name_span.1),
+            });
+            if matches!(self.peek_kind(), Some(LayoutTokenKind::Dedent)) {
+                break;
+            }
+        }
+        self.expect_dedent()?;
+        Ok(MachineDecl {
+            name,
+            rows,
+            span: (start_span.0, end.1),
+        })
+    }
+
+    /// `refines NAME ":" NEWLINE INDENT refines_row { refines_row } DEDENT`
+    /// (VER04y 5.1), one row per line:
+    ///
+    /// ```text
+    /// impl|spec|abs|inv|boundary  NAME
+    /// steps                       INT
+    /// control                     path { path }        path = seg { "." seg }
+    /// ext|done|obs                INT NAME
+    /// ```
+    ///
+    /// ```text
+    /// refines r:                       W0816 cases (each is a test)
+    ///   impl netlist x                 the reserved impl kind
+    ///   impl A spec B                  two rows on one line
+    ///   steps 1 + 1   steps two        not an integer literal
+    ///   ext f                          the index is missing
+    ///   frobnicate x                   not a row word
+    /// ```
+    ///
+    /// The spec's grammar writes `[ INT ] NAME { NAME }` for the general row; every
+    /// row word has in fact one fixed shape (5.1's table), so the parser reads
+    /// that shape and refuses the rest: a second name on a one-name row is exactly
+    /// "several rows on one line".  `control` takes paths rather than bare names
+    /// because a canonical leaf path is dot-joined (VER04y 3.6: `lo.cy`, `0.1`).
+    fn parse_refines_decl(&mut self) -> Result<RefinesDecl<'a>, ParserError> {
+        self.parse_refines_inner()
+            .map_err(|e| Self::relabel(e, ParserErrorKind::MalformedRefines))
+    }
+
+    fn parse_refines_inner(&mut self) -> Result<RefinesDecl<'a>, ParserError> {
+        let bad = ParserErrorKind::MalformedRefines;
+        let start_tok = self.expect_word("refines")?;
+        let start_span = self.token_span_range(start_tok);
+        let (name, name_span) = self.expect_name()?;
+        self.refuse_reserved_name(name, name_span)?;
+        self.expect_symbol(":")?;
+        self.expect_newline()?;
+        self.expect_indent()?;
+        let mut rows: Vec<RefinesRow<'a>> = Vec::new();
+        let mut end;
+        loop {
+            self.count_node()?;
+            if rows.len() >= MAX_REFINES_ROWS {
+                return Err(self.malformed(bad));
+            }
+            let Some(LayoutTokenKind::Word(word)) = self.peek_kind() else {
+                return Err(self.malformed(bad));
+            };
+            let word_tok = self.advance()?.unwrap();
+            let w0 = self.token_span_range(word_tok).0;
+            let row = match word {
+                "impl" | "spec" | "abs" | "inv" | "boundary" => {
+                    let (n, sp) = self.expect_name()?;
+                    self.refuse_reserved_name(n, sp)?;
+                    // `netlist` in M's place is reserved until #20812 (VER04y 5.1, 5.4).
+                    if word == "impl" && n == "netlist" {
+                        return Err(ParserError::new(bad, Some(sp)));
+                    }
+                    let span = (w0, sp.1);
+                    match word {
+                        "impl" => RefinesRow::Impl { name: n, span },
+                        "spec" => RefinesRow::Spec { name: n, span },
+                        "abs" => RefinesRow::Abs { name: n, span },
+                        "inv" => RefinesRow::Inv { name: n, span },
+                        _ => RefinesRow::Boundary { name: n, span },
+                    }
+                }
+                "steps" => {
+                    let (value, sp) = self.expect_int()?;
+                    RefinesRow::Steps {
+                        value,
+                        span: (w0, sp.1),
+                    }
+                }
+                "control" => {
+                    let mut paths: Vec<LeafPath<'a>> = Vec::new();
+                    loop {
+                        self.count_node()?;
+                        if paths.len() >= MAX_CONTROL_PATHS {
+                            return Err(self.malformed(bad));
+                        }
+                        paths.push(self.parse_leaf_path()?);
+                        if !matches!(
+                            self.peek_kind(),
+                            Some(LayoutTokenKind::Word(_)) | Some(LayoutTokenKind::Number(_))
+                        ) {
+                            break;
+                        }
+                    }
+                    let last = paths[paths.len() - 1].span;
+                    RefinesRow::Control {
+                        paths,
+                        span: (w0, last.1),
+                    }
+                }
+                "ext" | "done" | "obs" => {
+                    let (index, _) = self.expect_int()?;
+                    let (n, sp) = self.expect_name()?;
+                    self.refuse_reserved_name(n, sp)?;
+                    let span = (w0, sp.1);
+                    match word {
+                        "ext" => RefinesRow::Ext {
+                            index,
+                            name: n,
+                            span,
+                        },
+                        "done" => RefinesRow::Done {
+                            index,
+                            name: n,
+                            span,
+                        },
+                        _ => RefinesRow::Obs {
+                            index,
+                            name: n,
+                            span,
+                        },
+                    }
+                }
+                _ => {
+                    return Err(ParserError::new(bad, Some(self.token_span_range(word_tok))));
+                }
+            };
+            // One row per line: nothing may follow the row on its line.
+            if !matches!(
+                self.peek_kind(),
+                Some(LayoutTokenKind::Newline) | Some(LayoutTokenKind::Dedent) | None
+            ) {
+                return Err(self.malformed(bad));
+            }
+            self.expect_newline()?;
+            end = row.span();
+            rows.push(row);
+            if matches!(self.peek_kind(), Some(LayoutTokenKind::Dedent)) {
+                break;
+            }
+        }
+        self.expect_dedent()?;
+        Ok(RefinesDecl {
+            name,
+            rows,
+            span: (start_span.0, end.1),
+        })
+    }
+
+    /// An integer literal as the row grammar writes `INT`: ASCII digits only, no
+    /// leading zero (except `0` itself), no suffix, no sign, and it fits a `u64`.
+    /// `0x10`, `4u8`, `007` and `18446744073709551616` are all refused (the caller
+    /// relabels the generic failure, so the code is the block's own).
+    ///
+    /// ```text
+    /// 2  0  18446744073709551615     accepted
+    /// 02  0x2  2u8  -2  2.0  two     UnexpectedToken
+    /// ```
+    fn expect_int(&mut self) -> Result<(u64, (usize, usize)), ParserError> {
+        let Some(LayoutTokenKind::Number(text)) = self.peek_kind() else {
+            return Err(self.malformed(ParserErrorKind::UnexpectedToken));
+        };
+        let canonical = !text.is_empty()
+            && text.bytes().all(|b| b.is_ascii_digit())
+            && (text == "0" || !text.starts_with('0'));
+        let value = if canonical {
+            text.parse::<u64>().ok()
+        } else {
+            None
+        };
+        let Some(value) = value else {
+            return Err(self.malformed(ParserErrorKind::UnexpectedToken));
+        };
+        let tok = self.advance()?.unwrap();
+        Ok((value, self.token_span_range(tok)))
+    }
+
+    /// A canonical leaf path (VER04y 3.6): `seg { "." seg }` with **no space** around
+    /// the dots, `seg` a field name or the digits of a tuple index.
+    ///
+    /// ```text
+    /// pc        lo.cy        0.1        a.0.b       one path each
+    /// a . b     a .b     a. b                      W0816: dots must touch both sides
+    /// a..b      .a       a.                        W0816
+    /// ```
+    ///
+    /// At most [`MAX_PATH_SEGMENTS`] segments, so a hostile `a.a.a.a. ...` row is
+    /// refused after sixteen, not read to its end.
+    fn parse_leaf_path(&mut self) -> Result<LeafPath<'a>, ParserError> {
+        let first = self.path_segment()?;
+        let start = first.1 .0;
+        let mut end = first.1 .1;
+        let mut segments = vec![first.0];
+        while matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("."))) {
+            let dot = self.peek().unwrap();
+            if self.token_span_range(dot).0 != end {
+                break; // a dot that does not touch the previous segment ends the path
+            }
+            if segments.len() >= MAX_PATH_SEGMENTS {
+                return Err(self.malformed(ParserErrorKind::UnexpectedToken));
+            }
+            let dot_end = self.token_span_range(dot).1;
+            self.advance()?;
+            let (seg, span) = self.path_segment()?;
+            if span.0 != dot_end {
+                return Err(self.malformed(ParserErrorKind::UnexpectedToken));
+            }
+            end = span.1;
+            segments.push(seg);
+        }
+        Ok(LeafPath {
+            segments,
+            span: (start, end),
+        })
+    }
+
+    /// One path segment: a name, or the digits of a tuple index.
+    fn path_segment(&mut self) -> Result<(&'a str, (usize, usize)), ParserError> {
+        match self.peek_kind() {
+            Some(LayoutTokenKind::Word(w)) => {
+                let tok = self.advance()?.unwrap();
+                Ok((w, self.token_span_range(tok)))
+            }
+            Some(LayoutTokenKind::Number(n))
+                if !n.is_empty()
+                    && n.bytes().all(|b| b.is_ascii_digit())
+                    && (n == "0" || !n.starts_with('0')) =>
+            {
+                let tok = self.advance()?.unwrap();
+                Ok((n, self.token_span_range(tok)))
+            }
+            _ => Err(self.malformed(ParserErrorKind::UnexpectedToken)),
+        }
     }
 
     fn parse_type(&mut self) -> Result<TypeExpr<'a>, ParserError> {
@@ -2014,9 +3114,21 @@ impl<'a> Parser<'a> {
                     span: (start_span.0, end_span.1),
                 })
             }
+            Some(LayoutTokenKind::Word("Bits")) => {
+                let tok = self.advance()?.unwrap();
+                let span = self.token_span_range(tok);
+                self.parse_bits_type(span)
+            }
             Some(LayoutTokenKind::Word(name)) => {
                 let tok = self.advance()?.unwrap();
                 let span = self.token_span_range(tok);
+                // The two float types are not in the hardware profile (VER04w 4.3).
+                if self.profile.is_hardware_family() && matches!(name, "F32" | "F64") {
+                    return Err(ParserError::new(
+                        ParserErrorKind::HardwareNotAdmitted,
+                        Some(span),
+                    ));
+                }
                 Ok(TypeExpr::Named { name, span })
             }
             // WX-A tuple type `(T1, ..., Tn)`, `2 <= n <= 8`.
@@ -2156,6 +3268,11 @@ impl<'a> Parser<'a> {
         }
 
         let body = Box::new(self.parse_expression()?);
+        // A wrapper node: measured (see `wrapped_depth`).  Its children are
+        // the body *and* every binder's refinement.
+        self.wrapped_depth(
+            std::iter::once(&*body).chain(binders.iter().filter_map(|b| b.refinement.as_ref())),
+        )?;
         let end_span = self.expr_span(&body);
 
         Ok(Expression::Quantified {
@@ -2175,6 +3292,8 @@ impl<'a> Parser<'a> {
         let then_branch = Box::new(self.parse_expression()?);
         self.expect_word("else")?;
         let else_branch = Box::new(self.parse_expression()?);
+        // A wrapper node: measured (see `wrapped_depth`).
+        self.wrapped_depth([&*condition, &*then_branch, &*else_branch])?;
         let end_span = self.expr_span(&else_branch);
 
         Ok(Expression::Conditional {
@@ -2199,6 +3318,9 @@ impl<'a> Parser<'a> {
             self.advance()?;
             arms.push(self.parse_match_arm()?);
         }
+
+        // A wrapper node: measured (see `wrapped_depth`).
+        self.wrapped_depth(std::iter::once(&*target).chain(arms.iter().map(|a| &a.body)))?;
 
         let end_span = arms
             .last()
@@ -2309,6 +3431,12 @@ impl<'a> Parser<'a> {
             Some(LayoutTokenKind::Word(_)) => {
                 self.require_v1()?;
                 let name = self.parse_qualified_name()?;
+                // A bare reserved name in a pattern would bind it (VER04w 3.6).
+                if let [only] = name.segments[..] {
+                    if !matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("("))) {
+                        self.refuse_reserved_name(only, name.span)?;
+                    }
+                }
                 let start = name.span.0;
                 let mut end = name.span.1;
                 let mut args = Vec::new();
@@ -2365,7 +3493,10 @@ impl<'a> Parser<'a> {
 
         if matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("=>"))) {
             self.advance()?;
-            let right = self.parse_expression()?; // Right associative
+            // Right associative.
+            let right = self.parse_expression()?;
+            // A wrapper node: measured (see `wrapped_depth`).
+            self.wrapped_depth([&left, &right])?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2383,10 +3514,12 @@ impl<'a> Parser<'a> {
     // Disjunction: left associative 'or'
     fn parse_disjunction(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_conjunction()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Word("or"))) {
             self.advance()?;
             let right = self.parse_conjunction()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2404,10 +3537,12 @@ impl<'a> Parser<'a> {
     // Conjunction: left associative 'and'
     fn parse_conjunction(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_comparison()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Word("and"))) {
             self.advance()?;
             let right = self.parse_comparison()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2459,6 +3594,9 @@ impl<'a> Parser<'a> {
             }
 
             self.count_node()?;
+            // A comparison adds one level over its deeper operand.
+            let left_depth = self.operand_depth(&left)?;
+            self.joined_depth(left_depth, &right)?;
             Ok(Expression::Binary {
                 op: bin_op,
                 left: Box::new(left),
@@ -2473,6 +3611,7 @@ impl<'a> Parser<'a> {
     // Sum: left associative + -
     fn parse_sum(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_product()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while let Some(op) = match self.peek_kind() {
             Some(LayoutTokenKind::Symbol("+")) => Some(BinaryOp::Add),
@@ -2481,6 +3620,7 @@ impl<'a> Parser<'a> {
         } {
             self.advance()?;
             let right = self.parse_product()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2498,10 +3638,12 @@ impl<'a> Parser<'a> {
     // Product: left associative *
     fn parse_product(&mut self) -> Result<Expression<'a>, ParserError> {
         let mut left = self.parse_unary()?;
+        let mut left_depth = self.operand_depth(&left)?;
 
         while matches!(self.peek_kind(), Some(LayoutTokenKind::Symbol("*"))) {
             self.advance()?;
             let right = self.parse_unary()?;
+            left_depth = self.joined_depth(left_depth, &right)?;
             let sp_start = self.expr_span(&left).0;
             let sp_end = self.expr_span(&right).1;
             self.count_node()?;
@@ -2525,6 +3667,8 @@ impl<'a> Parser<'a> {
                 let tok = self.advance()?.unwrap();
                 let start_span = self.token_span_range(tok);
                 let operand = Box::new(self.parse_unary()?);
+                // A wrapper node: measured (see `wrapped_depth`).
+                self.wrapped_depth([&*operand])?;
                 let end_span = self.expr_span(&operand);
                 Ok(Expression::Unary {
                     op: UnaryOp::Not,
@@ -2554,6 +3698,8 @@ impl<'a> Parser<'a> {
                     }
                 }
                 let operand = Box::new(self.parse_unary()?);
+                // A wrapper node: measured (see `wrapped_depth`).
+                self.wrapped_depth([&*operand])?;
                 let end_span = self.expr_span(&operand);
                 Ok(Expression::Unary {
                     op: UnaryOp::Neg,
@@ -2594,6 +3740,8 @@ impl<'a> Parser<'a> {
                     }
                     let close = self.expect_symbol(")")?;
                     let end_span = self.token_span_range(close);
+                    // A wrapper node: measured (see `wrapped_depth`).
+                    self.wrapped_depth(elements.iter())?;
                     if elements.len() > MAX_TUPLE {
                         return Err(ParserError::new(
                             ParserErrorKind::UnexpectedToken,
@@ -2606,6 +3754,8 @@ impl<'a> Parser<'a> {
                     })
                 } else {
                     let inner = Box::new(first);
+                    // A wrapper node: measured (see `wrapped_depth`).
+                    self.wrapped_depth([&*inner])?;
                     let close = self.expect_symbol(")")?;
                     let end_span = self.token_span_range(close);
                     Ok(Expression::Grouped {
@@ -2628,6 +3778,8 @@ impl<'a> Parser<'a> {
                 }
                 let close = self.expect_symbol("]")?;
                 let end_span = self.token_span_range(close);
+                // A wrapper node: measured (see `wrapped_depth`).
+                self.wrapped_depth(elements.iter())?;
                 Ok(Expression::List {
                     elements,
                     span: (start_span.0, end_span.1),
@@ -2728,6 +3880,8 @@ impl<'a> Parser<'a> {
                     }
                     let close = self.expect_symbol(")")?;
                     end_span = self.token_span_range(close);
+                    // A wrapper node: measured (see `wrapped_depth`).
+                    self.wrapped_depth(arg_list.iter())?;
                     args = Some(arg_list);
                 }
 
@@ -2760,6 +3914,10 @@ impl<'a> Parser<'a> {
     /// t.00 t.0u8  syntax errors
     /// ```
     fn parse_projections(&mut self, mut e: Expression<'a>) -> Result<Expression<'a>, ParserError> {
+        // Each projection wraps the tree built so far in one more node, so a
+        // `.0.0.0...` chain is a loop-built tree like a `+` chain (see
+        // `joined_depth`): it is bounded the same way, by counting levels.
+        let mut depth = self.operand_depth(&e)?;
         loop {
             let Some(dot_tok) = self.peek() else {
                 return Ok(e);
@@ -2798,6 +3956,13 @@ impl<'a> Parser<'a> {
                 _ => return Ok(e),
             };
             self.count_node()?;
+            depth += 1;
+            if depth > self.limits.max_depth {
+                return Err(ParserError::new(
+                    ParserErrorKind::RecursionDepth,
+                    Some(next),
+                ));
+            }
             self.advance()?;
             self.advance()?;
             let start = self.expr_span(&e).0;
@@ -2937,16 +4102,89 @@ impl<'a> Parser<'a> {
             TypeExpr::Result { span, .. } => *span,
             TypeExpr::Named { span, .. } => *span,
             TypeExpr::Tuple { span, .. } => *span,
+            TypeExpr::Bits { span, .. } => *span,
         }
     }
 }
 
+/// The depth of `e` as a tree (a leaf is 1), counted only up to `cap + 1`.
+///
+/// The walk never descends past level `cap + 1`, so its stack use is bounded
+/// by the cap whatever the tree, and it returns `cap + 1` for "too deep"
+/// without measuring how much deeper.  It is what lets the parser's operator
+/// loops enforce the depth limit (see `Parser::joined_depth`) without a
+/// quadratic re-measurement of the whole tree on every step: the left side's
+/// depth is carried along, and only each new operand is measured.
+fn expression_depth(e: &Expression<'_>, cap: usize) -> usize {
+    fn go(e: &Expression<'_>, level: usize, cap: usize) -> usize {
+        // `level` is this node's own depth.  Past the cap nothing deeper
+        // matters, and not descending is what bounds the recursion.
+        if level > cap {
+            return level;
+        }
+        let below = |children: &mut dyn Iterator<Item = &Expression<'_>>| {
+            children
+                .map(|c| go(c, level + 1, cap))
+                .max()
+                .unwrap_or(level)
+        };
+        match e {
+            Expression::Literal { .. } => level,
+            // A binder's refinement (`forall x: T | <expr>. body`) is an
+            // expression *inside* this one, a child of the quantifier exactly
+            // like its body; leaving it out let nested quantifiers hide a
+            // chain under every binder from the depth bound.
+            Expression::Quantified { binders, body, .. } => below(
+                &mut std::iter::once(&**body)
+                    .chain(binders.iter().filter_map(|b| b.refinement.as_ref())),
+            ),
+            Expression::Conditional {
+                condition,
+                then_branch,
+                else_branch,
+                ..
+            } => below(&mut [&**condition, &**then_branch, &**else_branch].into_iter()),
+            Expression::Match { target, arms, .. } => {
+                below(&mut std::iter::once(&**target).chain(arms.iter().map(|a| &a.body)))
+            }
+            Expression::Binary { left, right, .. } => below(&mut [&**left, &**right].into_iter()),
+            Expression::Unary { operand, .. } => go(operand, level + 1, cap),
+            Expression::Grouped { inner, .. } => go(inner, level + 1, cap),
+            Expression::Project { base, .. } => go(base, level + 1, cap),
+            Expression::List { elements, .. } | Expression::Tuple { elements, .. } => {
+                below(&mut elements.iter())
+            }
+            Expression::Reference { args, .. } => below(&mut args.iter().flat_map(|a| a.iter())),
+        }
+    }
+    go(e, 1, cap)
+}
+
 /// Parses an admitted source document and layout token stream into a Warrant AST.
+///
+/// A document that declares `profile hardware` is **refused** with W0809 (lane
+/// `rust-parse`): the hardware profile is an explicit opt-in and this is not the
+/// opt-in entry (VER04w 9.1).  Use [`parse_hardware_document`] to read one.
 pub fn parse_document<'a>(
     tokens: &'a [LayoutToken<'a>],
     doc: &'a SourceDocument<'a>,
     limits: ParserLimits,
 ) -> Result<WarrantFile<'a>, ParserError> {
-    let mut parser = Parser::new(tokens, doc, limits)?;
+    let mut parser = Parser::new(tokens, doc, limits, false)?;
+    parser.parse_file()
+}
+
+/// [`parse_document`] for a caller that is the hardware lane: it accepts a
+/// `profile hardware` document (and, being a superset, every other profile).
+///
+/// The callers are `warrant-bitblast` and the hardware tests, and nothing else.  A
+/// separate function and not an options flag, so that a caller cannot switch the
+/// profile on through a defaulted or forwarded struct field (VER04w 9.1).
+pub fn parse_hardware_document<'a>(
+    tokens: &'a [LayoutToken<'a>],
+    doc: &'a SourceDocument<'a>,
+    limits: ParserLimits,
+) -> Result<WarrantFile<'a>, ParserError> {
+    let mut parser = Parser::new(tokens, doc, limits, true)?;
     parser.parse_file()
 }

@@ -1,0 +1,10 @@
+{
+ "arm": "X",
+ "seed": 0,
+ "steps": 7000,
+ "deterministic_flags": [
+  "fdbe0d0a2456c4e2c141f60596f682dd565b7840b9aacf7f9bce07ce84dfcb76"
+ ],
+ "bit_identical_det": true,
+ "matches_recorded_weights": false
+}

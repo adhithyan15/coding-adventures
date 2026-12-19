@@ -1,26 +1,59 @@
 package com.codingadventures.kotlin.microbenchmark
 
-import com.fasterxml.jackson.databind.ObjectMapper
-import com.fasterxml.jackson.databind.node.ObjectNode
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
 import java.io.ByteArrayOutputStream
 import java.io.OutputStream
 import java.nio.file.Files
 import java.nio.file.Path
 import java.util.concurrent.atomic.AtomicLong
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = MicrobenchmarkTest()
+    suite.test("configAndAnalysisValidateBoundaries", t::configAndAnalysisValidateBoundaries)
+    suite.test("replayEnforcesTextTreeAndFileBudgetsBeforePairConversion", t::replayEnforcesTextTreeAndFileBudgetsBeforePairConversion)
+    suite.test("collectorScheduleAndFailures", t::collectorScheduleAndFailures)
+    suite.test("reportCodecKeepsInt64AndRejectsTampering", t::reportCodecKeepsInt64AndRejectsTampering)
+    suite.test("canonicalFixtureAndNativeCli", t::canonicalFixtureAndNativeCli)
+    // ReportCodecFormatTest pins the report writer's exact bytes and the reader's limits.
+    val f = ReportCodecFormatTest()
+    suite.test("format/writesTheJacksonPrettyPrinterLayoutWithEscapedStrings", f::writesTheJacksonPrettyPrinterLayoutWithEscapedStrings)
+    suite.test("format/writesEmptyArraysIntervalsExponentsAndQuotedNonFiniteNumbers", f::writesEmptyArraysIntervalsExponentsAndQuotedNonFiniteNumbers)
+    suite.test("format/rejectsRepeatedKeysAtAnyDepthIncludingEscapedSpellings", f::rejectsRepeatedKeysAtAnyDepthIncludingEscapedSpellings)
+    suite.test("format/refusesInputJacksonAlsoRefusedAndWhatJsonValueCannotRepresent", f::refusesInputJacksonAlsoRefusedAndWhatJsonValueCannotRepresent)
+    suite.test("format/refusesTooManyValuesBeforeParsingNegativeControl", f::refusesTooManyValuesBeforeParsingNegativeControl)
+    suite.test("format/refusesTokenDenseInvalidTextBeforeLexingNegativeControl", f::refusesTokenDenseInvalidTextBeforeLexingNegativeControl)
+    suite.test("format/refusesRunsTheLexerWouldSplitBeforeLexingNegativeControl", f::refusesRunsTheLexerWouldSplitBeforeLexingNegativeControl)
+    suite.test("format/valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings", f::valueCountIsExactAtTheBudgetAndIgnoresPunctuationInsideStrings)
+    suite.test("format/repeatedKeysAreFoundWhateverEscapesSpellThem", f::repeatedKeysAreFoundWhateverEscapesSpellThem)
+    exitProcess(L0Runner.runMain(suite, args))
+}
+
+private typealias JsonObject = MutableMap<String, Any?>
 
 class MicrobenchmarkTest {
-    private val mapper = ObjectMapper()
     private val quick = Config(5, 95, 1.05, 91, 1, 1)
+    // The tamper tests edit a decoded report and re-serialize it. The decoded tree is a plain
+    // mutable map/list structure (in-repo json-value), and JsonText renders it back to compact JSON.
+    @Suppress("UNCHECKED_CAST")
+    private fun objectOf(text: String): JsonObject = Node.parse(text).toNative() as JsonObject
+
+    @Suppress("UNCHECKED_CAST")
+    private fun child(node: JsonObject, name: String): JsonObject = node[name] as JsonObject
+
+    @Suppress("UNCHECKED_CAST")
+    private fun list(node: JsonObject, name: String): MutableList<Any?> = node[name] as MutableList<Any?>
+
+    private fun render(node: Any?): String = JsonText.toJson(node)
+
+    private fun deepCopy(node: JsonObject): JsonObject = objectOf(render(node))
+
     private fun ticks(): Clock { val value = AtomicLong(); return { value.getAndAdd(100) } }
     private fun report(config: Config = quick) = Microbenchmark.collect(config, 7, { n -> 7 * n }, { n -> 7 * n }, ticks())
 
-    @Test fun configAndAnalysisValidateBoundaries() {
+    fun configAndAnalysisValidateBoundaries() {
         Config().validate()
         assertFailsWith<IllegalArgumentException> { Config(pairs = 0).validate() }
         assertFailsWith<IllegalArgumentException> { Config(pairs = 10_001).validate() }
@@ -43,7 +76,7 @@ class MicrobenchmarkTest {
         }
     }
 
-    @Test fun replayEnforcesTextTreeAndFileBudgetsBeforePairConversion() {
+    fun replayEnforcesTextTreeAndFileBudgetsBeforePairConversion() {
         assertFailsWith<IllegalArgumentException> { ReportCodec.replay(" ".repeat(4 * 1024 * 1024 + 1)) }
         val tooDeep = "[".repeat(129) + "0" + "]".repeat(129)
         assertFailsWith<IllegalArgumentException> { ReportCodec.replay(tooDeep) }
@@ -59,7 +92,7 @@ class MicrobenchmarkTest {
         }
     }
 
-    @Test fun collectorScheduleAndFailures() {
+    fun collectorScheduleAndFailures() {
         val first = report()
         val second = report()
         assertEquals(1L, first.batchSize)
@@ -86,7 +119,7 @@ class MicrobenchmarkTest {
         assertEquals(Long.MIN_VALUE, Config(seed = Long.MIN_VALUE, maxBatch = Long.MAX_VALUE).seed)
     }
 
-    @Test fun reportCodecKeepsInt64AndRejectsTampering() {
+    fun reportCodecKeepsInt64AndRejectsTampering() {
         val config = Config(1, 95, 1.05, Long.MIN_VALUE, 1, Long.MAX_VALUE)
         val pair = Observation(Long.MAX_VALUE, Long.MAX_VALUE, Microbenchmark.BASELINE_FIRST)
         val raw = Report(config, Long.MAX_VALUE, listOf(pair), Microbenchmark.analyze(listOf(pair), 95, 1.05))
@@ -107,33 +140,33 @@ class MicrobenchmarkTest {
         assertFailsWith<IllegalArgumentException> { ReportCodec.replay("{\"x\":1,\"x\":2}") }
         assertFailsWith<IllegalArgumentException> { ReportCodec.replay(json + "{}") }
         val genericWorkload = json.replace("indexed-array-sum-4096", "dependent-link-order")
-        val genericNode = mapper.readTree(genericWorkload) as ObjectNode
-        genericNode.put("profile", "native-go")
-        assertEquals(decoded.pairs, ReportCodec.replay(genericNode.toString()).pairs)
-        genericNode.put("workload", "\u2003")
-        assertEquals(decoded.pairs, ReportCodec.replay(genericNode.toString()).pairs)
-        genericNode.put("workload", String(Character.toChars(0x1F680)))
-        assertEquals(decoded.pairs, ReportCodec.replay(genericNode.toString()).pairs)
-        genericNode.put("workload", "\uFFFD")
-        assertEquals(decoded.pairs, ReportCodec.replay(genericNode.toString()).pairs)
-        genericNode.put("workload", "literal" + 92.toChar() + "uD800")
-        assertEquals(decoded.pairs, ReportCodec.replay(genericNode.toString()).pairs)
+        val genericNode = objectOf(genericWorkload)
+        genericNode["profile"] = "native-go"
+        assertEquals(decoded.pairs, ReportCodec.replay(render(genericNode)).pairs)
+        genericNode["workload"] = "\u2003"
+        assertEquals(decoded.pairs, ReportCodec.replay(render(genericNode)).pairs)
+        genericNode["workload"] = String(Character.toChars(0x1F680))
+        assertEquals(decoded.pairs, ReportCodec.replay(render(genericNode)).pairs)
+        genericNode["workload"] = "\uFFFD"
+        assertEquals(decoded.pairs, ReportCodec.replay(render(genericNode)).pairs)
+        genericNode["workload"] = "literal" + 92.toChar() + "uD800"
+        assertEquals(decoded.pairs, ReportCodec.replay(render(genericNode)).pairs)
         listOf("uD800", "uDFFF").forEach { suffix ->
             val escapedSurrogate = json.replace("indexed-array-sum-4096", "\\$suffix")
             assertFailsWith<IllegalArgumentException> { ReportCodec.replay(escapedSurrogate) }
         }
-        genericNode.put("workload", "")
-        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(genericNode.toString()) }
-        genericNode.put("workload", " \t\n\r\u000c" + 11.toChar())
-        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(genericNode.toString()) }
-        genericNode.put("workload", "\u0000")
-        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(genericNode.toString()) }
-        genericNode.put("workload", "dependent\u0000link")
-        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(genericNode.toString()) }
-        genericNode.putNull("workload")
-        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(genericNode.toString()) }
-        genericNode.put("workload", 1)
-        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(genericNode.toString()) }
+        genericNode["workload"] = ""
+        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(render(genericNode)) }
+        genericNode["workload"] = " \t\n\r\u000c" + 11.toChar()
+        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(render(genericNode)) }
+        genericNode["workload"] = "\u0000"
+        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(render(genericNode)) }
+        genericNode["workload"] = "dependent\u0000link"
+        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(render(genericNode)) }
+        genericNode["workload"] = null
+        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(render(genericNode)) }
+        genericNode["workload"] = 1
+        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(render(genericNode)) }
         assertFailsWith<IllegalArgumentException> { ReportCodec.replay("[]") }
         assertFailsWith<IllegalArgumentException> { ReportCodec.replay("not-json") }
         assertFailsWith<IllegalArgumentException> { ReportCodec.replay(json.replace("\"invocation\" : [", "\"invocation\" : 3,")) }
@@ -141,64 +174,65 @@ class MicrobenchmarkTest {
 
         val valid = report()
         val validJson = ReportCodec.toJson(valid, listOf("bench"), "r", "Kotlin 21", "Windows", "x86_64")
-        val tampered = ObjectMapper().readTree(validJson) as ObjectNode
-        val rows = tampered.path("pairs")
-        rows.forEach { (it as ObjectNode).put("order", Microbenchmark.BASELINE_FIRST) }
-        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(tampered.toString()) }
-        val withProfile = ObjectMapper().readTree(validJson) as ObjectNode
-        withProfile.put("profile", "portable")
-        assertTrue(ReportCodec.replay(withProfile.toString()).analysis.verdict.isNotEmpty())
-        val withEmptyArgument = mapper.readTree(validJson) as ObjectNode
-        (withEmptyArgument.path("invocation") as com.fasterxml.jackson.databind.node.ArrayNode).insert(1, "")
-        assertEquals(ReportCodec.replay(validJson).pairs, ReportCodec.replay(withEmptyArgument.toString()).pairs)
+        val tampered = objectOf(validJson)
+        @Suppress("UNCHECKED_CAST")
+        list(tampered, "pairs").forEach { (it as JsonObject)["order"] = Microbenchmark.BASELINE_FIRST }
+        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(render(tampered)) }
+        val withProfile = objectOf(validJson)
+        withProfile["profile"] = "portable"
+        assertTrue(ReportCodec.replay(render(withProfile)).analysis.verdict.isNotEmpty())
+        val withEmptyArgument = objectOf(validJson)
+        list(withEmptyArgument, "invocation").add(1, "")
+        assertEquals(ReportCodec.replay(validJson).pairs, ReportCodec.replay(render(withEmptyArgument)).pairs)
         withEmptyArgument.remove("invocation")
-        withEmptyArgument.putArray("invocation")
-        assertEquals(ReportCodec.replay(validJson).pairs, ReportCodec.replay(withEmptyArgument.toString()).pairs)
-        val metadataBase = mapper.readTree(validJson) as ObjectNode
-        metadataBase.put("profile", "portable")
+        withEmptyArgument["invocation"] = ArrayList<Any?>()
+        assertEquals(ReportCodec.replay(validJson).pairs, ReportCodec.replay(render(withEmptyArgument)).pairs)
+        val metadataBase = objectOf(validJson)
+        metadataBase["profile"] = "portable"
         listOf("workload", "revision", "runtime", "os", "arch", "profile", "invocation").forEach { field ->
-            val withNul = metadataBase.deepCopy()
+            val withNul = deepCopy(metadataBase)
             if (field == "invocation") {
-                (withNul.path(field) as com.fasterxml.jackson.databind.node.ArrayNode).set(0, "argument\u0000with-nul")
+                list(withNul, field)[0] = "argument\u0000with-nul"
             } else {
-                withNul.put(field, "metadata\u0000with-nul")
+                withNul[field] = "metadata\u0000with-nul"
             }
-            assertFailsWith<IllegalArgumentException>(field) { ReportCodec.replay(withNul.toString()) }
+            assertFailsWith<IllegalArgumentException>(field) { ReportCodec.replay(render(withNul)) }
         }
         listOf("workload", "revision", "runtime", "os", "arch", "profile").forEach { field ->
-            val withEmptyMetadata = metadataBase.deepCopy()
-            withEmptyMetadata.put(field, "")
-            assertFailsWith<IllegalArgumentException>(field) { ReportCodec.replay(withEmptyMetadata.toString()) }
+            val withEmptyMetadata = deepCopy(metadataBase)
+            withEmptyMetadata[field] = ""
+            assertFailsWith<IllegalArgumentException>(field) { ReportCodec.replay(render(withEmptyMetadata)) }
         }
-        assertRejected(validJson) { it.put("extra", true) }
-        assertRejected(validJson) { it.putNull("invocation") }
-        assertRejected(validJson) { it.putNull("revision") }
-        assertRejected(validJson) { it.set<ObjectNode>("config", mapper.createObjectNode()) }
-        assertRejected(validJson) { it.path("config").let { cfg -> (cfg as ObjectNode).put("extra", 1) } }
-        assertRejected(validJson) { it.put("batch_size", 0) }
-        assertRejected(validJson) { it.set<com.fasterxml.jackson.databind.JsonNode>("pairs", mapper.createArrayNode()) }
-        assertRejected(validJson) { it.path("pairs").let { rows -> (rows[0] as ObjectNode).put("extra", 1) } }
-        assertRejected(validJson) { it.set<ObjectNode>("analysis", mapper.createObjectNode()) }
-        assertRejected(validJson) { it.path("analysis").let { a -> (a as ObjectNode).put("ratio", 2.0) } }
-        assertRejected(validJson) { it.path("analysis").let { a -> (a as ObjectNode).put("verdict", "faster") } }
+        assertRejected(validJson) { it["extra"] = true }
+        assertRejected(validJson) { it["invocation"] = null }
+        assertRejected(validJson) { it["revision"] = null }
+        assertRejected(validJson) { it["config"] = LinkedHashMap<String, Any?>() }
+        assertRejected(validJson) { child(it, "config")["extra"] = 1 }
+        assertRejected(validJson) { it["batch_size"] = 0 }
+        assertRejected(validJson) { it["pairs"] = ArrayList<Any?>() }
+        @Suppress("UNCHECKED_CAST")
+        assertRejected(validJson) { (list(it, "pairs")[0] as JsonObject)["extra"] = 1 }
+        assertRejected(validJson) { it["analysis"] = LinkedHashMap<String, Any?>() }
+        assertRejected(validJson) { child(it, "analysis")["ratio"] = 2.0 }
+        assertRejected(validJson) { child(it, "analysis")["verdict"] = "faster" }
         val withInterval = List(8) { Observation(100, 80, if (it < 4) Microbenchmark.BASELINE_FIRST else Microbenchmark.CANDIDATE_FIRST) }
         val intervalReport = Report(Config(pairs = 8), 1, withInterval, Microbenchmark.analyze(withInterval, 95, 1.05))
         val intervalJson = ReportCodec.toJson(intervalReport, listOf("bench"), "r", "Kotlin", "Windows", "x64")
         assertTrue(ReportCodec.replay(intervalJson).analysis.hasInterval)
-        assertRejected(intervalJson) { it.path("analysis").let { a -> (a as ObjectNode).set<com.fasterxml.jackson.databind.JsonNode>("interval", mapper.createArrayNode().add(0.0).add(0.9)) } }
+        assertRejected(intervalJson) { child(it, "analysis")["interval"] = mutableListOf<Any?>(0.0, 0.9) }
     }
 
-    private fun assertRejected(text: String, change: (ObjectNode) -> Unit) {
-        val node = mapper.readTree(text) as ObjectNode
+    private fun assertRejected(text: String, change: (JsonObject) -> Unit) {
+        val node = objectOf(text)
         change(node)
-        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(node.toString()) }
+        assertFailsWith<IllegalArgumentException> { ReportCodec.replay(render(node)) }
     }
 
-    @Test fun canonicalFixtureAndNativeCli() {
+    fun canonicalFixtureAndNativeCli() {
         val local = Path.of("testdata", "microbenchmark-pairs-v1.json")
         val canonical = Path.of("../../../specs/fixtures/microbenchmark-pairs-v1.json")
         assertContentEquals(Files.readAllBytes(canonical), Files.readAllBytes(local))
-        val root = ObjectMapper().readTree(local.toFile())
+        val root = Node.read(local)
         root.path("cases").forEach { sample ->
             val observations = sample.path("candidate_ns").map { Observation(sample.path("baseline_ns").longValue(), it.longValue(), Microbenchmark.BASELINE_FIRST) }
             val result = Microbenchmark.analyze(observations, root.path("confidence_percent").intValue(), root.path("minimum_factor").doubleValue())

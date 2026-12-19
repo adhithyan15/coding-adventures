@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Linux cgroup-v2 guardian for ADJ trusted helper commands.
 
 The verifier owns the write end of a private control pipe.  EOF requests the
@@ -12,6 +11,7 @@ import argparse
 import ctypes
 import errno
 import json
+import math
 import os
 import selectors
 import signal
@@ -78,6 +78,48 @@ class CgroupHandle:
     root_fd: int
     child_fd: int
     name: str
+
+
+@dataclass
+class LeaderCustody:
+    """Private root identity and wait state held through cleanup."""
+
+    pid: int | None = None
+    raw_status: int | None = None
+    returncode: int | None = None
+    group_authority: bool = False
+    consumed: bool = False
+    unknown: bool = False
+
+    def own(self, pid: int) -> None:
+        self.pid = pid
+        self.group_authority = True
+
+    def before_wait(self) -> None:
+        self.group_authority = False
+
+    def zero_wait(self) -> None:
+        if not self.consumed and not self.unknown:
+            self.group_authority = True
+
+    def terminal(self, waited: int, status: int) -> None:
+        if self.pid is None or waited != self.pid:
+            self.unknown = True
+            self.group_authority = False
+            return
+        self.raw_status = status
+        self.consumed = True
+        self.group_authority = False
+        try:
+            self.returncode = _wait_status_returncode(status)
+        except (TypeError, ValueError, OSError) as error:
+            raise GuardianError(
+                "GUARDIAN_RUNTIME_FAILED", "guardian root wait status was invalid"
+            ) from error
+
+    def lose_identity(self) -> None:
+        self.unknown = True
+        self.group_authority = False
 
 
 class _LinuxStatFs(ctypes.Structure):
@@ -204,6 +246,14 @@ def _enable_subreaper() -> None:
         ) from OSError(selected_errno, os.strerror(selected_errno))
 
 
+def _require_default_sigchld() -> None:
+    if signal.getsignal(signal.SIGCHLD) is not signal.SIG_DFL:
+        raise GuardianError(
+            "GUARDIAN_RUNTIME_FAILED",
+            "SIGCHLD disposition is not the default single-waiter configuration",
+        )
+
+
 def create_command_cgroup(root_fd: int) -> CgroupHandle:
     validate_cgroup2_descriptor(root_fd)
     name = f"adj-provenance-{os.getpid()}-{time.monotonic_ns():x}"
@@ -276,15 +326,26 @@ def create_command_cgroup(root_fd: int) -> CgroupHandle:
 
 
 def _reap_children(deadline: float) -> bool:
+    if not math.isfinite(deadline):
+        return False
+    # Check the absolute deadline before every poll so a positive-child storm
+    # cannot make the cleanup loop unbounded.
     while True:
         if time.monotonic() >= deadline:
             return False
         try:
             child, _status = os.waitpid(-1, os.WNOHANG)
         except ChildProcessError:
-            return True
-        if child <= 0:
-            return True
+            return time.monotonic() < deadline
+        except OSError:
+            return False
+        if child == 0:
+            # A zero WNOHANG result is not ECHILD; back off only while time
+            # remains, without extending the absolute deadline.
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                return False
+            time.sleep(min(0.01, remaining))
 
 
 def cleanup_command_cgroup(
@@ -368,15 +429,31 @@ def _wait_status_returncode(status: int) -> int:
     return os.waitstatus_to_exitcode(status)
 
 
-def _monitor(control_fd: int, child_pid: int) -> tuple[int | None, bool]:
+def _monitor(control_fd: int, custody: LeaderCustody) -> bool:
     selected = selectors.DefaultSelector()
-    os.set_blocking(control_fd, False)
-    selected.register(control_fd, selectors.EVENT_READ)
     try:
+        os.set_blocking(control_fd, False)
+        selected.register(control_fd, selectors.EVENT_READ)
         while True:
-            waited, status = os.waitpid(child_pid, os.WNOHANG)
-            if waited == child_pid:
-                return _wait_status_returncode(status), False
+            custody.before_wait()
+            try:
+                waited, status = os.waitpid(custody.pid, os.WNOHANG)
+            except ChildProcessError as error:
+                custody.lose_identity()
+                raise GuardianError("ROOT_REAP_FAILED", "guardian root wait returned ECHILD") from error
+            except OSError as error:
+                custody.lose_identity()
+                raise GuardianError("ROOT_REAP_FAILED", "guardian root wait failed") from error
+            if waited == 0:
+                custody.zero_wait()
+            elif waited == custody.pid:
+                custody.terminal(waited, status)
+                result = False
+                break
+            else:
+                custody.lose_identity()
+                raise GuardianError("ROOT_REAP_FAILED", "guardian wait returned an unexpected PID")
+            result = None
             for _key, _mask in selected.select(0.05):
                 try:
                     control = os.read(control_fd, 1)
@@ -387,9 +464,35 @@ def _monitor(control_fd: int, child_pid: int) -> tuple[int | None, bool]:
                         "CONTROL_PROTOCOL_INVALID",
                         "guardian control pipe accepts EOF only",
                     )
-                return None, True
-    finally:
-        selected.close()
+                result = True
+                break
+            if result is not None:
+                break
+    except BaseException as operation_error:
+        try:
+            selected.close()
+        except OSError as close_error:
+            close_failure = GuardianError(
+                "GUARDIAN_RUNTIME_FAILED", "guardian selector could not be closed"
+            )
+            close_failure.__cause__ = close_error
+            if isinstance(operation_error, GuardianError):
+                primary = operation_error
+            else:
+                primary = GuardianError(
+                    "GUARDIAN_RUNTIME_FAILED", "guardian monitor operation failed"
+                )
+                primary.__cause__ = operation_error
+            raise primary.with_cleanup(close_failure) from operation_error
+        raise
+    else:
+        try:
+            selected.close()
+        except OSError as close_error:
+            raise GuardianError(
+                "GUARDIAN_RUNTIME_FAILED", "guardian selector could not be closed"
+            ) from close_error
+        return result
 
 
 def supervise(
@@ -406,10 +509,20 @@ def supervise(
         )
     if not command:
         raise GuardianError("COMMAND_INVALID", "guarded command must not be empty")
-    if cleanup_timeout_seconds <= 0:
-        raise GuardianError(
-            "CLEANUP_BOUND_INVALID", "guardian cleanup bound must be positive"
+    try:
+        cleanup_bound_valid = (
+            not isinstance(cleanup_timeout_seconds, bool)
+            and math.isfinite(cleanup_timeout_seconds)
+            and cleanup_timeout_seconds > 0
         )
+    except (OverflowError, TypeError):
+        cleanup_bound_valid = False
+    if not cleanup_bound_valid:
+        raise GuardianError(
+            "CLEANUP_BOUND_INVALID",
+            "guardian cleanup bound must be finite and positive",
+        )
+    _require_default_sigchld()
     root_flags = (
         os.O_RDONLY
         | os.O_CLOEXEC
@@ -427,6 +540,7 @@ def supervise(
     gate_write = -1
     child_pid: int | None = None
     returncode: int | None = None
+    custody = LeaderCustody()
     verifier_gone = False
     primary_error: GuardianError | None = None
     try:
@@ -442,6 +556,7 @@ def supervise(
             os.close(root_fd)
             _child_exec(command, gate_read)
             os._exit(127)
+        custody.own(child_pid)
         os.close(gate_read)
         gate_read = -1
         _write_small_at(
@@ -453,7 +568,8 @@ def supervise(
             )
         os.close(gate_write)
         gate_write = -1
-        returncode, verifier_gone = _monitor(control_fd, child_pid)
+        verifier_gone = _monitor(control_fd, custody)
+        returncode = custody.returncode
     except GuardianError as error:
         primary_error = error
     except OSError as error:
@@ -474,26 +590,66 @@ def supervise(
                 cleanup_command_cgroup(
                     cgroup,
                     cleanup_deadline,
-                    process_group=child_pid if returncode is None else None,
+                    process_group=(custody.pid if custody.group_authority else None),
                 )
             except GuardianError as cleanup_error:
                 primary_error = cleanup_error.with_cleanup(
                     *((primary_error,) if primary_error is not None else ())
                 )
-        if child_pid is not None:
+        root_wait_failure = False
+        if custody.pid is not None and custody.group_authority:
             while True:
-                try:
-                    waited, status = os.waitpid(child_pid, os.WNOHANG)
-                except ChildProcessError:
-                    break
-                if waited == child_pid:
-                    if returncode is None:
-                        returncode = _wait_status_returncode(status)
-                    break
                 if time.monotonic() >= cleanup_deadline:
                     break
-                time.sleep(0.01)
-            if returncode is None:
+                try:
+                    custody.before_wait()
+                    waited, status = os.waitpid(custody.pid, os.WNOHANG)
+                except ChildProcessError as error:
+                    custody.lose_identity()
+                    root_wait_failure = True
+                    failure = GuardianError(
+                        "ROOT_REAP_FAILED", "guardian root wait returned ECHILD"
+                    )
+                    failure.__cause__ = error
+                    primary_error = _append_failure(primary_error, failure)
+                    break
+                except OSError as error:
+                    custody.lose_identity()
+                    root_wait_failure = True
+                    failure = GuardianError("ROOT_REAP_FAILED", "guardian root wait failed")
+                    failure.__cause__ = error
+                    primary_error = _append_failure(
+                        primary_error,
+                        failure,
+                    )
+                    break
+                if waited == custody.pid:
+                    if returncode is None:
+                        try:
+                            custody.terminal(waited, status)
+                        except GuardianError as error:
+                            primary_error = _append_failure(primary_error, error)
+                        else:
+                            returncode = custody.returncode
+                    break
+                if waited == 0:
+                    custody.zero_wait()
+                else:
+                    custody.lose_identity()
+                    root_wait_failure = True
+                    primary_error = _append_failure(
+                        primary_error,
+                        GuardianError(
+                            "ROOT_REAP_FAILED",
+                            "guardian wait returned an unexpected PID",
+                        ),
+                    )
+                    break
+                remaining = cleanup_deadline - time.monotonic()
+                if remaining <= 0:
+                    break
+                time.sleep(min(0.01, remaining))
+            if returncode is None and not root_wait_failure and not custody.consumed:
                 primary_error = _append_failure(
                     primary_error,
                     GuardianError(

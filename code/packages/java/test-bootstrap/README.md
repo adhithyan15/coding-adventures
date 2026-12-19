@@ -17,8 +17,9 @@ counts. It also carries the Level 2 coverage-guided fuzz engine of
 in [VER06f](../../../specs/VER06f-java-fuzz-engine.md), which conforms to the
 shared `fuzz-v1` corpus (25 cases).
 
-No third-party runtime dependencies (JDK 21 only). JUnit 5 and JaCoCo are
-test-time only. The core library performs no I/O, so `required_capabilities.json`
+No third-party runtime dependencies (JDK 21 only). The package tests itself on
+its own L0 runner (`SelfTest`, with a canary and case-count guard); only JaCoCo
+is used at coverage-verification time. The core library performs no I/O, so `required_capabilities.json`
 is empty.
 
 ## Layout

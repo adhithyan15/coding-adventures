@@ -4,6 +4,13 @@ All notable changes to this package are documented here.
 
 ## [Unreleased]
 
+### Changed
+
+- Regenerated `_grammar_ts5_8.lua` from the shared `ts5.8.tokens`, which
+  now declares F10 lexer modes (F12 T3a, #21879). The Lua compiler does not
+  yet emit start modes or transitions, so tokens are unchanged until the
+  Lua port (ports track).
+
 ### Fixed
 
 - Eliminated runtime grammar loading. Previously, `get_grammar(version)`

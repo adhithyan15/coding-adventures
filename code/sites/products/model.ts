@@ -26,6 +26,15 @@ import { parseDocs, type DocEntry } from "./docs-model.ts";
 export const STATUSES = ["Live", "Ready", "Prototype", "Research", "Spec"] as const;
 export type Status = (typeof STATUSES)[number];
 
+/** One-line meanings of the statuses, from the PF00 §2.1 vocabulary; the catalog's status key shows them. */
+export const STATUS_MEANINGS: Readonly<Record<Status, string>> = {
+  Live: "A deployed page or app, or a tagged release, that anyone can run now.",
+  Ready: "Works end to end and is tested in CI, but is not packaged or published.",
+  Prototype: "The core works, with documented gaps.",
+  Research: "Experiments with recorded results, including negative ones.",
+  Spec: "Design only.",
+};
+
 /** Evidence badges (PF00 §2.1). */
 export const BADGES = [
   "Tested",
@@ -66,9 +75,26 @@ export function lineId(name: string): string {
 
 /**
  * The measurement snapshot the seed pages' numbers come from (PF00 Appendix A).
- * PF01 has no per-record "as of" field, so the stamp is site-wide.
+ *
+ * A record can say when its own numbers were last checked with the optional
+ * `measuredAt` field (PF01 section 9).  A record without one was written
+ * against this site-wide snapshot, so this is its fallback stamp:
+ *
+ *   record has measuredAt?   stamp shown on the page
+ *   ----------------------   -------------------------------------------
+ *   yes                      its own { sha, date }
+ *   no                       MEASURED_AT, the seed snapshot below
+ *
+ * Without the per-record field every page claimed the seed date, including
+ * pages written two weeks after it, which understated how fresh they were.
  */
 export const MEASURED_AT = { sha: "c4b6c10cded", date: "2026-11-30" } as const;
+
+/** When a record's numbers were last checked: a commit on main and its date. */
+export interface MeasuredAt {
+  readonly sha: string;
+  readonly date: string;
+}
 
 export interface Evidence {
   readonly badge: Badge;
@@ -141,6 +167,8 @@ export interface ProductModel {
   readonly showcase?: ProductShowcase;
   /** Optional reproducible screenshots (PF01 §7); copied with content hashes by Forme's asset stages. */
   readonly screenshots: readonly Screenshot[];
+  /** The record's own "as of" stamp (PF01 section 9), or MEASURED_AT when it has none. */
+  readonly measuredAt: MeasuredAt;
 }
 
 /** Where screenshots live: the Forme storage root (`data`) plus `screenshots/<slug>/`. */
@@ -162,7 +190,7 @@ export function parseProductModel(raw: unknown, where = "product"): ProductModel
   exactKeys(o, [
     "slug", "name", "line", "status", "evidence", "pitch", "why", "how", "demo",
     "commands", "limitations", "timeline", "paths", "builtFrom", "usedBy", "posts",
-  ], where, ["docs", "showcase", "screenshots"]);
+  ], where, ["docs", "showcase", "screenshots", "measuredAt"]);
   const slug = slugField(o.slug, `${where}.slug`);
   const line = oneOf(o.line, LINES.map(item => item.name), `${where}.line`);
   const status = oneOf(o.status, STATUSES, `${where}.status`);
@@ -245,7 +273,25 @@ export function parseProductModel(raw: unknown, where = "product"): ProductModel
     docs: o.docs === undefined ? [] : parseDocs(o.docs, `${where}.docs`),
     ...(o.showcase === undefined ? {} : { showcase: parseShowcase(o.showcase, `${where}.showcase`) }),
     screenshots: o.screenshots === undefined ? [] : parseScreenshots(o.screenshots, slug, `${where}.screenshots`),
+    measuredAt: o.measuredAt === undefined ? MEASURED_AT : parseMeasuredAt(o.measuredAt, `${where}.measuredAt`),
   };
+}
+
+/**
+ * Validate the optional `measuredAt` stamp (PF01 section 9): exactly a short
+ * or full lowercase commit id and a `YYYY-MM-DD` date.  A stamp older than
+ * the seed snapshot would make a page look staler than the site default, so
+ * it is refused; the date is compared as text, which orders ISO dates.
+ */
+function parseMeasuredAt(value: unknown, at: string): MeasuredAt {
+  const o = obj(value, at);
+  exactKeys(o, ["sha", "date"], at);
+  const sha = str(o.sha, `${at}.sha`);
+  if (!COMMIT.test(sha)) throw new Error(`${at}.sha must be 7 to 40 lowercase hex digits`);
+  const date = str(o.date, `${at}.date`);
+  if (!DATE.test(date)) throw new Error(`${at}.date must be YYYY-MM-DD`);
+  if (date < MEASURED_AT.date) throw new Error(`${at}.date must not be earlier than the seed snapshot ${MEASURED_AT.date}`);
+  return { sha, date };
 }
 
 /**

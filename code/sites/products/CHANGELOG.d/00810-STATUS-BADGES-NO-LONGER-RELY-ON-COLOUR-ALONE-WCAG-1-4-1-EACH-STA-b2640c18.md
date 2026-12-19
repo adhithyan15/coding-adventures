@@ -1,0 +1,1 @@
+- Status badges no longer rely on colour alone (WCAG 1.4.1): each status gets a tinted fill (`color-mix`) and a distinct leading `aria-hidden` glyph (Live, Ready, Prototype, Research, Spec), the text label stays, and the catalog gains a "Status key" legend with the PF00 meanings.

@@ -1,0 +1,98 @@
+{
+ "arm": "S1",
+ "init_seed": 0,
+ "data_seed": 2000,
+ "steps": 5000,
+ "batch_size": 32,
+ "optimizer": "adamw",
+ "hparams": {
+  "lr": 0.001,
+  "wd": 0.01,
+  "warmup": 200,
+  "final_frac": 0.05
+ },
+ "schedule": "warmup_cosine_decay",
+ "data_config": {
+  "conds": [
+   "agree1",
+   "agree2",
+   "conf_tier",
+   "conf_tie",
+   "correction",
+   "near_name",
+   "negation",
+   "neg_other",
+   "three_way",
+   "absent"
+  ],
+  "weights": [
+   0.08,
+   0.1,
+   0.16,
+   0.12,
+   0.12,
+   0.1,
+   0.1,
+   0.06,
+   0.08,
+   0.08
+  ],
+  "templates": [
+   "{P} is {C}'s {gp}.",
+   "{C}'s {gp} is {P}.",
+   "{C} is the {gc} of {P}.",
+   "{P} is the {gp} of {C}.",
+   "{P} has a {gc}, {C}."
+  ],
+  "neg_templates": [
+   "{P} is not {C}'s {gp}.",
+   "{C}'s {gp} is not {P}."
+  ],
+  "tags": {
+   "registry": "According to the registry, ",
+   "diary": "According to the diary, ",
+   "rumor": "Rumor has it that ",
+   "plain": ""
+  },
+  "labels": [
+   "parent",
+   "none",
+   "unmapped",
+   "pos",
+   "neg",
+   "registry",
+   "diary",
+   "plain",
+   "rumor",
+   "corr",
+   "base"
+  ],
+  "policy": "P1_reliability"
+ },
+ "training_data_manifest_sha256": "80a9575e47b14d2c1b311f5d5f2b3227b1f12dfad169d284dd7308cc0df684ec",
+ "manifest_def": "sha256 over int32 bytes of every batch x then y, in step order",
+ "final_loss": 0.4316693842411041,
+ "weights_sha256": "35be9211b8aa233e2754f7c95685d86bcb7aa402ffcd7be7c71316b451f04cbe",
+ "code_sha256": "340b7729bb40f38db2c6effac5f25f33dc2513d2997427d5a7719070e981d755",
+ "numerics": {
+  "dtype": "float32",
+  "backend": "cpu",
+  "xla_flags": "--xla_cpu_multi_thread_eigen=false intra_op_parallelism_threads=1",
+  "jax": "0.12.1",
+  "optax": "0.2.9",
+  "numpy": "2.5.5",
+  "devices": "[CpuDevice(id=0)]"
+ },
+ "param_count": 142081,
+ "train_seconds": 2720.0200715065002,
+ "arch": {
+  "D": 64,
+  "NL": 2,
+  "NH": 4,
+  "DP": 64,
+  "L": 288,
+  "V": 82,
+  "arm": "S1",
+  "ptr": true
+ }
+}

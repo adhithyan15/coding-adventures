@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "sim-gba-ppu-dma",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no cryptographic key material; operands are GBA MMIO registers, PRAM/VRAM/OAM memory, DMA descriptors, and RGBA8 pixel buffers"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure simulation transform: package implements deterministic GBA PPU scanline rendering, 4-channel DMA transfers, and RGB555-to-RGBA8 pixel conversion with no cipher, hash, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: step_cycles is bounded at MAX_STEP_CYCLES (1_000_000), scanlines are fixed at 228 x 240 pixels, OAM is fixed at 128 sprites, and DMA word counts are capped at 0x4000 (DMA0-2) / 0x10000 (DMA3)"
+    }
+  }
+}

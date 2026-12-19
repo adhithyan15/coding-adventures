@@ -8,15 +8,11 @@
 //! operand subtree), the `places` arg is optional (a documented default) and `0` is valid, and
 //! a bad `places` is a clean compile error (ADJ-NUMERIC-SUBSTRATE §4.1, §4.3).
 
-use std::path::PathBuf;
-use std::process::Command;
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
 
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_num6cc_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
+use std::process::Command;
 
 fn run(src: &str, tag: &str) -> (bool, String) {
     let dir = scratch(tag);

@@ -1,5 +1,7 @@
 # Kiln
 
+The private native request assertion owner retains bounded caller intent and original product identity metadata. Since #21728 it is wired to one consumer: the private, default-off native request audit described at the end of this README, which seals the inputs and products and compares them after successful cleanup, before publication. Every command and public wrapper still leaves it off. It does not attest to execution and grants no cache, SDK, site or Warrant authority.
+
 Kiln is a language-agnostic, content-addressed build system. The design is in
 [KILN00](../../../specs/KILN00-kiln-build-system.md); this program is its Go
 implementation, built up one spec at a time.
@@ -159,6 +161,22 @@ strict hosted static-tool fixture is independently required as the exact
 the existing JSON gate. Local builtin execution or tool preparation alone
 does not qualify that hosted execution requirement.
 
+The internal pure `nativeaction.MapNativeAction(prepared, products, phase)`
+can map a completed native capture to a KILN02 semantics-version-3 build or
+test audit key. Its current scope is deliberately builtin-only: any declared
+tool, tool step, action identity or configuration refuses. This restriction
+does not prove that ambient tools or host state are closed. It does not add a
+CLI caller, receipt field, or cache lookup, restore or skip authority. The
+mapping contract and known-answer vector are in
+[`KILN13`](../../../specs/KILN13-native-action-mapping.md).
+
+The recipe binds run-specific cwd and effective-argv identities byte-exactly;
+there is no path normalization or path-independent key claim. Source and test
+product inputs bind original bytes, and test products use the retained original
+product identity rather than a writable test copy. These semantics-3 keys are
+audit mappings only: they do not qualify all hosts, tools, or workloads for
+cache reuse or authenticate producer observations.
+
 The hosted sandbox job retains its complete Go test JSON stream for seven
 days as `kiln-native-capture-<OS>-<run>-<attempt>`, even on failure; a missing
 stream fails evidence retention. Review that stream for the exact subtest's
@@ -175,6 +193,13 @@ and always relinks and executes the changed implementation. Inline, generic,
 constant and layout edits plus a stale-link fingerprint refusal are mandatory
 controls. This trusted-host fixture is not a production cutoff, cache,
 sandbox or Warrant guarantee.
+
+The pure [change-checkpoint helper](ci/DECLARED_PACKAGE.md#describe-a-supplied-checkpoint)
+associates every caller-supplied immutable shard with exact existing snapshot
+bytes under [KILN12](../../../specs/KILN12-change-checkpoint-descriptor.md).
+It performs full replay and accepts explicit output-byte budgets. Its generated
+descriptor is provenance for the supplied history; it adds no CLI writer,
+CAS transfer, replay shortcut, cache reuse or history deletion.
 
 Native checkout/control and caller-tool reads first pin each leaf without
 opening its device driver, require a regular inode and expected snapshot, then
@@ -1053,3 +1078,43 @@ clean tree). The weak key contains `kiln:root` (the absolute `--root`) and
 recorder or every lookup says `no-manifest`. Skipping (M3) must run Kiln and its
 policy from the base revision; this stage reads whatever tree it is given. See
 KILN04 section 9.1.
+
+
+## Native request audit receipt (KILN14)
+
+`internal/nativeaction.MakeNativeRequestReceipt(prepared, products, expected)`
+returns a canonical completion-time audit document for both build and test.
+The caller supplies an independent, stable `Request`: package/target and
+plan/BUILD/runner identities, full source modes, ordered step argv/cwd identities,
+and original test-product identities and initial modes. Any mismatch refuses
+with nil output and an error. Caller inputs must remain exclusively unmodified
+during the synchronous call; the encoder retains no caller memory.
+
+The encoder calls `Prepared.Complete` once, validates the expected request,
+preflights both existing KILN13 action-key budgets and the entire new document,
+then computes keys and emits bytes from that one owned completion. The new
+`kiln.native-request-audit.v1` document is at most 256 KiB including its final
+LF. Existing completion allocations occur before request comparison; encoded
+byte budgets are not a total heap/RSS bound. Only builtin Linux/amd64 captures
+are admitted, with the existing typed capture limits and no new tool tags.
+
+This pure API performs no host operation and has no CLI or consumer caller.
+The internal `nativecapture` package also provides scalar plan and effective
+argv identity helpers as a provider foundation. Plan identity runs full plan
+preflight, including the shared preimage limit; argv identity validates only
+its own name and operands. Both use borrowed inputs, which callers must not
+mutate concurrently during projection. These helpers do not acquire caller
+assertions or activate CLI/output behavior.
+Successful completion validates supplied producer assertions; it does not prove
+native execution, tests, quiescence, cleanup, truth, authentication, or freshness.
+It grants no cache lookup/restore/skip, site, Warrant, or SDK authority. Existing
+`MapNativeAction`, KILN11 legacy receipts, and action-key semantics remain intact.
+See [KILN14](../../../specs/KILN14-native-request-audit.md) for the exact typed
+contract and the complete normative byte vectors.
+
+A private, default-off native request audit consumer now derives expected facts
+from caller-owned frozen plan and staging inputs, seals transferred products,
+and compares them after successful cleanup before publication. Existing command
+and public wrappers continue to use legacy behavior. This is a consistency
+assertion only; it grants no execution proof, cache, host, SDK, site, or Warrant
+authority.

@@ -1,0 +1,3 @@
+-- expect: W0301
+warrant m v1 profile hardware
+  model f() -> Bits<8> = bits<8>(5u8)

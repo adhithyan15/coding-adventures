@@ -1,0 +1,6 @@
+-- expect: ok
+warrant m v1 profile hardware
+  model Nibble = Bits<4>
+  record R(x: Nibble, y: Bits<3>)
+  model f(r: R) -> Bits<7> = concat(r.x, r.y)
+  model g(a: Nibble) -> Nibble = a + bits<4>(1)

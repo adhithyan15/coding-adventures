@@ -135,7 +135,13 @@
   "usedBy": [
     "mosaic",
     "venture",
-    "barcodes"
+    "barcodes",
+    "mermaid",
+    "games-and-emulation"
   ],
-  "posts": []
+  "posts": [],
+  "measuredAt": {
+    "sha": "5689a65ad45",
+    "date": "2026-12-09"
+  }
 }

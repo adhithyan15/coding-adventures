@@ -1,0 +1,1 @@
+fn main() -> u8 { let a: u8 = 250; return a +% 10 +? 250; }

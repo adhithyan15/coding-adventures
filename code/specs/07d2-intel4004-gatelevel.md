@@ -26,6 +26,12 @@ The gate simulator implements every encoding accepted by the functional oracle:
   `RDR`, `ADM`, `RD0`–`RD3`;
 - bank selection: `DCL`.
 
+`FIN` and `JIN` form their page from the address of the next instruction byte
+(the PC has already advanced), so at `0x0FF` they use page `0x1xx`, and `0xFFF`
+wraps to page 0. This is identical to Spec 07d and published 4004 behaviour
+(ING04 F1, corrected in slice O3; earlier revisions used the page of the `FIN`
+or `JIN` byte itself). `JCN` and `ISZ` use the next page as well.
+
 The arithmetic, BCD, page-relative target, three-level circular stack, RAM,
 status, port, and selector semantics are identical to Spec 07d.
 
@@ -125,7 +131,8 @@ Completion requires:
 2. Full-state and trace differential execution against `intel4004-simulator`
    for every specified first-byte encoding.
 3. Differential workloads covering RAM/status/ports, BCD and arithmetic,
-   taken/fall-through page branches, indirect fetch/jump, and circular stack.
+   taken/fall-through page branches, indirect fetch/jump (including `FIN`,
+   `JIN`, `JCN`, `ISZ` at `xFE`/`xFF` page ends), and circular stack.
 4. Atomic oversized-load, illegal-opcode, truncated-fetch, halted-step, and
    unbounded-limit boundaries.
 5. Reset/snapshot/restore determinism, transactional run rollback, deliberate

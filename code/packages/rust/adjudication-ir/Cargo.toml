@@ -6,3 +6,16 @@ description = "The typed intermediate representation for rule-based adjudication
 
 [dependencies]
 logic-core = { path = "../logic-core" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+# The generated evidence harness hashes the spec and the source tree.
+coding_adventures_sha256 = { path = "../sha256" }
+
+# Generated from code/specs/adjudication-ir.warrant (slice 1: endpoint
+# table): examples, bounded exhaustive suites, property suites, fuzz suites
+# and sabotage controls.
+[[test]]
+name = "warrant_evidence"
+path = "tests/warrant_evidence.rs"
+harness = false

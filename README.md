@@ -25,16 +25,16 @@ reusable package, so you can pick up just the part you need.
 <!-- readme-stats:begin -->
 | Measure | Count |
 |---|---:|
-| Commits on `main` | 18,561 |
-| Packages | 6,019 |
+| Commits on `main` | 19,190 |
+| Packages | 6,286 |
 | Host language lanes | 18 |
-| Programs and apps | 228 |
-| Specifications | 2,578 |
-| Lesson files (one per recorded mistake) | 2,393 |
-| Packages with a capability manifest | 4,029 |
+| Programs and apps | 241 |
+| Specifications | 2,884 |
+| Lesson files (one per recorded mistake) | 2,962 |
+| Packages with a capability manifest | 4,325 |
 | Grammar families | 63 |
 
-As of `43904daec380` (2026-12-01).
+As of `80a90c7cfc3f` (2026-12-17).
 <!-- readme-stats:end -->
 
 Agent platforms are recorded in git: of the merged pull requests, 8,872 came
@@ -79,7 +79,7 @@ rigor varies by lane.
 | **Machines** | build-a-computer, gate-level vintage CPUs, silicon stack, SPICE, neural lab |
 | [**Learn**](https://adhithyan15.github.io/coding-adventures/#paths) | human-language curriculum, books, visualizers |
 
-Thirty-four Rust packages model processors at gate level, from the Manchester
+Forty-four Rust packages model processors at gate level, from the Manchester
 Baby and the PDP-8 through the Z80, 6502 and IBM System/360 to ARMv7, AArch64
 and x86-64. Scope notes: the JavaScript work is a test262 parse-level gate, not
 an engine; the TLS and X.509 packages are a Web PKI foundation and explicitly
@@ -164,7 +164,7 @@ Choose a path based on what you want to understand:
 | Task/project engine | [Trestle / task-app](./code/programs/mosaic/task-app/) |
 | Human-language books and practice | [Curriculum index](./code/learning/human-languages/README.md) |
 | Circuit simulation and hardware | [SPICE engine](./code/packages/rust/spice-engine/) and [silicon stack](./code/specs/silicon-stack.md) |
-| Neural networks and training | [ML Learning Lab](./code/programs/typescript/ml-learning-visualizer/) |
+| Neural networks and training | [ML Learning Lab](./code/programs/typescript/ml-learning-visualizer/) and [scalar-affine VM lifecycle](./code/programs/python/scalar-affine-vm-experiment/) |
 | Native browser pipeline | [Venture browser](./code/specs/BR01-venture-browser.md) |
 | Vault and security architecture | [Vault master spec](./code/specs/VLT00-vault-master.md) |
 | Dependency planning | [Kahn's algorithm](./code/learning/algorithms/kahns-algorithm.md) and [build-tool README](./code/programs/go/build-tool/README.md) |
@@ -207,8 +207,9 @@ its Pages workflow builds on pull requests and publishes after merge to `main`.
   `go build -o ../../../../build-tool .` in that directory (commands, toolchains
   and Windows steps are in the [build-tool README](./code/programs/go/build-tool/README.md)).
 - CI runs the same planner on pull requests and pushes, plus a forced sharded
-  full build every six hours; the [CI workflow](./.github/workflows/ci.yml)
-  are summarised there.
+  full build every six hours (the daily run also covers macOS and Windows); the
+  [CI workflow](./.github/workflows/ci.yml)
+  holds the details.
 - Before changing anything, read [`CLAUDE.md`](./CLAUDE.md) and
   [`lessons.d/`](./lessons.d/_meta.md): specs first, feature branches, tests
   alongside code, a changelog entry and a README per package.

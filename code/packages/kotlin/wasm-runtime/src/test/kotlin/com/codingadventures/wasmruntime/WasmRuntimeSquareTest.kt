@@ -1,12 +1,11 @@
 package com.codingadventures.wasmruntime
 
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+
 import com.codingadventures.wasmleb128.WasmLeb128
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 class WasmRuntimeSquareTest {
-    @Test
     fun loadAndRunExecutesSquareModule() {
         val runtime = WasmRuntime()
         assertEquals(listOf(25), runtime.loadAndRun(buildSquareWasm(), "square", listOf(5)))
@@ -14,7 +13,6 @@ class WasmRuntimeSquareTest {
         assertEquals(listOf(9), runtime.loadAndRun(buildSquareWasm(), "square", listOf(-3)))
     }
 
-    @Test
     fun squareModuleSupportsStepByStepFlow() {
         val runtime = WasmRuntime()
         val wasm = buildSquareWasm()
@@ -56,4 +54,16 @@ class WasmRuntimeSquareTest {
     }
 
     private fun concat(vararg parts: ByteArray): ByteArray = parts.fold(ByteArray(0)) { acc, part -> acc + part }
+}
+
+/** Registers every case of [WasmRuntimeSquareTest] on test-bootstrap's L0 suite (one fresh instance per case). */
+fun registerWasmRuntimeSquareTest(suite: Suite) {
+    suite.add("wasm-runtime/loadAndRunExecutesSquareModule") {
+        WasmRuntimeSquareTest().loadAndRunExecutesSquareModule()
+        Verdict.Pass
+    }
+    suite.add("wasm-runtime/squareModuleSupportsStepByStepFlow") {
+        WasmRuntimeSquareTest().squareModuleSupportsStepByStepFlow()
+        Verdict.Pass
+    }
 }

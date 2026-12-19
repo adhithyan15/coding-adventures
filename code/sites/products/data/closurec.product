@@ -1,0 +1,126 @@
+{
+  "slug": "closurec",
+  "name": "closurec",
+  "line": "Languages & Compilers",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Conformance",
+      "path": "code/programs/rust/closurec/tests/oracle/manifest.json",
+      "note": "The manifest pins Google Closure Compiler v20260915 (JAR URL, size, SHA-256, Java 21.0.12). Per the closurec README, the 462 minify_* goldens were re-executed against that JAR and all 462 stdout captures matched; the report is minify-v20260915-report.json. The re-execution is a maintainer action, was not run for this page, and needs the JAR."
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/programs/rust/closurec/tests/ladder/divergences.json",
+      "note": "A ladder of 58 programs, each compiled at three levels (174 fixture directories under tests/diff/ladder_*), is compared with upstream output. The ladder test passes on this branch (17 tests). The ledger records 49 known divergences, and the harness fails if one of them silently starts or stops matching."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/programs/rust/closurec/tests",
+      "note": "The test directory holds 800 differential fixture directories under tests/diff and 221 entries in total; the oracle manifest test (10 tests) and the ladder test (17 tests) were run for this page and passed."
+    },
+    {
+      "badge": "Cross-language",
+      "path": "code/programs/rust/closurec/tests/conformance.rs",
+      "note": "A value-preservation corpus checks that constant-folded SIMPLE output evaluates to the same JavaScript value as the source; the expected values come from Node/V8 offline, so CI never runs Node."
+    }
+  ],
+  "pitch": "A JavaScript optimizing compiler in Rust that copies the command line and output of Google's Closure Compiler and is checked against it byte for byte.",
+  "why": "Closure Compiler is a Java tool that minifies and optimizes JavaScript. This project rebuilds it in Rust as a way to learn how such an optimizer works, and sets itself a hard test: for the same flags and the same input, produce the same bytes as the pinned upstream release. That makes progress measurable. A difference from upstream is either recorded in a ledger with a tracking issue, or it fails the build.",
+  "how": [
+    "closurec takes JavaScript in and gives JavaScript out. It is not a compiler to bytecode or native code, and it does not use the shared language VM that Twig and the Nib toolchain target. Its front end is the repository's grammar-driven JavaScript lexer and parser, so it shares that machinery with the rest of the Languages & Compilers line, but the passes and the emitter are specific to this project.",
+    "The command line is declared in a cli-builder JSON spec (cli.spec.json, 100 flags in the CLOC11 spec's count) that mirrors upstream CommandLineRunner.java, including the short and alternate spellings. A pinned audit of that source file classifies every upstream option and fails CI if the local spec drifts without review.",
+    "There are three compilation levels. WHITESPACE_ONLY re-emits the program compactly. SIMPLE adds passes such as constant folding, control-flow folding, dead-code elimination, inlining and renaming. ADVANCED adds whole-program steps such as global renaming. Each pass is its own crate (closure-pass-*), run by a pass-pipeline crate, followed by an emitter and a source-map generator.",
+    "SIMPLE and ADVANCED fail closed. If the typed AST cannot represent a valid construct yet, the command reports the stage and the grammar rule that failed and exits non-zero, rather than quietly returning WHITESPACE_ONLY output. Input that upstream rejects (for example the with statement, super outside a method, or private class elements) is refused with upstream's diagnostic text and exit status.",
+    "Checks are layered. Differential fixtures hold upstream's stdout, stderr and exit code. The oracle manifest classifies every fixture directory and rejects one that has no recorded provenance. The ladder orders programs by complexity and records where closurec and upstream part ways. A separate value-preservation corpus checks folded constants against V8."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/programs/rust/closurec && IN=$(mktemp --suffix=.js) && printf 'var x = 1 + 2;\\nconsole.log(x);\\n' > \"$IN\" && for l in WHITESPACE_ONLY SIMPLE ADVANCED; do cargo run --offline -q -- --compilation_level $l --js \"$IN\"; done",
+      "expected": "Exit code 0, three lines of output. WHITESPACE_ONLY prints var x=1+2;console.log(x); and SIMPLE prints var x=3;console.log(x); (the constant is folded). ADVANCED prints console.log(3); (the variable is inlined away). The first run compiles the workspace and takes a few minutes."
+    },
+    {
+      "cmd": "cd code/programs/rust/closurec && cargo test --offline --test oracle_manifest",
+      "expected": "Exit code 0: test result: ok. 10 passed; 0 failed. The test is offline; it checks that every fixture directory is classified in the manifest and that the recorded upstream pins and captured refusals are consistent. It does not run Java."
+    },
+    {
+      "cmd": "cd code/programs/rust/closurec && cargo test --offline --test ladder",
+      "expected": "Exit code 0: test result: ok. 17 passed; 0 failed, including ladder_matches_upstream_or_a_recorded_divergence, which compiles the ladder at all three levels and compares each result with the stored upstream output or a ledger entry."
+    }
+  ],
+  "limitations": [
+    "Matching upstream is partial and gets worse as the optimization level rises. The closurec README reports, for a 58-rung ladder measured on 2026-10-20, agreement of 56 rungs at WHITESPACE_ONLY, 37 at SIMPLE and 25 at ADVANCED. That table was not re-measured for this page. The README itself says most ADVANCED agreements are programs with nothing to optimize, and that ADVANCED should be treated as scaffolded rather than implemented.",
+    "The CLI accepts the full upstream flag surface, but accepting a flag does not mean it is implemented. The README states that semantic support varies by flag and that output is not yet a drop-in replacement for the Java compiler.",
+    "The byte-identity claim covers a fixed cohort of fixtures against one upstream release (v20260915). Refreshing the goldens needs the pinned JAR and Java 21.0.12, supplied by hand; ordinary tests and CI never download or run them, so upstream drift is not detected automatically.",
+    "Some valid JavaScript is rejected at SIMPLE and ADVANCED because the typed AST does not cover every construct yet. The compiler says so and exits non-zero, but those programs cannot be optimized.",
+    "There is no hosted demo, and the page makes no claim about speed or output size compared with the Java compiler.",
+    "The Windows ACL handling for output files has been cross-compiled, but the README says native Unix runtime validation of the new permission code was still pending CI, and cross-compilation is not runtime evidence."
+  ],
+  "timeline": [
+    {
+      "pr": 3779,
+      "date": "2026-05-20",
+      "note": "CLOC08, the specification of the closurec command-line surface."
+    },
+    {
+      "pr": 4300,
+      "date": "2026-05-24",
+      "note": "CompilerConfig and the first identity-build wiring; the flags begin to reach the compiler."
+    },
+    {
+      "pr": 4329,
+      "date": "2026-05-25",
+      "note": "The WHITESPACE_ONLY compilation level is wired to the emitter."
+    },
+    {
+      "pr": 6906,
+      "date": "2026-06-29",
+      "note": "Differential soundness conformance harness: constant-folded output checked against JavaScript values from V8."
+    },
+    {
+      "pr": 15849,
+      "date": "2026-09-21",
+      "note": "The differential complexity ladder and its divergence ledger."
+    },
+    {
+      "pr": 15936,
+      "date": "2026-09-23",
+      "note": "Twelve fixtures are marked as inputs upstream refuses, backed by captured upstream output."
+    },
+    {
+      "pr": 19155,
+      "date": "2026-11-11",
+      "note": "closurec refuses the with statement as upstream does, the fourth slice of the refuse-what-Closure-refuses work."
+    }
+  ],
+  "paths": [
+    "code/programs/rust/closurec",
+    "code/programs/rust/closurec/cli.spec.json",
+    "code/programs/rust/closurec/tests/oracle",
+    "code/programs/rust/closurec/tests/ladder",
+    "code/packages/rust/closure-pass-pipeline",
+    "code/packages/rust/closure-emitter",
+    "code/packages/rust/closure-source-map",
+    "code/packages/rust/javascript-parser",
+    "code/specs/CLOC01-closure-compiler-overview.md",
+    "code/specs/CLOC08-closurec-cli-surface.md",
+    "code/specs/CLOC11-drop-in-closure-compat.md",
+    "code/specs/CLOC44-refuse-what-closure-refuses.md"
+  ],
+  "builtFrom": [
+    "cli-builder"
+  ],
+  "usedBy": [],
+  "posts": [
+    "2026-12-16-post-mortem-the-loop-that-stalled"
+  ],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
+}

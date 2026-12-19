@@ -1,0 +1,179 @@
+{
+  "schema": "ver13-proposed-ids-v1",
+  "decided_by": "PROPOSED - requires owner signature",
+  "note": "Unsigned proposal for the ids VER18 section 9.2 names, drafted for #20808. Nothing in the signed files (catalogue-v1.json, buckets-v1.json) has changed. No gate reads this file as a catalogue: ca-assurance-report --check-hw-claims reads it only to report these ids as OPEN, UNSIGNED assumptions of the hardware rows. See PROPOSED-ingot4-hardware-ids.md.",
+  "assumptions": [
+    {
+      "id": "gate.clocking.bounded-cycles-per-instruction",
+      "layer": "gate",
+      "kind": "model",
+      "status": "assumed",
+      "bucket": "a",
+      "floor": false,
+      "title": "Every instruction completes within K clocks, and the clock count is the specification's c",
+      "statement": "Every instruction completes within `K` clocks, and the clock count of an instruction is the specification's `c` (not data-dependent beyond the opcode). Generalises `gate.clocking.one-instruction-per-cycle` (the case K = 1).",
+      "depends_on": [
+        "gate.model.is-netlist"
+      ],
+      "discharge_plan": "The `refine` claim's (b) and (b') with the specification-side `c` (VER18 section 5.6), not (a) alone.",
+      "used_by": "`refine` rows (the clock count of VER13 `StepCount`)"
+    },
+    {
+      "id": "gate.reset.single-clock",
+      "layer": "gate",
+      "kind": "declared",
+      "status": "floor",
+      "bucket": "a",
+      "floor": true,
+      "title": "Reset is held for a whole clock, released synchronously, and not asserted mid-instruction",
+      "statement": "Reset is asserted for a whole clock cycle (held across the edge), the release is synchronous to the clock, and reset is not asserted mid-instruction in `refine`.",
+      "depends_on": [],
+      "discharge_plan": null,
+      "used_by": "`reset` and `refine` rows (the environment of the claim)"
+    },
+    {
+      "id": "gate.isa-model.rust-not-warrant",
+      "layer": "mc",
+      "kind": "model",
+      "status": "assumed",
+      "bucket": "c",
+      "floor": false,
+      "title": "The specification machine of these claims is a Rust model, not a Warrant machine",
+      "statement": "The specification machine in these claims is a Rust model (interim, #20805), not a Warrant `machine` (Rust-lane profile, #20811, #21020). Until it is, the refinement is to a model whose own fidelity to the oracles is by lock-step, not proof.",
+      "depends_on": [],
+      "discharge_plan": "Discharge when the model is the Warrant machine and bound to the netlist digest (#20812).",
+      "used_by": "`refine` and `step-equiv` rows"
+    },
+    {
+      "id": "gate.isa-model.matches-oracles",
+      "layer": "mc",
+      "kind": "model",
+      "status": "assumed",
+      "bucket": "c",
+      "floor": false,
+      "title": "The Rust ISA model agrees with intel4004-simulator and intel4004-gatelevel on the corpus",
+      "statement": "The Rust ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` on the corpus (PF46 section 10.1).",
+      "depends_on": [
+        "gate.isa-model.rust-not-warrant"
+      ],
+      "discharge_plan": "Lock-step differential, exhaustive per instruction footprint, sampled elsewhere (#20805).",
+      "used_by": "`refine` rows"
+    },
+    {
+      "id": "gate.rom.latency-zero",
+      "layer": "gate",
+      "kind": "declared",
+      "status": "floor",
+      "bucket": "a",
+      "floor": true,
+      "title": "Program memory returns its byte in the same clock as the address and answers every address",
+      "statement": "Program memory returns its byte in the same clock as the address, and answers every address. Split out of `gate.memory.abstraction` for the ROM case.",
+      "depends_on": [
+        "gate.memory.abstraction"
+      ],
+      "discharge_plan": null,
+      "used_by": "`refine` rows (the fetch port)"
+    },
+    {
+      "id": "gate.reset.async-controls-state-independent",
+      "layer": "gate",
+      "kind": "model",
+      "status": "assumed",
+      "bucket": "a",
+      "floor": false,
+      "title": "The asynchronous controls of every flip-flop are functions of primary inputs only",
+      "statement": "The asynchronous controls of every flip-flop are functions of primary inputs only (VER18 section 3.5).",
+      "depends_on": [
+        "gate.sequential.ideal-dff"
+      ],
+      "discharge_plan": "A structural check in `hnl-aig` (finding HW01 on violation), discharged per netlist.",
+      "used_by": "`reset` rows and every sequential row"
+    },
+    {
+      "id": "gate.single-clock-domain",
+      "layer": "gate",
+      "kind": "model",
+      "status": "assumed",
+      "bucket": "a",
+      "floor": false,
+      "title": "One clock, rising edge only",
+      "statement": "The netlist has one clock and uses its rising edge only.",
+      "depends_on": [
+        "gate.sequential.ideal-dff"
+      ],
+      "discharge_plan": "A structural check in `hnl-aig`, discharged per netlist.",
+      "used_by": "every sequential row"
+    },
+    {
+      "id": "tcb.hnl.from-netlist-correct",
+      "layer": "gate",
+      "kind": "trust",
+      "status": "assumed",
+      "bucket": "c",
+      "floor": false,
+      "title": "from_netlist (including the flatten() it calls) preserves behaviour",
+      "statement": "`hnl_flat::from_netlist`, including the `flatten()` it calls, preserves the behaviour of the hierarchical HNL it converts.",
+      "depends_on": [],
+      "discharge_plan": "Lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists.",
+      "used_by": "any claim that relates an HNLF file to its HNL source"
+    },
+    {
+      "id": "tcb.hw-proof.control-faithful",
+      "layer": "gate",
+      "kind": "trust",
+      "status": "assumed",
+      "bucket": "c",
+      "floor": false,
+      "title": "The sabotage control uses the real proof pipeline",
+      "statement": "The control of a row runs the same builder as the claim (VER18 section 7.2 rule 3), so a killed control says something about the claim path.",
+      "depends_on": [],
+      "discharge_plan": "A test: the control path and the claim path share the builder.",
+      "used_by": "every row"
+    },
+    {
+      "id": "cut.rom.function-of-address",
+      "layer": "gate",
+      "kind": "declared",
+      "status": "floor",
+      "bucket": "a",
+      "floor": true,
+      "title": "An attached ROM or external program memory answers as a function of its address",
+      "statement": "A memory attached at a ROM cut (an image, an external EEPROM, a boot ROM) outputs a value that depends only on the address currently presented (for the `sync1` form, the registered address), and the address reaches the cut unchanged and stable for the access (ING05 section 4.1, `rom-cut`). The cut has no rung: nothing is proved about a memory that is not ours. Generalises `gate.rom.latency-zero` to every read form.",
+      "depends_on": [
+        "gate.memory.abstraction"
+      ],
+      "discharge_plan": null,
+      "used_by": "every chip row whose evidence crosses a ROM cut (ING05 section 7, brick `rom-image` and the `rom-cut` contract)"
+    },
+    {
+      "id": "cut.sram.contract",
+      "layer": "gate",
+      "kind": "declared",
+      "status": "floor",
+      "bucket": "a",
+      "floor": true,
+      "title": "An attached SRAM obeys the sram-port contract",
+      "statement": "A memory attached at an SRAM cut obeys the `sram-port` contract (ING05 section 4.1): a write takes effect at the clock edge when `we`; a read returns the last value written to that address (or the reset value if the contract declares `init: zero`, otherwise an arbitrary value the chip proof must not depend on); `rw_collision` fixes what a read of the address being written sees. The macro itself is outside our gates and the cut has no rung.",
+      "depends_on": [
+        "gate.memory.abstraction"
+      ],
+      "discharge_plan": null,
+      "used_by": "every chip row whose evidence crosses an SRAM cut (ING05 section 7, `sram-port` and `ram-model`)"
+    },
+    {
+      "id": "gate.cdc.async-input-synchronised",
+      "layer": "gate",
+      "kind": "model",
+      "status": "assumed",
+      "bucket": "a",
+      "floor": false,
+      "title": "An asynchronous pin is treated as synchronous after two flop stages",
+      "statement": "The semantics are two-valued with ideal flip-flops (`gate.sequential.ideal-dff`); a real asynchronous input can violate setup and hold. An input that crosses clock domains is treated as already synchronous after the two stages of the `input-sync` brick (ING05 section 4.1). The claim checks the structure (two flops, no combinational path from the pin to logic) and never the resolution of metastability.",
+      "depends_on": [
+        "gate.sequential.ideal-dff"
+      ],
+      "discharge_plan": "A structural lint over the flat netlist: no path from a top-level asynchronous input to any flop except an `input-sync` or `reset-sync` flop (ING05 section 6, item 8).",
+      "used_by": "every row of a chip with an asynchronous pin (ING05 sections 4.1 and 6)"
+    }
+  ]
+}

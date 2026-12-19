@@ -43,3 +43,10 @@ without making the protocol server disappear behind a long-running bytecode loop
 runtime cleanup failures as error responses. A failed reset does not report
 `STOPPED`, start another run, or request reboot; background work is cleared and
 the runtime can retry the retained HAL resources on a later reset.
+
+Hosted owners that need the same cleanup semantics may call
+`BoardVmDevice::stop_and_reset()`. It clears the background cursor and delegates
+the existing fallible runtime reset while retaining the device and failed HAL
+resources in place for an explicit retry. This helper does not add a hardware
+cleanup guarantee; external obligations remain the HAL owner's responsibility
+after device destruction.

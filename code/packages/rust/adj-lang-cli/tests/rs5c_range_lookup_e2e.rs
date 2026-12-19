@@ -19,15 +19,12 @@
 //!       category label), an unknown value column is a clean compile error, and a
 //!       non-numeric key column is rejected (a range key must be a number).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::Path;
 use std::process::Command;
-
-fn scratch(tag: &str) -> std::path::PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs5c_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 /// Run the CLI, returning (exit-ok, stdout, stderr) so the error-path tests can
 /// assert on the diagnostic regardless of which stream it lands on.

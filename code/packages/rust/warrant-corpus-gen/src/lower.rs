@@ -143,9 +143,9 @@ use std::collections::{BTreeSet, HashMap, HashSet};
 use coding_adventures_warrant_grammar::checker::{check_warrant, CheckerError, CheckerErrorKind};
 use coding_adventures_warrant_grammar::fixed::FixedTy;
 use coding_adventures_warrant_grammar::parser::{
-    AssumptionsDecl, BinaryOp, ClaimDecl, Declaration, ExampleDecl, Expression, Literal, MatchArm,
-    ModelDecl, OpDecl, Parameter, Pattern, ProjKey, TypeExpr, UnaryOp, Version, WarrantFile,
-    Width as AstWidth,
+    refuse_in_lane, AssumptionsDecl, BinaryOp, ClaimDecl, Declaration, ExampleDecl, Expression,
+    Lane, Literal, MatchArm, ModelDecl, OpDecl, Parameter, Pattern, ProjKey, TypeExpr, UnaryOp,
+    Version, WarrantFile, Width as AstWidth,
 };
 
 use crate::analysis::{check_pure_guards, check_v0_static_arith};
@@ -624,6 +624,7 @@ pub fn lower_document_omitting(
     file: &WarrantFile<'_>,
     omit: &[String],
 ) -> Result<Lowered, GenError> {
+    refuse_hardware(file)?;
     check_limits(file)?;
     check_or_refuse(file, || {
         let mut lowerer = Lowerer::new(file);
@@ -645,9 +646,21 @@ pub fn census(file: &WarrantFile<'_>) -> Result<Vec<CensusRow>, GenError> {
 /// Lower every item independently, keeping refusals per item.  Only a malformed document
 /// (checker error, type error, resource limit) is an `Err`.
 pub fn lower_partial(file: &WarrantFile<'_>) -> Result<Partial, GenError> {
+    refuse_hardware(file)?;
     check_limits(file)?;
     check_or_refuse(file, || lower_partial_unchecked(file))?;
     lower_partial_unchecked(file)
+}
+
+/// The lane gate of VER04w 9.3: a `profile hardware` document is refused **as a whole**, before
+/// any limit or checker looks at it, with the lane diagnostic W0809 (lane `corpus-v2`).
+///
+/// The generator's code for "a construct beyond what this generator emits" is `level`, so that is
+/// the code (the level has no name: the whole profile is outside every level, and `ir.bits` does
+/// not exist, VER04w 10).  The message is the specification's own sentence, which names the
+/// profile and the lane and echoes nothing from the document.
+pub(crate) fn refuse_hardware(file: &WarrantFile<'_>) -> Result<(), GenError> {
+    refuse_in_lane(file, Lane::CorpusV2).map_err(|r| GenError::new(code::LEVEL, "", r.to_string()))
 }
 
 /// The declaration limits of section 2.2 rule 3, the corpus limits (VER04r 16.14 R34, R35 (1)), in
@@ -1066,6 +1079,19 @@ impl<'f, 'a> Lowerer<'f, 'a> {
                 | Declaration::Op(_)
                 | Declaration::Example(_)
                 | Declaration::Claim(_) => {}
+                // VER04y: a `machine` or `refines` exists only in `profile machine`, which
+                // `refuse_hardware` has refused as a whole before this pass.  A hand-built AST
+                // that carries one anyway is refused here, never silently dropped.
+                Declaration::Machine(m) => declarations.push(GenError::level(
+                    Beyond::Machine,
+                    m.name,
+                    "a `machine` declaration has no corpus representation",
+                )),
+                Declaration::Refines(r) => declarations.push(GenError::level(
+                    Beyond::Machine,
+                    r.name,
+                    "a `refines` declaration has no corpus representation",
+                ))
             }
         }
         // Pass 1b: the type declarations (records, variants, aliases), in declaration order.  Each is a
@@ -1372,7 +1398,8 @@ impl<'f, 'a> Lowerer<'f, 'a> {
             TypeExpr::Option { inner, .. } => self.scan_type(inner),
             TypeExpr::Result { ok_type, .. } => self.scan_type(ok_type),
             TypeExpr::Tuple { elems, .. } => elems.iter().find_map(|e| self.scan_type(e)),
-            TypeExpr::Bytes { .. } | TypeExpr::Named { .. } => None,
+            // `Bits` never reaches here (`refuse_hardware` runs first); it is a scalar.
+            TypeExpr::Bytes { .. } | TypeExpr::Bits { .. } | TypeExpr::Named { .. } => None,
         }
     }
 
@@ -1663,6 +1690,11 @@ impl<'f, 'a> Lowerer<'f, 'a> {
                 }
                 let ok = self.resolve(ok_type, statics, depth + 1)?;
                 Ok(Ty::Result(Box::new(ok), (*err_name).to_string()))
+            }
+            // Unreachable for a document that got this far (`refuse_hardware` runs first, and
+            // only a `profile hardware` document can contain `Bits`); refused by name anyway.
+            TypeExpr::Bits { .. } => {
+                Err(self.type_err("a Bits type (the hardware profile) has no corpus form"))
             }
             TypeExpr::Named { name, .. } => match *name {
                 "Bool" => Ok(Ty::Bool),

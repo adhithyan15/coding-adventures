@@ -1,0 +1,131 @@
+{
+  "slug": "tls-x509",
+  "name": "TLS and X.509",
+  "line": "Trust & Security",
+  "status": "Prototype",
+  "evidence": [
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/x509-certificate",
+      "note": "8 integration tests pass for the certificate-structure decoder (cargo test --offline -p x509-certificate, run for this page). The tests build their certificates by hand from synthetic DER; no real-world certificate is parsed anywhere in them."
+    },
+    {
+      "badge": "Conformance",
+      "path": "code/specs/fixtures/der-asn1-v1",
+      "note": "The Rust DER/ASN.1 decoder replays a shared fixture of 122 cases and 22 error ids (portable_conformance test, 1 test passed in the run for this page). The Python, Go and TypeScript lanes carry der-asn1 packages as well; this page did not run them. The fixture is the repository's own; it is not an external corpus."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/x509-webpki-roots-snapshot",
+      "note": "tools/verify_snapshot.py reports 'verified 121 reviewed roots' against a pinned digest (run for this page, exit 0). The roots are copied from webpki-roots 1.0.9 and are data only."
+    },
+    {
+      "badge": "Tested",
+      "path": "code/packages/rust/tls13-key-schedule",
+      "note": "6 unit tests pass, including a base-secret derivation checked against RFC 8448 example values (run for this page)."
+    }
+  ],
+  "pitch": "A pile of small Rust crates that parse DER, decode X.509 certificates and TLS 1.3 messages, and bind each step of a server's certificate chain to a pinned set of roots. It is not yet a TLS client or server.",
+  "why": "Most programs get TLS from an operating-system library or from a large third-party crate, and the certificate-checking code inside is hard to read or audit. This work asks what it would take to own that code: every piece small enough to review on its own, with its limits and the things it does not check written down next to it. The aim is a client that can reach a web server and decide, for reasons a reviewer can follow, whether to trust it.",
+  "how": [
+    "A DER layer (der-tlv, der-asn1) reads the ASN.1 byte format with explicit limits on depth, length and element count, and borrows from the caller's buffer instead of allocating.",
+    "Dozens of x509-* crates each decode one part of RFC 5280: the certificate and its signed bytes, names, validity times, the subject public key, key usage, basic constraints, name constraints, subject alternative names and RSA signatures with SHA-256, SHA-384 and SHA-512. Further crates build and check a certificate path, and handle OCSP revocation responses.",
+    "Trust anchors come from x509-webpki-roots-snapshot: 121 roots copied from webpki-roots 1.0.9 with a pinned digest, a generator, and a rule that the snapshot is reviewed rather than updated automatically. Server names are matched by tls-server-identity using the RFC 9525 DNS and IP rules.",
+    "A family of tls13-* crates covers the TLS 1.3 wire format and key schedule: handshake framing, ClientHello, ServerHello, Certificate, CertificateVerify and Finished messages, HKDF labels, traffic secrets, and record protection with AES-GCM and ChaCha20-Poly1305. The crates that combine a verdict (for example tls13-reviewed-server-path-certificate-verify) take the earlier proofs as typed inputs, so a caller cannot reach a later step without having passed the earlier ones.",
+    "A separate crate, tls-platform, gives HTTP and other transports one TlsConnector interface. Its only backend today wraps the third-party rustls library; it does not use the repository's own TLS crates. A newer track (tls-limb-arithmetic, tls-p256-field) builds fixed-width big-number arithmetic and P-256 field operations from specifications and independent oracles, as groundwork for elliptic-curve signatures."
+  ],
+  "demo": {
+    "kind": "none",
+    "href": "",
+    "label": ""
+  },
+  "commands": [
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p der-asn1 -p x509-certificate -p tls13-key-schedule -p tls13-handshake -p x509-webpki-roots-snapshot",
+      "expected": "Exit 0 on a warm build cache (about 20 seconds). Test results: der-asn1 21 + 1 conformance, tls13-handshake 8 (+1 unit), tls13-key-schedule 6, x509-certificate 8, x509-webpki-roots-snapshot 7; all report 'ok'."
+    },
+    {
+      "cmd": "python3 code/packages/rust/x509-webpki-roots-snapshot/tools/verify_snapshot.py",
+      "expected": "Exit 0; prints 'verified 121 reviewed roots with digest 0aa729fbb339061e8aad2e49fefd83674cd6b2e45eeb586c0d456cf33b70dc01'."
+    },
+    {
+      "cmd": "cd code/packages/rust && cargo test --offline -p tls-platform",
+      "expected": "Exit 0; 10 unit tests and 1 further test pass and 1 is ignored. The ignored test performs a live handshake with api.weather.gov and was not run for this page, so the rustls-backed connector was not exercised against a real server here."
+    }
+  ],
+  "limitations": [
+    "No handshake is performed by the repository's own TLS crates. They parse, sequence, hash and bind messages, but nothing drives a ClientHello to a Finished against a peer, local or remote. The only code that completes a handshake today is tls-platform, which delegates to rustls.",
+    "No real-world certificate is parsed in the test suites inspected for this page. The x509-certificate tests build their inputs by hand, and the other crates read were tested the same way. There is no corpus of certificates from real CAs.",
+    "No external conformance corpus is wired in. A search of the Rust packages found no Wycheproof or x509-limbo data. The DER fixture is the repository's own.",
+    "Signature support is partial. RSA PKCS#1 v1.5 and RSA-PSS paths exist; ECDSA and Ed25519 certificate signatures are not part of the certificate-path crates, and the P-256 work stops at field arithmetic. Many real servers use ECDSA certificates.",
+    "Most crates deliberately check one thing and state what they leave out. A crate passing its tests does not mean a chain was validated end to end; that depends on a caller combining the crates in the right order, and no complete client does so yet.",
+    "The trust-anchor snapshot is a fixed copy of one upstream release. It excludes operating-system and enterprise roots and has to be reviewed by hand for updates.",
+    "Revocation covers OCSP response checking only in the crates; whether a client can fetch responses, or staple them, is not demonstrated.",
+    "The live-server test in tls-platform is ignored by default, and this page did not run it."
+  ],
+  "timeline": [
+    {
+      "pr": 15657,
+      "date": "2026-09-19",
+      "note": "der-asn1 starts: bounded, typed DER values, the encoding layer every certificate and handshake message sits on."
+    },
+    {
+      "pr": 17754,
+      "date": "2026-10-18",
+      "note": "x509-certificate decodes complete certificate structures."
+    },
+    {
+      "pr": 18594,
+      "date": "2026-10-29",
+      "note": "tls13-handshake starts with bounded message framing."
+    },
+    {
+      "pr": 19341,
+      "date": "2026-11-13",
+      "note": "x509: reviewed-anchor RSA self-signatures are bound into the path evidence."
+    },
+    {
+      "pr": 19383,
+      "date": "2026-11-14",
+      "note": "x509: recursive OCSP revocation target projected, completing the revocation-binding variants (direct, nested, double-nested, alternative, recursive)."
+    },
+    {
+      "pr": 19660,
+      "date": "2026-11-18",
+      "note": "tls13: CertificateVerify is bound to the HTTPS destination, then to anchor and revocation proofs in the PRs that follow (#19662 to #19680)."
+    },
+    {
+      "pr": 20269,
+      "date": "2026-11-28",
+      "note": "Specs: a TLS foundations backlog is added for the fixed-width arithmetic needed by elliptic-curve work."
+    },
+    {
+      "pr": 20640,
+      "date": "2026-12-01",
+      "note": "P-256 field square and inverse replay, the latest step of the field-arithmetic track."
+    }
+  ],
+  "paths": [
+    "code/packages/rust/der-asn1",
+    "code/packages/rust/x509-certificate",
+    "code/packages/rust/x509-webpki-roots-snapshot",
+    "code/packages/rust/tls13-handshake",
+    "code/packages/rust/tls13-key-schedule",
+    "code/packages/rust/tls13-no-psk-server-flight",
+    "code/packages/rust/tls13-reviewed-server-path-certificate-verify",
+    "code/packages/rust/tls-server-identity",
+    "code/packages/rust/tls-platform",
+    "code/packages/rust/tls-p256-field",
+    "code/specs/der-asn1.md",
+    "code/specs/x509-certificate.md",
+    "code/specs/tls-platform.md",
+    "code/specs/fixtures/der-asn1-v1"
+  ],
+  "builtFrom": [],
+  "usedBy": [],
+  "posts": [],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
+}

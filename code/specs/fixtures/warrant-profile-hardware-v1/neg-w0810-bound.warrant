@@ -1,0 +1,5 @@
+-- expect: W0810
+-- span: bound
+warrant m v1 profile hardware
+  bound eq:
+    steps <= 64

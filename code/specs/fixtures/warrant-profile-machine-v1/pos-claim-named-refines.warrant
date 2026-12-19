@@ -1,0 +1,6 @@
+-- expect: ok
+-- A claim's name is not a model, binding, constructor, record or type.
+warrant m v1 profile machine
+  model p(a: Bool) -> Bool = a
+  claim refines:
+    forall a: Bool. p(a) == a

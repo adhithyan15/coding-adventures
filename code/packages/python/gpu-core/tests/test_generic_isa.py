@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import approx, fixture
 
 from gpu_core.generic_isa import GenericISA
 from gpu_core.memory import LocalMemory
@@ -28,17 +28,17 @@ from gpu_core.protocols import InstructionSet
 from gpu_core.registers import FPRegisterFile
 
 
-@pytest.fixture()
+@fixture()
 def isa() -> GenericISA:
     return GenericISA()
 
 
-@pytest.fixture()
+@fixture()
 def regs() -> FPRegisterFile:
     return FPRegisterFile()
 
 
-@pytest.fixture()
+@fixture()
 def mem() -> LocalMemory:
     return LocalMemory()
 
@@ -150,7 +150,7 @@ class TestMemory:
         regs.write_float(1, 3.14)  # value to store
         isa.execute(store(0, 1, 0.0), regs, mem)
         isa.execute(load(2, 0, 0.0), regs, mem)
-        assert regs.read_float(2) == pytest.approx(3.14, rel=1e-5)
+        assert regs.read_float(2) == approx(3.14, rel=1e-5)
 
     def test_store_with_offset(
         self, isa: GenericISA, regs: FPRegisterFile, mem: LocalMemory

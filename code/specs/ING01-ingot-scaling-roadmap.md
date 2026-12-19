@@ -158,9 +158,13 @@ rung-7 cache bricks. Section 4.5 lists which bricks each branch takes.
 
 ## 3. Ingot-8 in detail
 
-This is the next chip, so it is specified most concretely. It becomes its own
-spec (`PF47-ingot-8-cpu.md`, or the next free PF number) when started; this
-section is the input to that spec, not a replacement for it.
+This is the next chip, so it is specified most concretely. It is now its own
+spec, [ING07](ING07-ingot-8.md) (ING04 and ING05 reserve ING06 for the Level 2 bus
+adapter, so the "next free PF number" became ING07); this section is the input to
+that spec, not a replacement for it. ING07 amends section 3.2 below: all 193
+oracle-defined opcodes are implemented, undefined opcodes fault (a fourth outcome
+beside implement, `NOP` and `HLT`), and the "parity with Route A" prerequisite is
+replaced by acceptance against each program's source-level expected result.
 
 ### 3.1 Goal and done-when
 
@@ -549,6 +553,8 @@ reusable.
 ## 6. The toolchain ladder: any IIR language on any Ingot chip
 
 ### 6.1 The goal
+
+The Nib-on-Ingot-4 instance of this section (the narrow-width frontend mode, `ingot-legalize` v0, the module emitter in `intel4004-backend`, the `ingot4-backend` image gate, and the statics decision) is specified in [ING02](ING02-nib-iir-ingot4.md). The other historical backends (Nib subset matrix, priority order, slices H0-H13) are in [ING03](ING03-nib-on-historical-backends.md).
 
 Every Ingot chip gets an **IIR backend**, so that a program in *any* language
 that compiles to IIR (Route B, LANG106) can be compiled for *any* Ingot chip

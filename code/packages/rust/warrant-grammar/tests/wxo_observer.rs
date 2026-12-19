@@ -48,7 +48,9 @@ fn the_manifest_records_zero_for_the_honest_operations_and_the_peak_for_the_allo
     let m = &run_once().manifest;
     // One entry per example, in registration order; the honest ones peak at 0.
     for id in ["make_is_seven", "pick_runs_three", "pick_idles_on_255"] {
-        let at = m.find(&format!("example/{id}")).unwrap_or_else(|| panic!("{id} in {m}"));
+        let at = m
+            .find(&format!("example/{id}"))
+            .unwrap_or_else(|| panic!("{id} in {m}"));
         let entry = &m[at..];
         let entry = &entry[..entry.find('}').unwrap()];
         assert!(entry.contains("\"max_observed_heap\": 0"), "{id}: {entry}");
@@ -66,7 +68,10 @@ fn an_allocation_in_the_drop_of_the_result_is_caught() {
     let o = outcome("example/held_echoes");
     assert!(!o.passed(), "an allocating Drop must fail heap <= 0");
     let m = message(o);
-    assert!(m.contains("bound-heap-exceeded") && m.contains("512 bytes against a heap bound of 0"), "{m}");
+    assert!(
+        m.contains("bound-heap-exceeded") && m.contains("512 bytes against a heap bound of 0"),
+        "{m}"
+    );
 }
 
 #[test]

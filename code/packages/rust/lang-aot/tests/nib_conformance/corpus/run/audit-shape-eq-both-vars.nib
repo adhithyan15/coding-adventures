@@ -1,0 +1,1 @@
+fn main() -> u8 { let x: u8 = 3; let y: u8 = 4; if x == y { return 1; } return 0; }

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from sql_codegen import BinaryOpCode, UnaryOpCode
 
 from sql_vm.errors import TypeMismatch
@@ -54,7 +54,7 @@ class TestArithmetic:
         assert apply_binary(BinaryOpCode.MOD, 7, 3) == 1
 
     def test_arithmetic_with_non_numeric_raises(self) -> None:
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_binary(BinaryOpCode.ADD, "a", 1)
 
     def test_null_propagates_through_arithmetic(self) -> None:
@@ -82,11 +82,11 @@ class TestComparison:
 
     def test_bool_vs_int_raises(self) -> None:
         # SQL BOOLEAN is not comparable to INTEGER in our model.
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_binary(BinaryOpCode.EQ, True, 1)
 
     def test_string_vs_int_raises(self) -> None:
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_binary(BinaryOpCode.LT, "a", 1)
 
 
@@ -129,9 +129,9 @@ class TestThreeValuedLogic:
     def test_and_or_reject_strings(self) -> None:
         # Strings have no defined SQL truth value here — they should still
         # raise TypeMismatch.  Only numeric/boolean operands are coerced.
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_binary(BinaryOpCode.AND, "abc", True)
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_binary(BinaryOpCode.OR, "abc", False)
 
 
@@ -143,7 +143,7 @@ class TestConcat:
         assert apply_binary(BinaryOpCode.CONCAT, None, "x") is None
 
     def test_concat_non_text_raises(self) -> None:
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_binary(BinaryOpCode.CONCAT, 1, 2)
 
 
@@ -158,7 +158,7 @@ class TestUnary:
         assert apply_unary(UnaryOpCode.NEG, None) is None
 
     def test_neg_text_raises(self) -> None:
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_unary(UnaryOpCode.NEG, "abc")
 
     def test_not_bool(self) -> None:
@@ -182,7 +182,7 @@ class TestUnary:
 
     def test_not_string_still_raises(self) -> None:
         # Strings have no defined truth value here — keep the TypeMismatch.
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_unary(UnaryOpCode.NOT, "abc")
 
 
@@ -291,9 +291,9 @@ class TestBitwise:
         assert apply_binary(BinaryOpCode.BIT_OR, False, 1) == 1
 
     def test_string_operand_raises(self) -> None:
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_binary(BinaryOpCode.BIT_AND, "foo", 1)
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_binary(BinaryOpCode.BIT_OR, 1, "foo")
 
     def test_not_basic(self) -> None:
@@ -308,5 +308,5 @@ class TestBitwise:
         assert apply_unary(UnaryOpCode.BIT_NOT, None) is None
 
     def test_not_string_raises(self) -> None:
-        with pytest.raises(TypeMismatch):
+        with raises(TypeMismatch):
             apply_unary(UnaryOpCode.BIT_NOT, "foo")

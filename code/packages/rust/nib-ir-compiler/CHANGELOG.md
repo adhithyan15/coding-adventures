@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- **NIB00 N17 (#21520): the conversion built-ins are inlined, not called.**  The shared type checker accepts `lo`, `hi`, `widen` and `digit`, and `emit_call_expr` used to emit `Call _fn_<name>` to a function that does not exist (a silent empty CIL method on CLR, a late "Unknown symbol" / "missing function signature" / "Missing callable label" elsewhere).  Now `widen` and `digit` are a register copy, `lo` is `LOAD_IMM 15` + `AND`, and `hi`, which needs a right shift this IR does not have, is refused with `built-in `hi` (NIB00 N17) needs a shift, which this IR does not have` (N12 lets a target refuse).  `digit` of a bcd value produced by `+`/`+?` inherits #21473.  New unit tests: no call to a built-in label, the `AND 15` mask, the `hi` refusal, an unchecked wrong-arity tree.
+
+- Tests (#21481): test programs without a `main` gained one (NIB00 N11: `nib.E20-no-main`), and the `while` backstop test lowers the unchecked tree after asserting the checker refuses it as `nib.E25-not-in-v1`.
+
+- Tests: a `for` bound that does not fit its loop type and `+%` on `bcd` are
+  now refused by the type checker (`nib.E01-literal-range`, `nib.E03-operator-type`)
+  before the IR compiler runs; the tests assert the checker's refusal.
 - Compile `if` / `else`, `for lo..hi` (end bound evaluated once, 0/1 loop test,
   empty and reversed ranges run zero times), `&` and `&&` (IR `AND`). `return`
   now emits `RET`, so an early return from inside an `if` or `for` leaves the

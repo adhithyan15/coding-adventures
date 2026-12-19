@@ -69,6 +69,8 @@ dependencies = [
  "asciimath",
  "bignum-core",
  "cas-solve",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "grammar-tools",
  "latex",
  "lexer",
@@ -94,6 +96,7 @@ dependencies = [
  "logic-engine",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -178,6 +181,8 @@ dependencies = [
 name = "adjudication-ir"
 version = "0.5.0"
 dependencies = [
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
@@ -692,6 +697,16 @@ name = "audio-device-sink"
 version = "0.1.0"
 dependencies = [
  "coding_adventures_test_bootstrap",
+]
+
+[[package]]
+name = "audio-edit-core"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "pcm-audio",
 ]
 
 [[package]]
@@ -1259,6 +1274,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "board-vm-tcp-server"
+version = "0.1.0"
+dependencies = [
+ "board-vm-device",
+ "board-vm-host",
+ "board-vm-ir",
+ "board-vm-loopback",
+ "board-vm-protocol",
+ "board-vm-runtime",
+]
+
+[[package]]
 name = "board-vm-uart"
 version = "0.1.0"
 dependencies = [
@@ -1424,6 +1451,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "brick-kit"
+version = "0.1.1"
+dependencies = [
+ "coding_adventures_sha256",
+ "gate-netlist-format",
+ "hnl-builder",
+ "hnl-flat",
+ "hw-proof",
+]
+
+[[package]]
 name = "brotli"
 version = "0.1.0"
 dependencies = [
@@ -1485,6 +1523,20 @@ dependencies = [
  "math3d",
  "pixel-container",
  "trig",
+]
+
+[[package]]
+name = "bsp3d-quake-c-bridge"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "interpreter-ir",
+ "math3d",
+ "pixel-container",
+ "raster3d-soft",
+ "vm-core",
 ]
 
 [[package]]
@@ -1583,6 +1635,15 @@ checksum = "059cc746549898cbfd9a47754288e5a958756650ef4652bbb6c5f71a6bda4f8b"
 dependencies = [
  "libc",
  "system-deps",
+]
+
+[[package]]
+name = "camera2d-viewport"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -4740,6 +4801,7 @@ dependencies = [
  "coding_adventures_warrant_grammar",
  "coding_adventures_warrant_ir",
  "drat-check",
+ "libc",
 ]
 
 [[package]]
@@ -7189,6 +7251,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-anim-tick"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-breakout"
 version = "0.1.0"
 dependencies = [
@@ -7217,6 +7288,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-entity-handles"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-flight-sim"
 version = "0.1.0"
 dependencies = [
@@ -7234,6 +7314,15 @@ dependencies = [
  "rng",
  "terrain-lod",
  "trig",
+]
+
+[[package]]
+name = "game-grid-nav"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -7299,6 +7388,26 @@ dependencies = [
  "game-clock",
  "paint-batch-tiles",
  "pcm-audio",
+]
+
+[[package]]
+name = "game-render-list"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
+name = "game-replay-checkpoint"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-clock",
+ "game-input-frame",
 ]
 
 [[package]]
@@ -7798,6 +7907,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hnl-bricks-comb"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-builder",
+ "serde_json",
+]
+
+[[package]]
+name = "hnl-bricks-mem"
+version = "0.1.1"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-builder",
+ "serde_json",
+]
+
+[[package]]
 name = "hnl-builder"
 version = "0.1.0"
 dependencies = [
@@ -7813,6 +7943,7 @@ dependencies = [
  "coding_adventures_sha256",
  "gate-netlist-format",
  "hardware-vm",
+ "hnl-bricks-mem",
  "hnl-builder",
 ]
 
@@ -7880,6 +8011,7 @@ dependencies = [
  "paint-instructions",
  "paint-vm-cairo",
  "text-interfaces",
+ "text-native-cairo",
 ]
 
 [[package]]
@@ -8700,6 +8832,8 @@ version = "0.2.0"
 dependencies = [
  "gate-netlist-format",
  "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
  "hnl-builder",
  "intel4004-gatelevel",
  "intel4004-simulator",
@@ -8715,6 +8849,47 @@ dependencies = [
  "hnl-builder",
  "ingot4-netlist",
  "intel4004-simulator",
+]
+
+[[package]]
+name = "ingot8-isa-table-check"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "coding_adventures_sha256",
+ "intel-8008-assembler",
+ "intel8008-encoder",
+]
+
+[[package]]
+name = "ingot8-oracle-ledger"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "intel-8008-assembler",
+ "intel8008-encoder",
+]
+
+[[package]]
+name = "ingotg1-isa"
+version = "0.1.0"
+dependencies = [
+ "hw-proof",
+]
+
+[[package]]
+name = "ingotg1-netlist"
+version = "0.1.0"
+dependencies = [
+ "gate-netlist-format",
+ "hardware-vm",
+ "hnl-bricks-comb",
+ "hnl-bricks-mem",
+ "hnl-builder",
+ "hw-proof",
+ "ingotg1-isa",
 ]
 
 [[package]]
@@ -9355,6 +9530,8 @@ dependencies = [
  "mos6502-backend",
  "mos6502-encoder",
  "nib-iir-compiler",
+ "nib-semantics",
+ "nib-type-checker",
  "oct-iir-compiler",
  "perl-iir-compiler",
  "python-iir-compiler",
@@ -9749,6 +9926,8 @@ name = "logic-core"
 version = "0.2.1"
 dependencies = [
  "bignum-core",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -9757,6 +9936,7 @@ version = "0.56.0"
 dependencies = [
  "bignum-core",
  "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
@@ -11022,10 +11202,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "nib-semantics"
+version = "0.2.0"
+
+[[package]]
 name = "nib-type-checker"
 version = "0.6.0"
 dependencies = [
+ "coding-adventures-nib-lexer",
  "coding-adventures-nib-parser",
+ "lexer",
  "parser",
  "type-checker-protocol",
 ]
@@ -11499,6 +11685,8 @@ dependencies = [
  "cairo-rs",
  "paint-instructions",
  "paint-vm-runtime",
+ "text-interfaces",
+ "text-native-cairo",
 ]
 
 [[package]]
@@ -11789,6 +11977,15 @@ dependencies = [
  "mosaic-app-capi",
  "mosaic-app-runtime",
  "serde_json",
+]
+
+[[package]]
+name = "physics2d-kinematic"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
 ]
 
 [[package]]
@@ -12330,6 +12527,10 @@ dependencies = [
 name = "regex-engine"
 version = "0.6.0"
 dependencies = [
+ "bit-blaster",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_ir",
  "regex",
  "serde",
  "serde_json",
@@ -13110,6 +13311,33 @@ dependencies = [
  "palette-indexed",
  "pixel-container",
  "z80-simulator",
+]
+
+[[package]]
+name = "sim-gba-audio-timer"
+version = "0.1.0"
+dependencies = [
+ "arm7tdmi-simulator",
+ "audio-mixer-realtime",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "pcm-audio",
+ "sim-gba-ppu-dma",
+]
+
+[[package]]
+name = "sim-gba-ppu-dma"
+version = "0.1.0"
+dependencies = [
+ "arm7tdmi-simulator",
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "paint-palette-blend",
+ "palette-indexed",
+ "pixel-container",
+ "sprite-oam",
 ]
 
 [[package]]
@@ -15132,8 +15360,17 @@ name = "text-native"
 version = "0.2.0"
 dependencies = [
  "text-interfaces",
+ "text-native-cairo",
  "text-native-coretext",
  "windows 0.58.0",
+]
+
+[[package]]
+name = "text-native-cairo"
+version = "0.1.0"
+dependencies = [
+ "cairo-rs",
+ "text-interfaces",
 ]
 
 [[package]]
@@ -16521,7 +16758,9 @@ dependencies = [
  "html-to-layout",
  "html-to-paint",
  "layout-text-measure-native",
+ "paint-instructions",
  "paint-vm-cairo",
+ "png",
  "text-native",
  "venture-browser-core",
  "venture-browser-visual-fixtures",
@@ -16545,6 +16784,7 @@ dependencies = [
  "paint-vm-cairo",
  "text-flow",
  "text-interfaces",
+ "text-native-cairo",
  "url-parser",
 ]
 
@@ -16819,6 +17059,15 @@ version = "0.1.0"
 [[package]]
 name = "wall-clock"
 version = "0.1.0"
+
+[[package]]
+name = "warrant-bitblast"
+version = "0.1.1"
+dependencies = [
+ "bit-blaster",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_grammar",
+]
 
 [[package]]
 name = "wasi"
@@ -18541,6 +18790,8 @@ dependencies = [
  "interpreter-ir",
  "jit-core",
  "lang-aot",
+ "nib-iir-compiler",
+ "nib-type-checker",
  "x86_64-backend",
  "x86_64-encoder",
 ]

@@ -1,6 +1,6 @@
 // selector.test.ts — createSelector memoisation behaviour.
 
-import { describe, it, expect, vi } from "vitest";
+import { describe, it, expect, fn } from "@coding-adventures/test-bootstrap";
 import { createSelector } from "../src/selector.js";
 
 interface S {
@@ -18,7 +18,7 @@ describe("createSelector", () => {
   });
 
   it("recomputes when input changes", () => {
-    const combiner = vi.fn((a: number, b: number) => a + b);
+    const combiner = fn((a: number, b: number) => a + b);
     const sum = createSelector(
       (s: S) => s.a,
       (s: S) => s.b,
@@ -30,7 +30,7 @@ describe("createSelector", () => {
   });
 
   it("caches when inputs are unchanged across calls", () => {
-    const combiner = vi.fn((a: number, b: number) => a + b);
+    const combiner = fn((a: number, b: number) => a + b);
     const sum = createSelector(
       (s: S) => s.a,
       (s: S) => s.b,
@@ -44,7 +44,7 @@ describe("createSelector", () => {
   });
 
   it("caches across different state references when inputs project to same values", () => {
-    const combiner = vi.fn((a: number) => a * 2);
+    const combiner = fn((a: number) => a * 2);
     const doubled = createSelector((s: S) => s.a, combiner);
     // Two different state objects with the same `a` value — combiner
     // should run once.
@@ -54,7 +54,7 @@ describe("createSelector", () => {
   });
 
   it("re-runs when one of multiple inputs changes", () => {
-    const combiner = vi.fn(
+    const combiner = fn(
       (a: number, b: number, lbl: string) => `${lbl}:${a + b}`,
     );
     const fmt = createSelector(

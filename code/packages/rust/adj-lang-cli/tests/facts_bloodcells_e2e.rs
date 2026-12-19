@@ -24,6 +24,12 @@
 //! needle is exclusive to nothing — the same hazard `plant-parts` has with
 //! "roots" and `mixture-types` with "salt"/"water".
 
+mod common;
+
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -32,16 +38,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!(
-        "adjcli_factsbloodcells_{tag}_{}",
-        std::process::id()
-    ));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -97,7 +93,7 @@ fn only_citation(span: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("biology/blood-cell-types.adj"))
         .expect("read shipped blood-cell-types.adj");
-    adj[adj.find("table blood_cell_function").expect("table")..].to_string()
+    common::table_onward(&adj, "blood_cell_function").to_string()
 }
 
 #[test]
@@ -271,7 +267,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // re-derivation and had gone stale (#15378). The predicate is stated here
     // WITH the number so the next copy can be re-measured instead of inherited.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "this table ships no corroboration at any indent: {body}"
     );
     // Indent-independent, and local to this table for the same reason: a row

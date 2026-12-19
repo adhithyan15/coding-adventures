@@ -334,6 +334,39 @@ class TestEmitPlanMode:
         assert len(data["packages"]) > 0
 
 
+class TestEmptyAndFailedChangeLists:
+    """An empty diff builds nothing; only a failed diff takes the fallback.
+
+    Before, both arrived as an empty list and both took the hash-cache
+    fallback, so a branch with no changes rebuilt from the cache and a
+    failure was indistinguishable from "nothing changed" (#21853).
+    """
+
+    def _plan(self, tmp_path: Path, monkeypatch, capsys, changed):
+        import json
+
+        from build_tool import cli as cli_module
+
+        monkeypatch.setattr(cli_module, "get_changed_files", lambda root, base: changed)
+        TestEmitPlanMode._make_repo(self, tmp_path)
+        plan_path = tmp_path / "build-plan.json"
+        assert main(["--root", str(tmp_path), "--emit-plan", str(plan_path)]) == 0
+        return json.loads(plan_path.read_text()), capsys.readouterr().out
+
+    def test_an_empty_diff_builds_nothing(self, tmp_path, monkeypatch, capsys):
+        plan, out = self._plan(tmp_path, monkeypatch, capsys, [])
+        assert "no files differ from origin/main" in out
+        assert "unavailable" not in out
+        assert plan["affected_packages"] == []
+
+    def test_no_change_list_falls_back_loudly(self, tmp_path, monkeypatch, capsys):
+        plan, out = self._plan(tmp_path, monkeypatch, capsys, None)
+        assert "Git diff unavailable" in out
+        assert "rebuilds every package" in out
+        # None in the plan means every package.
+        assert plan["affected_packages"] is None
+
+
 class TestPlanFileMode:
     """Tests for --plan-file CLI flag."""
 
