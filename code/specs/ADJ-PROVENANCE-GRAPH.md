@@ -79,7 +79,7 @@ Specialised text adds mention types, value nodes and edges. The format does not 
 
 | Field | Meaning |
 |---|---|
-| `id` | unique within the document |
+| `id` | unique within the document; `n<k>` for nodes, `e<k>` for edges (`k` a decimal number, no leading zeros), so ids are safe Adj-Lang atoms and sort numerically |
 | `kind` | an `adjudication-ir` `NodeKind`: `Document`, `Sentence`, `Fact` for a typed mention, `Quantity`, `TimeRef`, `Entity`, `Uncertainty` for an untyped mention (3.5), or `Discarded` |
 | `type` | the task's closed vocabulary, for example `troponin_test`, `chest_pain` or `hospitalised`; recorded in `metadata["adj.type"]` |
 | `spans` | byte spans `[start, end)` into `D`; non-empty for every node except `Document` and synthesized `Entity` nodes |
@@ -87,7 +87,7 @@ Specialised text adds mention types, value nodes and edges. The format does not 
 | `modality` | IR `Modality`: `Present`, `Past`, `FamilyHistory`, `RuledOut`, `Hypothetical`, ... |
 | `value` | for `Quantity` and `TimeRef` nodes, a dimensioned value (3.4) |
 | `origin` | `extracted`, `structural` or `inferred` (3.3) |
-| `score` | the extractor's mean probability over the span; informational, read only by thresholds that are fixed in advance |
+| `score` | the extractor's mean probability over the span; informational, read only by thresholds that are fixed in advance. A decimal string in [0, 1] with no trailing zeros (`"0.91"`, never `"0.910"`), so one score has one spelling |
 
 The subject (patient, another person, unknown) is an edge to an `Entity` node, not an
 attribute. "His father had an MI" makes an `about_subject` edge from the MI mention to
@@ -144,14 +144,14 @@ A graph is rejected, and nothing downstream runs on it, unless every check passe
 | V1 | Every span is inside `D`, has `start < end` and sits on UTF-8 boundaries. |
 | V2 | Every `Fact`, `Quantity` and `TimeRef` span starts and ends on a word boundary. This is the ADJ109 2c–2e lesson: fragments are errors, not mentions. |
 | V3 | Ids are unique, and every edge endpoint exists. |
-| V4 | `Contains` forms one tree rooted at the `Document` node, and each child span lies inside its parent's. |
-| V5 | Every `type` is in the task vocabulary, and every `rel` is allowed between its endpoint types by the task schema. |
+| V4 | `Contains` forms one tree rooted at the `Document` node, and each child span lies inside its parent's. `Contains` edges are `structural`. A `Document` contains `Sentence`, `Entity` and `Discarded` nodes; a `Sentence` contains mentions. Only the `Document` and synthesized `Entity` nodes have no spans, and a span-less `Entity` hangs directly off the `Document`. |
+| V5 | Every `type` is in the task vocabulary, every enum value is in its enum, and every `rel` is allowed between its endpoint types by the task schema. A schema may also name **single-valued groups** of relations (timing: `Before` or `After`): a node has at most one outgoing edge from each group, so a view reading that attribute is a function, not a guess. Type words are distinct across kinds, so a type alone tells its kind. |
 | V6 | `extracted` edges have non-empty `cue_spans`; `inferred` edges have none. |
 | V7 | Re-parsing a value node's span gives the recorded value. |
 | V0 | The graph is bound to its document: `doc_sha256` and `doc_len` equal the sha256 and length of the `D` the verifier was given. |
 | V8 | Limits hold, and the input-size limits are enforced **before or during parsing**, not after, because graphs from LLM arms and teachers are untrusted input. Limits: a byte-size cap on the PG-JSON, a nesting-depth cap, caps on spans per node and on string lengths, at most `N_max` nodes and `E_max` edges per document (fixed per task), and no edge linking nodes in different documents. |
 | V9 | Byte accounting: the number of bytes covered by no mention or `Discarded` node is recorded. It is a reported measure, not a gate, because narratives are mostly irrelevant text. It is never hidden. |
-| V10 | The canonical serialization (5) round-trips byte for byte, and its sha256 is the graph's digest. |
+| V10 | The canonical serialization (5) round-trips byte for byte, and its sha256 is the graph's digest. The verifier requires its input to *be* canonical: a graph written with other whitespace or order is rejected, not normalised. |
 
 Every check has a negative-control test, a graph built to fail that one check.
 
@@ -161,8 +161,13 @@ Canonical JSON: UTF-8, sorted keys, no insignificant whitespace, integers for of
 strings for magnitudes.
 
 * **Top level:** `{"pg": 1, "doc_sha256": ..., "doc_len": ..., "nodes": [...], "edges": [...]}`.
-* **Order:** nodes sorted by `(first span start, first span end, id)` and edges by `id`,
-  so the same graph always serializes to the same bytes.
+* **Order:** nodes sorted by `(first span start, first span end, id number)`, with
+  span-less nodes first, and edges by id number, so the same graph always serializes to
+  the same bytes. Optional fields (`value`, `score`) are omitted when absent, never
+  `null`. No floats appear anywhere.
+* **Values:** `{"t":"quantity","mag":"0.04","unit":"ng_per_ml"}`,
+  `{"t":"date","y":2021,"m":5,"d":3}` or `{"t":"duration","n":"2","unit":"days"}`.
+  Magnitudes are decimal strings exactly as the document wrote them.
 * **No text:** a PG-JSON file carries offsets, never document text. Under the privacy
   rules a narrative's graph is still per-report output: it is written through
   `open_private` and never committed.
@@ -202,9 +207,24 @@ are refused with a certificate. They are never guessed.
 ### 6.3 Flat facts are a view
 
 ADJ109's rulebook reads `fact(Case, Id, Kind, Polarity, Subject, Timing, Setting)`. In
-the graph path, a view rule derives `fact/7` from `node/6` plus the subject and timing
-edges, and the ADJ109 rulebook runs unchanged. PG-2 (10) proves the two paths give the
-same decisions.
+the graph path, view rules derive `fact/7` from `node/6` plus three attribute edges, and
+the ADJ109 rulebook runs unchanged. PG-2 (10) proves the two paths give the same
+decisions.
+
+| Flat field | Graph form | Default (no edge) |
+|---|---|---|
+| Kind | the `Fact` node's type | |
+| Polarity | the node's polarity (`Affirmed`/`Denied`/`Uncertain` for ADJ109's affirmed/negated/uncertain) | |
+| Subject | `about_subject` edge to `Entity(other_person)` or `Entity(unknown_subject)` | patient |
+| Timing | `Before` or `After` edge to `Entity(vaccination)` | unknown |
+| Setting | `in_setting` edge to `Entity(er_setting)` or `Entity(observation_setting)` | none |
+
+The defaults are ADJ109's own (a mention is about the patient unless a cue says
+otherwise), so a default needs no edge, and the simplest report is exactly the flat tree
+of 3.1. The view writes each default with negation as failure over the edge, which keeps
+the rules stratified. An attribute edge whose cue bytes were located is `extracted` and
+cites them; one without is `inferred`. The setting edge was added during PG-1: the first
+draft of this section named only the subject and timing edges.
 
 ## 7. The extractor that emits a PG
 
@@ -271,7 +291,7 @@ Each stage is its own PR: spec sync, tests, code, security review.
 
 | Stage | Content | Needs new data? |
 |---|---|---|
-| PG-1 | A Python reference: PG-JSON reader and writer, the V1–V10 verifier with a negative control per check, lowering to adj-lang facts (6.1), and the `fact/7` view (6.3). It lives in ADJ110's directory and becomes a package once it has a second user outside ADJ109 and ADJ110. | no |
-| PG-2 | The equivalence proof: ADJ109's flat facts for all 5,209 dev reports go through the graph path (to PG-JSON, verify, lower, view, the unchanged rulebook), and every decision, criterion and rejection reason must match the flat path. A negative control (a view rule broken on purpose) must fail. | no (2019 dev, already local) |
+| PG-1 | A Python reference: PG-JSON reader and writer, the V0–V10 verifier with a negative control per check, lowering to adj-lang facts (6.1), and the `fact/7` view (6.3). It lives in ADJ110's directory (`pgraph/`) and becomes a package once it has a second user outside ADJ109 and ADJ110. **Done:** 102 tests, 99% line coverage; the Adj-Lang view is also run through the real engine when `ADJRUN` is set. | no |
+| PG-2 | The equivalence proof: ADJ109's flat facts for all 5,209 dev reports go through the graph path (to PG-JSON, verify, lower, view, the unchanged rulebook), and every decision, criterion and rejection reason must match the flat path. A negative control (a view rule broken on purpose) must fail. **Done** (`pgraph/pg2_equivalence.py`, `results/pg2_equivalence.json`): 5,209 of 5,209 dev graphs pass V0–V10. Python view and Adj-Lang view (real `adjrun`) agree with the flat path on 5,209 of 5,209. Each broken-view control finds 38 mismatches. | no (2019 dev, already local) |
 | PG-3 | A Rust reader and validator for PG-JSON into `adjudication-ir`. A cross-check: the Python and Rust verifiers agree on a generated corpus of valid and invalid graphs, as ADJ109 1b did for the rulebook. | no |
 | PG-4 | The relation head in the extractor, trained in ADJ110 phase 2. | yes (ADJ110) |

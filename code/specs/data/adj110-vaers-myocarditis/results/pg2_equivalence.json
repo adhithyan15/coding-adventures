@@ -1,0 +1,40 @@
+{
+ "adj_lang_view": {
+  "agree": 5209,
+  "mismatch": 0
+ },
+ "adjrun_sha256": "8b175b54e4aa833090f82b3dd3c97cf1fbd6715a626aa5dfa1ea3f01f4f351ef",
+ "attribute_edges_by_rel_and_origin": {
+  "Before:extracted": 88,
+  "about_subject:extracted": 16,
+  "in_setting:extracted": 2
+ },
+ "control": {
+  "adj_lang_broken_view_mismatches": 38,
+  "python_broken_view_mismatches": 38
+ },
+ "control_detected": true,
+ "document_bytes": 3482530,
+ "equivalent": true,
+ "facts": 1307,
+ "flat_outputs": {
+  "insufficient_evidence": 4,
+  "not_serious": 4964,
+  "serious": 241
+ },
+ "graph_digests_sha256": "589318490d91e3b4869ac7483d15184ba295de747e8d426a92760461e3b1390c",
+ "graph_shapes": {
+  "flat_tree": 5169,
+  "with_attribute_edges": 40
+ },
+ "graphs_verified": 5209,
+ "python_view": {
+  "agree": 5209,
+  "mismatch": 0
+ },
+ "reports": 5209,
+ "rulebook_sha256": "7c642c4b5208765969093400207fb535cc51df946978860d863e3879b1592b8d",
+ "unaccounted_bytes": 3468977,
+ "verify_failures_by_check": {},
+ "view_rules_sha256": "3c73fe05c15fc12aa638bb4057db96dad0b12fd4cc74a3830a58ca65750cd988"
+}
