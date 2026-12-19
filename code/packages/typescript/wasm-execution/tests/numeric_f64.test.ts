@@ -2,7 +2,7 @@
  * Tests for f64 numeric instruction handlers.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { makeVm, runUnary, runBinary, runInstructions, f64 } from "./helpers.js";
 import { registerNumericF64 } from "../src/instructions/numeric_f64.js";
 

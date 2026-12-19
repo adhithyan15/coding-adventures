@@ -2,7 +2,7 @@
  * Tests for NeuralEngineCore -- Apple ANE Core simulator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 
 import { Architecture, makeWorkItem } from "../src/index.js";
 import {

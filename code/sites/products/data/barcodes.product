@@ -133,5 +133,9 @@
     "paint-vm"
   ],
   "usedBy": [],
-  "posts": []
+  "posts": [],
+  "measuredAt": {
+    "sha": "038dd27248c",
+    "date": "2026-12-12"
+  }
 }

@@ -11,239 +11,258 @@ import com.codingadventures.testbootstrapkt.runCampaign
 import java.nio.charset.StandardCharsets
 import java.nio.file.Files
 import java.nio.file.Path
-import kotlin.test.Test
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
-import kotlin.test.fail
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import com.codingadventures.testbootstrapkt.l0.BootstrapAssertionError
+import kotlin.system.exitProcess
 
 /** Public API conformance, with independent byte and flat-arena invariants. */
-class HistoricalWebAssuranceTest {
-    private fun ascii(value: String): ByteArray = value.toByteArray(StandardCharsets.US_ASCII)
 
-    private fun decodeHex(value: String): ByteArray {
-        if (value.length % 2 != 0) fail("odd fixture hex: $value")
-        val result = ByteArray(value.length / 2)
-        for (index in result.indices) {
-            val high = value[index * 2].digitToIntOrNull(16) ?: fail("invalid fixture hex: $value")
-            val low = value[index * 2 + 1].digitToIntOrNull(16) ?: fail("invalid fixture hex: $value")
-            result[index] = ((high shl 4) or low).toByte()
-        }
-        return result
+// This suite runs on test-bootstrap's L0 runner (suite.add cases, expect matchers).
+
+private fun ascii(value: String): ByteArray = value.toByteArray(StandardCharsets.US_ASCII)
+
+private fun decodeHex(value: String): ByteArray {
+    if (value.length % 2 != 0) throw BootstrapAssertionError("odd fixture hex: $value")
+    val result = ByteArray(value.length / 2)
+    for (index in result.indices) {
+        val high = value[index * 2].digitToIntOrNull(16) ?: throw BootstrapAssertionError("invalid fixture hex: $value")
+        val low = value[index * 2 + 1].digitToIntOrNull(16) ?: throw BootstrapAssertionError("invalid fixture hex: $value")
+        result[index] = ((high shl 4) or low).toByte()
     }
+    return result
+}
 
-    private fun fixtureRoot(): Map<*, *> {
-        var directory: Path? = Path.of(System.getProperty("user.dir")).toAbsolutePath()
-        while (directory != null) {
-            val candidate = directory.resolve("code/specs/fixtures/historical-web-v1/vectors.json")
-            if (Files.isRegularFile(candidate)) {
-                return StrictJson.parse(Files.readAllBytes(candidate)) as? Map<*, *>
-                    ?: fail("fixture root must be an object")
-            }
-            directory = directory.parent
+private fun fixtureRoot(): Map<*, *> {
+    var directory: Path? = Path.of(System.getProperty("user.dir")).toAbsolutePath()
+    while (directory != null) {
+        val candidate = directory.resolve("code/specs/fixtures/historical-web-v1/vectors.json")
+        if (Files.isRegularFile(candidate)) {
+            return StrictJson.parse(Files.readAllBytes(candidate)) as? Map<*, *>
+                ?: throw BootstrapAssertionError("fixture root must be an object")
         }
-        fail("cannot locate canonical historical-web-v1 fixture")
+        directory = directory.parent
     }
+    throw BootstrapAssertionError("cannot locate canonical historical-web-v1 fixture")
+}
 
-    private fun required(map: Map<*, *>, key: String): Any? {
-        if (!map.containsKey(key)) fail("fixture property missing: $key")
-        return map[key]
+private fun required(map: Map<*, *>, key: String): Any? {
+    if (!map.containsKey(key)) throw BootstrapAssertionError("fixture property missing: $key")
+    return map[key]
+}
+
+private fun objectValue(value: Any?, where: String): Map<*, *> = value as? Map<*, *> ?: throw BootstrapAssertionError("expected fixture object at $where")
+
+private fun arrayValue(value: Any?, where: String): List<*> = value as? List<*> ?: throw BootstrapAssertionError("expected fixture list at $where")
+
+private fun stringValue(value: Any?, where: String): String = value as? String ?: throw BootstrapAssertionError("expected fixture string at $where")
+
+private fun assertTree(document: HtmlDocument, expectedRoots: List<*>) {
+    expect(document.rootCount).toBe(expectedRoots.size)
+    expect(document.firstRoot).toBe(if (expectedRoots.isEmpty()) -1 else 0)
+    var root = if (document.rootCount == 0) -1 else document.firstRoot
+    for (expected in expectedRoots) {
+        expect(root >= 0).toBeTrue()
+        assertNode(document, expected, root)
+        root = document.nodeAt(root).nextSiblingIndex
     }
+    expect(root).toBe(-1)
+}
 
-    private fun objectValue(value: Any?, where: String): Map<*, *> =
-        value as? Map<*, *> ?: fail("expected fixture object at $where")
-
-    private fun arrayValue(value: Any?, where: String): List<*> =
-        value as? List<*> ?: fail("expected fixture list at $where")
-
-    private fun stringValue(value: Any?, where: String): String =
-        value as? String ?: fail("expected fixture string at $where")
-
-    private fun assertTree(document: HtmlDocument, expectedRoots: List<*>) {
-        assertEquals(expectedRoots.size, document.rootCount)
-        assertEquals(if (expectedRoots.isEmpty()) -1 else 0, document.firstRoot)
-        var root = if (document.rootCount == 0) -1 else document.firstRoot
-        for (expected in expectedRoots) {
-            assertTrue(root >= 0)
-            assertNode(document, expected, root)
-            root = document.nodeAt(root).nextSiblingIndex
-        }
-        assertEquals(-1, root)
+private fun assertNode(document: HtmlDocument, expected: Any?, index: Int) {
+    val actual = document.nodeAt(index)
+    if (expected is String) {
+        expect(actual.kind).toBe(HtmlNodeKind.TEXT)
+        expect(actual.text).toBe(expected)
+        expect(actual.firstChildIndex).toBe(-1)
+        expect(actual.attributeCount).toBe(0)
+        return
     }
+    val element = objectValue(expected, "tree element")
+    expect(actual.kind).toBe(HtmlNodeKind.ELEMENT)
+    expect(actual.tag).toBe(stringValue(required(element, "tag"), "tag"))
+    val expectedAttributes = objectValue(required(element, "attributes"), "attributes")
+    expect(actual.attributeCount).toBe(expectedAttributes.size)
+    if (actual.attributeCount == 0) expect(actual.firstAttributeIndex).toBe(-1)
+    var attributeIndex = actual.firstAttributeIndex
+    for ((name, value) in expectedAttributes) {
+        val actualAttribute = document.attributeAt(attributeIndex++)
+        expect(actualAttribute.name).toBe(name)
+        expect(actualAttribute.value).toBe(value)
+    }
+    val expectedChildren = arrayValue(required(element, "children"), "children")
+    var child = actual.firstChildIndex
+    for (expectedChild in expectedChildren) {
+        expect(child >= 0).toBeTrue()
+        assertNode(document, expectedChild, child)
+        child = document.nodeAt(child).nextSiblingIndex
+    }
+    expect(child).toBe(-1)
+}
 
-    private fun assertNode(document: HtmlDocument, expected: Any?, index: Int) {
-        val actual = document.nodeAt(index)
-        if (expected is String) {
-            assertEquals(HtmlNodeKind.TEXT, actual.kind)
-            assertEquals(expected, actual.text)
-            assertEquals(-1, actual.firstChildIndex)
-            assertEquals(0, actual.attributeCount)
-            return
-        }
-        val element = objectValue(expected, "tree element")
-        assertEquals(HtmlNodeKind.ELEMENT, actual.kind)
-        assertEquals(stringValue(required(element, "tag"), "tag"), actual.tag)
-        val expectedAttributes = objectValue(required(element, "attributes"), "attributes")
-        assertEquals(expectedAttributes.size, actual.attributeCount)
-        if (actual.attributeCount == 0) assertEquals(-1, actual.firstAttributeIndex)
-        var attributeIndex = actual.firstAttributeIndex
-        for ((name, value) in expectedAttributes) {
-            val actualAttribute = document.attributeAt(attributeIndex++)
-            assertEquals(name, actualAttribute.name)
-            assertEquals(value, actualAttribute.value)
-        }
-        val expectedChildren = arrayValue(required(element, "children"), "children")
-        var child = actual.firstChildIndex
-        for (expectedChild in expectedChildren) {
-            assertTrue(child >= 0)
-            assertNode(document, expectedChild, child)
+private fun validArena(document: HtmlDocument): Boolean {
+    val count = document.nodeCount
+    if (document.nodes.size != count || document.attributes.size != document.attributeCount) return false
+    if (count == 0) {
+        if (document.rootCount != 0 || document.firstRoot != -1) return false
+    } else if (document.firstRoot != 0) return false
+    for (index in 0 until count) {
+        val node = document.nodeAt(index)
+        if (node.parentIndex != -1 && node.parentIndex !in 0 until index) return false
+        if (node.firstChildIndex != -1 && node.firstChildIndex !in (index + 1) until count) return false
+        if (node.nextSiblingIndex != -1 && node.nextSiblingIndex !in (index + 1) until count) return false
+        if (node.attributeCount == 0 && node.firstAttributeIndex != -1) return false
+        if (node.attributeCount > 0 && node.firstAttributeIndex < 0) return false
+        if (node.firstAttributeIndex >= 0 && node.firstAttributeIndex + node.attributeCount > document.attributeCount) return false
+        var child = node.firstChildIndex
+        while (child >= 0) {
+            if (child >= count || document.nodeAt(child).parentIndex != index) return false
             child = document.nodeAt(child).nextSiblingIndex
         }
-        assertEquals(-1, child)
     }
+    return true
+}
 
-    private fun validArena(document: HtmlDocument): Boolean {
-        val count = document.nodeCount
-        if (document.nodes.size != count || document.attributes.size != document.attributeCount) return false
-        if (count == 0) {
-            if (document.rootCount != 0 || document.firstRoot != -1) return false
-        } else if (document.firstRoot != 0) return false
-        for (index in 0 until count) {
-            val node = document.nodeAt(index)
-            if (node.parentIndex != -1 && node.parentIndex !in 0 until index) return false
-            if (node.firstChildIndex != -1 && node.firstChildIndex !in (index + 1) until count) return false
-            if (node.nextSiblingIndex != -1 && node.nextSiblingIndex !in (index + 1) until count) return false
-            if (node.attributeCount == 0 && node.firstAttributeIndex != -1) return false
-            if (node.attributeCount > 0 && node.firstAttributeIndex < 0) return false
-            if (node.firstAttributeIndex >= 0 && node.firstAttributeIndex + node.attributeCount > document.attributeCount) return false
-            var child = node.firstChildIndex
-            while (child >= 0) {
-                if (child >= count || document.nodeAt(child).parentIndex != index) return false
-                child = document.nodeAt(child).nextSiblingIndex
-            }
+/** Complete-wire oracle preserves CR according to which terminal frame was consumed. */
+private fun httpOracle(wire: ByteArray): ByteArray? {
+    if (wire.size < 4 || wire[0] != 'G'.code.toByte() || wire[1] != 'E'.code.toByte()
+        || wire[2] != 'T'.code.toByte() || wire[3] != ' '.code.toByte()
+    ) return null
+    val end = when {
+        wire.size >= 6 && wire[wire.lastIndex - 1] == '\r'.code.toByte() && wire.last() == '\n'.code.toByte() -> wire.size - 2
+        wire.size >= 5 && wire.last() == '\n'.code.toByte() -> {
+            val beforeLf = wire.size - 1
+            if (beforeLf > 4 && wire[beforeLf - 1] == '\r'.code.toByte()) beforeLf - 1 else beforeLf
         }
-        return true
+        else -> -1
     }
+    if (end <= 4) return null
+    val address = wire.copyOfRange(4, end)
+    return address.takeIf { bytes -> bytes.all { it.toUByte().toInt() in 0x21..0x7e } }
+}
 
-    /** Complete-wire oracle preserves CR according to which terminal frame was consumed. */
-    private fun httpOracle(wire: ByteArray): ByteArray? {
-        if (wire.size < 4 || wire[0] != 'G'.code.toByte() || wire[1] != 'E'.code.toByte()
-            || wire[2] != 'T'.code.toByte() || wire[3] != ' '.code.toByte()
-        ) return null
-        val end = when {
-            wire.size >= 6 && wire[wire.lastIndex - 1] == '\r'.code.toByte() && wire.last() == '\n'.code.toByte() -> wire.size - 2
-            wire.size >= 5 && wire.last() == '\n'.code.toByte() -> {
-                val beforeLf = wire.size - 1
-                if (beforeLf > 4 && wire[beforeLf - 1] == '\r'.code.toByte()) beforeLf - 1 else beforeLf
-            }
-            else -> -1
-        }
-        if (end <= 4) return null
-        val address = wire.copyOfRange(4, end)
-        return address.takeIf { bytes -> bytes.all { it.toUByte().toInt() in 0x21..0x7e } }
-    }
+private fun hex(value: ByteArray): String = value.joinToString("") { "%02x".format(it.toUByte().toInt()) }
 
-    private fun hex(value: ByteArray): String = value.joinToString("") { "%02x".format(it.toUByte().toInt()) }
+fun buildSuite(): Suite {
+    val suite = Suite()
 
-    @Test
-    fun sharedHttpHtmlAndExchangeFixturesReplayExactly() {
+    suite.add("historical-web/sharedHttpHtmlAndExchangeFixturesReplayExactly") {
         val root = fixtureRoot()
         val http = objectValue(required(root, "http-0.9"), "http-0.9")
         val requests = arrayValue(required(http, "requests"), "requests")
-        assertTrue(requests.isNotEmpty())
+        expect(requests.isNotEmpty()).toBeTrue()
         for (raw in requests) {
             val request = objectValue(raw, "request")
             val address = stringValue(required(request, "address"), "address").toByteArray(StandardCharsets.US_ASCII)
             val fixtureWire = decodeHex(stringValue(required(request, "wire_hex"), "wire_hex"))
             val canonical = ascii("GET ") + address + byteArrayOf('\r'.code.toByte(), '\n'.code.toByte())
-            assertContentEquals(canonical, Http09.encodeRequest(address))
-            assertContentEquals(address, Http09.parseRequest(fixtureWire))
+            expect((Http09.encodeRequest(address)).toList()).toBe(canonical.toList())
+            expect((Http09.parseRequest(fixtureWire)).toList()).toBe(address.toList())
         }
         val invalidAddresses = arrayValue(required(http, "invalid_addresses"), "invalid_addresses")
         val invalidRequests = arrayValue(required(http, "invalid_request_hex"), "invalid_request_hex")
         val responses = arrayValue(required(http, "responses"), "responses")
         val invalidResponses = arrayValue(required(http, "invalid_response_hex"), "invalid_response_hex")
-        assertTrue(invalidAddresses.isNotEmpty() && invalidRequests.isNotEmpty() && responses.isNotEmpty() && invalidResponses.isNotEmpty())
+        expect(invalidAddresses.isNotEmpty() && invalidRequests.isNotEmpty() && responses.isNotEmpty() && invalidResponses.isNotEmpty()).toBeTrue()
         for (raw in invalidAddresses) {
-            val error = kotlin.test.assertFailsWith<HistoricalWebException> {
+            val error = try {
                 Http09.encodeRequest(stringValue(raw, "invalid address").toByteArray(StandardCharsets.UTF_8))
+                throw BootstrapAssertionError("expected HistoricalWebException to be thrown")
+            } catch (caught: HistoricalWebException) {
+                caught
             }
-            assertEquals(HistoricalWebErrorKind.INVALID_ADDRESS, error.kind)
+            expect(error.kind).toBe(HistoricalWebErrorKind.INVALID_ADDRESS)
         }
         for (raw in invalidRequests) {
-            val error = kotlin.test.assertFailsWith<HistoricalWebException> {
+            val error = try {
                 Http09.parseRequest(decodeHex(stringValue(raw, "invalid request")))
+                throw BootstrapAssertionError("expected HistoricalWebException to be thrown")
+            } catch (caught: HistoricalWebException) {
+                caught
             }
-            assertEquals(HistoricalWebErrorKind.INVALID_REQUEST, error.kind)
+            expect(error.kind).toBe(HistoricalWebErrorKind.INVALID_REQUEST)
         }
         for (raw in responses) {
             val response = objectValue(raw, "response")
             val expected = stringValue(required(response, "body"), "body")
-            assertEquals(expected, Http09.decodeResponse(decodeHex(stringValue(required(response, "wire_hex"), "wire_hex"))))
+            expect(Http09.decodeResponse(decodeHex(stringValue(required(response, "wire_hex"), "wire_hex")))).toBe(expected)
         }
         for (raw in invalidResponses) {
-            val error = kotlin.test.assertFailsWith<HistoricalWebException> {
+            val error = try {
                 Http09.decodeResponse(decodeHex(stringValue(raw, "invalid response")))
+                throw BootstrapAssertionError("expected HistoricalWebException to be thrown")
+            } catch (caught: HistoricalWebException) {
+                caught
             }
-            assertEquals(HistoricalWebErrorKind.INVALID_RESPONSE, error.kind)
+            expect(error.kind).toBe(HistoricalWebErrorKind.INVALID_RESPONSE)
         }
 
         val htmlCases = arrayValue(required(root, "html-tags-1992"), "html-tags-1992")
-        assertTrue(htmlCases.isNotEmpty())
+        expect(htmlCases.isNotEmpty()).toBeTrue()
         for (raw in htmlCases) {
             val html = objectValue(raw, "html case")
             val document = HtmlTags1992.parse(stringValue(required(html, "source"), "source"))
-            assertTrue(validArena(document), "arena invalid in ${required(html, "id")}")
+            expect(validArena(document)).toBeTrue()
             assertTree(document, arrayValue(required(html, "tree"), "tree"))
         }
         val exchanges = arrayValue(required(root, "exchanges"), "exchanges")
-        assertTrue(exchanges.isNotEmpty())
+        expect(exchanges.isNotEmpty()).toBeTrue()
         for (raw in exchanges) {
             val exchange = objectValue(raw, "exchange")
             val address = stringValue(required(exchange, "address"), "address").toByteArray(StandardCharsets.US_ASCII)
-            assertContentEquals(address, Http09.parseRequest(decodeHex(stringValue(required(exchange, "request_hex"), "request_hex"))))
+            expect((Http09.parseRequest(decodeHex(stringValue(required(exchange, "request_hex"), "request_hex")))).toList()).toBe(address.toList())
             val body = Http09.decodeResponse(decodeHex(stringValue(required(exchange, "response_hex"), "response_hex")))
             assertTree(HtmlTags1992.parse(body), arrayValue(required(exchange, "tree"), "tree"))
         }
+        Verdict.Pass
     }
 
-    @Test
-    fun allUtf16CodeUnitsAdmitExactlyWhenNotIsolatedSurrogates() {
+    suite.add("historical-web/allUtf16CodeUnitsAdmitExactlyWhenNotIsolatedSurrogates") {
         for (value in 0..0xffff) {
             val unit = value.toChar()
             val input = String(charArrayOf(unit))
             if (Character.isSurrogate(unit)) {
-                val error = kotlin.test.assertFailsWith<HistoricalWebException> { HtmlTags1992.parse(input) }
-                assertEquals(HistoricalWebErrorKind.INVALID_UNICODE, error.kind)
-                assertEquals(0, error.offset)
+                val error = try {
+                    HtmlTags1992.parse(input)
+                    throw BootstrapAssertionError("expected HistoricalWebException to be thrown")
+                } catch (caught: HistoricalWebException) {
+                    caught
+                }
+                expect(error.kind).toBe(HistoricalWebErrorKind.INVALID_UNICODE)
+                expect(error.offset).toBe(0)
             } else {
                 val parsed = HtmlTags1992.parse(input)
-                assertEquals(1, parsed.rootCount)
-                assertEquals(input, parsed.nodeAt(parsed.firstRoot).text)
+                expect(parsed.rootCount).toBe(1)
+                expect(parsed.nodeAt(parsed.firstRoot).text).toBe(input)
             }
         }
-        assertEquals("\u0000😀", HtmlTags1992.parse("\u0000😀").nodeAt(0).text)
+        expect(HtmlTags1992.parse("\u0000😀").nodeAt(0).text).toBe("\u0000😀")
+        Verdict.Pass
     }
 
-    @Test
-    fun allResponseOctetsCheckUnsignedAsciiAdmission() {
+    suite.add("historical-web/allResponseOctetsCheckUnsignedAsciiAdmission") {
         for (value in 0..255) {
             val bytes = byteArrayOf(value.toByte())
             if (value <= 0x7f) {
-                assertEquals(value.toChar().toString(), Http09.decodeResponse(bytes))
+                expect(Http09.decodeResponse(bytes)).toBe(value.toChar().toString())
             } else {
-                val error = kotlin.test.assertFailsWith<HistoricalWebException> { Http09.decodeResponse(bytes) }
-                assertEquals(HistoricalWebErrorKind.INVALID_RESPONSE, error.kind)
-                assertEquals(0, error.offset)
+                val error = try {
+                    Http09.decodeResponse(bytes)
+                    throw BootstrapAssertionError("expected HistoricalWebException to be thrown")
+                } catch (caught: HistoricalWebException) {
+                    caught
+                }
+                expect(error.kind).toBe(HistoricalWebErrorKind.INVALID_RESPONSE)
+                expect(error.offset).toBe(0)
             }
         }
+        Verdict.Pass
     }
 
-    @Test
-    fun exhaustiveRequestPayloadAndTerminatorPairsMatchCompleteWireOracle() {
+    suite.add("historical-web/exhaustiveRequestPayloadAndTerminatorPairsMatchCompleteWireOracle") {
         var checked = 0
         for (length in 0..2) {
             val wordCount = 1 shl (8 * length)
@@ -255,21 +274,22 @@ class HistoricalWebAssuranceTest {
                     val expected = httpOracle(wire)
                     try {
                         val actual = Http09.parseRequest(wire)
-                        assertNotNull(expected, "unexpected accept ${hex(wire)}")
-                        assertContentEquals(expected, actual)
+                        expect(expected).toBeNotNull()
+                        expected!!  // smart-cast to non-null, as assertNotNull did
+                        expect(actual.toList()).toBe(expected.toList())
                     } catch (error: HistoricalWebException) {
-                        assertNull(expected, "unexpected rejection ${hex(wire)}")
-                        assertEquals(HistoricalWebErrorKind.INVALID_REQUEST, error.kind)
+                        expect(expected).toBeNull()
+                        expect(error.kind).toBe(HistoricalWebErrorKind.INVALID_REQUEST)
                     }
                     checked++
                 }
             }
         }
-        assertEquals(131586, checked)
+        expect(checked).toBe(131586)
+        Verdict.Pass
     }
 
-    @Test
-    fun seededPropertiesCoverArbitraryWiresAndGuaranteedValidAddresses() {
+    suite.add("historical-web/seededPropertiesCoverArbitraryWiresAndGuaranteedValidAddresses") {
         val arbitrary = checkProperty(
             0x48454211uL,
             bytes(0, 48),
@@ -291,10 +311,10 @@ class HistoricalWebAssuranceTest {
         checkProperty(0x48454213uL, addresses, Options(numTests = 400)) { address ->
             Http09.parseRequest(Http09.encodeRequest(address)).contentEquals(address)
         }.assertPassed()
+        Verdict.Pass
     }
 
-    @Test
-    fun deterministicFuzzUsesFullWireHttpOracleAndSemanticArenaEdges() {
+    suite.add("historical-web/deterministicFuzzUsesFullWireHttpOracleAndSemanticArenaEdges") {
         val seeds = listOf(
             ascii("GET /x\r\n"),
             ascii("<UL><LI>a<LI>b</UL>"),
@@ -321,74 +341,96 @@ class HistoricalWebAssuranceTest {
             if (document.nodeCount > document.rootCount) handle.edge("html:children")
             check(validArena(document)) { "invalid arena" }
         }
-        assertTrue(report.isClean, report.toString())
-        assertEquals(2500, report.iterations)
-        assertEquals(CoverageTier.CALLER_REPORTED, report.coverageTier)
+        expect(report.isClean).toBeTrue()
+        expect(report.iterations).toBe(2500)
+        expect(report.coverageTier).toBe(CoverageTier.CALLER_REPORTED)
+        Verdict.Pass
     }
 
-    @Test
-    fun htmlCollectionsCannotBeMutatedThroughJvmMutableListCasts() {
+    suite.add("historical-web/htmlCollectionsCannotBeMutatedThroughJvmMutableListCasts") {
         val document = HtmlTags1992.parse("<A HREF=x>body</A>")
         val mutableNodes = document.nodes as MutableList<HtmlNode>
         val mutableAttributes = document.attributes as MutableList<HtmlAttribute>
-        assertFailsWith<UnsupportedOperationException> { mutableNodes[0] = mutableNodes[0].copy(text = "changed") }
-        assertFailsWith<UnsupportedOperationException> { mutableNodes.add(mutableNodes[0]) }
-        assertFailsWith<UnsupportedOperationException> { mutableAttributes.clear() }
-        assertFailsWith<IndexOutOfBoundsException> { document.nodeAt(-1) }
-        assertFailsWith<IndexOutOfBoundsException> { document.attributeAt(document.attributeCount) }
+        expectThrown { mutableNodes[0] = mutableNodes[0].copy(text = "changed") }.toThrow<UnsupportedOperationException>()
+        expectThrown { mutableNodes.add(mutableNodes[0]) }.toThrow<UnsupportedOperationException>()
+        expectThrown { mutableAttributes.clear() }.toThrow<UnsupportedOperationException>()
+        expectThrown { document.nodeAt(-1) }.toThrow<IndexOutOfBoundsException>()
+        expectThrown { document.attributeAt(document.attributeCount) }.toThrow<IndexOutOfBoundsException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun ownershipAnchorRawTextScopesAndDeepMalformedEndsStayValid() {
+    suite.add("historical-web/ownershipAnchorRawTextScopesAndDeepMalformedEndsStayValid") {
         val source = "\u0000😀prefix<TITLE>head</TITLE>suffix<A NAME HREF=/index NAME='' TYPE=x HREF=/ignored>left<!-- c --><unknown>right</A>"
         val document = HtmlTags1992.parse(source)
-        assertTrue(validArena(document))
-        assertEquals("\u0000😀prefix", document.nodeAt(document.firstRoot).text)
+        expect(validArena(document)).toBeTrue()
+        expect(document.nodeAt(document.firstRoot).text).toBe("\u0000😀prefix")
         val anchor = document.nodes.first { it.kind == HtmlNodeKind.ELEMENT && it.tag == "a" }
-        assertEquals(3, anchor.attributeCount)
-        assertNull(document.attributeAt(anchor.firstAttributeIndex).value)
-        assertEquals("/index", document.attributeAt(anchor.firstAttributeIndex + 1).value)
-        assertEquals("x", document.attributeAt(anchor.firstAttributeIndex + 2).value)
-        assertEquals("leftright", document.nodeAt(anchor.firstChildIndex).text)
+        expect(anchor.attributeCount).toBe(3)
+        expect(document.attributeAt(anchor.firstAttributeIndex).value).toBeNull()
+        expect(document.attributeAt(anchor.firstAttributeIndex + 1).value).toBe("/index")
+        expect(document.attributeAt(anchor.firstAttributeIndex + 2).value).toBe("x")
+        expect(document.nodeAt(anchor.firstChildIndex).text).toBe("leftright")
 
         val raw = HtmlTags1992.parse("<TITLE>pre</TITLE>prefix<XMP>é😀</XMP>tail<LISTING>水</LISTING>end<PLAINTEXT>🛰")
-        assertTrue(validArena(raw))
+        expect(validArena(raw)).toBeTrue()
         for ((tag, text) in listOf("xmp" to "é😀", "listing" to "水", "plaintext" to "🛰")) {
             val element = raw.nodes.first { it.kind == HtmlNodeKind.ELEMENT && it.tag == tag }
-            assertEquals(text, raw.nodeAt(element.firstChildIndex).text)
-            assertEquals(-1, raw.nodeAt(element.firstChildIndex).nextSiblingIndex)
+            expect(raw.nodeAt(element.firstChildIndex).text).toBe(text)
+            expect(raw.nodeAt(element.firstChildIndex).nextSiblingIndex).toBe(-1)
         }
 
         val depth = 12000
         val deepSource = "<ADDRESS>".repeat(depth) + "x</A></A>" + "</ADDRESS>".repeat(depth)
         val deep = HtmlTags1992.parse(deepSource)
-        assertEquals(depth + 1, deep.nodeCount)
-        assertTrue(validArena(deep))
-        assertEquals("x", deep.nodeAt(deep.nodeCount - 1).text)
+        expect(deep.nodeCount).toBe(depth + 1)
+        expect(validArena(deep)).toBeTrue()
+        expect(deep.nodeAt(deep.nodeCount - 1).text).toBe("x")
 
         val scopes = HtmlTags1992.parse("<UL><LI>outer<MENU><LI>inner</MENU><LI>next</UL><DL><DT>a<DL><DD>b<DT>c</DL><DD>d</DL>")
-        assertTrue(validArena(scopes))
-        assertEquals(7, scopes.nodes.count { it.kind == HtmlNodeKind.ELEMENT && it.tag in setOf("li", "dt", "dd") })
+        expect(validArena(scopes)).toBeTrue()
+        expect(scopes.nodes.count { it.kind == HtmlNodeKind.ELEMENT && it.tag in setOf("li", "dt", "dd") }).toBe(7)
+        Verdict.Pass
     }
 
-    @Test
-    fun exactDiagnosticsResponseBytesAndDefensiveByteSnapshots() {
-        val invalidAddress = kotlin.test.assertFailsWith<HistoricalWebException> { Http09.encodeRequest(byteArrayOf()) }
-        assertEquals(HistoricalWebErrorKind.INVALID_ADDRESS, invalidAddress.kind)
-        assertNull(invalidAddress.offset)
-        val mismatch = kotlin.test.assertFailsWith<HistoricalWebException> { Http09.parseRequest(ascii("GEt /x\n")) }
-        assertEquals(2, mismatch.offset)
-        val short = kotlin.test.assertFailsWith<HistoricalWebException> { Http09.parseRequest(ascii("GE")) }
-        assertEquals(2, short.offset)
-        assertEquals("A\u0000", Http09.decodeResponse(byteArrayOf(65, 0)))
+    suite.add("historical-web/exactDiagnosticsResponseBytesAndDefensiveByteSnapshots") {
+        val invalidAddress = try {
+            Http09.encodeRequest(byteArrayOf())
+            throw BootstrapAssertionError("expected HistoricalWebException to be thrown")
+        } catch (caught: HistoricalWebException) {
+            caught
+        }
+        expect(invalidAddress.kind).toBe(HistoricalWebErrorKind.INVALID_ADDRESS)
+        expect(invalidAddress.offset).toBeNull()
+        val mismatch = try {
+            Http09.parseRequest(ascii("GEt /x\n"))
+            throw BootstrapAssertionError("expected HistoricalWebException to be thrown")
+        } catch (caught: HistoricalWebException) {
+            caught
+        }
+        expect(mismatch.offset).toBe(2)
+        val short = try {
+            Http09.parseRequest(ascii("GE"))
+            throw BootstrapAssertionError("expected HistoricalWebException to be thrown")
+        } catch (caught: HistoricalWebException) {
+            caught
+        }
+        expect(short.offset).toBe(2)
+        expect(Http09.decodeResponse(byteArrayOf(65, 0))).toBe("A\u0000")
 
         val address = ascii("/snapshot")
         val encoded = Http09.encodeRequest(address)
         address[0] = '!'.code.toByte()
-        assertContentEquals(ascii("GET /snapshot\r\n"), encoded)
+        expect(encoded.toList()).toBe((ascii("GET /snapshot\r\n")).toList())
         val wire = ascii("GET /copy\n")
         val parsed = Http09.parseRequest(wire)
         wire[4] = '!'.code.toByte()
-        assertContentEquals(ascii("/copy"), parsed)
+        expect(parsed.toList()).toBe((ascii("/copy")).toList())
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

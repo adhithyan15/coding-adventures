@@ -1,7 +1,9 @@
-npm ci --prefix ..\test-bootstrap --silent
-npm run build --prefix ..\test-bootstrap
-cd ../fp-arithmetic && npm ci --quiet
-cd ../gpu-core && npm ci --quiet
-cd ../parallel-execution-engine && npm ci --quiet
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../fp-arithmetic --silent
+npm ci --prefix ../gpu-core --silent
+npm ci --prefix ../parallel-execution-engine --silent
 npm ci --quiet
-npx vitest run --coverage
+npm run build
+npm test

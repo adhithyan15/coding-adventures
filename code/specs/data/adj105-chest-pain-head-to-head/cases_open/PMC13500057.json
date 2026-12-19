@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13500057",
+ "license": "cc by",
+ "source_doi": "10.7759/cureus.113314",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 63-year-old male presented to the outpatient department with acute chest symptoms. The patient had complaints of chest pain, chest tightness, and shortness of breath for one day. There was no history of smoking or alcohol consumption and no known comorbidities. The patient was conscious, oriented to time and place, and dyspneic. On examination, the patient was found to have subcutaneous emphysema around the neck and chest progressing to the face and upper limbs, and crepitus extending from the face to the abdomen. Heart rate was recorded as 100 bpm, blood pressure 130/90 mmHg, and oxygen saturation was only 85% on room air, which improved to 98% when placed on 12L O2 via a non-rebreather mask (NRBM). The patient had no history of trauma, vomiting, or strenuous activity, and no binge alcohol intake.",
+ "ground_truth_excerpts": {
+  "acs": "Investigations, including electrocardiography (ECG), arterial blood gas (ABG), and complete blood count (CBC), were all found to be normal. The absence of ECG abnormalities and hemodynamic instability reduced the likelihood of pulmonary embolism. A diagnosis of spontaneous pneumomediastinum (Hamman’s syndrome) with subcutaneous emphysema was confirmed.",
+  "final_dx": "A diagnosis of spontaneous pneumomediastinum (Hamman’s syndrome) with subcutaneous emphysema was confirmed.",
+  "disposition": "The patient was managed with high-flow oxygen via an NRBM and was closely monitored for respiratory distress, with multidisciplinary consultation from Cardiothoracic and Vascular Surgery and Respiratory Medicine."
+ }
+}

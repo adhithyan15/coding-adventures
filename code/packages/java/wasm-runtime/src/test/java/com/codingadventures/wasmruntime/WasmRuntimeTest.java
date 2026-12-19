@@ -1,12 +1,9 @@
 package com.codingadventures.wasmruntime;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertSame;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+
+import static com.codingadventures.wasmruntime.Assertions.*;
 
 import com.codingadventures.wasmexecution.WasmExecution;
 import com.codingadventures.wasmleb128.WasmLeb128;
@@ -19,10 +16,9 @@ import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.atomic.AtomicReference;
-import org.junit.jupiter.api.Test;
 
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
 class WasmRuntimeTest {
-    @Test
     void loadsMinimalModule() {
         WasmRuntime runtime = new WasmRuntime();
         WasmModule module = runtime.load(buildMinimalWasm());
@@ -30,7 +26,6 @@ class WasmRuntimeTest {
         assertEquals(1, module.types.size());
     }
 
-    @Test
     void validatesParsedModule() {
         WasmRuntime runtime = new WasmRuntime();
         WasmModule module = runtime.load(buildMinimalWasm());
@@ -38,7 +33,6 @@ class WasmRuntimeTest {
         assertSame(module, runtime.validate(module).module());
     }
 
-    @Test
     void instantiatesMemoryAndDataSegments() {
         WasmRuntime runtime = new WasmRuntime();
         WasmModule module = new WasmModule();
@@ -52,7 +46,6 @@ class WasmRuntimeTest {
         assertEquals('i', instance.memory.loadI32_8u(257));
     }
 
-    @Test
     void resolvesFunctionImportsAndCallsExports() {
         WasmExecution.HostInterface host = new WasmExecution.HostInterface() {
             @Override
@@ -86,13 +79,11 @@ class WasmRuntimeTest {
         assertEquals(List.of(42), runtime.call(instance, "double", List.of(21)));
     }
 
-    @Test
     void loadAndRunExecutesExportedFunction() {
         WasmRuntime runtime = new WasmRuntime();
         assertEquals(List.of(42), runtime.loadAndRun(buildAnswerWasm(), "answer", List.of()));
     }
 
-    @Test
     void startFunctionRunsDuringInstantiation() {
         WasmRuntime runtime = new WasmRuntime();
         WasmModule module = new WasmModule();
@@ -107,7 +98,6 @@ class WasmRuntimeTest {
         assertEquals(99, instance.globals.get(0).value());
     }
 
-    @Test
     void throwsForMissingOrNonFunctionExport() {
         WasmRuntime runtime = new WasmRuntime();
         WasmRuntime.WasmInstance emptyInstance = runtime.instantiate(new WasmModule());
@@ -122,7 +112,6 @@ class WasmRuntimeTest {
         assertThrows(WasmExecution.TrapError.class, () -> runtime.call(instance, "memory", List.of()));
     }
 
-    @Test
     void preservesHostReferenceOnInstance() {
         WasmRuntime.WasiStub wasi = new WasmRuntime.WasiStub();
         WasmRuntime runtime = new WasmRuntime(wasi);
@@ -132,7 +121,6 @@ class WasmRuntimeTest {
         assertNull(new WasmRuntime().instantiate(new WasmModule()).host);
     }
 
-    @Test
     void instantiatesImportedMemoryTableAndGlobal() {
         WasmExecution.LinearMemory importedMemory = new WasmExecution.LinearMemory(1);
         WasmExecution.Table importedTable = new WasmExecution.Table(1);
@@ -169,7 +157,6 @@ class WasmRuntimeTest {
         assertEquals(WasmExecution.i32(7), instance.globals.get(0));
     }
 
-    @Test
     void wasiFdWriteCapturesStdoutAndByteCount() {
         AtomicReference<String> stdout = new AtomicReference<>("");
         WasmRuntime.WasiStub wasi = new WasmRuntime.WasiStub(
@@ -207,7 +194,6 @@ class WasmRuntimeTest {
         assertEquals(5, memory.loadI32(nwrittenPtr));
     }
 
-    @Test
     void wasiFdReadCopiesStdinIntoMemory() {
         WasmRuntime.WasiStub wasi = new WasmRuntime.WasiStub(
                 new WasmRuntime.WasiConfig(
@@ -244,7 +230,6 @@ class WasmRuntimeTest {
         assertEquals('c', memory.loadI32_8u(bufPtr + 2));
     }
 
-    @Test
     void procExitErrorCarriesExitCode() {
         WasmRuntime.ProcExitError error = assertThrows(
                 WasmRuntime.ProcExitError.class,
@@ -257,7 +242,6 @@ class WasmRuntimeTest {
         assertEquals(42, error.exitCode);
     }
 
-    @Test
     void systemClockAndRandomProvideConcreteImplementations() {
         WasmRuntime.SystemClock clock = new WasmRuntime.SystemClock();
         long realtime = clock.realtimeNs();
@@ -319,5 +303,32 @@ class WasmRuntimeTest {
             output.writeBytes(part);
         }
         return output.toByteArray();
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 registration (one case per former @Test method)
+    // =========================================================================
+
+    static void register(Suite suite) {
+        addCase(suite, "loadsMinimalModule", () -> new WasmRuntimeTest().loadsMinimalModule());
+        addCase(suite, "validatesParsedModule", () -> new WasmRuntimeTest().validatesParsedModule());
+        addCase(suite, "instantiatesMemoryAndDataSegments", () -> new WasmRuntimeTest().instantiatesMemoryAndDataSegments());
+        addCase(suite, "resolvesFunctionImportsAndCallsExports", () -> new WasmRuntimeTest().resolvesFunctionImportsAndCallsExports());
+        addCase(suite, "loadAndRunExecutesExportedFunction", () -> new WasmRuntimeTest().loadAndRunExecutesExportedFunction());
+        addCase(suite, "startFunctionRunsDuringInstantiation", () -> new WasmRuntimeTest().startFunctionRunsDuringInstantiation());
+        addCase(suite, "throwsForMissingOrNonFunctionExport", () -> new WasmRuntimeTest().throwsForMissingOrNonFunctionExport());
+        addCase(suite, "preservesHostReferenceOnInstance", () -> new WasmRuntimeTest().preservesHostReferenceOnInstance());
+        addCase(suite, "instantiatesImportedMemoryTableAndGlobal", () -> new WasmRuntimeTest().instantiatesImportedMemoryTableAndGlobal());
+        addCase(suite, "wasiFdWriteCapturesStdoutAndByteCount", () -> new WasmRuntimeTest().wasiFdWriteCapturesStdoutAndByteCount());
+        addCase(suite, "wasiFdReadCopiesStdinIntoMemory", () -> new WasmRuntimeTest().wasiFdReadCopiesStdinIntoMemory());
+        addCase(suite, "procExitErrorCarriesExitCode", () -> new WasmRuntimeTest().procExitErrorCarriesExitCode());
+        addCase(suite, "systemClockAndRandomProvideConcreteImplementations", () -> new WasmRuntimeTest().systemClockAndRandomProvideConcreteImplementations());
+    }
+
+    /** Entry point: runs this class's cases on test-bootstrap's L0 runner. */
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

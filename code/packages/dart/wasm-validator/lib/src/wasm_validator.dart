@@ -33,6 +33,7 @@ enum ValidationErrorKind {
   stackHeightMismatch,
   returnTypeMismatch,
   callIndirectTypeMismatch,
+  unsupportedFeature,
 }
 
 class ValidationError implements Exception {
@@ -90,7 +91,9 @@ ValidatedModule validate(WasmModule module) {
   final indexSpaces = validateStructure(module);
   final funcLocals = <List<ValueType>>[];
 
-  for (var localFuncIndex = 0; localFuncIndex < module.code.length; localFuncIndex += 1) {
+  for (var localFuncIndex = 0;
+      localFuncIndex < module.code.length;
+      localFuncIndex += 1) {
     final funcIndex = indexSpaces.numImportedFuncs + localFuncIndex;
     funcLocals.add(
       validateFunction(
@@ -139,11 +142,13 @@ IndexSpaces validateStructure(WasmModule module) {
   _validateStartFunction(module, indexSpaces);
 
   for (final global in module.globals) {
-    validateConstExpr(global.initExpr, global.globalType.valueType, indexSpaces);
+    validateConstExpr(
+        global.initExpr, global.globalType.valueType, indexSpaces);
   }
 
   for (final element in module.elements) {
-    if (element.tableIndex != 0 || element.tableIndex >= indexSpaces.tableTypes.length) {
+    if (element.tableIndex != 0 ||
+        element.tableIndex >= indexSpaces.tableTypes.length) {
       throw ValidationError(
         ValidationErrorKind.invalidTableIndex,
         'Element segment references table index ${element.tableIndex}, but only ${indexSpaces.tableTypes.length} table(s) exist.',
@@ -151,6 +156,12 @@ IndexSpaces validateStructure(WasmModule module) {
     }
     validateConstExpr(element.offsetExpr, ValueType.i32, indexSpaces);
     for (final funcIndex in element.functionIndices) {
+      if (funcIndex == null) {
+        throw ValidationError(
+          ValidationErrorKind.unsupportedFeature,
+          'Element segment has an explicit null entry, which this MVP validator does not support.',
+        );
+      }
       _ensureIndex(
         funcIndex,
         indexSpaces.funcTypes.length,
@@ -161,7 +172,8 @@ IndexSpaces validateStructure(WasmModule module) {
   }
 
   for (final dataSegment in module.data) {
-    if (dataSegment.memoryIndex != 0 || dataSegment.memoryIndex >= indexSpaces.memoryTypes.length) {
+    if (dataSegment.memoryIndex != 0 ||
+        dataSegment.memoryIndex >= indexSpaces.memoryTypes.length) {
       throw ValidationError(
         ValidationErrorKind.invalidMemoryIndex,
         'Data segment references memory index ${dataSegment.memoryIndex}, but only ${indexSpaces.memoryTypes.length} memory/memories exist.',
@@ -303,7 +315,8 @@ List<ValueType> validateFunction({
           ValueType.i32,
           ValidationErrorKind.typeMismatch,
         );
-        final defaultTarget = _resolveLabelFrame(controlStack, instruction.defaultLabelIndex);
+        final defaultTarget =
+            _resolveLabelFrame(controlStack, instruction.defaultLabelIndex);
         final expectedTypes = _labelTypesFor(defaultTarget);
         for (final labelIndex in instruction.labelTable ?? const <int>[]) {
           final target = _resolveLabelFrame(controlStack, labelIndex);
@@ -434,7 +447,8 @@ List<ValueType> validateFunction({
         );
         break;
       case 'global.set':
-        final globalType = _resolveGlobalType(indexSpaces, instruction.globalIndex);
+        final globalType =
+            _resolveGlobalType(indexSpaces, instruction.globalIndex);
         if (!globalType.mutable) {
           throw ValidationError(
             ValidationErrorKind.immutableGlobalWrite,
@@ -463,6 +477,7 @@ List<ValueType> validateFunction({
 
   return funcLocals;
 }
+
 void validateConstExpr(
   Uint8List expr,
   ValueType expectedType,
@@ -489,7 +504,8 @@ void validateConstExpr(
           break;
         case 'global.get':
           final globalIndex = instruction.globalIndex ?? -1;
-          if (globalIndex < 0 || globalIndex >= indexSpaces.numImportedGlobals) {
+          if (globalIndex < 0 ||
+              globalIndex >= indexSpaces.numImportedGlobals) {
             throw ValidationError(
               ValidationErrorKind.initExprInvalid,
               'Constant expressions may only reference imported globals, but saw global $globalIndex.',
@@ -562,17 +578,22 @@ IndexSpaces _buildIndexSpaces(WasmModule module) {
         numImportedFuncs += 1;
         break;
       case ExternalKind.table:
-        tableTypes.add(entry.typeInfo as TableType);
+        tableTypes.add((entry.typeInfo as ImportTable).tableType);
         numImportedTables += 1;
         break;
       case ExternalKind.memory:
-        memoryTypes.add(entry.typeInfo as MemoryType);
+        memoryTypes.add((entry.typeInfo as ImportMemory).memoryType);
         numImportedMemories += 1;
         break;
       case ExternalKind.global:
-        globalTypes.add(entry.typeInfo as GlobalType);
+        globalTypes.add((entry.typeInfo as ImportGlobal).globalType);
         numImportedGlobals += 1;
         break;
+      case ExternalKind.tag:
+        throw ValidationError(
+          ValidationErrorKind.unsupportedFeature,
+          "Tag import '${entry.moduleName}.${entry.name}' is not supported by this MVP validator.",
+        );
     }
   }
 
@@ -618,6 +639,10 @@ void _validateExports(WasmModule module, IndexSpaces indexSpaces) {
       ExternalKind.table => indexSpaces.tableTypes.length,
       ExternalKind.memory => indexSpaces.memoryTypes.length,
       ExternalKind.global => indexSpaces.globalTypes.length,
+      ExternalKind.tag => throw ValidationError(
+          ValidationErrorKind.unsupportedFeature,
+          "Tag export '${exportEntry.name}' is not supported by this MVP validator.",
+        ),
     };
 
     if (exportEntry.index < 0 || exportEntry.index >= upperBound) {
@@ -705,7 +730,9 @@ void _applyByCategory(
         stack,
         frame,
         _repeatValueType(
-          _isComparisonInstruction(instruction.info.name) ? ValueType.i32 : ValueType.i64,
+          _isComparisonInstruction(instruction.info.name)
+              ? ValueType.i32
+              : ValueType.i64,
           instruction.info.stackPush,
         ),
       );
@@ -721,7 +748,9 @@ void _applyByCategory(
         stack,
         frame,
         _repeatValueType(
-          _isComparisonInstruction(instruction.info.name) ? ValueType.i32 : ValueType.f32,
+          _isComparisonInstruction(instruction.info.name)
+              ? ValueType.i32
+              : ValueType.f32,
           instruction.info.stackPush,
         ),
       );
@@ -737,7 +766,9 @@ void _applyByCategory(
         stack,
         frame,
         _repeatValueType(
-          _isComparisonInstruction(instruction.info.name) ? ValueType.i32 : ValueType.f64,
+          _isComparisonInstruction(instruction.info.name)
+              ? ValueType.i32
+              : ValueType.f64,
           instruction.info.stackPush,
         ),
       );
@@ -773,7 +804,8 @@ void _applyMemoryInstruction(
     );
   }
 
-  if (instruction.info.name == 'memory.size' || instruction.info.name == 'memory.grow') {
+  if (instruction.info.name == 'memory.size' ||
+      instruction.info.name == 'memory.grow') {
     final memIndex = instruction.memIndex ?? 0;
     if (memIndex != 0 || memIndex >= indexSpaces.memoryTypes.length) {
       throw ValidationError(
@@ -869,7 +901,8 @@ ValueType _resolveLocalType(List<ValueType> funcLocals, int? localIndex) {
   return funcLocals[index];
 }
 
-_ControlFrame _resolveLabelFrame(List<_ControlFrame> controlStack, int? labelIndex) {
+_ControlFrame _resolveLabelFrame(
+    List<_ControlFrame> controlStack, int? labelIndex) {
   final depth = labelIndex ?? -1;
   if (depth < 0 || depth >= controlStack.length) {
     throw ValidationError(
@@ -940,7 +973,8 @@ _StackValue _popAnyValue(List<_StackValue> stack, _ControlFrame frame) {
     return _unknown;
   }
   if (stack.isEmpty) {
-    throw ValidationError(ValidationErrorKind.stackUnderflow, 'Operand stack underflow.');
+    throw ValidationError(
+        ValidationErrorKind.stackUnderflow, 'Operand stack underflow.');
   }
   return stack.removeLast();
 }
@@ -963,7 +997,8 @@ void _pushValueType(
   _pushValue(stack, frame, valueType);
 }
 
-void _pushValue(List<_StackValue> stack, _ControlFrame frame, _StackValue value) {
+void _pushValue(
+    List<_StackValue> stack, _ControlFrame frame, _StackValue value) {
   stack.add(frame.unreachable ? _unknown : value);
 }
 
@@ -978,13 +1013,16 @@ void _markFrameUnreachable(_ControlFrame frame, List<_StackValue> stack) {
 
 _ControlFrame _currentFrame(List<_ControlFrame> controlStack) {
   if (controlStack.isEmpty) {
-    throw ValidationError(ValidationErrorKind.typeMismatch, 'Control stack underflow.');
+    throw ValidationError(
+        ValidationErrorKind.typeMismatch, 'Control stack underflow.');
   }
   return controlStack.last;
 }
 
 List<ValueType> _labelTypesFor(_ControlFrame frame) {
-  return frame.kind == _ControlFrameKind.loop ? frame.startTypes : frame.endTypes;
+  return frame.kind == _ControlFrameKind.loop
+      ? frame.startTypes
+      : frame.endTypes;
 }
 
 ValueType _memoryValueType(String name) {
@@ -995,10 +1033,16 @@ ValueType _memoryValueType(String name) {
 }
 
 int _naturalAlignment(String name) {
-  if (name == 'i32.load' || name == 'i32.store' || name == 'f32.load' || name == 'f32.store') {
+  if (name == 'i32.load' ||
+      name == 'i32.store' ||
+      name == 'f32.load' ||
+      name == 'f32.store') {
     return 2;
   }
-  if (name == 'i64.load' || name == 'i64.store' || name == 'f64.load' || name == 'f64.store') {
+  if (name == 'i64.load' ||
+      name == 'i64.store' ||
+      name == 'f64.load' ||
+      name == 'f64.store') {
     return 3;
   }
   if (name.contains('8')) return 0;
@@ -1059,20 +1103,21 @@ void _ensureIndex(
 }
 
 int _importTypeIndex(ImportEntry entry) {
-  if (entry.typeInfo is! int) {
+  final typeInfo = entry.typeInfo;
+  if (typeInfo is! ImportFunction) {
     throw ValidationError(
       ValidationErrorKind.invalidTypeIndex,
       "Import '${entry.moduleName}.${entry.name}' is not carrying a function type index.",
     );
   }
-  return entry.typeInfo as int;
+  return typeInfo.typeIndex;
 }
 
 bool _isValueType(int value) {
-  return value == ValueType.i32.code ||
-      value == ValueType.i64.code ||
-      value == ValueType.f32.code ||
-      value == ValueType.f64.code;
+  return value == ValueType.i32.byteTag ||
+      value == ValueType.i64.byteTag ||
+      value == ValueType.f32.byteTag ||
+      value == ValueType.f64.byteTag;
 }
 
 String _typeName(Object? value) {
@@ -1264,7 +1309,8 @@ class _CodeReader {
       offset: start,
       blockType: blockType,
       labelIndex: labelIndex,
-      labelTable: labelTable == null ? null : List<int>.unmodifiable(labelTable),
+      labelTable:
+          labelTable == null ? null : List<int>.unmodifiable(labelTable),
       defaultLabelIndex: defaultLabelIndex,
       funcIndex: funcIndex,
       typeIndex: typeIndex,
@@ -1323,7 +1369,8 @@ class _CodeReader {
 
   int _readSigned() {
     try {
-      final decoded = decodeSigned(bytes, offset: offset, maxBytes: 10, bitWidth: 64);
+      final decoded =
+          decodeSigned(bytes, offset: offset, maxBytes: 10, bitWidth: 64);
       offset += decoded.bytesRead;
       return decoded.value;
     } catch (error) {

@@ -1,0 +1,1 @@
+const N: u8 = 3; fn main() -> u8 { let c: u8 = 0; for i: u8 in 0..N + 2 { c = c + 1; } return c; }

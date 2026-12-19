@@ -16,7 +16,7 @@ import {
   inspectStaticFallback,
   resolveStaticRequest,
 } from "./web-quality.js";
-import { NOW_BUILDING_MAX_BYTES } from "../products/now-building-budget.ts";
+import { FACTORY_MAX_BYTES, NOW_BUILDING_MAX_BYTES } from "../products/now-building-budget.ts";
 
 describe("products web-quality targets", () => {
   it("hold the PF00 budgets: accessibility 1.0, performance 0.95, no script bytes", () => {
@@ -43,6 +43,13 @@ describe("products web-quality targets", () => {
     const target = productsTargets.find(t => t.id === "factory-now-building")!;
     expect(target.resources.total).toBeGreaterThanOrEqual(NOW_BUILDING_MAX_BYTES + 1024);
     expect(target.resources.total).toBeLessThanOrEqual(NOW_BUILDING_MAX_BYTES + 8 * 1024);
+  });
+
+  it("keeps the /factory/ ceiling just above the bound the products site proves", () => {
+    const target = productsTargets.find(t => t.id === "factory")!;
+    expect(target.performanceMinimum).toBe(0.97);
+    expect(target.resources.total).toBeGreaterThanOrEqual(FACTORY_MAX_BYTES + 1024);
+    expect(target.resources.total).toBeLessThanOrEqual(FACTORY_MAX_BYTES + 4 * 1024);
   });
 
   it("uses the shared harness: odd median-of-five sample count and a separate summary file", () => {

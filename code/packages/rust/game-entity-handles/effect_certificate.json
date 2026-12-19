@@ -1,0 +1,42 @@
+{
+  "schema_version": "ver24-effect-cert-v1",
+  "package": "rust/game-entity-handles",
+  "source_digest": "e9a47a4a8dcbf82514d64b43b02a1223c3eec994851ce1c2f10ef5240dffdc26",
+  "manifest_digest": "173c184d402c4619841f2420af37caf601230cc308eeb409b20061d0c4a9d285",
+  "declared_effects": [],
+  "entry_points": [
+    {
+      "name": "validate_entity_capacity",
+      "signature": "pub const fn validate_entity_capacity(capacity: usize) -> Result<bool, EntityError>",
+      "effects": []
+    },
+    {
+      "name": "validate_system_capacity",
+      "signature": "pub const fn validate_system_capacity(capacity: usize) -> Result<bool, EntityError>",
+      "effects": []
+    },
+    {
+      "name": "validate_entity_generation",
+      "signature": "pub const fn validate_entity_generation(generation: u32) -> Result<bool, EntityError>",
+      "effects": []
+    },
+    {
+      "name": "validate_entity_slot",
+      "signature": "pub const fn validate_entity_slot(slot: u32, capacity: usize) -> Result<bool, EntityError>",
+      "effects": []
+    },
+    {
+      "name": "validate_system_interval",
+      "signature": "pub const fn validate_system_interval(interval_ticks: u32) -> Result<bool, EntityError>",
+      "effects": []
+    },
+    {
+      "name": "validate_system_due",
+      "signature": "pub const fn validate_system_due( tick: u64, interval_ticks: u32, phase_ticks: u32, ) -> Result<bool, EntityError>",
+      "effects": []
+    }
+  ],
+  "unconditional_roots": [],
+  "banned_construct_exceptions": [],
+  "label": "proved"
+}

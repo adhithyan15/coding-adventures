@@ -1,0 +1,1 @@
+fn high_nibble(x: u8) -> u4 { let hi: u4 = (x & 0xF0) >> 4; return hi; } fn main() -> u8 { return high_nibble(0xAB); }

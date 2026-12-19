@@ -12,7 +12,15 @@
 use nib_wasm_compiler::compile_source;
 use wasm_runtime::WasmRuntime;
 
+/// NIB00 N11: every program declares a `main`.  These tests exercise one
+/// function `f`, so each program gets an empty `main` appended.
+fn with_main(source: &str) -> String {
+    format!("{source} fn main() {{ }}")
+}
+
 fn run(source: &str, entry: &str) -> i64 {
+    let source = with_main(source);
+    let source = source.as_str();
     let result = compile_source(source).unwrap_or_else(|e| panic!("{source}: {e}"));
     WasmRuntime::new()
         .load_and_run(&result.binary, entry, &[])
@@ -58,8 +66,10 @@ fn bcd_wrapping_add_is_refused() {
     // `+%` is not defined on `bcd` (NIB00 N3, `nib.E03-operator-type`).  This
     // test used to assert that a bcd `+%` wraps at 256, a behaviour the
     // language does not have: the checker refuses the program.
-    let err = compile_source("fn f() -> bcd { let a: bcd = 9; return a +% 9; }")
-        .expect_err("bcd +% must be refused");
+    let err = compile_source(&with_main(
+        "fn f() -> bcd { let a: bcd = 9; return a +% 9; }",
+    ))
+    .expect_err("bcd +% must be refused");
     assert!(err.to_string().contains("nib.E03-operator-type"), "{err}");
 }
 

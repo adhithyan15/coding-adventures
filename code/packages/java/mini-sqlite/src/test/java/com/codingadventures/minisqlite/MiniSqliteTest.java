@@ -1,21 +1,20 @@
 package com.codingadventures.minisqlite;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+
+import static com.codingadventures.minisqlite.Assertions.*;
 
 import java.util.List;
-import org.junit.jupiter.api.Test;
 
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
 class MiniSqliteTest {
-    @Test
     void exposesDbApiStyleConstants() {
         assertEquals("2.0", MiniSqlite.API_LEVEL);
         assertEquals(1, MiniSqlite.THREADSAFETY);
         assertEquals("qmark", MiniSqlite.PARAMSTYLE);
     }
 
-    @Test
     void createsInsertsAndSelectsRows() {
         var conn = MiniSqlite.connect(":memory:");
         conn.execute("CREATE TABLE users (id INTEGER, name TEXT, active BOOLEAN)");
@@ -32,7 +31,6 @@ class MiniSqliteTest {
         assertEquals("Carol", rows.get(1).get(0));
     }
 
-    @Test
     void fetchesIncrementally() {
         var conn = MiniSqlite.connect(":memory:");
         conn.execute("CREATE TABLE nums (n INTEGER)");
@@ -45,7 +43,6 @@ class MiniSqliteTest {
         assertNull(cursor.fetchone());
     }
 
-    @Test
     void updatesAndDeletesRows() {
         var conn = MiniSqlite.connect(":memory:");
         conn.execute("CREATE TABLE users (id INTEGER, name TEXT)");
@@ -66,7 +63,6 @@ class MiniSqliteTest {
         assertEquals("Bobby", rows.get(0).get(1));
     }
 
-    @Test
     void rollsBackAndCommitsSnapshots() {
         var conn = MiniSqlite.connect(":memory:");
         conn.execute("CREATE TABLE users (id INTEGER, name TEXT)");
@@ -81,9 +77,28 @@ class MiniSqliteTest {
         assertEquals(1, conn.execute("SELECT * FROM users").fetchall().size());
     }
 
-    @Test
     void rejectsFileBackedConnections() {
         var error = assertThrows(MiniSqlite.MiniSqliteException.class, () -> MiniSqlite.connect("app.db"));
         assertEquals("NotSupportedError", error.kind());
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 registration (one case per former @Test method)
+    // =========================================================================
+
+    static void register(Suite suite) {
+        addCase(suite, "exposesDbApiStyleConstants", () -> new MiniSqliteTest().exposesDbApiStyleConstants());
+        addCase(suite, "createsInsertsAndSelectsRows", () -> new MiniSqliteTest().createsInsertsAndSelectsRows());
+        addCase(suite, "fetchesIncrementally", () -> new MiniSqliteTest().fetchesIncrementally());
+        addCase(suite, "updatesAndDeletesRows", () -> new MiniSqliteTest().updatesAndDeletesRows());
+        addCase(suite, "rollsBackAndCommitsSnapshots", () -> new MiniSqliteTest().rollsBackAndCommitsSnapshots());
+        addCase(suite, "rejectsFileBackedConnections", () -> new MiniSqliteTest().rejectsFileBackedConnections());
+    }
+
+    /** Entry point: runs this class's cases on test-bootstrap's L0 runner. */
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        register(suite);
+        System.exit(L0Runner.runMain(suite, args));
     }
 }

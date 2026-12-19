@@ -1,0 +1,39 @@
+{
+ "batches_equal": true,
+ "bit_identical": true,
+ "code": [
+  "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+  "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+  "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+  "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad"
+ ],
+ "code_equal": true,
+ "data": [
+  {
+   "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+   "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+   "real_silver.jsonl.gz": "47cb211b52245c7d3c7ebca30a018cdd14cbba9804372a364bf6001410a388a5",
+   "template.jsonl.gz": "85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e"
+  },
+  {
+   "phee_train.jsonl.gz": "dd9f24c71220881548762c52bc5246b52e0fbf8de2ea7d3dd34335b7353cd235",
+   "real_naranjo.jsonl.gz": "f115b160b0e86254c6d5c5f83f64b0f3033af835f1efe468de03a484882bcb51",
+   "real_silver.jsonl.gz": "47cb211b52245c7d3c7ebca30a018cdd14cbba9804372a364bf6001410a388a5",
+   "template.jsonl.gz": "85ac989c2c2a9b2244075f1da077a81e9414aa6706b50a60caa98631bf02968e"
+  }
+ ],
+ "full_batches": "fcddf89fc30f2f4b60a1195b27fda5ab6f56daf55a189d307a1aad1e9e051683",
+ "full_weights": "e3f06deb221098a72d1fbb6dd1caf9238d2588af1c3f106dc6336c72f8b63e04",
+ "replay_batches": "fcddf89fc30f2f4b60a1195b27fda5ab6f56daf55a189d307a1aad1e9e051683",
+ "replay_weights": "e3f06deb221098a72d1fbb6dd1caf9238d2588af1c3f106dc6336c72f8b63e04",
+ "schedule_steps": [
+  4500,
+  4500
+ ],
+ "seed": [
+  0,
+  0
+ ],
+ "step": 150,
+ "weights_equal": true
+}

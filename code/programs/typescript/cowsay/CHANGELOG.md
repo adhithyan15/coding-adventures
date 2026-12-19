@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Migrated off Vitest onto Node's built-in test runner plus `@coding-adventures/test-bootstrap` (spec B06 Phase 1). `vitest.config.ts` was not present; `tests/resolve-ts.mjs` added.
+- Moved `cow-path.test.ts` to `tests/cow-path.test.ts`; all 35 test cases kept (35 before, 35 after). `cow-path.ts` line coverage 100%.
+- BUILD runs `npm test`; added `BUILD_windows`.
+
 ### Security
 
 - **`-f` / `--file` can no longer read `.cow` files outside the cows directory

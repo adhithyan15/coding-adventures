@@ -13,6 +13,10 @@
 //! `"value":40`-style substring could spuriously match the leading digits of a longer number. The adjacent
 //! form is collision-proof.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -23,13 +27,6 @@ fn shipped_md_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/maintenance-dose.adj")
         .canonicalize()
         .expect("shipped maintenance-dose.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_md_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

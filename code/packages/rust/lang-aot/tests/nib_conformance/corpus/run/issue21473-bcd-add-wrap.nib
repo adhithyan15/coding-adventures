@@ -1,0 +1,1 @@
+fn main() -> bcd { let a: bcd = 9; let b: bcd = 1; let c: bcd = a + b; return c; }

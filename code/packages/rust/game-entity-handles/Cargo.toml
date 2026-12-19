@@ -1,0 +1,32 @@
+[package]
+name = "game-entity-handles"
+version = "0.1.0"
+edition = "2021"
+description = "GBL-053: Pure Tier 0 ABA-safe generational entity handle allocator, dense sparse-set component store, and deterministic tick-order scheduler"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+
+[dev-dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

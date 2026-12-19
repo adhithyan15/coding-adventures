@@ -50,6 +50,12 @@ describe("product model", () => {
   it("requires limitations below Live", () => {
     expect(() => parseProductModel({ ...raw("kiln"), limitations: [] })).toThrow(/non-empty for status Prototype/);
     expect(() => parseProductModel({ ...raw("lattice"), limitations: [] })).not.toThrow();
+    const stamp = { sha: "338e8379456", date: "2026-12-14" };
+    expect(parseProductModel({ ...raw("lattice"), measuredAt: stamp }).measuredAt).toEqual(stamp);
+    expect(() => parseProductModel({ ...raw("lattice"), measuredAt: { ...stamp, by: "me" } })).toThrow(/measuredAt has unknown key|measuredAt/);
+    expect(() => parseProductModel({ ...raw("lattice"), measuredAt: { sha: "338E837", date: stamp.date } })).toThrow(/sha must be 7 to 40 lowercase hex/);
+    expect(() => parseProductModel({ ...raw("lattice"), measuredAt: { sha: stamp.sha, date: "14/12/2026" } })).toThrow(/date must be YYYY-MM-DD/);
+    expect(() => parseProductModel({ ...raw("lattice"), measuredAt: { sha: stamp.sha, date: "2026-11-29" } })).toThrow(/earlier than the seed snapshot/);
   });
 
   it("rejects unsafe links, paths and unknown fields", () => {
@@ -120,7 +126,7 @@ describe("renderer", () => {
     for (const id of ["why", "how", "try-it", "evidence", "not-done", "lego", "timeline", "source", "posts"]) {
       expect(page).toContain(`id="${id}-title"`);
     }
-    expect(page).toContain("As of <code>c4b6c10cded</code>");
+    expect(page).toContain(`As of <a href="https://github.com/adhithyan15/coding-adventures/commit/${kiln.measuredAt.sha}"><code>${kiln.measuredAt.sha}</code></a>`);
     expect(page.split('id="why"')[0].match(/Evidence: <\/span>Tested/g)).toHaveLength(1); // hero shows each badge once
     expect(page).toContain("Built with <a");
     expect(page).not.toContain("<script");
@@ -141,7 +147,7 @@ describe("renderer", () => {
   it("groups the catalog by all seven product lines", () => {
     const page = renderCatalog(models, css);
     for (const line of LINES) expect(page).toContain(`id="line-${lineId(line.name)}"`);
-    expect(page.match(/class="card"/g)).toHaveLength(models.length);
+    expect(page.match(/class="card card-[a-z]+"/g)).toHaveLength(models.length);
     expect(page).toContain('href="/coding-adventures/products/kiln/"');
     expect(page).not.toContain("No product page yet");
     // A product that has a page must never be listed as still in progress.
@@ -203,7 +209,7 @@ describe("status badges and key (WCAG 1.4.1)", () => {
       const model = models.find(item => item.status === status) ?? { ...kiln, status };
       const page = renderProductPage(model, models, "");
       const glyph = STATUS_GLYPHS[status];
-      expect(page).toContain(`<li class="badge status status-${status.toLowerCase()}"><span class="status-glyph" aria-hidden="true">${glyph}</span><span class="sr-only">Status: </span>${status}</li>`);
+      expect(page).toContain(`<p class="hero-status-word"><span class="status-glyph" aria-hidden="true">${glyph}</span><span class="sr-only">Status: </span>${status}</p>`);
       seen.add(glyph);
     }
     expect(seen.size).toBe(STATUSES.length);
@@ -243,8 +249,9 @@ describe("at a glance strip", () => {
 
   it("shows the status, a count per evidence kind, the known gaps and when it was measured", () => {
     const html = strip(page0(kiln));
-    expect(html).toContain('class="status-glyph" aria-hidden="true"');
-    expect(html).toContain(">Status</span>");
+    // The status now leads the hero (see "status-first hero"); it must not repeat here.
+    expect(html).not.toContain("status-glyph");
+    expect(html).not.toContain(">Status</span>");
     const kinds = [...new Set(kiln.evidence.map(e => e.badge))];
     for (const kind of kinds) {
       const count = kiln.evidence.filter(e => e.badge === kind).length;
@@ -252,15 +259,39 @@ describe("at a glance strip", () => {
     }
     expect(html.match(/glance-label">[^<]*<span class="sr-only"> evidence/g)).toHaveLength(kinds.length);
     expect(html).toContain(`<strong class="glance-value">${kiln.limitations.length}</strong><span class="glance-label">known ${kiln.limitations.length === 1 ? "gap" : "gaps"}`);
-    expect(html).toContain(`${MEASURED_AT.date}</strong><span class="glance-label">Measured at <code>${MEASURED_AT.sha}</code>`);
+    expect(html).toContain(`${kiln.measuredAt.date}</strong><span class="glance-label">Measured at <code>${kiln.measuredAt.sha}</code>`);
+  });
+
+  it("stamps each page with its own measurement, falling back to the seed snapshot", () => {
+    // Kiln was re-measured in the third pass; Lattice still rests on the seed numbers.
+    const lattice = models.find(m => m.slug === "lattice")!;
+    expect(raw("lattice").measuredAt).toBeUndefined();
+    expect(lattice.measuredAt).toEqual(MEASURED_AT);
+    expect(kiln.measuredAt.date > MEASURED_AT.date).toBe(true);
+    for (const model of [kiln, lattice]) {
+      const full = page0(model);
+      const page = strip(full);
+      expect(page).toContain(`${model.measuredAt.date}</strong><span class="glance-label">Measured at <code>${model.measuredAt.sha}</code>`);
+      expect(full).toContain(`<p class="asof">As of <a href="https://github.com/adhithyan15/coding-adventures/commit/${model.measuredAt.sha}"><code>${model.measuredAt.sha}</code></a>, ${model.measuredAt.date}.</p>`);
+    }
+  });
+
+  it("never stamps a page earlier than the newest work it cites", () => {
+    // A record that cites a pull request merged after its stamp was edited
+    // without being re-measured, so its "As of" line would understate it.
+    for (const model of models) {
+      for (const entry of model.timeline) {
+        expect(`${model.slug} #${entry.pr} ${entry.date}`).toBe(`${model.slug} #${entry.pr} ${entry.date <= model.measuredAt.date ? entry.date : `after ${model.measuredAt.date}`}`);
+      }
+    }
   });
 
   it("links every cell to a section that exists on the page", () => {
     for (const model of models) {
       const page = page0(model);
       for (const [, href] of strip(page).matchAll(/<a class="glance-link" href="([^"]+)"/g)) {
-        if (href.startsWith("#")) expect(page).toContain(`id="${href.slice(1)}"`);
-        else expect(href).toBe(`${BASE}/products/#status-key`);
+        expect(href.startsWith("#")).toBe(true);
+        expect(page).toContain(`id="${href.slice(1)}"`);
       }
     }
     const withGaps = strip(page0(kiln));
@@ -450,5 +481,238 @@ describe("screenshots (PF01 section 7)", () => {
   it("styles screenshots without inline styles", async () => {
     const css = await readFile(new URL("./products.css", import.meta.url), "utf8");
     expect(css).toMatch(/\.screenshot img \{[^}]*max-width: 100%;[^}]*height: auto/);
+  });
+});
+
+// ─── design pass B ────────────────────────────────────────────────────────
+
+const sheetText = await readFile(new URL("./products.css", import.meta.url), "utf8");
+const tokensText = await readFile(new URL("./tokens.lattice", import.meta.url), "utf8");
+const lowerStatus = (status: string): string => status.toLowerCase();
+
+describe("catalog: live now, counts and status-first cards", () => {
+  const page = renderCatalog(models, "");
+  const liveSection = page.match(/<section class="live-now"[\s\S]*?<\/section>/)![0];
+  const live = models.filter(model => model.status === "Live");
+
+  it("lists exactly the Live products, in catalog order, before the callouts and the key", () => {
+    const hrefs = [...liveSection.matchAll(/<li><a href="([^"]+)">([^<]*)<\/a><\/li>/g)];
+    expect(hrefs.map(m => m[1])).toEqual(live.map(model => `${BASE}/products/${model.slug}/`));
+    expect(hrefs.map(m => m[2])).toEqual(live.map(model => model.name));
+    expect(live.length).toBeGreaterThan(0);
+    expect(page.indexOf('class="live-now"')).toBeLessThan(page.indexOf('class="callout-row"'));
+    expect(page.indexOf('class="live-now"')).toBeLessThan(page.indexOf('id="status-key"'));
+    expect(page.indexOf('class="live-now"')).toBeLessThan(page.indexOf('class="line"'));
+  });
+
+  it("derives the status counts from the models, and they add up", () => {
+    let total = 0;
+    for (const status of STATUSES) {
+      const n = models.filter(model => model.status === status).length;
+      total += n;
+      const pill = `class="badge status status-${lowerStatus(status)}"><span class="status-glyph" aria-hidden="true">${STATUS_GLYPHS[status]}</span>${n} ${status}</li>`;
+      // A status nobody has right now gets no "0 Spec" pill.
+      if (n > 0) expect(liveSection).toContain(pill);
+      else expect(liveSection).not.toContain(`status-${lowerStatus(status)}"><span`);
+    }
+    expect(total).toBe(models.length);
+    // A catalog with one more Live product shows one more chip and a bigger count.
+    const extra = renderCatalog([...models, { ...kiln, slug: "zz-extra", name: "Zz Extra", status: "Live" } as ProductModel], "");
+    expect(extra).toContain(`${live.length + 1} Live</li>`);
+    expect(extra).toContain('<a href="/coding-adventures/products/zz-extra/">Zz Extra</a>');
+  });
+
+  it("shows a per-line count and breakdown computed from the line's products", () => {
+    for (const line of LINES) {
+      const items = models.filter(model => model.line === line.name);
+      const section = page.match(new RegExp(`<section class="line" aria-labelledby="line-${lineId(line.name)}">[\\s\\S]*?</h2>`))![0];
+      expect(section).toContain(`<span aria-hidden="true">${items.length}</span>`);
+    }
+    expect(page).toMatch(/<p class="line-meta muted">\d+ (live|ready|prototype|research|spec)/);
+  });
+
+  it("leads every card with its status word and glyph, a status class, and the pills last", () => {
+    for (const model of models) {
+      const lower = lowerStatus(model.status);
+      const start = page.indexOf(`<li class="card card-${lower}"><p class="card-status status-${lower}">`);
+      expect(start).toBeGreaterThan(-1);
+      const card = page.slice(start, page.indexOf("</li>", start));
+      expect(card).toContain(`${STATUS_GLYPHS[model.status]}</span><span class="sr-only">Status: </span>${model.status}</p>`);
+      expect(card.indexOf("card-status")).toBeLessThan(card.indexOf("<h3>"));
+      expect(card.indexOf('class="card-pitch"')).toBeLessThan(card.indexOf('class="badges"'));
+      expect(card).not.toContain("badge status"); // the status is the leading line, not a pill
+    }
+  });
+
+  it("styles the cards status-first, bottom-aligned and clamped, with callouts in a row", () => {
+    for (const status of STATUSES) expect(sheetText).toMatch(new RegExp(`\\.card-${lowerStatus(status)} \\{ border-top: 4px solid var\\(--`));
+    expect(sheetText).toMatch(/\.card \{[^}]*display: flex; flex-direction: column/);
+    expect(sheetText).toMatch(/\.card \.badges \{ margin-top: auto/);
+    expect(sheetText).toMatch(/\.card-pitch \{[^}]*-webkit-line-clamp: 3/);
+    expect(sheetText).toMatch(/@media \(min-width: 48rem\) \{ \.callout-row \{ grid-template-columns: 1fr 1fr; \} \}/);
+    expect(sheetText).toMatch(/\.live-chips a \{[^}]*border: 2px solid var\(--live\)/);
+  });
+
+  it("keeps the compact status key with all five statuses", () => {
+    expect(page.match(/<section class="status-key"[\s\S]*?<\/section>/)![0].match(/<li>/g)).toHaveLength(5);
+    expect(sheetText).toMatch(/\.status-key-list \{[^}]*font-size: 0\.875rem/);
+  });
+});
+
+describe("product hero: status panel", () => {
+  it("leads with the status word and glyph, its meaning and this record's own stamp", () => {
+    const lattice = models.find(m => m.slug === "lattice")!;
+    for (const model of [kiln, lattice, ...STATUSES.map(s => models.find(m => m.status === s)).filter(Boolean) as ProductModel[]]) {
+      const page = renderProductPage(model, models, "", undefined, null, fakeAssets(model));
+      const lower = lowerStatus(model.status);
+      expect(page).toContain(`<div class="hero-status status-${lower}">`);
+      const panel = page.match(/<div class="hero-status [\s\S]*?<\/div>/)![0];
+      expect(panel).toContain(`${STATUS_GLYPHS[model.status]}</span><span class="sr-only">Status: </span>${model.status}</p>`);
+      expect(panel).toContain(STATUS_MEANINGS[model.status]);
+      expect(panel).toContain(`Measured at <code>${model.measuredAt.sha}</code>, ${model.measuredAt.date}.`);
+      expect(page.indexOf("hero-status")).toBeLessThan(page.indexOf('class="glance"'));
+    }
+    // Per-record: Kiln's stamp differs from the seed snapshot Lattice still rests on.
+    expect(renderProductPage(kiln, models, "")).toContain(kiln.measuredAt.sha);
+    expect(kiln.measuredAt).not.toEqual(lattice.measuredAt);
+  });
+
+  it("states the status once in the hero and not again as a pill or glance cell", () => {
+    const page = renderProductPage(kiln, models, "");
+    const top = page.slice(0, page.indexOf('id="why"'));
+    expect(top.match(/status-glyph/g)).toHaveLength(1);
+    expect(top).not.toContain("badge status");
+    expect(page.match(/<section class="glance"[\s\S]*?<\/section>/)![0]).not.toContain("Status");
+  });
+
+  it("gives showcase pages the same panel and keeps their own hero structure", () => {
+    const showcase = models.find(model => model.showcase !== undefined)!;
+    const page = renderProductPage(showcase, models, "", undefined, null, fakeAssets(showcase));
+    expect(page).toContain('<header class="hero showcase">');
+    expect(page).toContain(`<div class="hero-status status-${lowerStatus(showcase.status)}">`);
+    expect(page).not.toContain('class="hero-grid"');
+  });
+
+  it("lays the hero out in two columns only from 48rem", () => {
+    expect(sheetText).toMatch(/\.hero-grid \{[^}]*grid-template-columns: minmax\(0, 1fr\)/);
+    expect(sheetText).toMatch(/@media \(min-width: 48rem\) \{ \.hero-grid \{ grid-template-columns: minmax\(0, 1\.6fr\) minmax\(0, 1fr\)/);
+  });
+});
+
+describe("try it: terminal blocks", () => {
+  it("says where the commands came from once per page, not under every command", () => {
+    const withCommands = models.filter(model => model.commands.length > 1);
+    expect(withCommands.length).toBeGreaterThan(0);
+    for (const model of models.filter(m => m.commands.length > 0)) {
+      const page = renderProductPage(model, models, "", undefined, null, fakeAssets(model));
+      expect(page.match(/Recorded by hand from the PF00 audit; CI does not run these commands yet\./g)).toHaveLength(1);
+      expect(page).not.toContain("does not run it yet");
+      expect(page.match(/<figure class="command">/g)).toHaveLength(model.commands.length);
+    }
+    const none = renderProductPage({ ...kiln, commands: [] }, models, "");
+    expect(none).not.toContain("Recorded by hand");
+  });
+
+  it("wraps each command in a terminal box with an aria-hidden prompt bar before a focusable pre", () => {
+    const page = renderProductPage(kiln, models, "");
+    expect(page).toContain('<div class="term"><span class="term-bar" aria-hidden="true">$</span><pre tabindex="0" role="region" aria-label="Terminal command, scrolls horizontally">');
+    expect(page.match(/class="term-bar"/g)).toHaveLength(kiln.commands.length);
+    expect(page).toContain(`<figcaption><strong>Expected:</strong> ${kiln.commands[0].expected.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;")}</figcaption>`);
+  });
+
+  it("escapes the command text", () => {
+    const page = renderProductPage({ ...kiln, commands: [{ cmd: "echo <b>&", expected: "<i>" }] }, models, "");
+    expect(page).toContain("<code>echo &lt;b&gt;&amp;</code>");
+    expect(page).not.toContain("<b>&");
+  });
+
+  it("keeps the pre shrinkable inside the flex box, with CSS-only shadows and an inset focus ring", () => {
+    expect(sheetText).toMatch(/\.term pre \{[^}]*min-width: 0/);
+    expect(sheetText).toMatch(/\.term pre \{[^}]*no-repeat local/);
+    expect(sheetText).toMatch(/\.term pre \{[^}]*no-repeat scroll/);
+    expect(sheetText).toMatch(/\.term pre:focus-visible \{ outline-offset: -3px; \}/);
+  });
+});
+
+describe("shared look: kicker, serif headings, button, grid, rhythm", () => {
+  it("applies the kicker to the crumb and the glance title", () => {
+    const page = renderProductPage(kiln, models, "");
+    expect(page).toContain('<p class="crumb kicker">');
+    expect(page).toContain('class="glance-title kicker"');
+    const showcase = models.find(model => model.showcase !== undefined)!;
+    expect(renderProductPage(showcase, models, "", undefined, null, fakeAssets(showcase))).toContain('<p class="crumb kicker">');
+    expect(sheetText).toMatch(/\.kicker::before \{[^}]*var\(--accent\)/);
+  });
+
+  it("uses the serif h2 scale, the landing button and the paper grid", () => {
+    expect(sheetText).toMatch(/\nh2 \{ font: 500 clamp\(1\.6rem, 4vw, 2\.25rem\)\/1\.15 Georgia/);
+    expect(sheetText).toMatch(/\.button \{[^}]*border: 2px solid var\(--fg\)[^}]*box-shadow: 3px 3px 0 var\(--fg\)/);
+    expect(sheetText).toMatch(/background-image: linear-gradient\(var\(--grid\) 1px/);
+  });
+
+  it("enlarges section padding only from 40rem", () => {
+    expect(sheetText).toMatch(/@media \(min-width: 40rem\) \{ section \{ padding: 2\.5rem 0; \} \}/);
+    expect(sheetText).toMatch(/\nsection \{ padding: 1\.5rem 0;/);
+  });
+
+  it("does not add the roundel to the header or any animation", () => {
+    const header = renderCatalog(models, "").match(/<header class="site-header">[\s\S]*?<\/header>/)![0];
+    expect(header).not.toContain("brand-mark");
+    expect(sheetText).not.toMatch(/@keyframes|animation:|transition:/);
+  });
+
+  it("ships the new classes through the per-page CSS slicer", () => {
+    const page = renderProductPage(kiln, models, sheetText);
+    const css = page.match(/<style>([\s\S]*?)<\/style>/)![1];
+    for (const name of [".kicker{", ".hero-status{", ".term pre{", ".term-bar{", "@media (forced-colors:active)"]) expect(css).toContain(name);
+    expect(css).not.toContain(".live-chips{"); // its own rules are sliced away (the forced-colors list names it only beside other selectors)
+    expect(renderCatalog(models, sheetText)).toContain(".live-chips a{");
+  });
+});
+
+describe("forced colors", () => {
+  it("has a forced-colors block that keeps borders, drops the grid and flattens buttons", () => {
+    const block = sheetText.match(/@media \(forced-colors: active\) \{[\s\S]*?\n\}/)![0];
+    expect(block).toContain("body { background-image: none; }");
+    expect(block).toMatch(/\.badge, \.live-chips a, \.hero-status, \.term, \.card[^{]*\{ border: 2px solid CanvasText; \}/);
+    expect(block).toMatch(/\.button \{ border: 2px solid ButtonText; box-shadow: none; \}/);
+    expect(block).toMatch(/\.term pre \{ background: Canvas; \}/);
+  });
+});
+
+describe("design tokens for pass B", () => {
+  /** WCAG relative luminance contrast of two #rrggbb colours. */
+  const luminance = (hex: string): number => {
+    const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) / 255)
+      .map(v => (v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+  };
+  const contrast = (a: string, b: string): number => {
+    const [x, y] = [luminance(a), luminance(b)].sort((m, n) => n - m);
+    return (x! + 0.05) / (y! + 0.05);
+  };
+  const token = (scheme: "light" | "dark", name: string): string => tokensText.match(new RegExp(`\\$${scheme}-${name}: (#[0-9a-f]{6});`))![1]!;
+
+  it("defines every new colour as a light and a dark pair", () => {
+    for (const name of ["edge", "grid", "wash"]) {
+      expect(token("light", name)).not.toBe(token("dark", name));
+      expect(tokensText).toContain(`--${name}: $${name};`);
+    }
+  });
+
+  it("keeps card and terminal borders at 3:1 or better against the page and the card, in both schemes", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      const edge = token(scheme, "edge");
+      expect(contrast(edge, token(scheme, "bg"))).toBeGreaterThanOrEqual(3);
+      expect(contrast(edge, token(scheme, "card"))).toBeGreaterThanOrEqual(3);
+    }
+  });
+
+  it("keeps text readable on the tinted callout and the paper grid", () => {
+    for (const scheme of ["light", "dark"] as const) {
+      expect(contrast(token(scheme, "fg"), token(scheme, "wash"))).toBeGreaterThanOrEqual(7);
+      expect(contrast(token(scheme, "accent"), token(scheme, "wash"))).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(token(scheme, "muted"), token(scheme, "grid"))).toBeGreaterThanOrEqual(7);
+    }
   });
 });

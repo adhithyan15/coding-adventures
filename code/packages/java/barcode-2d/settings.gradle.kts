@@ -11,3 +11,4 @@ rootProject.name = "barcode-2d"
 //
 // This is the same mechanism used by Kotlin's barcode-2d package.
 includeBuild("../paint-instructions")
+includeBuild("../test-bootstrap")

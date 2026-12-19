@@ -1,0 +1,38 @@
+[package]
+name = "game-replay-checkpoint"
+version = "0.1.0"
+edition = "2021"
+description = "GBL-051: Pure Tier 0 deterministic replay log, versioned binary codec, and SHA-256 checkpoint ring over game-input-frame and game-clock"
+license = "MIT"
+readme = "README.md"
+
+[lib]
+name = "game_replay_checkpoint"
+path = "src/lib.rs"
+
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+game-clock = { path = "../game-clock" }
+game-input-frame = { path = "../game-input-frame" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

@@ -1,0 +1,161 @@
+-- PHYS2D -- Pure Fixed-Point Swept-AABB Kinematic 2D Physics (`physics2d-kinematic`).
+--
+-- Warrant document for physics2d-kinematic (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded tile collider grid dimensions,
+-- subpixel tile sizing, positive body dimensions, bounded substep counts
+-- (CWE-835 spiral/tunneling guard), jump-cut ratio bounds (CWE-369), and
+-- signed directional input validation (CWE-20 / CWE-190 / CWE-400).
+
+warrant physics2d_kinematic v1
+  error PhysicsError = InvalidGridDimensions | InvalidTileSize | TileOutOfBounds | InvalidBodyDimensions | InvalidConfig | InvalidMaxSubsteps | InvalidInput | OutOfWorldBounds | InitialOverlap | ArithmeticOverflow
+
+  model Unit = Bool
+  variant TileSolidity = Empty | Solid | OneWayPlatform | Hazard
+
+  -- Grid dimensions bounded to [1, 256] per axis and width * height <= 65536 (CWE-400).
+  model valid_grid_dims(width: Nat, height: Nat) -> Bool = width >= 1 and width <= 256 and height >= 1 and height <= 256 and width * height <= 65536
+  -- Subpixel tile size bounded to [1, 65536] so world extent <= 16_777_216 fits in i32 (CWE-190).
+  model valid_tile_size(tile_size_subpx: Int) -> Bool = tile_size_subpx >= 1 and tile_size_subpx <= 65536
+  -- Body AABB width and height must both be strictly positive (CWE-20).
+  model valid_body_dims(w: Int, h: Int) -> Bool = w >= 1 and h >= 1
+  -- Bounded substep count [1, 16] guarantees zero-tunneling bounded work (CWE-400 / CWE-835).
+  model valid_max_substeps(max_substeps: Nat) -> Bool = max_substeps >= 1 and max_substeps <= 16
+  -- Jump-cut rational multiplier num / den in [0, 1] with den >= 1 (CWE-369).
+  model valid_jump_cut(num: Int, den: Int) -> Bool = den >= 1 and num >= 0 and num <= den
+  -- 8-way directional input components bounded to {-1, 0, +1} (CWE-20).
+  model valid_move_dir(move_x: Int, move_y: Int) -> Bool = move_x >= -1 and move_x <= 1 and move_y >= -1 and move_y <= 1
+
+  op validate_grid_dims(width: Nat, height: Nat) -> Result<Unit, PhysicsError>
+  op validate_tile_size(tile_size_subpx: Int) -> Result<Unit, PhysicsError>
+  op validate_body_dims(w: Int, h: Int) -> Result<Unit, PhysicsError>
+  op validate_max_substeps(max_substeps: Nat) -> Result<Unit, PhysicsError>
+  op validate_jump_cut(num: Int, den: Int) -> Result<Unit, PhysicsError>
+  op validate_move_dir(move_x: Int, move_y: Int) -> Result<Unit, PhysicsError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_grid_dims:
+    width public
+    height public
+  labels validate_tile_size:
+    tile_size_subpx public
+  labels validate_body_dims:
+    w public
+    h public
+  labels validate_max_substeps:
+    max_substeps public
+  labels validate_jump_cut:
+    num public
+    den public
+  labels validate_move_dir:
+    move_x public
+    move_y public
+
+  input validate_grid_dims.width:
+    hostile
+    ensures no_panic, terminates
+  input validate_grid_dims.height:
+    hostile
+    ensures no_panic, terminates
+  input validate_tile_size.tile_size_subpx:
+    hostile
+    ensures no_panic, terminates
+  input validate_body_dims.w:
+    hostile
+    ensures no_panic, terminates
+  input validate_body_dims.h:
+    hostile
+    ensures no_panic, terminates
+  input validate_max_substeps.max_substeps:
+    hostile
+    ensures no_panic, terminates
+  input validate_jump_cut.num:
+    hostile
+    ensures no_panic, terminates
+  input validate_jump_cut.den:
+    hostile
+    ensures no_panic, terminates
+  input validate_move_dir.move_x:
+    hostile
+    ensures no_panic, terminates
+  input validate_move_dir.move_y:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_grid_dims:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_tile_size:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_body_dims:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_max_substeps:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_jump_cut:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_move_dir:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example grid_dims_valid:
+    validate_grid_dims(64, 32) == Ok(true)
+  example grid_dims_max:
+    validate_grid_dims(256, 256) == Ok(true)
+  example grid_dims_zero:
+    validate_grid_dims(0, 16) == Err(PhysicsError.InvalidGridDimensions)
+  example grid_dims_over:
+    validate_grid_dims(257, 16) == Err(PhysicsError.InvalidGridDimensions)
+  example tile_size_default:
+    validate_tile_size(4096) == Ok(true)
+  example tile_size_zero:
+    validate_tile_size(0) == Err(PhysicsError.InvalidTileSize)
+  example tile_size_over:
+    validate_tile_size(65537) == Err(PhysicsError.InvalidTileSize)
+  example body_dims_valid:
+    validate_body_dims(3072, 6144) == Ok(true)
+  example body_dims_zero_w:
+    validate_body_dims(0, 4096) == Err(PhysicsError.InvalidBodyDimensions)
+  example body_dims_neg_h:
+    validate_body_dims(4096, -1) == Err(PhysicsError.InvalidBodyDimensions)
+  example substeps_valid:
+    validate_max_substeps(8) == Ok(true)
+  example substeps_zero:
+    validate_max_substeps(0) == Err(PhysicsError.InvalidMaxSubsteps)
+  example substeps_over:
+    validate_max_substeps(17) == Err(PhysicsError.InvalidMaxSubsteps)
+  example jump_cut_half:
+    validate_jump_cut(1, 2) == Ok(true)
+  example jump_cut_zero_den:
+    validate_jump_cut(1, 0) == Err(PhysicsError.InvalidConfig)
+  example jump_cut_over_one:
+    validate_jump_cut(3, 2) == Err(PhysicsError.InvalidConfig)
+  example move_dir_diag:
+    validate_move_dir(-1, 1) == Ok(true)
+  example move_dir_out_of_range:
+    validate_move_dir(2, 0) == Err(PhysicsError.InvalidInput)
+
+  claim validate_grid_dims_agrees:
+    forall w: Nat, h: Nat. validate_grid_dims(w, h) == (if valid_grid_dims(w, h) then Ok(true) else Err(PhysicsError.InvalidGridDimensions))
+  claim validate_tile_size_agrees:
+    forall s: Int. validate_tile_size(s) == (if valid_tile_size(s) then Ok(true) else Err(PhysicsError.InvalidTileSize))
+  claim validate_body_dims_agrees:
+    forall w: Int, h: Int. validate_body_dims(w, h) == (if valid_body_dims(w, h) then Ok(true) else Err(PhysicsError.InvalidBodyDimensions))
+  claim validate_max_substeps_agrees:
+    forall m: Nat. validate_max_substeps(m) == (if valid_max_substeps(m) then Ok(true) else Err(PhysicsError.InvalidMaxSubsteps))
+  claim validate_jump_cut_agrees:
+    forall n: Int, d: Int. validate_jump_cut(n, d) == (if valid_jump_cut(n, d) then Ok(true) else Err(PhysicsError.InvalidConfig))
+  claim validate_move_dir_agrees:
+    forall x: Int, y: Int. validate_move_dir(x, y) == (if valid_move_dir(x, y) then Ok(true) else Err(PhysicsError.InvalidInput))

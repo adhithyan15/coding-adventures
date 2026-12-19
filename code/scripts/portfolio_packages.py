@@ -710,15 +710,70 @@ class Ladder:
                 target = Path(self._tmp.name) / rel
                 target.parent.mkdir(parents=True, exist_ok=True)
                 target.write_bytes(data)
+            helpers = self._snapshot_helpers(repo)
             spec = importlib.util.spec_from_file_location("ca_release_gate_snapshot", Path(self._tmp.name) / GATE_REL)
             assert spec is not None and spec.loader is not None
             module = importlib.util.module_from_spec(spec)
             sys.modules[spec.name] = module
-            spec.loader.exec_module(module)
+            self._exec_isolated(spec, module, helpers)
             self.module = module
             self.buckets = module.load_buckets(Path(self._tmp.name) / BUCKETS_REL, Path(self._tmp.name) / CATALOGUE_REL)
         except Exception as error:  # noqa: BLE001 - the gate is repository code of any shape; fail closed
             self.problem = f"{type(error).__name__}: {error}"[:160]
+
+    # The gate is not one file.  Since #21385 it imports its sibling
+    # ``ver35_candidate`` from its own directory, so a snapshot holding only
+    # ``release_gate.py`` cannot be loaded under ``python3 -I`` (the CI mode),
+    # and without ``-I`` it silently imported the *live* sibling instead of the
+    # one at the as-of commit.  Either way the ladder disagreed between runs.
+    #
+    # So the snapshot also carries every module the gate imports by bare name
+    # that exists as ``code/scripts/<name>.py`` at the same commit, followed
+    # transitively.  Standard-library names never match a file there, so they
+    # are left alone.
+    _IMPORT = re.compile(r"^[ \t]*(?:import|from)[ \t]+([A-Za-z_][A-Za-z0-9_]*)", re.MULTILINE)
+
+    def _snapshot_helpers(self, repo: Repo) -> list[str]:
+        scripts_dir = PurePosixPath(GATE_REL).parent
+        pending = [PurePosixPath(GATE_REL).stem]
+        seen: set[str] = set()
+        helpers: list[str] = []
+        while pending:
+            name = pending.pop()
+            if name in seen:
+                continue
+            seen.add(name)
+            rel = f"{scripts_dir}/{name}.py"
+            if rel not in repo.entries:
+                repo.load(rel)  # only this exact path; a stdlib name finds nothing
+            data = repo.blob(rel)
+            if data is None:
+                continue
+            if name != PurePosixPath(GATE_REL).stem:
+                target = Path(self._tmp.name) / str(scripts_dir) / f"{name}.py"
+                target.write_bytes(data)
+                helpers.append(name)
+            pending.extend(self._IMPORT.findall(data.decode("utf-8", "replace")))
+        return sorted(helpers)
+
+    def _exec_isolated(self, spec: object, module: object, helpers: list[str]) -> None:
+        """Run the gate so its helpers resolve to the snapshot and nothing leaks.
+
+        Any already-imported module with a helper's name is set aside first (so
+        the snapshot copy is the one bound), and afterwards ``sys.path`` and
+        ``sys.modules`` are put back exactly: the gate keeps its own references.
+        """
+        snapshot_dir = str(Path(self._tmp.name) / str(PurePosixPath(GATE_REL).parent))
+        saved_path = list(sys.path)
+        saved_modules = {name: sys.modules.pop(name) for name in helpers if name in sys.modules}
+        sys.path.insert(0, snapshot_dir)
+        try:
+            spec.loader.exec_module(module)  # type: ignore[attr-defined]
+        finally:
+            sys.path[:] = saved_path
+            for name in helpers:
+                sys.modules.pop(name, None)
+            sys.modules.update(saved_modules)
 
     def close(self) -> None:
         sys.modules.pop("ca_release_gate_snapshot", None)

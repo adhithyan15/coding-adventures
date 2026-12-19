@@ -1,36 +1,54 @@
+// Test suite for verilog-lexer.
+//
+// This suite runs on test-bootstrap's L0 runner (TAP v14), not on JUnit or
+// kotlin.test: `./gradlew test` delegates to the `runTests` JavaExec task,
+// which calls main() below.
 package com.codingadventures.veriloglexer
 
 import com.codingadventures.lexer.TokenType
-import kotlin.test.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import kotlin.system.exitProcess
 
-class VerilogLexerTest {
-    @Test
-    fun tokenizesModuleDeclaration() {
+fun buildSuite(): Suite {
+    val suite = Suite()
+
+    suite.add("verilog-lexer/tokenizesModuleDeclaration") {
         val tokens = VerilogLexer.tokenizeVerilog("module top; endmodule")
 
-        assertEquals(TokenType.KEYWORD, tokens[0].type)
-        assertEquals("module", tokens[0].value)
-        assertEquals("NAME", tokens[1].effectiveTypeName())
-        assertEquals("top", tokens[1].value)
+        expect(tokens[0].type).toBe(TokenType.KEYWORD)
+        expect(tokens[0].value).toBe("module")
+        expect(tokens[1].effectiveTypeName()).toBe("NAME")
+        expect(tokens[1].value).toBe("top")
+        Verdict.Pass
     }
 
-    @Test
-    fun defaultVersionMatchesExplicit2005() {
+    suite.add("verilog-lexer/defaultVersionMatchesExplicit2005") {
         val defaultTokens = VerilogLexer.tokenizeVerilog("module top; endmodule")
         val explicitTokens = VerilogLexer.tokenizeVerilog("module top; endmodule", "2005")
 
-        assertEquals(defaultTokens, explicitTokens)
+        expect(explicitTokens).toBe(defaultTokens)
+        Verdict.Pass
     }
 
-    @Test
-    fun rejectsUnknownVersion() {
-        val error = assertFailsWith<IllegalArgumentException> {
+    suite.add("verilog-lexer/rejectsUnknownVersion") {
+        var error: IllegalArgumentException? = null
+        try {
             VerilogLexer.tokenizeVerilog("module top; endmodule", "2099")
+            throw AssertionError("expected IllegalArgumentException to be thrown")
+        } catch (e: IllegalArgumentException) {
+            error = e
         }
 
-        assertTrue(error.message!!.contains("Unknown Verilog version"))
+        expect(error!!.message!!.contains("Unknown Verilog version")).toBeTrue()
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

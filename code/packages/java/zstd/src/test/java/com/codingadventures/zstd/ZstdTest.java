@@ -1,5 +1,13 @@
 package com.codingadventures.zstd;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect.ThrowingRunnable;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
+import static com.codingadventures.zstd.Assertions.*;
+
 // Unit tests for the Java ZStd (CMP07) implementation.
 //
 // Strategy: every test verifies a round-trip (compress then decompress yields
@@ -9,7 +17,6 @@ package com.codingadventures.zstd;
 // The 12 tests mirror the Rust/C# reference suites so that behaviour is
 // consistent across language ports.
 
-import org.junit.jupiter.api.Test;
 
 import java.io.IOException;
 import java.nio.file.Files;
@@ -18,10 +25,9 @@ import java.util.Arrays;
 import java.util.List;
 
 import static com.codingadventures.zstd.Zstd.*;
-import static org.junit.jupiter.api.Assertions.*;
-import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
-class ZstdTest {
+// Runs on test-bootstrap's L0 runner (no JUnit); main() below builds the Suite.
+public class ZstdTest {
 
     // ─── Helper ───────────────────────────────────────────────────────────────
 
@@ -44,7 +50,6 @@ class ZstdTest {
      * An empty input must produce a valid ZStd frame and decompress back to
      * empty bytes without panic or error.
      */
-    @Test
     void tc1Empty() throws IOException {
         assertArrayEquals(new byte[0], rt(new byte[0]));
     }
@@ -57,7 +62,6 @@ class ZstdTest {
      * <p>This is the smallest non-trivial case: one literal byte, no match
      * possible, falls through to a raw block.</p>
      */
-    @Test
     void tc2Literal() throws IOException {
         assertArrayEquals(new byte[]{0x42}, rt(new byte[]{0x42}));
     }
@@ -70,7 +74,6 @@ class ZstdTest {
      * <p>This exercises literal encoding of non-ASCII and zero bytes. No
      * significant compression is expected; all 256 bytes are distinct.</p>
      */
-    @Test
     void tc3AllBytes() throws IOException {
         byte[] input = new byte[256];
         for (int i = 0; i < 256; i++) input[i] = (byte) i;
@@ -87,7 +90,6 @@ class ZstdTest {
      *   4 (magic) + 1 (FHD) + 8 (FCS) + 3 (block header) + 1 (RLE byte) = 17
      * </pre>
      */
-    @Test
     void tc4RleBlock() throws IOException {
         byte[] input = new byte[1024];
         Arrays.fill(input, (byte) 'A');
@@ -105,7 +107,6 @@ class ZstdTest {
      *
      * <p>Must achieve ≥ 20% compression (output ≤ 80% of input size).</p>
      */
-    @Test
     void tc5Prose() throws IOException {
         String text = "the quick brown fox jumps over the lazy dog ".repeat(25);
         byte[] input = text.getBytes();
@@ -125,7 +126,6 @@ class ZstdTest {
      * <p>No significant compression expected, but round-trip must be exact
      * regardless of block type chosen.</p>
      */
-    @Test
     void tc6Random() throws IOException {
         int seed = 42;
         byte[] input = new byte[512];
@@ -144,7 +144,6 @@ class ZstdTest {
      * <p>Uses a repeating byte to guarantee RLE blocks. Verifies that the
      * multi-block frame is correctly assembled and decoded.</p>
      */
-    @Test
     void tc7Multiblock() throws IOException {
         byte[] input = new byte[300 * 1024];
         Arrays.fill(input, (byte) 'x');
@@ -159,7 +158,6 @@ class ZstdTest {
      * <p>Both the 'X' runs and the repeated string give strong LZ77 matches.
      * Expects &gt; 30% compression (output ≤ 70% of input size).</p>
      */
-    @Test
     void tc8RepeatOffset() throws IOException {
         byte[] pattern = "ABCDEFGH".getBytes();
         List<Byte> buf = new java.util.ArrayList<>();
@@ -197,7 +195,6 @@ class ZstdTest {
      * this test line is what would have caught). Skipped (not failed) when the
      * {@code zstd} binary isn't on {@code PATH}, since CI/dev environments vary.</p>
      */
-    @Test
     void tc9CliInterop() throws IOException, InterruptedException {
         assumeTrue(isZstdCliAvailable(), "zstd CLI not found on PATH — skipping interop test");
 
@@ -246,7 +243,6 @@ class ZstdTest {
      * this one can catch it. Not one of the spec's 10 mandatory TCs; extra
      * regression coverage for the fix.
      */
-    @Test
     void rtCliInteropHighSequenceCount() throws IOException, InterruptedException {
         assumeTrue(isZstdCliAvailable(), "zstd CLI not found on PATH — skipping interop test");
 
@@ -304,7 +300,6 @@ class ZstdTest {
      * frame uses a mechanism the decoder didn't understand, not malformed
      * input.</p>
      */
-    @Test
     void rtCliInteropRepeatedOffset() throws IOException, InterruptedException {
         assumeTrue(isZstdCliAvailable(), "zstd CLI not found on PATH — skipping interop test");
 
@@ -339,7 +334,6 @@ class ZstdTest {
      * offsets over explicit ones, since consecutive matches at exactly the
      * same distance are exactly what a periodic signal produces.
      */
-    @Test
     void rtCliInteropRepeatOffsetFuzz() throws IOException, InterruptedException {
         assumeTrue(isZstdCliAvailable(), "zstd CLI not found on PATH — skipping interop test");
 
@@ -439,7 +433,6 @@ class ZstdTest {
      *   [9..13] b"hello"
      * </pre>
      */
-    @Test
     void tc10WireFormat() throws IOException {
         byte[] frame = {
                 0x28, (byte) 0xB5, 0x2F, (byte) 0xFD, // magic
@@ -459,7 +452,6 @@ class ZstdTest {
      * <p>This is required for reproducible builds and cache invalidation. Not
      * one of the spec's 10 mandatory test cases, but cheap extra coverage.</p>
      */
-    @Test
     void rtDeterministicOutput() {
         String text = "hello, ZStd world! ".repeat(50);
         byte[] data = text.getBytes();
@@ -474,7 +466,6 @@ class ZstdTest {
      * <p>LZ77 should find strong long-distance back-references and achieve
      * significant compression.</p>
      */
-    @Test
     void rtRepeatedPattern() throws IOException {
         byte[] src = "ABCDEF".getBytes();
         byte[] input = new byte[3000];
@@ -489,7 +480,6 @@ class ZstdTest {
      *
      * <p>Tests handling of all byte values including 0x00 and 0xFF.</p>
      */
-    @Test
     void rtBinaryData() throws IOException {
         byte[] input = new byte[300];
         for (int i = 0; i < input.length; i++) input[i] = (byte) (i % 256);
@@ -510,7 +500,6 @@ class ZstdTest {
      * Read order:   C first, then B, then A  (reversed)
      * </pre>
      */
-    @Test
     void testRevBitWriterRevBitReaderRoundtrip() throws IOException {
         RevBitWriter bw = new RevBitWriter();
         bw.addBits(0b101L, 3);       // A — written first → read last
@@ -530,7 +519,6 @@ class ZstdTest {
     /**
      * For literal lengths 0–15 the LL code is the identity (code == value).
      */
-    @Test
     void testLlToCodeSmall() {
         for (int i = 0; i < 16; i++) {
             assertEquals(i, llToCode(i), "LL code for " + i);
@@ -540,7 +528,6 @@ class ZstdTest {
     /**
      * For match lengths 3–34 the ML code is (value - 3).
      */
-    @Test
     void testMlToCodeSmall() {
         for (int i = 3; i < 35; i++) {
             assertEquals(i - 3, mlToCode(i), "ML code for " + i);
@@ -553,7 +540,6 @@ class ZstdTest {
      * The sequence count encoding is a variable-length integer. Verifies
      * round-trip for values across all three encoding ranges.
      */
-    @Test
     void testSeqCountRoundtrip() throws IOException {
         // Covers the 1-byte/2-byte/3-byte form boundaries: 127|128 and
         // 0x7EFF|0x7F00 (2-byte form is [128, 0x7F00) per RFC 8878 §3.1.1.3.1).
@@ -580,7 +566,6 @@ class ZstdTest {
      * are exactly the values a reversed-byte-order bug would corrupt silently,
      * because a low byte &lt; 0x80 could be mistaken for a 1-byte form marker.</p>
      */
-    @Test
     void testSeqCountWireBytesExact() {
         // count=200: hi = 128 + (200>>8) = 128 = 0x80, lo = 200 & 0xFF = 0xC8
         assertArrayEquals(new byte[]{(byte) 0x80, (byte) 0xC8}, encodeSeqCount(200));
@@ -619,7 +604,6 @@ class ZstdTest {
      * this helper, called before every literal-run append and every match
      * copy — not just once per top-level block.</p>
      */
-    @Test
     void testCheckOutputBudgetRejectsOverflow() {
         // Exactly at the limit: must be accepted.
         assertDoesNotThrow(() -> checkOutputBudget(MAX_OUTPUT - 10, 10));
@@ -654,7 +638,6 @@ class ZstdTest {
      * block, so this must fail with a clear {@code IOException} well before
      * the full expansion completes.</p>
      */
-    @Test
     void testDecompressRejectsOversizedMultiBlockExpansion() throws IOException {
         // One legitimate 64 KB-expanding Compressed block, built via the
         // real compress() path (not hand-crafted) so its literals/FSE
@@ -702,7 +685,6 @@ class ZstdTest {
      * <p>This catches off-by-one errors in the spreading algorithm that would
      * leave a cell with a sym index beyond the norm array length.</p>
      */
-    @Test
     void testFseDecodeTableCoverage() {
         FseDe[] dt = buildDecodeTable(LL_NORM, LL_ACC_LOG);
         assertEquals(1 << LL_ACC_LOG, dt.length);
@@ -719,7 +701,6 @@ class ZstdTest {
      *
      * <p>This isolates the FSE codec from the full compression pipeline.</p>
      */
-    @Test
     @SuppressWarnings("unchecked")
     void testFseTwoSequenceRoundtrip() throws IOException {
         // Two sequences to encode/decode
@@ -819,5 +800,55 @@ class ZstdTest {
             assertEquals(seqData[i][1], ml,  "seq " + i + " ML");
             assertEquals(seqData[i][2], off, "seq " + i + " OFF");
         }
+    }
+
+    // =========================================================================
+    // test-bootstrap L0 entry point
+    // =========================================================================
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        add(suite, "tc1Empty", () -> new ZstdTest().tc1Empty());
+        add(suite, "tc2Literal", () -> new ZstdTest().tc2Literal());
+        add(suite, "tc3AllBytes", () -> new ZstdTest().tc3AllBytes());
+        add(suite, "tc4RleBlock", () -> new ZstdTest().tc4RleBlock());
+        add(suite, "tc5Prose", () -> new ZstdTest().tc5Prose());
+        add(suite, "tc6Random", () -> new ZstdTest().tc6Random());
+        add(suite, "tc7Multiblock", () -> new ZstdTest().tc7Multiblock());
+        add(suite, "tc8RepeatOffset", () -> new ZstdTest().tc8RepeatOffset());
+        add(suite, "tc9CliInterop", () -> new ZstdTest().tc9CliInterop());
+        add(suite, "rtCliInteropHighSequenceCount", () -> new ZstdTest().rtCliInteropHighSequenceCount());
+        add(suite, "rtCliInteropRepeatedOffset", () -> new ZstdTest().rtCliInteropRepeatedOffset());
+        add(suite, "rtCliInteropRepeatOffsetFuzz", () -> new ZstdTest().rtCliInteropRepeatOffsetFuzz());
+        add(suite, "tc10WireFormat", () -> new ZstdTest().tc10WireFormat());
+        add(suite, "rtDeterministicOutput", () -> new ZstdTest().rtDeterministicOutput());
+        add(suite, "rtRepeatedPattern", () -> new ZstdTest().rtRepeatedPattern());
+        add(suite, "rtBinaryData", () -> new ZstdTest().rtBinaryData());
+        add(suite, "testRevBitWriterRevBitReaderRoundtrip", () -> new ZstdTest().testRevBitWriterRevBitReaderRoundtrip());
+        add(suite, "testLlToCodeSmall", () -> new ZstdTest().testLlToCodeSmall());
+        add(suite, "testMlToCodeSmall", () -> new ZstdTest().testMlToCodeSmall());
+        add(suite, "testSeqCountRoundtrip", () -> new ZstdTest().testSeqCountRoundtrip());
+        add(suite, "testSeqCountWireBytesExact", () -> new ZstdTest().testSeqCountWireBytesExact());
+        add(suite, "testCheckOutputBudgetRejectsOverflow", () -> new ZstdTest().testCheckOutputBudgetRejectsOverflow());
+        add(suite, "testDecompressRejectsOversizedMultiBlockExpansion", () -> new ZstdTest().testDecompressRejectsOversizedMultiBlockExpansion());
+        add(suite, "testFseDecodeTableCoverage", () -> new ZstdTest().testFseDecodeTableCoverage());
+        add(suite, "testFseTwoSequenceRoundtrip", () -> new ZstdTest().testFseTwoSequenceRoundtrip());
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void add(Suite suite, String id, ThrowingRunnable body) {
+        suite.add(id, ctx -> {
+            try {
+                body.run();
+                return Verdict.PASS;
+            } catch (Assertions.Skipped s) {
+                System.err.println("# skip " + id + ": " + s.getMessage());
+                return Verdict.PASS;
+            } catch (BootstrapAssertionError e) {
+                return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, String.valueOf(e.getMessage()));
+            } catch (Throwable t) {
+                return Verdict.fail(FailureIds.PANIC, t.toString());
+            }
+        });
     }
 }

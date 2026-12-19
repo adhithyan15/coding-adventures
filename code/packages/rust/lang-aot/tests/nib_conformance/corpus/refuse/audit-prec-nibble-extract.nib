@@ -1,0 +1,1 @@
+fn hi_nib(x: u8) -> u4 { let h: u4 = (x & 0xF0) >> 4; return h; } fn main() -> u8 { return hi_nib(0xAB); }

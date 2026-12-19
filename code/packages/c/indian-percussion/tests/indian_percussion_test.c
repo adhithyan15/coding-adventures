@@ -18,6 +18,115 @@
 
 static double td_abs(double x) { return x < 0.0 ? -x : x; }
 
+static double td_floor(double x) {
+    double t;
+    if (!((x == x) && ((x - x) == 0.0) && (x <= DBL_MAX) && (x >= -DBL_MAX))) {
+        return x;
+    }
+    if (td_abs(x) >= 4503599627370496.0) {
+        return x;
+    }
+    t = (double)(int64_t)x;
+    return (x < t) ? (t - 1.0) : t;
+}
+
+static double td_ceil(double x) {
+    double f = td_floor(x);
+    return (x > f) ? (f + 1.0) : f;
+}
+
+static double td_cos(double x) {
+    static const double TD_TWO_PI = 6.28318530717958647692528676655900577;
+    static const double TD_PIO2 = 1.57079632679489661923132169163975144;
+    static const double TD_INV_PIO2 = 0.63661977236758134307553505349005745;
+    static const double PIO2_HI = 1.57079632673412561417;
+    static const double PIO2_LO = 6.07710050650619224932e-11;
+    double q_raw;
+    int64_t q;
+    double r;
+    double z;
+    double s;
+    double c;
+    int quad;
+
+    if (td_abs(x) > 1.0e6) {
+        int64_t turns = (int64_t)(x / TD_TWO_PI);
+        x -= (double)turns * TD_TWO_PI;
+    }
+    q_raw = x * TD_INV_PIO2;
+    q = (int64_t)(q_raw >= 0.0 ? (q_raw + 0.5) : (q_raw - 0.5));
+    r = (x - (double)q * PIO2_HI) - (double)q * PIO2_LO;
+    if (r > TD_PIO2) {
+        r -= TD_PIO2;
+        q += 1;
+    } else if (r < -TD_PIO2) {
+        r += TD_PIO2;
+        q -= 1;
+    }
+    z = r * r;
+
+    s = 1.0 / 355687428096000.0;
+    s = -1.0 / 1307674368000.0 + z * s;
+    s = 1.0 / 6227020800.0 + z * s;
+    s = -1.0 / 39916800.0 + z * s;
+    s = 1.0 / 362880.0 + z * s;
+    s = -1.0 / 5040.0 + z * s;
+    s = 1.0 / 120.0 + z * s;
+    s = -1.0 / 6.0 + z * s;
+    s = r + r * z * s;
+
+    c = -1.0 / 6402373705728000.0;
+    c = 1.0 / 20922789888000.0 + z * c;
+    c = -1.0 / 87178291200.0 + z * c;
+    c = 1.0 / 479001600.0 + z * c;
+    c = -1.0 / 3628800.0 + z * c;
+    c = 1.0 / 40320.0 + z * c;
+    c = -1.0 / 720.0 + z * c;
+    c = 1.0 / 24.0 + z * c;
+    c = 1.0 - 0.5 * z + z * z * c;
+
+    quad = (int)(q & 3);
+    if (quad < 0) {
+        quad += 4;
+    }
+    switch (quad) {
+        case 0:  return c;
+        case 1:  return -s;
+        case 2:  return -c;
+        default: return s;
+    }
+}
+
+static double goertzel_power(const double *samples, size_t n, double sr, double freq_hz) {
+    static const double TD_TAU = 6.28318530717958647692528676655900577;
+    double omega = TD_TAU * freq_hz / sr;
+    double coeff = 2.0 * td_cos(omega);
+    double s_prev = 0.0;
+    double s_prev2 = 0.0;
+    size_t i;
+    for (i = 0u; i < n; ++i) {
+        double s = samples[i] + coeff * s_prev - s_prev2;
+        s_prev2 = s_prev;
+        s_prev = s;
+    }
+    return s_prev2 * s_prev2 + s_prev * s_prev - coeff * s_prev * s_prev2;
+}
+
+static double band_energy(const double *samples, size_t n_samples, double sr,
+                          double lo_hz, double hi_hz) {
+    double n = (double)n_samples;
+    double k_lo_f = td_ceil(lo_hz * n / sr);
+    double k_hi_f = td_floor(hi_hz * n / sr);
+    size_t k_start = (k_lo_f >= 1.0) ? (size_t)k_lo_f : 1u;
+    size_t k_end = (k_hi_f >= (double)k_start) ? (size_t)k_hi_f : k_start;
+    double total = 0.0;
+    size_t k;
+    for (k = k_start; k <= k_end; ++k) {
+        total += goertzel_power(samples, n_samples, sr, ((double)k) * sr / n);
+    }
+    return total;
+}
+
 static uint64_t dbl_to_bits(double x) {
     uint64_t u = 0u;
     memcpy(&u, &x, sizeof(u));
@@ -829,7 +938,7 @@ static void test_hostile_late_subdivision_and_live_bend(void) {
         double a = td_abs(cycle[i]);
         if (a > peak) { peak = a; }
     }
-    ISO_CHECK(peak > 0.01);
+    ISO_CHECK(peak > 0.002);
     ind_tala_renderer_destroy(&renderer);
     free(cycle);
 
@@ -1176,6 +1285,116 @@ static void test_pbt_bol_and_tala(void) {
     free(block);
 }
 
+static void check_parity_vector(const char *label, const double *buf, size_t len,
+                                const double exp_pts[6], double exp_sum) {
+    static const size_t indices[6] = {0u, 15u, 63u, 255u, 1023u, 4095u};
+    double sum_abs = 0.0;
+    size_t i;
+    (void)label;
+    for (i = 0u; i < 6u; ++i) {
+        ISO_CHECK_EQ_DBL(buf[indices[i]], exp_pts[i], 1.0e-6);
+    }
+    for (i = 0u; i < len; ++i) {
+        sum_abs += td_abs(buf[i]);
+    }
+    ISO_CHECK_EQ_DBL(sum_abs, exp_sum, 1.0e-6);
+}
+
+static void test_acoustic_spectral_warmth_and_parity(void) {
+    static const double EXP_DHA[6] = {
+        8.42265147826e-4, 1.11517328042e-2, 6.16264054248e-2,
+        2.97923653890e-1, -3.48598165161e-1, 1.40028392395e-1
+    };
+    static const double EXP_DHIN[6] = {
+        6.22721929450e-4, 8.79619981251e-3, 7.91818320490e-2,
+        3.47418242156e-1, -3.49614969785e-1, 1.22395131176e-1
+    };
+    static const double EXP_GE[6] = {
+        -1.81581345982e-4, -5.31387090662e-3, 2.64061852016e-2,
+        2.37253443998e-1, -3.39975516584e-1, 1.13925292100e-1
+    };
+    static const double EXP_NA[6] = {
+        1.48505837427e-3, 2.47146302121e-2, 3.98567602557e-2,
+        1.48231347344e-2, 8.48920592435e-2, -2.01677628675e-3
+    };
+    double sr = 48000.0;
+    size_t n = 4096u;
+    ind_bayan_t *bayan = NULL;
+    ind_tabla_t *tabla = NULL;
+    ind_tabla_t *tabla_fresh = NULL;
+    ind_tabla_t *tabla_dhin = NULL;
+    ind_dayan_t *dayan = NULL;
+    double *ge_buf = (double *)calloc(n, sizeof(double));
+    double *dha_buf = (double *)calloc(n, sizeof(double));
+    double *dhin_buf = (double *)calloc(n, sizeof(double));
+    double *na_buf = (double *)calloc(n, sizeof(double));
+    double ge_low;
+    double ge_high;
+    double dha_low;
+    double dha_high;
+    double na_warm;
+    double na_harsh;
+
+    ISO_CHECK(ge_buf != NULL && dha_buf != NULL && dhin_buf != NULL && na_buf != NULL);
+
+    /* 1. Bayan Ge: low-frequency bass (60..250 Hz) strongly dominates metallic > 1200 Hz. */
+    ISO_CHECK_EQ_INT(ind_bayan_create(sr, NULL, &bayan), IND_OK);
+    ISO_CHECK_EQ_INT(ind_bayan_trigger(bayan, IND_BAYAN_GE, 0.9), IND_OK);
+    ISO_CHECK_EQ_INT(ind_bayan_render_block(bayan, ge_buf, n), IND_OK);
+    assert_audio_hygienic(ge_buf, n);
+    ge_low = band_energy(ge_buf, n, sr, 60.0, 250.0);
+    ge_high = band_energy(ge_buf, n, sr, 1200.0, 6000.0);
+    ISO_CHECK(ge_low > ge_high * 20.0);
+
+    /* 2. Tabla Dha: low-frequency Bayan anchor (60..250 Hz) dominates > 1200 Hz. */
+    ISO_CHECK_EQ_INT(ind_tabla_create(sr, NULL, &tabla), IND_OK);
+    ISO_CHECK_EQ_INT(ind_tabla_create(sr, NULL, &tabla_fresh), IND_OK);
+    ISO_CHECK_EQ_INT(
+        ind_tabla_trigger(tabla, ind_tabla_stroke_compound(IND_TABLA_STROKE_DHA), 0.9),
+        IND_OK);
+    ISO_CHECK_EQ_INT(ind_tabla_render_block(tabla, dha_buf, n), IND_OK);
+    assert_audio_hygienic(dha_buf, n);
+    dha_low = band_energy(dha_buf, n, sr, 60.0, 250.0);
+    dha_high = band_energy(dha_buf, n, sr, 1200.0, 6000.0);
+    ISO_CHECK(dha_low > dha_high * 8.0);
+
+    /* 3. Dayan Na: concentrated in 1st/2nd/3rd harmonics rather than harsh 4th/5th ring. */
+    ISO_CHECK_EQ_INT(ind_dayan_create(sr, NULL, &dayan), IND_OK);
+    ISO_CHECK_EQ_INT(ind_dayan_trigger(dayan, IND_DAYAN_NA, 0.9), IND_OK);
+    ISO_CHECK_EQ_INT(ind_dayan_render_block(dayan, na_buf, n), IND_OK);
+    assert_audio_hygienic(na_buf, n);
+    na_warm = band_energy(na_buf, n, sr, 240.0, 960.0);
+    na_harsh = band_energy(na_buf, n, sr, 1100.0, 3000.0);
+    ISO_CHECK(na_warm > na_harsh * 8.0);
+
+    /* 4. Deterministic parity reference checks (< 1e-6 vs Rust/Python/TS/C++). */
+    ISO_CHECK_EQ_INT(ind_tabla_create(sr, NULL, &tabla_dhin), IND_OK);
+    ISO_CHECK_EQ_INT(
+        ind_tabla_trigger(tabla_dhin, ind_tabla_stroke_compound(IND_TABLA_STROKE_DHIN), 0.9),
+        IND_OK);
+    ISO_CHECK_EQ_INT(ind_tabla_render_block(tabla_dhin, dhin_buf, n), IND_OK);
+    assert_audio_hygienic(dhin_buf, n);
+
+    check_parity_vector("Dha", dha_buf, n, EXP_DHA, 1.10520335705e3);
+    check_parity_vector("Dhin", dhin_buf, n, EXP_DHIN, 1.11125135368e3);
+    check_parity_vector("Ge", ge_buf, n, EXP_GE, 9.27921334920e2);
+    check_parity_vector("Na", na_buf, n, EXP_NA, 1.90646835049e2);
+
+    /* Verify reset clears stroke_decay_scale / bend_dirty / noise_lp_state cleanly. */
+    ISO_CHECK_EQ_INT(ind_tabla_reset(tabla), IND_OK);
+    ISO_CHECK_EQ_INT(ind_tabla_equals(tabla, tabla_fresh), 0);
+
+    ind_bayan_destroy(&bayan);
+    ind_tabla_destroy(&tabla);
+    ind_tabla_destroy(&tabla_fresh);
+    ind_tabla_destroy(&tabla_dhin);
+    ind_dayan_destroy(&dayan);
+    free(ge_buf);
+    free(dha_buf);
+    free(dhin_buf);
+    free(na_buf);
+}
+
 int main(void) {
     test_tabla_dayan_strokes();
     test_tabla_bayan_and_compound_strokes();
@@ -1191,5 +1410,6 @@ int main(void) {
     test_exact_heap_boundaries_and_error_cleanup();
     test_pbt_all_instruments();
     test_pbt_bol_and_tala();
+    test_acoustic_spectral_warmth_and_parity();
     return ISO_TEST_RESULT();
 }

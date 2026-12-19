@@ -5,6 +5,12 @@
 //! with the source's National Park Service citation, and abstains on a word that
 //! is not one of the three boundary types (the equator) — 0 model calls.
 
+mod common;
+
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -13,13 +19,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_factst_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -120,12 +119,6 @@ fn earth_science_plate_boundaries_recall_binds_motion_with_citation() {
 }
 
 /// Run the five-query companion against the shipped table and return stdout.
-///
-/// EVERY CALLER MUST PASS A DISTINCT `tag`. `scratch` derives its directory from
-/// the tag and the PROCESS id, and every test in this binary shares one process:
-/// two callers passing the same tag would derive the SAME path and delete each
-/// other's files. That race was introduced once already in this batch, and an
-/// intermittent test is worse than a failing one.
 fn recall_output(tag: &str) -> String {
     let dir = scratch(tag);
     std::fs::copy(
@@ -221,7 +214,7 @@ fn scale() -> Vec<(&'static str, &'static str, &'static str)> {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("earth-science/plate-boundaries.adj"))
         .expect("read shipped plate-boundaries.adj");
-    adj[adj.find("table boundary_motion").expect("table")..].to_string()
+    common::table_onward(&adj, "boundary_motion").to_string()
 }
 
 #[test]
@@ -374,7 +367,7 @@ fn the_table_shape_matches_the_measured_rows() {
     // `cites` either, so this arm passed there and passes here. It guards
     // against a future one being added, not against the defect this PR fixes.
     assert!(
-        !body.lines().any(|l| l.trim_start().starts_with("cites")),
+        !common::has_code_word(&body, "cites"),
         "this table ships no corroboration at any indent: {body}"
     );
     assert_eq!(

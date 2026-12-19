@@ -5,6 +5,19 @@ All notable changes to `coding_adventures_typescript_parser` will be documented 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+### Fixed
+
+- ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
+  (compiled `_grammar_ts*.dart` regenerated, grammar hash pins updated; #21919). The shared rule was
+  `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with
+  `template_span = expression TEMPLATE_MIDDLE`, which dropped the
+  expression before the closing `TEMPLATE_TAIL`, so `` `a${b}c` `` failed.
+  It is now
+  `TEMPLATE_HEAD { expression TEMPLATE_MIDDLE } expression TEMPLATE_TAIL`,
+  and `template_span` is gone.
+
 ## [0.1.0] - 2026-11-21
 
 ### Added

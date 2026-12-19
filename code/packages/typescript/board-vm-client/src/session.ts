@@ -1,13 +1,14 @@
-import { BoardVmError } from "./errors.js";
+import { BoardVmError, BoardVmRemoteError } from "./errors.js";
 import {
   decodeFrame,
   encodeFrame,
+  FLAG_IS_ERROR_RESPONSE,
   FLAG_IS_RESPONSE,
   FLAG_RESPONSE_REQUIRED,
   maxWireFrameBytes,
   type Frame,
 } from "./codec.js";
-import { decodeHelloAck, decodePong, encodeHello, encodePing, type HelloAck } from "./payload.js";
+import { decodeCapsReport, decodeErrorPayload, decodeHelloAck, decodePong, encodeHello, encodePing, type CapsReport, type HelloAck } from "./payload.js";
 import { ByteTransport, connectTcp, type TcpTarget } from "./transport.js";
 import {
   DEFAULT_MAX_FRAME_PAYLOAD,
@@ -27,6 +28,9 @@ export const MESSAGE_HELLO = 0x01;
 export const MESSAGE_HELLO_ACK = 0x02;
 export const MESSAGE_PING = 0x14;
 export const MESSAGE_PONG = 0x15;
+export const MESSAGE_CAPS_QUERY = 0x03;
+export const MESSAGE_CAPS_REPORT = 0x04;
+export const MESSAGE_ERROR = 0x13;
 
 export interface SessionOptions {
   readonly hostName: string;
@@ -45,6 +49,7 @@ export class BoardVmSession {
   private closeTask: Promise<void> | undefined;
   private negotiatedMaxPayload: number;
   private board: HelloAck | undefined;
+  private caps: CapsReport | undefined;
 
   private constructor(
     private readonly transport: ByteTransport,
@@ -114,6 +119,22 @@ export class BoardVmSession {
     return this.negotiatedMaxPayload;
   }
 
+  get capabilitiesSnapshot(): CapsReport | undefined {
+    return this.caps;
+  }
+
+  async queryCapabilities(): Promise<CapsReport> {
+    this.assertConnected();
+    const result = await this.exchange(MESSAGE_CAPS_QUERY, new Uint8Array(), MESSAGE_CAPS_REPORT, (response) => {
+      const report = freezeCapsReport(decodeCapsReport(response.payload, this.negotiatedMaxPayload));
+      if (this.closed) throw new BoardVmError("SessionClosed", "session closed before CAPS_REPORT publication");
+      this.caps = report;
+      return { kind: "report" as const, report };
+    }, true, () => { this.caps = undefined; });
+    if (result.kind === "remote-error") throw result.error;
+    return result.report;
+  }
+
   async ping(nonce: number): Promise<{ readonly nonce: number }> {
     this.assertConnected();
     const payload = encodePing({ nonce }, this.negotiatedMaxPayload);
@@ -128,6 +149,7 @@ export class BoardVmSession {
     if (this.closeTask) return this.closeTask;
     this.closed = true;
     this.connected = false;
+    this.caps = undefined;
     this.closeTask = this.transport.close();
     return this.closeTask;
   }
@@ -148,15 +170,20 @@ export class BoardVmSession {
     });
   }
 
+  private exchange<T>(messageType: number, payload: Uint8Array, expectedType: number, validateResponse: (response: Frame) => T): Promise<T>;
+  private exchange<T>(messageType: number, payload: Uint8Array, expectedType: number, validateResponse: (response: Frame) => T, acceptCapsError: true, onAcquired?: () => void): Promise<T | RemoteErrorResult>;
   private async exchange<T>(
     messageType: number,
     payload: Uint8Array,
     expectedType: number,
     validateResponse: (response: Frame) => T,
-  ): Promise<T> {
+    acceptCapsError = false,
+    onAcquired?: () => void,
+  ): Promise<T | RemoteErrorResult> {
     if (this.closed) throw new BoardVmError("SessionClosed", "session is closed");
     if (this.requestPending) throw new BoardVmError("RequestInFlight", "only one request may be active");
     this.requestPending = true;
+    onAcquired?.();
     const requestId = this.allocateRequestId();
     try {
       const operation = (async () => {
@@ -170,6 +197,11 @@ export class BoardVmSession {
         const response = await this.readFrame();
         if (response.requestId !== requestId) {
           throw new BoardVmError("UnexpectedResponse", "response ID does not match the request");
+        }
+        if (acceptCapsError && response.flags === (FLAG_IS_RESPONSE | FLAG_IS_ERROR_RESPONSE) && response.messageType === MESSAGE_ERROR) {
+          const remote = decodeErrorPayload(response.payload, this.negotiatedMaxPayload);
+          if (remote.requestId !== requestId) throw new BoardVmError("UnexpectedResponse", "ERROR payload request ID does not match the request");
+          return { kind: "remote-error" as const, error: new BoardVmRemoteError(remote.code, errorCodeName(remote.code), remote.requestId, remote.programId, remote.bytecodeOffset, remote.message) };
         }
         if (response.flags !== FLAG_IS_RESPONSE) {
           throw new BoardVmError("UnexpectedResponse", "response flags do not match the success response form");
@@ -296,4 +328,25 @@ function validateSessionOptions(options: SessionOptions): {
     ),
     maxPayload,
   };
+}
+
+interface RemoteErrorResult { readonly kind: "remote-error"; readonly error: BoardVmRemoteError }
+
+function freezeCapsReport(report: CapsReport): CapsReport {
+  const capabilities = Object.freeze(report.capabilities.map((item) => Object.freeze({
+    id: item.id, version: item.version, flags: item.flags, name: item.name,
+  })));
+  return Object.freeze({ ...report, capabilities });
+}
+
+function errorCodeName(code: number): string {
+  const names: Readonly<Record<number, string>> = {
+    0x0001: "InvalidFrame", 0x0002: "UnsupportedVersion", 0x0003: "UnsupportedMessage",
+    0x0004: "PayloadTooLarge", 0x0005: "BadCrc", 0x0100: "UnsupportedCapability",
+    0x0101: "ResourceBusy", 0x0102: "HandleNotFound", 0x0200: "InvalidProgram",
+    0x0201: "InvalidBytecode", 0x0202: "StackOverflow", 0x0203: "StackUnderflow",
+    0x0204: "BudgetExceeded", 0x0300: "StorageUnavailable", 0x0301: "StorageFull",
+    0x0400: "BoardFault",
+  };
+  return names[code] ?? "UnknownError";
 }

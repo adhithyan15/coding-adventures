@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13357981",
+ "license": "cc by",
+ "source_doi": "10.1155/crra/7217020",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 67‐year‐old woman presented to the emergency department with chest discomfort and progressive shortness of breath. On presentation, she was mildly tachycardic with a heart rate of approximately 115 beats per minute and had borderline hypotension with a blood pressure of approximately 100/60 mmHg. The patient had no known history of prior malignancy. Available clinical history did not reveal known asbestos exposure, asbestosis, or other significant occupational or environmental exposure risk factors.",
+ "ground_truth_excerpts": {
+  "acs": "Given the acute cardiopulmonary presentation, CT pulmonary angiography and thoracic aortic CTA were performed to evaluate for pulmonary embolism and acute aortic pathology. The examinations were negative for pulmonary embolism and acute aortic abnormality.",
+  "final_dx": "Histopathologic examination revealed epithelioid mesothelioma.",
+  "disposition": "The patient underwent thoracoscopy and pericardial mass biopsy."
+ }
+}

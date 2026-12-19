@@ -187,6 +187,12 @@ so cycles in any relation are harmless and order-independent.
 
 ### 3.3 Reads
 
+> **Pending amendment.** When
+> [`build-tool-package-inputs.md`](build-tool-package-inputs.md) activates
+> (its phase 4), item 2 below reads each closure member's declared `reads`,
+> `test-reads` and derived inputs instead of the central boundary file. The
+> boundary file is retired at that phase.
+
 `reads(P)` is the union, over every closure member q, of:
 
 1. q's `repo_inputs`, and q's `repo_input_globs` — each glob is encoded as

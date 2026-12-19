@@ -614,6 +614,35 @@ func TestNativeGoBuildToolResolverGateSelectsItsInputsAndNotSiblingGoPackages(t 
 	}
 }
 
+func TestSafeXRustQualificationGateSelectsFixtureAndVerifierInputsAlone(t *testing.T) {
+	reg := loadRealRegistry(t)
+	const gateID = "safex-rust-qualification"
+	cases := []struct {
+		name string
+		path string
+		want bool
+	}{
+		{name: "source token fixture only", path: "code/specs/fixtures/safex-v0/source_tokens.json", want: true},
+		{name: "profile verifier only", path: "code/scripts/safex_rust_qualification.py", want: true},
+		{name: "profile verifier controls only", path: "code/scripts/tests/test_safex_rust_qualification.py", want: true},
+		{name: "SAFEX05 count authority only", path: "code/specs/SAFEX05-rust-language-evidence.md", want: true},
+		{name: "SAFEX18 checked program contract only", path: "code/specs/SAFEX18-rust-emitted-program-validation.md", want: true},
+		{name: "unrelated spec only", path: "code/specs/NN52-torch-embedding-autograd.md", want: false},
+		{name: "unrelated Rust package only", path: "code/packages/rust/bitset/src/lib.rs", want: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := Evaluate(reg, map[string]bool{}, []string{tc.path}, false)
+			if err != nil {
+				t.Fatalf("Evaluate(%q): %v", tc.path, err)
+			}
+			if got[gateID] != tc.want {
+				t.Fatalf("gate %q for %q = %t, want %t", gateID, tc.path, got[gateID], tc.want)
+			}
+		})
+	}
+}
+
 func TestNativeGoBuildToolResolverGateRunsWhenChangedFilesAreUnavailable(t *testing.T) {
 	reg := loadRealRegistry(t)
 	got, err := Evaluate(reg, map[string]bool{}, nil, false)
@@ -1263,6 +1292,21 @@ func TestADJStdlibDirectInputsFireWithoutAnyAffectedPackage(t *testing.T) {
 			got := mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)
 			if !got["contracts-adj-stdlib"] {
 				t.Errorf("contracts-adj-stdlib must fire for direct input %s with an empty affected closure", path)
+			}
+		})
+	}
+}
+
+func TestADJStdlibContiguityScreenFiresGate(t *testing.T) {
+	reg := loadRealRegistry(t)
+	for _, path := range []string{
+		"code/scripts/adj_stdlib_contiguity_screen.py",
+		"code/scripts/tests/test_adj_stdlib_contiguity_screen.py",
+	} {
+		t.Run(path, func(t *testing.T) {
+			got := mustEvaluate(t, reg, map[string]bool{}, []string{path}, false)
+			if !got["contracts-adj-stdlib"] {
+				t.Errorf("contracts-adj-stdlib must fire for %s", path)
 			}
 		})
 	}

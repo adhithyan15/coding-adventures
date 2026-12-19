@@ -1,0 +1,1 @@
+fn f(a: u4, b: u8) -> bool { return a < b; } fn main() -> u8 { return 0; }

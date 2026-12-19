@@ -1,5 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../document-ast -e ../document-ast-to-html --quiet
-uv pip install --no-deps -e .[dev] --quiet
-uv pip install pytest pytest-cov ruff mypy --quiet
-uv run --no-project python -m pytest tests/ -v
+REM # build-tool: deps=python/document-ast,python/document-ast-to-html
+set PYTHONPATH=src;..\test-bootstrap\src;..\document-ast\src;..\document-ast-to-html\src&& python tests\run_tests.py

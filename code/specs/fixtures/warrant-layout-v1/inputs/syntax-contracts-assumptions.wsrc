@@ -1,0 +1,5 @@
+warrant corpus
+  assume platform:
+    u64.wraps
+  assume environment:
+    caller_ok: true

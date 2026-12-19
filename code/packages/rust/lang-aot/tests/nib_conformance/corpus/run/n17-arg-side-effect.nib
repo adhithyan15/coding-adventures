@@ -1,0 +1,1 @@
+static n: u8 = 0; fn bump() -> u8 { n = n + 1; return n + 0xF0; } fn main() -> u8 { return widen(lo(bump())) + widen(hi(bump())); }

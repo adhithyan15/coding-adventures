@@ -1,6 +1,7 @@
 # ING04 - Ingot-4X: a fully 4004-compatible CPU, built from reusable validated bricks
 
 **Status:** Draft, revised after review (2026-12-15). Spec only: no implementation code, no new crates.
+Owner answered the section 14 questions on 2026-12-15 with "Accept all defaults" (recorded per question there).
 **Parent:** ING00 (the family and the chip contract), ING01 (section 4 bricks, section 5
 microcontrollers), PF46 (Ingot-4, the 21-opcode subset this chip grows from), PF46d
 (its top level), VER18 (hardware proofs), 07d and 07d2 (the two 4004 oracles).
@@ -150,7 +151,7 @@ external documentation; see 3.4).
 | **F6** | **`JCN` TEST bit: both oracles tie the pin to "not asserted"**; `C=0x1` never jumps, `C=0x9` always jumps (verified). PF46 section 4.2 defines Ingot-4's `TEST` as active high; published silicon fires the condition when the sampled input is **0** | V + X | **X5**, likely settled; awaits PDF. Section 3.5 defines the parameter and the PF46 pin-map trap |
 | **F7** | `WPM` is a no-op in both (it exists for program-RAM systems) | S | none for Level 1 |
 | **F8** | **PC wrap.** Behavioural: no wrap; a fetch at `pc >= memory.len()` is `AddressOutOfRange`. Gate-level: 12-bit wrap (PF46 10.1) | S | corpus stays below 4 KiB; no program runs off the end |
-| **F9** | `0x01 HLT` is a repository convention, not a 4004 opcode; `0x02..=0x0F`, `0xFE`, `0xFF` are rejected by both oracles | S | **X6 unresolved; default `NOP`** (4.4). A recollection (unconfirmed) is that `0x01` was `HLT` on the later 4040, so the repo's `HLT` may be 4040-compatible |
+| **F9** | `0x01 HLT` is a repository convention, not a 4004 opcode; `0x02..=0x0F`, `0xFE`, `0xFF` are rejected by both oracles | S | **X6 unresolved; default `NOP`** (owner accepted the default, 2026-12-15; 4.4). A recollection (unconfirmed) is that `0x01` was `HLT` on the later 4040, so the repo's `HLT` may be 4040-compatible |
 | **F10** | `intel4004-encoder` documents `JUN 0x000` as a halt "every 4004 simulator recognises". Neither does: `run` stops only when the `halted` flag (`0x01`) is set. A program ending in `HALT_LOOP` runs to the step limit | S | documentation bug; slice O5 |
 | **F11** | RAM is 4 x (4 regs x (16 main + 4 status)) nibbles with 4 output latches (07d/07d2) | S | consistent with F2 |
 | **F12** | Unprogrammed bytes read `0x00` = `NOP` in both loaders | S | matches PF46d section 2 |
@@ -174,7 +175,7 @@ until the owner decides; a decided correction lands in the oracle crate in its o
 | **`single-chip-per-bank`** (the oracle profile; **Level 1 default**) | `SRC` drops `[7:6]` (`chip_select = Any`), `src_latch = Broadcast`, `DCL`: `bank = ACC[1:0]` after `& 7` as the oracles do, one 4-bit ROM-port latch with loop-back `RDR`, 3-slot ring + separate PC stack, `TEST` never asserted, `HLT` on. Differs from the oracles in **one** place only: F1, taken as the next page | lock-step, the corpus, Ingot-4M, FPGA |
 | **`published`** (the Level 2 target) | chip select honoured, `src_latch = Selected`, published `DCL` code mapping (`cm_ram` can be multi-hot), `RDR` reads pins, 4-register address stack, `TEST` polarity per the part | ING06; needs a new reference model |
 
-Q7 default: keep the oracle behaviour for `DCL`, `SRC` chip select, port loop-back and stack ring as
+Q7 default (owner accepted, 2026-12-15): keep the oracle behaviour for `DCL`, `SRC` chip select, port loop-back and stack ring as
 the named `single-chip-per-bank` profile, **correct only F1**.
 
 ### 3.4 External checks (X items)
@@ -186,7 +187,7 @@ the named `single-chip-per-bank` profile, **correct only F1**.
 | X3 | `RDR` reads pins, not the `WRR` latch (F4) | Likely settled; confirm |
 | X4 | `DCL` code mapping (F5) | **Settled** (above) |
 | X5 | `TEST` true when the sampled input is 0 (F6) | Likely settled; confirm |
-| X6 | behaviour of `0x01` and the other undefined bytes (F9) | **Unresolved; default `NOP`**; 4040 `HLT` recollection unconfirmed |
+| X6 | behaviour of `0x01` and the other undefined bytes (F9) | **Unresolved; default `NOP`** (owner accepted the default, 2026-12-15); 4040 `HLT` recollection unconfirmed |
 | X7 | stack overflow semantics (F17) | Unconfirmed |
 | X8 | `SRC` latched only by the selected chip (F18) | Unconfirmed |
 
@@ -264,7 +265,7 @@ All talk to bricks over `cbus4` (5.2); the core holds only the `DCL` latch.
 - **`HLT` stays, as a profile parameter `hlt_enable`**, **on** in the oracle-compatible profile
   (Q3). With it off, `0x01` decodes as `NOP`.
 - **`0x02..=0x0F`, `0xFE`, `0xFF` stay one-byte `NOP`** (PF46 4.3 Tier D rule), checked against the
-  ISA model, not by oracle vote. X6 is unresolved; default `NOP`.
+  ISA model, not by oracle vote. X6 is unresolved; default `NOP` (owner accepted the default, 2026-12-15).
 - The 12-bit PC, the 3-slot ring and the page rules are as in 3.1, with F1 taken as next page.
 
 ---
@@ -702,7 +703,7 @@ parallel with K0; C2 before C1/K3; K1; K2; K3, K4; C1; C4; C3; P1 to P5; Z1; M1 
 
 ## 14. Open questions for the owner (defaults recorded)
 
-| # | Question | Recorded default |
+| # | Question | Recorded default | Owner decision |
 |---|---|---|
 | **Q1** | **Name.** | **Settled (owner, 2026-12-15): Ingot-4X.** The product name carries no "4004" or other third-party mark; a routine name search happens with the tape-out metadata |
 | **Q2** | Which level first? | Level 1, **plus the `core_en` hook in the core now** |

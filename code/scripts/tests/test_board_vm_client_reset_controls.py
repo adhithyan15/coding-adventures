@@ -47,10 +47,24 @@ def init_disposable_git_repository(git, root, *, env=None):
 class ResetControlSourceTests(unittest.TestCase):
     def test_subject_anchors_are_unique_and_tested(self):
         source = (MODULE.RUST_SOURCE / "board-vm-client/src/lib.rs").read_bytes()
-        self.assertEqual(source.count(b"if !payload.is_empty() {\n            return Err(ClientError::Protocol(ProtocolError::PayloadLengthMismatch));"), 1)
+        reset_anchor = MODULE.MUTANTS[0]["anchor"]
+        self.assertEqual(source.count(reset_anchor), 1)
+        self.assertIn(b"pub fn ping", source)
         self.assertEqual(source.count(b"return Err(ClientError::Board(error.into()));"), 1)
         self.assertIn(b"a nonempty RESET_VM ACK must be refused", source)
         self.assertIn(b"a correlated cleanup ERROR must remain a board error", source)
+
+    def test_reset_anchor_fails_closed_on_missing_or_duplicate_context(self):
+        anchor = MODULE.MUTANTS[0]["anchor"]
+        self.assertIn(b"MessageType::RESET_VM", anchor)
+        self.assertEqual((anchor).count(anchor), 1)
+        self.assertNotEqual(b"".count(anchor), 1)
+        self.assertNotEqual((anchor + anchor).count(anchor), 1)
+        generic_guard = b"if !payload.is_empty() {"
+        self.assertEqual((anchor + generic_guard).count(generic_guard), 2)
+        self.assertEqual((anchor + generic_guard).count(anchor), 1)
+        ping_guard = b"self.exchange_checked(written.request_id, written.len, MessageType::PONG)?;\n        if !payload.is_empty() {"
+        self.assertNotIn(ping_guard, anchor)
 
     def test_controller_uses_locked_workspace_and_persistent_isolated_evidence(self):
         controller = SCRIPT.read_text(encoding="utf-8")
@@ -275,6 +289,23 @@ class ResetControlSourceTests(unittest.TestCase):
                 Path(temporary) / mutant["name"], mutant["name"], resolver, resolved, local, edges, features, mutant
             )
             MODULE.validate_variant_source_delta(variant, mutant_variant, mutant)
+            baseline_subject = Path(variant["rust_root"]) / "board-vm-client/src/lib.rs"
+            baseline_bytes = baseline_subject.read_bytes()
+            self.assertIn(b"pub fn ping", baseline_bytes)
+            self.assertIn(b"pub fn ping", Path(mutant_variant["rust_root"]).joinpath("board-vm-client/src/lib.rs").read_bytes())
+            reset_anchor = mutant["anchor"]
+            baseline_subject.write_bytes(baseline_bytes.replace(reset_anchor, b"", 1))
+            try:
+                with self.assertRaisesRegex(RuntimeError, "baseline mutation anchor is not unique"):
+                    MODULE.validate_variant_source_delta(variant, mutant_variant, mutant)
+            finally:
+                baseline_subject.write_bytes(baseline_bytes)
+            baseline_subject.write_bytes(baseline_bytes + reset_anchor)
+            try:
+                with self.assertRaisesRegex(RuntimeError, "baseline mutation anchor is not unique"):
+                    MODULE.validate_variant_source_delta(variant, mutant_variant, mutant)
+            finally:
+                baseline_subject.write_bytes(baseline_bytes)
             mutant_fixture_copy = Path(mutant_variant["rust_root"]).parents[2] / MODULE.RESPONSE_EXCHANGE_FIXTURE
             self.assertEqual(mutant_fixture_copy.read_bytes(), expected_fixture)
             self.assertEqual(mutant_variant["retained_external_inputs"], expected_external)

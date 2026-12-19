@@ -129,5 +129,9 @@
   "usedBy": [
     "warrant"
   ],
-  "posts": ["2026-12-11-a-proof-checker-small-enough-to-trust"]
+  "posts": ["2026-12-11-a-proof-checker-small-enough-to-trust"],
+  "measuredAt": {
+    "sha": "338e8379456",
+    "date": "2026-12-14"
+  }
 }

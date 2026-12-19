@@ -109,3 +109,6 @@ gradle test jacocoTestReport jacocoTestCoverageVerification
 
 Requires JDK 21 and Gradle. The Gradle `check` task enforces JaCoCo line
 coverage above 80%; the LZSS dependency resolves through a composite build.
+The tests are a `kotlin/test-bootstrap` TAP suite (`com.codingadventures.zip.ZipTestKt`);
+fixtures are decoded with the in-repo `java/json-value` package (test-only composite
+build), so neither JUnit nor Jackson is a dependency.

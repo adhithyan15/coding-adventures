@@ -26,6 +26,7 @@ public final class CliBuilderTest {
         test(suite, "returnsHelpAndVersionResults", CliBuilderTest::returnsHelpAndVersionResults);
         test(suite, "inheritsParentCommandFlagsForNestedCommands", CliBuilderTest::inheritsParentCommandFlagsForNestedCommands);
         test(suite, "reportsConflictingFlags", CliBuilderTest::reportsConflictingFlags);
+        test(suite, "rejectsNumbersOutsideTheirRange", CliBuilderTest::rejectsNumbersOutsideTheirRange);
         System.exit(L0Runner.runMain(suite, args));
     }
 
@@ -276,6 +277,49 @@ public final class CliBuilderTest {
         expect(result.flags().get("dry-run")).toBe(Boolean.TRUE);
         expect(result.arguments().get("name")).toBe("origin");
         expect(result.commandPath()).toBe(List.of("git", "remote", "add"));
+    }
+
+    private static String specWithArgument(String extraArgumentFields, String flagDefault) {
+        return "{\"cli_builder_spec_version\":\"1.0\",\"name\":\"x\",\"description\":\"d\","
+                + "\"flags\":[{\"id\":\"f\",\"long\":\"f\",\"description\":\"d\",\"type\":\"integer\""
+                + flagDefault + "}],"
+                + "\"arguments\":[{\"id\":\"a\",\"name\":\"A\",\"description\":\"d\",\"type\":\"string\","
+                + "\"variadic\":true" + extraArgumentFields + "}]}";
+    }
+
+    static void rejectsNumbersOutsideTheirRange() {
+        SpecLoader loader = new SpecLoader();
+        // In range: accepted, including the exact int and long limits and numeric strings.
+        var ok = loader.loadString(specWithArgument(",\"variadic_min\":\"2\",\"variadic_max\":2147483647",
+                ",\"default\":-9223372036854775808"));
+        expect(ok.arguments().get(0).variadicMax()).toBe(2147483647);
+        expect(ok.arguments().get(0).variadicMin()).toBe(2);
+        expect(ok.flags().get(0).defaultValue()).toBe(Long.MIN_VALUE);
+        // Out of range: refused instead of wrapping (4294967297 used to become 1) or saturating.
+        for (String fields : List.of(
+                ",\"variadic_max\":4294967297", ",\"variadic_max\":-2147483649", ",\"variadic_min\":2147483648",
+                ",\"variadic_max\":1e10", ",\"variadic_max\":-1e10", ",\"variadic_max\":\"4294967297\"",
+                ",\"variadic_max\":\"1e10\"", ",\"variadic_max\":\"NaN\"",
+                ",\"variadic_max\":123456789012345678901234567890")) {
+            SpecError error = expectThrows(SpecError.class, () -> loader.loadString(specWithArgument(fields, "")));
+            expect(error.getMessage().contains("out of range for a 32-bit integer")).toBe(true);
+        }
+        // A numeric string has no length cap of its own: a million digits is refused
+        // by length, fast, with a short message (BigInteger parsing is quadratic).
+        String million = ",\"variadic_max\":\"" + "9".repeat(1_000_000) + "\"";
+        long started = System.nanoTime();
+        SpecError huge = expectThrows(SpecError.class, () -> loader.loadString(specWithArgument(million, "")));
+        expect((System.nanoTime() - started) / 1_000_000 < 2_000).toBe(true);
+        expect(huge.getMessage().length() < 200).toBe(true);
+        // Leading zeros are not significant: still in range.
+        expect(loader.loadString(specWithArgument(",\"variadic_max\":\"000000000000007\"", ""))
+                .arguments().get(0).variadicMax()).toBe(7);
+        // An unparseable string still falls back to the default, as before.
+        expect(loader.loadString(specWithArgument(",\"variadic_max\":\"abc\"", "")).arguments().get(0).variadicMax()).toBe(0);
+        for (String bigDefault : List.of(",\"default\":9223372036854775808", ",\"default\":-9223372036854775809")) {
+            SpecError error = expectThrows(SpecError.class, () -> loader.loadString(specWithArgument("", bigDefault)));
+            expect(error.getMessage().contains("out of range for a 64-bit integer")).toBe(true);
+        }
     }
 
     static void reportsConflictingFlags() throws IOException {

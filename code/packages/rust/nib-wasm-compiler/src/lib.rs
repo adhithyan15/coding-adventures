@@ -6,7 +6,7 @@ use compiler_ir::IrProgram;
 use ir_optimizer::optimize_program;
 use ir_to_wasm_compiler::{FunctionSignature, IrToWasmCompiler};
 use ir_to_wasm_validator::validate as validate_ir_to_wasm;
-use nib_ir_compiler::{compile_nib, release_config, BuildConfig};
+use nib_ir_compiler::{release_config, try_compile_nib, BuildConfig};
 use nib_type_checker::{check, TypedAst};
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 use wasm_module_encoder::encode_module;
@@ -87,7 +87,9 @@ impl NibWasmCompiler {
 
         let typed_ast = type_result.typed_ast;
         let config = self.build_config.unwrap_or_else(release_config);
-        let raw_ir = compile_nib(typed_ast.clone(), config).program;
+        let raw_ir = try_compile_nib(typed_ast.clone(), config)
+            .map_err(|e| PackageError::new("ir-compile", e.to_string()))?
+            .program;
         let optimized_ir = if self.optimize_ir {
             optimize_program(&raw_ir)
         } else {
@@ -238,7 +240,7 @@ mod tests {
 
     #[test]
     fn compile_source_returns_pipeline_artifacts() {
-        let result = compile_source("fn answer() -> u4 { return 7; }").unwrap();
+        let result = compile_source("fn answer() -> u4 { return 7; } fn main() { }").unwrap();
 
         assert!(!result.raw_ir.instructions.is_empty());
         assert!(!result.optimized_ir.instructions.is_empty());
@@ -252,8 +254,8 @@ mod tests {
 
     #[test]
     fn pack_source_aliases_compile_source() {
-        let compiled = compile_source("fn answer() -> u4 { return 7; }").unwrap();
-        let packed = pack_source("fn answer() -> u4 { return 7; }").unwrap();
+        let compiled = compile_source("fn answer() -> u4 { return 7; } fn main() { }").unwrap();
+        let packed = pack_source("fn answer() -> u4 { return 7; } fn main() { }").unwrap();
 
         assert_eq!(packed.binary, compiled.binary);
     }
@@ -261,7 +263,8 @@ mod tests {
     #[test]
     fn write_wasm_file_persists_bytes() {
         let target = std::env::temp_dir().join("nib-wasm-compiler-test.wasm");
-        let result = write_wasm_file("fn answer() -> u4 { return 7; }", &target).unwrap();
+        let result =
+            write_wasm_file("fn answer() -> u4 { return 7; } fn main() { }", &target).unwrap();
 
         assert_eq!(result.wasm_path.as_deref(), Some(target.as_path()));
         assert_eq!(std::fs::read(&target).unwrap(), result.binary);
@@ -271,7 +274,7 @@ mod tests {
 
     #[test]
     fn compiled_function_runs_in_runtime() {
-        let result = compile_source("fn answer() -> u4 { return 7; }").unwrap();
+        let result = compile_source("fn answer() -> u4 { return 7; } fn main() { }").unwrap();
 
         assert_eq!(run(&result.binary, "answer", &[]), vec![7]);
     }

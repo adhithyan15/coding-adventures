@@ -1,46 +1,52 @@
 package com.codingadventures.conduit;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import static com.codingadventures.testbootstrap.l0.Expect.expect;
+
+import com.codingadventures.testbootstrap.l0.Suite;
 
 import java.util.Map;
-import org.junit.jupiter.api.Test;
 
 /** Pure-JVM tests for {@link HaltException} (no native lib). */
-class HaltExceptionTest {
+final class HaltExceptionTest {
 
-    @Test
-    void storesStatusAndBody() {
+    static void register(Suite suite) {
+        TestKit.add(suite, "HaltExceptionTest.storesStatusAndBody", HaltExceptionTest::storesStatusAndBody);
+        TestKit.add(suite, "HaltExceptionTest.storesHeaders", HaltExceptionTest::storesHeaders);
+        TestKit.add(suite, "HaltExceptionTest.nullBodyBecomesEmpty", HaltExceptionTest::nullBodyBecomesEmpty);
+        TestKit.add(suite, "HaltExceptionTest.isRuntimeExceptionAndThrowable", HaltExceptionTest::isRuntimeExceptionAndThrowable);
+        TestKit.add(suite, "HaltExceptionTest.messageIncludesStatus", HaltExceptionTest::messageIncludesStatus);
+    }
+
+    static void storesStatusAndBody() {
         HaltException e = new HaltException(503, "Maintenance");
-        assertEquals(503, e.status());
-        assertEquals("Maintenance", e.body());
-        assertTrue(e.headersEncoded().isEmpty());
+        expect(e.status()).toBe(503);
+        expect(e.body()).toBe("Maintenance");
+        expect(e.headersEncoded().isEmpty()).toBeTrue();
     }
 
-    @Test
-    void storesHeaders() {
+    static void storesHeaders() {
         HaltException e = new HaltException(301, "", Map.of("location", "/new"));
-        assertEquals(301, e.status());
-        assertTrue(e.headersEncoded().startsWith("location="));
+        expect(e.status()).toBe(301);
+        expect(e.headersEncoded().startsWith("location=")).toBeTrue();
     }
 
-    @Test
-    void nullBodyBecomesEmpty() {
-        assertEquals("", new HaltException(404, null).body());
+    static void nullBodyBecomesEmpty() {
+        expect(new HaltException(404, null).body()).toBe("");
     }
 
-    @Test
-    void isRuntimeExceptionAndThrowable() {
-        HaltException e = assertThrows(HaltException.class, () -> {
+    static void isRuntimeExceptionAndThrowable() {
+        HaltException e = null;
+        try {
             throw new HaltException(418, "teapot");
-        });
-        assertEquals(418, e.status());
-        assertEquals("teapot", e.body());
+        } catch (HaltException caught) {
+            e = caught;
+        }
+        expect(e).toBeNotNull();
+        expect(e.status()).toBe(418);
+        expect(e.body()).toBe("teapot");
     }
 
-    @Test
-    void messageIncludesStatus() {
-        assertTrue(new HaltException(500, "x").getMessage().contains("500"));
+    static void messageIncludesStatus() {
+        expect(new HaltException(500, "x").getMessage().contains("500")).toBeTrue();
     }
 }

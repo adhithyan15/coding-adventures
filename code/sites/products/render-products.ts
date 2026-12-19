@@ -51,7 +51,7 @@ import { renderRecentActivity } from "./render-activity.ts";
 import { gitRepoIo } from "./docs-generators.ts";
 import { docsHref, docsInventory, docsRoutes, renderDocs } from "./render-docs.ts";
 import { createSiteDiagrams, diagramRoute } from "./diagrams.ts";
-import { BADGES, DATA_ROOT, LINES, MEASURED_AT, STATUSES, STATUS_MEANINGS, lineId, parseProductModel, type ProductModel } from "./model.ts";
+import { BADGES, DATA_ROOT, LINES, STATUSES, STATUS_MEANINGS, lineId, parseProductModel, type ProductModel } from "./model.ts";
 import { indexPackages, loadPackages, parsePackages, slugsOfLine, type PackagesIndex } from "./packages-model.ts";
 import { createTranspilerLatticeCompiler } from "@coding-adventures/forme-style-lattice/src/transpiler.ts";
 import { loadSiteCss } from "./site-styles.ts";
@@ -368,13 +368,18 @@ export function renderCatalog(models: readonly ProductModel[], css: string): str
     const pending = line.planned.filter(name => !have.has(name));
     const cards = items.length === 0 ? "" : `<ul class="cards">${items.map(card).join("")}</ul>`;
     const status = pending.length === 0 ? "" : `<p class="empty">Product pages in progress: ${pending.map(name => html(name)).join(", ")}.</p>`;
-    return `<section class="line" aria-labelledby="line-${id}"><h2 id="line-${id}">${html(line.name)}</h2>${cards}${status}</section>`;
+    // The per-line count and live/ready/... breakdown come from the models, never typed by hand.
+    const meta = items.length === 0 ? "" : `<p class="line-meta muted">${statusBreakdown(items)}</p>`;
+    return `<section class="line" aria-labelledby="line-${id}"><h2 id="line-${id}">${html(line.name)} <span class="line-count"><span class="sr-only">${items.length} ${items.length === 1 ? "product" : "products"}</span><span aria-hidden="true">${items.length}</span></span></h2>${meta}${cards}${status}</section>`;
   }).join("\n    ");
   const main = `<main id="main">
     <header class="page-head"><h1>Products</h1>
     <p class="lede">What the factory has built, one page per product. Every page states its status and links the evidence, and anything below Live says what is not done yet. To see how the factory itself works, read <a href="${BASE}/factory/">How it's built</a>, or <a href="${BASE}/about/">About</a> for who maintains it.</p></header>
-    <p class="callout wayback-link"><a href="${BASE}/products/wayback/"><strong>Wayback machine collection</strong></a>: old technology brought back to life, from ENIAC and EDSAC to gate-level CPUs, historical languages and the early web.</p>
-    <p class="callout wayback-link"><a href="${BASE}/${PACKAGES_ROUTE}/"><strong>Packages</strong></a>: a generated page for every package in the repository, with what is computed about it and what is still pending.</p>
+    ${liveNow(models)}
+    <div class="callout-row">
+    <p class="callout wayback-link"><span class="kicker">Collection</span><a href="${BASE}/products/wayback/"><strong>Wayback machine collection</strong></a>: old technology brought back to life, from ENIAC and EDSAC to gate-level CPUs, historical languages and the early web.</p>
+    <p class="callout wayback-link"><span class="kicker">Reference</span><a href="${BASE}/${PACKAGES_ROUTE}/"><strong>Packages</strong></a>: a generated page for every package in the repository, with what is computed about it and what is still pending.</p>
+    </div>
     ${statusKey()}
     ${sections}
   </main>`;
@@ -388,12 +393,40 @@ export function renderCatalog(models: readonly ProductModel[], css: string): str
 }
 
 /**
+ * "Live now": the first thing a visitor wants from 51 cards is what they can
+ * run today.  The strip lists exactly the models whose status is Live, in
+ * catalog order, and the counts under it are tallied from the same models, so
+ * neither can drift from the data (no number is typed by hand).  Everything is
+ * static HTML: chips are plain links, the counts are plain text with the same
+ * glyph + word badges the cards use, so status is never carried by colour alone.
+ */
+function liveNow(models: readonly ProductModel[]): string {
+  const live = models.filter(model => model.status === "Live");
+  const chips = live.length === 0
+    ? `<p class="empty">Nothing is Live yet.</p>`
+    : `<ul class="live-chips">${live.map(model => `<li><a href="${BASE}/products/${attr(model.slug)}/">${html(model.name)}</a></li>`).join("")}</ul>`;
+  const counts = STATUSES.map(status => [status, models.filter(model => model.status === status).length] as const).filter(([, n]) => n > 0); // a "0 Spec" pill is noise
+  return `<section class="live-now" aria-labelledby="live-now-title"><h2 id="live-now-title">Live now <span class="line-count"><span class="sr-only">${live.length} products</span><span aria-hidden="true">${live.length}</span></span></h2>
+    ${chips}
+    <ul class="status-counts" aria-label="Products by status">${counts.map(([status, n]) => `<li class="badge status status-${status.toLowerCase()}">${statusGlyph(status)}${n} ${html(status)}</li>`).join("")}</ul></section>`;
+}
+
+/** "3 live · 5 ready": the non-empty statuses of one product line, in status order. */
+function statusBreakdown(items: readonly ProductModel[]): string {
+  return STATUSES.map(status => [status, items.filter(model => model.status === status).length] as const)
+    .filter(([, n]) => n > 0)
+    .map(([status, n]) => `${n} ${html(status.toLowerCase())}`)
+    .join(" · ");
+}
+
+/**
  * The status key: each status as its badge (symbol, word and tint) with its
- * PF00 §2.1 meaning.  The product pages' "At a glance" status cell links here.
+ * PF00 §2.1 meaning, laid out compactly (see .status-key-list).  The product
+ * pages' status panel links here.
  */
 function statusKey(): string {
   return `<section class="status-key" id="status-key" aria-labelledby="status-key-title"><h2 id="status-key-title">Status key</h2>
-    <p class="muted">Every product has exactly one status. Each is shown as a symbol and a word, never by colour alone.</p>
+    <p class="muted">Every product has exactly one status, shown as a symbol and a word, never by colour alone.</p>
     <ul class="status-key-list">${STATUSES.map(status => `<li><span class="badge status status-${status.toLowerCase()}">${statusGlyph(status)}${html(status)}</span> <span>${html(STATUS_MEANINGS[status])}</span></li>`).join("")}</ul></section>`;
 }
 
@@ -420,9 +453,14 @@ ${rows}
 }
 
 function card(model: ProductModel): string {
-  return `<li class="card"><h3><a href="${BASE}/products/${attr(model.slug)}/">${html(model.name)}</a></h3>
-    <p>${html(model.pitch)}</p>
-    <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul></li>`;
+  // Status leads (glyph + word, tinted, plus a status-coloured top border), the pitch
+  // is clamped to three lines by CSS, and the evidence pills sit at the card's bottom.
+  const lower = model.status.toLowerCase();
+  const evidence = evidenceBadges(model);
+  return `<li class="card card-${lower}"><p class="card-status status-${lower}">${statusGlyph(model.status)}<span class="sr-only">Status: </span>${html(model.status)}</p>
+    <h3><a href="${BASE}/products/${attr(model.slug)}/">${html(model.name)}</a></h3>
+    <p class="card-pitch">${html(model.pitch)}</p>${evidence === "" ? "" : `
+    <ul class="badges" aria-label="Evidence">${evidence}</ul>`}</li>`;
 }
 
 /**
@@ -457,7 +495,7 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
   if (model.screenshots.length > 0) {
     sections.push(section("screenshots", "What it renders today", screenshotFigures(model, assets)));
   }
-  sections.push(section("evidence", "Evidence", `<p class="asof">As of <code>${html(MEASURED_AT.sha)}</code>, ${html(MEASURED_AT.date)}.</p>
+  sections.push(section("evidence", "Evidence", `<p class="asof">As of ${commitLink(model.measuredAt.sha)}, ${html(model.measuredAt.date)}.</p>
     <ul class="evidence">${model.evidence.map(e => `<li>${evidenceBadge(e.badge, "span")} <span>${html(e.note)}</span> ${sourceLink(e.path)}</li>`).join("")}</ul>`));
   if (model.limitations.length > 0) {
     sections.push(section("not-done", "What is not done yet", `<ul>${model.limitations.map(item => `<li>${html(item)}</li>`).join("")}</ul>`));
@@ -478,11 +516,11 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
 
   const main = `<main id="main">
     <article>
-    ${model.showcase === undefined ? `<header class="hero"><p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
-    <h1>${html(model.name)}</h1>
-    <p class="lede">${html(model.pitch)}</p>
-    <ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>${model.docs.length === 0 ? "" : `
-    <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</header>` : showcaseHero(model, line.name)}
+    ${model.showcase === undefined ? `<header class="hero"><p class="crumb kicker"><a href="${BASE}/products/">Products</a> / ${html(line.name)}</p>
+    <div class="hero-grid"><div class="hero-copy"><h1>${html(model.name)}</h1>
+    <p class="lede">${html(model.pitch)}</p>${evidenceList(model)}${model.docs.length === 0 ? "" : `
+    <p><a class="button" href="${docsHref(model.slug, null)}">Read the ${html(model.name)} docs</a></p>`}</div>
+    ${statusPanel(model)}</div></header>` : showcaseHero(model, line.name)}
     ${atAGlance(model)}
     ${sections.join("\n    ")}
     </article>
@@ -497,9 +535,10 @@ export function renderProductPage(model: ProductModel, all: readonly ProductMode
 }
 
 /**
- * The "At a glance" strip, directly under the hero: the status, one cell per
- * evidence badge kind present (with its count), the number of known gaps and
- * when the evidence was measured.  Every cell links to the section that backs
+ * The "At a glance" strip, directly under the hero: one cell per evidence
+ * badge kind present (with its count), the number of known gaps and when the
+ * evidence was measured.  The status is not repeated here: the hero's status
+ * panel already leads with it.  Every cell links to the section that backs
  * it up.  A product with no limitations has no "not-done" section, so its
  * "0 known gaps" cell is plain text rather than a dangling link.
  */
@@ -511,12 +550,11 @@ export function atAGlance(model: ProductModel): string {
   const counts = BADGES.map(badge => [badge, model.evidence.filter(e => e.badge === badge).length] as const).filter(([, n]) => n > 0);
   const gaps = model.limitations.length;
   const cells = [
-    cell(`${BASE}/products/#status-key`, `${statusGlyph(model.status)}${html(model.status)}`, "Status", " glance-text"),
     ...counts.map(([badge, n]) => cell("#evidence", String(n), `${html(badge)}<span class="sr-only"> evidence ${n === 1 ? "item" : "items"}</span>`)),
     cell(gaps > 0 ? "#not-done" : null, String(gaps), `known ${gaps === 1 ? "gap" : "gaps"}`),
-    cell("#evidence", html(MEASURED_AT.date), `Measured at <code>${html(MEASURED_AT.sha)}</code>`, " glance-text"),
+    cell("#evidence", html(model.measuredAt.date), `Measured at <code>${html(model.measuredAt.sha)}</code>`, " glance-text"),
   ];
-  return `<section class="glance" aria-labelledby="glance-title"><h2 id="glance-title" class="glance-title">At a glance</h2>
+  return `<section class="glance" aria-labelledby="glance-title"><h2 id="glance-title" class="glance-title kicker">At a glance</h2>
     <ul class="glance-grid">${cells.join("")}</ul></section>`;
 }
 
@@ -524,7 +562,7 @@ export function atAGlance(model: ProductModel): string {
 function showcaseHero(model: ProductModel, line: string): string {
   const copy = model.showcase!;
   return `<header class="hero showcase">
-    <p class="crumb"><a href="${BASE}/products/">Products</a> / ${html(line)}</p>
+    <p class="crumb kicker"><a href="${BASE}/products/">Products</a> / ${html(line)}</p>
     <div class="showcase-grid"><div class="showcase-copy">
       <p class="showcase-wordmark">${html(model.name)}<span class="showcase-dot" aria-hidden="true">.</span></p>
       <p class="showcase-eyebrow">${html(copy.eyebrow)}</p>
@@ -534,7 +572,7 @@ function showcaseHero(model: ProductModel, line: string): string {
     </div><aside class="showcase-flow" aria-labelledby="delivery-title">
       <p class="showcase-eyebrow">From source to delivery</p><h2 id="delivery-title">A page takes shape.</h2>
       <ol>${copy.workflow.map((step, i) => `<li><span class="flow-index" aria-hidden="true">0${i + 1}</span><div><h3>${html(step.title)}</h3><p>${html(step.body)}</p></div></li>`).join("")}</ol>
-    </aside></div><ul class="badges" aria-label="Status and evidence">${badges(model)}</ul>
+    </aside></div>${statusPanel(model)}${evidenceList(model)}
   </header>`;
 }
 
@@ -560,10 +598,14 @@ function tryIt(model: ProductModel): string {
   const demo = model.demo.kind === "none"
     ? ""
     : `<p><a class="button" href="${attr(model.demo.href)}">${html(model.demo.label)}</a></p>`;
-  const commands = model.commands.map(c => `<figure class="command">
-      ${preOpen("Terminal command")}<code>${html(c.cmd)}</code></pre>
-      <figcaption><strong>Expected:</strong> ${html(c.expected)} <span class="recorded">Recorded by hand from the PF00 audit; CI does not run it yet.</span></figcaption></figure>`).join("");
-  return demo + commands || `<p class="empty">No commands recorded yet.</p>`;
+  // Every command on every page has the same provenance (written by hand from the PF00
+  // audit, not run by CI), so that sentence is said once above the list instead of under
+  // each command.  The "$" bar is decoration (aria-hidden): the pre already has its own
+  // accessible name, and a screen reader should not read a prompt that is not part of the command.
+  const note = model.commands.length === 0 ? "" : `<p class="recorded">Recorded by hand from the PF00 audit; CI does not run these commands yet.</p>`;
+  const commands = model.commands.map(c => `<figure class="command"><div class="term"><span class="term-bar" aria-hidden="true">$</span>${preOpen("Terminal command")}<code>${html(c.cmd)}</code></pre></div>
+      <figcaption><strong>Expected:</strong> ${html(c.expected)}</figcaption></figure>`).join("");
+  return demo + note + commands || `<p class="empty">No commands recorded yet.</p>`;
 }
 
 /** Entries are product slugs (PF01); link the ones that have a page. */
@@ -580,6 +622,11 @@ function sourceLink(path: string): string {
   return `<a href="${REPO_URL}/${kind}/main/${attr(path)}"><code>${html(path)}</code></a>`;
 }
 
+/** A commit id links to the commit on GitHub; the id was validated as hex by the parser. */
+function commitLink(sha: string): string {
+  return `<a href="${REPO_URL}/commit/${attr(sha)}"><code>${html(sha)}</code></a>`;
+}
+
 function paragraphs(items: readonly string[]): string {
   return items.map(item => `<p>${html(item)}</p>`).join("");
 }
@@ -588,15 +635,32 @@ function section(id: string, title: string, body: string): string {
   return `<section id="${id}" aria-labelledby="${id}-title"><h2 id="${id}-title">${html(title)}</h2>${body}</section>`;
 }
 
-/** The status badge followed by each distinct evidence badge, once. */
-function badges(model: ProductModel): string {
-  const distinct = [...new Set(model.evidence.map(e => e.badge))];
-  return statusBadge(model) + distinct.map(badge => evidenceBadge(badge)).join("");
+/** Each distinct evidence badge once, as `<li>` pills (the status has its own panel / card line). */
+function evidenceBadges(model: ProductModel): string {
+  return [...new Set(model.evidence.map(e => e.badge))].map(badge => evidenceBadge(badge)).join("");
 }
 
-/** Status is always spelled out in text; colour is only reinforcement. */
-function statusBadge(model: ProductModel): string {
-  return `<li class="badge status status-${model.status.toLowerCase()}">${statusGlyph(model.status)}<span class="sr-only">Status: </span>${html(model.status)}</li>`;
+/** The hero's evidence pills as a list, or nothing when the product has no evidence. */
+function evidenceList(model: ProductModel): string {
+  const items = evidenceBadges(model);
+  return items === "" ? "" : `
+    <ul class="badges" aria-label="Evidence">${items}</ul>`;
+}
+
+/**
+ * The hero's status panel: status is the most important fact on the page, so it
+ * gets a large glyph + word (the word is the label, the glyph and the border
+ * are reinforcement, never colour alone), the PF00 sentence that says what the
+ * word promises, and this record's own measurement stamp (model.measuredAt, the
+ * per-record date and commit).  The panel inherits the status colour from its
+ * `status-*` class; the sentences are reset to the normal text colours so they
+ * keep full contrast.
+ */
+function statusPanel(model: ProductModel): string {
+  return `<div class="hero-status status-${model.status.toLowerCase()}">
+    <p class="hero-status-word">${statusGlyph(model.status)}<span class="sr-only">Status: </span>${html(model.status)}</p>
+    <p class="hero-status-meaning">${html(STATUS_MEANINGS[model.status])}</p>
+    <p class="hero-status-stamp">Measured at <code>${html(model.measuredAt.sha)}</code>, ${html(model.measuredAt.date)}. <a href="${BASE}/products/#status-key">Status key</a></p></div>`;
 }
 
 function evidenceBadge(badge: string, tag: "li" | "span" = "li"): string {

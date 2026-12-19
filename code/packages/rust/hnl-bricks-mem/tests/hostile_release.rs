@@ -1,6 +1,6 @@
 //! Full-size versions of the reviewers' proofs of concept, release builds
 //! only (a debug build is 10-50x slower and the timings would be
-//! meaningless).  Every shape runs in its own process (`examples/worst_case`)
+//! meaningless).  Every shape runs in its own process (`examples/bricks_mem_worst_case`)
 //! so that its `VmHWM` high-water mark belongs to it alone, and must stay
 //! within the envelope below, whether the builder accepts or refuses it.
 //!
@@ -9,7 +9,7 @@
 //! envelope is not checked (the debug-build tests of the same limits, in
 //! `hostile_round3.rs`, run everywhere).
 //!
-//! Run with `cargo test --release -p hnl-builder --test hostile_release`.
+//! Run with `cargo test --release -p hnl-bricks-mem --test hostile_release`.
 
 #![cfg(all(not(debug_assertions), target_os = "linux"))]
 
@@ -29,7 +29,17 @@ const RAISED_KB: u64 = 256 * 1024;
 /// ... and their time ceiling.
 const RAISED_SECS: f64 = 2.0;
 
-/// Where `cargo build --release --example worst_case` put the example.
+/// Where `cargo build --release --example bricks_mem_worst_case` put the example.
+///
+/// The name is crate-unique on purpose.  Every package of the workspace
+/// writes its examples into the ONE shared `<target>/release/examples/`
+/// directory, and `cargo test` builds a package's examples too.  When this
+/// example was called plain `worst_case`, three other crates
+/// (`gate-netlist-format`, `hnl-aig`, `hnl-flat`) had an example of the same
+/// name, and whichever was built last owned the file: a CI shard that tested
+/// `hnl-aig` next to this crate ran `hnl-aig`'s binary here, which printed
+/// nothing for this crate's shape names.  (Lesson:
+/// examples-a-test-runs-by-path-need-a-workspace-unique-name.)
 ///
 /// Examples always land in `<profile>/examples/`, but where this TEST binary
 /// lives depends on the Cargo version:
@@ -42,8 +52,8 @@ const RAISED_SECS: f64 = 2.0;
 ///
 /// So instead of climbing a fixed number of directories we walk up from the
 /// test binary to the nearest `release` directory (the profile directory,
-/// which both layouts pass through) and use its `examples/worst_case`.  The
-/// walk stops there: a stray `examples/worst_case` higher up the disk is
+/// which both layouts pass through) and use its `examples/bricks_mem_worst_case`.  The
+/// walk stops there: a stray `examples/bricks_mem_worst_case` higher up the disk is
 /// never picked.  (Lesson:
 /// tests-that-locate-cargo-emit-output-must-not-hard-code-target-release.)
 fn example() -> PathBuf {
@@ -53,10 +63,10 @@ fn example() -> PathBuf {
         .skip(1)
         .find(|dir| dir.file_name().is_some_and(|name| name == "release"))
         .unwrap_or_else(|| panic!("no `release` directory above {}", exe.display()));
-    let path = profile.join("examples").join("worst_case");
+    let path = profile.join("examples").join("bricks_mem_worst_case");
     assert!(
         path.is_file(),
-        "{} is missing; run `cargo build --release --example worst_case` first",
+        "{} is missing; run `cargo build --release --example bricks_mem_worst_case` first",
         path.display()
     );
     path
@@ -76,7 +86,7 @@ fn shape_with(args: &[&str]) -> (String, f64, u64) {
     let out = Command::new(example())
         .args(args)
         .output()
-        .expect("run worst_case example");
+        .expect("run bricks_mem_worst_case example");
     let text = String::from_utf8_lossy(&out.stdout).to_string();
     let line = text.lines().next().unwrap_or("").to_string();
     assert!(
@@ -284,7 +294,7 @@ fn every_shape_is_covered() {
     let out = Command::new(example())
         .arg("list")
         .output()
-        .expect("run worst_case example");
+        .expect("run bricks_mem_worst_case example");
     let listed = String::from_utf8_lossy(&out.stdout).to_string();
     let here = [
         "wires_250k",

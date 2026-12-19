@@ -1,10 +1,9 @@
 package com.codingadventures.itf;
 
-import com.fasterxml.jackson.core.JsonParser;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
-import org.junit.jupiter.api.DynamicTest;
-import org.junit.jupiter.api.TestFactory;
+import static com.codingadventures.itf.Check.*;
+
+
+import com.codingadventures.testbootstrap.l0.Suite;
 
 import java.io.IOException;
 import java.io.InputStream;
@@ -18,20 +17,13 @@ import java.util.HexFormat;
 import java.util.List;
 import java.util.Objects;
 import java.util.stream.Collectors;
-import java.util.stream.Stream;
 
-import static org.junit.jupiter.api.Assertions.*;
 
 /**
  * Standard conformance test suite reading the canonical barcode-symbologies-v1 cases.json fixture.
  */
-class ItfConformanceTest {
+public final class ItfConformanceTest {
     private static final int MAX_FIXTURE_BYTES = 131_072;
-    private static final ObjectMapper JSON = new ObjectMapper();
-
-    static {
-        JSON.getFactory().enable(JsonParser.Feature.STRICT_DUPLICATE_DETECTION);
-    }
 
     private static String sha256(String value) {
         try {
@@ -60,7 +52,7 @@ class ItfConformanceTest {
         throw new IllegalStateException("Could not find barcode-symbologies-v1 cases.json");
     }
 
-    private static JsonNode loadCasesJson() throws IOException {
+    private static Node loadCasesJson() throws IOException {
         Path fixturePath = locateCasesFixture();
         byte[] bytes;
         try (InputStream in = Files.newInputStream(fixturePath)) {
@@ -69,14 +61,16 @@ class ItfConformanceTest {
         if (bytes.length > MAX_FIXTURE_BYTES) {
             throw new IllegalStateException("Fixture exceeds max bounded byte limit: " + bytes.length);
         }
-        return JSON.readTree(bytes);
+        String text = new String(bytes, StandardCharsets.UTF_8);
+        DuplicateKeys.reject(text);
+        return Node.parse(text);
     }
 
-    private static String materializeInput(JsonNode inputNode) {
+    private static String materializeInput(Node inputNode) {
         if (inputNode.has("text")) {
             return inputNode.get("text").asText();
         }
-        JsonNode repeat = inputNode.get("repeat");
+        Node repeat = inputNode.get("repeat");
         String text = repeat.get("text").asText();
         int count = repeat.get("count").asInt();
         return text.repeat(count);
@@ -103,21 +97,30 @@ class ItfConformanceTest {
         return runs;
     }
 
-    @TestFactory
-    Stream<DynamicTest> testCanonicalItfCases() throws IOException {
-        JsonNode root = loadCasesJson();
-        JsonNode casesNode = root.get("cases");
-        List<DynamicTest> tests = new ArrayList<>();
+    /** Registers one suite case per ITF row of the canonical corpus. */
+    static void registerCanonicalItfCases(Suite suite) {
+        Node casesNode;
+        try {
+            casesNode = loadCasesJson().get("cases");
+        } catch (Throwable failure) {
+            // A corpus that cannot be loaded must fail loudly, not register zero cases.
+            ItfTest.test(suite, "testCanonicalItfCases", () -> {
+                throw failure;
+            });
+            return;
+        }
+        int registered = 0;
 
-        for (JsonNode testCase : casesNode) {
+        for (Node testCase : casesNode) {
             if (!Objects.equals(testCase.path("symbology").asText(), "itf")) {
                 continue;
             }
 
             String id = testCase.get("id").asText();
-            tests.add(DynamicTest.dynamicTest(id, () -> {
+            registered++;
+            ItfTest.test(suite, id, () -> {
                 String input = materializeInput(testCase.get("input"));
-                JsonNode expected = testCase.get("expected");
+                Node expected = testCase.get("expected");
 
                 if (expected.has("error")) {
                     String expectedError = expected.get("error").asText();
@@ -146,7 +149,7 @@ class ItfConformanceTest {
                     assertEquals(expected.get("modules").asText(), modules);
 
                     List<Integer> expectedRuns = new ArrayList<>();
-                    for (JsonNode runNode : expected.get("run_lengths")) {
+                    for (Node runNode : expected.get("run_lengths")) {
                         expectedRuns.add(runNode.asInt());
                     }
                     assertEquals(expectedRuns, runs);
@@ -160,10 +163,11 @@ class ItfConformanceTest {
 
                 assertEquals(expected.get("module_count").asInt(), modules.length());
                 assertEquals(expected.get("module_sha256").asText(), sha256(modules));
-            }));
+            });
         }
 
-        assertTrue(tests.size() >= 10, "Expected at least 10 ITF conformance cases");
-        return tests.stream();
+        int count = registered;
+        ItfTest.test(suite, "testCanonicalItfCaseCount",
+                () -> assertTrue(count >= 10, "Expected at least 10 ITF conformance cases"));
     }
 }

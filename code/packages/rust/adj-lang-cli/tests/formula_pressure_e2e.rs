@@ -7,6 +7,10 @@
 //! the definition's citation + trust tier in the `derived` section (the auditable
 //! answer). The two formulas INVERT: 50 N / 2 m² = 25 Pa, and 25 Pa · 2 m² = 50 N.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -17,13 +21,6 @@ fn shipped_pressure_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/physics/pressure.adj")
         .canonicalize()
         .expect("shipped pressure.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_press_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

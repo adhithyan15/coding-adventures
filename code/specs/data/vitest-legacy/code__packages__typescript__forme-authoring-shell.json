@@ -1,0 +1,11 @@
+{
+  "manifest": "code/packages/typescript/forme-authoring-shell/package.json",
+  "legacy_names": [
+    "@testing-library/dom",
+    "@testing-library/jest-dom",
+    "@testing-library/react",
+    "@vitest/coverage-v8",
+    "jsdom",
+    "vitest"
+  ]
+}

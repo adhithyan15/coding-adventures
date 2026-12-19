@@ -9,6 +9,10 @@
 //! 9600 / (4 × 80) = 30 (%TBSA). The three asserted values (9600, 80, 30) are distinct, none a
 //! colon-anchored prefix of another rendered value.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_parkland_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/parkland-formula.adj")
         .canonicalize()
         .expect("shipped parkland-formula.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_parkland_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
