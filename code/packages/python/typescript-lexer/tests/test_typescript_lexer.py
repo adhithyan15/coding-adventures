@@ -11,6 +11,7 @@ TypeScript — only the grammar file changed.
 from __future__ import annotations
 
 import re
+import time
 from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from typing import Any
@@ -19,7 +20,6 @@ from coding_adventures_test_bootstrap import PASS, Ctx, HarnessVerdict, Suite, r
 from lexer import Token, TokenType
 
 from typescript_lexer import create_typescript_lexer, tokenize_typescript
-
 
 # ============================================================================
 # Helper — makes assertions more readable
@@ -312,6 +312,47 @@ class TestVersionParameter:
         tokens = lexer.tokenize()
         assert any(t.value == "number" for t in tokens)
         assert tokens[-1].type == TokenType.EOF
+
+
+# ============================================================================
+# Test: Unterminated Template Substitutions (ts5.8 lexer modes)
+# ============================================================================
+
+
+class TestUnterminatedTemplateSubstitution:
+    """An unterminated ``${`` followed by many ``}`` must lex in linear time.
+
+    In ``ts5.8``, ``${`` (TEMPLATE_HEAD) switches the lexer into the
+    ``template`` mode, where a ``}`` is first tried as TEMPLATE_MIDDLE or
+    TEMPLATE_TAIL.  Those patterns scan forward for a backtick or another
+    ``${``.  Here neither exists, so each attempt fails only after reading to
+    the end of the input, and the ``}`` falls back to RBRACE.
+
+    The grammar answers that bare RBRACE with ``set-mode div``, leaving the
+    template modes.  Without that transition the lexer would stay in
+    ``template`` and retry the forward scan at every later ``}``: n braces
+    would cost O(n²) work.  With it, only the first ``}`` pays for a scan::
+
+        input:  `${ } } } ... }        (n closing braces)
+        tokens: TEMPLATE_HEAD, RBRACE × n, EOF
+    """
+
+    def test_many_closing_braces_lex_in_linear_time(self) -> None:
+        n = 20_000
+        start = time.perf_counter()
+        tokens = tokenize_typescript("`${" + "}" * n, "ts5.8")
+        elapsed = time.perf_counter() - start
+
+        assert len(tokens) == n + 2
+        # TEMPLATE_HEAD is a grammar-only token, so its type is the name string.
+        assert tokens[0].type == "TEMPLATE_HEAD"
+        assert tokens[0].value == "`${"
+        assert all(t.type == TokenType.RBRACE for t in tokens[1 : n + 1])
+        assert tokens[n + 1].type == TokenType.EOF
+        # Linear lexing takes a fraction of a second here; the quadratic
+        # retry took about 24 s at this size.  5 s is a generous bound for
+        # slow CI machines.
+        assert elapsed < 5.0, f"tokenizing took {elapsed:.1f}s; want under 5s"
 
 
 @contextmanager

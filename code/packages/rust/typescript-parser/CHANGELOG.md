@@ -2,6 +2,26 @@
 
 All notable changes to the `coding-adventures-typescript-parser` crate will be documented in this file.
 
+## [Unreleased]
+
+### Fixed
+
+- ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
+  (compiled `v_ts*` modules in `_grammar.rs` regenerated; #21919). The shared rule was
+  `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with
+  `template_span = expression TEMPLATE_MIDDLE`, which dropped the
+  expression before the closing `TEMPLATE_TAIL`, so `` `a${b}c` `` failed.
+  It is now
+  `TEMPLATE_HEAD { expression TEMPLATE_MIDDLE } expression TEMPLATE_TAIL`,
+  and `template_span` is gone. New tests cover the four template shapes under ts5.8.
+
+### Changed
+
+- Parses token streams from the updated ts5.8 lexer (F12 T3a, #21879): `/`
+  after a value is now `SLASH`, and template literals arrive as
+  `TEMPLATE_HEAD`/`TEMPLATE_MIDDLE`/`TEMPLATE_TAIL`. No source change;
+  listed so the package is rebuilt and retested.
+
 ## [0.3.0] - 2026-05-21
 
 ### Removed

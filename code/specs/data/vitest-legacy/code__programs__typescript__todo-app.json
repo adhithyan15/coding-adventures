@@ -1,0 +1,7 @@
+{
+  "manifest": "code/programs/typescript/todo-app/package.json",
+  "legacy_names": [
+    "@testing-library/react",
+    "jsdom"
+  ]
+}

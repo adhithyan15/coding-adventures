@@ -6081,6 +6081,7 @@ fn json_type_name(value: &JsonValue) -> &'static str {
         JsonValue::Array(_) => "array",
         JsonValue::String(_) => "string",
         JsonValue::Number(JsonNumber::Integer(_)) => "integer",
+        JsonValue::Number(JsonNumber::UInteger(_)) => "integer",
         JsonValue::Number(JsonNumber::Float(_)) => "number",
         JsonValue::Bool(_) => "boolean",
         JsonValue::Null => "null",

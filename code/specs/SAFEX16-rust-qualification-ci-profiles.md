@@ -539,9 +539,7 @@ change after #21188 stabilizes.
 Every tracked Rust source file under
 `code/packages/rust/regex-engine/src/`, including nested modules, is an
 identity-bearing profile input and must appear individually in `PROFILE_INPUTS`.
-The current source parent has these seven files: `ast.rs`, `casefold.rs`,
-`checked.rs`, `checked/runtime.rs`, `lib.rs`, `program.rs`, and
-`unicode_tables.rs`. Before Cargo runs, preflight uses the fixed Git query
+The source parent before the Range source reconstruction had these seven files: `ast.rs`, `casefold.rs`, `checked.rs`, `checked/runtime.rs`, `lib.rs`, `program.rs`, and `unicode_tables.rs`. The Range source reconstruction adds `scalar.rs`, making the guarded source inventory eight files. Before Cargo runs, preflight uses the fixed Git query
 `git ls-files -z -- code/packages/rust/regex-engine/src` and compares its
 tracked `.rs` paths with the source-file entries in `PROFILE_INPUTS`. A failed
 query, malformed path list, output over the fixed 64 KiB inventory cap, or
@@ -780,3 +778,70 @@ As in r12, only these two fixed identities change; every other profile input
 and approved payload identity is unchanged. r11, r12 and r13 landed within one
 day, each because a new workspace member raced the previous refresh, which is
 the churn r12 predicted.
+
+### R14 actual-main Range source reconstruction
+
+The source-only Range reconstruction is based on public main after PR #21943,
+commit `bb5e4216fecde0809aed67dfd33b68fc06c1969e` (tree
+`e3d4ce82e057cca90dff973d499493dbebd2220b`). It preserves the current R13 Cargo identities and all unaffected fixed-input
+identities. The source commit `40cd20c662bd1740c673c332f4526eff56b25e1d` adds the reviewed checked scalar
+range helper; its changed/added source identities are trusted Git blobs:
+
+| Rust source | Git blob |
+| --- | --- |
+| `code/packages/rust/regex-engine/src/checked/runtime.rs` | `b37f8d4ed592248f7c9cae8d577d7f40134b0d97` |
+| `code/packages/rust/regex-engine/src/lib.rs` | `ad976088b74a0c0f0168b2f1fa37f66712858f08` |
+| `code/packages/rust/regex-engine/src/program.rs` | `2fd9c4dbe0e5674e6bf44dd3b2ca0f9d6a153680` |
+| `code/packages/rust/regex-engine/src/scalar.rs` | `448cbc1408977511b1077ed573b1dd9eee160d32` |
+
+The qualification helper must include all eight tracked Rust source paths and
+these four source identities. Other Cargo, toolchain, configuration, fixture,
+and fixed profile pins remain exactly those inherited from R13. Any subsequent
+reconstruction must derive identities from its own trusted final Git tree.
+
+### R15 public-main Cargo graph reconciliation
+
+The R15 reconciliation starts from reviewed public PR #21954 head
+`17e23c488a6b753ccc61a4a113e0501b2b51b65f` and public main
+`11c8983409e570a3aa994fa5128fcdf8e2b5dff0`. Main's Rust workspace lock
+blob is `263ba9a3e0b848d38197496de305089eeeb66595`, derived from that main
+commit's Git tree. Compared with the reviewed R14 lock blob
+`53c7e8b737ee3fe831ebb706f5ea8e9eac6cf552`, the change adds the
+`coding_adventures_test_bootstrap` dependency edge to `logic-engine`; package
+versions are unchanged. Preserve this complete mainline lock graph. The
+normal merge also carries the mainline qualification-helper refresh, whose
+prospective blob is `acb12ebd39c95676ed2b619dc7049eec8562c3ed`; it retains
+R14's scalar source identity and all 43 guarded profile inputs while pinning
+the current lock. Do not copy a lock identity from an incoming receipt or
+manually replace the merged helper. Before qualification, derive all profile
+and fixed-input identities from the reconciled candidate's trusted Git tree.
+
+### Current source-adopter/native/post-Cargo reconciliation
+
+The source-adopter follow-on is reconstructed parent-relatively on actual main
+after the PR #21960 spec repair, from verified main commit
+`66e6cbbbcd7b1dcf28f7c1b46101ec1773a3893d` (tree
+`ae2b3b868416db004e84875c426ba4d8add65f3d`). It preserves the full current
+Cargo graph, including `hw-proof` 0.3.0, `ingot4-isa` 0.1.0 and the mainline
+`logic-engine` bootstrap edge. Only the regex-engine test package adds the four
+reviewed path-only development dependencies `bit-blaster`,
+`coding_adventures_sha256`, `coding_adventures_test_bootstrap`, and
+`coding_adventures_warrant_ir`; no production Rust dependency or source changes.
+The older adopter lockfile is not copied.
+
+The source-adopter candidate Cargo identities, derived from its trusted Git
+objects after adding those four development edges, are:
+
+| Input | Candidate Git blob | Content SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `6ee996e4c53a7d338a15b3bfdb9d64b8f8e9e55e` | `1ce199c00c303c3304e221c31325d5dd21a2a5144969108a359cf127b1ef6433` |
+| `code/packages/rust/Cargo.lock` | `264e7c8d7fe2b55fc3dd44fd70d7d60f243145d2` | `4483d9e5b73fd2857a144522a82453f9f1977377c1ef56d28818d7cd19408c1c` |
+| `code/packages/rust/regex-engine/Cargo.toml` | `1a63365d36311fa7885ccc88be1c8962c5b34cc9` | `39693f591fc551119bc4b42f21ef3ba579bdb46d05b3047223756560cf18719e` |
+
+The fixed-profile list remains 43 inputs and the native source inventory still
+contains the same eight production Rust sources. These receipt tests are package
+BUILD/native/export checks, not additions to the three fixed profile test-name
+sets. The helper identity implementation must pin the exact two changed Cargo
+input blobs above and preserve every other current profile/fixed identity. If
+either Cargo input changes, derive a new pin from the final trusted Git tree
+and update this specification before helper changes or qualification.

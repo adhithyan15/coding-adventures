@@ -71,6 +71,11 @@ const crossIssues = crossValidate(tokenGrammar, parserGrammar);
 - `parseTokenGrammar(source: string): TokenGrammar` -- Parse a `.tokens` file
 - `validateTokenGrammar(grammar: TokenGrammar): string[]` -- Lint a parsed token grammar
 - `tokenNames(grammar: TokenGrammar): Set<string>` -- Get all defined token names
+- F10 `transitions:` actions: `set-mode M`, `push G`, `pop`, `enable-skip`,
+  `disable-skip`, and the bracket-scoped regions `open-region G on
+  paren|bracket|brace` and `close-region` (parsed as `open_region` with a
+  `bracket` key, and `close_region`). `REGION_BRACKETS` lists the kinds;
+  `MAX_REGION_FRAMES` (256) is the nesting cap lexers enforce.
 
 ### Parser Grammar
 
