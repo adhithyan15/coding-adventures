@@ -60,6 +60,36 @@ All notable changes to this package will be documented in this file.
   Tests check `nextToken()` against `tokenize()` on the Python, Ruby and
   ES2025 grammars, with and without source info.
 
+### Security
+
+- **F12: a `LEX_ERROR` ends the stream** (#21931, MEDIUM). `nextToken()` used
+  to turn unmatched text into a one-code-point `LEX_ERROR` and lex on. A
+  pattern that scans to the end of the source before failing (an
+  unterminated `'…`, `"…` or `` `… `` in ES2025) was then retried at every
+  quote, so pulling tokens to EOF was O(n²): 200 KB of `'\` took about 15 s.
+  Now, after a `LEX_ERROR`, every call in any mode returns EOF just after it
+  without scanning, until `restore()`; the same input takes about 2 ms. No
+  grammar rule can consume a `LEX_ERROR`, so nothing after one was reachable
+  without a restore anyway. `LexerSnapshot` gains `stoppedAtLexError`: a
+  snapshot taken after the error restores the stopped state, one taken
+  before clears it. An unknown mode still throws first. The EOFs count
+  toward `maxTokens` like the EOFs at the end of the source.
+- **F12: snapshots are O(1)** (#21931, MEDIUM). `snapshot()` copied the
+  group stack, so a parser keeping one snapshot per token inside deep
+  nesting used O(tokens × depth) memory: 24,000 snapshots at depth 2,000
+  retained about 344 MB. The group stack is now a persistent,
+  structure-sharing stack (`src/persistent-stack.ts`, frozen nodes): push,
+  pop (never below the start mode), set-mode, the active group and the
+  depth are all O(1), and a snapshot shares the current node instead of
+  copying it. The same case now retains about 6 MB. Snapshots are instances
+  of a private frozen class; `groupStack` is unchanged in type and content
+  but is now a getter that builds its frozen array on first read and shares
+  it between snapshots of the same stack. `pendingTrivia` is copied as
+  before; between `nextToken()` calls it is empty (each token takes it as
+  leading trivia), and empty lists share one frozen value. `restore()`
+  still accepts only snapshots its own `snapshot()` issued, including
+  against objects built with the snapshot class's constructor.
+
 ### Changed
 
 - Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
