@@ -56,7 +56,9 @@ All notable changes to this package will be documented in this file.
   layout modes, which work on the whole stream. `tokenize()` is unchanged,
   except that it refuses a lexer already lexing one token at a time; a lexer
   that ran `tokenize()` likewise refuses the one-at-a-time methods. The
-  pre-tokenize hooks apply all at once or not at all.
+  pre-tokenize hooks apply all at once or not at all. `offset()` reports
+  the characters consumed so far, so a token source can charge re-lexing
+  by what the lexer actually redid.
   Tests check `nextToken()` against `tokenize()` on the Python, Ruby and
   ES2025 grammars, with and without source info.
 
