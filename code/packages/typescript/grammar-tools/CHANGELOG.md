@@ -21,6 +21,14 @@ All notable changes to this package will be documented in this file.
   tokens; `crossValidate` reports undefined tokens and modes (own groups
   only, so `toString` is not a mode). `compileParserGrammar` emits the
   rules with every string through `JSON.stringify`.
+- F10 bracket-scoped regions: `parseTokenGrammar` reads the transition
+  actions `open-region GROUP on paren|bracket|brace` (as
+  `{ kind: "open_region", target, bracket }`) and `close-region` (as
+  `{ kind: "close_region" }`). A malformed `open-region` (missing words, an
+  unknown bracket kind, trailing words) is an error naming the expected
+  form. `validateTokenGrammar` reports an `open-region` group that is not
+  declared, and an `open_region` action without a valid bracket kind. `compileTokenGrammar` writes the `bracket` key. New exports:
+  the `RegionBracket` type, `REGION_BRACKETS` and `MAX_REGION_FRAMES` (256).
 
 ### Fixed
 

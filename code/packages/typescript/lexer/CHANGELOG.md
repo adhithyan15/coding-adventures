@@ -6,6 +6,39 @@ All notable changes to this package will be documented in this file.
 
 ### Added
 
+- **F10 bracket-scoped regions.** Two transition actions,
+  `open-region GROUP on paren|bracket|brace` and `close-region`, keep a stack
+  of region frames separate from the group stack. A frame remembers the
+  bracket depth at which its region opened. Whenever the lexer is back at
+  that depth, the region group's own patterns are tried first, exclusively,
+  before the active group. That is how the `}` that ends a template
+  substitution is read as `TEMPLATE_MIDDLE`/`TEMPLATE_TAIL` whatever
+  `set-mode` rules fired inside it, while the `}` of an object literal inside
+  the substitution stays an ordinary brace. The lexer names no mode and no
+  language. `close-region` with nothing open is a no-op. More than
+  `MAX_REGION_FRAMES` (256) open frames is a `LexerError`. Frames are part of
+  `LexerSnapshot` (`regionFrames`, frozen) and are reset at the start and end
+  of `tokenize()`. Regions apply in the standard, one-at-a-time and
+  indentation paths, and before a `nextToken(mode)` override. Exports the
+  `RegionFrame` type. The constructor refuses an `open_region` action
+  without a group or with a bracket kind other than paren/bracket/brace
+  (possible only in a grammar object that skipped the parser).
+  When the region group matches nothing at a frame's depth and the next
+  character is the frame's closing bracket, the frame is popped (the region
+  was never closed), whatever token or LEX_ERROR then reads the bracket.
+  Without this an unterminated `` `${ `` followed by n `}` rescanned to the
+  end of the input at every brace, O(n²); each frame now costs at most one
+  failed scan.
+
+### Fixed
+
+- Bracket depths are counted from the raw text a pattern matched, not from
+  the token's value. A STRING token `"}"` has the value `}` once its quotes
+  are stripped, and was counted as a closing brace: it lowered
+  `bracketDepth()`, and in indentation mode a string `"("` held the line
+  open so the next NEWLINE was swallowed. With regions it would also have
+  ended a template substitution early.
+
 - **F12 phase 1: one token at a time** (#21879). `GrammarLexer.nextToken(mode?)`
   lexes a single token, `snapshot()` records every piece of state the next
   token depends on (position, line and column, group stack, skip flag, last

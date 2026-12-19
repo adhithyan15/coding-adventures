@@ -79,3 +79,7 @@ code/learning/human-languages/core/generated-*-hashes/** linguist-generated=true
 **/Cargo.lock linguist-generated=true
 **/pubspec.lock linguist-generated=true
 **/mix.lock linguist-generated=true
+
+# VER04z: Warrant layout fixtures are byte-exact inputs (CRLF, bare CR, NUL,
+# invalid UTF-8, trailing spaces). Normalizing any of them would test nothing.
+code/specs/fixtures/warrant-layout-v1/inputs/** binary

@@ -20,6 +20,7 @@ export type {
   TokenGrammar,
   TransitionAction,
   ModeTransition,
+  RegionBracket,
 } from "./token-grammar.js";
 export {
   TokenGrammarError,
@@ -28,6 +29,8 @@ export {
   tokenNames,
   effectiveTokenNames,
   MAX_TRANSITIONS,
+  MAX_REGION_FRAMES,
+  REGION_BRACKETS,
 } from "./token-grammar.js";
 
 // Parser grammar
