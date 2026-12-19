@@ -1,0 +1,10 @@
+{
+  "manifest": "code/programs/typescript/cryptography-visualizer/package.json",
+  "legacy_names": [
+    "@testing-library/jest-dom",
+    "@testing-library/react",
+    "@vitest/coverage-v8",
+    "jsdom",
+    "vitest"
+  ]
+}

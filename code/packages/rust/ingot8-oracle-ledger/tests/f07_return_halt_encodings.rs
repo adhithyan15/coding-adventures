@@ -6,6 +6,10 @@
 //! first, which clears carry; the oracles' own unconditional `RET` is `0x3F`. `HLT` is `0x76` in
 //! the encoder and `0xFF` in the assembler; both halt in both oracles."  Tracked as #21761.
 //!
+//! **Fixed by I8-06a for `RET`:** the encoder and assembler now both use `0x3F`; the tests that
+//! pin what the oracles do with `0x07` (RTC) and `0x03` (RFC) are unchanged.  `HLT` still has
+//! two spellings, which is correct (F9: `HLT` owns two bytes).
+//!
 //! **Bytes and state.**  The return probes share one program, with the byte under test at
 //! `0x0014`:
 //!
@@ -48,21 +52,40 @@ fn return_taken(o: &mut dyn Oracle, byte: u8, carry_set: bool) -> bool {
     taken
 }
 
-/// OBSERVED: the three tools disagree on the bytes.  The encoder's `RET` is `0x07` and its `HLT`
-/// is `0x76`; the Rust assembler's `RET` is `0x03` and its `HLT` is `0xFF`.
+/// FIXED (I8-06a, #21761): the encoder, the assembler and both oracles agree that `RET` is
+/// `0x3F`.  `HLT` still differs (`0x76` encoder, `0xFF` assembler); both halt on both oracles.
 #[test]
-fn observed_f07_encoder_and_assembler_disagree_on_ret_and_hlt() {
-    assert_eq!(intel8008_encoder::RET, 0x07);
+fn fixed_f07_encoder_assembler_and_oracles_agree_ret_is_0x3f() {
+    assert_eq!(intel8008_encoder::RET, 0x3F);
+    assert_eq!(assemble("RET").unwrap(), vec![0x3F]);
+    for_each_oracle(|o| {
+        assert_eq!(
+            probe(o, &[intel8008_encoder::RET, 0, 0]).unwrap().mnemonic,
+            "RET"
+        );
+        assert_eq!(probe(o, &assemble("RET").unwrap()).unwrap().mnemonic, "RET");
+        // Unconditional: taken in both carry states, with no carry-clearing idiom needed.
+        for carry in [true, false] {
+            assert!(
+                return_taken(o, intel8008_encoder::RET, carry),
+                "{}",
+                o.label()
+            );
+            assert!(
+                return_taken(o, assemble("RET").unwrap()[0], carry),
+                "{}",
+                o.label()
+            );
+        }
+    });
     assert_eq!(intel8008_encoder::HLT, 0x76);
-    assert_eq!(assemble("RET").unwrap(), vec![0x03]);
     assert_eq!(assemble("HLT").unwrap(), vec![0xFF]);
-    // The assembler also knows the conditional mnemonics by their real encodings, so `RTC` is
-    // the encoder's RET and `RFC` is the assembler's RET.
+    // The conditional mnemonics keep their real encodings, and RET is no longer RFC or RTC.
     assert_eq!(assemble("RTC").unwrap(), vec![0x07]);
     assert_eq!(assemble("RFC").unwrap(), vec![0x03]);
 }
 
-/// OBSERVED: the byte the encoder calls `RET` (0x07) is `RTC` on both oracles: it returns only
+/// OBSERVED: the byte the encoder *used to* call `RET` (0x07) is `RTC` on both oracles: it returns only
 /// when carry is **set**.  With carry clear it falls through.
 #[test]
 fn observed_f07_encoder_ret_0x07_is_rtc_return_if_carry_set() {
@@ -81,7 +104,7 @@ fn observed_f07_encoder_ret_0x07_is_rtc_return_if_carry_set() {
     });
 }
 
-/// OBSERVED: the byte the assembler calls `RET` (0x03) is `RFC` on both oracles: it returns only
+/// OBSERVED: the byte the assembler *used to* call `RET` (0x03) is `RFC` on both oracles: it returns only
 /// when carry is **clear** (so it works only after a carry-clearing instruction).
 #[test]
 fn observed_f07_assembler_ret_0x03_is_rfc_return_if_carry_clear() {
@@ -147,7 +170,7 @@ fn observed_f07_both_hlt_bytes_halt_both_oracles() {
 
 /// OBSERVED: the clause "correct only because the generator emits `MVI A,0; ADD C` first, which
 /// clears carry".  Here carry is first *set* (`MVI A,0xFF; ADI 1`), then the generator idiom
-/// `MVI A,0; ADD C` clears it (C is 0), and the assembler's `RET` (`0x03`, RFC) returns.
+/// `MVI A,0; ADD C` clears it (C is 0), and RFC (`0x03`, the assembler's old `RET`) returns.
 #[test]
 fn observed_f07_generator_idiom_clears_carry_so_assembler_ret_returns() {
     for_each_oracle(|o| {

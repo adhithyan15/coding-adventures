@@ -234,6 +234,9 @@ func copyFixedPointReaderInputs(t *testing.T, repositoryRoot, root string) {
 		boardVMResponseExchangesPath,
 		boardVMClientResetControlsPath,
 		boardVMClientResetControlsTestPath,
+		boardVMClientResetMetadataHelperPath,
+		boardVMClientResetMetadataTestPath,
+		boardVMClientResetMetadataFixturePath,
 		boardVMTypeScriptInputSupervisorPath,
 		boardVMClientRustCargoConfigPath,
 	)
