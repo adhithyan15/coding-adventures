@@ -75,9 +75,9 @@ class SynthGenTests(unittest.TestCase):
         # criterion phrase, never the modal or a trailing clause.
         for kind, triples in G._UNCERTAIN.items():
             for cue, phrase, tail in triples:
-                self.assertNotIn(", the", phrase, (kind, cue, phrase))
-                self.assertNotIn(", we", phrase, (kind, cue, phrase))
-                self.assertNotIn("pending", phrase, (kind, cue, phrase))
+                self.assertNotIn(",", phrase, (kind, cue, phrase))
+                self.assertNotIn(phrase.split()[0], ("may", "might"),
+                                 (kind, cue, phrase))
                 del tail
 
     def test_invalid_attribute_values_are_caught(self) -> None:
@@ -127,6 +127,27 @@ class SynthGenTests(unittest.TestCase):
     def test_count_bounds(self) -> None:
         self.assertEqual(G.main(["--count", "0"]), 2)
         self.assertEqual(G.main(["--count", "-5"]), 2)
+
+    def test_malformed_disk_records_fail_cleanly(self) -> None:
+        good = G.generate(14, 5)
+        lines = [json.dumps(r) for r in good]
+        variants = [
+            "{}", "[]", '"text"', '{"text": 3, "inferences": []}',
+            '{"text": "x", "inferences": [3]}',
+            '{"text": "x", "inferences": [{"kind": "death"}]}',
+            '{"text": "x", "inferences": [], "seed": "NaN"}',
+        ]
+        for bad in variants:
+            problems = G.check_jsonl(lines[:1] + [bad])
+            self.assertTrue(problems, bad)
+
+    def test_check_file_rejects_relabelled_record(self) -> None:
+        rec = next(r for r in G.generate(15, 60) if r["inferences"])
+        bad = copy.deepcopy(rec)
+        kinds = [k for k in G.KINDS if k != bad["inferences"][0]["kind"]]
+        bad["inferences"][0]["kind"] = kinds[0]
+        problems = G.check_jsonl([json.dumps(bad)])
+        self.assertTrue(any("regenerate" in p for p in problems))
 
 
 if __name__ == "__main__":

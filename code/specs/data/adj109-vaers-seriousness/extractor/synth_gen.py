@@ -250,21 +250,40 @@ def generate(seed: int, count: int) -> list[dict]:
 # Self-checks: the generator proves its own gold, or fails closed.
 # ---------------------------------------------------------------------------
 
-def _slice_ok(raw: bytes, item: dict) -> bool:
-    lo, hi = item["span"]
-    if not (0 <= lo < hi <= len(raw)):
+def _slice_ok(raw: bytes, item: object) -> bool:
+    """True only for a well-shaped {span: [lo, hi], quote: str} that slices.
+
+    Records read back from disk are untrusted input: every type is checked
+    before use, and any malformed shape is a plain False, never a crash.
+    """
+    if not isinstance(item, dict):
+        return False
+    span, quote = item.get("span"), item.get("quote")
+    if not isinstance(span, list) or len(span) != 2:
+        return False
+    lo, hi = span
+    if not isinstance(lo, int) or not isinstance(hi, int) or isinstance(lo, bool) or isinstance(hi, bool):
+        return False
+    if not isinstance(quote, str) or not (0 <= lo < hi <= len(raw)):
         return False
     try:
-        return raw[lo:hi].decode("utf-8") == item["quote"]
+        return raw[lo:hi].decode("utf-8") == quote
     except UnicodeDecodeError:
         return False
 
 
-def validate_record(rec: dict) -> list[str]:
+def validate_record(rec: object) -> list[str]:
+    if not isinstance(rec, dict) or not isinstance(rec.get("text"), str):
+        return ["record is not an object with a text string"]
+    if not isinstance(rec.get("inferences"), list):
+        return ["record inferences is not a list"]
     problems: list[str] = []
     raw = rec["text"].encode("utf-8")
     all_spans: list[tuple[int, int]] = []
     for inf in rec["inferences"]:
+        if not isinstance(inf, dict):
+            problems.append(f"inference is not an object: {inf!r}")
+            continue
         if inf.get("kind") not in KINDS:
             problems.append(f"unknown kind {inf.get('kind')!r}")
         if inf.get("polarity") not in POLARITIES:
@@ -273,19 +292,26 @@ def validate_record(rec: dict) -> list[str]:
             problems.append(f"unknown subject {inf.get('subject')!r}")
         if inf.get("timing") not in TIMINGS:
             problems.append(f"unknown timing {inf.get('timing')!r}")
-        if not _slice_ok(raw, inf["criterion_span"]):
-            problems.append(f"criterion span does not slice: {inf['criterion_span']}")
-        all_spans.append(tuple(inf["criterion_span"]["span"]))
+        crit = inf.get("criterion_span")
+        if _slice_ok(raw, crit):
+            all_spans.append(tuple(crit["span"]))  # type: ignore[union-attr]
+        else:
+            problems.append(f"criterion span does not slice: {crit!r}")
         cues = inf.get("cue_spans", {})
+        if not isinstance(cues, dict):
+            problems.append("cue_spans is not an object")
+            cues = {}
         for role, items in cues.items():
             if role not in ("polarity", "subject", "timing"):
                 problems.append(f"unknown cue role {role!r}")
-            if not items:
+            if not isinstance(items, list) or not items:
                 problems.append(f"empty cue list for role {role!r}")
+                continue
             for item in items:
-                if not _slice_ok(raw, item):
-                    problems.append(f"cue span does not slice: {item}")
-                all_spans.append(tuple(item["span"]))
+                if _slice_ok(raw, item):
+                    all_spans.append(tuple(item["span"]))  # type: ignore[union-attr]
+                else:
+                    problems.append(f"cue span does not slice: {item!r}")
         if inf.get("polarity") in ("negated", "uncertain") and not cues.get("polarity"):
             problems.append("non-affirmed inference without a polarity cue")
         if inf.get("subject") == "other_person" and not cues.get("subject"):
@@ -336,8 +362,14 @@ def check_records(records: list[dict], seed: int, count: int) -> list[str]:
 
 
 def check_jsonl(lines: list[str]) -> list[str]:
-    """Validate emitted JSONL read back from disk, record by record."""
+    """Validate emitted JSONL read back from disk, record by record.
+
+    Beyond per-record shape, each record is regenerated from its stored
+    seed and must match exactly, so relabelling, dropping, or duplicating
+    records is caught. At 1000 or more lines the balance floors apply too.
+    """
     problems: list[str] = []
+    records: list[dict] = []
     for n, line in enumerate(lines):
         if not line.strip():
             continue
@@ -346,7 +378,29 @@ def check_jsonl(lines: list[str]) -> list[str]:
         except json.JSONDecodeError as exc:
             problems.append(f"line {n}: invalid JSON: {exc}")
             continue
-        problems += [f"line {n}: {p}" for p in validate_record(rec)]
+        try:
+            problems += [f"line {n}: {p}" for p in validate_record(rec)]
+            seed = rec.get("seed") if isinstance(rec, dict) else None
+            if not isinstance(seed, int) or isinstance(seed, bool):
+                problems.append(f"line {n}: missing or non-integer seed")
+            elif make_record(random.Random(seed), seed) != rec:
+                problems.append(f"line {n}: record does not regenerate from its seed")
+            else:
+                records.append(rec)
+        except (KeyError, TypeError, ValueError, AttributeError) as exc:
+            problems.append(f"line {n}: malformed record: {exc!r}")
+    if len(lines) >= 1000 and records:
+        cells = {(i["kind"], i["polarity"], i["subject"], i["timing"])
+                 for r in records for i in r["inferences"]}
+        missing = expressible_cells() - cells
+        if missing:
+            problems.append(f"cells missing: {sorted(missing)[:5]}")
+        distracted = sum("distractor" in r["recipe"] for r in records)
+        if distracted < len(records) // 3:
+            problems.append(f"distractor floor missed: {distracted}/{len(records)}")
+        multi = sum(len(r["inferences"]) >= 2 for r in records)
+        if multi < len(records) // 5:
+            problems.append(f"multi-inference floor missed: {multi}/{len(records)}")
     return problems
 
 
@@ -371,13 +425,26 @@ def _publish(lines: list[str], out: str, force: bool) -> str | None:
     if os.path.exists(out) and not force:
         return f"output exists (pass --force to overwrite): {out}"
     directory = os.path.dirname(os.path.abspath(out))
+    tmp = None
     try:
         fd, tmp = tempfile.mkstemp(prefix=".synth-", dir=directory)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             for line in lines:
                 fh.write(line)
-        os.replace(tmp, out)
+        if force:
+            os.replace(tmp, out)
+        else:
+            # No-replace publish: hard-link fails if the target appeared
+            # after the existence check above, closing the race. Parent
+            # path components are not inspected; only the final name is.
+            os.link(tmp, out)
+            os.unlink(tmp)
     except OSError as exc:
+        if tmp is not None:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
         return f"cannot write {out}: {exc}"
     return None
 
@@ -397,7 +464,7 @@ def main(argv: list[str] | None = None) -> int:
         try:
             with open(args.check_file, encoding="utf-8") as fh:
                 lines = fh.readlines()
-        except OSError as exc:
+        except (OSError, UnicodeDecodeError) as exc:
             print(f"cannot read {args.check_file}: {exc}", file=sys.stderr)
             return 2
         problems = check_jsonl(lines)
