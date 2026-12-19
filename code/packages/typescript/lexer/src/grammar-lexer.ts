@@ -1368,15 +1368,7 @@ export class GrammarLexer {
       }
       this._updateBracketDepth(this._lastLexeme);
       this._emitIncremental(out, token);
-      try {
-        this._applyTransitions(token);
-      } catch (error) {
-        if (!(error instanceof LexerError)) throw error;
-        // A transition failure (e.g. the region cap) after the token was
-        // emitted ends the stream like a LEX_ERROR: the token stands, and
-        // every later call returns EOF until a restore.
-        this._stoppedAtLexError = true;
-      }
+      this._applyTransitions(token);
     }
     return out[0];
   }
