@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/venture-browser-cairo",
+  "capabilities": [
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Startup-failure diagnostic to stderr (no stderr category exists in schema v1). No stdout writes. Tests-only I/O (temp_dir fixtures) is not declared."
+    }
+  ],
+  "justification": "Cairo browser shell: state, navigation, layout, and rendering marshal across exported venture_browser_qt_* C ABI entry points (Qt/Flutter/Compose hosts call in). The closed taxonomy has no export action and the crate requires no OS access to expose symbols, so the exports ride in this note, not a capability row. Rasterization executes in the paint-vm-cairo dependency (see its manifest). No filesystem, network, process, environment, clock, randomness, or thread access."
+}

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/venture-browser-macos",
+  "capabilities": [
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Navigation/paint failure diagnostics to stderr (no stderr category exists in schema v1). No stdout writes."
+    }
+  ],
+  "justification": "macOS browser shell (lib + CLI): argv carries the start URL and --smoke-seconds (no argv category exists); the AppKit host drives the browser through exported C ABI entry points (closed taxonomy has no export action; the crate requires no OS access to expose symbols). Non-Apple targets fail closed (UnsupportedPlatform). No filesystem, network, process spawning (ExitCode only), environment, clock, randomness, or thread access. Windowing and Metal rendering execute in the window-appkit/paint-metal dependencies (manifest-less, X3 scope)."
+}
