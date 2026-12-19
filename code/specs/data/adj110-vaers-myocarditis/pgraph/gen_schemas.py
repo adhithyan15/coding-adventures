@@ -26,16 +26,16 @@ import pg as P  # noqa: E402
 SCHEMAS: dict[str, P.Schema] = {"adj109": adj109_view.SCHEMA, "adj110": adj110_schema.SCHEMA}
 
 
-def path_of(name: str) -> str:
-    return os.path.join(HERE, "schemas", f"{name}.json")
+def path_of(name: str, schema_dir: str | None = None) -> str:
+    return os.path.join(schema_dir or os.path.join(HERE, "schemas"), f"{name}.json")
 
 
-def main(argv: list[str]) -> int:
+def main(argv: list[str], schema_dir: str | None = None) -> int:
     stale = []
     for name, schema in SCHEMAS.items():
         text = schema.to_json()
         try:
-            with open(path_of(name), encoding="utf-8") as fh:
+            with open(path_of(name, schema_dir), encoding="utf-8") as fh:
                 current = fh.read()
         except FileNotFoundError:
             current = None
@@ -43,7 +43,7 @@ def main(argv: list[str]) -> int:
             continue
         stale.append(name)
         if "--check" not in argv:
-            with open(path_of(name), "w", encoding="utf-8", newline="\n") as fh:
+            with open(path_of(name, schema_dir), "w", encoding="utf-8", newline="\n") as fh:
                 fh.write(text)
     if stale and "--check" in argv:
         print(f"stale schema files: {', '.join(stale)}; run python3 gen_schemas.py")

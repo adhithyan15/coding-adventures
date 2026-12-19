@@ -72,15 +72,14 @@ def test_each_schema_file_equals_its_python_definition(name):
     assert X.load_schema(name) == G.SCHEMAS[name]            # which is what the harness uses
 
 
-def test_gen_schemas_check_and_rewrite(tmp_path, monkeypatch, capsys):
+def test_gen_schemas_check_and_rewrite(tmp_path, capsys):
     assert G.main(["--check"]) == 0                          # the checked-in files are current
-    monkeypatch.setattr(G, "path_of", lambda name: str(tmp_path / f"{name}.json"))
-    assert G.main(["--check"]) == 1                          # missing files are stale
+    assert G.main(["--check"], schema_dir=str(tmp_path)) == 1  # missing files are stale
     assert "stale schema files: adj109, adj110" in capsys.readouterr().out
-    assert G.main([]) == 0                                   # write them
-    assert G.main(["--check"]) == 0
+    assert G.main([], schema_dir=str(tmp_path)) == 0         # write them
+    assert G.main(["--check"], schema_dir=str(tmp_path)) == 0
     (tmp_path / "adj110.json").write_text("{}", encoding="utf-8")
-    assert G.main(["--check"]) == 1
+    assert G.main(["--check"], schema_dir=str(tmp_path)) == 1
 
 
 # ---------------------------------------------------------------------------------------
@@ -251,10 +250,9 @@ def test_run_batch_refuses_a_crash_or_a_short_answer(tmp_path):
     assert out == [{"x": 1}, [2]] and seconds >= 0
 
 
-def test_build_runs_cargo_for_both_binaries(monkeypatch, tmp_path):
+def test_build_runs_cargo_for_both_binaries(tmp_path):
     calls = []
-    monkeypatch.setattr(X.subprocess, "run", lambda args, check: calls.append(args))
-    main, control = X.build(str(tmp_path))
+    main, control = X.build(str(tmp_path), runner=lambda args, check: calls.append(args))
     exe = "pgraph.exe" if os.name == "nt" else "pgraph"
     assert (main, control) == (str(tmp_path / "main" / "release" / exe), str(tmp_path / "control" / "release" / exe))
     assert [c[-2:] for c in calls] == [["--target-dir", str(tmp_path / "main")],
