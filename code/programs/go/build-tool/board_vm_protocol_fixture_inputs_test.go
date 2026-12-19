@@ -1,6 +1,7 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -8,7 +9,10 @@ import (
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitdiff"
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/hasher"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/plan"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/resolver"
 )
 
 func expectedBoardVMProtocolRepositoryInputs() []string {
@@ -97,6 +101,8 @@ func TestBoardVMProtocolCorpusSelectsDeclaredConsumers(t *testing.T) {
 		{Name: "go/programs/build-tool", Language: "go"},
 		{Name: "typescript/board-vm-client", Language: "typescript"},
 		{Name: "java/board-vm-protocol", Language: "java"},
+		{Name: "csharp/board-vm-protocol", Language: "csharp"},
+		{Name: "csharp/board-vm-protocol", Language: "csharp"},
 	}
 	protocolOnly := map[string]bool{"rust/board-vm-protocol": true}
 	allInputs := append([]string(nil), expectedBoardVMProtocolRepositoryInputs()...)
@@ -164,8 +170,24 @@ func TestBoardVMProtocolCorpusSelectsDeclaredConsumers(t *testing.T) {
 			withJava["java/board-vm-protocol"] = true
 			want = withJava
 		}
+		if expectsCSharpSharedBoardVMInput(input) {
+			withCSharp := make(map[string]bool, len(want)+1)
+			for consumer := range want {
+				withCSharp[consumer] = true
+			}
+			withCSharp["csharp/board-vm-protocol"] = true
+			want = withCSharp
+		}
+		if isCSharpBoardVMProtocolInput(input) {
+			withCSharp := make(map[string]bool, len(want)+1)
+			for consumer := range want {
+				withCSharp[consumer] = true
+			}
+			withCSharp["csharp/board-vm-protocol"] = true
+			want = withCSharp
+		}
 
-		for _, language := range []string{"all", "rust", "go", "python", "typescript", "java"} {
+		for _, language := range []string{"all", "rust", "go", "python", "typescript", "java", "csharp"} {
 			languageWant := map[string]bool{}
 			switch language {
 			case "all":
@@ -191,6 +213,10 @@ func TestBoardVMProtocolCorpusSelectsDeclaredConsumers(t *testing.T) {
 			case "java":
 				if expectsJavaBoardVMProtocolInput(input) {
 					languageWant["java/board-vm-protocol"] = true
+				}
+			case "csharp":
+				if expectsCSharpSharedBoardVMInput(input) {
+					languageWant["csharp/board-vm-protocol"] = true
 				}
 			}
 			selected, err := repositoryInputConsumersForChange([]string{input}, packages, language)
@@ -269,6 +295,332 @@ func TestBoardVMProtocolCorpusSelectsDeclaredConsumers(t *testing.T) {
 	protocolRow := rowForRepositoryInputConsumer(t, "rust/board-vm-protocol")
 	if !reflect.DeepEqual(protocolRow.treePaths, boardVMProtocolEvidenceTreePaths) {
 		t.Fatalf("protocol tree classification = %v; want %v", protocolRow.treePaths, boardVMProtocolEvidenceTreePaths)
+	}
+}
+
+func TestCSharpBoardVMProtocolInputsSelectAndExportExactAuthority(t *testing.T) {
+	inputs := repositoryInputsForPackage("csharp/board-vm-protocol")
+	wantInputs := []string{
+		"code/specs/BVM13-csharp-board-vm-protocol-foundation.md",
+		"code/specs/BVM01-board-vm-protocol.md",
+		"code/specs/BVM09-board-vm-protocol-conformance-corpus.md",
+		"code/packages/csharp/test-bootstrap/CodingAdventures.TestBootstrap.csproj",
+		"code/scripts/board_vm_csharp_sdk_selector.py",
+		"code/scripts/tests/test_board_vm_csharp_sdk_selector.py",
+		".github/workflows/ci.yml",
+		"code/fixtures/board-vm/protocol/v1/frames.tsv",
+		"code/fixtures/board-vm/protocol/v1/reference.py",
+	}
+	if !reflect.DeepEqual(inputs, wantInputs) {
+		t.Fatalf("C# static inputs = %v, want %v", inputs, wantInputs)
+	}
+	packages := []discovery.Package{
+		{Name: "csharp/board-vm-protocol", Language: "csharp"},
+		{Name: "csharp/test-bootstrap", Language: "csharp"},
+		{Name: "java/board-vm-protocol", Language: "java"},
+		{Name: "rust/board-vm-protocol", Language: "rust"},
+		{Name: "typescript/board-vm-client", Language: "typescript"},
+		{Name: "go/programs/kiln", Language: "go"},
+		{Name: "unknown/products", Language: "unknown"},
+	}
+	for _, input := range inputs {
+		want := map[string]bool{"csharp/board-vm-protocol": true}
+		if input == boardVMCSharpBVM13Path {
+			want["unknown/products"] = true
+		}
+		if input == boardVMCSharpBVM01Path || input == boardVMCSharpBVM09Path ||
+			input == boardVMProtocolVectorsPath || input == boardVMProtocolReferencePath {
+			want["java/board-vm-protocol"] = true
+		}
+		if input == boardVMProtocolVectorsPath || input == boardVMProtocolReferencePath {
+			want["rust/board-vm-protocol"] = true
+			want["typescript/board-vm-client"] = true
+		} else if input == boardVMCSharpWorkflowPath {
+			want["go/programs/kiln"] = true
+		}
+		got, err := repositoryInputConsumersForChange([]string{input}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Errorf("%s selected %v, err %v; want %v", input, got, err, want)
+		}
+		got, err = repositoryInputConsumersForChange([]string{input}, packages, "csharp")
+		if err != nil || !reflect.DeepEqual(got, map[string]bool{"csharp/board-vm-protocol": true}) {
+			t.Errorf("%s (csharp) selected %v, err %v", input, got, err)
+		}
+	}
+	for _, source := range []string{
+		"code/packages/csharp/test-bootstrap/L0/Runner.cs",
+		"code/packages/csharp/test-bootstrap/Pbt/Runner.cS",
+		"code/packages/csharp/test-bootstrap/src/Nested/Type.Cs",
+	} {
+		if !isCSharpTestBootstrapSource(source) {
+			t.Errorf("C# test-bootstrap source %q was not selected", source)
+		}
+	}
+	for _, excluded := range []string{
+		"code/packages/csharp/test-bootstrap/tests/Excluded.cs",
+		"code/packages/csharp/test-bootstrap/cli/Excluded.cs",
+		"code/packages/csharp/test-bootstrap/BIN/Excluded.CS",
+		"code/packages/csharp/test-bootstrap/obj/Excluded.cs",
+		"code/packages/csharp/test-bootstrap/.hidden/Excluded.cs",
+		"code/packages/csharp/test-bootstrap/L0/Runner.cs.bak",
+		"code/packages/csharp/test-bootstrap/L0\\Runner.cs",
+		"code/packages/csharp/test-bootstrap/L0/../L0/Runner.cs",
+	} {
+		if isCSharpTestBootstrapSource(excluded) {
+			t.Errorf("C# test-bootstrap matcher accepted excluded path %q", excluded)
+		}
+	}
+	for _, lookalike := range []string{
+		boardVMCSharpBVM13Path + ".bak",
+		"code/specs/BVM130-csharp-board-vm-protocol-foundation.md",
+		boardVMCSharpSdkSelectorPath + ".bak",
+		boardVMCSharpWorkflowPath + ".bak",
+		"code/packages/csharp/test-bootstrap/L0/Runner.cs.bak",
+		"code/packages/csharp/test-bootstrap/../test-bootstrap/L0/Runner.cs",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{lookalike}, packages, "all")
+		if err != nil || len(got) != 0 {
+			t.Errorf("lookalike %q selected %v, err %v; want none", lookalike, got, err)
+		}
+	}
+	exported := repositoryInputsByPackage()["csharp/board-vm-protocol"]
+	wantGlobs := []string{
+		"code/packages/csharp/test-bootstrap/**/*.cs",
+		"code/packages/csharp/test-bootstrap/**/*.cS",
+		"code/packages/csharp/test-bootstrap/**/*.Cs",
+		"code/packages/csharp/test-bootstrap/**/*.CS",
+	}
+	if exported == nil || !reflect.DeepEqual(exported.paths, inputs) || !reflect.DeepEqual(exported.globs, wantGlobs) || exported.unknown {
+		t.Fatalf("C# Kiln export = %#v; want exact static paths and source globs", exported)
+	}
+	if got := repositoryInputsForPackage("go/board-vm-client"); got != nil {
+		t.Fatalf("absent Go Board VM consumer was registered with inputs %v", got)
+	}
+	if _, exists := repositoryInputsByPackage()["go/board-vm-client"]; exists {
+		t.Fatal("absent Go Board VM consumer was registered in the input authority")
+	}
+	withoutCSharp := make([]discovery.Package, 0, len(packages)-1)
+	for _, pkg := range packages {
+		if pkg.Name != "csharp/board-vm-protocol" {
+			withoutCSharp = append(withoutCSharp, pkg)
+		}
+	}
+	for _, input := range append(append([]string(nil), inputs...), "code/packages/csharp/test-bootstrap/L0/Runner.cs") {
+		if _, err := repositoryInputConsumersForChange([]string{input}, withoutCSharp, "all"); err == nil || !strings.Contains(err.Error(), `consumer "csharp/board-vm-protocol"`) {
+			t.Errorf("%s without C# consumer error = %v; want precise missing C# consumer", input, err)
+		}
+	}
+}
+
+func TestCSharpBoardVMProtocolGraphAndSavedPlanKeepBootstrapInputsExact(t *testing.T) {
+	sourceRoot, err := filepath.Abs("../../../..")
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	for _, input := range []string{
+		"code/packages/csharp/board-vm-protocol",
+		"code/packages/csharp/test-bootstrap",
+		"code/specs/BVM13-csharp-board-vm-protocol-foundation.md",
+		"code/specs/BVM01-board-vm-protocol.md",
+		"code/specs/BVM09-board-vm-protocol-conformance-corpus.md",
+		"code/scripts/board_vm_csharp_sdk_selector.py",
+		"code/scripts/tests/test_board_vm_csharp_sdk_selector.py",
+		".github/workflows/ci.yml",
+		"code/fixtures/board-vm/protocol/v1/frames.tsv",
+		"code/fixtures/board-vm/protocol/v1/reference.py",
+	} {
+		copyCSharpGraphInput(t, sourceRoot, root, input)
+	}
+	packageRoot := filepath.Join(root, "code", "packages", "csharp", "board-vm-protocol")
+	packageBuild, err := os.ReadFile(filepath.Join(packageRoot, "BUILD"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageBuildWindows, err := os.ReadFile(filepath.Join(packageRoot, "BUILD_windows"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	packageTestProject, err := os.ReadFile(filepath.Join(packageRoot, "tests", "CodingAdventures.BoardVmProtocol.Tests", "CodingAdventures.BoardVmProtocol.Tests.csproj"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(packageTestProject), `ProjectReference Include="../../../test-bootstrap/CodingAdventures.TestBootstrap.csproj"`) {
+		t.Fatal("C# test project lost its real test-bootstrap ProjectReference")
+	}
+	if strings.Contains(string(packageBuild), "build-tool: deps=csharp/test-bootstrap") ||
+		strings.Count(string(packageBuild), "--artifacts-path ./obj/.build/bvm13") != 2 ||
+		strings.Contains(string(packageBuildWindows), "build-tool: deps=csharp/test-bootstrap") ||
+		strings.Count(string(packageBuildWindows), "--artifacts-path ./obj/.build/bvm13") != 2 {
+		t.Fatal("C# BUILD fronts must avoid a broad resolver edge and isolate their SDK artifacts")
+	}
+	allPackages, err := discovery.DiscoverPackagesAllPlatforms(filepath.Join(root, "code"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	packages := make([]discovery.Package, 0, 2)
+	for _, pkg := range allPackages {
+		if pkg.Language == "csharp" {
+			if len(pkg.BuildCommands) == 0 {
+				t.Fatalf("discovered C# package %s has no BUILD commands", pkg.Name)
+			}
+			packages = append(packages, pkg)
+		}
+	}
+	if len(packages) != 2 || packages[0].Name != "csharp/board-vm-protocol" || packages[1].Name != "csharp/test-bootstrap" {
+		t.Fatalf("discovered C# packages = %#v; want protocol and test-bootstrap", packages)
+	}
+	graph, triggers, err := resolver.ResolveWithTestTriggersAgainst(packages, packages)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if graph.HasEdge("csharp/test-bootstrap", "csharp/board-vm-protocol") ||
+		graph.HasEdge("csharp/board-vm-protocol", "csharp/test-bootstrap") {
+		t.Fatal("C# test-bootstrap metadata created a broad graph edge")
+	}
+	for _, changed := range []struct {
+		path string
+		want bool
+	}{
+		{"code/packages/csharp/board-vm-protocol/BoardVmCodec.cs", true},
+		{"code/packages/csharp/test-bootstrap/L0/Runner.cs", true},
+		{"code/packages/csharp/test-bootstrap/tests/Excluded.cs", false},
+		{"code/packages/csharp/test-bootstrap/cli/Excluded.cs", false},
+		{"code/packages/csharp/test-bootstrap/bin/Debug/Excluded.cs", false},
+		{"code/packages/csharp/test-bootstrap/obj/Debug/Excluded.cs", false},
+		{"code/packages/csharp/test-bootstrap/.hidden/Excluded.cs", false},
+		{"code/packages/csharp/test-bootstrap/L0/Runner.cs.bak", false},
+		{"code/packages/csharp/test-bootstrap/CodingAdventures.TestBootstrap.csproj.bak", false},
+	} {
+		fullPath := filepath.Join(root, filepath.FromSlash(changed.path))
+		if err := os.MkdirAll(filepath.Dir(fullPath), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(fullPath, []byte("source input\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		statuses := gitdiff.ChangeStatuses{changed.path: 'M'}
+		roots, local, err := selectPackageRoots([]string{changed.path}, statuses, packages, root, "linux", "all")
+		if err != nil {
+			t.Fatalf("select root for %s: %v", changed.path, err)
+		}
+		consumers, err := repositoryInputConsumersForChange([]string{changed.path}, packages, "all")
+		if err != nil {
+			t.Fatalf("select repository-input consumers for %s: %v", changed.path, err)
+		}
+		affected := affectedForGraphWithTriggers(graph, triggers, roots, nil, false)
+		affected = withRepositoryInputConsumers(graph, affected, consumers)
+		affected = withPackageLocalChanges(graph, affected, local)
+		affected = expandAffectedSetWithPrereqs(graph, affected)
+		planPath := filepath.Join(root, "saved-plan-"+strings.ReplaceAll(changed.path, "/", "_")+".json")
+		if code := emitBuildPlanAgainst(nil, packages, graph, affected, roots, []string{changed.path}, statuses,
+			false, nil, "origin/main", root, planPath, false, 0, false, false, "", "all"); code != 0 {
+			t.Fatalf("emitBuildPlanAgainst(%s) returned %d", changed.path, code)
+		}
+		saved, err := plan.Read(planPath)
+		if err != nil {
+			t.Fatalf("read saved plan for %s: %v", changed.path, err)
+		}
+		if saved.Force {
+			t.Fatalf("saved plan for %s incorrectly enables force", changed.path)
+		}
+		if saved.AffectedPackages == nil || saved.PlatformOverrides == nil {
+			t.Fatalf("saved plan for %s omitted explicit affected/platform state", changed.path)
+		}
+		selected := containsPackageNameInPlan(saved.AffectedPackages, "csharp/board-vm-protocol")
+		if selected != changed.want {
+			t.Errorf("saved plan for %s selects C# package=%t, want %t; affected=%v", changed.path, selected, changed.want, saved.AffectedPackages)
+		}
+		for _, goos := range []string{"linux", "darwin", "windows"} {
+			state, ok := saved.PlatformOverrides[goos]
+			if !ok || state.AffectedPackages == nil {
+				t.Errorf("saved plan for %s omitted explicit %s state", changed.path, goos)
+				continue
+			}
+			platformSelected := containsPackageNameInPlan(state.AffectedPackages, "csharp/board-vm-protocol")
+			if platformSelected != changed.want {
+				t.Errorf("saved plan for %s selects C# package on %s=%t, want %t", changed.path, goos, platformSelected, changed.want)
+			}
+		}
+	}
+}
+
+func copyCSharpGraphInput(t *testing.T, sourceRoot, targetRoot, input string) {
+	t.Helper()
+	source := filepath.Join(sourceRoot, filepath.FromSlash(input))
+	target := filepath.Join(targetRoot, filepath.FromSlash(input))
+	info, err := os.Lstat(source)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !info.IsDir() {
+		contents, err := os.ReadFile(source)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.MkdirAll(filepath.Dir(target), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(target, contents, info.Mode().Perm()); err != nil {
+			t.Fatal(err)
+		}
+		return
+	}
+	var copiedBytes int64
+	var copiedFiles int
+	err = filepath.WalkDir(source, func(path string, entry os.DirEntry, walkErr error) error {
+		if walkErr != nil {
+			return walkErr
+		}
+		rel, err := filepath.Rel(sourceRoot, path)
+		if err != nil {
+			return err
+		}
+		out := filepath.Join(targetRoot, rel)
+		if entry.IsDir() {
+			if path != source && (entry.Name() == "bin" || entry.Name() == "obj") {
+				return filepath.SkipDir
+			}
+			return os.MkdirAll(out, 0o755)
+		}
+		if entry.Type()&os.ModeSymlink != 0 {
+			return fmt.Errorf("refusing symlink in C# graph fixture: %s", path)
+		}
+		contents, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		copiedFiles++
+		copiedBytes += int64(len(contents))
+		if copiedFiles > 10_000 || copiedBytes > 4*1024*1024 {
+			return fmt.Errorf("C# graph fixture exceeds bounded copy limit")
+		}
+		if err := os.MkdirAll(filepath.Dir(out), 0o755); err != nil {
+			return err
+		}
+		return os.WriteFile(out, contents, 0o644)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func containsPackageNameInPlan(packages []string, name string) bool {
+	for _, packageName := range packages {
+		if packageName == name {
+			return true
+		}
+	}
+	return false
+}
+
+func expectsCSharpSharedBoardVMInput(input string) bool {
+	switch input {
+	case boardVMCSharpBVM01Path, boardVMCSharpBVM09Path,
+		boardVMProtocolVectorsPath, boardVMProtocolReferencePath:
+		return true
+	default:
+		return false
 	}
 }
 
@@ -1275,6 +1627,80 @@ func TestBoardVMProtocolCorpusInputsChangeBothConsumerHashes(t *testing.T) {
 		return value
 	}
 
+	for _, input := range []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath} {
+		before := make([]string, len(consumers))
+		for i, consumer := range consumers {
+			before[i] = hash(consumer)
+		}
+		writeBoardVMHashFixture(t, root, input, []byte("changed\n"))
+		for i, consumer := range consumers {
+			if after := hash(consumer); before[i] == after {
+				t.Errorf("editing shared input %s did not change %s package hash", input, consumer.name)
+			}
+		}
+		writeBoardVMHashFixture(t, root, input, []byte("initial\n"))
+		for i, consumer := range consumers {
+			if restored := hash(consumer); before[i] != restored {
+				t.Errorf("restoring shared input %s did not restore %s package hash", input, consumer.name)
+			}
+		}
+	}
+}
+
+func TestCSharpSharedBVMInputsChangeAllConsumerHashesAndRestore(t *testing.T) {
+	root := t.TempDir()
+	consumers := []struct {
+		name, language string
+	}{
+		{"csharp/board-vm-protocol", "csharp"},
+		{"java/board-vm-protocol", "java"},
+		{"rust/board-vm-protocol", "rust"},
+		{"typescript/board-vm-client", "typescript"},
+	}
+	allFiles := make(map[string]bool)
+	allTrees := make(map[string]bool)
+	for _, consumer := range consumers {
+		inputs := repositoryInputsForPackage(consumer.name)
+		trees := repositoryInputTreesForPackage(consumer.name)
+		for _, tree := range trees {
+			allTrees[tree] = true
+		}
+		for _, input := range repositoryFileInputsExcludingTrees(inputs, trees) {
+			allFiles[input] = true
+		}
+		packageRoot := filepath.Join(root, filepath.FromSlash("code/packages/"+consumer.name))
+		if err := os.MkdirAll(packageRoot, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(packageRoot, "marker"), []byte("package\n"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for input := range allFiles {
+		writeBoardVMHashFixture(t, root, input, []byte("initial\n"))
+	}
+	for tree := range allTrees {
+		writeBoardVMHashFixture(t, root, tree+"/nested/initial.tfv", []byte("tree\n"))
+	}
+	writeCSharpFixtureFile(t, root, "code/packages/csharp/board-vm-protocol/global.json", []byte("{\"sdk\":{\"version\":\"10.0.404\"}}\n"))
+	writeCSharpFixtureFile(t, root, "code/packages/csharp/test-bootstrap/CodingAdventures.TestBootstrap.csproj", []byte("<Project />\n"))
+	writeCSharpFixtureFile(t, root, "code/packages/csharp/test-bootstrap/L0/Runner.cs", []byte("class Runner {}\n"))
+	hash := func(consumer struct{ name, language string }) string {
+		t.Helper()
+		packageRoot := filepath.Join(root, filepath.FromSlash("code/packages/"+consumer.name))
+		pkg := discovery.Package{Name: consumer.name, Language: consumer.language, Path: packageRoot}
+		var value string
+		var err error
+		if consumer.name == "csharp/board-vm-protocol" || consumer.name == "rust/board-vm-protocol" {
+			value, err = hashPackageWithRepositoryInputs(pkg, root, hasher.HashPackage)
+		} else {
+			value, err = hasher.HashPackageWithRepositoryInputs(pkg, root, repositoryInputsForPackage(consumer.name))
+		}
+		if err != nil {
+			t.Fatalf("hash %s: %v", consumer.name, err)
+		}
+		return value
+	}
 	for _, input := range []string{boardVMProtocolVectorsPath, boardVMProtocolReferencePath} {
 		before := make([]string, len(consumers))
 		for i, consumer := range consumers {
