@@ -6,6 +6,9 @@ Run from this directory: python3 -m unittest test_synth_gen
 from __future__ import annotations
 
 import copy
+import json
+import os
+import tempfile
 import unittest
 
 import synth_gen as G
@@ -66,6 +69,64 @@ class SynthGenTests(unittest.TestCase):
     def test_all_kinds_appear_at_scale(self) -> None:
         kinds = {i["kind"] for r in G.generate(11, 400) for i in r["inferences"]}
         self.assertEqual(kinds, set(G.KINDS))
+
+    def test_uncertain_criterion_quotes_are_exact(self) -> None:
+        # Pin every uncertain template: the criterion span holds only the
+        # criterion phrase, never the modal or a trailing clause.
+        for kind, triples in G._UNCERTAIN.items():
+            for cue, phrase, tail in triples:
+                self.assertNotIn(", the", phrase, (kind, cue, phrase))
+                self.assertNotIn(", we", phrase, (kind, cue, phrase))
+                self.assertNotIn("pending", phrase, (kind, cue, phrase))
+                del tail
+
+    def test_invalid_attribute_values_are_caught(self) -> None:
+        rec = next(r for r in G.generate(12, 40) if r["inferences"])
+        for field, value in (("polarity", "maybe-ish"), ("subject", "alien"),
+                             ("timing", "someday")):
+            bad = copy.deepcopy(rec)
+            bad["inferences"][0][field] = value
+            self.assertTrue(G.validate_record(bad), field)
+
+    def test_empty_cue_list_and_overlapping_cue_are_caught(self) -> None:
+        rec = next(r for r in G.generate(13, 200)
+                   if any(i["polarity"] == "negated" for i in r["inferences"]))
+        bad = copy.deepcopy(rec)
+        inf = next(i for i in bad["inferences"] if i["polarity"] == "negated")
+        inf["cue_spans"]["polarity"] = []
+        self.assertTrue(G.validate_record(bad))
+        bad2 = copy.deepcopy(rec)
+        inf2 = next(i for i in bad2["inferences"] if i["polarity"] == "negated")
+        inf2["cue_spans"]["polarity"] = [dict(inf2["criterion_span"])]
+        self.assertTrue(any("overlap" in p for p in G.validate_record(bad2)))
+
+    def test_check_file_catches_disk_corruption_and_refuses_bad_out(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            out = os.path.join(td, "synth.jsonl")
+            self.assertEqual(G.main(["--seed", "2", "--count", "30", "--out", out]), 0)
+            self.assertEqual(G.main(["--check-file", out]), 0)
+            # No silent overwrite.
+            self.assertEqual(G.main(["--seed", "2", "--count", "30", "--out", out]), 2)
+            # Symlink target must not be followed.
+            link = os.path.join(td, "link.jsonl")
+            os.symlink(out, link)
+            before = open(out, encoding="utf-8").read()
+            self.assertEqual(G.main(["--seed", "3", "--count", "5", "--out", link, "--force"]), 2)
+            self.assertEqual(open(out, encoding="utf-8").read(), before)
+            # Corrupt one span on disk: --check-file must fail.
+            lines = open(out, encoding="utf-8").readlines()
+            idx = next(n for n, line in enumerate(lines)
+                       if json.loads(line)["inferences"])
+            rec = json.loads(lines[idx])
+            rec["inferences"][0]["criterion_span"]["span"][0] += 1
+            lines[idx] = json.dumps(rec) + "\n"
+            bad = os.path.join(td, "bad.jsonl")
+            open(bad, "w", encoding="utf-8").writelines(lines)
+            self.assertEqual(G.main(["--check-file", bad]), 1)
+
+    def test_count_bounds(self) -> None:
+        self.assertEqual(G.main(["--count", "0"]), 2)
+        self.assertEqual(G.main(["--count", "-5"]), 2)
 
 
 if __name__ == "__main__":

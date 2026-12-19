@@ -99,11 +99,17 @@ the cursor stays exact.
 Balance rules: every criterion x polarity x subject x timing cell that
 the templates can express gets examples; at least a third of records
 contain a distractor; at least a fifth contain two or more inferences;
-some records contain no inference at all.
+some records contain no inference at all. The floors are enforced by
+the checker at counts of 1000 and above, where they are statistically
+meaningful. One cell family is unreachable by design: congenital
+anomaly templates name the baby, who is the patient, so its
+other-person cells never occur.
 
 ## 5. Self-checks (generator must prove its own gold)
 
-`synth_gen.py --check` re-reads emitted JSONL and fails closed unless:
+Nothing is emitted unless it validates first. `--check` validates the
+generated records in memory, and `--check-file PATH` re-reads emitted
+JSONL from disk. Both fail closed unless:
 
 - every span slices the UTF-8 bytes at a character boundary and the
   slice equals the substring the recipe recorded;
