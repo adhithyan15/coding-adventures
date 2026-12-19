@@ -11,7 +11,6 @@ import tempfile
 import unittest
 from collections.abc import Mapping
 from pathlib import Path
-from unittest import mock
 
 SCRIPTS_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS_DIR))
@@ -58,8 +57,12 @@ class RatchetTests(unittest.TestCase):
     def commit(self) -> None:
         git(self.root, "commit", "-q", "-m", "x")
 
-    def problems(self, base_ref: str | None = None) -> list[str]:
-        return legacy.check(self.root, base_ref)
+    def problems(
+        self,
+        base_ref: str | None = None,
+        inventory: dict[str, set[str]] | None = None,
+    ) -> list[str]:
+        return legacy.check(self.root, base_ref, inventory)
 
     def test_clean_when_every_legacy_manifest_has_its_exact_shard(self) -> None:
         manifest = self.manifest("a", {"vitest": "^3", "typescript": "5"})
@@ -279,8 +282,9 @@ class RatchetTests(unittest.TestCase):
 
         self.manifest("a", {"vitest": "^3"})
         self.assertTrue(self.problems())
-        with mock.patch.object(legacy, "legacy_inventory", return_value={}):
-            self.assertEqual(self.problems(), [])
+        # Inject an empty inventory (CI-S16 R2) instead of patching the
+        # module: with nothing declared, the gate itself reports nothing.
+        self.assertEqual(self.problems(inventory={}), [])
 
 
 class RepositoryStateTests(unittest.TestCase):

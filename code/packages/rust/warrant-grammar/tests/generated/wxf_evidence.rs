@@ -1884,7 +1884,6 @@ pub fn run_main(src_dir: &std::path::Path) -> i32 {
             return 2;
         }
     }
-    std::panic::set_hook(Box::new(|_| ()));
     let fault_var = std::env::var("WARRANT_EVIDENCE_FAULT").ok();
     let filter_var = std::env::var("WARRANT_EVIDENCE_FILTER").ok();
     let fault = match resolve_sabotage(fault_var.as_deref(), filter_var.as_deref()) {
