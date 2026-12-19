@@ -1,0 +1,1 @@
+- Route the RESET metadata helper, independent fixture, and test through Rust-client selection, Kiln export, and fallback cache-key inputs. Keep these three declared inputs consistent across the build-tool routes.

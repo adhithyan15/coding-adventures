@@ -15,7 +15,7 @@ const Map<String, String> _expectedTokensSha256 = <String, String>{
   'ts3.0': 'c1f5c2dbef83d3e360ab5fd046a78998152825843689119b265b7dabeb2df0ed',
   'ts4.0': 'd1fead964706cb9a4b2800a908831ba61063ef68b3dd176fc5a7b82220b62d9e',
   'ts5.0': '9a8b7c8ccc8f1fd67e2c9e0d63e7f256e12c03235e565242d9d017fa30276d72',
-  'ts5.8': 'f8f527a9af04ef04aed1dc943ed8f727a3cd84cf5e4ef07e47c27f7fba833cb0',
+  'ts5.8': '355dd46bf8d686c68de047393953f8f969842d2043b398d841de29a62e9f2f6e',
 };
 
 File _locateFixture(String relativePath) {

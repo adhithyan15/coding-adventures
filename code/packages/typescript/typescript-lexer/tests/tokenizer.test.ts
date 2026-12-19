@@ -276,3 +276,39 @@ describe("createTypescriptLexer", () => {
     );
   });
 });
+
+// ---------------------------------------------------------------------------
+// Unterminated template substitutions (ts5.8 lexer modes)
+// ---------------------------------------------------------------------------
+//
+// In ts5.8, `${` (TEMPLATE_HEAD) switches the lexer into the `template` mode,
+// where a `}` is first tried as TEMPLATE_MIDDLE or TEMPLATE_TAIL. Those
+// patterns scan forward for a backtick or another `${`. Here neither exists,
+// so each attempt fails only after reading to the end of the input, and the
+// `}` falls back to RBRACE.
+//
+// The grammar answers that bare RBRACE with `set-mode div`, leaving the
+// template modes. Without that transition the lexer would stay in `template`
+// and retry the forward scan at every later `}`: n braces would cost
+// O(n²) work. With it, only the first `}` pays for a scan.
+//
+//   input:  `${ } } } ... }        (n closing braces)
+//   tokens: TEMPLATE_HEAD, RBRACE × n, EOF
+
+describe("ts5.8 unterminated template substitution", () => {
+  it("lexes `${ followed by 100000 braces in linear time", () => {
+    const n = 100_000;
+    const start = performance.now();
+    const tokens = tokenizeTypescript("`${" + "}".repeat(n), "ts5.8");
+    const elapsedMs = performance.now() - start;
+
+    expect(tokens).toHaveLength(n + 2);
+    expect(tokens[0].type).toBe("TEMPLATE_HEAD");
+    expect(tokens[0].value).toBe("`${");
+    expect(tokens.slice(1, n + 1).every((t) => t.type === "RBRACE")).toBe(true);
+    expect(tokens[n + 1].type).toBe("EOF");
+    // Linear lexing takes well under a second; the quadratic retry took
+    // tens of seconds. 5 s is a generous bound for slow CI machines.
+    expect(elapsedMs).toBeLessThan(5000);
+  });
+});
