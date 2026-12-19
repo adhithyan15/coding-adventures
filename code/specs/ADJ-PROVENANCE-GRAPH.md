@@ -293,5 +293,202 @@ Each stage is its own PR: spec sync, tests, code, security review.
 |---|---|---|
 | PG-1 | A Python reference: PG-JSON reader and writer, the V0–V10 verifier with a negative control per check, lowering to adj-lang facts (6.1), and the `fact/7` view (6.3). It lives in ADJ110's directory (`pgraph/`) and becomes a package once it has a second user outside ADJ109 and ADJ110. **Done:** 102 tests, 99% line coverage; the Adj-Lang view is also run through the real engine when `ADJRUN` is set. | no |
 | PG-2 | The equivalence proof: ADJ109's flat facts for all 5,209 dev reports go through the graph path (to PG-JSON, verify, lower, view, the unchanged rulebook), and every decision, criterion and rejection reason must match the flat path. A negative control (a view rule broken on purpose) must fail. **Done** (`pgraph/pg2_equivalence.py`, `results/pg2_equivalence.json`): 5,209 of 5,209 dev graphs pass V0–V10. Python view and Adj-Lang view (real `adjrun`) agree with the flat path on 5,209 of 5,209. Each broken-view control finds 38 mismatches. | no (2019 dev, already local) |
-| PG-3 | A Rust reader and validator for PG-JSON into `adjudication-ir`. A cross-check: the Python and Rust verifiers agree on a generated corpus of valid and invalid graphs, as ADJ109 1b did for the rulebook. | no |
+| PG-3 | **The Rust implementation becomes the primary one** (10.1): a zero-dependency crate with the reader, writer, verifier, lowering and comparison stage, plus a `pgraph` executable for every platform CI builds. Python stays as the independent second implementation; a cross-check on a generated corpus of valid and invalid graphs must agree byte for byte. **Done** (`code/packages/rust/adj-provenance-graph`, `pgraph/pg3_crosscheck.py`, `results/pg3_crosscheck.json`): on 24,012 synthetic graphs (12,000 valid, 12,012 single mutations in 98 classes over V0–V10 and both schemas), Rust agrees with Python on all 24,012, including 496,987 lowered lines and 2,806 `cmp` lines. The V5-skipping control disagrees on 1,246. The crate has 98.5% line coverage. Divergences from this plan are listed at the end of 10.1. | no |
 | PG-4 | The relation head in the extractor, trained in ADJ110 phase 2. | yes (ADJ110) |
+
+### 10.1 PG-3: Rust is the primary implementation
+
+The owner's direction: the provenance-graph stack should be fast, free of outside
+dependencies, and shipped as executables on every platform. The engine is already Rust
+(`adj-lang`, `adjudication-ir`, `adjrun`). PG-3 moves the graph layer there too.
+
+**The crate.** `code/packages/rust/adj-provenance-graph` (library `adj_provenance_graph`)
+uses only repository crates and `std`:
+
+| Need | Repository crate |
+|---|---|
+| node kinds and edge relations (3.2, 3.3) | `adjudication-ir`: the closed `NodeKind` and `EdgeRelation` enums, so the vocabulary is not copied |
+| PG-JSON parsing with a depth cap (V8) | `coding_adventures_bounded_json`: duplicate keys are kept, so the reader rejects them itself |
+| ~~the graph store: stable edge ids, parallel edges~~ | ~~`multi-directed-graph`~~ not used (see "As built" below) |
+| `doc_sha256` | `coding_adventures_sha256` |
+
+The library holds no host authority (CLAUDE.md 16 and 17). It takes bytes and returns
+values, and it never opens a file, reads the clock or the environment. Its
+`required_capabilities.json` is empty.
+
+**The library's surface** mirrors the Python reference, one module each:
+
+* `model`: `Node`, `Edge`, `Graph`, `Value` (magnitudes stay decimal strings), `Limits`
+  (the same defaults);
+* `schema`: `Schema` as data, read from a schema JSON file (below), and checked as in
+  Python (type words distinct across kinds; `Contains` is not a schema relation;
+  functional groups name known relations);
+* `json`: the canonical writer (5) and the strict reader. Strict means a size check
+  before parsing, the depth cap, and refusing duplicate keys, floats and unknown fields;
+* `verify`: V0 to V10, collecting every failure. Each failure carries its check code
+  (`V0` … `V10`) and a message. A successful check returns a `Verified` graph, the only
+  input that lowering and comparison accept;
+* `lower`: the `node/6`, `value/3` and `edge/6` facts of 6.1, as Adj-Lang text;
+* `compare`: the comparison stage (ADJ110 6.4a). Exact decimal comparison on the
+  magnitude strings, with no floats, and only for limits in the same unit.
+
+**Schema files.** Each task schema is written once as JSON, then read by both
+implementations, so neither keeps its own copy:
+
+```json
+{"name": "adj110", "types": {"Fact": ["chest_pain", ...], ...},
+ "rels": {"result_of": [["result_value", "troponin_test"], ...], ...},
+ "functional": [["about_subject"], ["result_of"], ["limit_of"]]}
+```
+
+The Python `Schema` gains `from_json`, and the ADJ109 and ADJ110 schemas are generated
+into `schemas/*.json`. A test checks that each generated file equals the Python
+definition.
+
+**The executable.** `pgraph` lives in the same crate (`src/bin/pgraph.rs`) and is the
+application boundary: it reads the files named on its command line and writes to
+stdout. Its subcommands are:
+
+| Command | Output |
+|---|---|
+| `pgraph verify --schema S --doc D --graph G` | a JSON report `{"ok": …, "failures": [{"code": …, "message": …}]}`; exit status 0 or 1 |
+| `pgraph canon --schema S --doc D --graph G` | the canonical PG-JSON of a verified graph |
+| `pgraph lower --schema S --doc D --graph G --atom A` | the Adj-Lang facts |
+| `pgraph compare --schema S --doc D --graph G --atom A` | the `cmp/4` facts |
+| `pgraph batch --schema S` | JSON lines in (`{"doc_hex": …, "graph": …, "atom": …}`), one JSON result per line out |
+
+The binary's `required_capabilities.json` declares reading the named files, stdin and
+stdout. Each platform's executable is the `cargo build --release` output on the CI
+machines for Linux, macOS and Windows, which already run every Rust package. A release
+workflow that attaches the three binaries to a tag is a later step (PG-3b).
+
+**The cross-check.** `pgraph/pg3_crosscheck.py` in ADJ110 generates a seeded corpus of
+graphs over synthetic documents. Half are valid. The other half are the valid ones with
+one mutation each, at least one mutation per check, V0 to V10. Both implementations
+then run on every graph, and these must agree exactly:
+
+* the set of failure codes;
+* the canonical bytes, for a valid graph;
+* the lowered facts and the `cmp` facts, for a valid graph.
+
+Messages may differ. A negative control is a Rust build with one check disabled, chosen
+by a test-only feature. It must produce disagreements. The results file holds counts
+only.
+
+**Speed.** On the ADJ109 dev graphs from PG-2, which are local and private, the
+results record throughput for both implementations (graphs per second, one core). They
+hold counts and timings only. *(Done; see "As built".)*
+
+**What stays in Python.** The Python reference stays as the second implementation for
+the cross-check, along with the PG-2 harness and ADJ110's builders. Python remains the
+reference for the semantics, the verifier included, until the cross-check passes. After
+that, the Rust crate is the implementation that runs, and any change to the format is
+made in both implementations in the same PR, with the cross-check rerun.
+
+**As built (PG-3).** Where the implementation differs from the plan above, and why:
+
+* **`multi-directed-graph` is not used.** Its `add_node` merges a duplicate id and its
+  `add_edge` creates missing endpoints. Either would hide a V3 failure (duplicate ids,
+  dangling edges) before the verifier saw it. Its queries also clone edges and carry
+  `f64` weights PG has no use for. The verifier needs only id maps and the `Contains`
+  parent map. Lowering and comparison are linear scans in canonical order. Plain
+  `Vec`s and `HashMap`s do all of it. The crate depends on `adjudication-ir`,
+  `bounded-json` and `sha256` only.
+* **The crate's `required_capabilities.json` is not empty.** The library and the
+  executable are one package. The library still takes no host services, and the value
+  reader is injected. The file declares only what `pgraph` does: read the files named on
+  its command line (each through a size cap), read stdin in `batch` mode, write stdout.
+* **Rules pinned down in both implementations.** These are where Python's behaviour on
+  hostile input could not be matched without copying CPython internals:
+  * an integer outside the signed 64-bit range is V8;
+  * a string holding a lone surrogate is V8;
+  * the canonical order uses an id's ASCII digits only (`id_number`). Python's `int()`
+    also took signs, spaces, underscores and non-ASCII digits. An id with no number has
+    no canonical form (V10).
+  Python's `loads` gained the first two rules, and its sort the third. No valid graph
+  changes.
+* **A bug fixed in both.** The reference's `compare.lower_cmp` did not check the
+  document atom, so `c0), evil(x` was spliced into the program. Both implementations
+  now refuse it, as `lower` already did.
+* **The executable's reports carry more than the table says.**
+  * `verify` also writes the digest and the V9 measure, and exits 2 on a usage or I/O
+    error.
+  * A `batch` line may give `graph_hex` in place of `graph` for bytes that are not
+    UTF-8.
+  * Each `batch` result line carries the code set, the V9 measure, the canonical
+    rewrite of the parsed graph (valid or not), the canonical bytes, the digest,
+    whether the atom was accepted, the lowered facts and the `cmp` facts. A malformed
+    line gets `{"error": …}`.
+* **The cross-check compares more than the three items above.** It also compares the
+  V9 measure, the rewrite of every parseable graph (so the writer is tested on invalid
+  graphs too), the digest and atom acceptance. It counts, per check, how often Python
+  did report the aimed-at check, which was 100%. The library exposes this as
+  `verify_and_rewrite`, which parses once and returns the report and the rewrite.
+* **Quirks kept for equality.** Both noted in the code:
+  * a `"score": null` is read as no score, and the graph then fails V10 because the
+    writer omits it;
+  * a document over its size limit is refused first, as in Python, and Rust then still
+    parses the graph, only to produce the `rewrite` field. The code set is the same.
+* **Speed on the ADJ109 dev graphs** (all 5,209 PG-2 graphs; local, timings only; one
+  core):
+  * Rust agrees with Python on every field of every graph: all 5,209 verify, 10,195
+    facts are lowered, and there are 0 disagreements.
+  * Python verifies, lowers and compares 7,172 graphs/s in process.
+  * Rust does 36,576 graphs/s through `pgraph batch`, including process start and
+    JSON-lines I/O, about 5 times faster.
+  * The synthetic cross-check corpus is denser, with mutated and heavy cases: there,
+    Python does 761 graphs/s and Rust 4,836.
+* **No release workflow yet** (PG-3b, as planned). The crate is in the Rust workspace,
+  so CI builds it on Linux, macOS and Windows.
+* **Security review (PG-3).** Each fix has a negative test. Every fix to verification
+  is made in both implementations, and the cross-check still agrees on 24,012 of
+  24,012.
+  * *Lowering trusts no check.* `lower` (and `lower_cmp`) checks every token against
+    its slot's whitelist before writing it:
+    * atoms for the document, types, task relations and units;
+    * `n<k>`/`e<k>` for ids;
+    * the closed enums for polarity, modality, origin and IR relations;
+    * an exact decimal for a magnitude or count.
+
+    A token that fails raises an error instead of being written. A build without V5,
+    or a verifier bug, can then no longer turn a type such as `x), evil(y` into program
+    text. Ids are checked before the canonical sort, so a bad id cannot make it fail
+    (in Rust it would have panicked).
+  * *The negative control cannot pass for the real verifier.* The `control-skip-v5`
+    build refuses `canon`, `lower` and `compare` with exit status 2. It marks every report and
+    batch line with `"control_build": true`. `BUILD` and `BUILD_windows` test it in its
+    own target directory (`target/pg3-control`), so the shared `target/debug/pgraph`
+    is never the V5-skipping build. In the cross-check, the control now disagrees on
+    `lowered` for 524 graphs, not 806. 282 graphs that pass only because V5 is skipped
+    are now refused by lowering, as Python refuses them at V5. The total stays at
+    1,246.
+  * *Schemas are capped, and V5 is linear.* Functional groups must be non-empty and
+    pairwise disjoint, which also rules out duplicates. V5 then counts single-valued
+    edges in one walk, through a relation-to-group map: O(E log E) where it was
+    O(groups × E). The failures come out in the same order as before. Size caps, far
+    above the real schemas:
+
+    | cap | value | adj109 | adj110 |
+    |---|---|---|---|
+    | type words (all kinds) | 4,096 | 16 | 58 |
+    | relations | 1,024 | 4 | 8 |
+    | `(from, to)` pairs (all relations) | 65,536 | 54 | 381 |
+    | functional groups | 64 | 3 | 3 |
+
+    These come on top of the schema-file caps: 1 MiB, nesting 8, no lone surrogates,
+    and a schema name that is a word.
+  * *Failure messages are capped.* Each check keeps at most 64 messages and then one
+    summary, `... and N more Vk failures (64 messages are kept per check)`. The same
+    text is used in both implementations. The set of failed checks and the V9 measure
+    stay exact.
+  * *`pgraph batch` checks sizes before decoding.* A document whose hex is over
+    `max_doc`, or a graph (`graph` or `graph_hex`) over `max_bytes`, is answered from
+    its length. Nothing is hex-decoded or copied first. The answer is the full path's,
+    which a test compares line for line. A counting-allocator test fails if the decode
+    or copy comes back.
+  * *Smaller items.*
+    * `covered_bytes` is crate-private and sums in `i128`.
+    * `src/bin/pgraph.rs` has `#![forbid(unsafe_code)]`.
+    * The fs read target `*` in `required_capabilities.json` is for paths named by
+      the operator on the command line. The reason is in the crate README (CLAUDE.md
+      rule 18).
