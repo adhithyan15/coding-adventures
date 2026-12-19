@@ -1365,6 +1365,14 @@ jobs:
           # findings fail, stale entries fail, growth against the base ref fails.
           python3 code/scripts/silent_skip_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_silent_skip_policy.py'
+          # CI-S16 phase 1: no code may change code it does not own at runtime
+          # (prototype/global/module monkey patching, whole-module mocks, and
+          # process-environment writes, in every language; see the spec's
+          # detector table JS1..SH1). Exact per-file count ratchet: new, higher,
+          # lower and stale entries fail, and the allowlist may not grow against
+          # the base ref (fetch-depth 0 above).
+          python3 code/scripts/monkey_patch_policy.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_monkey_patch_policy.py'
           # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
           # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
           # Route-A *-ir-compiler; stale allowlist entries fail; and the
