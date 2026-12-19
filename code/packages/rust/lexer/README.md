@@ -156,6 +156,12 @@ let b = lexer.next_token_in_mode(None)?;          // NAME b, mode unchanged
   included; the parser's re-lexing source charges its work by it.
   `GrammarLexer::new_owned(String, &grammar)` builds a lexer that owns its
   source (`GrammarLexer<'static>`), for a parser that keeps the lexer.
+- Rewinding is cheap: this API caches what each scan found, by position
+  and group (and skip matches by position), so a parser that restores and
+  re-lexes the same text never makes the regex engine read it again. A
+  pattern that reads far ahead and fails (an unterminated string or
+  comment) costs its scan once per group, not once per rewind.
+  `tokenize()` does not use the cache.
 
 See `code/specs/F12-parser-driven-lexical-goals.md` §2.
 

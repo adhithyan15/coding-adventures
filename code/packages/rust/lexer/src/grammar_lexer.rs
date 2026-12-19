@@ -425,6 +425,110 @@ fn compile_patterns(definitions: &[TokenDefinition], case_sensitive: bool) -> Ve
 }
 
 // ===========================================================================
+// F12: the scan cache
+// ===========================================================================
+//
+// A pattern can read far past the text it finally matches. `QS = /"[a-z]*"/`
+// on `"aaaa…a!` reads the whole run of `a`s looking for a closing quote,
+// fails, and then `Q = /"/` matches one character. `tokenize()` does that
+// once per position, so it costs what the source costs. The F12 parser
+// does not: each time it re-reads a token in another mode (or undoes a
+// re-read) it rewinds the lexer and lexes the tokens after it again, and a
+// token source can only charge what it can see -- the characters a token
+// consumed, one here -- not what the regex engine read. Re-lexing that `"`
+// once per re-read attempt would make the parse quadratic while every
+// limit the parser keeps saw almost nothing.
+//
+// So the incremental path remembers what a scan found. Which pattern
+// matches at a position, and how long the match is, depends only on
+//
+//   - the source text from that position on (fixed once the pre-tokenize
+//     hooks have run, which happens before the first incremental call);
+//   - the pattern list tried: the group actually used, after the template
+//     override and the F12 mode override (the lists themselves never
+//     change after construction). A name the grammar does not define
+//     scans the default patterns, so it is keyed by that list instead;
+//     see `scan_list_id`;
+//   - the E1 position facts the guards read, which are a function of the
+//     position (`input_start`: offset 0; `line_start`: the char before is
+//     `\n`).
+//
+// So `(byte position, group)` is a complete key, and the cached value is
+// "pattern i of that list (own or inherited from `default`), n bytes", or
+// "nothing matched". Skip patterns get their own map keyed by position
+// alone (an unterminated `/* …` skip pattern scans to the end of the input
+// too). Everything that is cheap and stateful -- keyword and reserved-word
+// resolution, value processing, flags, transitions -- still runs for every
+// token, so a cached scan gives exactly the token a fresh one would.
+//
+//   position:   0   2   4             100006
+//   text:       x   x   "aaaa…aaaa!   x
+//   cache:      (0,default) -> X,1    (4,default) -> Q,1   <- scanned once
+//
+// Each (position, group) is scanned at most once however often the parser
+// rewinds, so rewinding never repeats regex work. That is NOT a bound of
+// one `tokenize()`'s work per group: the F12 parser peeks a mode at
+// positions `tokenize()` would never scan in that mode, and the first scan
+// at each one is still charged only for the characters its token consumed.
+// A pattern in a re-read mode that reads to the end of the input and then
+// fails (`W = /x[x ]*!/` against `x x x …`) therefore costs O(n) per
+// attempt and O(n^2) overall, under every limit the parser keeps. That gap
+// -- a failed scan is not charged for the bytes it examined -- is shared
+// with plain `tokenize()` and is tracked in issue #21944.
+//
+// Memory is one small entry per position and group lexed -- O(tokens
+// x modes) -- and the cache is not part of a snapshot: it is a pure
+// function of the source, so it stays valid across `restore`.
+// `tokenize()` never consults it.
+
+/// Which pattern matched at a position (F12 scan cache value).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct PatternHit {
+    /// Found among the `default` patterns a flat mode inherits (F10), not
+    /// in the group's own list.
+    inherited: bool,
+    /// Index in that pattern list.
+    index: usize,
+    /// Length of the match in bytes.
+    len: usize,
+}
+
+/// Scan-cache id for a group name the grammar does not define (it scans
+/// the default patterns). Real groups are numbered from 0, far below.
+const UNDEFINED_GROUP: u32 = u32::MAX;
+/// The same for an undefined name that is a flat mode (a `set-mode`
+/// target), which also runs the inherited pass over the default patterns.
+const UNDEFINED_FLAT_GROUP: u32 = u32::MAX - 1;
+
+/// The F12 scan cache: see the block comment above.
+struct ScanCache {
+    /// Group name -> small id, so a key is two integers. Names the grammar
+    /// does not define map to `UNDEFINED_GROUP` / `UNDEFINED_FLAT_GROUP`.
+    group_ids: HashMap<String, u32>,
+    /// `(byte position, group id)` -> the token pattern that matched.
+    tokens: HashMap<(usize, u32), Option<PatternHit>>,
+    /// Byte position -> the length of the skip match, if any.
+    skips: HashMap<usize, Option<usize>>,
+}
+
+// Unit tests count regex searches to prove a rewind does not repeat one.
+#[cfg(test)]
+thread_local! {
+    static REGEX_SEARCHES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Run one anchored pattern against `text` (counted in unit tests).
+fn search<'t>(pattern: &CompiledPattern, text: &'t str) -> Option<regex::Match<'t>> {
+    #[cfg(test)]
+    REGEX_SEARCHES.with(|n| n.set(n.get() + 1));
+    let found = pattern.pattern.find(text);
+    // Every pattern is compiled as `^(?:…)`, so a match starts where the
+    // search does and its length is where the cursor moves to.
+    debug_assert!(found.is_none_or(|m| m.start() == 0));
+    found
+}
+
+// ===========================================================================
 // LANG84 E1/E8: position and adjacency facts
 // ===========================================================================
 
@@ -822,6 +926,10 @@ pub struct GrammarLexer<'a> {
     /// duplicating the whole grammar. Nested regions (XML `tag`/`cdata`) stay
     /// exclusive. Derived automatically from the transition table in `new`.
     inheriting_modes: HashSet<String>,
+    /// F12: what scans found on the incremental path, built on its first
+    /// use (after the pre-tokenize hooks). `None` for `tokenize()`, which
+    /// never rewinds. See [`ScanCache`].
+    scan_cache: Option<ScanCache>,
 }
 
 impl GrammarLexer<'static> {
@@ -986,6 +1094,7 @@ impl<'a> GrammarLexer<'a> {
             transitions: grammar.transitions.clone(),
             start_mode,
             inheriting_modes,
+            scan_cache: None,
         }
     }
 
@@ -1181,20 +1290,10 @@ impl<'a> GrammarLexer<'a> {
     /// Try to match and consume a skip pattern at the current position.
     /// Returns true if something was skipped.
     fn try_skip(&mut self) -> bool {
-        let position = self.position_facts();
-        let remaining = &self.source[self.byte_pos..];
-        // Compute everything from the immutable borrow first, then mutate, so
-        // the `&self.source` borrow does not conflict with `&mut self`.
-        let matched: Option<(usize, bool)> = self.skip_patterns.iter().find_map(|p| {
-            if !position.allows(p.guard) {
-                return None;
-            }
-            p.pattern.find(remaining).map(|m| {
-                let s = m.as_str();
-                let has_line_terminator =
-                    s.contains(['\n', '\r', '\u{2028}', '\u{2029}']);
-                (s.chars().count(), has_line_terminator)
-            })
+        let matched: Option<(usize, bool)> = self.skip_len().map(|len| {
+            let s = &self.source[self.byte_pos..self.byte_pos + len];
+            let has_line_terminator = s.contains(['\n', '\r', '\u{2028}', '\u{2029}']);
+            (s.chars().count(), has_line_terminator)
         });
         match matched {
             Some((char_count, has_line_terminator)) => {
@@ -1209,6 +1308,30 @@ impl<'a> GrammarLexer<'a> {
             }
             None => false,
         }
+    }
+
+    /// The length in bytes of the first skip pattern that matches here,
+    /// from the F12 scan cache when there is one.
+    fn skip_len(&mut self) -> Option<usize> {
+        let at = self.byte_pos;
+        if let Some(&len) = self.scan_cache.as_ref().and_then(|c| c.skips.get(&at)) {
+            return len;
+        }
+        let len = self.scan_skip();
+        if let Some(cache) = &mut self.scan_cache {
+            cache.skips.insert(at, len);
+        }
+        len
+    }
+
+    /// Scan the skip patterns at the cursor (first match wins).
+    fn scan_skip(&self) -> Option<usize> {
+        let position = self.position_facts();
+        let remaining = &self.source[self.byte_pos..];
+        self.skip_patterns
+            .iter()
+            .filter(|p| position.allows(p.guard))
+            .find_map(|p| search(p, remaining).map(|m| m.len()))
     }
 
     // -----------------------------------------------------------------------
@@ -1282,7 +1405,7 @@ impl<'a> GrammarLexer<'a> {
             if !position.allows(p.guard) {
                 continue;
             }
-            if let Some(m) = p.pattern.find(remaining) {
+            if let Some(m) = search(p, remaining) {
                 return Some((
                     p.name.clone(),
                     p.alias.clone(),
@@ -1301,18 +1424,26 @@ impl<'a> GrammarLexer<'a> {
     ///
     /// Returns `(name, alias, matched_text)` or `None`.
     fn try_match_token_in_group(&self, group_name: &str) -> Option<(String, Option<String>, String)> {
+        self.scan_group(group_name).map(|hit| self.pattern_hit_token(group_name, hit))
+    }
+
+    /// Which pattern of `group_name` matches at the cursor, and how long
+    /// the match is. Tries the group's own patterns in priority order
+    /// (first match wins), falling back to the default patterns if the
+    /// group name is not found (defensive, should not happen in practice).
+    fn scan_group(&self, group_name: &str) -> Option<PatternHit> {
         let position = self.position_facts();
         let remaining = &self.source[self.byte_pos..];
         let patterns = match self.group_patterns.get(group_name) {
             Some(p) => p,
             None => &self.patterns, // fallback to default
         };
-        for p in patterns {
+        for (index, p) in patterns.iter().enumerate() {
             if !position.allows(p.guard) {
                 continue;
             }
-            if let Some(m) = p.pattern.find(remaining) {
-                return Some((p.name.clone(), p.alias.clone(), m.as_str().to_string()));
+            if let Some(m) = search(p, remaining) {
+                return Some(PatternHit { inherited: false, index, len: m.len() });
             }
         }
         // F10: a flat mode (set-mode target) inherits the default patterns —
@@ -1320,16 +1451,79 @@ impl<'a> GrammarLexer<'a> {
         // Nested regions (push targets) are NOT in `inheriting_modes` and so
         // remain exclusive, preserving F04 semantics for XML-style grammars.
         if group_name != "default" && self.inheriting_modes.contains(group_name) {
-            for p in &self.patterns {
+            for (index, p) in self.patterns.iter().enumerate() {
                 if !position.allows(p.guard) {
                     continue;
                 }
-                if let Some(m) = p.pattern.find(remaining) {
-                    return Some((p.name.clone(), p.alias.clone(), m.as_str().to_string()));
+                if let Some(m) = search(p, remaining) {
+                    return Some(PatternHit { inherited: true, index, len: m.len() });
                 }
             }
         }
         None
+    }
+
+    /// `(name, alias, matched_text)` for a hit [`scan_group`](Self::scan_group)
+    /// found at the cursor.
+    fn pattern_hit_token(&self, group_name: &str, hit: PatternHit) -> (String, Option<String>, String) {
+        let patterns = if hit.inherited {
+            &self.patterns
+        } else {
+            self.group_patterns.get(group_name).unwrap_or(&self.patterns)
+        };
+        let p = &patterns[hit.index];
+        let matched = &self.source[self.byte_pos..self.byte_pos + hit.len];
+        (p.name.clone(), p.alias.clone(), matched.to_string())
+    }
+
+    /// [`try_match_token_in_group`](Self::try_match_token_in_group) through
+    /// the F12 scan cache when there is one (the incremental path). Every
+    /// scan on that path goes through the cache, a group the grammar does
+    /// not define included.
+    fn match_token_in_group(&mut self, group_name: &str) -> Option<(String, Option<String>, String)> {
+        let Some(cache) = &self.scan_cache else { return self.try_match_token_in_group(group_name) };
+        let key = (self.byte_pos, self.scan_list_id(cache, group_name));
+        let cached = self.scan_cache.as_ref().and_then(|c| c.tokens.get(&key).copied());
+        let hit = match cached {
+            Some(hit) => hit,
+            None => {
+                let hit = self.scan_group(group_name);
+                if let Some(cache) = &mut self.scan_cache {
+                    cache.tokens.insert(key, hit);
+                }
+                hit
+            }
+        };
+        hit.map(|hit| self.pattern_hit_token(group_name, hit))
+    }
+
+    /// The cache id of the pattern list [`scan_group`](Self::scan_group)
+    /// tries for `group_name`.
+    ///
+    /// A defined group has its own id. A name the grammar does not define
+    /// still reaches the lexer -- the template-substitution override picks
+    /// `template` / `template_div` whenever a `TEMPLATE_HEAD` token was
+    /// seen, and `parse_token_grammar` accepts a `push` or `set-mode` to an
+    /// undeclared mode -- and `scan_group` then tries the default patterns,
+    /// and tries them again (the F10 inherited pass) if the name is a flat
+    /// mode. Those two facts are all that decide its result, so every
+    /// undefined name shares one of two reserved ids:
+    ///
+    /// ```text
+    ///   name               patterns tried                 id
+    ///   defined group      its own (+ default if flat)    its index
+    ///   undefined, flat    default, then default again    UNDEFINED_FLAT_GROUP
+    ///   undefined          default                        UNDEFINED_GROUP
+    /// ```
+    ///
+    /// Without these, an undefined name was scanned afresh on every rewind:
+    /// the quadratic re-lexing the cache exists to prevent.
+    fn scan_list_id(&self, cache: &ScanCache, group_name: &str) -> u32 {
+        match cache.group_ids.get(group_name) {
+            Some(&id) => id,
+            None if self.inheriting_modes.contains(group_name) => UNDEFINED_FLAT_GROUP,
+            None => UNDEFINED_GROUP,
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -1668,7 +1862,7 @@ impl<'a> GrammarLexer<'a> {
         // LANG84 E8: whether this token starts a line, read before the
         // cursor moves past it.
         let token_line_start = self.position_facts().line_start;
-        if let Some((name, alias, matched)) = self.try_match_token_in_group(&active_group) {
+        if let Some((name, alias, matched)) = self.match_token_in_group(&active_group) {
             if range_start.is_some() && matched.is_empty() {
                 return Err(LexicalError::Invalid("zero-width token match"));
             }
@@ -2664,6 +2858,9 @@ impl<'a> GrammarLexer<'a> {
         // All hooks or none: they run on a copy that replaces the source only
         // once every hook has returned (a panicking hook leaves it as it was).
         self.apply_pre_tokenize_hooks();
+        // The source is final now, so scans can be cached (see `ScanCache`).
+        let group_ids = self.group_patterns.keys().zip(0u32..).map(|(g, i)| (g.clone(), i)).collect();
+        self.scan_cache = Some(ScanCache { group_ids, tokens: HashMap::new(), skips: HashMap::new() });
         let id = NEXT_LEXER_ID.fetch_add(1, Ordering::Relaxed);
         self.incremental_id = Some(id);
         Ok(id)
@@ -4448,5 +4645,120 @@ transitions:
         // And the lexer's own stacks are back to the start state.
         assert_eq!(lexer.group_stack.to_vec(), ["default"]);
         assert!(lexer.template_entry_depths.is_empty());
+    }
+
+    // -----------------------------------------------------------------------
+    // F12 scan cache
+    // -----------------------------------------------------------------------
+
+    /// Regex searches run so far on this thread.
+    fn searches() -> usize {
+        REGEX_SEARCHES.with(|n| n.get())
+    }
+
+    #[test]
+    fn rewinding_never_repeats_a_scan_at_the_same_position_and_mode() {
+        // `QS` reads the whole run of `a`s and fails, then `Q` takes one
+        // char; `/* …` with no `*/` makes the skip pattern read to the end
+        // too. Re-lexing after a restore must not read any of it again.
+        let grammar = parse_token_grammar(
+            "X = /x/\nQS = /\"[a-z]*\"/\nQ = /\"/\nNAME = /[a-z]+/\nSTAR = \"*\"\nSLASH = \"/\"\nskip:\n  WS = /[ ]+/\n  C = /\\/\\*[^!]*\\*\\//\ngroup m:\n  Y = /x/\n",
+        )
+        .unwrap();
+        let source = format!("x \"{} /*{}", "a".repeat(5000), "b".repeat(5000));
+        let mut lexer = GrammarLexer::new(&source, &grammar);
+        let start = lexer.snapshot().unwrap();
+        let lex_all = |lexer: &mut GrammarLexer, mode: Option<&str>| {
+            let mut out = vec![lexer.next_token_in_mode(mode).unwrap()];
+            while out.last().unwrap().type_ != TokenType::Eof {
+                out.push(lexer.next_token_in_mode(None).unwrap());
+            }
+            out
+        };
+        let first = lex_all(&mut lexer, None);
+        let mut expected = GrammarLexer::new(&source, &grammar).tokenize().unwrap();
+        // Same tokens as `tokenize()` (which never touches the cache).
+        assert_eq!(first.len(), expected.len());
+        assert!(first.iter().zip(expected.drain(..)).all(|(a, b)| a == &b));
+        for _ in 0..3 {
+            lexer.restore(&start).unwrap();
+            let before = searches();
+            assert_eq!(lex_all(&mut lexer, None), first);
+            assert_eq!(searches(), before, "a rewind repeated a scan");
+        }
+        // Another mode at the first position is a new key: scanned once,
+        // then cached like the rest.
+        lexer.restore(&start).unwrap();
+        let before = searches();
+        let in_m = lex_all(&mut lexer, Some("m"));
+        assert_eq!(in_m[0].type_name.as_deref(), Some("Y"));
+        let new_scans = searches() - before;
+        assert!(new_scans > 0 && new_scans <= 2, "{new_scans}");
+        lexer.restore(&start).unwrap();
+        let before = searches();
+        assert_eq!(lex_all(&mut lexer, Some("m")), in_m);
+        assert_eq!(searches(), before);
+    }
+
+    /// Lex to EOF from `start` three times; the 2nd and 3rd must run no
+    /// regex search. Returns the tokens.
+    fn assert_rewinds_without_scanning(grammar: &TokenGrammar, source: &str) -> Vec<Token> {
+        let mut lexer = GrammarLexer::new(source, grammar);
+        let start = lexer.snapshot().unwrap();
+        let lex_all = |lexer: &mut GrammarLexer| {
+            let mut out = vec![lexer.next_token_in_mode(None).unwrap()];
+            while out.last().unwrap().type_ != TokenType::Eof {
+                out.push(lexer.next_token_in_mode(None).unwrap());
+            }
+            out
+        };
+        let first = lex_all(&mut lexer);
+        assert_eq!(first, GrammarLexer::new(source, grammar).tokenize().unwrap());
+        for _ in 0..2 {
+            lexer.restore(&start).unwrap();
+            let before = searches();
+            assert_eq!(lex_all(&mut lexer), first);
+            assert_eq!(searches(), before, "a rewind repeated a scan");
+        }
+        first
+    }
+
+    #[test]
+    fn the_template_override_into_an_undefined_group_is_cached_too() {
+        // A `TEMPLATE_HEAD` makes the effective group `template` -- which
+        // this grammar does not define -- for every token at its brace
+        // depth, so the long failing `QS` scan runs under that name.
+        let grammar = parse_token_grammar(
+            "TEMPLATE_HEAD = /t/\nQS = /\"[a-z]*\"/\nQ = /\"/\nNAME = /[a-z]+/\nskip:\n  WS = /[ ]+/\n",
+        )
+        .unwrap();
+        let source = format!("t \"{}", "a".repeat(5000));
+        let tokens = assert_rewinds_without_scanning(&grammar, &source);
+        assert_eq!(tokens[1].type_name.as_deref(), Some("Q"));
+    }
+
+    #[test]
+    fn a_push_or_set_mode_to_an_undeclared_mode_is_cached_too() {
+        // `parse_token_grammar` accepts a transition to a mode no group
+        // declares (only validation flags it). `push` makes `zz` a nested
+        // region; `set-mode` makes it a flat mode, which runs the default
+        // patterns twice: the two reserved cache ids.
+        for action in ["push zz", "set-mode zz"] {
+            let grammar = parse_token_grammar(&format!(
+                "K = /k/\nQS = /\"[a-z]*\"/\nQ = /\"/\nNAME = /[a-z]+/\nskip:\n  WS = /[ ]+/\ntransitions:\n  on K -> {action}\n"
+            ))
+            .unwrap();
+            let source = format!("k \"{} k \"{}", "a".repeat(5000), "b".repeat(5000));
+            let tokens = assert_rewinds_without_scanning(&grammar, &source);
+            assert_eq!(tokens[1].type_name.as_deref(), Some("Q"), "{action}");
+        }
+    }
+
+    #[test]
+    fn tokenize_does_not_build_a_scan_cache() {
+        let grammar = parse_token_grammar("X = /x/\nskip:\n  WS = /[ ]+/\n").unwrap();
+        let mut lexer = GrammarLexer::new("x x", &grammar);
+        lexer.tokenize().unwrap();
+        assert!(lexer.scan_cache.is_none());
     }
 }
