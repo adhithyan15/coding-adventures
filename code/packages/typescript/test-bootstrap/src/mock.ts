@@ -228,6 +228,11 @@ export const vi = {
   restoreAllMocks,
 };
 
+// CI-S16 R5: `vi` is a shared singleton; freeze it.  The per-call mock
+// objects created by `fn()`/`spyOn()` are deliberately NOT frozen: tests
+// configure them (`mockReturnValue`, ...).
+Object.freeze(vi);
+
 /**
  * Assert that the given spies were first called in the stated order: the
  * earliest call of each spy must come after the earliest call of the previous
