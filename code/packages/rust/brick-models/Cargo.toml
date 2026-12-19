@@ -1,0 +1,14 @@
+[package]
+name = "brick-models"
+version = "0.1.0"
+edition = "2021"
+description = "Independent reference models for the Ingot brick kit (ING05 section 2.7): one file per brick, written against hw-proof's BvDomain and as plain integers, never against a netlist builder."
+license = "MIT"
+readme = "README.md"
+
+# One runtime dependency, in this repository: `hw-proof`, for the `Spec` trait and the
+# `BvDomain` the models are written against.  There is **no** edge to `hnl-builder` or to any
+# `hnl-bricks-*` crate, not even a dev-dependency: that absence is the independence of the
+# models (ING05 2.7), and `brick-proofs conform` parses this manifest to keep it so.
+[dependencies]
+hw-proof = { path = "../hw-proof" }

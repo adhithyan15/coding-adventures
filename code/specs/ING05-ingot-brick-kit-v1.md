@@ -742,6 +742,93 @@ claim-sha is current, and the chip cites the module in instance form. (Listing
 the consumers of a brick from the brick side would need every chip crate as a
 dependency, which the kit must not have.)
 
+**K3 amendment (implemented in `code/programs/rust/brick-proofs` and
+`code/packages/rust/brick-models`).** What `conform` does with each checklist
+row, and the **named reason** each failure carries (a failure is a `Reason`
+variant, printed as `conform: <brick>: <reason-name>: <detail>`; a test asserts
+the name, never only "fails"):
+
+**Threat model.** `conform` guards against honest mistakes, drift, and the obvious
+ways to route around the rules. It is **not** a defence against an author who sets
+out to deceive it: such an author can edit `conform` itself, so code review is the
+backstop. Three consequences are built in. `conform` **refuses what it cannot see
+through** (macros, `#[path]`, `include*!`, TOML string escapes and multi-line
+strings, a path dependency without a manifest) instead of interpreting it. Every
+**binding it reports is a byte or digest equality `conform` computes itself** (the
+model files against the disk, the module digest from `build`, the receipt against
+the regenerated one), never text the brick supplies. And the rows below say exactly
+what is checked, and no more; where a check is a name-based scan rather than a proof
+of absence, the row says so.
+
+**Known limits (recorded, not handled in K3; follow-ups).** (1) A `.cargo/config.toml` or
+`rust-toolchain.toml` at or above the crate root can change what cargo compiles (`build.rustc`,
+`paths`, `[patch]`-like overrides); an allow-list of those files is a follow-up. (2) A timed-out or
+over-cap `git` run is killed, but not its process group, so a grandchild process of `git` could
+outlive it. (3) `hw-proof` itself and `crate::kit` are trusted code under review.
+
+| Row | Check | Reason names |
+|---|---|---|
+| 1 | the registration is accepted by `brick_kit::Registry` **built from every registered brick together** (grammars, slug collision, module-name injectivity, so a collision between two bricks fails both); every registered parameter set builds its module-as-top, and that module has the registered name; every hostile parameter tuple the brick lists gives a typed `Err` | `registration`, `module-name`, `params-accepted` |
+| 2 | (a) no model file names a builder (a source scan outside comments and string literals, including byte, C and raw strings, for `hnl_builder`, `hnl_bricks_*`, `NetlistBuilder`); (b) no model file pulls in code the scan cannot see: `#[path]`, `include!`, `include_str!`/`include_bytes!` of anything but the file's own name, `extern crate`, `mod x;`, any `crate` path that is not `crate::models::<m>`, any glob, nested or aliased `crate`/`super` import; (c) **each listed model file is, byte for byte, the file `brick-models/src/models/<name>` on disk** (the brick's own text is not evidence of what the model is); (d) the brick's builder file `src/bricks/<name>.rs` defines no model and **names its model only from `brick-models`**; it is a **token allow-list scan**, not an interpretation. (1) The identifiers `Spec`, `Pred`, `SpecIo`, `SpecOut`, `NativeIo`, `NativeOut`, `BvDomain` are refused (so no `impl hw_proof::Spec`, however qualified, and no model closure), as are `macro_rules`, `macro`, `$`, `mod`, `extern`, `move`, `include!`-family macros and `#[path]`. (2) **Every `use` starts at an allowed root** (`crate::kit`, `brick_kit`, `brick_models::models::<own model>`, `hnl_*`, `hw_proof`, `std`, `core`, `alloc`) and has no glob; `super::`, `self::`, a leading `::` and any other `crate::` module are refused, and **a path written inline** (`other::Model::new()`) must start at a name the file imported, an allowed root, a prelude name or a type the file defines itself. A model needs `impl Spec` or `impl Pred`, so the allow-list is only as good as the claim that no allowed root other than `brick-models` implements them; **that claim is checked, not assumed**: (i) no `hnl-*` crate under the packages root reaches `hw-proof` through its path dependencies (so none can implement `Spec`), (ii) no source file of `brick-kit` (which does depend on `hw-proof`) has `impl <path>Spec for` or `impl <path>Pred for`, or renames the trait with `as`, and (iii) none of the fixed modules of `brick-proofs` (`PROOFS_MODULES` and `bricks/mod.rs`) does either; the scans are token-level, so comments and string literals do not count, and a trait bound (`impl<S: Spec> T for X`) is not an implementation (`model-in-brick`). `hw-proof` itself, which defines the traits, and `std` are not scanned. A model in a sibling module (`brick-proofs/src/shared.rs`, `use crate::shared::{...}`) is `model-in-brick`. A brick file may also not name `with_env_parts` or `from_parts` (closures that write an environment or a model)  (3) The file must name `brick_models::models::<own>`; a name imported from it is not re-bound (`let`, `fn`, `static`, `const`, `as`, a pattern or closure parameter), a lower-case one is only called, and every `.with_native(` takes a call of such a name (a closure, a `let`-bound value or a local function there is `model-in-brick`). (4) `brick-proofs/src/` holds only the known modules (`lib.rs`, `main.rs`, `cli.rs`, `conform.rs`, `chip.rs`, `independence.rs`, `index.rs`, `io.rs`, `kit.rs`, `git.rs`) and `bricks/` of regular `.rs` files, none a link, so a sibling model file cannot be added silently (`model-crate-layout`). Consequences: a brick file cannot hold `#[cfg(test)] mod tests` (brick tests live in `tests/`), and a sequential brick takes its `Pred`/`Spec` values as concrete types from `brick-models`. The check is name-based: a model smuggled under other names, or placed in `crate::kit` (reviewed code, in the allow-list), is out of its reach and is for code review; (e) the manifest scan (a manifest with a backslash, `"""` or `'''` is refused, since an escape can spell a name; a path dependency with no `Cargo.toml`, an absolute path, a path outside the packages root, and a crate other than the packages root that declares a `[workspace]` are errors; `workspace = true` resolves against the packages root; the walk visits at most 512 crates; the dev-dependencies of a crate other than `brick-models` are not followed; **git and registry dependencies of an intermediate crate are not walked** (there is nothing on disk to read), and `brick-models` itself may declare none: a dependency that is not a path or `workspace = true` is `model-crate-layout`): no edge from `brick-models` to `hnl-builder` or any `hnl-bricks-*` crate and none the other way, where a dependency is known by its key, its `package = "..."` and the directory of its `path`, in `[dependencies]`, `[dev-dependencies]`, `[build-dependencies]`, `[target.<cfg>.*]`, the dotted and top-level forms, and **path dependencies are followed transitively** (the builder crates are `hnl-builder` plus every `hnl-bricks-*` directory under the packages root); (f) the model-file list equals the set of files the model imports; (g) the receipt's `spec` digest equals the digest over exactly that file list; (h) **the model crate is the crate whose files were hashed**: `brick-models/src/lib.rs` is exactly `#![forbid(unsafe_code)] pub mod capabilities; pub mod models;` (compared as code, comments aside), so no `#[path]`, inline module or re-export can swap the module; every header and key of `brick-models/Cargo.toml` is read with the manifest reader (spaces and quotes normalised: `[ lib ]`, `["lib"]`, `[[ bin ]]`, `lib . path`, `"build" = ...`, a top-level `lib = { ... }` are what they look like) and its **first segment must be `package`, `dependencies`, `dev-dependencies` or `lints`**, so any `lib`, `bin`, `example`, `test`, `bench`, `target`, `build`, `features`, `workspace` or `patch` is refused; **an inline table outside `[dependencies]` and `[dev-dependencies]` is refused** (`package = { build = ... }` would hide a refused key); `package.build`, `package.autobins`, `package.autoexamples`, `package.autotests`, `package.autobenches`, `package.autolib`, `package.workspace` and `package.links` are refused; there is no `build.rs` at the crate root; `src` and `src/models` are real directories (not links) and `src` holds only `lib.rs`, `capabilities.rs` and `models/`; `capabilities.rs` passes the hidden-import scan; every entry of `models/` is a regular file and the generated `models/mod.rs` is index-checked | `model-imports-builder`, `model-imports-hidden`, `model-files-mismatch`, `model-in-brick`, `manifest-edge`, `model-files`, `spec-digest`, `model-crate-layout`, `index-stale` |
+| 3 | `contracts/<name>.md` exists and has the sections *Assumes*, *Guarantees*, *Defined but unused*, *Timing*, *Reset state*, *Provenance*, *Named sabotage*, **each with text under its heading** (a heading is empty when every line under it is blank, `-`, `TBD` or `TODO`, in any case; one other line is enough); with no `.warrant` file it must say `contract: pending` | `contract-missing`, `contract-incomplete`, `contract-not-pending` |
+| 4 | `prove` runs for every registered parameter set and the receipt holds the brick-claim lines; **the claims and every receipt row are about the module `build(params)` returns**, **and the receipt is the engine's own text**: `kit::receipt` records what the engine returned and refuses a `prove` whose answer is not that text, byte for byte, from exactly one engine call (a brick cannot write or edit its receipt); `conform` computes `module_digest(build(params))` itself and compares it to the module digest of each claim and row; every obligation the brick **declares** for a parameter set (`miter`, `exhaustive`, ...) is a row the claim lists, the declaration is **at least a minimum derived from the kind and the role** (a combinational brick: `miter`, and `exhaustive` for a twin or whenever the inputs fit the 24-bit enumeration bound; an empty or smaller declaration is `obligation-missing`), and the claim matches its registration (`Registry::compare_receipt`) | `prove-failed`, `obligation-missing`, `registry-mismatch`, `netlist-not-built` |
+| 5 | the brick lists at least one **model sabotage** (a deliberately wrong model) and each is **rejected, for every registered parameter set, with the engine's counterexample** against the unmutated netlist: the engine runs once per claim on a netlist whose digest `conform` has compared to `build(params)` and a claim id that names a registered parameter set (otherwise `netlist-not-built`); `Ok` is `sabotage-accepted`, and any error that is not a counterexample (the brick's `prove` answering "not implemented", an unknown sabotage name, a budget or build error) is `sabotage-not-run`; every row of every claim carries its engine control (`sat`, `killed`) with a control index (**row 5a is vacuous through `conform` today**: the engine writes the control itself, so a regenerated receipt always has it; the check guards a future engine or a hand-edited receipt, and is tested on altered text directly) | `control-missing`, `sabotage-accepted`, `sabotage-not-run`, `netlist-not-built` |
+| 6 | at least one parameter set has the role `real` and at least one the role `twin`; the twin has a row, among those its claim requires, whose own fields say `method enumerated` and `domain full` (not an id ending in `/exhaustive`) | `no-real-instance`, `no-twin`, `twin-not-enumerated`, `exhaustive-not-full` |
+| 7 | the committed receipt `receipts/<name>.txt` equals the regenerated one byte for byte; the committed `brick-versions.lock` holds a row for every registered parameter set with the current `module-sha` (`brick_kit::check_versions`) and the table holds **no row for a brick that is not registered** (`lock-stale`); if a merge-base table is given, `check_transition` passes | `receipt-missing`, `receipt-stale`, `lock-not-pinned`, `lock-transition`, `lock-stale` |
+| 8, 9 | the Verilog votes (K5) and the README quality-gates section, the changelog shard and the G1 coverage figure (repository gates) | reported as `pending`, never as a pass; they cannot fail K3 |
+
+Differences from the text above, decided in K3: **the sweep and the named design
+sabotage of row 5 are slice K4's** (`conform` says `pending (K4)` for them), so row
+5 in K3 is the engine control plus the model sabotage. **The twin is a parameter
+set with a declared role**, not a separate claim id: a registration says which of
+its parameter sets is `real` and which `twin`; the claim ids stay
+`gate/brick/<name>/<slug>/...`. The registered **`prove` is one function per
+brick** that proves every registered parameter set and hands the jobs to the
+engine (`gen_brick`), because the receipt is one file per brick and holds all of
+its parameter sets. The **declared obligations** are a list per parameter set in
+the brick file (the residual that 2.2 leaves to `conform`). Wherever the minimum demands `exhaustive`, a row that says `method enumerated` and `domain full` must exist, for a real instance whose inputs fit the bound as for a twin (`exhaustive-not-full`; row 6 keeps `twin-not-enumerated` for a twin), so an environment or don't-care bits written into a claim cannot narrow it unseen.
+
+**Registration is directory-driven** through one generated, sorted index per
+crate (the first of the two options in 3.2): `brick-models/src/models/mod.rs` has
+one `pub mod <file>;` line per model file and `brick-proofs/src/bricks/mod.rs` has
+one `pub mod <file>;` line and one registry line per brick file; `brick-proofs
+index` rewrites both from the directory listing and `index --check` (also a
+`conform` precondition) fails when the directory and the index differ as **sets**
+(order is not compared). `.gitattributes` marks both index files `merge=union`,
+so two branches that add a brick, even at the same place in the index, merge
+without a conflict; the merge test runs real `git merge` on a copy of the layout
+with two dummy bricks. (Whether the hosted merge button honours `merge=union` is
+not verified here; a conflict there is resolved by running `brick-proofs index`.)
+
+**`conform --chip <lock>`.** It reads the chip's `bricks.lock` with `brick-kit`
+and, for each line, checks (in this order) the line against the registry (step
+0), the module digest, the brick's receipt and claim (steps 1 and 2), and that
+the brick passes `conform` itself. The module digest in step 1 is a **closure the
+chip's proofs program supplies** (it rebuilds the chip); the command line has no
+chip netlist, so it resolves each module against the brick's own registered
+module and says so. A chip that inlines the brick has no module of that name and
+fails step 1 with `module-missing`.
+
+**Merge-base table.** `conform --versions-base <file>` feeds `check_transition`
+the table at the merge base (the "K3's CI" of 2.2). `conform --versions-base-git <ref>`
+asks git for it: the merge base of `<ref>` and `HEAD`, and `brick-versions.lock` as of
+that commit. The BUILD line runs it with `origin/main` (the same line in `BUILD` and
+`BUILD_windows`, because the build tool runs `sh -c` and `cmd /C`). When git cannot
+say, the rule is printed as `pending` with the reason, never as a pass: `<ref>` is
+not fetched (a shallow shard checkout has no `refs/remotes/origin/main`), the history
+does not reach a merge base, or the file does not exist at the merge base (the change
+that adds it). Otherwise it is enforced: `lock-transition`. Both flags are optional;
+without either the check is skipped, and said to be skipped. When `HEAD` is itself
+in `<ref>` (nothing to compare) it prints `pending: base equals head`.
+
+**What the bump rule enforces today, honestly.** CI shards check out with depth 1
+and no `origin/main`, so on a shard the rule is reported `pending` and enforced
+nowhere: it is enforced **only where a merge base is available** (a local run, or a
+job with full history). `--require-versions-base` turns every `pending` of the rule
+into a failure (`FAIL bump-rule-undecided`, exit 1); it is not in the BUILD line, so
+shards still pass. A workflow job with full history would enforce it with
+`cd code/programs/rust/brick-proofs && cargo run --locked -q -- conform --require-versions-base --versions-base-git origin/main`.
+
 ---
 
 ## 3. Crate layout
@@ -1372,7 +1459,7 @@ dummy bricks in two branches and merges them without conflict.
 | **K2** | **Crate split** (3.3): `hnl-bricks-comb`, `hnl-bricks-mem`, `datapath` deleted, imports fixed | Haiku | M: 500 moved, 200 edited | none (parallel with K1b) | `ingot4-proofs check`, `check-cpu`, `check-evidence` and the `hnl-verilog` goldens pass with **no receipt or golden file changed**; `cargo build --workspace` green; moved tests pass in the new crates |
 | **K1a** | **`brick-kit` library** (issue #21569; **implemented** as the pure crate `brick-kit`, see the K1a amendments in 2.2, 2.3 and 2.5). **Re-scoped after K1b**, which already implements `brick-claim` parsing, the `claim-sha`, the required-obligations check and `derive_claim` in `hw_proof::brick` (reuse it; do not rewrite it). K1a is now: `BrickKey`, canonical params (2.3) built on `hw_proof::brick::canonical_params`, slug **collision check at registration**, blob encodings, module-name injectivity test harness, the `bricks.lock` reader (a citation-shaped line, read with `CiteLine::parse_with_verb`), the `brick-versions.lock` test (module-sha change without `vN` bump fails), and taking each brick's **kind and declared invariants from the registration** to compare with the claim | Sonnet | M: 700 | K1b (receipt types), K2 | Every failure of 2.5 steps 1-2 has a test; hostile lock corpora at every position; two bricks with equal slugs rejected; two blob variants build as two distinct modules; a claim whose kind or invariants differ from the registration is refused |
 | **SUB** | **Abstract-block substitution in `hw-proof`** (VER18 10.1 step 3), including the 5.2 item 12 checks (dependency edges, acyclicity, digest-equal spec). **Validated on Ingot-4 against the monolithic verdict**; no brick or chip claim may depend on it until the verdicts agree | Sonnet | XL: 2,200 | K1b | Substituted `refine` of Ingot-4 agrees with `cpu.txt`'s monolithic verdict; a planted wrong spec is caught; conflicts of both runs printed side by side; the report still refuses to say "composed" for chips that have not yet run it |
-| **K3** | **Template, `brick-proofs`, `conform`.** Skeletons of `brick-models` and `brick-proofs`, `prove(params)` registration (one file per brick, directory-driven), independence tests, `conform` and `conform --chip`, the worked brick (`ripple-adder` at `w=4` in instance form, twin `w=2`), the dummy-bricks merge test | Sonnet | L: 1,600 | K1a, K1b, K2 | `conform` passes the worked brick and **fails** five planted defects (model imports builder, missing control, missing contract, lock not pinned, required obligation missing) |
+| **K3** | **Template, `brick-proofs`, `conform`** (issue #21571; **implemented**, see the K3 amendment in 2.14). Skeletons of `brick-models` and `brick-proofs`, `prove(params)` registration (one file per brick, directory-driven), independence tests, `conform` and `conform --chip`, the worked brick (`ripple-adder` at `w=4` in instance form, twin `w=2`), the dummy-bricks merge test | Sonnet | L: 1,600 | K1a, K1b, K2 | `conform` passes the worked brick and **fails** five planted defects (model imports builder, missing control, missing contract, lock not pinned, required obligation missing) |
 | **K4** | **Sweep harness.** Generalise `ingot4-netlist/tests/test_sabotage.rs` `survivors`: every single-cell mutation, the equivalent-mutant proof *under the claim's `Env`/`Inv`*, the full SAT sweep on the real instance, mutation score from `mutate.rs` catalogue names | Sonnet | M: 800 | K3 | Reproduces "ALU: 0 survivors"; a planted equivalent mutant is `equivalent` with a DRAT-checked proof under `Env`/`Inv`; a planted live mutant fails the gate |
 | **K5** | **Votes for bricks.** A corpus hook; results recorded | Haiku | S: 250 | **K3** (so never in the same wave as K3) | The worked brick appears in the corpus; `check` regenerates; the existing 22 results unchanged |
 | **K6** | **Warrant contract link** (2.11) | Sonnet | M: 600 | K3 and VER04w slice 4 (PR #21537) merged | `add_c` evaluates equal to both models on all inputs; a mutated contract rejected. Not started until the dependency merges |

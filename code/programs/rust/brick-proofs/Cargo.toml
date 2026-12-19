@@ -1,0 +1,33 @@
+[package]
+name = "brick-proofs"
+version = "0.1.0"
+edition = "2021"
+description = "The Ingot brick kit's proofs program (ING05 slice K3): one receipt per brick (gen writes it, check regenerates it byte for byte), the brick-versions.lock table, `conform` (the validated checklist of ING05 2.14, each failure a named reason), `conform --chip` (the chip side), and `index` (the directory-driven registration). Also a library: chip proofs programs depend on it."
+license = "MIT"
+# An evidence-only host program, not a published package.
+publish = false
+
+[lib]
+name = "brick_proofs"
+path = "src/lib.rs"
+
+[[bin]]
+name = "brick-proofs"
+path = "src/main.rs"
+
+# A standalone cargo root, like the other programs under code/programs/rust (see ingot4-proofs):
+# every dependency is an in-repository path crate, no third-party crate is named here.
+[workspace]
+
+[dependencies]
+coding_adventures_sha256 = { path = "../../../packages/rust/sha256" }
+hw-proof = { path = "../../../packages/rust/hw-proof" }
+brick-kit = { path = "../../../packages/rust/brick-kit" }
+brick-models = { path = "../../../packages/rust/brick-models" }
+hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
+hnl-builder = { path = "../../../packages/rust/hnl-builder" }
+hnl-bricks-comb = { path = "../../../packages/rust/hnl-bricks-comb" }
+
+# Test-only: the chips the chip-side tests build (instance form and inline form) and their netlist type.
+[dev-dependencies]
+gate-netlist-format = { path = "../../../packages/rust/gate-netlist-format" }

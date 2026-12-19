@@ -1360,6 +1360,7 @@ members = [
     "hdl-ir",
     "gate-netlist-format",
     "brick-kit",
+    "brick-models",
     "hnl-bricks-comb",
     "hnl-bricks-mem",
     "hnl-builder",
