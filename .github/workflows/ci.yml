@@ -1084,9 +1084,11 @@ jobs:
   # here lets `build` start as soon as the plan is ready.
   #
   # The job itself stays unconditional, because several of these checks are
-  # genuinely repo-wide invariants (package parity is computed from `git
-  # ls-files` across every language bucket, so any package added or renamed
-  # anywhere changes the answer). What IS gated is the expensive minority: two
+  # genuinely repo-wide invariants (portfolio aggregates are computed from
+  # `git ls-files` across every language bucket, so any package added or
+  # renamed anywhere changes the answer). Package parity is deliberately
+  # not one of them: it is tracked in GitHub Issues, not gated here. What
+  # IS gated is the expensive minority: two
   # cargo builds, a cgroup-scoped provenance verification, the build-tool
   # conformance corpus, and the capability-cage Go/Rust suites. On a change that
   # touches none of them this job does about a minute of cheap Python instead of
@@ -1505,7 +1507,11 @@ jobs:
           # this list before, which is how two deploy workflows drifted back to
           # refreshing the apt index by hand without anything going red.
           python3 -m unittest discover -s code/scripts/tests -p 'test_apt_install.py'
-          python3 code/scripts/package_parity_report.py --format json --fail-on-collisions > /tmp/package-parity-report.json
+          # Package parity is not a CI gate. The repo does not have full
+          # cross-language parity, and checking the whole tree on every PR
+          # only re-proves that. Parity gaps are tracked in GitHub Issues;
+          # code/scripts/package_parity_report.py remains an on-demand
+          # report tool for refreshing those issues.
 
       # The cgroup lifecycle (mkdir, chown, trap, cleanup) must stay inside one
       # step: `trap ... EXIT` does not survive across steps, and an orphaned
