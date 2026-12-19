@@ -1,0 +1,7 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/paint-metal",
+  "capabilities": [],
+  "justification": "Pure Rust Metal backend types over the paint-instructions, paint-vm-gpu-core, and objc-bridge dependencies: no direct extern blocks, no syscalls, no I/O of its own. All Objective-C runtime traffic executes in objc-bridge (see its manifest). No filesystem, network, process, environment, clock, randomness, thread, FFI, stdin, or stdout access."
+}
