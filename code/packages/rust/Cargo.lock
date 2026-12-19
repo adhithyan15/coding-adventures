@@ -9936,6 +9936,7 @@ version = "0.56.0"
 dependencies = [
  "bignum-core",
  "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
@@ -12526,6 +12527,10 @@ dependencies = [
 name = "regex-engine"
 version = "0.6.0"
 dependencies = [
+ "bit-blaster",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_ir",
  "regex",
  "serde",
  "serde_json",

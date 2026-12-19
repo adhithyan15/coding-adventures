@@ -1,3 +1,8 @@
+# build-tool: deps=typescript/test-bootstrap
 npm ci --prefix ../test-bootstrap --silent
 npm run build --prefix ../test-bootstrap
-(cd ../document-ast && npm ci --silent && cd ../document-ast-to-html && npm ci --silent && cd ../asciidoc-parser && npm ci && npx vitest run --coverage)
+npm ci --prefix ../document-ast --silent
+npm ci --prefix ../document-ast-to-html --silent
+npm ci --silent
+npm run build
+npm test
