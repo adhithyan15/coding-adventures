@@ -152,6 +152,11 @@ let b = lexer.next_token_in_mode(None)?;          // NAME b, mode unchanged
   first use. The refusal messages are public constants
   (`INCREMENTAL_UNSUPPORTED_MESSAGE` and friends).
 
+- `offset()` is the number of characters consumed so far, skipped trivia
+  included; the parser's re-lexing source charges its work by it.
+  `GrammarLexer::new_owned(String, &grammar)` builds a lexer that owns its
+  source (`GrammarLexer<'static>`), for a parser that keeps the lexer.
+
 See `code/specs/F12-parser-driven-lexical-goals.md` §2.
 
 ## Token types

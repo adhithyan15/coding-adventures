@@ -824,6 +824,15 @@ pub struct GrammarLexer<'a> {
     inheriting_modes: HashSet<String>,
 }
 
+impl GrammarLexer<'static> {
+    /// Like [`new`](GrammarLexer::new), but the lexer owns its source, so it
+    /// borrows nothing and can be moved into a long-lived owner such as the
+    /// `parser` crate's lazy token source (F12).
+    pub fn new_owned(source: String, grammar: &TokenGrammar) -> Self {
+        Self::from_cow(Cow::Owned(source), grammar)
+    }
+}
+
 impl<'a> GrammarLexer<'a> {
     /// Create a new grammar-driven lexer for the given source code.
     ///
@@ -831,6 +840,12 @@ impl<'a> GrammarLexer<'a> {
     /// anchored regex patterns. The "default" group contains the top-level
     /// definitions; named groups come from `group NAME:` sections.
     pub fn new(source: &'a str, grammar: &TokenGrammar) -> Self {
+        Self::from_cow(Cow::Borrowed(source), grammar)
+    }
+
+    /// Build the lexer from a [`Cow`] source: [`new`](Self::new) borrows,
+    /// [`new_owned`](GrammarLexer::new_owned) owns.
+    fn from_cow(source: Cow<'a, str>, grammar: &TokenGrammar) -> Self {
         let case_sensitive = grammar.case_sensitive;
         let case_insensitive = grammar.case_insensitive;
 
@@ -941,7 +956,7 @@ impl<'a> GrammarLexer<'a> {
             has_tokenized: false,
             incremental_id: None,
             stopped_at_lex_error: false,
-            source: Cow::Borrowed(source),
+            source,
             byte_pos: 0,
             char_pos: 0,
             line: 1,
@@ -2476,6 +2491,15 @@ impl<'a> GrammarLexer<'a> {
     pub fn snapshot(&mut self) -> Result<LexerSnapshot, LexerError> {
         let lexer_id = self.start_incremental()?;
         Ok(self.capture(lexer_id))
+    }
+
+    /// Characters (`char`s) of the source consumed so far: where the next
+    /// token's leading trivia starts. Read-only, and it never moves
+    /// backwards except through [`restore`](Self::restore). An F12 token
+    /// source charges each token it lexes by how far this moves, so
+    /// re-reading a token after a long comment costs what the lexer redid.
+    pub fn offset(&self) -> usize {
+        self.char_pos
     }
 
     /// Return to a state that [`snapshot`](Self::snapshot) recorded on this

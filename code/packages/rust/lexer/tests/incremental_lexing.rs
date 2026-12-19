@@ -599,3 +599,34 @@ fn pre_tokenize_hooks_run_exactly_once() {
     assert_eq!(values, ["a", "b", "", ""]);
     assert_eq!(calls.get(), 1);
 }
+
+// ---------------------------------------------------------------------------
+// 6. offset() and new_owned() (F12 phase 2's token source needs both)
+// ---------------------------------------------------------------------------
+
+#[test]
+fn offset_reports_the_chars_consumed_including_leading_trivia() {
+    let g = grammar("NAME = /[a-z]+/\nskip:\n  WS = /[ \\n]+/\n  C = /#[^\\n]*/\n");
+    let mut lexer = GrammarLexer::new("a  #c\u{e9}\nb", &g);
+    assert_eq!(lexer.offset(), 0);
+    let start = lexer.snapshot().unwrap();
+    assert_eq!(lexer.next_token_in_mode(None).unwrap().value, "a");
+    assert_eq!(lexer.offset(), 1);
+    // The next token's leading trivia (spaces, a comment with a 2-byte
+    // char, the newline) counts toward it, in chars rather than bytes.
+    assert_eq!(lexer.next_token_in_mode(None).unwrap().value, "b");
+    assert_eq!(lexer.offset(), 8);
+    assert_eq!(lexer.next_token_in_mode(None).unwrap().type_, TokenType::Eof);
+    assert_eq!(lexer.offset(), 8);
+    lexer.restore(&start).unwrap();
+    assert_eq!(lexer.offset(), 0);
+}
+
+#[test]
+fn new_owned_lexes_exactly_like_new() {
+    let g = grammar(ES2025);
+    let source = "let x = `a${ {b: /c/} }d` / 2;";
+    let borrowed = GrammarLexer::new(source, &g).tokenize().unwrap();
+    let mut owned: GrammarLexer<'static> = GrammarLexer::new_owned(source.to_string(), &g);
+    assert_eq!(pull_all(&mut owned), borrowed);
+}
