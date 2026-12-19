@@ -226,10 +226,20 @@ FIX_HINT = (
 )
 
 
-def check(root: Path, base_ref: str | None = None) -> list[str]:
-    """Return every violation; an empty list means the ratchet holds."""
+def check(
+    root: Path,
+    base_ref: str | None = None,
+    inventory: dict[str, list[str]] | dict[str, set[str]] | None = None,
+) -> list[str]:
+    """Return every violation; an empty list means the ratchet holds.
 
-    inventory = legacy_inventory(root)
+    ``inventory`` is the legacy-name inventory to check against; tests
+    inject a fake here instead of patching ``legacy_inventory`` (CI-S16
+    R2). The CLI never passes it, so command-line behavior is unchanged.
+    """
+
+    if inventory is None:
+        inventory = legacy_inventory(root)
     shards, problems = load_shards(root)
     for relative in untracked_entries(root):
         problems.append(f"{relative}: untracked file in the legacy inventory")
