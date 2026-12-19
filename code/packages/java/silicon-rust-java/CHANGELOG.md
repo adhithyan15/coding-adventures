@@ -1,5 +1,11 @@
 # Changelog — silicon-rust-java
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 to test-bootstrap; wired BUILD/BUILD_windows/settings (runTests JavaExec, native library path preserved).
+
 ## [0.1.0] — 2026-06-13
 
 ### Added

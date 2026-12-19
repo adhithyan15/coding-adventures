@@ -112,8 +112,10 @@ fn jit_compares() {
 
 #[test]
 fn jit_nib_source_through_loader() {
-    // Compile a Nib source program all the way to executable code.
-    let src = "fn add3(a: u4, b: u4) -> u4 { return a + b; }";
+    // Compile a Nib source program all the way to executable code.  NIB00 E20
+    // requires a `main` (`compile_source` now runs the checker, #21481), so the
+    // program carries an empty one; the test JITs `add3` alone, as before.
+    let src = "fn add3(a: u4, b: u4) -> u4 { return a + b; } fn main() { }";
     let module = nib_iir_compiler::compile_source(src, "jit_demo")
         .expect("nib → IIR");
     // Find the function and JIT it.

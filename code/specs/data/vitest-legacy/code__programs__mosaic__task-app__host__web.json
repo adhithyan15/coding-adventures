@@ -1,0 +1,8 @@
+{
+  "manifest": "code/programs/mosaic/task-app/host/web/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "jsdom",
+    "vitest"
+  ]
+}

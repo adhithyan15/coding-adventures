@@ -4,6 +4,18 @@ All notable changes to `@coding-adventures/spreadsheet-engine` are documented
 here. The format follows [Keep a Changelog](https://keepachangelog.com/), and
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## Unreleased
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage`; line threshold stays 80%). Test count unchanged (110).
+- `toMatchObject` (109 uses) is replaced by a local recursive `expectMatchObject` helper (`tests/match-object.ts`) with the same subset semantics. The stray generated `vitest.config.{js,d.ts,js.map,d.ts.map}` files were removed together with `vitest.config.ts`.
+- BUILD now builds the dependencies whose package exports resolve to `dist/` (`excel-lexer`, `symbolic-ir`, `cas-pattern-matching`, `cas-simplify`, `symbolic-vm`) and runs `npm run build` (`tsc`, passes) before `npm test`; added BUILD_windows.
+- BUILD and BUILD_windows now chain-install `cas-factor` before `symbolic-vm`. Once `symbolic-vm` has its own BUILD file, the build graph sees `cas-factor` as a transitive local dependency and the BUILD validator requires standalone builds to name it on every platform.
+
 ## [Unreleased]
 
 - Reject formulas longer than 8,192 UTF-16 code units before parsing in both

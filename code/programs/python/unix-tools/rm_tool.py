@@ -71,6 +71,35 @@ def confirm_removal(prompt: str) -> bool:
     return response in ("y", "yes")
 
 
+def is_filesystem_root(filepath: str) -> bool:
+    """Return True when ``filepath`` names the root of a filesystem.
+
+    ``rm -r /`` is the classic disaster, so ``--preserve-root`` refuses it.
+    The guard must recognise "the root" on every platform, not just the one
+    where it is spelled ``/``:
+
+    ====================  =====================  ==========================
+    Platform              Spelling of the root   ``abspath("/")`` returns
+    ====================  =====================  ==========================
+    POSIX                 ``/``                  ``/``
+    Windows               ``D:\\`` (cwd's drive)   ``D:\\``  (NOT ``/``)
+    ====================  =====================  ==========================
+
+    A root is the one directory that is its own parent, so comparing the
+    absolute path against its own ``dirname`` works everywhere. An earlier
+    version compared against the literal string ``"/"``; on Windows that never
+    matched, so ``rm -r /`` walked into the drive root and deleted the CI
+    checkout (including ``.cargo/config.toml``) mid-build.
+
+    The check also resolves symlinks, so a link that points at the root is
+    refused too, as GNU ``rm`` does.
+    """
+    for candidate in (os.path.abspath(filepath), os.path.realpath(filepath)):
+        if os.path.dirname(candidate) == candidate:
+            return True
+    return False
+
+
 def remove_file(
     filepath: str,
     *,
@@ -96,7 +125,7 @@ def remove_file(
         True on success, False on failure.
     """
     # Safety check: refuse to remove root.
-    if preserve_root and os.path.abspath(filepath) == "/":
+    if preserve_root and is_filesystem_root(filepath):
         print(
             "rm: it is dangerous to operate recursively on '/'",
             file=sys.stderr,

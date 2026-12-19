@@ -1,0 +1,1 @@
+static a: u8 = 0; static b: u8 = 0; static c: u8 = 0; static d: u8 = 0; static e: u8 = 0; static f: u8 = 0; fn main() -> u8 { let x: u8 = 1; let y: u8 = 2; let z: u8 = 3; a = x + y - z; b = x +% y +? z; c = x & y | z; d = x | y ^ z; e = x << 1 << 2; f = x - y +% z; return e; }

@@ -1,0 +1,255 @@
+static r0: u8 = 0;
+static r1: u8 = 0;
+static r2: u8 = 0;
+static r3: u8 = 0;
+static r4: u8 = 0;
+static r5: u8 = 0;
+static r6: u8 = 0;
+static r7: u8 = 0;
+static r8: u8 = 0;
+static r9: u8 = 0;
+static r10: u8 = 0;
+static r11: u8 = 0;
+static r12: u8 = 0;
+static r13: u8 = 0;
+static r14: u8 = 0;
+static r15: u8 = 0;
+static r16: u8 = 0;
+static r17: u8 = 0;
+static r18: u8 = 0;
+static r19: u8 = 0;
+static r20: u8 = 0;
+static r21: u8 = 0;
+static r22: u8 = 0;
+static r23: u8 = 0;
+static r24: u8 = 0;
+static r25: u8 = 0;
+static r26: u8 = 0;
+static r27: u8 = 0;
+static r28: u8 = 0;
+static r29: u8 = 0;
+static r30: u8 = 0;
+static r31: u8 = 0;
+static r32: u8 = 0;
+static r33: u8 = 0;
+static r34: u8 = 0;
+static r35: u8 = 0;
+static r36: u8 = 0;
+static r37: u8 = 0;
+static r38: u8 = 0;
+static r39: u8 = 0;
+static r40: u8 = 0;
+static r41: u8 = 0;
+static r42: u8 = 0;
+static r43: u8 = 0;
+static r44: u8 = 0;
+static r45: u8 = 0;
+static r46: u8 = 0;
+static r47: u8 = 0;
+static r48: u8 = 0;
+static r49: u8 = 0;
+static r50: u8 = 0;
+static r51: u8 = 0;
+static r52: u8 = 0;
+static r53: u8 = 0;
+static r54: u8 = 0;
+static r55: u8 = 0;
+static r56: u8 = 0;
+static r57: u8 = 0;
+static r58: u8 = 0;
+static r59: u8 = 0;
+static r60: u8 = 0;
+static r61: u8 = 0;
+static r62: u8 = 0;
+static r63: u8 = 0;
+static r64: u8 = 0;
+static r65: u8 = 0;
+static r66: u8 = 0;
+static r67: u8 = 0;
+static r68: u8 = 0;
+static r69: u8 = 0;
+static r70: u8 = 0;
+static r71: u8 = 0;
+static r72: u8 = 0;
+static r73: u8 = 0;
+static r74: u8 = 0;
+static r75: u8 = 0;
+static r76: u8 = 0;
+static r77: u8 = 0;
+static r78: u8 = 0;
+static r79: u8 = 0;
+static r80: u8 = 0;
+static r81: u8 = 0;
+static r82: u8 = 0;
+static r83: u8 = 0;
+static r84: u8 = 0;
+static r85: u8 = 0;
+static r86: u8 = 0;
+static r87: u8 = 0;
+static r88: u8 = 0;
+static r89: u8 = 0;
+static r90: u8 = 0;
+static r91: u8 = 0;
+static r92: u8 = 0;
+static r93: u8 = 0;
+static r94: u8 = 0;
+static r95: u8 = 0;
+static r96: u8 = 0;
+static r97: u8 = 0;
+static r98: u8 = 0;
+static r99: u8 = 0;
+static r100: u8 = 0;
+static r101: u8 = 0;
+static r102: u8 = 0;
+static r103: u8 = 0;
+static r104: u8 = 0;
+static r105: u8 = 0;
+static r106: u8 = 0;
+static r107: u8 = 0;
+fn main() -> u8 {
+    let x0: u4 = 0; let y0: u4 = 0;
+    if x0 > y0 { r0 = 1; }
+    if x0 >= y0 { r1 = 1; }
+    if x0 != y0 { r2 = 1; }
+    let x3: u4 = 0; let y3: u4 = 1;
+    if x3 > y3 { r3 = 1; }
+    if x3 >= y3 { r4 = 1; }
+    if x3 != y3 { r5 = 1; }
+    let x6: u4 = 0; let y6: u4 = 7;
+    if x6 > y6 { r6 = 1; }
+    if x6 >= y6 { r7 = 1; }
+    if x6 != y6 { r8 = 1; }
+    let x9: u4 = 0; let y9: u4 = 8;
+    if x9 > y9 { r9 = 1; }
+    if x9 >= y9 { r10 = 1; }
+    if x9 != y9 { r11 = 1; }
+    let x12: u4 = 0; let y12: u4 = 14;
+    if x12 > y12 { r12 = 1; }
+    if x12 >= y12 { r13 = 1; }
+    if x12 != y12 { r14 = 1; }
+    let x15: u4 = 0; let y15: u4 = 15;
+    if x15 > y15 { r15 = 1; }
+    if x15 >= y15 { r16 = 1; }
+    if x15 != y15 { r17 = 1; }
+    let x18: u4 = 1; let y18: u4 = 0;
+    if x18 > y18 { r18 = 1; }
+    if x18 >= y18 { r19 = 1; }
+    if x18 != y18 { r20 = 1; }
+    let x21: u4 = 1; let y21: u4 = 1;
+    if x21 > y21 { r21 = 1; }
+    if x21 >= y21 { r22 = 1; }
+    if x21 != y21 { r23 = 1; }
+    let x24: u4 = 1; let y24: u4 = 7;
+    if x24 > y24 { r24 = 1; }
+    if x24 >= y24 { r25 = 1; }
+    if x24 != y24 { r26 = 1; }
+    let x27: u4 = 1; let y27: u4 = 8;
+    if x27 > y27 { r27 = 1; }
+    if x27 >= y27 { r28 = 1; }
+    if x27 != y27 { r29 = 1; }
+    let x30: u4 = 1; let y30: u4 = 14;
+    if x30 > y30 { r30 = 1; }
+    if x30 >= y30 { r31 = 1; }
+    if x30 != y30 { r32 = 1; }
+    let x33: u4 = 1; let y33: u4 = 15;
+    if x33 > y33 { r33 = 1; }
+    if x33 >= y33 { r34 = 1; }
+    if x33 != y33 { r35 = 1; }
+    let x36: u4 = 7; let y36: u4 = 0;
+    if x36 > y36 { r36 = 1; }
+    if x36 >= y36 { r37 = 1; }
+    if x36 != y36 { r38 = 1; }
+    let x39: u4 = 7; let y39: u4 = 1;
+    if x39 > y39 { r39 = 1; }
+    if x39 >= y39 { r40 = 1; }
+    if x39 != y39 { r41 = 1; }
+    let x42: u4 = 7; let y42: u4 = 7;
+    if x42 > y42 { r42 = 1; }
+    if x42 >= y42 { r43 = 1; }
+    if x42 != y42 { r44 = 1; }
+    let x45: u4 = 7; let y45: u4 = 8;
+    if x45 > y45 { r45 = 1; }
+    if x45 >= y45 { r46 = 1; }
+    if x45 != y45 { r47 = 1; }
+    let x48: u4 = 7; let y48: u4 = 14;
+    if x48 > y48 { r48 = 1; }
+    if x48 >= y48 { r49 = 1; }
+    if x48 != y48 { r50 = 1; }
+    let x51: u4 = 7; let y51: u4 = 15;
+    if x51 > y51 { r51 = 1; }
+    if x51 >= y51 { r52 = 1; }
+    if x51 != y51 { r53 = 1; }
+    let x54: u4 = 8; let y54: u4 = 0;
+    if x54 > y54 { r54 = 1; }
+    if x54 >= y54 { r55 = 1; }
+    if x54 != y54 { r56 = 1; }
+    let x57: u4 = 8; let y57: u4 = 1;
+    if x57 > y57 { r57 = 1; }
+    if x57 >= y57 { r58 = 1; }
+    if x57 != y57 { r59 = 1; }
+    let x60: u4 = 8; let y60: u4 = 7;
+    if x60 > y60 { r60 = 1; }
+    if x60 >= y60 { r61 = 1; }
+    if x60 != y60 { r62 = 1; }
+    let x63: u4 = 8; let y63: u4 = 8;
+    if x63 > y63 { r63 = 1; }
+    if x63 >= y63 { r64 = 1; }
+    if x63 != y63 { r65 = 1; }
+    let x66: u4 = 8; let y66: u4 = 14;
+    if x66 > y66 { r66 = 1; }
+    if x66 >= y66 { r67 = 1; }
+    if x66 != y66 { r68 = 1; }
+    let x69: u4 = 8; let y69: u4 = 15;
+    if x69 > y69 { r69 = 1; }
+    if x69 >= y69 { r70 = 1; }
+    if x69 != y69 { r71 = 1; }
+    let x72: u4 = 14; let y72: u4 = 0;
+    if x72 > y72 { r72 = 1; }
+    if x72 >= y72 { r73 = 1; }
+    if x72 != y72 { r74 = 1; }
+    let x75: u4 = 14; let y75: u4 = 1;
+    if x75 > y75 { r75 = 1; }
+    if x75 >= y75 { r76 = 1; }
+    if x75 != y75 { r77 = 1; }
+    let x78: u4 = 14; let y78: u4 = 7;
+    if x78 > y78 { r78 = 1; }
+    if x78 >= y78 { r79 = 1; }
+    if x78 != y78 { r80 = 1; }
+    let x81: u4 = 14; let y81: u4 = 8;
+    if x81 > y81 { r81 = 1; }
+    if x81 >= y81 { r82 = 1; }
+    if x81 != y81 { r83 = 1; }
+    let x84: u4 = 14; let y84: u4 = 14;
+    if x84 > y84 { r84 = 1; }
+    if x84 >= y84 { r85 = 1; }
+    if x84 != y84 { r86 = 1; }
+    let x87: u4 = 14; let y87: u4 = 15;
+    if x87 > y87 { r87 = 1; }
+    if x87 >= y87 { r88 = 1; }
+    if x87 != y87 { r89 = 1; }
+    let x90: u4 = 15; let y90: u4 = 0;
+    if x90 > y90 { r90 = 1; }
+    if x90 >= y90 { r91 = 1; }
+    if x90 != y90 { r92 = 1; }
+    let x93: u4 = 15; let y93: u4 = 1;
+    if x93 > y93 { r93 = 1; }
+    if x93 >= y93 { r94 = 1; }
+    if x93 != y93 { r95 = 1; }
+    let x96: u4 = 15; let y96: u4 = 7;
+    if x96 > y96 { r96 = 1; }
+    if x96 >= y96 { r97 = 1; }
+    if x96 != y96 { r98 = 1; }
+    let x99: u4 = 15; let y99: u4 = 8;
+    if x99 > y99 { r99 = 1; }
+    if x99 >= y99 { r100 = 1; }
+    if x99 != y99 { r101 = 1; }
+    let x102: u4 = 15; let y102: u4 = 14;
+    if x102 > y102 { r102 = 1; }
+    if x102 >= y102 { r103 = 1; }
+    if x102 != y102 { r104 = 1; }
+    let x105: u4 = 15; let y105: u4 = 15;
+    if x105 > y105 { r105 = 1; }
+    if x105 >= y105 { r106 = 1; }
+    if x105 != y105 { r107 = 1; }
+    return 0;
+}

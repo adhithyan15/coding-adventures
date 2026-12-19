@@ -30,18 +30,33 @@ dependencies {
     api("com.codingadventures:wasm-module-parser")
     api("com.codingadventures:wasm-types")
     api("com.codingadventures:wasm-validator")
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
 }
 
+// Tests run on test-bootstrap's L0 runner (TAP v14), not JUnit.
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.wasmruntime.TestMainKt")
+    outputs.upToDateWhen { false }
+}
+
+// Coverage is collected from the runTests JVM (no minimum gate, as before).
+jacoco.applyTo(runTests.get())
+
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
     finalizedBy(tasks.jacocoTestReport)
 }
 
 tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+    dependsOn(runTests)
+    executionData.setFrom(
+        runTests.get().extensions.getByType(org.gradle.testing.jacoco.plugins.JacocoTaskExtension::class.java).destinationFile,
+    )
     reports {
         xml.required.set(true)
         html.required.set(true)

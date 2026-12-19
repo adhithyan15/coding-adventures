@@ -1728,6 +1728,15 @@ where
         &mut self.runtime
     }
 
+    /// Stop any background execution and release all VM-owned HAL resources.
+    ///
+    /// The runtime remains in place when cleanup fails so a caller can retry
+    /// without losing custody of resources whose close operation failed.
+    pub fn stop_and_reset(&mut self) -> Result<(), RuntimeError> {
+        self.background = None;
+        self.runtime.reset_vm()
+    }
+
     pub fn hal(&self) -> &H {
         self.runtime.hal()
     }
@@ -1978,8 +1987,7 @@ where
         if begin.total_len as usize > MAX_PROGRAM_BYTES {
             return Err(BoardFault::PayloadTooLarge);
         }
-        self.background = None;
-        self.runtime.reset_vm().map_err(BoardFault::Cleanup)?;
+        self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         self.upload = UploadState {
             program_id: begin.program_id,
             expected_len: begin.total_len as usize,
@@ -2081,8 +2089,7 @@ where
             return Err(BoardFault::InvalidProgram);
         }
         if run.flags & RUN_FLAG_RESET_VM_BEFORE_RUN != 0 {
-            self.background = None;
-            self.runtime.reset_vm().map_err(BoardFault::Cleanup)?;
+            self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         }
 
         let module = parse_module(&self.program[..self.program_len])
@@ -2119,8 +2126,7 @@ where
         if !request.payload.is_empty() {
             return Err(BoardFault::InvalidFrame);
         }
-        self.background = None;
-        self.runtime.reset_vm().map_err(BoardFault::Cleanup)?;
+        self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         let payload_len = encode_run_report_header(
             &RunReportHeader {
                 program_id: self.program_id,
@@ -2152,8 +2158,7 @@ where
         {
             return Err(BoardFault::InvalidFrame);
         }
-        self.background = None;
-        self.runtime.reset_vm().map_err(BoardFault::Cleanup)?;
+        self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         write_response(MessageType::RESET_VM, request.request_id, &[], frame_out)
     }
 
@@ -2180,8 +2185,7 @@ where
         if !self.runtime.hal().supports_bootloader_reboot() {
             return Err(BoardFault::UnsupportedMessage);
         }
-        self.background = None;
-        self.runtime.reset_vm().map_err(BoardFault::Cleanup)?;
+        self.stop_and_reset().map_err(BoardFault::Cleanup)?;
         self.bootloader_reboot_requested = true;
         write_response(
             MessageType::BOOTLOADER_REBOOT,

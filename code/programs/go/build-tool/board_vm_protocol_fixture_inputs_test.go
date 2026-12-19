@@ -672,6 +672,9 @@ func TestBoardVMResponseExchangeFixtureSelectsHighLevelClients(t *testing.T) {
 		boardVMResponseExchangesPath,
 		boardVMClientResetControlsPath,
 		boardVMClientResetControlsTestPath,
+		"code/scripts/board_vm_client_reset_metadata.py",
+		"code/scripts/tests/test_board_vm_client_reset_metadata.py",
+		"code/scripts/tests/fixtures/board-vm-client-reset-metadata-v1.json",
 		boardVMTypeScriptInputSupervisorPath,
 		boardVMClientRustCargoConfigPath,
 	}
@@ -1178,6 +1181,9 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 		boardVMResponseExchangesPath,
 		boardVMClientResetControlsPath,
 		boardVMClientResetControlsTestPath,
+		"code/scripts/board_vm_client_reset_metadata.py",
+		"code/scripts/tests/test_board_vm_client_reset_metadata.py",
+		"code/scripts/tests/fixtures/board-vm-client-reset-metadata-v1.json",
 		boardVMTypeScriptInputSupervisorPath,
 		boardVMClientRustCargoConfigPath,
 	}
@@ -1257,6 +1263,14 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 		if input != boardVMResponseExchangesPath && input != boardVMTypeScriptInputSupervisorPath && input != boardVMClientRustCargoConfigPath && (err != nil || len(typescript) != 0) {
 			t.Errorf("client-only input %s (typescript) selected %v, err %v", input, typescript, err)
 		}
+		if input == "code/scripts/board_vm_client_reset_metadata.py" || input == "code/scripts/tests/test_board_vm_client_reset_metadata.py" || input == "code/scripts/tests/fixtures/board-vm-client-reset-metadata-v1.json" {
+			for _, language := range []string{"go", "java"} {
+				selected, err := repositoryInputConsumersForChange([]string{input}, packages, language)
+				if err != nil || len(selected) != 0 {
+					t.Errorf("metadata input %s (%s) selected %v, err %v; want no other consumer", input, language, selected, err)
+				}
+			}
+		}
 		if input == boardVMClientRustCargoConfigPath && (err != nil || len(typescript) != 1 || !typescript["typescript/game-input-frame"]) {
 			t.Errorf("shared Rust Cargo config (typescript) selected %v, err %v; want TypeScript game-input-frame", typescript, err)
 		}
@@ -1268,6 +1282,12 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 	for _, lookalike := range []string{
 		boardVMClientResetControlsPath + ".bak",
 		boardVMClientResetControlsTestPath + "c",
+		"code/scripts/board_vm_client_reset_metadata.py.bak",
+		"code/scripts/tests/test_board_vm_client_reset_metadata.py.bak",
+		"code/scripts/tests/fixtures/board-vm-client-reset-metadata-v1.json.bak",
+		"code/scripts/board_vm_client_reset_metadata.py/child.py",
+		"code/scripts/tests/fixtures/nested/board-vm-client-reset-metadata-v1.json",
+		"code\\scripts\\board_vm_client_reset_metadata.py",
 		boardVMClientRustCargoConfigPath + ".bak",
 		"code/scripts/sub/board_vm_client_reset_controls.py",
 	} {
@@ -1282,12 +1302,21 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 	if _, err := repositoryInputConsumersForChange([]string{boardVMClientResetControlsPath}, packages[1:], "all"); err == nil {
 		t.Fatal("RESET control change without its Rust client consumer must fail closed")
 	}
+	for _, input := range []string{
+		"code/scripts/board_vm_client_reset_metadata.py",
+		"code/scripts/tests/test_board_vm_client_reset_metadata.py",
+		"code/scripts/tests/fixtures/board-vm-client-reset-metadata-v1.json",
+	} {
+		if _, err := repositoryInputConsumersForChange([]string{input}, packages[1:], "all"); err == nil {
+			t.Fatalf("RESET metadata input %s without its Rust client consumer must fail closed", input)
+		}
+	}
 	if got := repositoryInputsForPackage("rust/board-vm-client"); !reflect.DeepEqual(got, wantInputs) {
 		t.Fatalf("Rust Board VM client fallback hash inputs = %v; want %v", got, wantInputs)
 	}
 	exported := repositoryInputsByPackage()["rust/board-vm-client"]
 	if exported == nil || !reflect.DeepEqual(exported.paths, wantInputs) || len(exported.globs) != 0 || exported.unknown {
-		t.Fatalf("Rust Board VM client Kiln inputs = %#v; want five exact paths", exported)
+		t.Fatalf("Rust Board VM client Kiln inputs = %#v; want eight exact paths", exported)
 	}
 
 	root := t.TempDir()
@@ -1344,6 +1373,62 @@ func TestBoardVMResetControlsSelectAndHashRustClient(t *testing.T) {
 		if err := os.WriteFile(path, []byte("initial\n"), 0o644); err != nil {
 			t.Fatal(err)
 		}
+	}
+}
+
+func TestBoardVMResetMetadataInputsSelectTheRustClient(t *testing.T) {
+	packages := []discovery.Package{{Name: "rust/board-vm-client", Language: "rust"}}
+	for _, input := range []struct {
+		name string
+		path string
+	}{
+		{name: "metadata_helper", path: "code/scripts/board_vm_client_reset_metadata.py"},
+		{name: "metadata_test", path: "code/scripts/tests/test_board_vm_client_reset_metadata.py"},
+		{name: "metadata_fixture", path: "code/scripts/tests/fixtures/board-vm-client-reset-metadata-v1.json"},
+	} {
+		t.Run(input.name, func(t *testing.T) {
+			all, err := repositoryInputConsumersForChange([]string{input.path}, packages, "all")
+			if err != nil || !reflect.DeepEqual(all, map[string]bool{"rust/board-vm-client": true}) {
+				t.Fatalf("metadata path %s must select only the Rust client in all builds: selected=%v err=%v", input.path, all, err)
+			}
+			rust, err := repositoryInputConsumersForChange([]string{input.path}, packages, "rust")
+			if err != nil || !reflect.DeepEqual(rust, map[string]bool{"rust/board-vm-client": true}) {
+				t.Fatalf("metadata path %s must select the Rust client in Rust builds: selected=%v err=%v", input.path, rust, err)
+			}
+		})
+	}
+}
+
+func TestBoardVMResetMetadataInputsAppearInKilnExport(t *testing.T) {
+	want := []string{
+		"code/fixtures/board-vm/protocol/v1/response-exchanges.tsv",
+		"code/scripts/board_vm_client_reset_controls.py",
+		"code/scripts/tests/test_board_vm_client_reset_controls.py",
+		"code/scripts/board_vm_client_reset_metadata.py",
+		"code/scripts/tests/test_board_vm_client_reset_metadata.py",
+		"code/scripts/tests/fixtures/board-vm-client-reset-metadata-v1.json",
+		"code/scripts/warrant_negctl.py",
+		"code/packages/rust/.cargo/config.toml",
+	}
+	exported := repositoryInputsByPackage()["rust/board-vm-client"]
+	if exported == nil || !reflect.DeepEqual(exported.paths, want) || len(exported.globs) != 0 || exported.unknown {
+		t.Fatalf("Rust client Kiln metadata inputs must match the eight exact paths: got=%#v want=%v", exported, want)
+	}
+}
+
+func TestBoardVMResetMetadataInputsAppearInFallbackCacheKey(t *testing.T) {
+	want := []string{
+		"code/fixtures/board-vm/protocol/v1/response-exchanges.tsv",
+		"code/scripts/board_vm_client_reset_controls.py",
+		"code/scripts/tests/test_board_vm_client_reset_controls.py",
+		"code/scripts/board_vm_client_reset_metadata.py",
+		"code/scripts/tests/test_board_vm_client_reset_metadata.py",
+		"code/scripts/tests/fixtures/board-vm-client-reset-metadata-v1.json",
+		"code/scripts/warrant_negctl.py",
+		"code/packages/rust/.cargo/config.toml",
+	}
+	if got := repositoryInputsForPackage("rust/board-vm-client"); !reflect.DeepEqual(got, want) {
+		t.Fatalf("Rust client fallback cache inputs must include the metadata helper, test, and fixture: got=%v want=%v", got, want)
 	}
 }
 

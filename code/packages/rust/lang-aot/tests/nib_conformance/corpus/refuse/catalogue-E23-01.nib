@@ -1,0 +1,1 @@
+fn g() { } fn main() -> u8 { let x: u8 = g(); return x; }

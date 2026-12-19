@@ -28,8 +28,8 @@ tasks.withType<JavaCompile> {
 }
 
 dependencies {
-    testImplementation("com.fasterxml.jackson.core:jackson-databind:2.18.3")
     testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
+    testImplementation("com.codingadventures:json-value")
 }
 
 val runTests = tasks.register<JavaExec>("runTests") {

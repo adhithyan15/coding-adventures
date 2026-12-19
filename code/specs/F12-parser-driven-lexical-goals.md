@@ -1,12 +1,32 @@
 # F12 — Parser-driven lexical goals
 
-**Status:** proposed 2026-10-21. Phase 0 is queued. Claude settled the open
-questions provisionally on 2026-10-22 (see *Decisions* at the end); the owner
-has not confirmed them yet. Builds on [F04](F04-lexer-pattern-groups.md)
-(pattern groups) and [F10](F10-declarative-lexer-modes.md) (declarative modes),
-and resolves F10's "Residual Hard Cases". It replaces the heuristic context
-stack tried on the local branch `claude/closurec-regex-after-brace`, which was
-never pushed.
+**Status:** proposed 2026-10-21; amended 2026-12-17 and 2026-12-18 (§7:
+scan cost, see [F13](F13-lexer-scan-cost.md)). Phase 0 is built.
+The owner confirmed decisions 1 and 3 on 2026-12-17, changing 3 to
+"TypeScript first, Rust next" (see *Decisions* at the end). Decisions 2 and 4
+are closurec-specific and stay provisional. The 2026-12-17 amendment adds:
+- a survey of how languages in general depend on context when lexing;
+- the external-scanner interface;
+- the order the pipeline stages run in;
+- the TypeScript track (issue #21879).
+
+Builds on [F04](F04-lexer-pattern-groups.md) (pattern groups),
+[F10](F10-declarative-lexer-modes.md) (declarative modes) and
+[F11](F11-grammar-token-adjacency-predicates.md) (adjacency predicates and
+automatic insertion), and resolves F10's "Residual Hard Cases". It replaces
+the heuristic context stack tried on the local branch
+`claude/closurec-regex-after-brace`, which was never pushed.
+
+**The governing rule.** The `lexer`, `parser` and `grammar-tools` packages
+are shared infrastructure for every language. They must never name a
+language, a token kind or a keyword. Context sensitivity enters through
+mechanisms that any grammar can use:
+- declarative data in `.tokens` and `.grammar` files;
+- narrow interfaces that a language package implements and injects at its
+  own boundary.
+
+Every mechanism is opt-in. A grammar that uses none of them lexes the whole
+file and parses it exactly as before.
 
 ## The problem
 
@@ -202,6 +222,134 @@ into code.
 - With the F10 guess in place, real files need re-lexing only after
   mispredicted `}`/`)` slashes, which is rare.
 
+> **Amendment 2026-12-18: what a scan examined** ([F13](F13-lexer-scan-cost.md),
+> issue #21944). The work budget as built is `16 × rules × tokens seen +
+> 8 × characters seen + 2^20`. Each lexed token is charged `1 + characters
+> consumed`, which misses a pattern that reads far and then fails. The first
+> peek in a `relex:` target mode at each attempt position is therefore
+> uncharged, and the total is O(n²) under the cap. Under F13:
+> - the lexer counts **overread**, the units a scan examined beyond its
+>   token. The count never rewinds on `restore`, and the lexer has its own
+>   budget for it;
+> - the token source adds the overread delta to each charge;
+> - reusing a cached reading costs `1 + len(token.value)`;
+> - scan-cache entries store their overread.
+>
+> The ports track below includes F13's lexer and token-source changes in
+> "re-reading in full" (Decision 3).
+
+## Generality: how languages depend on context when lexing
+
+The owner's test for this design: survey how languages in general depend on
+context when lexing, and check that the shared mechanisms cover them without
+anything language-specific. They fall into seven classes.
+
+| # | Class | Examples | Mechanism |
+|---|---|---|---|
+| 1 | The parser's position decides what a token is | `/` as regex or division in JS, TS, Ruby, awk; `>>` that closes two generic lists in Java, C#, C++, Rust, TS; contextual keywords (C#, Kotlin, Swift, TS `type`/`as`); SQL's non-reserved words; Fortran, which has no reserved words | **F12 relex rules** (this spec) |
+| 2 | Nesting the lexer must count | interpolation with nested braces (JS templates, Kotlin `${}`, Swift `\( )`, C# `{}`, Python 3.12 f-strings, Ruby `#{}`, Dart, shell `$( )`); nested block comments (Rust, Haskell, OCaml, Swift, Scala, D) | F04/F10 group stack with push/pop; the F12 relex rules correct a wrong guess at `}` |
+| 3 | A delimiter chosen in the source must be remembered | Rust `r#"…"#`, C++ `R"d(…)d"`, Lua `[==[…]==]`, Markdown fences, Ruby/Perl `%q{…}`, heredocs in shell, Ruby, Perl and PHP | A single pattern only where the engine has backreferences (JS does; Go's RE2 and Rust's `regex` do not). Otherwise, and always for heredocs (the body starts on the next line while the current line goes on): **external scanner** (below) |
+| 4 | Meaning depends on line breaks or spacing | JS/TS semicolon insertion and restricted productions; newline-terminated statements in Go, Kotlin, Swift, Scala; Ruby's `f -1` vs `f - 1` | **F11** predicates and `@asi` |
+| 5 | Indentation or layout | Python INDENT/DEDENT; YAML; Nim; layout in Haskell, F#, Elm and Idris | Python-style indentation: a token filter stage. Haskell's rule that the parser closes the block when the next token cannot continue it, `parse-error(t)`, has the same shape as `@asi` (insert when the parse cannot go on). Its layout stack lives in an **external scanner** |
+| 6 | The lexer needs the symbol table | C and C++ typedef names (the "lexer hack"); C++ template names; Perl barewords and prototypes | Relex rules give the grammar both readings, for example `TYPE_NAME from NAME`. Choosing between them needs a **semantic predicate** hook (reserved below, not designed here) |
+| 7 | Lexing requires running the program | Perl in general, TeX catcodes, Lisp reader macros, Raku slangs, Forth | **Out of scope.** No static grammar can lex these; a language package must run its own reader |
+
+Classes 1, 2 and 4 are all that the ECMAScript and TypeScript work needs.
+The repository's other grammars handle classes 3 and 5 today with per-language
+lexer code or token filters. The external scanner gives that code one shared
+interface and makes it safe to re-lex through. Class 6 needs a
+semantic hook. Class 7 is out of reach of any static grammar, and the design
+does not pretend otherwise.
+
+The split follows tree-sitter, which parses hundreds of languages with exactly
+this division:
+- a declarative grammar;
+- a lexer told which tokens the parser can accept;
+- an optional per-language external scanner, which takes the cases a pattern
+  cannot.
+
+## External scanners
+
+**Specified now, built when a grammar first needs one** (class 3 or 5). No
+grammar in the repository needs one for #21879.
+
+A `.tokens` file names the terminals that a scanner produces:
+
+```text
+external:
+  HEREDOC_BODY
+  RAW_STRING
+```
+
+The language package implements one narrow interface and injects it when it
+builds the lexer. The shared packages know only the interface:
+
+```text
+interface ExternalScanner<State> {
+  // wanted = null: the lexer's own guess pass. Return a token, or null to
+  // let the patterns try. wanted = T: the parser asked for terminal T here
+  // (a relex request). Return T's length, or null for "no T here".
+  scan(text: ReadOnlyText, offset, state: State, wanted: Terminal | null)
+    -> { terminal, length, state: State } | null
+  initialState(): State
+}
+```
+
+The rules:
+
+- **Pure.** A scanner gets the text and its own state value, nothing else. It
+  receives no host services: no files, no clock, no environment
+  (CLAUDE.md §17). A capability it needs is a bug in the grammar.
+- **Value state.** `State` is an immutable value that can be compared and
+  hashed. F12's snapshots and undo store it, and memo entries key on it, so
+  re-lexing through a scanner is as deterministic as re-lexing through
+  patterns.
+- **Bounded.** One call reads at most the same bounded length as one pattern
+  match (the F10 security caps). Going past the cap is an error token, never
+  a guess.
+- **Ordered.** In a mode, the scanner is consulted before the patterns, only
+  for the terminals its grammar declared. A token it does not claim falls
+  through to the patterns, so a scanner cannot shadow a pattern token by
+  accident.
+- **Errors are deferred,** as in §2: an error token fails the parse only if
+  the parser needs it.
+
+**Semantic predicates (class 6) are reserved, not designed.** Such a hook
+would let the parser consult language-owned state, such as declared type
+names, through an injected interface with the same purity and value-state
+rules. It gets its own spec when a grammar needs it.
+
+## The pipeline, in order
+
+Each stage is optional. A grammar declares what it uses, and the language
+package assembles the stages at its own boundary (dependency injection, not a
+registry):
+
+```text
+source text
+  → lexer
+      patterns + group stack           F04
+      first-guess mode transitions     F10
+      external scanners                (above)
+  → token filters                      e.g. INDENT/DEDENT; the existing
+                                       pre-parse hooks
+  → lazy token source                  F12 §3: relex on mismatch
+  → parser
+      adjacency predicates, @asi       F11
+      relex requests                   F12 §1
+      semantic predicates              (reserved)
+```
+
+Two existing special cases become ordinary uses of the general mechanism:
+
+- **Splitting `>>` in generics** (`split_angle_bracket_run` in the Rust
+  parser) is a relex rule: `GREATER_THAN from RIGHT_SHIFT | UNSIGNED_RIGHT_SHIFT
+  | GREATER_EQUALS | RIGHT_SHIFT_EQUALS in mode angle`. A grammar declares an
+  `angle` group whose only own pattern is `GREATER_THAN = ">"`. Ports that
+  lack the splitter (TypeScript) get it from F12, with no new code.
+- **The template brace-depth override** stays as the first guess. Relex
+  rules correct it.
+
 ## What changes for existing pieces
 
 | Piece | After F12 |
@@ -233,21 +381,130 @@ One PR each, every one under about 1,500 lines:
 5. **Optional:** template relex rules; the other editions (ES5–ES2024 have no
    `div` mode; give them one, or let them rely on re-lexing).
 
+### TypeScript track (issue #21879; runs first)
+
+The TypeScript build tool's check, which blocks every way of starting a
+program outside its launcher modules, should run on the parser generated from
+the repository's TypeScript grammar. That needs F12 in the TypeScript
+`lexer`, `parser` and `grammar-tools` packages, and a TS 5.8 grammar that
+reads real modules. One PR each:
+
+- **T1, lexer (TypeScript):**
+  - `snapshot()`/`restore()` and `nextTokenInMode(mode | null)`;
+  - deferred error tokens.
+
+  No behaviour change for any existing grammar.
+- **T2, grammar-tools and parser (TypeScript):**
+  - the `relex:` section: parse, validate, and emit it into the generated
+    `_grammar.ts`;
+  - a `TokenSource` behind `GrammarParser`;
+  - the undo log, memo invalidation and the re-lex cap (§7).
+
+  Tested on a toy grammar, with a negative control: the same input fails
+  without the rule.
+- **T3, grammar (TS 5.8), shared by every language** (owner decision
+  2026-12-18). `ts5.8.tokens` and `ts5.8.grammar` are not forked for
+  TypeScript: the change lands in the shared files and in every port's
+  compiled copy. Decision 3 holds, so the `relex:` section lands only after
+  every port with a grammar-driven TypeScript consumer re-reads (the ports
+  track below). In order:
+  - **T3a, lexer modes:** port the ES2025 F10 modes (`div`, `template`,
+    `template_div`) into `ts5.8.tokens`, using ES2025's current `template`
+    patterns, not ts5.8's older `\$[^{]` variant. Every port's lexer already
+    parses groups and transitions. The TypeScript, Ruby and Lua grammar
+    compilers drop `start_mode` and `transitions`, so their compiled
+    grammars never switch modes. TypeScript's is fixed before T3a (#21915).
+    Ruby's and Lua's are fixed in their ports-track lexer PRs: fixing them
+    changes every compiled grammar with transitions in that language
+    (ES2015 to ES2025, Ruby, Rust, COBOL, strace), so it needs that
+    language's lexer tests. Until then their ts5.8 lexers keep today's
+    behaviour. T3a also regenerates every compiled copy and bumps the hash
+    pins (Dart conformance tests, `language-frontends-v1/grammars.json`).
+  - **T3b, relex rules:** add the `relex:` section, including `angle` for
+    `>>`, after the ports track.
+  - **T3c, syntax:** extend `ts5.8.grammar` to cover module syntax (import
+    and export forms, import attributes), type annotations, generics,
+    `as`/`satisfies`, the non-null `!`, classes, async and optional
+    chaining, in reviewable steps. Each step regenerates every compiled
+    parser grammar and updates the tests that pin AST shape: Go's
+    `ts.golden`, Rust `typescript-warrant-ir`'s child indices, Rust's
+    `MAX_RULE_DEPTH` floor, and the Dart and Python ts5.8 parser tests.
+
+  Decision 4 does not apply to this track: TypeScript sources are modules.
+  Every file under `code/programs/typescript/build-tool/src` becomes a
+  parse fixture in `typescript-parser`.
+- **Ports track (before T3b).** Each port repeats T1 and T2 in its own
+  lexer, grammar-tools and parser, with the same contracts:
+  - the lexer: `snapshot`/`restore`, `next_token(mode)`, deferred
+    `LEX_ERROR` tokens, `offset`;
+  - grammar-tools: parse, validate and compile `relex:`;
+  - the parser: the lazy token source, undo, `maxExamined` memo
+    invalidation with the stash, look-then-commit, the reading cache, the
+    attempt cap and the single work counter;
+  - F13's scan cost: the lexer's overread counter and budget, and the
+    token source's overread charge (F13 *Rollout*, PRs A and B).
+
+  The TypeScript implementation and its six security-review rounds are the
+  reference, and each port's tests include the TypeScript regression
+  shapes. One lexer PR and one parser PR per port:
+
+  | Port | Notes from the 2026-12-18 survey |
+  |---|---|
+  | Rust | next (Decision 3); `typescript-warrant-ir` pins AST indices |
+  | Go | `go/parser` golden test reads `ts5.8` at test time |
+  | Python | reads `.tokens`/`.grammar` at runtime: no compiled copy |
+  | Ruby | CI's `ruby-grammar-regen-check` covers its compiled copies; compiler drops transitions (fixed in its lexer PR) |
+  | Dart | conformance tests pin source hashes |
+  | Lua | compiler drops transitions (fixed in its lexer PR) |
+  | Elixir | engines exist; its TypeScript packages are stubs today |
+  | Perl | no grammar-driven lexer or parser; `TypescriptLexer.pm` and the TS parser are hand-written. Perl's grammar-tools only reject `relex:` by name. |
+
+  Until a port lands, its grammar-tools reject a `relex:` section with an
+  error that names it (Decision 3); today all nine fail with a bare
+  "Unexpected character ':'".
+- Grammar-only changes do not trigger consumer package builds in CI
+  (build-tool maps `code/grammars/**` to no package), so each T3 step runs
+  the consumers' tests explicitly and lists them in its PR.
+- **T4, F11 in TypeScript:**
+  - adjacency predicates and `@asi`;
+  - TS semicolon insertion keyed by offset (§4).
+
+  Until T4 lands, a file that relies on semicolon insertion fails to parse,
+  so it fails closed.
+- **T5, the build-tool check:**
+  - move the check's token rules onto the generated syntax tree, with
+    `typescript-parser` as a `file:` dev dependency;
+  - a file the parser rejects fails the check;
+  - the raw-text allowlist stays as the independent layer.
+- **T6, the runtime layer:** run the build tool's non-launcher code under
+  Node's permission model without child-process or worker access, as an
+  independent check.
+
+The Rust track (phases 1 to 5 above) follows. It is the same design, and
+T1 to T3 serve as the reference.
+
 ## Decisions
 
 These were open questions when the spec was proposed. On 2026-10-22, Claude
-settled them provisionally while restarting the Closure loop, using the
-spec's own recommendations. The owner has not reviewed them. They follow the
-owner's standing direction to match Closure's observable behavior (CCR-075).
-Phase 1 does not start until the owner confirms or changes them.
+settled them provisionally, using the spec's own recommendations. On
+2026-12-17 the owner confirmed 1 and changed 3. Decisions 2 and 4 concern
+closurec and remain provisional.
 
-1. **Keep the F10 guess as the first guess.** The parser corrects it by
-   re-lexing. Always scanning `/` as division, as Closure does, is simpler,
-   but every regex would then need a re-lex, and any consumer still reading
-   raw tokens would be wrong on every regex.
-2. **WHITESPACE_ONLY fails closed on input that does not parse.** Closure's
-   WHITESPACE_ONLY parses too, so this is parity.
-3. **Rust goes first.** Other grammar-tools ports ignore the `relex:` section
-   and keep today's behavior until they implement it.
-4. **The module goal stays out of scope** (top-level `await`, `export`). The
-   parser reads scripts.
+1. **Keep the F10 guess as the first guess** (confirmed 2026-12-17). The
+   parser corrects it by re-lexing. Always scanning `/` as division, as
+   Closure does, is simpler, but every regex would then need a re-lex, and
+   any consumer still reading raw tokens would be wrong on every regex.
+2. **WHITESPACE_ONLY fails closed on input that does not parse**
+   (provisional). Closure's WHITESPACE_ONLY parses too, so this is parity.
+3. **TypeScript goes first, Rust next** (changed 2026-12-17; was "Rust goes
+   first"). The TypeScript track serves #21879. Ports that have not
+   implemented the `relex:` section reject a grammar that uses it, naming
+   the extension (the LANG84 rule). They never silently ignore it.
+   Confirmed 2026-12-18: the shared `ts5.8` grammar gains `relex:` only
+   after every port with a grammar-driven TypeScript consumer implements
+   re-reading in full; reading the section as data and parsing with the
+   first guess was considered and rejected.
+4. **The module goal stays out of scope for closurec** (provisional): its
+   parser reads scripts. The TypeScript track reads modules (T3).
+5. **External scanners are specified but not built** (2026-12-17). They are
+   built with the first grammar that needs one (class 3 or 5).

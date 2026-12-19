@@ -109,7 +109,7 @@ enum RepositorySourceInputBoundaryProjection {
     private static let embeddedJSON = #"""
         {
           "schema_version": 1,
-          "language_source_input_registry_sha256": "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4e99",
+          "language_source_input_registry_sha256": "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b",
           "boundaries": [
             {
               "id": "dart-hash-map-v1-corpus-input",
@@ -194,10 +194,7 @@ enum RepositorySourceInputBoundaryProjection {
                 "exact_roots": [
                   "code/packages/python/assembler",
                   "code/packages/python/ca-capability-analyzer",
-                  "code/packages/python/clock",
                   "code/packages/python/device-simulator",
-                  "code/packages/python/gpu-core",
-                  "code/packages/python/grammar-tools",
                   "code/packages/python/indian-music-theory",
                   "code/packages/python/indian-percussion",
                   "code/packages/python/indian-plucked-drone",
@@ -205,7 +202,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/python/intel4004-simulator",
                   "code/packages/python/intel8008-gatelevel",
                   "code/packages/python/jit-compiler",
-                  "code/packages/python/state-machine",
                   "code/packages/python/synth-fm-wavetable",
                   "code/packages/python/synth-physical-granular",
                   "code/packages/python/synth-subtractive",
@@ -1038,7 +1034,6 @@ enum RepositorySourceInputBoundaryProjection {
               "applies_to": {
                 "exact_roots": [
                   "code/packages/rust/adj-constraint-solver",
-                  "code/packages/rust/adj-lang",
                   "code/packages/rust/adjudication-adversarial",
                   "code/packages/rust/adjudication-audit-trail",
                   "code/packages/rust/adjudication-clarification",
@@ -1077,8 +1072,6 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/rust/llm-gateway",
                   "code/packages/rust/llm-primitives",
                   "code/packages/rust/llm-provider-ollama",
-                  "code/packages/rust/logic-core",
-                  "code/packages/rust/logic-engine",
                   "code/packages/rust/pif-check",
                   "code/packages/rust/pif-prelude",
                   "code/packages/rust/pif-writer",
@@ -1392,7 +1385,9 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/lisp-lexer",
                   "code/packages/typescript/lisp-parser",
                   "code/packages/typescript/logic-gates",
+                  "code/packages/typescript/macsyma-compiler",
                   "code/packages/typescript/macsyma-lexer",
+                  "code/packages/typescript/macsyma-parser",
                   "code/packages/typescript/macsyma-runtime",
                   "code/packages/typescript/markov-chain",
                   "code/packages/typescript/mermaid-diagram-image",
@@ -1467,6 +1462,7 @@ enum RepositorySourceInputBoundaryProjection {
                   "code/packages/typescript/storage",
                   "code/packages/typescript/store",
                   "code/packages/typescript/symbolic-ir",
+                  "code/packages/typescript/symbolic-vm",
                   "code/packages/typescript/system-board",
                   "code/packages/typescript/test-bootstrap",
                   "code/packages/typescript/test-matchers",

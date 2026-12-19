@@ -1,10 +1,11 @@
 package com.codingadventures.testbootstrap.pbt;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertNotNull;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertNotNull;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import com.codingadventures.testbootstrap.corpusjson.StrictJson;
 import com.codingadventures.testbootstrap.prng.SplitMix64;
@@ -17,14 +18,12 @@ import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
-import org.junit.jupiter.api.AfterEach;
-import org.junit.jupiter.api.Test;
 
 /**
  * Replays the whole committed pbt-v1 corpus and carries its negative controls
  * (VER05e section 6). The fixture is read from its committed path, never a copy.
  */
-class CorpusConformanceTest {
+public class CorpusConformanceTest {
   static Path repoFixturePath() {
     Path dir = Path.of("").toAbsolutePath();
     while (dir != null) {
@@ -45,7 +44,6 @@ class CorpusConformanceTest {
     }
   }
 
-  @AfterEach
   void resetHooks() {
     Hooks.reset();
   }
@@ -123,7 +121,6 @@ class CorpusConformanceTest {
 
   // ---- the positive run ------------------------------------------------------
 
-  @Test
   void corpusConformsToAllTwentyFiveCases() {
     Corpus.Report report = Corpus.evaluate(loadCases());
     assertEquals(List.of(), report.problems());
@@ -131,7 +128,6 @@ class CorpusConformanceTest {
     assertEquals(25, Corpus.PBTV1_CASE_COUNT);
   }
 
-  @Test
   void everyOpIsPresentInTheFixture() {
     java.util.Set<String> ops = new java.util.TreeSet<>();
     for (Object c : loadCases()) {
@@ -147,7 +143,6 @@ class CorpusConformanceTest {
    * its op allows and require the run to fail and name exactly that case. A
    * negative control on a single case proves only that case's path.
    */
-  @Test
   void corruptingAnyCaseMakesTheRunFailAndNamesThatCase() {
     List<Object> pristine = loadCases();
     int corrupted = 0;
@@ -176,7 +171,6 @@ class CorpusConformanceTest {
     assertTrue(corrupted >= 25, "every case must have been corrupted at least once, got " + corrupted);
   }
 
-  @Test
   void droppingAnyCaseIsAProblem() {
     List<Object> pristine = loadCases();
     for (int i = 0; i < pristine.size(); i++) {
@@ -190,21 +184,18 @@ class CorpusConformanceTest {
     assertFalse(Corpus.evaluate(pristine.subList(0, 8)).problems().isEmpty());
   }
 
-  @Test
   void aTruncatedDocumentFailsToParse() throws IOException {
     byte[] data = Files.readAllBytes(repoFixturePath());
     byte[] half = java.util.Arrays.copyOf(data, data.length / 2);
     assertThrows(StrictJson.JsonException.class, () -> Corpus.parse(half));
   }
 
-  @Test
   void duplicatedCaseIdsAreAProblem() {
     List<Object> cases = new ArrayList<>(loadCases());
     cases.set(1, deepCopy(cases.get(0)));
     assertTrue(Corpus.evaluate(cases).problems().contains("duplicate or missing case id"));
   }
 
-  @Test
   void anUnknownOpAndABadFieldSetAreProblems() {
     List<Object> cases = new ArrayList<>();
     for (Object c : loadCases()) {
@@ -227,7 +218,6 @@ class CorpusConformanceTest {
     return Corpus.evaluate(cases).problems().stream().anyMatch(p -> p.startsWith(id + ":") && p.contains(fragment));
   }
 
-  @Test
   void aNonObjectCaseAndANonStringIdAreProblemsNotCrashes() {
     List<Object> cases = new ArrayList<>(loadCases());
     cases.set(0, "not an object");
@@ -236,7 +226,6 @@ class CorpusConformanceTest {
     assertTrue(Corpus.evaluate(cases).problems().stream().anyMatch(p -> p.contains("missing a string id")));
   }
 
-  @Test
   void coverageGatesNeedEveryOpAndEveryFailureId() {
     // A corpus with only failure_id cases misses ops and ids.
     List<Object> only = new ArrayList<>();
@@ -255,19 +244,16 @@ class CorpusConformanceTest {
 
   // ---- engine sabotage ---------------------------------------------------------
 
-  @Test
   void sabotagedBisectionIsCaught() {
     Hooks.bisectCandidate = (current, diff) -> current.subtract(diff.shiftRight(2).max(BigInteger.ONE));
     assertFalse(Corpus.evaluate(loadCases()).problems().isEmpty());
   }
 
-  @Test
   void sabotagedUnitStepIsCaught() {
     Hooks.unitCandidate = (current, diff) -> current.subtract(BigInteger.valueOf(2L * diff.signum()));
     assertFalse(Corpus.evaluate(loadCases()).problems().isEmpty());
   }
 
-  @Test
   void skippingTheDeletionPhaseIsCaught() {
     Hooks.skipDeletionPhase = true;
     List<String> problems = Corpus.evaluate(loadCases()).problems();
@@ -275,7 +261,6 @@ class CorpusConformanceTest {
     assertTrue(problems.stream().anyMatch(p -> p.startsWith("pbt/shrink_")), problems.toString());
   }
 
-  @Test
   void aShiftedRngIsCaught() {
     Hooks.newRng = seed -> new SplitMix64(seed + 1);
     List<String> problems = Corpus.evaluate(loadCases()).problems();
@@ -283,7 +268,6 @@ class CorpusConformanceTest {
     assertTrue(problems.stream().anyMatch(p -> p.startsWith("pbt/replay/")), problems.toString());
   }
 
-  @Test
   void hooksResetToProduction() {
     Hooks.skipDeletionPhase = true;
     Hooks.reset();
@@ -292,7 +276,6 @@ class CorpusConformanceTest {
 
   // ---- strict reader -----------------------------------------------------------
 
-  @Test
   void parseCorpusIsStrict() {
     String deep = "[".repeat(100) + "]".repeat(100);
     Map<String, String> bad = new LinkedHashMap<>();
@@ -322,5 +305,163 @@ class CorpusConformanceTest {
         Corpus.parse("{\"schema_version\":1,\"cases\":[1,\"a\",null,true,{\"x\":[]}]}".getBytes(StandardCharsets.UTF_8));
     assertEquals(5, cases.size(), "the reader leaves case-shape judgement to the evaluator");
     assertNotNull(cases.get(0));
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code CorpusConformanceTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add(
+        "CorpusConformanceTest.corpusConformsToAllTwentyFiveCases",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.corpusConformsToAllTwentyFiveCases();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.everyOpIsPresentInTheFixture",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.everyOpIsPresentInTheFixture();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.corruptingAnyCaseMakesTheRunFailAndNamesThatCase",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.corruptingAnyCaseMakesTheRunFailAndNamesThatCase();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.droppingAnyCaseIsAProblem",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.droppingAnyCaseIsAProblem();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.aTruncatedDocumentFailsToParse",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.aTruncatedDocumentFailsToParse();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.duplicatedCaseIdsAreAProblem",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.duplicatedCaseIdsAreAProblem();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.anUnknownOpAndABadFieldSetAreProblems",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.anUnknownOpAndABadFieldSetAreProblems();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.aNonObjectCaseAndANonStringIdAreProblemsNotCrashes",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.aNonObjectCaseAndANonStringIdAreProblemsNotCrashes();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.coverageGatesNeedEveryOpAndEveryFailureId",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.coverageGatesNeedEveryOpAndEveryFailureId();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.sabotagedBisectionIsCaught",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.sabotagedBisectionIsCaught();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.sabotagedUnitStepIsCaught",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.sabotagedUnitStepIsCaught();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.skippingTheDeletionPhaseIsCaught",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.skippingTheDeletionPhaseIsCaught();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.aShiftedRngIsCaught",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.aShiftedRngIsCaught();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.hooksResetToProduction",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.hooksResetToProduction();
+          } finally {
+            t.resetHooks();
+          }
+        });
+    cases.add(
+        "CorpusConformanceTest.parseCorpusIsStrict",
+        () -> {
+          CorpusConformanceTest t = new CorpusConformanceTest();
+          try {
+            t.parseCorpusIsStrict();
+          } finally {
+            t.resetHooks();
+          }
+        });
   }
 }

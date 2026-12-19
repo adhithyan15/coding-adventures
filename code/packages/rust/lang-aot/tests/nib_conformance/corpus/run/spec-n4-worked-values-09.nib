@@ -1,0 +1,1 @@
+fn main() -> u8 { let a: u8 = 0xF0; let b: u8 = 0x3C; let x: u8 = a & b; let y: u8 = a | b; let z: u8 = a ^ b; if x == 0x30 { if y == 0xFC { if z == 0xCC { return 1; } } } return 0; }

@@ -657,6 +657,58 @@ class RepositoryTest(unittest.TestCase):
         self.assertEqual(blocking, [], audit.render(blocking))
 
 
+class ScalarAffineWindowsDiscoveryTest(unittest.TestCase):
+    """The Windows override must select a real, nonempty Python test suite."""
+
+    @property
+    def package(self) -> Path:
+        return REPO / "code" / "programs" / "python" / "scalar-affine-vm-experiment"
+
+    def discover(self, pattern: str) -> unittest.TestSuite:
+        source_roots = [
+            self.package / "src",
+            REPO / "code" / "packages" / "python" / "neural-graph-vm" / "src",
+            REPO / "code" / "packages" / "python" / "neural-network" / "src",
+            REPO / "code" / "packages" / "python" / "multi-directed-graph" / "src",
+        ]
+        old_path = sys.path[:]
+        try:
+            sys.path[:0] = [str(path) for path in source_roots]
+            return unittest.TestLoader().discover(
+                str(self.package / "tests"), pattern=pattern
+            )
+        finally:
+            sys.path[:] = old_path
+
+    def test_literal_cmd_single_quote_pattern_is_a_negative_control(self) -> None:
+        correct = self.discover("test_*.py")
+        literal_quotes = self.discover("'test_*.py'")
+        self.assertGreater(
+            correct.countTestCases(),
+            0,
+            "the known positive unittest pattern must discover the real package tests",
+        )
+        self.assertEqual(
+            literal_quotes.countTestCases(),
+            0,
+            "cmd passes POSIX single quotes literally; this is the zero-test negative control",
+        )
+
+    def test_windows_build_override_uses_native_paths_and_revision_runner(self) -> None:
+        package = self.package
+        selected = audit.effective_build_file(package, audit.WINDOWS_CANDIDATES)
+        self.assertEqual(
+            selected.name,
+            "BUILD_windows",
+            "the repository's Windows package discovery must select the override",
+        )
+        command = selected.read_text(encoding="utf-8")
+        self.assertIn('PYTHONPATH=src;', command)
+        self.assertIn("tests/run_tests.py", command.replace("\\", "/"))
+        runner = (package / "tests" / "run_tests.py").read_text(encoding="utf-8")
+        self.assertIn('pattern="test_*.py"', runner)
+
+
 if __name__ == "__main__":
     unittest.main()
 

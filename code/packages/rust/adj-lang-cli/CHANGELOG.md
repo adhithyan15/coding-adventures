@@ -2,6 +2,23 @@
 
 ## [Unreleased]
 
+- `facts_mitosisphaseordinalposition_e2e` now pins each proof step's citation
+  individually (#14745). The rule carries an inline copy of
+  `ordinal-numbers.adj`'s citation, so whole-output `contains` needles were
+  satisfied by either copy and truncating the library's own `source` stayed
+  green. A new `tests/common/steps.rs` helper parses the CLI JSON and asserts the
+  rule, `mitosis_phase_order` and `ordinal_number` steps (found by goal
+  predicate) each carry their own source/locator/trust and no corroborations.
+  Test-only; no `.adj` data or Cargo changes.
+- Envelope pins in the `facts_*_e2e` `the_framing_envelope_never_reaches_an_answer*`
+  tests now assert on the table's own envelope instead of a whole-file substring
+  (#15184). New `tests/common/envelope.rs` (`table_envelope`) strips `%` comments
+  string-aware, requires exactly one `table` block, and returns only the
+  `source`/`locator`/`trust` lines at the table's own brace depth, so a mis-indented
+  row block, a second `table`, or a comment carrying the text can no longer
+  satisfy the pin. It panics if the file has zero or several tables or no envelope.
+  Converted: anatomy, brainparts, elementgroups, energyforms, eyeparts,
+  flowerparts, heredityterm, planttropisms, respiratoryparts, speleothemaltname.
 - Test hygiene: `tests/explain_corroborations_e2e.rs` now takes its temp
   directories from the shared `tests/common/scratch.rs` helper (randomly named,
   created exclusively, removed on drop) instead of a local predictable

@@ -9,7 +9,8 @@
     "typecheck": "tsc -b",
     "build": "vite build",
     "preview": "vite preview",
-    "test": "vitest run"
+    "test": "node --test --experimental-transform-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-include=src/** --test-coverage-lines=80 tests/*.test.ts",
+    "test:coverage": "node --test --experimental-transform-types --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --import ./tests/resolve-ts.mjs --experimental-test-coverage --test-coverage-exclude=../** --test-coverage-exclude=tests/** --test-coverage-include=src/** --test-coverage-lines=80 tests/*.test.ts"
   },
   "dependencies": {
     "@coding-adventures/lattice-ast-to-css": "file:../../../packages/typescript/lattice-ast-to-css",
@@ -25,14 +26,13 @@
     "react-dom": "^19.0.0"
   },
   "devDependencies": {
+    "@coding-adventures/test-bootstrap": "file:../../../packages/typescript/test-bootstrap",
     "@types/node": "^22.0.0",
     "@types/react": "^19.0.0",
     "@types/react-dom": "^19.0.0",
     "@vitejs/plugin-react": "^4.3.0",
     "typescript": "~5.7.0",
-    "jsdom": "^26.0.0",
-    "vite": "^6.4.5",
-    "vitest": "^4.1.11"
+    "vite": "^6.4.6"
   },
   "author": "Adhithya Rajasekaran",
   "license": "MIT"

@@ -31,7 +31,7 @@ set -euo pipefail
 (cd ../../../packages/typescript/cpu-pipeline && npm run build && npm test)
 (cd ../../../packages/typescript/core && npm run build && npm test)
 (cd ../../../packages/typescript/riscv-core-adapter && npm run build && npm run test:coverage)
-(cd ../../../packages/typescript/riscv-core-adapter && npx vitest run --root ../../../specs/fixtures/go-riscv-d05-v1/test-adapters/typescript --config "$PWD/vitest.config.ts" adapter.test.ts)
+(cd ../../../packages/typescript/riscv-core-adapter && npm run test:fixture:d05)
 npm ci --quiet
 npm run build
 npm test

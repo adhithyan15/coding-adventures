@@ -118,6 +118,13 @@ var (
 		"code/packages/rust/perl-bridge/build.rs",
 		"code/packages/rust/perl-bridge/src",
 	}
+	// ingot8IsaTableInputPaths are the two files rust/ingot8-isa-table-check
+	// embeds with include_str!: the isa-table data and the contract whose digest
+	// paragraph a unit test pins.
+	ingot8IsaTableInputPaths = []string{
+		"code/specs/data/ingot8/isa-table.tsv",
+		"code/specs/ISA-ingot8-step-model.md",
+	}
 	ctCompareInputPaths = []string{
 		"code/specs/fixtures/ct-compare-v1",
 		"code/scripts/ct_compare_tfv.py",
@@ -170,39 +177,42 @@ var (
 		boardVMProtocolVectorsPath,
 		boardVMProtocolReferencePath,
 	}
-	boardVMResponseExchangesPath         = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
-	boardVMTypeScriptBaseConfigPath      = "code/packages/typescript/tsconfig.base.json"
-	boardVMTypeScriptInputControlsPath   = "code/scripts/board_vm_typescript_input_controls.py"
-	boardVMTypeScriptInputSupervisorPath = "code/scripts/warrant_negctl.py"
-	boardVMClientResetControlsPath       = "code/scripts/board_vm_client_reset_controls.py"
-	boardVMClientResetControlsTestPath   = "code/scripts/tests/test_board_vm_client_reset_controls.py"
-	boardVMClientRustCargoConfigPath     = "code/packages/rust/.cargo/config.toml"
-	historicalUnixFixturePath            = "code/specs/fixtures/historical-unix-v1/file-read.json"
-	historicalUnixReplayPath             = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
-	historicalUnixElixirBuildPath        = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
-	historicalUnixBuildNativePath        = "code/specs/fixtures/historical-unix-v1/build_native.py"
-	historicalUnixCAdapterPath           = "code/specs/fixtures/historical-unix-v1/test-adapters/c/fixture_cli.c"
-	historicalUnixCppAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/cpp/fixture_cli.cpp"
-	historicalUnixJavaAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/java/FixtureCli.java"
-	historicalUnixLuaAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/lua/fixture_cli.lua"
-	historicalUnixCsharpAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.cs"
-	historicalUnixCsharpProjectPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.csproj"
-	historicalUnixFsharpAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fs"
-	historicalUnixFsharpProjectPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fsproj"
-	historicalUnixBuildDotnetPath        = "code/specs/fixtures/historical-unix-v1/build_dotnet.py"
-	historicalUnixDartAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/dart/fixture_cli.dart"
-	historicalUnixKotlinAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/kotlin/FixtureReplayTest.kt"
-	historicalUnixElixirAdapterPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/elixir/fixture_cli.exs"
-	historicalUnixHaskellCabalPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/historical-unix-fixture-cli.cabal"
-	historicalUnixHaskellMainPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/Main.hs"
-	historicalUnixBuildOcamlSwiftPath    = "code/specs/fixtures/historical-unix-v1/build_ocaml_swift.py"
-	historicalUnixOcamlAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/ocaml/fixture_cli.ml"
-	historicalUnixSwiftPackagePath       = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Package.swift"
-	historicalUnixSwiftMainPath          = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Sources/FixtureCLI/main.swift"
-	historicalUnixWasmAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/fixture_cli.mjs"
-	historicalUnixWasmComponentPath      = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/component.test.mjs"
-	historicalUnixWasmCompilerRoot       = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm"
-	historicalUnixWasmCompilerFiles      = []string{
+	boardVMResponseExchangesPath          = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
+	boardVMTypeScriptBaseConfigPath       = "code/packages/typescript/tsconfig.base.json"
+	boardVMTypeScriptInputControlsPath    = "code/scripts/board_vm_typescript_input_controls.py"
+	boardVMTypeScriptInputSupervisorPath  = "code/scripts/warrant_negctl.py"
+	boardVMClientResetControlsPath        = "code/scripts/board_vm_client_reset_controls.py"
+	boardVMClientResetControlsTestPath    = "code/scripts/tests/test_board_vm_client_reset_controls.py"
+	boardVMClientResetMetadataHelperPath  = "code/scripts/board_vm_client_reset_metadata.py"
+	boardVMClientResetMetadataFixturePath = "code/scripts/tests/fixtures/board-vm-client-reset-metadata-v1.json"
+	boardVMClientResetMetadataTestPath    = "code/scripts/tests/test_board_vm_client_reset_metadata.py"
+	boardVMClientRustCargoConfigPath      = "code/packages/rust/.cargo/config.toml"
+	historicalUnixFixturePath             = "code/specs/fixtures/historical-unix-v1/file-read.json"
+	historicalUnixReplayPath              = "code/specs/fixtures/historical-unix-v1/replay_cli.py"
+	historicalUnixElixirBuildPath         = "code/specs/fixtures/historical-unix-v1/build_elixir.py"
+	historicalUnixBuildNativePath         = "code/specs/fixtures/historical-unix-v1/build_native.py"
+	historicalUnixCAdapterPath            = "code/specs/fixtures/historical-unix-v1/test-adapters/c/fixture_cli.c"
+	historicalUnixCppAdapterPath          = "code/specs/fixtures/historical-unix-v1/test-adapters/cpp/fixture_cli.cpp"
+	historicalUnixJavaAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/java/FixtureCli.java"
+	historicalUnixLuaAdapterPath          = "code/specs/fixtures/historical-unix-v1/test-adapters/lua/fixture_cli.lua"
+	historicalUnixCsharpAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.cs"
+	historicalUnixCsharpProjectPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/csharp/FixtureCli.csproj"
+	historicalUnixFsharpAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fs"
+	historicalUnixFsharpProjectPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/fsharp/FixtureCli.fsproj"
+	historicalUnixBuildDotnetPath         = "code/specs/fixtures/historical-unix-v1/build_dotnet.py"
+	historicalUnixDartAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/dart/fixture_cli.dart"
+	historicalUnixKotlinAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/kotlin/FixtureReplayTest.kt"
+	historicalUnixElixirAdapterPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/elixir/fixture_cli.exs"
+	historicalUnixHaskellCabalPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/historical-unix-fixture-cli.cabal"
+	historicalUnixHaskellMainPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/haskell/Main.hs"
+	historicalUnixBuildOcamlSwiftPath     = "code/specs/fixtures/historical-unix-v1/build_ocaml_swift.py"
+	historicalUnixOcamlAdapterPath        = "code/specs/fixtures/historical-unix-v1/test-adapters/ocaml/fixture_cli.ml"
+	historicalUnixSwiftPackagePath        = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Package.swift"
+	historicalUnixSwiftMainPath           = "code/specs/fixtures/historical-unix-v1/test-adapters/swift/Sources/FixtureCLI/main.swift"
+	historicalUnixWasmAdapterPath         = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/fixture_cli.mjs"
+	historicalUnixWasmComponentPath       = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm/component.test.mjs"
+	historicalUnixWasmCompilerRoot        = "code/specs/fixtures/historical-unix-v1/test-adapters/wasm"
+	historicalUnixWasmCompilerFiles       = []string{
 		historicalUnixWasmCompilerRoot + "/Cargo.toml",
 		historicalUnixWasmCompilerRoot + "/Cargo.lock",
 		"code/packages/rust/wasm-wast-parser/Cargo.toml",
@@ -583,7 +593,10 @@ var (
 	biquadSosFixturePaths  = []string{"code/specs/fixtures/biquad-sos-v1"}
 	hamurabiCorpusPaths    = []string{"code/specs/fixtures/hamurabi-v1"}
 	lunarLanderCorpusPaths = []string{"code/specs/fixtures/lunar-lander-v1"}
-	warrantGrammarPaths    = []string{
+	// VER04z G1: the shared source/layout fixtures. Rust's warrant-layout-dump
+	// --check and Go's warrant-syntax tests both read them.
+	warrantLayoutFixturePaths = []string{"code/specs/fixtures/warrant-layout-v1"}
+	warrantGrammarPaths       = []string{
 		"code/grammars/warrant",
 		"code/specs/fixtures/warrant-syntax-v1",
 		"code/specs/fixtures/warrant-profile-algorithm-v1",
@@ -1148,9 +1161,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	},
 	{
 		name: "rust/board-vm-client", language: "rust",
-		inputs:  "the isolated RESET client source-control runner, its selector tests, shared process-tree supervisor, and canonical Rust Cargo config",
+		inputs:  "the isolated RESET client source-control runner, selector tests, metadata helper, metadata fixture and tests, shared process-tree supervisor, and canonical Rust Cargo config",
 		matches: isBoardVMClientResetControlInput,
-		paths:   []string{boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath},
+		paths: []string{
+			boardVMClientResetControlsPath, boardVMClientResetControlsTestPath,
+			boardVMClientResetMetadataHelperPath, boardVMClientResetMetadataTestPath, boardVMClientResetMetadataFixturePath,
+			boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath,
+		},
 	},
 	// F02's public Python replay reads the canonical Rust-owned corpus and its
 	// independent candidate oracle. Register both exact inputs for selection,
@@ -1961,15 +1978,19 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	vosImplementationRow("vos-probe-ready"),
 	// CV2-F13: the non-VOS Rust crates whose BUILD runs `gen_evidence -- --check <crate>`.
 	// TestWarrantEvidenceRowsCoverEveryEvidenceCrate pins this list to the checkout.
+	warrantEvidenceRow("adj-lang"),
 	warrantEvidenceRow("adjudication-ir"),
 	warrantEvidenceRow("arithmetic"),
 	warrantEvidenceRow("audio-device-sink"),
+	warrantEvidenceRow("audio-edit-core"),
 	warrantEvidenceRow("ct-compare"),
 	warrantEvidenceRow("daw-timeline"),
 	warrantEvidenceRow("gf256"),
 	warrantEvidenceRow("hash-functions"),
 	warrantEvidenceRow("indian-music-theory"),
+	warrantEvidenceRow("logic-engine"),
 	warrantEvidenceRow("logic-gates"),
+	warrantEvidenceRow("logic-core"),
 	logicGatesBasicRow(),
 	warrantEvidenceRow("lzw"),
 	warrantEvidenceRow("midi-core"),
@@ -2050,6 +2071,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:   "the CT01 corpus, L0 transport and independent projection",
 		matches:  isCtCompareInput,
 		paths:    ctCompareInputPaths,
+	},
+	{
+		name:     "rust/ingot8-isa-table-check",
+		language: "rust",
+		inputs:   "the Ingot-8 isa-table data and its step-model contract (embedded with include_str!)",
+		matches:  isIngot8IsaTableInput,
+		paths:    ingot8IsaTableInputPaths,
 	},
 	{
 		name:     "dart/ct-compare",
@@ -3224,6 +3252,20 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    warrantTypeScriptLanePilotPaths,
 	},
 	{
+		name:     "rust/programs/warrant-layout-dump",
+		language: "rust",
+		inputs:   "the shared warrant-layout-v1 fixtures whose expected answers it checks",
+		matches:  isWarrantLayoutFixture,
+		paths:    warrantLayoutFixturePaths,
+	},
+	{
+		name:     "go/warrant-syntax",
+		language: "go",
+		inputs:   "the shared warrant-layout-v1 fixtures its differential tests compare against",
+		matches:  isWarrantLayoutFixture,
+		paths:    warrantLayoutFixturePaths,
+	},
+	{
 		name:     "go/warrant-corpus",
 		language: "go",
 		inputs:   "the Warrant spec, corpus and consumer registry its tests run",
@@ -3587,7 +3629,13 @@ func repositoryFileInputsExcludingTrees(paths, trees []string) []string {
 }
 
 func isBoardVMClientResetControlInput(changed string) bool {
-	return changed == boardVMClientResetControlsPath || changed == boardVMClientResetControlsTestPath || changed == boardVMTypeScriptInputSupervisorPath || changed == boardVMClientRustCargoConfigPath
+	return changed == boardVMClientResetControlsPath ||
+		changed == boardVMClientResetControlsTestPath ||
+		changed == boardVMClientResetMetadataHelperPath ||
+		changed == boardVMClientResetMetadataTestPath ||
+		changed == boardVMClientResetMetadataFixturePath ||
+		changed == boardVMTypeScriptInputSupervisorPath ||
+		changed == boardVMClientRustCargoConfigPath
 }
 
 func isRustRiscvDmemReadyInput(changed string) bool {
@@ -3803,7 +3851,11 @@ func repositoryInputsForPackage(packageName string) []string {
 			boardVMTypeScriptInputSupervisorPath,
 		}
 	case "rust/board-vm-client":
-		return []string{boardVMResponseExchangesPath, boardVMClientResetControlsPath, boardVMClientResetControlsTestPath, boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath}
+		return []string{
+			boardVMResponseExchangesPath, boardVMClientResetControlsPath, boardVMClientResetControlsTestPath,
+			boardVMClientResetMetadataHelperPath, boardVMClientResetMetadataTestPath, boardVMClientResetMetadataFixturePath,
+			boardVMTypeScriptInputSupervisorPath, boardVMClientRustCargoConfigPath,
+		}
 	case "rust/tls-limb-arithmetic":
 		return []string{tlsLimbArithmeticCasesPath, tlsLimbArithmeticOraclePath, tlsLimbMultiplyCasesPath, tlsLimbMultiplyOraclePath}
 	case "rust/tls-p256-field":
@@ -4290,6 +4342,12 @@ func isCtCompareInput(changed string) bool {
 		changed == "code/scripts/tfv.py"
 }
 
+// isIngot8IsaTableInput reports whether a changed path is one of the two files
+// rust/ingot8-isa-table-check embeds. Exact paths only: no lookalike file.
+func isIngot8IsaTableInput(changed string) bool {
+	return slices.Contains(ingot8IsaTableInputPaths, changed)
+}
+
 // isPifGrammarInput reports whether a changed path is one rust/pif-grammar
 // embeds (slash-delimited prefix: no lookalike directory).
 //
@@ -4761,6 +4819,14 @@ func isFTLNANDRelocationFixture(changed string) bool {
 		changed == ftlBlockReclamationFixturePath ||
 		changed == ftlLivePageCopyFixturePath ||
 		changed == ftlEvacuationFixturePath
+}
+
+// isWarrantLayoutFixture selects the VER04z shared source/layout fixtures.
+// Both readers check them: rust/programs/warrant-layout-dump regenerates
+// expected.json from the inputs with the Rust reader, and go/warrant-syntax
+// compares its own reading against that file.
+func isWarrantLayoutFixture(changed string) bool {
+	return strings.HasPrefix(changed, "code/specs/fixtures/warrant-layout-v1/")
 }
 
 // isBiquadSosFixture selects files in the versioned shared DSP fixture while

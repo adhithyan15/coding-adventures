@@ -1,0 +1,1 @@
+Mode B: answer the ten Naranjo questions about {drug} and {event} as one JSON object, with exact quotes from the report.

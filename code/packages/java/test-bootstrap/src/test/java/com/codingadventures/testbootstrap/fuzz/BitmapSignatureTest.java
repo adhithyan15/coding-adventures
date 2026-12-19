@@ -1,21 +1,20 @@
 package com.codingadventures.testbootstrap.fuzz;
 
-import static org.junit.jupiter.api.Assertions.assertArrayEquals;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
+import com.codingadventures.testbootstrap.support.Cases;
+import static com.codingadventures.testbootstrap.support.Assertions.assertArrayEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertEquals;
+import static com.codingadventures.testbootstrap.support.Assertions.assertFalse;
+import static com.codingadventures.testbootstrap.support.Assertions.assertThrows;
+import static com.codingadventures.testbootstrap.support.Assertions.assertTrue;
 
 import com.codingadventures.testbootstrap.prng.SplitMix64;
 import java.util.ArrayList;
 import java.util.List;
-import org.junit.jupiter.api.Test;
 
 /** Bitmap, admission, energy, failure ids, signatures and the TAP line. */
-class BitmapSignatureTest {
+public class BitmapSignatureTest {
   // ---- bitmap ---------------------------------------------------------------------
 
-  @Test
   void bitmapRecordsMasksAndCounts() {
     Bitmap b = new Bitmap();
     assertEquals(0, b.count());
@@ -40,7 +39,6 @@ class BitmapSignatureTest {
     assertEquals(0, b.edges().length);
   }
 
-  @Test
   void bitmapGrowsPastItsInitialEdgeBuffer() {
     Bitmap b = new Bitmap();
     for (int i = 0; i < 1000; i += 3) {
@@ -54,7 +52,6 @@ class BitmapSignatureTest {
     assertEquals(335, c.count());
   }
 
-  @Test
   void admitCountsUniqueNovelEdges() {
     Bitmap b = new Bitmap();
     Bitmap.Admission a = b.admit(new int[] {1, 2, 2, 3});
@@ -67,7 +64,6 @@ class BitmapSignatureTest {
     assertEquals(1, a.countNew());
   }
 
-  @Test
   void corpusAdmitCountsUniqueNovelEdgesOverFullWords() {
     Bitmap.Novelty n = Bitmap.corpusAdmit(new long[] {1, 2, 3}, new long[] {2, 4});
     assertTrue(n.admitted());
@@ -82,7 +78,6 @@ class BitmapSignatureTest {
     assertFalse(Bitmap.corpusAdmit(new long[0], new long[0]).admitted());
   }
 
-  @Test
   void energySchedule() {
     assertEquals(8, Bitmap.calculateEnergy(10, 4, 3, 6)); // 7.5 rounds up
     assertEquals(3, Bitmap.calculateEnergy(5, 4, 0, 0)); // 2.5 rounds away from zero, not to even
@@ -96,7 +91,6 @@ class BitmapSignatureTest {
 
   // ---- signatures -------------------------------------------------------------------
 
-  @Test
   void signaturesArePinnedAgainstTheReference() {
     assertEquals("4eca7ae8", Signature.crashSignature("panic", List.of("eval", "step")));
     assertEquals("4e61ea76", Signature.crashSignature("timeout", List.of()));
@@ -108,7 +102,6 @@ class BitmapSignatureTest {
         String.format("%08x", SplitMix64.fnv1a64("panic:eval:step") & 0xFFFFFFFFL), Signature.crashSignature("panic", List.of("eval", "step")));
   }
 
-  @Test
   void dedupSeparatesKindsFramesAndDepth() {
     assertTrue(Signature.isDuplicateCrash("panic", List.of("eval", "step"), "panic", List.of("eval", "step")));
     assertFalse(Signature.isDuplicateCrash("panic", List.of("eval", "step"), "segv", List.of("alloc", "write")));
@@ -116,7 +109,6 @@ class BitmapSignatureTest {
     assertFalse(Signature.isDuplicateCrash("panic", List.of("a", "b"), "panic", List.of("b", "a")));
   }
 
-  @Test
   void failureVocabularyIsClosed() {
     assertEquals(List.of("fuzz-crash", "fuzz-timeout", "fuzz-oom", "fuzz-leak", "fuzz-panic"), FailureIds.ALL);
     for (String id : FailureIds.ALL) {
@@ -130,13 +122,11 @@ class BitmapSignatureTest {
 
   // ---- TAP ----------------------------------------------------------------------------
 
-  @Test
   void tapLineIsOpaqueAndExact() {
     assertEquals("not ok 1 - ct_compare [fuzz-crash:3a8f19b2]", Signature.formatTapFailure(1, "ct_compare", "fuzz-crash", "3a8f19b2"));
     assertEquals("not ok 42 - a/b.c-d_e [fuzz-oom:00000000]", Signature.formatTapFailure(42, "a/b.c-d_e", "fuzz-oom", "00000000"));
   }
 
-  @Test
   void tapLineRefusesUnregisteredIdsAndBadHashes() {
     assertThrows(IllegalArgumentException.class, () -> Signature.formatTapFailure(1, "t", "fuzz-bogus", "3a8f19b2"));
     assertThrows(IllegalArgumentException.class, () -> Signature.formatTapFailure(1, "t", null, "3a8f19b2"));
@@ -146,7 +136,6 @@ class BitmapSignatureTest {
     assertThrows(IllegalArgumentException.class, () -> Signature.formatTapFailure(1, "t", "fuzz-crash", null));
   }
 
-  @Test
   void tapTargetCannotForgeALine() {
     String line = Signature.formatTapFailure(1, "evil\nok 2 - forged [x]\r\n", "fuzz-crash", "3a8f19b2");
     assertFalse(line.contains("\n"));
@@ -163,7 +152,6 @@ class BitmapSignatureTest {
     assertEquals("not ok 1 -  [fuzz-crash:3a8f19b2]", Signature.formatTapFailure(1, "", "fuzz-crash", "3a8f19b2"));
   }
 
-  @Test
   void tapFailuresRenderEveryBucketWithoutPayload() {
     CrashRecord a = new CrashRecord("aaaaaaaa", "k", List.of("f"), new byte[] {(byte) 0xde, (byte) 0xad}, true, false);
     CrashRecord b = new CrashRecord("bbbbbbbb", "k", List.of("g"), new byte[] {1}, true, false);
@@ -183,7 +171,6 @@ class BitmapSignatureTest {
     assertEquals(List.of(), Signature.tapFailures(clean, "tgt", 1));
   }
 
-  @Test
   void tapFailuresAlwaysEmitANotOkLineEvenForAMalformedSignature() {
     CrashRecord bad = new CrashRecord("NOT-HEX!", "k", List.of("f"), new byte[0], true, false);
     Report r = new Report(1, 1, 1, List.of(bad), 0, 0, 0, 0, Report.TIER_BLACK_BOX, 1, List.of());
@@ -194,7 +181,6 @@ class BitmapSignatureTest {
 
   // ---- frame normalisation ---------------------------------------------------------------
 
-  @Test
   void normaliseFrameKeepsClassAndMethodOnly() {
     assertEquals("Parser$Inner.read", Signature.normaliseFrame("com.acme.Parser$Inner", "read"));
     assertEquals("App.run", Signature.normaliseFrame("com.acme.App$$Lambda/0x0000000800c03000", "run"));
@@ -206,7 +192,6 @@ class BitmapSignatureTest {
     assertEquals("A__.m", Signature.normaliseFrame("p.Aé", "m"));
   }
 
-  @Test
   void normaliseKindAndCollapse() {
     assertEquals("java.lang.IllegalStateException", Signature.normaliseKind("java.lang.IllegalStateException"));
     assertEquals("a_b", Signature.normaliseKind("a b"));
@@ -220,5 +205,28 @@ class BitmapSignatureTest {
     assertEquals(64, kept.size());
     assertEquals("f0", kept.get(0));
     assertEquals("f63", kept.get(63));
+  }
+
+  /**
+   * Registers every case of this class on the L0 suite, one per former JUnit
+   * {@code @Test}; the id is {@code BitmapSignatureTest.<method>}. Each case gets a fresh
+   * instance, matching JUnit's per-method lifecycle.
+   */
+  public static void register(Cases cases) {
+    cases.add("BitmapSignatureTest.bitmapRecordsMasksAndCounts", () -> new BitmapSignatureTest().bitmapRecordsMasksAndCounts());
+    cases.add("BitmapSignatureTest.bitmapGrowsPastItsInitialEdgeBuffer", () -> new BitmapSignatureTest().bitmapGrowsPastItsInitialEdgeBuffer());
+    cases.add("BitmapSignatureTest.admitCountsUniqueNovelEdges", () -> new BitmapSignatureTest().admitCountsUniqueNovelEdges());
+    cases.add("BitmapSignatureTest.corpusAdmitCountsUniqueNovelEdgesOverFullWords", () -> new BitmapSignatureTest().corpusAdmitCountsUniqueNovelEdgesOverFullWords());
+    cases.add("BitmapSignatureTest.energySchedule", () -> new BitmapSignatureTest().energySchedule());
+    cases.add("BitmapSignatureTest.signaturesArePinnedAgainstTheReference", () -> new BitmapSignatureTest().signaturesArePinnedAgainstTheReference());
+    cases.add("BitmapSignatureTest.dedupSeparatesKindsFramesAndDepth", () -> new BitmapSignatureTest().dedupSeparatesKindsFramesAndDepth());
+    cases.add("BitmapSignatureTest.failureVocabularyIsClosed", () -> new BitmapSignatureTest().failureVocabularyIsClosed());
+    cases.add("BitmapSignatureTest.tapLineIsOpaqueAndExact", () -> new BitmapSignatureTest().tapLineIsOpaqueAndExact());
+    cases.add("BitmapSignatureTest.tapLineRefusesUnregisteredIdsAndBadHashes", () -> new BitmapSignatureTest().tapLineRefusesUnregisteredIdsAndBadHashes());
+    cases.add("BitmapSignatureTest.tapTargetCannotForgeALine", () -> new BitmapSignatureTest().tapTargetCannotForgeALine());
+    cases.add("BitmapSignatureTest.tapFailuresRenderEveryBucketWithoutPayload", () -> new BitmapSignatureTest().tapFailuresRenderEveryBucketWithoutPayload());
+    cases.add("BitmapSignatureTest.tapFailuresAlwaysEmitANotOkLineEvenForAMalformedSignature", () -> new BitmapSignatureTest().tapFailuresAlwaysEmitANotOkLineEvenForAMalformedSignature());
+    cases.add("BitmapSignatureTest.normaliseFrameKeepsClassAndMethodOnly", () -> new BitmapSignatureTest().normaliseFrameKeepsClassAndMethodOnly());
+    cases.add("BitmapSignatureTest.normaliseKindAndCollapse", () -> new BitmapSignatureTest().normaliseKindAndCollapse());
   }
 }

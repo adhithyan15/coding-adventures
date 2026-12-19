@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "game-replay-checkpoint",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no encryption keys, symmetric ciphers, or key-exchange material; SHA-256 is used solely as an unkeyed integrity digest over replay wire payloads, desync checks, and checkpoint slots"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "integrity checksums only: the package performs no encryption or legacy cipher operations; it uses FIPS 180-4 SHA-256 solely for tamper-evident wire trailers, state desync verification, and checkpoint payload integrity"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: replay log capacity is capped at MAX_REPLAY_FRAMES (65536), wire blobs at MAX_WIRE_BYTES (4 MiB), per-tick players at MAX_PLAYERS (8), and checkpoint rings at MAX_CHECKPOINTS (64) slots of MAX_CHECKPOINT_BYTES (256 KiB)"
+    }
+  }
+}

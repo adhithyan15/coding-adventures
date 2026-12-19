@@ -1,0 +1,1036 @@
+{
+ "all_ok": true,
+ "baseline": {
+  "rows": [
+   {
+    "check": "x.structure",
+    "detail": "schema and every nested field present with the right type",
+    "status": "PASS"
+   },
+   {
+    "check": "g.min_conf",
+    "detail": "decision.min_conf equals the operator anchor (0.0)",
+    "status": "PASS"
+   },
+   {
+    "check": "a.self_hash",
+    "detail": "record_sha256 matches",
+    "status": "PASS"
+   },
+   {
+    "check": "b.input",
+    "detail": "sha256 and length (949 bytes) match",
+    "status": "PASS"
+   },
+   {
+    "check": "c.pipeline",
+    "detail": "supplied d450602876755e0ed7af9ddd246c62aace183c7993ce7c2bd25d64e272cb666d record d450602876755e0ed7af9ddd246c62aace183c7993ce7c2bd25d64e272cb666d",
+    "status": "PASS"
+   },
+   {
+    "check": "c.vocabulary",
+    "detail": "supplied 96b91cba4971cdfde755b46bec10d8b160fe7c285caaef0d5048bdd5fc8b03b0 record 96b91cba4971cdfde755b46bec10d8b160fe7c285caaef0d5048bdd5fc8b03b0",
+    "status": "PASS"
+   },
+   {
+    "check": "c.code",
+    "detail": "supplied 5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad record 5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+    "status": "PASS"
+   },
+   {
+    "check": "c.weights",
+    "detail": "supplied eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612 record eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612",
+    "status": "PASS"
+   },
+   {
+    "check": "c.rulebook",
+    "detail": "rulebook 9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177 record 9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177",
+    "status": "PASS"
+   },
+   {
+    "check": "d.facts",
+    "detail": "16 admitted fact(s): vocabulary ok, span == input bytes",
+    "status": "PASS"
+   },
+   {
+    "check": "e.overrides",
+    "detail": "the record's overrides equal the operator's signed set applied to this input (0 applied, 0 ignored)",
+    "status": "PASS"
+   },
+   {
+    "check": "e.gate",
+    "detail": "gate re-run on the recorded candidates reproduces facts, admitted/rejected sets and item states",
+    "status": "PASS"
+   },
+   {
+    "check": "f.contradiction",
+    "detail": "0 contradictory item(s); none",
+    "status": "PASS"
+   },
+   {
+    "check": "g.rulebook_trace",
+    "detail": "score/answers/interval/WHO-UMC recomputed from the admitted facts",
+    "status": "PASS"
+   },
+   {
+    "check": "g.decision",
+    "detail": "decision = probable is what the rulebook implies",
+    "status": "PASS"
+   },
+   {
+    "check": "x.numerics",
+    "detail": "numerics: short printable strings; machine-dependent, known-excluded from replay by design",
+    "status": "PASS"
+   },
+   {
+    "check": "h.replay",
+    "detail": "rebuilt record equals the recorded one in 8 sections (candidates, withheld, item states, facts, gate, trace, decision, ...), incl. 16 candidate(s) and the logits hash",
+    "status": "PASS"
+   },
+   {
+    "check": "i.locality",
+    "detail": "no window without admitted facts to edit",
+    "status": "WARN"
+   }
+  ],
+  "verdict": "VERIFIED"
+ },
+ "controls": {
+  "abstention_removed": {
+   "expected": "REJECTED",
+   "failing": [
+    "f.contradiction",
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "answer_turned_into_abstention": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "candidate_score_changed_replay": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "category_flipped": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "cli_full_anchors_plain_verified": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "every anchor supplied: the last line is exactly VERIFIED, exit 0",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "cli_json_stdout_is_one_json_document": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "--json: json.loads(stdout) succeeds; verdict and exit code inside",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "cli_missing_train_meta_exit_4": {
+   "expected": "exit 4",
+   "failing": [],
+   "note": "no --train-meta: exit 4; with --allow-unpinned-training: exit 0",
+   "ok": true,
+   "verdict": "exit 4"
+  },
+  "cli_thresholds_1e400_rejected": {
+   "expected": "exit 1",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "a thresholds file with 1e400 is unreadable, not infinity",
+   "ok": true,
+   "verdict": "exit 1"
+  },
+  "contradiction_admitted_and_answered": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.gate",
+    "f.contradiction",
+    "g.rulebook_trace",
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "deep_json_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "strict loader",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "dev_zero_read_is_capped": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "read(cap+1) instead of getsize",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "dupkey_json_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "strict loader",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "duplicate_override_index_ignored": {
+   "expected": "REJECTED",
+   "failing": [],
+   "note": "second override with the same signed index is ignored",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "evil_rulebook_not_executed": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.rulebook",
+    "h.replay"
+   ],
+   "marker_file_created": false,
+   "note": "PoC evilrb: the file's hash matches neither the pin nor the checkout, so it is never exec'd",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "extra_key_extractor": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "extra_key_in_decision": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "extra_key_in_fact": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "extra_key_model": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "extra_key_top_level": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "facts_not_a_list_of_objects": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "forged_kind_expect_kind": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.kind"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "forged_kind_no_pins_is_not_a_pass": {
+   "expected": "UNREPLAYED",
+   "failing": [],
+   "note": "without any pin the record cannot be replayed: exit 2 unless --allow-unreplayable",
+   "ok": true,
+   "verdict": "UNREPLAYED"
+  },
+  "forged_kind_with_pins": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.kind"
+   ],
+   "note": "PoC `kind`: extractor.kind relabelled; operator pins given -> FAIL, not a silent downgrade",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "forged_training_arch_with_train_meta_anchor": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.replay"
+   ],
+   "note": "--train-meta pins model.extractor (training, arch) exactly",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "forged_training_arch_without_anchor_exits_4": {
+   "exit_codes": [
+    4,
+    0
+   ],
+   "expected": "UNPINNED_TRAINING",
+   "failing": [],
+   "note": "NOT covered without --train-meta: listed as not covered and exit 4 unless --allow-unpinned-training",
+   "ok": true,
+   "unverified": [
+    "model.extractor.training",
+    "model.extractor.arch (pass --train-meta to pin)"
+   ],
+   "verdict": "UNPINNED_TRAINING"
+  },
+  "forged_unscored_candidate_inject": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.replay"
+   ],
+   "note": "PoC `inject`: candidate id x0 without a score; gate/trace/decision/hash all recomputed by the forger",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "full_anchors_plain_verified": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "message": "VERIFIED",
+   "note": "the verdict line is exactly VERIFIED, exit 0",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "hostile_decision_types": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "hostile_nested_types": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "hostile_unhashable_predicate": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "x.exception"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "infinity_json_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "strict loader",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "input_edited_one_byte": {
+   "expected": "REJECTED",
+   "failing": [
+    "b.input"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "item_answer_edited": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.rulebook_trace",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "item_polarity_negated": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "g.rulebook_trace",
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "item_states_edited": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "key_fact_removed_still_answered": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.gate",
+    "g.rulebook_trace",
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "temporal_sequence deleted from facts, candidates and gate; trace and decision left as recorded",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "mention_polarity_flipped": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "minconf_genuine_record_with_matching_anchor": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "a record made with min_conf above its confidence verifies (as an abstention) when the operator says so",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "minconf_genuine_record_wrong_anchor": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.min_conf"
+   ],
+   "note": "same record, operator anchor 0.0",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "nan_json_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "strict loader",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "negative_offset": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "no_operator_thresholds": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "no_train_meta_exits_4": {
+   "exit_codes": [
+    4,
+    0
+   ],
+   "expected": "UNPINNED_TRAINING",
+   "failing": [],
+   "note": "untampered record, every anchor but --train-meta: exit 4; with --allow-unpinned-training exit 0 + disclosure",
+   "ok": true,
+   "verdict": "UNPINNED_TRAINING"
+  },
+  "numerics_not_an_object": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "numerics_value_non_ascii": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "numerics values: short printable ASCII strings",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "numerics_value_not_a_string": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "numerics values: short printable ASCII strings",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "numerics_value_not_printable": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "numerics values: short printable ASCII strings",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "numerics_value_too_long": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "numerics values: short printable ASCII strings",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "offsets_are_booleans": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "overflow_float_1e400_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "parse_float refuses non-finite values",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "overflow_float_in_record_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "parse_float refuses non-finite values",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "overflow_negative_float_rejected_at_read": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.unreadable"
+   ],
+   "note": "parse_float refuses non-finite values",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "override_deleted_from_record": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.overrides",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "the record without the reviewer's signed fact_drop, against the operator's override file",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "override_index_resigned_differently": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.overrides",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "the signed index is part of the signature",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "override_record_with_operator_file_and_keys": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "the operator supplies the signed set and the reviewer keys",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "override_record_without_operator_file": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.overrides",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "override_signature_forged": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.overrides",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "override_unknown_signer": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.overrides",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "override_with_demo_keys_never_exits_zero": {
+   "expected": "DEMO_KEYS",
+   "failing": [],
+   "note": "",
+   "ok": true,
+   "verdict": "DEMO_KEYS"
+  },
+  "override_without_keys": {
+   "expected": "REJECTED",
+   "failing": [
+    "e.keys",
+    "e.overrides",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "no --keys: an override-bearing record FAILs",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "phrase_rule_one_byte_pattern_is_linear": {
+   "expected": "BOUNDED",
+   "failing": [],
+   "note": "400 KB of 'a': 0.000s (was quadratic)",
+   "ok": true,
+   "verdict": "BOUNDED"
+  },
+  "pinned_code_hash_mismatch": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.code"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "pinned_weights_hash_mismatch": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "predicate_outside_vocabulary": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "g.rulebook_trace",
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "quote_changed": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rec_minconf_down": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.min_conf"
+   ],
+   "note": "PoC: a genuinely abstained record made to answer by lowering its min_conf, operator expects the real min_conf",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rec_minconf_inf": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "non-finite min_conf",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rec_minconf_nan_anchor": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.min_conf"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rec_minconf_up": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.min_conf"
+   ],
+   "note": "PoC: answered record turned into abstain:low_confidence by raising the record's min_conf",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_code_hash_forged": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.code",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_for_another_document": {
+   "expected": "REJECTED",
+   "failing": [
+    "b.input"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_missing_fields": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_pipeline_hash_forged": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.pipeline",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_rulebook_hash_forged": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.rulebook",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_thresholds_lowered": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.replay"
+   ],
+   "note": "replay uses the operator's thresholds, not the record's",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "record_weights_hash_forged": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "replay_skipped_but_weights_wrong": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights"
+   ],
+   "note": "even with --skip-replay the weights hash must match",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rulebook_file_modified": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.rulebook",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "rulebook_score_edited": {
+   "expected": "REJECTED",
+   "failing": [
+    "g.rulebook_trace",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "schema_wrong": {
+   "expected": "REJECTED",
+   "failing": [
+    "x.structure"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "self_hash_not_refreshed": {
+   "expected": "REJECTED",
+   "failing": [
+    "a.self_hash",
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "span_past_end_of_input": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "span_shifted_by_one": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "thresholds_bool": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.thresholds"
+   ],
+   "note": "operator thresholds must be exactly {item, other}, finite, not bool",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "thresholds_both_bool": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.thresholds"
+   ],
+   "note": "operator thresholds must be exactly {item, other}, finite, not bool",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "thresholds_extra_key": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.thresholds"
+   ],
+   "note": "operator thresholds must be exactly {item, other}, finite, not bool",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "thresholds_infinite": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.thresholds"
+   ],
+   "note": "operator thresholds must be exactly {item, other}, finite, not bool",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "thresholds_string": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.thresholds"
+   ],
+   "note": "operator thresholds must be exactly {item, other}, finite, not bool",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "untampered_record": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "untampered_record_skip_replay_is_not_a_pass": {
+   "expected": "UNREPLAYED",
+   "failing": [],
+   "note": "--skip-replay exits 2 unless --allow-unreplayable",
+   "ok": true,
+   "verdict": "UNREPLAYED"
+  },
+  "untampered_with_train_meta_anchor": {
+   "expected": "VERIFIED",
+   "failing": [],
+   "note": "",
+   "ok": true,
+   "verdict": "VERIFIED"
+  },
+  "value_outside_vocabulary": {
+   "expected": "REJECTED",
+   "failing": [
+    "d.facts",
+    "e.gate",
+    "g.rulebook_trace",
+    "g.decision",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "weights_from_another_checkpoint": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights",
+    "h.replay"
+   ],
+   "note": "m.step1000.npz",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "weights_perturbed_1e-3": {
+   "expected": "REJECTED",
+   "failing": [
+    "c.weights",
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  },
+  "withheld_edited": {
+   "expected": "REJECTED",
+   "failing": [
+    "h.replay"
+   ],
+   "note": "",
+   "ok": true,
+   "verdict": "REJECTED"
+  }
+ },
+ "lying_producer": {
+  "admitted": 1,
+  "candidates": 3,
+  "rejected": [
+   "span_not_input_bytes",
+   "predicate_outside_vocabulary"
+  ],
+  "verdict": "UNREPLAYED",
+  "verdict_with_allow_unreplayable": "VERIFIED"
+ },
+ "other_untampered_records": {
+  "abstained": "VERIFIED",
+  "real": "VERIFIED"
+ },
+ "round2_sample": {
+  "confidence": 0.948812,
+  "decision": {
+   "abstain": "low_confidence",
+   "category": null,
+   "category_if_forced": "probable",
+   "confidence": 0.948812,
+   "min_conf": 0.96
+  },
+  "min_conf": 0.96
+ },
+ "sample": {
+  "decision": {
+   "abstain": null,
+   "category": "probable",
+   "category_if_forced": "probable",
+   "confidence": 0.948812,
+   "min_conf": 0.0
+  },
+  "doc_id": "tpl-106-00041",
+  "n_facts": 16
+ }
+}

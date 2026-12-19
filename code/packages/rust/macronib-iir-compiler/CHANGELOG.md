@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- Test (#21481): the eight-backend identity row used `FACTOR * 7`; NIB00 v1 refuses `*` (`nib.E25-not-in-v1`), so it is now `FACTOR + 7`, the same shape of expansion.
+
 ## 0.1.0
 
 - Compose MacroNib with the generic preprocessor and Nib's existing frontend.

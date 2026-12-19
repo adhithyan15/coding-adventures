@@ -1,5 +1,11 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- Migrated tests from JUnit 5 / kotlin.test to test-bootstrap (L0 runner via a `runTests` task; one suite entry point `TestMain.kt`); wired BUILD/BUILD_windows/settings. Dropped the unused `kotlinx-coroutines-test` dependency; raised the Kotlin plugin to 2.1.20 and the JVM target to 21 to match test-bootstrap-kt.
+
 ## 0.1.0
 
 Initial release. JVM/Kotlin strict-Flux runtime for Mosaic UI's Jetpack Compose emitter per `code/specs/UI33-rewrite-unified-architecture.md`.

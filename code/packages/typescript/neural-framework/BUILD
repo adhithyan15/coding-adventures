@@ -1,6 +1,11 @@
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
 # matrix's own lock installs its dependency-free addon shim without building it.
 # Reference training uses native Matrix arithmetic and never loads the addon.
-(cd ../matrix && npm ci --omit=dev --ignore-scripts)
+# matrix's compiled (CommonJS) entry is built because Node's native runner
+# cannot load matrix's TypeScript source entry (it uses __dirname).
+(cd ../matrix && npm ci --ignore-scripts && npm run build)
 npm ci --ignore-scripts
 npm run build
 npm run test:coverage

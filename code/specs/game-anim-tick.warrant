@@ -1,0 +1,178 @@
+-- GBL-056 / ITEM-29b -- Deterministic Tick-Based 2D Sprite Animation Player & State Machine (`game-anim-tick`).
+--
+-- Warrant document for game-anim-tick (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded clip banks, frame durations,
+-- step-tick bounds, rational integer speed ratios, and state machine capacity
+-- limits (CWE-20 / CWE-190 / CWE-369 / CWE-400 / CWE-835).
+
+warrant game_anim_tick v1
+  error AnimError = ZeroFrameDuration | EmptyClip | TooManyFramesInClip | TooManyClips | TooManyTotalFrames | InvalidClipId | InvalidFrameIndex | StepTicksTooLarge | InvalidSpeedRatio | EventBufferTooSmall | InvalidStateId | EmptyStateMachine | TooManyStates | TooManyTransitions | DuplicateTransition | ArithmeticOverflow | InvalidPlayerState
+
+  model Unit = Bool
+  variant LoopMode = OnceHold | Loop | PingPong
+
+  -- Frame duration must be at least 1 tick and fit in u16 (CWE-835 / CWE-20).
+  model valid_frame_duration(d: Nat) -> Bool = d >= 1 and d <= 65535
+  -- Clip frame count bounded to [1, 256] (CWE-400).
+  model valid_clip_frame_count(n: Nat) -> Bool = n >= 1 and n <= 256
+  -- Bank clip count bounded to MAX_CLIPS = 256 (CWE-400).
+  model valid_bank_clip_count(n: Nat) -> Bool = n <= 256
+  -- Bank total frames bounded to MAX_TOTAL_FRAMES = 16_384 (CWE-400).
+  model valid_bank_total_frames(n: Nat) -> Bool = n <= 16384
+  -- Simulation delta ticks per step bounded to MAX_STEP_TICKS = 10_000 (CWE-835).
+  model valid_step_ticks(t: Nat) -> Bool = t <= 10000
+  -- Rational speed num/den each bounded to [1, 16] (CWE-369 / CWE-20).
+  model valid_speed_ratio(num: Nat, den: Nat) -> Bool = num >= 1 and num <= 16 and den >= 1 and den <= 16
+  -- State machine state count bounded to [1, MAX_STATES = 64] (CWE-400).
+  model valid_state_count(n: Nat) -> Bool = n >= 1 and n <= 64
+  -- State machine transition count bounded to MAX_TRANSITIONS = 256 (CWE-400).
+  model valid_transition_count(n: Nat) -> Bool = n <= 256
+
+  op validate_frame_duration(duration_ticks: Nat) -> Result<Unit, AnimError>
+  op validate_clip_frame_count(frame_count: Nat) -> Result<Unit, AnimError>
+  op validate_bank_clip_count(clip_count: Nat) -> Result<Unit, AnimError>
+  op validate_bank_total_frames(total_frames: Nat) -> Result<Unit, AnimError>
+  op validate_step_ticks(delta_ticks: Nat) -> Result<Unit, AnimError>
+  op validate_speed_ratio(speed_num: Nat, speed_den: Nat) -> Result<Unit, AnimError>
+  op validate_state_count(state_count: Nat) -> Result<Unit, AnimError>
+  op validate_transition_count(transition_count: Nat) -> Result<Unit, AnimError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_frame_duration:
+    duration_ticks public
+  labels validate_clip_frame_count:
+    frame_count public
+  labels validate_bank_clip_count:
+    clip_count public
+  labels validate_bank_total_frames:
+    total_frames public
+  labels validate_step_ticks:
+    delta_ticks public
+  labels validate_speed_ratio:
+    speed_num public
+    speed_den public
+  labels validate_state_count:
+    state_count public
+  labels validate_transition_count:
+    transition_count public
+
+  input validate_frame_duration.duration_ticks:
+    hostile
+    ensures no_panic, terminates
+  input validate_clip_frame_count.frame_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_bank_clip_count.clip_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_bank_total_frames.total_frames:
+    hostile
+    ensures no_panic, terminates
+  input validate_step_ticks.delta_ticks:
+    hostile
+    ensures no_panic, terminates
+  input validate_speed_ratio.speed_num:
+    hostile
+    ensures no_panic, terminates
+  input validate_speed_ratio.speed_den:
+    hostile
+    ensures no_panic, terminates
+  input validate_state_count.state_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_transition_count.transition_count:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_frame_duration:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_clip_frame_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_bank_clip_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_bank_total_frames:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_step_ticks:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_speed_ratio:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_state_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_transition_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example duration_min:
+    validate_frame_duration(1) == Ok(true)
+  example duration_zero:
+    validate_frame_duration(0) == Err(AnimError.ZeroFrameDuration)
+  example clip_frames_empty:
+    validate_clip_frame_count(0) == Err(AnimError.EmptyClip)
+  example clip_frames_max:
+    validate_clip_frame_count(256) == Ok(true)
+  example clip_frames_over:
+    validate_clip_frame_count(257) == Err(AnimError.TooManyFramesInClip)
+  example bank_clips_max:
+    validate_bank_clip_count(256) == Ok(true)
+  example bank_clips_over:
+    validate_bank_clip_count(257) == Err(AnimError.TooManyClips)
+  example bank_total_max:
+    validate_bank_total_frames(16384) == Ok(true)
+  example bank_total_over:
+    validate_bank_total_frames(16385) == Err(AnimError.TooManyTotalFrames)
+  example step_ticks_max:
+    validate_step_ticks(10000) == Ok(true)
+  example step_ticks_over:
+    validate_step_ticks(10001) == Err(AnimError.StepTicksTooLarge)
+  example speed_half:
+    validate_speed_ratio(1, 2) == Ok(true)
+  example speed_zero_den:
+    validate_speed_ratio(1, 0) == Err(AnimError.InvalidSpeedRatio)
+  example speed_over:
+    validate_speed_ratio(17, 1) == Err(AnimError.InvalidSpeedRatio)
+  example state_count_zero:
+    validate_state_count(0) == Err(AnimError.EmptyStateMachine)
+  example state_count_max:
+    validate_state_count(64) == Ok(true)
+  example state_count_over:
+    validate_state_count(65) == Err(AnimError.TooManyStates)
+  example transition_count_max:
+    validate_transition_count(256) == Ok(true)
+  example transition_count_over:
+    validate_transition_count(257) == Err(AnimError.TooManyTransitions)
+
+  claim validate_frame_duration_agrees:
+    forall d: Nat. validate_frame_duration(d) == (if valid_frame_duration(d) then Ok(true) else Err(AnimError.ZeroFrameDuration))
+  claim validate_clip_frame_count_agrees:
+    forall n: Nat. validate_clip_frame_count(n) == (if n == 0 then Err(AnimError.EmptyClip) else if n > 256 then Err(AnimError.TooManyFramesInClip) else Ok(true))
+  claim validate_bank_clip_count_agrees:
+    forall n: Nat. validate_bank_clip_count(n) == (if valid_bank_clip_count(n) then Ok(true) else Err(AnimError.TooManyClips))
+  claim validate_bank_total_frames_agrees:
+    forall n: Nat. validate_bank_total_frames(n) == (if valid_bank_total_frames(n) then Ok(true) else Err(AnimError.TooManyTotalFrames))
+  claim validate_step_ticks_agrees:
+    forall t: Nat. validate_step_ticks(t) == (if valid_step_ticks(t) then Ok(true) else Err(AnimError.StepTicksTooLarge))
+  claim validate_speed_ratio_agrees:
+    forall num: Nat, den: Nat. validate_speed_ratio(num, den) == (if valid_speed_ratio(num, den) then Ok(true) else Err(AnimError.InvalidSpeedRatio))
+  claim validate_state_count_agrees:
+    forall n: Nat. validate_state_count(n) == (if n == 0 then Err(AnimError.EmptyStateMachine) else if n > 64 then Err(AnimError.TooManyStates) else Ok(true))
+  claim validate_transition_count_agrees:
+    forall n: Nat. validate_transition_count(n) == (if valid_transition_count(n) then Ok(true) else Err(AnimError.TooManyTransitions))

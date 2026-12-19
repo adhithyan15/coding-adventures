@@ -1,0 +1,15 @@
+static r0: u8 = 0;
+static r1: u8 = 0;
+static r2: u8 = 0;
+static r3: u8 = 0;
+static r4: u8 = 0;
+static r5: u8 = 0;
+fn main() -> u8 {
+    let x1: u8 = 0; r0 = ~x1;
+    let x2: u8 = 1; r1 = ~x2;
+    let x3: u8 = 127; r2 = ~x3;
+    let x4: u8 = 128; r3 = ~x4;
+    let x5: u8 = 254; r4 = ~x5;
+    let x6: u8 = 255; r5 = ~x6;
+    return 0;
+}

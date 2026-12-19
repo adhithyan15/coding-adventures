@@ -1,3 +1,7 @@
+import org.gradle.testing.jacoco.plugins.JacocoTaskExtension
+import org.gradle.testing.jacoco.tasks.JacocoCoverageVerification
+import org.gradle.testing.jacoco.tasks.JacocoReport
+
 // build.gradle.kts — Gradle build for the Java mini-sqlite Level 1.
 //
 // IMPORTANT: `layout.buildDirectory` MUST come before the `plugins` block on
@@ -42,38 +46,58 @@ dependencies {
     implementation(files("../sql-codegen/gradle-build/libs/coding-adventures-sql-codegen-0.1.0.jar"))
     implementation(files("../sql-vm/gradle-build/libs/coding-adventures-sql-vm-0.1.0.jar"))
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
-}
-
-tasks.test {
-    useJUnitPlatform()
-    finalizedBy(tasks.jacocoTestReport)
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
 }
 
 jacoco {
     toolVersion = "0.8.12"
 }
 
-tasks.jacocoTestReport {
-    dependsOn(tasks.test)
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.minisqlite.MiniSqliteAllTests")
+    outputs.upToDateWhen { false }
+}
+
+// Coverage is measured on the runTests JavaExec (the suite's real runner),
+// not on the disabled Gradle `test` task.
+jacoco.applyTo(runTests.get())
+runTests.configure {
+    extensions.configure<JacocoTaskExtension> {
+        destinationFile = layout.buildDirectory.file("jacoco/runTests.exec").get().asFile
+    }
+}
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
+}
+
+val jacocoRunTestsReport = tasks.register<JacocoReport>("jacocoRunTestsReport") {
+    group = "verification"
+    dependsOn(runTests)
+    executionData(runTests)
+    sourceSets(sourceSets["main"])
+    classDirectories.setFrom(sourceSets["main"].output)
     reports {
         xml.required.set(true)
         html.required.set(true)
     }
 }
 
-tasks.jacocoTestCoverageVerification {
-    dependsOn(tasks.jacocoTestReport)
-
-    // Exclude the Level-0 MiniSqlite class from coverage enforcement.
-    // Only Level-1 classes (MiniSqliteConnection, SqlTextParser) are in scope.
-    classDirectories.setFrom(
-        files(classDirectories.files.map { fileTree(it) {
-            exclude("**/MiniSqlite.class", "**/MiniSqlite\$*.class")
-        }})
-    )
-
+val jacocoRunTestsCoverageVerification = tasks.register<JacocoCoverageVerification>(
+    "jacocoRunTestsCoverageVerification"
+) {
+    group = "verification"
+    dependsOn(jacocoRunTestsReport)
+    executionData(runTests)
+    sourceDirectories.setFrom(sourceSets["main"].allSource.srcDirs)
+    classDirectories.setFrom(sourceSets["main"].output.classesDirs.asFileTree.matching {
+        exclude("**/MiniSqlite.class", "**/MiniSqlite$*.class")
+    })
     violationRules {
         rule {
             limit {
@@ -86,5 +110,5 @@ tasks.jacocoTestCoverageVerification {
 }
 
 tasks.named("check") {
-    dependsOn(tasks.jacocoTestCoverageVerification)
+    dependsOn(jacocoRunTestsCoverageVerification)
 }

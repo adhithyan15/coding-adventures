@@ -1,6 +1,8 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-use coding_adventures_nib_parser::parse_nib;
+use coding_adventures_nib_lexer::try_tokenize_nib;
+use coding_adventures_nib_parser::parse_nib_tokens;
+use lexer::token::Token;
 use parser::grammar_parser::{ASTNodeOrToken, GrammarASTNode};
 use type_checker_protocol::{TypeCheckResult, TypeErrorDiagnostic};
 
@@ -19,29 +21,118 @@ pub struct TypedAst {
     pub types: HashMap<usize, NibType>,
 }
 
+/// Check Nib source text: lex, scan for the forms NIB00 v1 excludes, parse,
+/// then type-check.  Every failure is a clean diagnostic, never a panic.
+///
+/// The order is the order NIB00 N13 gives for the three refusal families that
+/// compete over a token stream:
+///
+/// 1. a **lexical** error (a stray character, a bad byte) is
+///    `nib.E26-syntax` and wins over everything;
+/// 2. a program that parses goes to [`check`], whose first act is the closed
+///    `nib.E25-not-in-v1` scan of the tree;
+/// 3. a program that does not parse is scanned for E25 on its token stream
+///    first, so E25 wins over a *syntax* error (`return 2 *;` is E25, not
+///    E26); any other syntax error is `nib.E26-syntax`.
 pub fn check_source(source: &str) -> TypeCheckResult<TypedAst> {
-    match parse_nib(source) {
-        Ok(ast) => check(ast),
-        Err(err) => TypeCheckResult {
-            typed_ast: TypedAst {
-                root: GrammarASTNode {
-                    rule_name: "program".to_string(),
-                    children: vec![],
-                    start_line: None,
-                    start_column: None,
-                    end_line: None,
-                    end_column: None,
-                },
-                types: HashMap::new(),
+    let refusal = |message: String, line: usize, column: usize| TypeCheckResult {
+        typed_ast: TypedAst {
+            root: GrammarASTNode {
+                rule_name: "program".to_string(),
+                children: vec![],
+                start_line: None,
+                start_column: None,
+                end_line: None,
+                end_column: None,
             },
-            errors: vec![TypeErrorDiagnostic {
-                message: err.to_string(),
-                line: err.token.line,
-                column: err.token.column,
-            }],
-            ok: false,
+            types: HashMap::new(),
+        },
+        errors: vec![TypeErrorDiagnostic {
+            message,
+            line,
+            column,
+        }],
+        ok: false,
+    };
+    let tokens = match try_tokenize_nib(source) {
+        Ok(tokens) => tokens,
+        Err(err) => {
+            return refusal(
+                format!("{E26}: lexical error: {}", err.message),
+                err.line,
+                err.column,
+            )
+        }
+    };
+    // A program that parses is scanned for E25 on its tree (inside `check`),
+    // which keeps the full typed tree for the caller.  Only a program that
+    // does NOT parse needs the token scan: `return 2 *;` is E25, not E26.
+    let scan = tokens.clone();
+    match parse_nib_tokens(tokens) {
+        Ok(ast) => check(ast),
+        Err(err) => match first_not_in_v1_token(&scan) {
+            Some((what, token)) => refusal(
+                format!("{E25}: {what} is not in Nib v1"),
+                token.line,
+                token.column,
+            ),
+            None => {
+                // NIB00 E27: the parser's own nesting guard is the
+                // "implementation limit" refusal, not a syntax error.
+                // `return ((((...0...))));` a million deep must be the
+                // correct answer or `nib.E27-limit`.  The parser marks that
+                // refusal with a structured flag, so the id never depends on
+                // the wording of its message.
+                let id = if err.is_depth_exceeded() { E27 } else { E26 };
+                refusal(format!("{id}: {err}"), err.token.line, err.token.column)
+            }
         },
     }
+}
+
+/// NIB00 N13, decided on the token stream.  The E25 list is closed; it is
+/// exactly these three things and nothing else:
+///
+/// 1. the keyword `while` at the start of a statement (the previous token is
+///    `{`, `;` or `}`, at brace depth 1 or more): `{ while n < 3 { } }`;
+/// 2. any `*`, `/` or `%` token (there are no block comments, so `/* x */` is
+///    `/` then `*`): `return 2 * 3;`;
+/// 3. the token `let`, then the name `mut`, then another name:
+///    `let mut n: u8 = 0;` (but `let mut: u8 = 1;` is valid Nib).
+///
+/// `while` anywhere else (`let while: u8 = 1;`) is not E25: it is a reserved
+/// word and a syntax error, E26.
+fn first_not_in_v1_token(tokens: &[Token]) -> Option<(&'static str, &Token)> {
+    let mut depth: i64 = 0;
+    for (i, token) in tokens.iter().enumerate() {
+        let kind = token.effective_type_name();
+        match token.value.as_str() {
+            "{" => depth += 1,
+            "}" => depth -= 1,
+            _ => {}
+        }
+        if matches!(kind, "STAR" | "SLASH" | "PERCENT") {
+            return Some(("the operator `*`, `/` or `%`", token));
+        }
+        if token.value == "while" && depth >= 1 {
+            let at_statement_start =
+                i > 0 && matches!(tokens[i - 1].value.as_str(), "{" | ";" | "}");
+            if at_statement_start {
+                return Some(("`while`", token));
+            }
+        }
+        if token.value == "let" {
+            let is_name = |t: Option<&Token>, text: Option<&str>| {
+                t.is_some_and(|t| {
+                    t.effective_type_name() == "NAME" && text.is_none_or(|x| t.value == x)
+                })
+            };
+            if is_name(tokens.get(i + 1), Some("mut")) && is_name(tokens.get(i + 2), None) {
+                return Some(("`let mut`", token));
+            }
+        }
+    }
+    None
 }
 
 pub fn check(root: GrammarASTNode) -> TypeCheckResult<TypedAst> {
@@ -51,6 +142,8 @@ pub fn check(root: GrammarASTNode) -> TypeCheckResult<TypedAst> {
         consts: HashMap::new(),
         statics: HashMap::new(),
         fns: HashMap::new(),
+        kinds: HashMap::new(),
+        scopes: Vec::new(),
     };
     checker.check_program(&root);
     let ok = checker.errors.is_empty();
@@ -77,39 +170,278 @@ struct Checker {
     /// hint and a u8 subtraction going below zero produced -10 instead of
     /// 246 (#21502).
     fns: HashMap<String, (Vec<NibType>, Option<NibType>)>,
+    /// The locals currently in scope and what kind each is.  A name absent
+    /// here is a global (`const` or `static`) or unknown.  NIB00 N7: a `const`
+    /// cannot be assigned (E13) and a `for` variable cannot be assigned (E14),
+    /// but a local that *hides* a `const` is an ordinary assignable local.
+    kinds: HashMap<String, LocalKind>,
+    /// The block scopes being walked, innermost last.  NIB00 N7: the same name
+    /// twice in one scope is `nib.E12-duplicate-local`, while an inner block
+    /// may hide an outer name (shadowing across scopes is allowed).
+    scopes: Vec<Scope>,
+}
+
+/// What kind of local a name is (NIB00 N7).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum LocalKind {
+    /// A `let` or a parameter: assignable.
+    Var,
+    /// A `for` variable: read-only (E14).
+    Loop,
+}
+
+/// One block scope: the names it declared, and what each one hid, so leaving
+/// the block restores the outer meaning of the name.
+#[derive(Default)]
+struct Scope {
+    names: HashSet<String>,
+    hidden: Vec<(String, Option<LocalKind>)>,
 }
 
 impl Checker {
     fn check_program(&mut self, root: &GrammarASTNode) {
+        // Each phase is a family of NIB00 rules.  Only the FIRST refusal is
+        // kept.  A duplicate global name ends the check at once: the names
+        // are ambiguous, so what follows would only be consequences, and a
+        // flood of duplicates must not cost a body check each.
+        //
+        // E25 does NOT stop the walk: it is the first refusal, so it is the
+        // one reported, but the typing pass still runs so the caller gets a
+        // fully typed tree (the IR lowering's own backstop for `*` and
+        // `while` is tested against it).
+        self.refuse_not_in_v1(root);
         self.collect_function_signatures(root);
         self.collect_const_declarations(root);
         self.collect_static_declarations(root);
+        if self.refuse_duplicate_globals(root) {
+            return;
+        }
+        self.check_entry_point(root);
+        self.check_static_ram(root);
+        // N17 (14b): E28 is a property of the tree's shape, so it is decided
+        // before any typing, after the program-level refusals above (the same
+        // slot nib-semantics gives it).
+        // N15: a reserved word used as a name is a *syntax* error in the
+        // oracle, decided before every other rule, so it is scanned for first.
+        self.refuse_reserved_names(root);
+        self.refuse_mixed_precedence(root);
         self.check_global_initializers(root);
         for decl in child_nodes(root) {
-            if decl.rule_name == "fn_decl" {
-                self.check_function(decl);
-            } else if decl.rule_name == "top_decl" {
-                if let Some(inner) = child_nodes(decl).first() {
-                    if inner.rule_name == "fn_decl" {
-                        self.check_function(inner);
+            if let Some(fn_decl) = fn_decl_node(decl) {
+                self.check_function(fn_decl);
+            }
+        }
+    }
+
+    /// NIB00 N15: `break continue u4 u8 bcd bool` used as a name anywhere
+    /// (a declaration, a parameter, a use, a call) is `nib.E26-syntax`.  The
+    /// lexer hands them over as NAME tokens; the `type` rule's own keywords are
+    /// skipped.  Run before E28 so `let bool: u4 = lo(1 + 2 & 3);` is E26, as in
+    /// nib-semantics, where it is a parse error.
+    fn refuse_reserved_names(&mut self, root: &GrammarASTNode) {
+        let mut stack = vec![root];
+        while let Some(node) = stack.pop() {
+            if node.rule_name == "type" {
+                continue;
+            }
+            for child in &node.children {
+                if let ASTNodeOrToken::Token(t) = child {
+                    if t.effective_type_name() == "NAME" && is_reserved_name(&t.value) {
+                        self.error(format!("{E26}: `{}` is a reserved word", t.value), node);
+                        return;
                     }
                 }
+            }
+            stack.extend(child_nodes(node).into_iter().rev());
+        }
+    }
+
+    /// NIB00 N17 (14b): `nib.E28-mixed-precedence`.
+    ///
+    /// A chain of the additive, shift or bitwise level is refused when one of
+    /// its operands is an *unparenthesised* operator of a *different* one of
+    /// the three levels.  Nib's bitwise operators bind tighter than `+`
+    /// (unlike C), so `a + b & c` is `a + (b & c)`, which most readers
+    /// misread; the refusal costs one pair of parentheses.
+    ///
+    /// ```text
+    /// a + b & c        // E28: bitwise operand of +
+    /// a << 1 + b       // E28: shift operand of +
+    /// (a + b) & c      // accepted: the operand is parenthesised
+    /// a & b | c        // accepted: one level, left-associative
+    /// ~a & b           // accepted: `~` is not a binary level
+    /// a + b < c & d    // accepted: `<` is the parent of both, not one of the three
+    /// ```
+    ///
+    /// The whole tree is walked (dead code, initialisers and `for` bounds
+    /// included), with an explicit stack so a deep tree cannot overflow it.
+    fn refuse_mixed_precedence(&mut self, root: &GrammarASTNode) {
+        let mut stack = vec![root];
+        while let Some(node) = stack.pop() {
+            // A chain node with no operator token is a pure wrapper (the
+            // grammar nests one rule per level); only a real operator counts.
+            let has_operator = node
+                .children
+                .iter()
+                .any(|c| matches!(c, ASTNodeOrToken::Token(_)));
+            if let Some(level) = mixable_level(&node.rule_name).filter(|_| has_operator) {
+                if child_nodes(node)
+                    .into_iter()
+                    .any(|operand| operand_level(operand).is_some_and(|l| l != level))
+                {
+                    self.error(
+                        format!(
+                            "{E28}: operators of the additive, shift and bitwise levels \
+                             cannot be mixed without parentheses"
+                        ),
+                        node,
+                    );
+                    return;
+                }
+            }
+            // Reverse so the first child is popped first: the first violation
+            // in source order is the one reported.
+            stack.extend(child_nodes(node).into_iter().rev());
+        }
+    }
+
+    /// NIB00 N13 on the syntax tree, for callers that parsed the source
+    /// themselves ([`check_source`] already scanned the token stream): a
+    /// `while` statement, or a `*`, `/` or `%` operator, is
+    /// `nib.E25-not-in-v1`.
+    ///
+    /// ```text
+    /// while n < 3 { n = n + 1; }     // E25
+    /// return 2 * 3;                  // E25
+    /// ```
+    fn refuse_not_in_v1(&mut self, node: &GrammarASTNode) {
+        if !self.errors.is_empty() {
+            return;
+        }
+        if node.rule_name == "while_stmt" {
+            self.error(format!("{E25}: `while` is not in Nib v1"), node);
+            return;
+        }
+        if node.rule_name == "mul_expr"
+            && node.children.iter().any(|c| match c {
+                ASTNodeOrToken::Token(t) => {
+                    matches!(t.effective_type_name(), "STAR" | "SLASH" | "PERCENT")
+                }
+                ASTNodeOrToken::Node(_) => false,
+            })
+        {
+            self.error(
+                format!("{E25}: the operator `*`, `/` or `%` is not in Nib v1"),
+                node,
+            );
+            return;
+        }
+        for child in child_nodes(node) {
+            self.refuse_not_in_v1(child);
+        }
+    }
+
+    /// NIB00 N7 "global namespace": every `fn`, `const` and `static` name lives
+    /// in one namespace, and two declarations of one name, of any kinds, are
+    /// `nib.E11-duplicate-global`.  (This covers two `main`s, N11.)
+    ///
+    /// ```text
+    /// fn f() { }  fn f() { }                 // E11
+    /// const A: u8 = 1;  static A: u8 = 2;    // E11
+    /// ```
+    ///
+    /// One hash-set pass, so 20,000 copies of one function are refused after
+    /// the second declaration without any quadratic work.
+    fn refuse_duplicate_globals(&mut self, root: &GrammarASTNode) -> bool {
+        let mut seen: HashSet<String> = HashSet::new();
+        for decl in child_nodes(root) {
+            let node = fn_decl_node(decl)
+                .or_else(|| const_decl_node(decl))
+                .or_else(|| static_decl_node(decl));
+            let Some(node) = node else { continue };
+            let Some(name) = first_name(node) else {
+                continue;
+            };
+            // N17 (14a): the four built-ins occupy the global function
+            // namespace, so a `fn`, `const` or `static` named like one is a
+            // duplicate of a declaration that is "already there".
+            if is_builtin_name(&name) {
+                self.error(
+                    format!("{E11}: `{name}` is a built-in function and cannot be declared"),
+                    node,
+                );
+                return true;
+            }
+            if !seen.insert(name.clone()) {
+                self.error(format!("{E11}: `{name}` is declared more than once"), node);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// NIB00 N11: a program declares exactly one `main` (none is
+    /// `nib.E20-no-main`, which covers the empty program) and `main` takes no
+    /// parameters (`nib.E21-main-signature`).  Two `main`s were already E11.
+    fn check_entry_point(&mut self, root: &GrammarASTNode) {
+        let main = child_nodes(root)
+            .into_iter()
+            .filter_map(fn_decl_node)
+            .find(|f| first_name(f).as_deref() == Some("main"));
+        match main {
+            None => self.error(format!("{E20}: the program has no `main`"), root),
+            Some(main) => {
+                if child_nodes(main)
+                    .iter()
+                    .any(|c| c.rule_name == "param_list")
+                {
+                    self.error(format!("{E21}: `main` takes no parameters"), main);
+                }
+            }
+        }
+    }
+
+    /// NIB00 N12 and invariant 2: statics may total at most 256 nibbles
+    /// (128 bytes), counted `u4` 1, `u8` 2, `bcd` 1, `bool` 1; more is
+    /// `nib.E17-static-ram`.  (The earlier 160-byte figure is withdrawn: it
+    /// counted the status characters, which are not general storage.)
+    ///
+    /// ```text
+    /// static s0: u8 = 0;  ...  static s128: u8 = 0;   // 258 nibbles: E17
+    /// ```
+    fn check_static_ram(&mut self, root: &GrammarASTNode) {
+        let mut nibbles: usize = 0;
+        for decl in child_nodes(root) {
+            let Some(static_decl) = static_decl_node(decl) else {
+                continue;
+            };
+            let ty = child_nodes(static_decl)
+                .into_iter()
+                .find(|node| node.rule_name == "type")
+                .and_then(parse_type);
+            nibbles += match ty {
+                Some(NibType::U8) => 2,
+                _ => 1,
+            };
+            if nibbles > STATIC_RAM_NIBBLES {
+                self.error(
+                    format!(
+                        "{E17}: statics need more than {STATIC_RAM_NIBBLES} nibbles \
+                         ({} bytes) of RAM",
+                        STATIC_RAM_NIBBLES / 2
+                    ),
+                    static_decl,
+                );
+                return;
             }
         }
     }
 
     fn collect_function_signatures(&mut self, root: &GrammarASTNode) {
         for decl in child_nodes(root) {
-            let fn_decl = if decl.rule_name == "fn_decl" {
-                Some(decl)
-            } else if decl.rule_name == "top_decl" {
-                child_nodes(decl)
-                    .into_iter()
-                    .find(|inner| inner.rule_name == "fn_decl")
-            } else {
-                None
+            let Some(fn_decl) = fn_decl_node(decl) else {
+                continue;
             };
-            let Some(fn_decl) = fn_decl else { continue };
             let Some(name) = first_name(fn_decl) else {
                 continue;
             };
@@ -266,9 +598,13 @@ impl Checker {
     fn check_function(&mut self, fn_decl: &GrammarASTNode) {
         let mut env = self.consts.clone();
         env.extend(self.statics.clone());
+        // NIB00 N7: parameters live in the function's outermost block scope,
+        // the same scope as the body's top-level `let`s.
+        self.push_scope();
         // Seed the env with the parameters' declared types so their uses type.
         for (name, ty) in extract_params(fn_decl) {
             self.reject_function_name_local(&name, fn_decl);
+            self.declare_local(&name, LocalKind::Var, fn_decl);
             env.insert(name, ty);
         }
         // The declared return type is the context for every `return <expr>`.
@@ -281,6 +617,59 @@ impl Checker {
             .find(|node| node.rule_name == "block")
         {
             self.check_block(block, &mut env, ret_ty.as_ref());
+            // NIB00 N10 "missing return": a function with a return type must
+            // return on every path.
+            //
+            //     fn f(a: u8) -> u8 { if a > 1 { return 1; } }   // E06
+            if ret_ty.is_some() && !block_definitely_returns(block) {
+                self.error(
+                    format!(
+                        "{E06}: `{}` does not return a value on every path",
+                        first_name(fn_decl).unwrap_or_default()
+                    ),
+                    fn_decl,
+                );
+            }
+        }
+        self.pop_scope();
+    }
+
+    /// Open a block scope (NIB00 N7).
+    fn push_scope(&mut self) {
+        self.scopes.push(Scope::default());
+    }
+
+    /// Close the innermost block scope and give back every name it hid.
+    fn pop_scope(&mut self) {
+        if let Some(scope) = self.scopes.pop() {
+            for (name, previous) in scope.hidden.into_iter().rev() {
+                match previous {
+                    Some(kind) => self.kinds.insert(name, kind),
+                    None => self.kinds.remove(&name),
+                };
+            }
+        }
+    }
+
+    /// Declare a local in the innermost scope.  The same name twice in one
+    /// scope is `nib.E12-duplicate-local` (N7): two `let`s, a `let` named like
+    /// a parameter, two parameters, or a `let` in a `for` body named like the
+    /// `for` variable.  A name in an *outer* scope is merely hidden.
+    fn declare_local(&mut self, name: &str, kind: LocalKind, node: &GrammarASTNode) {
+        let fresh = self
+            .scopes
+            .last_mut()
+            .is_none_or(|scope| scope.names.insert(name.to_string()));
+        if !fresh {
+            self.error(
+                format!("{E12}: `{name}` is already declared in this scope"),
+                node,
+            );
+            return;
+        }
+        let previous = self.kinds.insert(name.to_string(), kind);
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.hidden.push((name.to_string(), previous));
         }
     }
 
@@ -292,7 +681,8 @@ impl Checker {
             self.error(format!("{E26}: `{name}` is a reserved word"), node);
             return;
         }
-        if self.fns.contains_key(name) {
+        // N17 (14a): the built-ins are functions of the same namespace.
+        if self.fns.contains_key(name) || is_builtin_name(name) {
             self.error(
                 format!("{E12}: local `{name}` shadows the function `{name}`"),
                 node,
@@ -326,7 +716,14 @@ impl Checker {
         match stmt.rule_name.as_str() {
             "let_stmt" => {
                 let name = first_name(stmt).unwrap_or_else(|| "<unknown>".to_string());
-                self.reject_function_name_local(&name, stmt);
+                // N15: a reserved word is a syntax error and wins; the clash
+                // with a function name is decided AFTER the initialiser, as
+                // nib-semantics does (the name is declared at the END of its
+                // own statement, N7), so `let hi: u4 = x >> 4;` with `x: u8`
+                // is E02 (the initialiser), not E12.
+                if is_reserved_name(&name) {
+                    self.error(format!("{E26}: `{name}` is a reserved word"), stmt);
+                }
                 let declared = child_nodes(stmt)
                     .into_iter()
                     .find(|node| node.rule_name == "type")
@@ -343,6 +740,10 @@ impl Checker {
                         Want::Value(declared.clone(), E02, format!("let `{name}`")),
                     );
                 }
+                // The name is visible from the END of its own statement
+                // (N7), so it is declared after the initialiser is typed.
+                self.reject_function_name_local(&name, stmt);
+                self.declare_local(&name, LocalKind::Var, stmt);
                 env.insert(name, declared);
             }
             "assign_stmt" => {
@@ -350,6 +751,28 @@ impl Checker {
                 if is_reserved_name(&name) {
                     self.error(format!("{E26}: `{name}` is a reserved word"), stmt);
                     return;
+                }
+                // N7: a `for` variable and a `const` cannot be assigned.  A
+                // local that hides a `const` is an ordinary local.
+                //
+                //     for i: u8 in 0..3 { i = 1; }       // E14
+                //     const K: u8 = 1;  ...  K = 2;      // E13
+                match self.kinds.get(&name) {
+                    Some(LocalKind::Loop) => {
+                        self.error(
+                            format!("{E14}: the `for` variable `{name}` cannot be assigned"),
+                            stmt,
+                        );
+                        return;
+                    }
+                    None if self.consts.contains_key(&name) => {
+                        self.error(
+                            format!("{E13}: the `const` `{name}` cannot be assigned"),
+                            stmt,
+                        );
+                        return;
+                    }
+                    _ => {}
                 }
                 let expr = child_nodes(stmt)
                     .into_iter()
@@ -385,7 +808,12 @@ impl Checker {
                 // declared type is the context for both range bounds and is in
                 // scope for the body.
                 let var = first_name(stmt).unwrap_or_else(|| "<loopvar>".to_string());
-                self.reject_function_name_local(&var, stmt);
+                // N15 first (a reserved word is a syntax error); the clash with
+                // a function name is decided after the bounds, as in
+                // nib-semantics (the variable is declared in the body's scope).
+                if is_reserved_name(&var) {
+                    self.error(format!("{E26}: `{var}` is a reserved word"), stmt);
+                }
                 let var_ty = child_nodes(stmt)
                     .into_iter()
                     .find(|node| node.rule_name == "type")
@@ -411,22 +839,35 @@ impl Checker {
                         env,
                         Want::Value(var_ty.clone(), E02, format!("for bound of `{var}`")),
                     );
+                    // N8: a bound must be a constant expression.  Typing
+                    // came first, so a bound that is ALSO ill-typed keeps
+                    // its type refusal (only the first refusal is kept).
+                    self.refuse_nonconst_bound(bound, &var);
                 }
+                self.reject_function_name_local(&var, stmt);
                 let mut body_env = env.clone();
-                body_env.insert(var, var_ty);
+                body_env.insert(var.clone(), var_ty);
                 if let Some(body) = child_nodes(stmt)
                     .into_iter()
                     .find(|node| node.rule_name == "block")
                 {
+                    // N7: the `for` variable is in the TOP scope of its own
+                    // body, next to the body's top-level `let`s.
+                    self.push_scope();
+                    self.declare_local(&var, LocalKind::Loop, stmt);
                     self.check_block(body, &mut body_env, ret_ty);
+                    self.pop_scope();
                 }
             }
             "if_stmt" | "while_stmt" => {
                 // Recurse into branch blocks so their statements are typed too.
                 for child in child_nodes(stmt) {
                     if child.rule_name == "block" {
+                        // `if` and `else` bodies are new blocks (N7).
                         let mut branch_env = env.clone();
+                        self.push_scope();
                         self.check_block(child, &mut branch_env, ret_ty);
+                        self.pop_scope();
                     } else if child.rule_name == "expr" {
                         // The condition is a boolean predicate (E04).
                         self.infer_expr(
@@ -448,6 +889,56 @@ impl Checker {
             }
             _ => {}
         }
+    }
+
+    /// NIB00 N8: a `for` bound must be a constant expression, built from
+    /// literals and `const`s.  A bound that mentions a parameter, a `let`, a
+    /// `for` variable, a `static` or a call is `nib.E18-for-bound-nonconst`
+    /// (invariant 5: loop bounds are compile-time constants so the trip count
+    /// is known).
+    ///
+    /// ```text
+    /// let n: u8 = 3;  for i: u8 in 0..n { }     // E18 (a `let`)
+    /// for i: u8 in 0..g() { }                   // E18 (a call)
+    /// ```
+    ///
+    /// A name that resolves to nothing is left to the typing pass (E09).
+    fn refuse_nonconst_bound(&mut self, bound: &GrammarASTNode, var: &str) {
+        if !self.errors.is_empty() {
+            return;
+        }
+        if let Some((what, node)) = self.first_nonconst(bound) {
+            self.error(
+                format!("{E18}: the bound of `for {var}` is not a constant expression ({what})"),
+                node,
+            );
+        }
+    }
+
+    fn first_nonconst<'n>(&self, node: &'n GrammarASTNode) -> Option<(String, &'n GrammarASTNode)> {
+        if node.rule_name == "call_expr" {
+            return Some(("a call".to_string(), node));
+        }
+        if node.rule_name == "primary" {
+            let name = node.children.iter().find_map(|c| match c {
+                ASTNodeOrToken::Token(t) if t.effective_type_name() == "NAME" => {
+                    Some(t.value.as_str())
+                }
+                _ => None,
+            });
+            if let Some(name) = name {
+                if self.kinds.contains_key(name) {
+                    return Some((format!("`{name}` is a local"), node));
+                }
+                if self.statics.contains_key(name) && !self.consts.contains_key(name) {
+                    return Some((format!("`{name}` is a static"), node));
+                }
+                return None;
+            }
+        }
+        child_nodes(node)
+            .into_iter()
+            .find_map(|child| self.first_nonconst(child))
     }
 
     // ------------------------------------------------------------------
@@ -814,14 +1305,15 @@ impl Checker {
             })
             .unwrap_or_default();
 
-        // `print(x)` is the compiler's one built-in (a void call).
-        if name == "print" && !self.fns.contains_key("print") {
-            for arg in args {
-                self.infer_expr(arg, env, Want::Any);
-            }
-            return Side::Typed(NibType::Void);
-        }
-        let Some((params, ret)) = self.fns.get(&name).cloned() else {
+        // NIB00 N10/N13: `print` is not a Nib construct, so `print(x)` is an
+        // ordinary unknown function (E10) like any other undeclared name.
+        //
+        // N17 (14a): `lo hi widen digit` are looked up first.  No user
+        // function can share their names (E11), so the order is not
+        // observable; they follow the ordinary call rules (arity E07,
+        // argument type E08, literal range E01) with their fixed signatures.
+        let signature = builtin_signature(&name).or_else(|| self.fns.get(&name).cloned());
+        let Some((params, ret)) = signature else {
             self.error(format!("{E10}: unknown function `{name}`"), node);
             for arg in args {
                 self.infer_expr(arg, env, Want::Any);
@@ -935,6 +1427,74 @@ impl Checker {
     }
 }
 
+/// NIB00 N17 (14a): the four conversion built-ins.  They are total and pure,
+/// and are called like functions:
+///
+/// | built-in    | signature       | value                     |
+/// |-------------|-----------------|---------------------------|
+/// | `lo(x)`     | `u8 -> u4`      | `x mod 16`                |
+/// | `hi(x)`     | `u8 -> u4`      | `floor(x / 16)`           |
+/// | `widen(x)`  | `u4 -> u8`      | the same integer          |
+/// | `digit(x)`  | `bcd -> u4`     | the same integer (0 to 9) |
+///
+/// There is deliberately no `u4 -> bcd` (partial) and no `bool` conversion.
+fn builtin_signature(name: &str) -> Option<(Vec<NibType>, Option<NibType>)> {
+    match name {
+        "lo" | "hi" => Some((vec![NibType::U8], Some(NibType::U4))),
+        "widen" => Some((vec![NibType::U4], Some(NibType::U8))),
+        "digit" => Some((vec![NibType::Bcd], Some(NibType::U4))),
+        _ => None,
+    }
+}
+
+/// True for the four built-in names (case-sensitive: `Lo` is an ordinary name).
+fn is_builtin_name(name: &str) -> bool {
+    builtin_signature(name).is_some()
+}
+
+/// The precedence level of N6 for the three levels that may not be mixed
+/// without parentheses (N17, 14b), named by the grammar rule that holds the
+/// chain: 5 additive (`+ - +% +?`), 6 shift (`<< >>`), 7 bitwise (`& | ^`).
+/// `nib.grammar` gives each level its own rule, and every operator token of a
+/// chain belongs to that rule's level, so the rule name is the level.
+fn mixable_level(rule: &str) -> Option<u8> {
+    match rule {
+        "add_expr" => Some(5),
+        "shift_expr" => Some(6),
+        "bitwise_expr" => Some(7),
+        _ => None,
+    }
+}
+
+/// The level of the *unparenthesised binary operator* an operand node stands
+/// for, or `None` when the operand is not one (a literal, a name, a call, a
+/// unary operation, a parenthesised expression, or a binary operator of some
+/// other level such as `<` or `&&`).
+///
+/// The grammar tree wraps every operand in one node per precedence level, so
+/// `b` in `a + b` arrives as the nest `shift_expr`, `mul_expr`, `bitwise_expr`,
+/// `unary_expr`, `primary`.  A chain node with no operator token is such a wrapper: look
+/// through it.  The walk stops at `primary`, which is where a parenthesised
+/// expression lives (`LPAREN expr RPAREN`): that is exactly how parentheses
+/// exempt an operand, with no change to the parser or the grammar.
+fn operand_level(mut node: &GrammarASTNode) -> Option<u8> {
+    loop {
+        let has_operator = node
+            .children
+            .iter()
+            .any(|c| matches!(c, ASTNodeOrToken::Token(_)));
+        if has_operator {
+            return mixable_level(&node.rule_name);
+        }
+        match child_nodes(node).as_slice() {
+            [only] if is_chain_rule(&node.rule_name) || node.rule_name == "expr" => {
+                node = only;
+            }
+            _ => return None,
+        }
+    }
+}
+
 fn child_nodes(node: &GrammarASTNode) -> Vec<&GrammarASTNode> {
     node.children
         .iter()
@@ -971,6 +1531,47 @@ fn first_name(node: &GrammarASTNode) -> Option<String> {
         ASTNodeOrToken::Token(_) => None,
         ASTNodeOrToken::Node(inner) => first_name(inner),
     })
+}
+
+/// NIB00 N10 "missing return", the syntactic rule: a statement list
+/// *definitely returns* if one of its statements is a `return`, or is an `if`
+/// with an `else` where both blocks definitely return.  A `for` loop never
+/// counts (its body might run zero times).  Statements after a definite
+/// return are dead code and do not matter.
+fn block_definitely_returns(block: &GrammarASTNode) -> bool {
+    child_nodes(block).into_iter().any(|stmt| {
+        let stmt = if stmt.rule_name == "stmt" {
+            match child_nodes(stmt).first() {
+                Some(inner) => *inner,
+                None => return false,
+            }
+        } else {
+            stmt
+        };
+        match stmt.rule_name.as_str() {
+            "return_stmt" => true,
+            "if_stmt" => {
+                let blocks: Vec<&GrammarASTNode> = child_nodes(stmt)
+                    .into_iter()
+                    .filter(|c| c.rule_name == "block")
+                    .collect();
+                blocks.len() == 2 && blocks.iter().all(|b| block_definitely_returns(b))
+            }
+            _ => false,
+        }
+    })
+}
+
+fn fn_decl_node(decl: &GrammarASTNode) -> Option<&GrammarASTNode> {
+    if decl.rule_name == "fn_decl" {
+        Some(decl)
+    } else if decl.rule_name == "top_decl" {
+        child_nodes(decl)
+            .into_iter()
+            .find(|node| node.rule_name == "fn_decl")
+    } else {
+        None
+    }
 }
 
 fn const_decl_node(decl: &GrammarASTNode) -> Option<&GrammarASTNode> {
@@ -1052,12 +1653,26 @@ const E07: &str = "nib.E07-arity";
 const E08: &str = "nib.E08-arg-type";
 const E09: &str = "nib.E09-unknown-name";
 const E10: &str = "nib.E10-unknown-function";
+const E06: &str = "nib.E06-missing-return";
+const E11: &str = "nib.E11-duplicate-global";
 const E12: &str = "nib.E12-duplicate-local";
+const E13: &str = "nib.E13-assign-const";
+const E14: &str = "nib.E14-assign-loop-var";
+const E17: &str = "nib.E17-static-ram";
+const E18: &str = "nib.E18-for-bound-nonconst";
+const E20: &str = "nib.E20-no-main";
+const E21: &str = "nib.E21-main-signature";
+const E25: &str = "nib.E25-not-in-v1";
+
+/// NIB00 N12: the language limit on statics, 256 nibbles = 128 bytes.
+const STATIC_RAM_NIBBLES: usize = 256;
 const E22: &str = "nib.E22-call-main";
 const E19: &str = "nib.E19-for-var-type";
 const E23: &str = "nib.E23-void-value";
 const E24: &str = "nib.E24-nonconst-init";
 const E26: &str = "nib.E26-syntax";
+const E27: &str = "nib.E27-limit";
+const E28: &str = "nib.E28-mixed-precedence";
 
 /// Names the lexer does not reserve but NIB00 N15 does ("also reserved in
 /// v1"): the type names and the two loop words Nib refuses.  Using one as a
@@ -1317,7 +1932,7 @@ mod tests {
 
     #[test]
     fn check_source_accepts_const_expression_initializer() {
-        let result = check_source("const N: u8 = 6 * 7; fn main() -> u8 { return N; }");
+        let result = check_source("const N: u8 = 6 + 36; fn main() -> u8 { return N; }");
         assert!(result.ok, "expected success, got {:?}", result.errors);
     }
 
@@ -1727,5 +2342,195 @@ mod tests {
                 "fn {word}() {{ }} const {word}_k: u8 = 1; static {word}_s: u8 = 1; {m}"
             ));
         }
+    }
+
+    // ------------------------------------------------------------------
+    // #21481: the program-level rule families (each cites its NIB00 rule).
+    // The full audit table is `tests/refusals.rs`; these pin the internals.
+    // ------------------------------------------------------------------
+
+    /// N2-N5: every binary operator types on numbers (so none is silently
+    /// unknown), and the comparison results are `bool`.
+    #[test]
+    fn every_binary_operator_is_typed() {
+        assert_accepted(
+            "fn main() -> u8 { let a: u8 = 1; let b: bool = a != 2; \
+             let c: bool = a <= 2 || a >= 3; let d: u8 = a +? 1; \
+             let e: u8 = a | 2; let f: u8 = a ^ 3; return f; }",
+        );
+    }
+
+    /// N1: a hex literal is range-checked like a decimal one.
+    #[test]
+    fn hex_literals_are_range_checked() {
+        assert_accepted("fn main() -> u8 { let a: u8 = 0xFF; return a; }");
+        assert_refused(
+            "fn main() -> u8 { let a: u8 = 0x100; return a; }",
+            "nib.E01-literal-range",
+        );
+    }
+
+    /// An erroneous operand of `~` stays quiet downstream (one violation, one id).
+    #[test]
+    fn a_refused_operand_of_not_is_not_reported_twice() {
+        assert_refused(
+            "fn main() -> u8 { let b: u8 = ~zz; return b; }",
+            "nib.E09-unknown-name",
+        );
+    }
+
+    fn root_of(src: &str) -> GrammarASTNode {
+        coding_adventures_nib_parser::parse_nib(src).expect("parses")
+    }
+
+    /// `check` takes a tree a caller parsed itself.  The declarations may be
+    /// wrapped in `top_decl` (what the grammar builds) or bare; both are read.
+    #[test]
+    fn bare_declarations_are_read_like_wrapped_ones() {
+        let mut root =
+            root_of("const K: u8 = 1; static s: u8 = 2; fn main() -> u8 { return K + s; }");
+        for child in &mut root.children {
+            if let ASTNodeOrToken::Node(node) = child {
+                if node.rule_name == "top_decl" {
+                    let inner = child_nodes(node)[0].clone();
+                    *node = inner;
+                }
+            }
+        }
+        let result = check(root);
+        assert!(result.ok, "{:?}", result.errors);
+    }
+
+    /// The same, for the refusals that walk the declarations.
+    #[test]
+    fn bare_declarations_are_refused_like_wrapped_ones() {
+        let mut root = root_of("static s: u8 = 1; static s: u8 = 2; fn main() -> u8 { return 0; }");
+        for child in &mut root.children {
+            if let ASTNodeOrToken::Node(node) = child {
+                let inner = child_nodes(node)[0].clone();
+                *node = inner;
+            }
+        }
+        let result = check(root);
+        assert!(result.errors[0].message.starts_with("nib.E11"));
+    }
+
+    /// A tree the grammar could never build is refused with a diagnostic, never
+    /// a panic (the checker is public and takes any `GrammarASTNode`).
+    #[test]
+    fn malformed_trees_are_diagnostics_not_panics() {
+        fn node(rule: &str, children: Vec<ASTNodeOrToken>) -> GrammarASTNode {
+            GrammarASTNode {
+                rule_name: rule.to_string(),
+                children,
+                start_line: Some(1),
+                start_column: Some(1),
+                end_line: None,
+                end_column: None,
+            }
+        }
+        fn tok(kind: &str, value: &str) -> ASTNodeOrToken {
+            ASTNodeOrToken::Token(Token {
+                type_: lexer::token::TokenType::Name,
+                value: value.to_string(),
+                line: 1,
+                column: 1,
+                type_name: Some(kind.to_string()),
+                flags: None,
+                cv: None,
+            })
+        }
+        let n = |rule: &str| ASTNodeOrToken::Node(node(rule, vec![]));
+        // A statement body holding each malformed expression in turn.
+        let bad_exprs = [
+            // an unknown rule with two children
+            node("mystery", vec![n("primary"), n("primary")]),
+            // operands without the operators between them
+            node("add_expr", vec![n("unary_expr"), n("unary_expr")]),
+            // an operator the checker has no meaning for
+            node(
+                "add_expr",
+                vec![n("unary_expr"), tok("WAT", "?!"), n("unary_expr")],
+            ),
+            // a unary with no operand, a primary with nothing in it
+            node("unary_expr", vec![]),
+            node("primary", vec![]),
+        ];
+        for bad in bad_exprs {
+            let ret = node(
+                "return_stmt",
+                vec![
+                    tok("return", "return"),
+                    ASTNodeOrToken::Node(node("expr", vec![ASTNodeOrToken::Node(bad)])),
+                ],
+            );
+            let block = node("block", vec![ASTNodeOrToken::Node(ret)]);
+            let func = node(
+                "fn_decl",
+                vec![
+                    tok("fn", "fn"),
+                    tok("NAME", "main"),
+                    ASTNodeOrToken::Node(block),
+                ],
+            );
+            let root = node("program", vec![ASTNodeOrToken::Node(func)]);
+            let result = check(root);
+            assert!(!result.ok, "a malformed tree must be refused");
+        }
+    }
+
+    /// N7: a name declared by a `let` is visible from the END of its statement
+    /// to the end of its block, and an inner block restores the outer meaning.
+    #[test]
+    fn scopes_restore_the_outer_meaning_of_a_name() {
+        // `K` is the const outside, a loop variable inside, and the const again after.
+        assert_refused(
+            "const K: u8 = 1; fn main() -> u8 { for K: u8 in 0..3 { K = 2; } return 0; }",
+            "nib.E14-assign-loop-var",
+        );
+        assert_refused(
+            "const K: u8 = 1; fn main() -> u8 { for K: u8 in 0..3 { } K = 2; return 0; }",
+            "nib.E13-assign-const",
+        );
+        assert_refused(
+            "fn main() -> u8 { let a: u8 = 1; if a > 0 { let a: u8 = 2; } else { } let a: u8 = 3; return 0; }",
+            "nib.E12-duplicate-local",
+        );
+    }
+
+    /// N10 "missing return": a bare `if` without `else` never counts, and a
+    /// `for` never counts; an `else` whose branch does not return does not count.
+    #[test]
+    fn missing_return_is_syntactic() {
+        let m = " fn main() -> u8 { return 0; }";
+        assert_refused(
+            &format!("fn f(a: u8) -> u8 {{ if a > 1 {{ return 1; }} }}{m}"),
+            "nib.E06-missing-return",
+        );
+        assert_accepted(&format!(
+            "fn f(a: u8) -> u8 {{ if a > 1 {{ return 1; }} else {{ return 2; }} }}{m}"
+        ));
+        assert_accepted(&format!(
+            "fn f(a: u8) -> u8 {{ for i: u8 in 0..3 {{ }} return a; }}{m}"
+        ));
+        // A void function needs no return.
+        assert_accepted(&format!("fn f() {{ }}{m}"));
+    }
+
+    /// N12: the static budget counts nibbles: `u8` 2, the rest 1.
+    #[test]
+    fn static_ram_counts_nibbles() {
+        let m = " fn main() -> u8 { return 0; }";
+        let statics = |count: usize, ty: &str| -> String {
+            (0..count)
+                .map(|i| format!("static s{i}: {ty} = 0; "))
+                .collect::<String>()
+                + m
+        };
+        assert_accepted(&statics(128, "u8"));
+        assert_accepted(&statics(256, "u4"));
+        assert_accepted(&statics(256, "bcd"));
+        assert_refused(&statics(129, "u8"), "nib.E17-static-ram");
+        assert_refused(&statics(257, "u4"), "nib.E17-static-ram");
     }
 }

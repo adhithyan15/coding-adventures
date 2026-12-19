@@ -12,7 +12,7 @@
       "language": "rust",
       "package_root": "code/packages/rust/engram-wasm",
       "mode": "extension",
-      "registry_sha256": "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4e99",
+      "registry_sha256": "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b",
       "declared_srcs": [],
       "candidates": [
         {"path": "BUILD", "kind": "file", "content_hex": "736f757263650a"},

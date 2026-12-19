@@ -1,0 +1,1 @@
+static a: u8 = 0; static b: u8 = 0; static c: u8 = 0; static d: u8 = 0; fn main() -> u8 { let x: u8 = 0xAB; a = widen(hi(x)) << 1; b = (widen(lo(x)) & 3) + 1; c = widen(~lo(x)); d = widen(lo(x) +? 15); return a + b; }

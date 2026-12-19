@@ -525,6 +525,10 @@ reviewable:
 - [x] Elixir Mix manifests and tool installs: path dependencies are local only
   when a tracked target declares the same app identity; executable Mix
   installer commands are frozen at zero.
+- [x] JVM Gradle manifests (`build.gradle*`, `settings.gradle*`, version
+  catalogs): dependency coordinates, plugin ids and `kotlin(...)` shorthands
+  are parsed without executing Gradle; dynamic coordinates are rejected and
+  in-repo `com.codingadventures` builds are local (B06a slice 1).
 
 Each slice rejects both additions and stale allowlist entries. The second rule
 turns "may only shrink" into an executable guarantee: when the final use of a
@@ -536,6 +540,15 @@ publishable dependency metadata.
 **Phase 1 — Node test tooling.** `vitest` → `node:test` for the ~450 non-DOM
 packages. *Takes the alert count to zero.* Everything after this point is
 purpose, not security.
+
+Phase 1 is finished and gated by B06b (`code/specs/B06b-vitest-exit-and-host-ports.md`):
+the remaining manifests declaring `vitest`, `jsdom` or `@testing-library/*`
+are listed one file per manifest in `code/specs/data/vitest-legacy/` and
+that list may only shrink, so new packages cannot adopt the old tooling while
+migration waves proceed. B06b also adds the host-port rule (no direct
+filesystem, clock, environment or DOM access in reusable code, reached
+through the TypeScript capability lane of D21a) and the requirements the
+simulated DOM must meet to replace `jsdom`.
 
 **Phase 2 — Python, Ruby, Elixir test tooling.** `pytest` → `unittest`;
 `pytest-cov` → `trace`/`sys.monitoring`; `simplecov` → `Coverage`;

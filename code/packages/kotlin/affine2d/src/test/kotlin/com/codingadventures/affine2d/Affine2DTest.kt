@@ -1,19 +1,26 @@
 package com.codingadventures.affine2d
 
 import com.codingadventures.point2d.Point
-import com.fasterxml.jackson.databind.JsonNode
-import com.fasterxml.jackson.databind.ObjectMapper
-import java.io.File
-import org.junit.jupiter.api.Assertions.*
-import org.junit.jupiter.api.Test
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import java.nio.file.Path
+import kotlin.system.exitProcess
+
+fun main(args: Array<String>) {
+    val suite = Suite()
+    val t = Affine2DTest()
+    suite.test("factoriesAndPredicates", t::factoriesAndPredicates)
+    suite.test("consumesEveryNeutralAffineCase", t::consumesEveryNeutralAffineCase)
+    exitProcess(L0Runner.runMain(suite, args))
+}
 
 /** G2D01 transform laws and the closed five-case neutral projection. */
 class Affine2DTest {
     private val epsilon = 1e-12
 
-    private fun point(node: JsonNode) = Point(node[0].asDouble(), node[1].asDouble())
+    private fun point(node: Node) = Point(node[0].asDouble(), node[1].asDouble())
 
-    private fun matrix(node: JsonNode) = Affine2D(
+    private fun matrix(node: Node) = Affine2D(
         node[0].asDouble(), node[1].asDouble(), node[2].asDouble(),
         node[3].asDouble(), node[4].asDouble(), node[5].asDouble(),
     )
@@ -28,7 +35,7 @@ class Affine2DTest {
         for (index in expected.indices) assertEquals(expected[index], actual[index], epsilon, "matrix component $index")
     }
 
-    @Test fun factoriesAndPredicates() {
+    fun factoriesAndPredicates() {
         val p = Point(1.0, 2.0)
         near(p, Affine2D.identity().applyToPoint(p))
         assertTrue(Affine2D.identity().isIdentity())
@@ -50,8 +57,8 @@ class Affine2DTest {
         near(Affine2D.identity().toArray(), translated.multiply(translated.invert()!!).toArray())
     }
 
-    @Test fun consumesEveryNeutralAffineCase() {
-        val corpus = ObjectMapper().readTree(File("../../../specs/fixtures/geometry2d-v1/cases.json"))
+    fun consumesEveryNeutralAffineCase() {
+        val corpus = Node.read(Path.of("../../../specs/fixtures/geometry2d-v1/cases.json"))
         assertEquals(1, corpus.path("version").asInt())
         assertEquals(epsilon, corpus.path("absolute_tolerance").asDouble())
         val seen = mutableSetOf<String>()
@@ -80,7 +87,7 @@ class Affine2DTest {
                 }
                 "affine-vector" -> near(point(fixture.path("expected")),
                     matrix(fixture.path("matrix")).applyToVector(point(fixture.path("vector"))))
-                else -> fail<String>("unknown affine operation: $operation")
+                else -> fail("unknown affine operation: $operation")
             }
         }
         assertEquals(setOf("affine-compose-order-a", "affine-compose-order-b",

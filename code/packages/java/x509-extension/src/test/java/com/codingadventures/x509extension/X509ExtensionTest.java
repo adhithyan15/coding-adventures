@@ -1,9 +1,15 @@
 package com.codingadventures.x509extension;
 
+import static com.codingadventures.x509extension.Check.*;
+
 import com.codingadventures.derasn1.DerAsn1;
 import com.codingadventures.dertlv.DerTlv;
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.math.BigInteger;
@@ -14,52 +20,66 @@ import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.stream.Stream;
-import org.junit.jupiter.api.DynamicTest;
-import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.TestFactory;
 
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertThrows;
+public final class X509ExtensionTest {
+    private static final Node CONTRACT = readFixture("x509-extension-v1");
+    private static final Node UPSTREAM = readFixture("der-asn1-v1");
 
-final class X509ExtensionTest {
-    private static final ObjectMapper MAPPER = new ObjectMapper();
-    private static final JsonNode CONTRACT = readFixture("x509-extension-v1");
-    private static final JsonNode UPSTREAM = readFixture("der-asn1-v1");
+    private X509ExtensionTest() {}
 
-    @TestFactory
-    Stream<DynamicTest> portableConformance() {
-        assertEquals(48, CONTRACT.path("cases").size());
-        assertEquals(8, CONTRACT.path("error_ids").size());
-        var tests = new ArrayList<DynamicTest>();
-        for (JsonNode testCase : CONTRACT.path("cases")) {
-            tests.add(DynamicTest.dynamicTest(testCase.path("id").asText(), () -> {
-                var decoder = new DerAsn1.Asn1Decoder(limits(testCase));
-                var root = decoder.decodeExact(materialize(testCase.path("input")));
-                Object actual;
-                if (testCase.path("operation").asText().equals("extension-script")) {
-                    var events = new ArrayList<Map<String, Object>>();
-                    for (JsonNode ignored : testCase.path("actions")) {
-                        events.add(attempt(decoder, root));
-                    }
-                    actual = map("outcome", "script", "events", events);
-                } else {
-                    actual = attempt(decoder, root);
-                }
-                JsonNode normalized = MAPPER.readTree(MAPPER.writeValueAsString(actual));
-                assertEquals(testCase.path("expected"), normalized);
-                if (testCase.has("redacted_input_hex")) {
-                    assertFalse(MAPPER.writeValueAsString(actual)
-                        .contains(testCase.path("redacted_input_hex").asText()));
-                }
-            }));
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "portableConformanceShape", X509ExtensionTest::portableConformanceShape);
+        for (Node testCase : CONTRACT.path("cases")) {
+            test(suite, testCase.path("id").asText(), () -> portableConformanceCase(testCase));
         }
-        return tests.stream();
+        test(suite, "nativeContractBlocksForgingSnapshotsBytesAndRedactsErrors", X509ExtensionTest::nativeContractBlocksForgingSnapshotsBytesAndRedactsErrors);
+        System.exit(L0Runner.runMain(suite, args));
     }
 
-    @Test
-    void nativeContractBlocksForgingSnapshotsBytesAndRedactsErrors() {
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
+
+    static void portableConformanceShape() {
+        assertEquals(48, CONTRACT.path("cases").size());
+        assertEquals(8, CONTRACT.path("error_ids").size());
+    }
+
+    private static void portableConformanceCase(Node testCase) {
+        var decoder = new DerAsn1.Asn1Decoder(limits(testCase));
+        var root = decoder.decodeExact(materialize(testCase.path("input")));
+        Object actual;
+        if (testCase.path("operation").asText().equals("extension-script")) {
+            var events = new ArrayList<Map<String, Object>>();
+            for (Node ignored : testCase.path("actions")) {
+                events.add(attempt(decoder, root));
+            }
+            actual = map("outcome", "script", "events", events);
+        } else {
+            actual = attempt(decoder, root);
+        }
+        String serialized = JsonText.toJson(actual);
+        assertEquals(testCase.path("expected"), Node.parse(serialized));
+        if (testCase.has("redacted_input_hex")) {
+            assertFalse(serialized.contains(testCase.path("redacted_input_hex").asText()));
+        }
+    }
+
+    static void nativeContractBlocksForgingSnapshotsBytesAndRedactsErrors() {
         assertEquals(0, X509Extension.Value.class.getConstructors().length);
 
         byte[] input = hex("30090603551d1104023000");
@@ -112,9 +132,9 @@ final class X509ExtensionTest {
         }
     }
 
-    private static DerAsn1.Asn1Limits limits(JsonNode testCase) {
-        JsonNode defaults = UPSTREAM.path("defaults");
-        JsonNode overrides = testCase.path("limits");
+    private static DerAsn1.Asn1Limits limits(Node testCase) {
+        Node defaults = UPSTREAM.path("defaults");
+        Node overrides = testCase.path("limits");
         return new DerAsn1.Asn1Limits(
             derLimits(defaults.path("der"), overrides.path("der")),
             integerLimit(defaults, overrides, "max_depth"),
@@ -122,7 +142,7 @@ final class X509ExtensionTest {
             integerLimit(defaults, overrides, "max_oid_arcs"));
     }
 
-    private static DerTlv.Limits derLimits(JsonNode defaults, JsonNode overrides) {
+    private static DerTlv.Limits derLimits(Node defaults, Node overrides) {
         return new DerTlv.Limits(
             longLimit(defaults, overrides, "max_input_len"),
             longLimit(defaults, overrides, "max_value_len"),
@@ -130,13 +150,13 @@ final class X509ExtensionTest {
             longLimit(defaults, overrides, "max_tag_number"));
     }
 
-    private static int integerLimit(JsonNode defaults, JsonNode overrides, String name) {
-        JsonNode value = overrides.has(name) ? overrides.path(name) : defaults.path(name);
+    private static int integerLimit(Node defaults, Node overrides, String name) {
+        Node value = overrides.has(name) ? overrides.path(name) : defaults.path(name);
         return value.asInt();
     }
 
-    private static long longLimit(JsonNode defaults, JsonNode overrides, String name) {
-        JsonNode value = overrides.has(name) ? overrides.path(name) : defaults.path(name);
+    private static long longLimit(Node defaults, Node overrides, String name) {
+        Node value = overrides.has(name) ? overrides.path(name) : defaults.path(name);
         return value.isTextual() ? Long.MAX_VALUE : value.asLong();
     }
 
@@ -148,9 +168,9 @@ final class X509ExtensionTest {
         return result;
     }
 
-    private static byte[] materialize(JsonNode segments) {
+    private static byte[] materialize(Node segments) {
         var output = new ByteArrayOutputStream();
-        for (JsonNode segment : segments) {
+        for (Node segment : segments) {
             byte[] value = hex(segment.has("hex")
                 ? segment.path("hex").asText() : segment.path("repeat_hex").asText());
             int count = segment.has("hex") ? 1 : segment.path("count").asInt();
@@ -185,10 +205,10 @@ final class X509ExtensionTest {
         return output;
     }
 
-    private static JsonNode readFixture(String name) {
+    private static Node readFixture(String name) {
         Path path = Path.of("..", "..", "..", "specs", "fixtures", name, "cases.json");
         try {
-            return MAPPER.readTree(Files.readString(path));
+            return Node.parse(Files.readString(path));
         } catch (IOException error) {
             throw new ExceptionInInitializerError(error);
         }

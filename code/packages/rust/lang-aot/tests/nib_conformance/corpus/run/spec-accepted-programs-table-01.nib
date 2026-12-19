@@ -1,0 +1,2 @@
+fn main() -> u8 { // café
+return 0; }

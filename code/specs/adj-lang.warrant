@@ -1,0 +1,247 @@
+-- Warrant: adj-lang import resolution (slice 2: resolve evidence), v3.
+--
+-- Binds the resolve_evidence.rs shims: scripted graph families (chain, star,
+-- ring, diamond, missing-target, unparsable-root) resolved through the real
+-- resolve_imports entry point and projected to marker-order bytes. Every
+-- binder is Nat (generation domain 0..=64) or Bool, so every refinement
+-- admits far above the 1/8 acceptance floor; bounds beyond 64 (255/256/257,
+-- 300, saturation) are pinned by exact examples. Models are single-line
+-- (layout phase); dispatch is written as sum-of-arms.
+--
+-- V3 history: v1 bound every quantity over U64 with narrow refinements
+-- (d <= 32, 257 <= l <= 300). Fuzz and property sample the U64 domain
+-- uniformly, so narrow windows admitted nothing (corpus-mismatch) while one
+-- wide claim admitted astronomic values whose unmemoized 300-file resolves
+-- burned a core for 45+ minutes. V3 narrows the binders (the framework's own
+-- prescription: "widen the refinement or narrow the binder types"), keeps
+-- every admit at 49% or better, and memoizes family resolves.
+
+warrant adj_lang v1
+  -- Section 1: API contract (ops + refinements + error normalization).
+  --
+  -- Outcome codes: the projection records one discriminant per graph shape,
+  -- and every Result twin normalizes errors to the six unit variants below
+  -- (single normalization point: ResolveEvidenceError::from).
+
+  error ResolveError = CYCLE | DEPTH_EXCEEDED | TOO_MANY_FILES | RESOLVE_FAILED | LOAD_FAILED | PARSE_FAILED
+
+  -- Chain family: depth d builds d+1 files. Bare twin panics out-of-domain
+  -- (d > 32); the Result twin reports DEPTH_EXCEEDED there.
+  op chain_bytes(depth: Nat | depth <= 32) -> Bytes
+  op chain_markers(depth: Nat) -> Result<Bytes, ResolveError>
+
+  -- Star family: fan f builds f+1 files. Bare twin panics out-of-domain
+  -- (f > 255); the Result twin reports TOO_MANY_FILES there.
+  op star_bytes(fan: Nat | fan <= 255) -> Bytes
+  op star_markers(fan: Nat) -> Result<Bytes, ResolveError>
+
+  -- Ring family: len files in a cycle (len == 0 is one lone marker file).
+  -- Result twin only: every ring with len >= 1 errors, so a bare twin would
+  -- panic on its whole domain.
+  op cycle_markers(n: Nat) -> Result<Bytes, ResolveError>
+
+  -- Fixed-shape families (total over their nullary domain).
+  op diamond_bytes() -> Bytes
+  op missing_markers() -> Result<Bytes, ResolveError>
+  op parse_markers() -> Result<Bytes, ResolveError>
+
+  -- Secrecy labels: every parameter is public (marker indices carry no
+  -- secrets; the harness needs one labels block per parameterized op).
+  labels chain_bytes:
+    depth public
+  labels chain_markers:
+    depth public
+  labels star_bytes:
+    fan public
+  labels star_markers:
+    fan public
+  labels cycle_markers:
+    n public
+
+  -- Panic-free domains for the bare twins come from the op refinements
+  -- above; their out-of-domain panics are pinned by Rust unit tests.
+
+  -- Section 2: projection table (shape -> merged marker bytes).
+  --
+  -- Every `let m{i}` contributes i as little-endian u16 in merged order;
+  -- anything else projects to 0xFFFF (sentinel, fails visibly). Chain merges
+  -- in reverse post-order (m{depth} first); star merges leaves then root
+  -- (m1..mf, then m0); diamond merges the shared file once. Inputs above the
+  -- family saturation caps (40-chain, 300-star/ring) collapse onto the capped
+  -- graph with a provably identical outcome (documented per shim), so huge
+  -- inputs share the fate of the examples at the cap.
+
+  -- Section 3: fault registry (negctl must catch each in an /exhaustive/ suite).
+  --
+  -- Byte faults (bare twins): drop-last-result-byte shortens Ok bytes
+  -- (length laws catch it); flip-result-bit flips the lowest bit of the
+  -- FIRST byte (first-two-byte take laws catch it). Both are deterministic
+  -- positions, so exhaustive suites catch them on every in-domain value, not
+  -- by luck. missing-error (chain/cycle/missing/parse Result twins): each
+  -- has a claim whose exhaustive suite compares exact outcomes, so a forced
+  -- flip fails loudly. star_markers lists byte faults instead of
+  -- missing-error: over Nat it never errors, so missing-error would be
+  -- uncatchable, while its match take-laws catch flips and drops
+  -- deterministically. Faults attach per op (see evidence.bindings); every
+  -- fault below is caught inside the /exhaustive/ suites the negative
+  -- controls filter to.
+
+  -- Section 4: claims (10) + models (2). Every admit is 49%..100% of the Nat
+  -- generation domain (0..=64); nothing samples U64 uniformly.
+
+  -- Chain length: exact byte count in-domain.
+  claim chain_length:
+    forall d: Nat | d <= 32. len(chain_bytes(d)) == (d + 1) * 2
+
+  -- Chain first marker: reverse post-order puts m{d} first; the model spells
+  -- d as two little-endian bytes (wrap is exact on 0..=64).
+  claim chain_first_marker:
+    forall d: Nat | d <= 32. take(chain_bytes(d), 2) == take(le_bytes(wrap<U16>(d)), 2)
+
+  -- Chain depth bound: past 32 the saturated 40-chain trips depth while only
+  -- 33 files are visited (far below the 256-file bound), so the error is
+  -- always DEPTH_EXCEEDED, for every d.
+  claim chain_depth_rejected:
+    forall d: Nat | d >= 33. chain_markers(d) == Err(ResolveError.DEPTH_EXCEEDED)
+
+  -- Star length: exact byte count in-domain (generation covers 0..=64;
+  -- 3-digit identifiers and the last-ok boundary are pinned by the
+  -- star_100/star_200/star_255 examples; the law is branch-free in 0..=255).
+  claim star_length:
+    forall f: Nat | f <= 255. len(star_bytes(f)) == (f + 1) * 2
+
+  -- Star first marker on the bare twin: m1 first for every nonempty star
+  -- (m0 alone when fan == 0). Catches star_bytes flips in /exhaustive/.
+  model star_first_model(f: Nat) -> Bytes = if f == 0 then b"0000" else b"0100"
+  claim star_first_marker:
+    forall f: Nat | f <= 255. take(star_bytes(f), 2) == star_first_model(f)
+
+  -- Star first marker on the Result twin: same law through the entry point
+  -- whose missing-error fault must be caught in /exhaustive/. The error arm
+  -- asserts errors happen only at fan >= 256 (fail-closed: a forced error at
+  -- fan <= 64 fails the claim).
+  claim star_first_result:
+    forall f: Nat. match star_markers(f) with Ok(bytes) -> take(bytes, 2) == star_first_model(f) | Err(_) -> f >= 256
+
+  -- Ring law: one model gives the exact outcome for every input, compared by
+  -- full equality. Rings recurse, so depth trips first: lone marker bytes at
+  -- 0, CYCLE for 1..=32 (the ring closes before depth 33), DEPTH_EXCEEDED
+  -- past it (the 33rd visit trips depth with only 33 files visited, far
+  -- below the 256-file bound — TOO_MANY_FILES is unreachable for rings).
+  -- Boundaries past 64 are pinned by examples.
+  model cycle_expect(l: Nat) -> Result<Bytes, ResolveError> = if l == 0 then Ok(b"0000") else if l <= 32 then Err(ResolveError.CYCLE) else Err(ResolveError.DEPTH_EXCEEDED)
+  claim cycle_law:
+    forall l: Nat. cycle_markers(l) == cycle_expect(l)
+
+  -- Fixed-shape laws as claims (not just examples) so every fault below is
+  -- caught inside the /exhaustive/ suites the negative controls filter to.
+  claim diamond_shared_once_law:
+    forall b: Bool. diamond_bytes() == b"0000010002000300"
+  claim missing_target_law:
+    forall b: Bool. missing_markers() == Err(ResolveError.RESOLVE_FAILED)
+  claim garbage_root_law:
+    forall b: Bool. parse_markers() == Err(ResolveError.PARSE_FAILED)
+
+  -- Section 5: invariants (I1-I8, machine-checked via the claims above).
+  -- I1 (chain length): see chain_length. I2 (chain reverse order): see
+  -- chain_first_marker. I3 (depth bound): see chain_depth_rejected. I4 (star
+  -- length): see star_length. I5 (star first): see star_first_marker and
+  -- star_first_result. I6 (ring outcomes): see cycle_law. I7 (diamond-once):
+  -- see diamond_shared_once_law. I8 (fixed errors): missing_target_law and
+  -- garbage_root_law.
+
+  -- Section 6: gap ledger (stated non-goals, each with its cover story).
+  -- G1 provider genericity: one scripted provider only (unit + hostile tests
+  -- in resolve.rs cover provider behavior). G2 arbitrary-graph laws: families
+  -- only (resolve.rs hostile tests cover the rest). G3 full Program fidelity:
+  -- projections only (marker bytes + outcome discriminants). G4 saturation
+  -- regime: inputs past the Nat generation domain share the saturated graphs
+  -- (min() collapse, same code path as the capped examples); Rust unit tests
+  -- pin 1_000_000-input saturation per family.
+
+  -- Section 7: coverage map (claim -> suites -> what the evidence shows).
+  -- chain_length/chain_first_marker: exh over Nat (0..=64, admits 0..=32) +
+  -- fuzz/property at 51% admission + examples chain_0..chain_3, chain_32.
+  -- chain_depth_rejected: exh + fuzz/property at 49% + example chain_33_err.
+  -- star_length/star_first_marker: exh over Nat (admits all generated) +
+  -- fuzz/property at 100% + examples star_0..star_3, star_100, star_200,
+  -- star_255 (exact bytes; 3-digit identifier behavior pinned at 100/200).
+  -- star_first_result: exh + fuzz/property at 100% (match arms) + error
+  -- examples star_256/257/300_err + Ok examples star_markers_ok_3/255 (the
+  -- Ok examples exist so the star_markers byte faults are caught by example
+  -- suites too: every other star_markers example is an Err, which byte
+  -- faults pass through untouched).
+  -- cycle_law: exh + fuzz/property at 100% (model equality) + boundary
+  -- examples cycle_1/32_err (CYCLE) and cycle_33/255/256/257/300/huge_err
+  -- (DEPTH_EXCEEDED).
+  -- Sampling rationale: within 0..=255 the star/ring laws are branch-free
+  -- (no width- or count-dependent behavior except identifier digit length,
+  -- covered at 1/2/3 digits by exh 0..=64 plus the 100/200 examples), so the
+  -- Nat generation domain plus the boundary examples determine every arm.
+  -- Fixed laws: exh over Bool (both values) + examples. Negctl: flip and drop
+  -- faults caught by the take/length laws in /exhaustive/ (deterministic bit
+  -- positions); missing-error caught by exact-outcome comparison in
+  -- /exhaustive/ (chain_depth, star_first_result, cycle_law, fixed laws).
+
+  example chain_0:
+    chain_bytes(0) == b"0000"
+  example chain_1:
+    chain_bytes(1) == b"01000000"
+  example chain_2:
+    chain_bytes(2) == b"020001000000"
+  example chain_3:
+    chain_bytes(3) == b"0300020001000000"
+  example chain_32:
+    chain_bytes(32) == b"20001f001e001d001c001b001a0019001800170016001500140013001200110010000f000e000d000c000b000a000900080007000600050004000300020001000000"
+  example chain_33_err:
+    chain_markers(33) == Err(ResolveError.DEPTH_EXCEEDED)
+  example star_0:
+    star_bytes(0) == b"0000"
+  example star_1:
+    star_bytes(1) == b"01000000"
+  example star_2:
+    star_bytes(2) == b"010002000000"
+  example star_3:
+    star_bytes(3) == b"0100020003000000"
+  example star_100:
+    star_bytes(100) == b"0100020003000400050006000700080009000a000b000c000d000e000f0010001100120013001400150016001700180019001a001b001c001d001e001f0020002100220023002400250026002700280029002a002b002c002d002e002f0030003100320033003400350036003700380039003a003b003c003d003e003f0040004100420043004400450046004700480049004a004b004c004d004e004f0050005100520053005400550056005700580059005a005b005c005d005e005f00600061006200630064000000"
+  example star_200:
+    star_bytes(200) == b"0100020003000400050006000700080009000a000b000c000d000e000f0010001100120013001400150016001700180019001a001b001c001d001e001f0020002100220023002400250026002700280029002a002b002c002d002e002f0030003100320033003400350036003700380039003a003b003c003d003e003f0040004100420043004400450046004700480049004a004b004c004d004e004f0050005100520053005400550056005700580059005a005b005c005d005e005f0060006100620063006400650066006700680069006a006b006c006d006e006f0070007100720073007400750076007700780079007a007b007c007d007e007f0080008100820083008400850086008700880089008a008b008c008d008e008f0090009100920093009400950096009700980099009a009b009c009d009e009f00a000a100a200a300a400a500a600a700a800a900aa00ab00ac00ad00ae00af00b000b100b200b300b400b500b600b700b800b900ba00bb00bc00bd00be00bf00c000c100c200c300c400c500c600c700c8000000"
+  example star_255:
+    star_bytes(255) == b"0100020003000400050006000700080009000a000b000c000d000e000f0010001100120013001400150016001700180019001a001b001c001d001e001f0020002100220023002400250026002700280029002a002b002c002d002e002f0030003100320033003400350036003700380039003a003b003c003d003e003f0040004100420043004400450046004700480049004a004b004c004d004e004f0050005100520053005400550056005700580059005a005b005c005d005e005f0060006100620063006400650066006700680069006a006b006c006d006e006f0070007100720073007400750076007700780079007a007b007c007d007e007f0080008100820083008400850086008700880089008a008b008c008d008e008f0090009100920093009400950096009700980099009a009b009c009d009e009f00a000a100a200a300a400a500a600a700a800a900aa00ab00ac00ad00ae00af00b000b100b200b300b400b500b600b700b800b900ba00bb00bc00bd00be00bf00c000c100c200c300c400c500c600c700c800c900ca00cb00cc00cd00ce00cf00d000d100d200d300d400d500d600d700d800d900da00db00dc00dd00de00df00e000e100e200e300e400e500e600e700e800e900ea00eb00ec00ed00ee00ef00f000f100f200f300f400f500f600f700f800f900fa00fb00fc00fd00fe00ff000000"
+  example star_markers_ok_3:
+    star_markers(3) == Ok(b"0100020003000000")
+  example star_markers_ok_255:
+    star_markers(255) == Ok(b"0100020003000400050006000700080009000a000b000c000d000e000f0010001100120013001400150016001700180019001a001b001c001d001e001f0020002100220023002400250026002700280029002a002b002c002d002e002f0030003100320033003400350036003700380039003a003b003c003d003e003f0040004100420043004400450046004700480049004a004b004c004d004e004f0050005100520053005400550056005700580059005a005b005c005d005e005f0060006100620063006400650066006700680069006a006b006c006d006e006f0070007100720073007400750076007700780079007a007b007c007d007e007f0080008100820083008400850086008700880089008a008b008c008d008e008f0090009100920093009400950096009700980099009a009b009c009d009e009f00a000a100a200a300a400a500a600a700a800a900aa00ab00ac00ad00ae00af00b000b100b200b300b400b500b600b700b800b900ba00bb00bc00bd00be00bf00c000c100c200c300c400c500c600c700c800c900ca00cb00cc00cd00ce00cf00d000d100d200d300d400d500d600d700d800d900da00db00dc00dd00de00df00e000e100e200e300e400e500e600e700e800e900ea00eb00ec00ed00ee00ef00f000f100f200f300f400f500f600f700f800f900fa00fb00fc00fd00fe00ff000000")
+  example star_256_err:
+    star_markers(256) == Err(ResolveError.TOO_MANY_FILES)
+  example star_257_err:
+    star_markers(257) == Err(ResolveError.TOO_MANY_FILES)
+  example star_300_err:
+    star_markers(300) == Err(ResolveError.TOO_MANY_FILES)
+  example star_huge_err:
+    star_markers(100000) == Err(ResolveError.TOO_MANY_FILES)
+  example cycle_0:
+    cycle_markers(0) == Ok(b"0000")
+  example cycle_1_err:
+    cycle_markers(1) == Err(ResolveError.CYCLE)
+  example cycle_32_err:
+    cycle_markers(32) == Err(ResolveError.CYCLE)
+  example cycle_33_err:
+    cycle_markers(33) == Err(ResolveError.DEPTH_EXCEEDED)
+  example cycle_255_err:
+    cycle_markers(255) == Err(ResolveError.DEPTH_EXCEEDED)
+  example cycle_256_err:
+    cycle_markers(256) == Err(ResolveError.DEPTH_EXCEEDED)
+  example cycle_257_err:
+    cycle_markers(257) == Err(ResolveError.DEPTH_EXCEEDED)
+  example cycle_300_err:
+    cycle_markers(300) == Err(ResolveError.DEPTH_EXCEEDED)
+  example cycle_huge_err:
+    cycle_markers(100000) == Err(ResolveError.DEPTH_EXCEEDED)
+  example diamond_exact:
+    diamond_bytes() == b"0000010002000300"
+  example missing_exact:
+    missing_markers() == Err(ResolveError.RESOLVE_FAILED)
+  example garbage_exact:
+    parse_markers() == Err(ResolveError.PARSE_FAILED)

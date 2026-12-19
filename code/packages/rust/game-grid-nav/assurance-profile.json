@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "game-grid-nav",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded 2D grid coordinates, cell traversal costs, expansion limits, and integer path distances"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure deterministic grid pathfinding transform: package implements integer BFS, Dijkstra, A*, and multi-goal distance fields with zero cryptographic operations"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: grid dimensions are capped at MAX_GRID_DIM (256), total cells at MAX_GRID_CELLS (65536), cell cost at MAX_CELL_COST (10000), and search expansions at MAX_EXPANSIONS (65536)"
+    }
+  }
+}

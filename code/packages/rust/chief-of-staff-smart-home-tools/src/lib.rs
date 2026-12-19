@@ -89860,6 +89860,9 @@ fn json_to_smart_value(value: &JsonValue) -> Result<Value, ToolCallError> {
         JsonValue::Bool(value) => Ok(Value::Bool(*value)),
         JsonValue::String(value) => Ok(Value::Text(value.clone())),
         JsonValue::Number(JsonNumber::Integer(value)) => Ok(Value::Integer(*value)),
+        JsonValue::Number(JsonNumber::UInteger(value)) => i64::try_from(*value)
+            .map(Value::Integer)
+            .map_err(|_| validation_error("integer out of range")),
         JsonValue::Number(JsonNumber::Float(value)) if value.is_finite() => {
             Ok(Value::Number(*value))
         }
@@ -92975,6 +92978,7 @@ fn optional_u64(value: &JsonValue, field: &str) -> Result<Option<u64>, ToolCallE
         Some(JsonValue::Number(JsonNumber::Integer(value))) if *value >= 0 => {
             Ok(Some(*value as u64))
         }
+        Some(JsonValue::Number(JsonNumber::UInteger(value))) => Ok(Some(*value)),
         Some(JsonValue::Null) | None => Ok(None),
         Some(_) => Err(validation_error(format!(
             "{field} must be a non-negative integer"
@@ -93021,6 +93025,7 @@ fn metadata_scalar(value: &JsonValue) -> Result<String, ToolCallError> {
         JsonValue::String(value) => Ok(value.clone()),
         JsonValue::Bool(value) => Ok(value.to_string()),
         JsonValue::Number(JsonNumber::Integer(value)) => Ok(value.to_string()),
+        JsonValue::Number(JsonNumber::UInteger(value)) => Ok(value.to_string()),
         JsonValue::Number(JsonNumber::Float(value)) if value.is_finite() => Ok(value.to_string()),
         JsonValue::Number(JsonNumber::Float(_)) => {
             Err(validation_error("metadata number must be finite"))

@@ -56,9 +56,11 @@
 
 import type {
   ModeTransition,
+  RegionBracket,
   TokenGrammar,
   TransitionAction,
 } from "@coding-adventures/grammar-tools";
+import { MAX_REGION_FRAMES, REGION_BRACKETS } from "@coding-adventures/grammar-tools";
 
 import type { Token, Trivia } from "./token.js";
 import { TOKEN_CONTEXT_KEYWORD } from "./token.js";
@@ -192,6 +194,97 @@ function processEscapes(s: string): string {
   }
 
   return result.join("");
+}
+
+// ---------------------------------------------------------------------------
+// F12: one-token-at-a-time lexing types
+// ---------------------------------------------------------------------------
+
+/**
+ * The token type F12's `nextToken()` returns for a character that no
+ * pattern matches. The parser fails on it only if it needs that token.
+ */
+export const LEX_ERROR = "LEX_ERROR";
+
+/**
+ * Everything the next token depends on (F12): position, line and column,
+ * the group stack, the skip flag, the last token, bracket depths, trivia
+ * waiting for the next token, and the counters.
+ * Immutable: restoring one never changes it.
+ */
+export interface LexerSnapshot {
+  readonly pos: number;
+  /** F10 regions: the open region frames, innermost last. */
+  readonly regionFrames: readonly RegionFrame[];
+  readonly line: number;
+  readonly column: number;
+  readonly groupStack: readonly string[];
+  readonly skipEnabled: boolean;
+  readonly lastEmittedToken: Token | null;
+  readonly bracketDepths: Readonly<{ paren: number; bracket: number; brace: number }>;
+  readonly pendingTrivia: readonly Trivia[];
+  readonly nextTokenIndex: number;
+  readonly emittedCount: number;
+}
+
+/**
+ * One open region (F10 regions amendment), pushed by `open-region GROUP on
+ * KIND` and popped by `close-region`.
+ *
+ * `depth` is the lexer's depth for bracket kind `kind` just after the
+ * token that opened the region was counted. Whenever the lexer is back at
+ * exactly that depth, `group`'s patterns are tried first. Frozen, so a
+ * snapshot can share it.
+ *
+ * Walking through `` `a${ {x: 1}.x }b` `` with
+ * `on TEMPLATE_HEAD -> open-region template on brace`:
+ *
+ * | Input     | Brace depth | Frame applies? | Token            |
+ * |-----------|-------------|----------------|------------------|
+ * | `` `a${ ``| 0           | (opens d = 0)  | TEMPLATE_HEAD    |
+ * | `{`       | 0           | yes, no match  | LBRACE           |
+ * | `x: 1`    | 1           | no             | NAME COLON NUM   |
+ * | `}`       | 1           | no             | RBRACE           |
+ * | `.x`      | 0           | yes, no match  | DOT NAME         |
+ * | `` }b` `` | 0           | yes, matches   | TEMPLATE_TAIL    |
+ *
+ * The region's own `{`/`}` live inside multi-character tokens, so they
+ * never move the depth: that is what makes `d` the closer's depth.
+ */
+export interface RegionFrame {
+  readonly group: string;
+  readonly kind: RegionBracket;
+  readonly depth: number;
+}
+
+/** The character that closes each bracket kind a region can be scoped to. */
+const CLOSING_BRACKET: Readonly<Record<RegionBracket, string>> = Object.freeze({
+  paren: ")",
+  bracket: "]",
+  brace: "}",
+});
+
+/**
+ * Refuse an `open_region` action that `parseTokenGrammar` could never have
+ * produced: no group, or a bracket kind other than paren/bracket/brace.
+ *
+ * A grammar built by hand or loaded from data skips the parser. Without
+ * this check a bracket such as `"toString"` would make the frame's depth a
+ * function, the depth test would never fail, and the region would apply
+ * everywhere: wrong tokens, silently. Refusing at construction fails closed.
+ */
+function assertRegionAction(action: TransitionAction, lineNumber: number): void {
+  if (action.kind !== "open_region") return;
+  if (
+    typeof action.target !== "string" ||
+    action.target === "" ||
+    !(REGION_BRACKETS as readonly unknown[]).includes(action.bracket)
+  ) {
+    throw new Error(
+      `open-region on line ${lineNumber} needs a group and one of ` +
+        `${REGION_BRACKETS.join("/")}`,
+    );
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -647,6 +740,22 @@ export class GrammarLexer {
    */
   private _bracketDepths = { paren: 0, bracket: 0, brace: 0 };
 
+  /**
+   * F10 regions: the open region frames, innermost last. Separate from the
+   * group stack, so `set-mode`/`push`/`pop` inside a region never disturb
+   * it. Capped at `MAX_REGION_FRAMES`.
+   */
+  private _regionFrames: RegionFrame[] = [];
+
+  /**
+   * The source text the last pattern match consumed, before any string
+   * processing. Bracket depths are counted from this, never from the
+   * token's value: a STRING token `"}"` has the value `}` once its quotes
+   * are stripped, and counting that would move the depth (and so close a
+   * region early) on text that is not a bracket at all.
+   */
+  private _lastLexeme: string = "";
+
   // -- Extension: Context keywords --
 
   /**
@@ -675,6 +784,22 @@ export class GrammarLexer {
 
   /** Sequential token index assigned in emission order. */
   private _nextTokenIndex: number = 0;
+
+  /** F12: whether nextToken/snapshot/restore has applied the pre-tokenize hooks. */
+  private _incrementalStarted: boolean = false;
+
+  /** F12: whether tokenize() has run; the one-at-a-time API then refuses. */
+  private _wholeStreamStarted: boolean = false;
+
+  /** F12: tokens returned by nextToken so far, for the `maxTokens` cap. */
+  private _incrementalCount: number = 0;
+
+  /**
+   * F12: the snapshots this lexer issued. restore() accepts only these, so
+   * a hand-built or copied snapshot (a NaN position, a negative token
+   * count) can never hang the lexer or lift the `maxTokens` cap.
+   */
+  private readonly _issuedSnapshots = new WeakSet<LexerSnapshot>();
 
   constructor(source: string, grammar: TokenGrammar, options?: GrammarLexerOptions) {
     this._grammar = grammar;
@@ -799,6 +924,7 @@ export class GrammarLexer {
     const setModeTargets = new Set<string>();
     for (const rule of this._transitions) {
       for (const action of rule.actions) {
+        assertRegionAction(action, rule.lineNumber);
         if (action.target === undefined) continue;
         if (action.kind === "push") pushTargets.add(action.target);
         if (action.kind === "set_mode") setModeTargets.add(action.target);
@@ -916,6 +1042,12 @@ export class GrammarLexer {
    *         reserved keyword is used, or indentation is inconsistent.
    */
   tokenize(): Token[] {
+    // One lexer, one way of lexing: tokenize() would apply the pre-tokenize
+    // hooks a second time and lex from wherever nextToken() stopped.
+    if (this._incrementalStarted) {
+      throw new Error("tokenize: this lexer is already lexing one token at a time");
+    }
+    this._wholeStreamStarted = true;
     // Stage 1: Pre-tokenize hooks transform the source text.
     if (this._preTokenizeHooks.length > 0) {
       let source = this._source;
@@ -928,6 +1060,7 @@ export class GrammarLexer {
     // Reset extension state for reuse.
     this._lastEmittedToken = null;
     this._bracketDepths = { paren: 0, bracket: 0, brace: 0 };
+    this._regionFrames = [];
     this._pendingTrivia = [];
     this._nextTokenIndex = 0;
 
@@ -947,6 +1080,212 @@ export class GrammarLexer {
     }
 
     return tokens;
+  }
+
+  // -- F12: resumable, one-token-at-a-time lexing --
+  //
+  // `tokenize()` lexes the whole file before the parser starts, so a
+  // wrong first guess about a context-dependent token (is `/` a regex or a
+  // division?) is baked into the stream. F12 lets the parser correct it:
+  // the parser's token source records a snapshot before each token, and
+  // when the grammar expects a different reading it restores that snapshot
+  // and lexes one token in another mode. The three pieces:
+  //
+  //   snapshot()          every bit of state the next token depends on
+  //   restore(s)          go back to it
+  //   nextToken(mode)     lex exactly one token; `mode`, if given, replaces
+  //                       the active group for that token only
+  //
+  //   source   a / b / c
+  //            ^ snapshot s, nextToken()          -> NAME a
+  //              ^ snapshot t, nextToken()        -> REGEX "/ b /" (guess)
+  //            restore(t), nextToken("div")       -> SLASH "/"
+  //
+  // A character that matches nothing does not throw here: it becomes a
+  // LEX_ERROR token (one code point; a reserved word becomes one LEX_ERROR
+  // for the whole word), because a wrong guess can run into text that only
+  // lexes under the right reading. The parser fails on it only if it
+  // actually needs that token. No grammar rule can consume a LEX_ERROR, so
+  // a consumer must treat reaching one as fatal. Limits (`maxTokens`) still
+  // throw: a cap is never deferred.
+  //
+  // Supported for the standard lexer only. Indentation and layout modes,
+  // on-token callbacks and post-tokenize hooks work on the whole stream,
+  // so nextToken() refuses them rather than lex differently from tokenize().
+
+  /**
+   * Every piece of state the next token depends on (F12). Restoring it
+   * and lexing again gives the same token, because lexing is deterministic.
+   */
+  snapshot(): LexerSnapshot {
+    this._startIncremental();
+    const state: LexerSnapshot = Object.freeze({
+      pos: this._pos,
+      regionFrames: Object.freeze([...this._regionFrames]),
+      line: this._line,
+      column: this._column,
+      groupStack: Object.freeze([...this._groupStack]),
+      skipEnabled: this._skipEnabled,
+      lastEmittedToken: this._lastEmittedToken,
+      bracketDepths: Object.freeze({ ...this._bracketDepths }),
+      pendingTrivia: Object.freeze([...this._pendingTrivia]),
+      nextTokenIndex: this._nextTokenIndex,
+      emittedCount: this._incrementalCount,
+    });
+    this._issuedSnapshots.add(state);
+    return state;
+  }
+
+  /**
+   * Return to a state that `snapshot()` recorded on this lexer.
+   *
+   * @throws Error when `state` was not issued by this lexer's `snapshot()`:
+   *   a copy, a hand-built object or another lexer's snapshot. Snapshots
+   *   are frozen, so an issued one holds only values this lexer wrote.
+   */
+  restore(state: LexerSnapshot): void {
+    this._startIncremental();
+    if (!this._issuedSnapshots.has(state)) {
+      throw new Error("restore: the snapshot was not issued by this lexer");
+    }
+    this._pos = state.pos;
+    this._regionFrames = [...state.regionFrames];
+    this._line = state.line;
+    this._column = state.column;
+    this._groupStack = [...state.groupStack];
+    this._skipEnabled = state.skipEnabled;
+    this._lastEmittedToken = state.lastEmittedToken;
+    this._bracketDepths = { ...state.bracketDepths };
+    this._pendingTrivia = [...state.pendingTrivia];
+    this._nextTokenIndex = state.nextTokenIndex;
+    this._incrementalCount = state.emittedCount;
+  }
+
+  /**
+   * Lex exactly one token and return it; at the end of the source, return
+   * EOF (again on every later call).
+   *
+   * @param mode - A group to use for this token instead of the active one.
+   *   The F10 transitions then run as usual, on the active group stack, so
+   *   the override never leaks into the following tokens.
+   * @throws Error when `mode` is not a group of this grammar, or when the
+   *   lexer is configured for whole-stream processing (indentation or
+   *   layout mode, an on-token callback, post-tokenize hooks).
+   * @throws LexerError when `maxTokens` is exceeded.
+   */
+  nextToken(mode: string | null = null): Token {
+    this._startIncremental();
+    // An own property only: `"toString" in groups` is true for any object.
+    if (mode !== null && !Object.prototype.hasOwnProperty.call(this._groupPatterns, mode)) {
+      throw new Error(`nextToken: unknown lexer mode ${JSON.stringify(mode)}`);
+    }
+    const out: Token[] = [];
+    while (out.length === 0) {
+      if (this._pos >= this._source.length) {
+        const eof: Token = { type: "EOF", value: "", line: this._line, column: this._column };
+        this._emitIncremental(out, this._withOptionalSourceInfo(eof, this._pos));
+        break;
+      }
+      const char = this._source[this._pos];
+      if (this._hasSkipPatterns) {
+        if (this._skipEnabled && this._trySkip()) continue;
+      } else if (char === " " || char === "\t" || char === "\r") {
+        this._consumeDefaultWhitespace();
+        continue;
+      }
+      if (char === "\n") {
+        const newlineTok: Token = { type: "NEWLINE", value: "\\n", line: this._line, column: this._column };
+        const startOffset = this._pos;
+        this._advance();
+        this._emitIncremental(out, this._withOptionalSourceInfo(newlineTok, startOffset));
+        break;
+      }
+      const group = mode ?? this._groupStack[this._groupStack.length - 1];
+      let token: Token | null;
+      try {
+        token = this._matchToken(group);
+      } catch (error) {
+        if (!(error instanceof LexerError)) throw error;
+        // A reserved word: the whole word becomes one LEX_ERROR, so the
+        // rest of it never reads as an identifier of its own.
+        this._emitIncremental(out, this._lexErrorToken(this._firstMatchLength(group)));
+        break;
+      }
+      if (token === null) {
+        this._emitIncremental(out, this._lexErrorToken(0));
+        break;
+      }
+      this._updateBracketDepth(this._lastLexeme);
+      this._emitIncremental(out, token);
+      this._applyTransitions(token);
+    }
+    return out[0];
+  }
+
+  /** Apply the pre-tokenize hooks once and refuse whole-stream features. */
+  private _startIncremental(): void {
+    if (this._indentationMode || this._layoutMode || this._onToken !== null ||
+      this._postTokenizeHooks.length > 0) {
+      throw new Error(
+        "nextToken/restore support the standard lexer only: indentation and layout modes, " +
+        "on-token callbacks and post-tokenize hooks need tokenize()",
+      );
+    }
+    if (this._incrementalStarted) return;
+    if (this._wholeStreamStarted) {
+      throw new Error("nextToken/snapshot/restore: this lexer already ran tokenize()");
+    }
+    // All hooks or none: if one throws, nothing is marked as started and
+    // the source is left as it was.
+    let source = this._source;
+    for (const hook of this._preTokenizeHooks) {
+      source = hook(source);
+    }
+    this._source = source;
+    this._incrementalStarted = true;
+  }
+
+  /**
+   * Text that lexes as nothing, as a LEX_ERROR token: `length` code units,
+   * or one whole code point when `length` is 0.
+   */
+  private _lexErrorToken(length: number): Token {
+    const startOffset = this._pos;
+    const value = length > 0
+      ? this._source.slice(this._pos, this._pos + length)
+      : String.fromCodePoint(this._source.codePointAt(this._pos) ?? 0);
+    const token: Token = {
+      type: LEX_ERROR,
+      value,
+      line: this._line,
+      column: this._column,
+    };
+    for (let i = 0; i < token.value.length; i++) this._advance();
+    return this._withOptionalSourceInfo(token, startOffset);
+  }
+
+  /** Length of the first non-empty match in `group` at the current position, or 0. */
+  private _firstMatchLength(group: string): number {
+    const region = this._regionPatterns() ?? [];
+    for (const { pattern } of region.concat(this._patternsForGroup(group))) {
+      pattern.lastIndex = this._pos;
+      const match = pattern.exec(this._source);
+      if (match !== null && match[0].length > 0) return match[0].length;
+    }
+    return 0;
+  }
+
+  /** `_emitToken` for one-at-a-time lexing: the cap counts every token. */
+  private _emitIncremental(out: Token[], token: Token): void {
+    if (this._incrementalCount >= this._maxTokens) {
+      throw new LexerError(
+        `Token count exceeds ${this._maxTokens}-token limit`,
+        token.line,
+        token.column,
+      );
+    }
+    this._incrementalCount += 1;
+    this._emitToken(out, token);
   }
 
   // -- Standard (non-indentation) tokenization --
@@ -1015,10 +1354,10 @@ export class GrammarLexer {
       // groups are defined, this is always "default" (the top-level
       // definitions), preserving backward compatibility.
       const activeGroupName = this._groupStack[this._groupStack.length - 1];
-      const token = this._tryMatchTokenInGroup(activeGroupName);
+      const token = this._matchToken(activeGroupName);
       if (token !== null) {
         // Update bracket depth tracking.
-        this._updateBracketDepth(token.value);
+        this._updateBracketDepth(this._lastLexeme);
 
         // --- Invoke on-token callback ---
         // The callback can push/pop groups, emit extra tokens,
@@ -1093,6 +1432,7 @@ export class GrammarLexer {
     // called again on the same instance). F10: reset to the configured
     // start mode, not the bare "default".
     this._groupStack = [this._startMode];
+    this._regionFrames = [];
     this._skipEnabled = true;
 
     return tokens;
@@ -1185,7 +1525,110 @@ export class GrammarLexer {
         case "disable_skip":
           this._skipEnabled = false;
           break;
+        case "open_region":
+          this._openRegion(action, token);
+          break;
+        case "close_region":
+          // A close with nothing open is a no-op, like `pop` at the bottom.
+          this._regionFrames.pop();
+          break;
       }
+    }
+  }
+
+  /**
+   * Push a region frame for `open-region GROUP on KIND` (F10 regions).
+   *
+   * Runs after the triggering token's brackets were counted, so the frame
+   * remembers the depth at which the region's closer must appear. Fails
+   * closed past `MAX_REGION_FRAMES`: deeply nested templates are a lexer
+   * error, never unbounded memory.
+   */
+  private _openRegion(action: TransitionAction, token: Token): void {
+    // The constructor refused any open_region without both (assertRegionAction).
+    if (action.target === undefined || action.bracket === undefined) return;
+    if (this._regionFrames.length >= MAX_REGION_FRAMES) {
+      throw new LexerError(
+        `Too many nested regions (more than ${MAX_REGION_FRAMES})`,
+        token.line,
+        token.column,
+      );
+    }
+    this._regionFrames.push(Object.freeze({
+      group: action.target,
+      kind: action.bracket,
+      depth: this._bracketDepths[action.bracket],
+    }));
+  }
+
+  /**
+   * The innermost region's patterns when the lexer is at that region's own
+   * depth, else null (F10 regions).
+   *
+   * Exclusive: only the group's own patterns, never the default
+   * fall-through, so a region group's closer cannot be shadowed by an
+   * ordinary token and an ordinary token is never read by the region.
+   * A frame naming a group this grammar lacks has no patterns.
+   */
+  private _regionPatterns(): CompiledPattern[] | null {
+    const frame = this._regionFrames[this._regionFrames.length - 1];
+    if (frame === undefined || this._bracketDepths[frame.kind] !== frame.depth) return null;
+    return Object.prototype.hasOwnProperty.call(this._groupPatterns, frame.group)
+      ? this._groupPatterns[frame.group]
+      : null;
+  }
+
+  /**
+   * Match the next token: the innermost region first, at its own depth,
+   * then `groupName` as usual (F10 regions). With no region open this is
+   * exactly `_tryMatchTokenInGroup(groupName)`.
+   */
+  private _matchToken(groupName: string): Token | null {
+    for (let region = this._regionPatterns(); region !== null; region = this._regionPatterns()) {
+      const token = this._tryMatchPatterns(region);
+      if (token !== null) return token;
+      if (!this._leaveUnclosedRegions()) break;
+    }
+    return this._tryMatchTokenInGroup(groupName);
+  }
+
+  /**
+   * After the innermost region's patterns failed at its own depth: pop the
+   * regions that the closing bracket here leaves (F10 regions).
+   *
+   * If the next character is a closing bracket of the frame's kind, and
+   * the region group could not read it as its closer, that bracket closes
+   * the level which contained the region. The region can then never be
+   * closed: in ECMAScript, `` `${ } `` with no `` }...` `` after it. The
+   * frame is popped, along with each frame of the same kind and depth
+   * beneath it. Whatever then reads the bracket (a single-character
+   * RBRACE, a longer token such as `}}`, a LEX_ERROR, or a parser-chosen
+   * mode) makes no difference.
+   *
+   * This is what keeps lexing linear. Left open, the frame would make
+   * every later `}` retry the region's closers, and a template tail scans
+   * to the end of the input looking for its backtick:
+   *
+   * ```
+   *   `${ } } } } ...      n closing braces
+   *   without this rule:   n scans of O(n) each   -> O(n^2)
+   *   with it:             one scan, frame popped -> O(n)
+   * ```
+   *
+   * Each failed scan at a closer pops at least one frame, so a frame costs
+   * at most one failed scan.
+   *
+   * @returns true when frames were popped (the caller then looks at the new
+   *   innermost frame), false when the next character is no closer of the
+   *   frame's kind.
+   */
+  private _leaveUnclosedRegions(): boolean {
+    const top = this._regionFrames[this._regionFrames.length - 1];
+    if (top === undefined || this._source[this._pos] !== CLOSING_BRACKET[top.kind]) return false;
+    for (;;) {
+      const frame = this._regionFrames[this._regionFrames.length - 1];
+      if (frame === undefined || frame.kind !== top.kind || frame.depth !== top.depth) return true;
+      this._regionFrames.pop();
     }
   }
 
@@ -1256,20 +1699,22 @@ export class GrammarLexer {
       }
 
       // Try token patterns (always uses default group for indentation mode)
-      const tok = this._tryMatchTokenInGroup("default");
+      const tok = this._matchToken("default");
       if (tok !== null) {
         // Track bracket depth (local for INDENT/DEDENT logic)
-        if (tok.value === "(" || tok.value === "[" || tok.value === "{") {
+        // Raw text, not the token's value: see `_lastLexeme`.
+        const lexeme = this._lastLexeme;
+        if (lexeme === "(" || lexeme === "[" || lexeme === "{") {
           bracketDepth++;
         } else if (
-          tok.value === ")" ||
-          tok.value === "]" ||
-          tok.value === "}"
+          lexeme === ")" ||
+          lexeme === "]" ||
+          lexeme === "}"
         ) {
           bracketDepth--;
         }
         // Track bracket depth (shared for callback access)
-        this._updateBracketDepth(tok.value);
+        this._updateBracketDepth(lexeme);
         this._emitToken(tokens, tok);
 
         // F10: apply declarative mode transitions. No-op when empty.
@@ -1317,6 +1762,7 @@ export class GrammarLexer {
 
     // Reset group stack for reuse. F10: configured start mode.
     this._groupStack = [this._startMode];
+    this._regionFrames = [];
     this._skipEnabled = true;
 
     return tokens;
@@ -1580,7 +2026,9 @@ export class GrammarLexer {
     for (const pat of this._skipPatterns) {
       pat.pattern.lastIndex = this._pos;
       const match = pat.pattern.exec(this._source);
-      if (match !== null) {
+      // A skip pattern that matches the empty string (say `[ \t]*`) would
+      // "skip" nothing forever; treat an empty match as no match.
+      if (match !== null && match[0].length > 0) {
         const startLine = this._line;
         const startColumn = this._column;
         const startOffset = this._pos;
@@ -1594,17 +2042,8 @@ export class GrammarLexer {
     return false;
   }
 
-  /**
-   * Try to match a token pattern from a specific group.
-   *
-   * Tries each compiled pattern in the named group in priority order
-   * (first match wins). Handles keyword detection, reserved word
-   * checking, aliases, and string escape processing.
-   *
-   * @param groupName - The pattern group to use (e.g., "default", "tag").
-   * @returns A Token if a pattern matched, null otherwise.
-   */
-  private _tryMatchTokenInGroup(groupName: string): Token | null {
+  /** The patterns a group tries, in priority order. */
+  private _patternsForGroup(groupName: string): CompiledPattern[] {
     // F10: a flat mode (a set-mode target) inherits the default group's
     // patterns. Its own patterns take priority (tried first); the rest
     // fall through by appending the default patterns. Nested push regions
@@ -1624,12 +2063,31 @@ export class GrammarLexer {
         : this._patterns;
       patterns = patterns.concat(defaults);
     }
+    return patterns;
+  }
 
+  /**
+   * Try to match a token pattern from a specific group.
+   *
+   * Tries each compiled pattern in the named group in priority order
+   * (first match wins). Handles keyword detection, reserved word
+   * checking, aliases, and string escape processing.
+   *
+   * @param groupName - The pattern group to use (e.g., "default", "tag").
+   * @returns A Token if a pattern matched, null otherwise.
+   */
+  private _tryMatchTokenInGroup(groupName: string): Token | null {
+    return this._tryMatchPatterns(this._patternsForGroup(groupName));
+  }
+
+  /** Try `patterns` in order at the current position; first match wins. */
+  private _tryMatchPatterns(patterns: readonly CompiledPattern[]): Token | null {
     for (const { name, pattern, alias } of patterns) {
       pattern.lastIndex = this._pos;
       const match = pattern.exec(this._source);
       if (match !== null) {
         let value = match[0];
+        this._lastLexeme = match[0];
         const startLine = this._line;
         const startColumn = this._column;
         const startOffset = this._pos;

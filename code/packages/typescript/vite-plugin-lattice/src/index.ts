@@ -25,4 +25,4 @@
  */
 
 export { latticePlugin } from "./plugin.js";
-export type { LatticePluginOptions } from "./plugin.js";
+export type { LatticePluginOptions, SsrServer } from "./plugin.js";

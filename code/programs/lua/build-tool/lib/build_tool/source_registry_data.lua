@@ -1,6 +1,6 @@
 -- Generated from the reviewed language source-input registry.
 -- Reviewed package-data projection; tests check the full registry and digest.
-return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4e99", data = {
+return { digest = "dd4c5c02625d1ee106222b28fd1c3f44468804e927d153902f6d77e04453928b", data = {
   ["languages"] = {
     {
       ["case_alias_groups"] = {
@@ -1730,6 +1730,7 @@ return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4
             "data/.build-tool.product.id.json",
             "data/.capability-security.product.id.json",
             "data/.cas.product.id.json",
+            "data/.cas02-object-store.product.id.json",
             "data/.chief-of-staff.product.id.json",
             "data/.cli-builder.product.id.json",
             "data/.closurec.product.id.json",
@@ -1759,6 +1760,7 @@ return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4
             "data/.nibble-4.product.id.json",
             "data/.paint-vm.product.id.json",
             "data/.proof-kernel.product.id.json",
+            "data/.release-pipeline.product.id.json",
             "data/.safex.product.id.json",
             "data/.semantic-ir.product.id.json",
             "data/.smart-home.product.id.json",
@@ -1767,6 +1769,7 @@ return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4
             "data/.tls-x509.product.id.json",
             "data/.trestle.product.id.json",
             "data/.twig.product.id.json",
+            "data/.unix-history.product.id.json",
             "data/.vault-pm.product.id.json",
             "data/.venture.product.id.json",
             "data/.vintage-cpus.product.id.json",
@@ -1783,6 +1786,7 @@ return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4
             "data/build-tool.product",
             "data/capability-security.product",
             "data/cas.product",
+            "data/cas02-object-store.product",
             "data/chief-of-staff.product",
             "data/cli-builder.product",
             "data/closurec.product",
@@ -1816,6 +1820,7 @@ return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4
             "data/pages/factory.page",
             "data/paint-vm.product",
             "data/proof-kernel.product",
+            "data/release-pipeline.product",
             "data/safex.product",
             "data/semantic-ir.product",
             "data/smart-home.product",
@@ -1824,6 +1829,7 @@ return { digest = "b9cf9ab8b3d4b4ea8a35bf59e0c91e2f84c1e537393daaad2f46d5c1bd4a4
             "data/tls-x509.product",
             "data/trestle.product",
             "data/twig.product",
+            "data/unix-history.product",
             "data/vault-pm.product",
             "data/venture.product",
             "data/vintage-cpus.product",

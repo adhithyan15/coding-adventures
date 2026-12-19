@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Port test suite off `pytest` onto `python/test-bootstrap` (`tests/run_tests.py`).
 - Add public grant-signature verification for trusted activation-plan validation.
 - Add injected-signer message creation and seal `RotationPlan` construction behind
   the trusted rotation planner.
