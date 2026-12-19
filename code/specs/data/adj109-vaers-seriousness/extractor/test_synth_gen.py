@@ -71,14 +71,23 @@ class SynthGenTests(unittest.TestCase):
         self.assertEqual(kinds, set(G.KINDS))
 
     def test_uncertain_criterion_quotes_are_exact(self) -> None:
-        # Pin every uncertain template: the criterion span holds only the
-        # criterion phrase, never the modal or a trailing clause.
-        for kind, triples in G._UNCERTAIN.items():
-            for cue, phrase, tail in triples:
-                self.assertNotIn(",", phrase, (kind, cue, phrase))
-                self.assertNotIn(phrase.split()[0], ("may", "might"),
-                                 (kind, cue, phrase))
-                del tail
+        # Pin the exact uncertain table: any edit to a cue, criterion
+        # phrase, or tail must update this expectation deliberately, so a
+        # trailing clause can never drift into a criterion span unnoticed.
+        self.assertEqual(G._UNCERTAIN, {
+            "death": [("may not", "survive the night", ""),
+                      ("might", "die", ", the doctor said")],
+            "life_threatening": [("may be developing", "a life-threatening reaction", ""),
+                                 ("might", "stop breathing", ", we were warned")],
+            "hospitalised": [("may need to be", "admitted to the hospital", ""),
+                             ("might need", "hospital care overnight", "")],
+            "hospital_prolonged": [("may have to", "stay in hospital longer", ""),
+                                   ("might need", "a longer hospital stay", "")],
+            "disability": [("may", "lose some use of that arm", ""),
+                           ("might", "never walk the same again", "")],
+            "congenital_anomaly": [("may have", "a heart defect", ", tests are pending"),
+                                   ("may have", "a congenital anomaly", "")],
+        })
 
     def test_invalid_attribute_values_are_caught(self) -> None:
         rec = next(r for r in G.generate(12, 40) if r["inferences"])
@@ -140,6 +149,17 @@ class SynthGenTests(unittest.TestCase):
         for bad in variants:
             problems = G.check_jsonl(lines[:1] + [bad])
             self.assertTrue(problems, bad)
+
+    def test_empty_and_duplicated_files_fail(self) -> None:
+        self.assertTrue(G.check_jsonl([]))
+        lines = [json.dumps(r) for r in G.generate(16, 10)]
+        self.assertTrue(G.check_jsonl(lines + lines[:1]))       # duplicate
+        self.assertTrue(G.check_jsonl(lines[:5] + lines[6:]))   # mid drop
+        self.assertEqual(G.check_jsonl(lines), [])
+
+    def test_deeply_nested_json_fails_cleanly(self) -> None:
+        problems = G.check_jsonl(["[" * 2000 + "]" * 2000])
+        self.assertTrue(problems)
 
     def test_check_file_rejects_relabelled_record(self) -> None:
         rec = next(r for r in G.generate(15, 60) if r["inferences"])

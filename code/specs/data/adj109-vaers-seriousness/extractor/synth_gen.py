@@ -278,7 +278,10 @@ def validate_record(rec: object) -> list[str]:
     if not isinstance(rec.get("inferences"), list):
         return ["record inferences is not a list"]
     problems: list[str] = []
-    raw = rec["text"].encode("utf-8")
+    try:
+        raw = rec["text"].encode("utf-8")
+    except UnicodeEncodeError:
+        return ["record text is not encodable as UTF-8 (lone surrogate?)"]
     all_spans: list[tuple[int, int]] = []
     for inf in rec["inferences"]:
         if not isinstance(inf, dict):
@@ -370,13 +373,14 @@ def check_jsonl(lines: list[str]) -> list[str]:
     """
     problems: list[str] = []
     records: list[dict] = []
+    seen_seeds: list[int] = []
     for n, line in enumerate(lines):
         if not line.strip():
             continue
         try:
             rec = json.loads(line)
-        except json.JSONDecodeError as exc:
-            problems.append(f"line {n}: invalid JSON: {exc}")
+        except (json.JSONDecodeError, RecursionError, ValueError) as exc:
+            problems.append(f"line {n}: invalid JSON: {exc!r}")
             continue
         try:
             problems += [f"line {n}: {p}" for p in validate_record(rec)]
@@ -387,8 +391,18 @@ def check_jsonl(lines: list[str]) -> list[str]:
                 problems.append(f"line {n}: record does not regenerate from its seed")
             else:
                 records.append(rec)
+                seen_seeds.append(seed)
         except (KeyError, TypeError, ValueError, AttributeError) as exc:
             problems.append(f"line {n}: malformed record: {exc!r}")
+    if not records and not problems:
+        problems.append("file contains no records")
+    if seen_seeds:
+        # generate() emits consecutive seeds, so duplicates, reordering, and
+        # mid-file drops all break the run. A drop at the very end keeps the
+        # run consecutive; that needs --expect-count (see main).
+        expected = list(range(seen_seeds[0], seen_seeds[0] + len(seen_seeds)))
+        if seen_seeds != expected:
+            problems.append("seeds are not one consecutive run (duplicate, gap, or reorder)")
     if len(lines) >= 1000 and records:
         cells = {(i["kind"], i["polarity"], i["subject"], i["timing"])
                  for r in records for i in r["inferences"]}
@@ -426,6 +440,7 @@ def _publish(lines: list[str], out: str, force: bool) -> str | None:
         return f"output exists (pass --force to overwrite): {out}"
     directory = os.path.dirname(os.path.abspath(out))
     tmp = None
+    published = False
     try:
         fd, tmp = tempfile.mkstemp(prefix=".synth-", dir=directory)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -439,13 +454,15 @@ def _publish(lines: list[str], out: str, force: bool) -> str | None:
             # path components are not inspected; only the final name is.
             os.link(tmp, out)
             os.unlink(tmp)
+        published = True
     except OSError as exc:
-        if tmp is not None:
+        return f"cannot write {out}: {exc}"
+    finally:
+        if tmp is not None and not published:
             try:
                 os.unlink(tmp)
             except OSError:
                 pass
-        return f"cannot write {out}: {exc}"
     return None
 
 
@@ -458,6 +475,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--check", action="store_true", help="validate generated records, write nothing")
     ap.add_argument("--check-file", default=None, metavar="PATH",
                     help="validate an emitted JSONL file read from disk")
+    ap.add_argument("--expect-count", type=int, default=None,
+                    help="with --check-file: exact record count expected "
+                         "(catches truncation at the end of the file)")
     args = ap.parse_args(argv)
 
     if args.check_file:
@@ -468,6 +488,11 @@ def main(argv: list[str] | None = None) -> int:
             print(f"cannot read {args.check_file}: {exc}", file=sys.stderr)
             return 2
         problems = check_jsonl(lines)
+        if args.expect_count is not None:
+            present = sum(1 for line in lines if line.strip())
+            if present != args.expect_count:
+                problems.append(
+                    f"expected {args.expect_count} records, file has {present}")
         for p in problems:
             print(f"PROBLEM: {p}", file=sys.stderr)
         print(f"synth-v1: {len(lines)} lines, {len(problems)} problem(s)")
