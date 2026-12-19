@@ -1318,13 +1318,17 @@ def safe_target_dir(path: str | None) -> str:
     return path
 
 
-def build(target_dir: str) -> tuple[str, str]:
-    """Build the release binary and the negative-control binary; returns their paths."""
+def build(target_dir: str, runner=subprocess.run) -> tuple[str, str]:
+    """Build the release binary and the negative-control binary; returns their paths.
+
+    ``runner`` is the process runner (tests inject a recording fake
+    instead of patching ``subprocess.run``, CI-S16 R2).
+    """
     paths = []
     for sub, features in (("main", []), ("control", ["--features", "control-skip-v5"])):
         tdir = os.path.join(target_dir, sub)
-        subprocess.run(["cargo", "build", "--release", "--locked", "--manifest-path", os.path.join(CRATE, "Cargo.toml"),
-                        "--bin", "pgraph", "--target-dir", tdir, *features], check=True)
+        runner(["cargo", "build", "--release", "--locked", "--manifest-path", os.path.join(CRATE, "Cargo.toml"),
+                "--bin", "pgraph", "--target-dir", tdir, *features], check=True)
         paths.append(os.path.join(tdir, "release", "pgraph.exe" if os.name == "nt" else "pgraph"))
     return paths[0], paths[1]
 
