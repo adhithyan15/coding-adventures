@@ -455,7 +455,17 @@ var (
 		"code/scripts/tests/test_trig_reference_dart_fixtures.py",
 	}
 
-	rngCorpusPaths                = []string{"code/specs/fixtures/rng-v1"}
+	rngCorpusPaths = []string{"code/specs/fixtures/rng-v1"}
+	// rngInputPaths adds what validates the corpus. The python/rng BUILD runs
+	// the independent validator and its falsification tests (issue #21974
+	// moved rng conformance out of the repo-wide metadata step), so an edit
+	// to any of these files must select it, or the validator could change
+	// without anything running it.
+	rngInputPaths = []string{
+		"code/specs/fixtures/rng-v1",
+		"code/scripts/rng_conformance.py",
+		"code/scripts/tests/test_rng_conformance.py",
+	}
 	networkSimulationFixturePaths = []string{
 		"code/specs/fixtures/network-simulation-v1/schema.json",
 		"code/specs/fixtures/network-simulation-v1/cases.json",
@@ -2110,9 +2120,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/rng",
 		language: "python",
-		inputs:   "the shared rng conformance corpus",
-		matches:  isRngCorpus,
-		paths:    rngCorpusPaths,
+		inputs:   "the shared rng conformance corpus and the independent validator its BUILD runs",
+		matches:  isRngInput,
+		paths:    rngInputPaths,
 	},
 	{
 		name:     "rust/fixed-point",
@@ -4630,6 +4640,20 @@ func isLandingPortfolioStats(changed string) bool {
 //	code/specs/rng.md                         → false (prose; the corpus pins behaviour)
 func isRngCorpus(changed string) bool {
 	return strings.HasPrefix(changed, "code/specs/fixtures/rng-v1/")
+}
+
+// isRngInput reports whether a changed path is the rng corpus or one of the
+// files that validates it. The python/rng BUILD runs the validator and its
+// falsification tests, so each of these must select that package alone:
+//
+//	code/specs/fixtures/rng-v1/cases.json            → true
+//	code/scripts/rng_conformance.py                  → true
+//	code/scripts/tests/test_rng_conformance.py       → true
+//	code/scripts/rng_conformance.py.bak              → false (exact filenames)
+func isRngInput(changed string) bool {
+	return isRngCorpus(changed) ||
+		changed == "code/scripts/rng_conformance.py" ||
+		changed == "code/scripts/tests/test_rng_conformance.py"
 }
 
 // isNetworkSimulationFixture selects only the three canonical NETSIM-001

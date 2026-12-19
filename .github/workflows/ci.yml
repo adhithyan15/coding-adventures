@@ -1447,9 +1447,9 @@ jobs:
           # independent reference.
           python3 code/scripts/fuzz_conformance.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_fuzz_conformance.py'
-          # rng spec v2: the shared corpus and its independent reference.
-          python3 code/scripts/rng_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_rng_conformance.py'
+          # rng spec v2 conformance runs at package level from python/rng's
+          # BUILD files; the build tool selects that package when the rng-v1
+          # corpus, the validator, or its tests change (issue #21974).
           python3 code/scripts/starlark_opcode_provider_conformance.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_starlark_opcode_provider_conformance.py'
           python3 code/scripts/compiler_ir_conformance.py
