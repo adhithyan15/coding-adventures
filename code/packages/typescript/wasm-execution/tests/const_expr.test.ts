@@ -2,7 +2,7 @@
  * const_expr.test.ts --- Tests for WASM constant expression evaluator.
  */
 
-import { describe, it, expect } from "vitest";
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
 import { ValueType } from "@coding-adventures/wasm-types";
 import { evaluateConstExpr } from "../src/const_expr.js";
 import { i32, i64, f32, f64 } from "../src/values.js";

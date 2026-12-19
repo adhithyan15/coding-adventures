@@ -1,0 +1,6 @@
+jax==0.12.1
+jaxlib==0.12.1
+optax==0.2.9
+numpy==2.5.5
+ml_dtypes==0.7.0
+scipy==1.18.1

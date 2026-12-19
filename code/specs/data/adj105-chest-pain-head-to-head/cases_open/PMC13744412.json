@@ -1,0 +1,12 @@
+{
+ "pmcid": "PMC13744412",
+ "license": "cc by",
+ "source_doi": "10.7759/cureus.119284",
+ "attribution": "Text reproduced from the open-access article above under its licence.",
+ "presentation_text": "A 53-year-old man presented following an episode of sudden-onset severe stabbing and tearing chest pain almost 24 hours earlier. A few minutes after the onset of chest pain, the patient collapsed with a brief episode of total loss of consciousness and recovered spontaneously. The initial severe chest pain eased several minutes later, but the patient then started noticing abdominal pain, which gradually got worse. Over the next 12 hours, the abdominal pain became constant, generalised, and more severe. Overnight, he had several episodes of diarrhoea, including a single episode containing fresh blood. The patient attended our Emergency Department the following day, complaining of ongoing chest and abdominal pain. He was given 10 mg of intravenous morphine for symptom control before being referred to the Medical Same Day Emergency Care (SDEC) unit with chest pain as the primary complaint. No documentation of elastography or other formal fibrosis staging was available. He had no other known chronic diseases. He was not taking regular medication, had never smoked, did not drink alcohol, and was completely independent with activities of daily living.",
+ "ground_truth_excerpts": {
+  "acs": "A dedicated portal venous-phase CT of the abdomen performed 72 hours after the initial aortogram demonstrated extensive thrombosis of the main portal vein, its right and left intrahepatic branches, the proximal splenic vein, and the superior mesenteric vein (SMV), as shown in Figures -. The report stated that a thrombus occluded most of the portal vein at the confluence, at the level of the pancreatic head.",
+  "final_dx": "A dedicated portal venous-phase CT of the abdomen performed 72 hours after the initial aortogram demonstrated extensive thrombosis of the main portal vein, its right and left intrahepatic branches, the proximal splenic vein, and the superior mesenteric vein (SMV), as shown in Figures -. The report stated that a thrombus occluded most of the portal vein at the confluence, at the level of the pancreatic head.",
+  "disposition": "The patient was admitted without a clear diagnosis. Therapeutic low-molecular-weight heparin (LMWH), as enoxaparin 120 mg (1.5 mg/kg) subcutaneously once daily, was started pending a dedicated CT pulmonary angiogram (CTPA)."
+ }
+}

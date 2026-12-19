@@ -11,6 +11,10 @@
 //! `"value":N`: the derivation tree contains the 10 constant and the intermediate 200, so a bare
 //! `"value":20` could spuriously match the leading digits of `200`. The adjacent form is collision-proof.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -21,13 +25,6 @@ fn shipped_do2_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/oxygen-delivery.adj")
         .canonicalize()
         .expect("shipped oxygen-delivery.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_do2_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

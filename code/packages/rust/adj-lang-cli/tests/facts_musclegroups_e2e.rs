@@ -11,6 +11,12 @@
 //! was never on its page: the pectoralis major sentence has a NON-BREAKING
 //! SPACE (U+00A0) between "pectus" and "'breast'".
 
+mod common;
+
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +25,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_factsmuscle_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -77,7 +76,7 @@ fn row_citation(muscle: &str) -> String {
 fn shipped_table() -> String {
     let adj = std::fs::read_to_string(facts_stdlib().join("anatomy/muscle-groups.adj"))
         .expect("read shipped muscle-groups.adj");
-    adj[adj.find("table muscle_region").expect("table")..].to_string()
+    common::table_onward(&adj, "muscle_region").to_string()
 }
 
 fn ask(tag: &str, query: &str) -> String {
@@ -227,7 +226,7 @@ fn the_table_shape_is_nine_sources_with_their_own_articles() {
         10,
         "nine row sources and one envelope, at any indentation"
     );
-    assert!(!body.lines().any(|l| l.trim_start().starts_with("cites ")), "no corroboration anywhere");
+    assert!(!common::has_code_word(&body, "cites"), "no corroboration anywhere");
     assert!(!body.lines().any(|l| l.starts_with("        trust ")), "no row restates trust");
     assert!(
         body.contains(&format!("\n    source \"{ENVELOPE}\"\n    locator \"{ENVELOPE_LOCATOR}\"\n    trust consensus\n")),

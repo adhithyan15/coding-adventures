@@ -69,7 +69,8 @@ global service locator.
 
 ## Explicit filesystem adapter
 
-`FileBackend(root, *, max_object_bytes)` is an application-selected binding,
+`LinuxFileBackend(root, *, max_object_bytes)` is an application-selected binding
+(`FileBackend` remains as a backwards-compatible alias),
 not authority granted by a hash or a package import. The root must already
 exist as a real directory. The adapter creates no implicit ancestors and reads
 no root from the environment. `max_object_bytes` is an explicit positive

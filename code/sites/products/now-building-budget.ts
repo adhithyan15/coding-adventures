@@ -42,9 +42,9 @@
  *   chrome   the document head with the sliced CSS (~3.8 KB), site header
  *            and footer, title, lede, intro paragraphs, the stats list, the
  *            bot line, the "and N more" lines and at most `groups` group
- *            headings: fixed text and bounded numbers, ~10 KB     <= 12 KiB
+ *            headings: fixed text and bounded numbers, ~11 KB     <= 13 KiB
  *   ──────────────────────────────────────────────────────────────────────
- *   bound    NOW_BUILDING_MAX_BYTES                                 44 KiB
+ *   bound    NOW_BUILDING_MAX_BYTES                                 45 KiB
  *
  * Measured on 2026-12-13: the hostile shapes in the test render at 30.4 KB
  * (many tiny rows), 41.5 KB (every field at its maximum) and 42.7 KB (rows just
@@ -84,10 +84,41 @@ export const NOW_BUILDING_LIMITS = {
   inProgressBytes: 5 * 1024,
   /** Bytes of rows in the open-PR list. */
   openPrsBytes: 7 * 1024,
+  /** "Applied later" PR links kept per lesson on a capped lesson list. */
+  laterPrs: 3,
+  /**
+   * The compact form shown on /factory/ (a `perGroup` cap).  The front page is
+   * scored by Lighthouse on document bytes, and the full feed already has its
+   * own page, so the front page shows a fixed-size taste of it: the
+   * `compactGroups` most active lines, at most `perGroup` changes in each, in
+   * at most `compactFeedBytes` of rows, plus `compactInProgress` backlog rows in
+   * at most `compactInProgressBytes`.  Everything else is one link away.
+   */
+  compactGroups: 3,
+  compactFeedBytes: 4 * 1024,
+  compactInProgress: 3,
+  compactInProgressBytes: 1536,
 } as const;
+
+/**
+ * Upper bound, in bytes, of the compact "Now building" fragment on /factory/
+ * (everything the block emits, for any input the feed parsers accept).  The
+ * rows are byte-budgeted (4 + 1.5 KiB); the rest is fixed text, at most
+ * `compactGroups` + 1 headings, the summary list and the closing link.
+ */
+export const NOW_BUILDING_COMPACT_MAX_BYTES = 9 * 1024;
 
 /**
  * Upper bound, in bytes, of the /factory/now-building/ HTML document for any
  * input the feed parsers accept.  Proved by now-building-size.test.ts.
  */
-export const NOW_BUILDING_MAX_BYTES = 44 * 1024;
+export const NOW_BUILDING_MAX_BYTES = 45 * 1024;
+
+/**
+ * Upper bound, in bytes, of the /factory/ front-page document under hostile
+ * activity input (the compact feed and capped lessons list at their widest).
+ * Proved by now-building-size.test.ts.  The built page is about 54 KB; the
+ * Lighthouse performance score tracks document bytes, so this is the headroom
+ * the 0.97 gate relies on.
+ */
+export const FACTORY_MAX_BYTES = 60 * 1024;

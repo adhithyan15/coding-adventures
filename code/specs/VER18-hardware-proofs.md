@@ -843,6 +843,18 @@ Burch-Dill), which is outside v1 and will be a new claim kind, not an edit of th
 * **Cone discipline.** `Env` and `Rst` contain input bits only; when a memory port is observed, `Rst` contains bits of declared reset inputs only and `Env` no bit of a declared data input (above); `done_k` and `obs_k` obey the causality rules above.
 * **Boundary-only conjuncts** (HQ8). A conjunct that is part of `Boundary` but not of the all-state inductive `Inv` is allowed only if it is established solely by the reset claim (second form) and by (b), and is listed individually in the receipt as `boundary-only`; it gets its own conjunct control (section 7.2). `phase` is such a conjunct. It is not folded into `Inv`.
 
+**Generalised driver (VER04y 7.2).** The `refine` driver is not tied to a netlist:
+it runs over a `TransitionSystem` (state, input, next-state and output edges, an
+identity digest, a control provider and an optional replay engine). `NetlistSystem`
+is the path described above; a Warrant `machine` is the second implementation
+(`WarrantSystem`, VER04y). Two obligations are added for systems that have them:
+**(e)** `A.inv(abs(s_c))`, the specification's own invariant, if it has one, and
+**`init`**, `for all s with I.init(s): Boundary(s) and A.init(abs(s)) and
+A.inv(abs(s))`, which for a system with no reset pin takes the place of the
+second-form reset claim of 5.3. The netlist system keeps the (a) to (d) of this
+section unchanged and has no (e) or `init` row. Section 14.7 records what moves
+into the netlist system.
+
 ### 5.7 What `step-equiv` and `refine` do not cover
 
 Outputs at clocks the claim does not observe, the order of internal events within a clock, and
@@ -1140,7 +1152,7 @@ end
 | `witness` | non-vacuity (section 6.4). |
 | `diff-start` | whether the differential test could load arbitrary states (section 4.1). |
 | `label` | one of the exact strings of section 8.6, spelled with `_` for spaces. |
-| `kind`, `bounded`, `cites` | **optional trailer** (slice 2), present only on a row of a new kind or a row that cites, so slice-1 rows are byte-identical. `kind` is `reset`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` or `comb-equiv`; `bounded` is `N` for a `bmc(N)` row and `-` otherwise; `cites` is the comma-separated sorted ids of the rows the row rests on (section 8.8), or `-`. A `bmc` row has `k N` and the `bounded(N)` label, and a row with `bounded` or `cites` but no `kind` is malformed (`HW10`). |
+| `kind`, `bounded`, `cites` | **optional trailer** (slice 2), present only on a row of a new kind or a row that cites, so slice-1 rows are byte-identical. `kind` is `reset`, `reset-second-form`, `invariant-base`, `invariant-step`, `bmc`, `step-equiv` or `refine` (a `comb-equiv` block prints no trailer), or `block` on a brick row only; `bounded` is `N` for a `bmc(N)` row and `-` otherwise, and the three agree: `bounded`, the `bounded model check to N clocks` label (`N >= 1`) and the kind `bmc` go together or not at all; `cites` is the comma-separated sorted ids of the rows the row rests on (section 8.8), or `-`. A `bmc` row has `k N` and the `bounded(N)` label, and a row with `bounded` or `cites` but no `kind` is malformed (`HW10`). **Brick trailer (ING05 2.4, K1b):** a row of a brick claim carries, after `cites`, seven more words `brick <name> v<N> params <canonical> contract <sha256:hex or ->`, all or none, and on such a row `kind` may be `block` (a slice-1 row, which has no kind of its own, so that the trailer is never half there; `block` is refused on any row without the brick words). |
 
 ### 8.3 `gen` and `check`
 
@@ -1202,7 +1214,11 @@ appears in any label (the pattern of `vos-model-sat` `labels.rs`).
 | `bmc(N)` | `bounded model check to N clocks after reset, DRAT certificate checked by drat-check` |
 | `refine` with every memory-port observation | `step refinement of the netlist to the ISA model including memory-port observations, DRAT certificate checked; model is Rust, not Warrant` |
 | `refine` without a memory-port observation | `correct given supplied bytes: next state only, memory ports not observed; not a basis for gate.isa-equivalence` |
+| `refine` of a Warrant machine to a Warrant machine, `out` observed in full (VER04y 7.5) | `step refinement of a Warrant machine to a Warrant machine; outputs compared: the implementation machine's own declared out; not a statement about any netlist; not a basis for gate.isa-equivalence; DRAT certificates checked by drat-check; assumes the encoder, the lowering and the checker` |
+| `refine` of a Warrant machine to a Warrant machine, no `out` (VER04y 7.5) | `correct given supplied inputs: next state only, no outputs observed; not a statement about any netlist; not a basis for gate.isa-equivalence` |
 | a control | the row's label is unchanged; the control is the field `control` |
+
+The two Warrant-machine rows take, when the two `step` models share model text, the suffix `; implementation and specification share model text (<names>): the semantics of the shared models rest on the lock-step test (tested), not on this claim` (VER04y 7.5).
 
 **Forbidden words** in any label: `proved`, `verified`, `shipped`, `certified-correct`, `proof of
 correctness`, `silicon`, `fabricated`. (`checked` is the word.) `proved` appears in the report
@@ -1300,6 +1316,65 @@ enumeration. The emitter writes only the manifest fields of VER01; it MUST NOT w
 * The gate then computes the rung (section 2.4). The release gate sees `checked` printed beside the
   generator label.
 
+
+#### 8.8.1 Cross-file citations of brick claims: *pinned* and *re-run* (amendment, ING05 K1b)
+
+Section 8.8 closes a citation **inside one run's job list**. A brick claim (ING05 section 2) is
+cited **across files**: a chip's receipt names a claim that lives in a brick receipt (chip token
+`brick`, ids `gate/brick/<name>/<slug>/<obligation>`), which the chip's own run did not prove. Two
+line shapes carry it, both outside the `claim` row grammar because they have **no method, verdict
+or CNF**:
+
+```text
+  brick-claim <name> v<N> params <p> module-sha <hnlf> kind <comb|seq> requires <ids> claim-sha sha256:<hex>
+  brick-cite  <name> v<N> params <p> module <M> module-sha <hnlf> claim-sha sha256:<hex> relies <ids>
+```
+
+Order in a receipt: `claim` rows, then `brick-claim` lines (ascending by key), then `brick-cite`
+lines, then `end`; each of the two line sections is strictly ascending by key, with no key twice.
+`claim-sha` is the SHA-256 of the preimage `brick-claim-sha 1\n`, `kind <comb|seq>\n`, then the
+receipt text lines of exactly the listed rows, in ascending byte order of the row id, each followed by
+`\n`. The kind is in the preimage so that a pinned `claim-sha` also commits to the completeness rule
+the claim was derived under. The reader refuses: a listed id that is
+not a row of the key; a claim that does not list what its kind requires (`comb`: `<P>/miter`, and
+`<P>/exhaustive` when the receipt has it; `seq`: a `reset` row, a functional step row (a `step-equiv` row, or a block row named `.../miter` that
+is `sat-drat`), every `invariant-base` paired **by exact id** (`<S>/base` with `<S>/step`) with its
+`invariant-step`, every `step-equiv` row citing a reset row and, with invariants, **every** base
+**and that base's step**; a `comb` claim with any row that is not a block row); a `claim-sha` that differs from the listed rows; a row of the key whose module
+digest differs from the claim's; and a `brick-cite` whose key has no claim, whose `claim-sha` or
+`module-sha` differs from the claim's, or that relies on an id the claim does not list, or on a row without relying on the rows that row cites (`relies` is closed under row cites **and includes the kind's minimum**: `comb`, `<P>/miter`; `seq`, a reset row, a functional step row and every invariant base and step, so a citation cannot rely on one weak row and rank above the brick; the citation's rung is the minimum over the relied rows only). (`P` is
+`gate/brick/<name>/<slug>`.) Every head field of a `claim` row has one value grammar that both
+readers apply (ids, digests, `k` up to `u32` and at least 1 on an induction row, a case count of at
+least 1 on an enumerated row, `domain`, `iface` shape, `collapsed`, `control`, the exact labels), and
+the `budget` and `enum-bits` lines have theirs. Completeness is derived from the receipt's own rows:
+the kit's lock reader (K1a) must take a brick's kind and declared invariants from its registration
+and compare them with what the claim lists, because a generator that dropped a reset or an invariant
+row would otherwise look complete. **What the readers do not check:** that the chip's netlist contains
+a module `M` whose module-as-top digest is the cite's `module-sha`; that is the chip's own `check`
+(K1a and K3), which rebuilds the netlist.
+
+**The manifest-chip rule.** `ca-assurance-report` still requires the manifest's `chip` to equal the
+chip of every pinned receipt, with one exception: a pinned receipt of chip token `brick` is admitted
+**only if a `brick-cite` in the chip's own receipts reaches it**, and then only the rows that
+citations rely on enter the manifest (each equal to its receipt line). A brick receipt that is
+pinned and cited by nothing is refused.
+
+**Two labels, one per citation.** A citing row ranks no higher than its weakest cited row (8.8), and
+the manifest says how the citation was established:
+
+| Label | Meaning | What the report itself checked |
+|---|---|---|
+| **pinned** | the chip's `check` re-derived the lock, the module digest and the `claim-sha`; the brick's own rows were **not** re-run for this citation. The brick receipt is trusted to be current because its own CI job re-runs it. | `claim-sha` recomputed from the receipt text, required obligations present, relied rows equal to their lines |
+| **re-run** | the chip's `check --deep` (the release gate) also regenerated the cited brick claims in memory (miters, DRAT, enumerations, controls) and they matched. | the same; the report cannot see the re-run, so the label is the chip client's statement, as the receipt itself is |
+
+The manifest lists them in an optional top-level `brick_cites` array (one entry per `brick-cite`
+line, in order: `brick`, `version` (the string `"v<N>"`), `params`, `claim_sha`, `relies` (each element
+one id), `label`, `requires` (how many rows the claim lists)); a manifest without
+citations has no such key and is read exactly as before. The `label` is the chip client's own
+statement and **the report cannot verify it**. The report prints one line per citation,
+`brick-cite <name> v<N> params <p> | label pinned|re-run (claimed) | <rung> | relies <n>/<m>`, with the rung of the
+weakest relied row and `<m>` the rows the claim lists, and a total of each label. Nothing here says `proved`.
+
 ---
 
 ## 9. Assumptions: which catalogue ids each claim depends on
@@ -1326,7 +1401,9 @@ proposed in VER13's entry schema form; the text below is the content, not an edi
 |---|---|---|---|
 | `gate.clocking.bounded-cycles-per-instruction` | Every instruction completes within `K` clocks, and the clock count of an instruction is the specification's `c` (not data-dependent beyond the opcode). Generalises `gate.clocking.one-instruction-per-cycle` (which is the case `K = 1`). | `refine` (a), the clock count of VER13 `StepCount` | the `refine` claim's (b) and (b') with the specification-side `c`, not (a) alone (section 5.6) |
 | `gate.reset.single-clock` | Reset is asserted for a whole clock cycle (held across the edge), the release is synchronous to the clock, and reset is not asserted mid-instruction in `refine`. | `reset`, `refine` Env | declared model (floor), with the reset claim quantifying over all states |
-| `gate.isa-model.rust-not-warrant` | The specification machine in these claims is a Rust model (interim, #20805), not a Warrant `machine` (Rust-lane profile, #20811, #21020). Until it is, the refinement is to a model whose own fidelity to the oracles is by lock-step, not proof. | `refine`, `step-equiv` | state the gap; discharge when the model is the Warrant machine and bound to the netlist digest (#20812) |
+| `gate.isa-model.rust-not-warrant` (unchanged by VER04y: it concerns a *netlist* refinement, and a Warrant spec machine can replace the Rust one only in a claim whose impl is the bound netlist, #20812) | The specification machine in these claims is a Rust model (interim, #20805), not a Warrant `machine` (Rust-lane profile, #20811, #21020). Until it is, the refinement is to a model whose own fidelity to the oracles is by lock-step, not proof. | `refine`, `step-equiv` | state the gap; discharge when the model is the Warrant machine and bound to the netlist digest (#20812) |
+| `gate.isa-model.warrant-matches-rust` | The Warrant ISA machine (VER04y 11) equals the Rust `ingot4_isa` model on the lock-step corpus. Added by VER04y (#21626); it does **not** retire `gate.isa-model.rust-not-warrant`, which is unchanged. | a `refine` of a Warrant machine (VER04y) | lock-step differential of the Warrant machine against the Rust model: `tested`, never `checked` |
+| `tcb.warrant.lowering-agrees` | The lowering of VER04y (aggregates, wiring, `DomainBackend`) computes what the Warrant evaluator computes. Added by VER04y (#21626). | a `refine` of a Warrant machine (VER04y) | the agreement argument of VER04w 8.3 extended to aggregates by the differential of VER04y 14 |
 | `gate.isa-model.matches-oracles` | The Rust ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` on the corpus (PF46 section 10.1) | `refine` | lock-step differential, exhaustive per instruction footprint, sampled elsewhere (#20805) |
 | `gate.rom.latency-zero` | Program memory returns its byte in the same clock as the address, and answers every address. (Split out of `gate.memory.abstraction` for the ROM case.) | `refine` | declared model |
 | `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check in `hnl-aig` (rejection `HW01`); discharged per netlist |
@@ -1897,6 +1974,10 @@ Where the implementation made a call the text left open:
 What was built, where it settles an open point, and where it diverges from the text above. Every
 divergence is also in the commit message of the change that made it.
 
+*Amended by VER04y 7.2 (#21626):* the driver described here is the `NetlistSystem` of a generalised
+`TransitionSystem` driver; the `Rst` requirement, the `Boundary` and `Inv` minima and the second-form
+citation below are properties of that netlist system (14.7).
+
 * **New vocabulary, a new trait.** `Machine` (not `Spec`): `step`, `init`, `ext`, `done`, `obs` and the optional
   class predicates are six separately causal functions of the specification, each handed **all K clocks** of
   inputs so that the engine checks the cone of what it returned (a function that was only ever given the clocks
@@ -2160,6 +2241,70 @@ Section 8.8 sketched the emitter; this is what was built, and where it differs.
 * **Ceiling.** No row is above `checked`, and a SAT or induction row must list the two open `tcb.*` ids of
   the encoder and the checker or it is refused. Of the 48 rows, 8 are enumerations (seven `exhaustive`, one restricted and `tested`) and 40 are
   `checked` (30 `sat-drat`, 10 `induction(1)`).
+
+### 14.7 The refine driver over a `TransitionSystem` (VER04y 7.2, slice 6a; #21626, #21621)
+
+**Slice-6a amendment (implemented in `hw-proof`, #21621).** The trait and its readings are in
+the last list of this section. The rest is the plan of #21626, kept as it was written.
+
+Recorded here because 14.5 describes the slice-3 driver as netlist-bound. VER04y 7.2 generalises it, and
+what 14.5 lists as requirements of the driver become properties of the **netlist system**:
+
+* **`Rst`.** The claim-declared reset predicate over input bits (5.3) is required by `NetlistSystem`; a
+  system with no reset pin (a Warrant machine) has `init` instead (5.6, generalised driver).
+* **`Inv` and `Boundary` minima.** The rule that a `refine` claim names at least one `Boundary` and one
+  `Inv` conjunct belongs to the netlist system. A Warrant machine may have no invariant (the claim then
+  records `inv=none`), and its `Boundary` conjuncts are those of its own model.
+* **The second-form citation.** The `refine` row's citation of a second-form `reset` claim (5.3, 14.5)
+  is a property of the netlist system. A Warrant system cites its `init` row instead.
+* **Controls and replay.** The netlist mutations (`mutate::apply`, the reset-network edit) and the flat
+  replay on `CutAig::step64` and `hnl_flat::Machine` come from the system's control provider and optional
+  replay engine; a Warrant system supplies per-conjunct controls plus the `Sabotaged<B>` mutants of
+  VER04w 13.3 and replays through the evaluator.
+* **Acceptance.** Every committed Ingot-4 receipt (`ingot4-proofs/receipts/cpu.txt`, `blocks.txt`) is
+  **byte-identical** after the generalisation; the digests, `iface` lines and labels of 8.2 and 8.6 are
+  unchanged for the netlist system. There is no second Bad-builder and no fake netlist.
+
+**As built (slice 6a).** `hw_proof::system::TransitionSystem` has `transition()` (the `Transition`
+graph: `i`, `s`, `d`, `o`, ports, optional `I.init`), `identity()`, `rules()`
+(`SystemRules::requires_reset`), `controls(&ControlScope)` and an optional `replay()` (`Replay`:
+`run`, `init`). `NetlistSystem` is the existing path; `prove_system` is the public entry point.
+Readings taken where VER04y 7 is silent, all the conservative choice:
+
+* A reset-free system has rows `<id>/init` and `<id>/refine`; the refine row cites the init row.
+  A netlist keeps its single row. `RowKind::Init` prints `init`.
+* A reset-free claim with `Inv` conjuncts is refused (`HW10`): the `inv/base` and `inv/step` rows
+  are still netlist-bound (`induct`), and an `Inv` premise nobody proved must not be assumed.
+* `A.init` is one conjunct; (e) is unguarded and read at the premise state; the `init` row's
+  conjuncts are each `Boundary` conjunct, `A.init` and `A.inv`.
+* The per-clock non-vacuity witness (VER04y 7.4 (2)) is on for reset-free systems only; the netlist
+  keeps its 6.4 behaviour, so a bound larger than needed is still accepted there.
+* On the `init` row the sabotage may edit `I.init`, so "the original also fails at the control's
+  model" is checked as "`I.init` holds there and the obligation is violated".
+* Review round 1 (also slice 6a): a reset-free claim may not mark an output `ignore_output` ((d) is
+  mandatory for every output, VER04y 6.1) and may not state an `Env` (its premises are `Boundary` and
+  `Inv` only); both are refused (`HW10`) as `Rst` and `Inv` are. `Boundary` may be empty for such a
+  system: the claim is then stronger (every state is a boundary), so this is safe. Port names must be
+  unique across a transition's inputs and outputs (`HW10`), as HNLF already requires of a netlist, and each
+  output port must be its slice of the output edges. A system `refine` row read alone ranks `Tested`
+  (it rests on its `init` row); with the citation resolved it is `Checked`. The audit binds a refine row
+  to the init row it cites: an equal `abs` row field, and equal `boundary`, `bonly`, `inv`, `abs`, `init`,
+  `mach` and `ainv` parts of the `iface` field. A system refine row that states an `env` (row field or
+  iface part) or a non-empty `ignored=` list is inconsistent (the row-level mirror of the two refusals above), and
+  `iinit=` is required on an `init` row and refused on every other row.
+  The `iface` gains `ainv=<h>` only when the machine has an `A.inv`, and `iinit=<h>` on an `init` row
+  (the digest of `I.init`); no committed Ingot-4 claim has an `A.inv`, so every committed row is
+  byte-identical. A replay engine's answer is shape-checked (an internal error, never a panic).
+* Review round 3: the `netlist` and `module-sha` fields of an `init` row and of a system `refine` row accept
+  `warrant:<hex64>` ids only (an `hnlf-sha256:` id is refused, and `prove_over` refuses a reset-free
+  system whose identity is one): a netlist always has a reset pin, so no netlist system emits these rows, and a
+  forged one must not pass for it. `LABEL_REFINE_SYSTEM` is allowed on a system refine row only and
+  `LABEL_INIT_SYSTEM` on an init row only; every other kind refuses both.
+* **Deferred to 6b:** the kind tables of `ca-assurance-report` (`src/hardware.rs`,
+  `src/hardware_receipts.rs`) and `ingot4-proofs/src/evidence.rs` do not yet know the `init` kind; a
+  receipt with an `init` row is not yet readable by them.
+* The VER04y 7.1 `iface` line and the Warrant labels of 7.5 belong to slice 6b; this slice adds only
+  the labels `LABEL_REFINE_SYSTEM` and `LABEL_INIT_SYSTEM`, and `warrant:<hex64>` system ids.
 
 ## 15. Amendments to other specifications
 

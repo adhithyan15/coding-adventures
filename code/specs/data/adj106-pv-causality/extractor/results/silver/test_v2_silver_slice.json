@@ -1,0 +1,399 @@
+{
+ "arm": "v2",
+ "code_sha256": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+ "pipeline_sha256": "d450602876755e0ed7af9ddd246c62aace183c7993ce7c2bd25d64e272cb666d",
+ "replay": {
+  "real_silver": true
+ },
+ "rulebook_sha256": "9d8ed0c8cef3612bc1ab08b138009f6bcc6599f1c435595ada28f5b090f12177",
+ "split": "test",
+ "thresholds": {
+  "item": 0.9,
+  "other": 0.5
+ },
+ "tiers": {
+  "real_silver": {
+   "abstain_reasons": {
+    "contradiction": 0,
+    "key_fact_not_reported": 15,
+    "low_confidence": 0,
+    "no_subject": 0
+   },
+   "category": {
+    "abstain": 15,
+    "correct_abstain": 0,
+    "coverage_of_answerable": 0.0,
+    "false_answer": 0,
+    "gold_answerable": 15,
+    "n": 15,
+    "right": 0,
+    "selective_accuracy": null,
+    "wrong": 0
+   },
+   "category_vs_authors_stated": {
+    "abstain": 15,
+    "correct_abstain": 0,
+    "coverage_of_answerable": 0.0,
+    "false_answer": 0,
+    "gold_answerable": 15,
+    "n": 15,
+    "right": 0,
+    "selective_accuracy": null,
+    "wrong": 0
+   },
+   "citation_validity": {
+    "candidates": 2065,
+    "rate": 1.0,
+    "valid": 2065
+   },
+   "forced_category_vs_authors": 1,
+   "found": {
+    "alternative_causes": 1,
+    "dechallenge": 2,
+    "objective_evidence": 0,
+    "prior_literature_reports": 5,
+    "rechallenge": 0,
+    "temporal_sequence": 2
+   },
+   "gold_abstain_reasons": {
+    "None": 15
+   },
+   "gold_spans": 69,
+   "gold_spans_dropped_overlap": 3,
+   "item_answers": {
+    "per_item": {
+     "1": {
+      "correct": 4,
+      "dk_agree": 0,
+      "missed": 8,
+      "skipped": 2,
+      "spurious": 0,
+      "wrong": 1
+     },
+     "2": {
+      "correct": 2,
+      "dk_agree": 0,
+      "missed": 13,
+      "skipped": 0,
+      "spurious": 0,
+      "wrong": 0
+     },
+     "3": {
+      "correct": 2,
+      "dk_agree": 0,
+      "missed": 12,
+      "skipped": 1,
+      "spurious": 0,
+      "wrong": 0
+     },
+     "4": {
+      "correct": 0,
+      "dk_agree": 11,
+      "missed": 4,
+      "skipped": 0,
+      "spurious": 0,
+      "wrong": 0
+     },
+     "5": {
+      "correct": 0,
+      "dk_agree": 0,
+      "missed": 14,
+      "skipped": 0,
+      "spurious": 0,
+      "wrong": 1
+     },
+     "6": {
+      "correct": 0,
+      "dk_agree": 12,
+      "missed": 2,
+      "skipped": 1,
+      "spurious": 0,
+      "wrong": 0
+     },
+     "7": {
+      "correct": 0,
+      "dk_agree": 0,
+      "missed": 1,
+      "skipped": 14,
+      "spurious": 0,
+      "wrong": 0
+     },
+     "8": {
+      "correct": 0,
+      "dk_agree": 1,
+      "missed": 3,
+      "skipped": 11,
+      "spurious": 0,
+      "wrong": 0
+     },
+     "9": {
+      "correct": 0,
+      "dk_agree": 0,
+      "missed": 4,
+      "skipped": 11,
+      "spurious": 0,
+      "wrong": 0
+     },
+     "10": {
+      "correct": 0,
+      "dk_agree": 0,
+      "missed": 13,
+      "skipped": 2,
+      "spurious": 0,
+      "wrong": 0
+     }
+    },
+    "total": {
+     "accuracy": 0.2962962962962963,
+     "correct": 8,
+     "dk_agree": 24,
+     "missed": 74,
+     "precision_of_reported": 0.8,
+     "recall_on_reported": 0.09523809523809523,
+     "skipped": 42,
+     "spurious": 0,
+     "wrong": 2
+    }
+   },
+   "item_micro_exact": {
+    "f1": 0.0,
+    "fn": 69,
+    "fp": 11,
+    "precision": 0.0,
+    "recall": 0.0,
+    "tp": 0
+   },
+   "item_micro_overlap": {
+    "f1": 0.025,
+    "fn": 68,
+    "fp": 10,
+    "precision": 0.09090909090909091,
+    "recall": 0.014492753623188406,
+    "tp": 1
+   },
+   "n_docs": 15,
+   "note": "span precision is a lower bound: evidence the model did not quote counts as a false positive",
+   "record_hashes": [
+    "dbdaa7894a6902231efc04b8c5e167e762e7ac68177aa78a41fec2e88a54b49b",
+    "a78f0e2f342be8272561351da54bc4d1a9e973b9266303746b7d47356ff7056f",
+    "16718d7747affa96bb0ede185437c550525088e9381828991a8f2b3da79f45b2",
+    "6fc8f4131253316afd153647363419d7e9dfe6e32fb9959fdcc27666d48e29f1",
+    "3ce62fdd396d71caf7dc8fe078797172aad3f089256088fa4468876fd93316c4",
+    "d9e09c0360a801ce7de654d6b9c80b571adcdc5111ab92a59b09a0d12600f9c9",
+    "b182d822d057118e89107e0e5eabb8645f41ff66b9afbeb8969c0949749e968f",
+    "5d7156fdb16cd6ec822d38bcea527bd646c0bc34157b326eee258158504cfe84",
+    "1ef7552217df4c713a8d4249efcb5bd387870b06351de9990b22e642e7fa9f67",
+    "0c41c62ed06b343e414e5789e2ff3b81ad3c7c95cd970fb9d92c9099c1d879cc",
+    "373008ccada327fe4eab042c7a52d6ae1d5c2cc31ceec129300da3d255723d2d",
+    "431372b7613e4baf74a5df08c0a04205501d09f2dcb83b8e0b856845091b124b",
+    "503b33e2e8250c03e8bf34eb0a7dcc3dba49a6558ce873238bee54f6a8eb3e5c",
+    "613e74bf86e575407fca38372f0e181eed65a0aa9e8147e29869fecae40b46fd",
+    "8b8b3bd99264a5e4542cdf0aeb558c73f7d721f4b641939708db1f3b000c09cb"
+   ],
+   "span_exact": {
+    "alternative_causes=absent": {
+     "f1": 0.0,
+     "fn": 9,
+     "fp": 1,
+     "precision": 0.0,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "alternative_causes=present": {
+     "f1": null,
+     "fn": 3,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "dechallenge=positive": {
+     "f1": 0.0,
+     "fn": 12,
+     "fp": 2,
+     "precision": 0.0,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "dose_response=yes": {
+     "f1": null,
+     "fn": 1,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "objective_evidence=yes": {
+     "f1": null,
+     "fn": 10,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "placebo_given=no_reaction": {
+     "f1": null,
+     "fn": 2,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "previous_similar_reaction=yes": {
+     "f1": null,
+     "fn": 1,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "prior_literature_reports=no": {
+     "f1": null,
+     "fn": 0,
+     "fp": 1,
+     "precision": 0.0,
+     "recall": null,
+     "tp": 0
+    },
+    "prior_literature_reports=yes": {
+     "f1": 0.0,
+     "fn": 11,
+     "fp": 4,
+     "precision": 0.0,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "rechallenge=not_done": {
+     "f1": null,
+     "fn": 5,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "rechallenge=positive": {
+     "f1": null,
+     "fn": 3,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "temporal_sequence=compatible": {
+     "f1": 0.0,
+     "fn": 12,
+     "fp": 3,
+     "precision": 0.0,
+     "recall": 0.0,
+     "tp": 0
+    }
+   },
+   "span_overlap": {
+    "alternative_causes=absent": {
+     "f1": 0.0,
+     "fn": 9,
+     "fp": 1,
+     "precision": 0.0,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "alternative_causes=present": {
+     "f1": null,
+     "fn": 3,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "dechallenge=positive": {
+     "f1": 0.0,
+     "fn": 12,
+     "fp": 2,
+     "precision": 0.0,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "dose_response=yes": {
+     "f1": null,
+     "fn": 1,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "objective_evidence=yes": {
+     "f1": null,
+     "fn": 10,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "placebo_given=no_reaction": {
+     "f1": null,
+     "fn": 2,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "previous_similar_reaction=yes": {
+     "f1": null,
+     "fn": 1,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "prior_literature_reports=no": {
+     "f1": null,
+     "fn": 0,
+     "fp": 1,
+     "precision": 0.0,
+     "recall": null,
+     "tp": 0
+    },
+    "prior_literature_reports=yes": {
+     "f1": 0.0,
+     "fn": 11,
+     "fp": 4,
+     "precision": 0.0,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "rechallenge=not_done": {
+     "f1": null,
+     "fn": 5,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "rechallenge=positive": {
+     "f1": null,
+     "fn": 3,
+     "fp": 0,
+     "precision": null,
+     "recall": 0.0,
+     "tp": 0
+    },
+    "temporal_sequence=compatible": {
+     "f1": 0.13333333333333333,
+     "fn": 11,
+     "fp": 2,
+     "precision": 0.3333333333333333,
+     "recall": 0.08333333333333333,
+     "tp": 1
+    }
+   },
+   "tier": "real_silver",
+   "total_minus_authors": {
+    "above": 0,
+    "below": 15,
+    "equal": 0,
+    "mean": -6.066666666666666
+   }
+  }
+ },
+ "weights_sha256": "eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612"
+}

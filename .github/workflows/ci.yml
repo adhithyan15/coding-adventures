@@ -193,6 +193,7 @@ jobs:
       run_human_language_corpus: ${{ steps.detect.outputs.run_human_language_corpus }}
       run_forme_release_platform: ${{ steps.detect.outputs.run_forme_release_platform }}
       run_go_build_tool_native_resolver: ${{ steps.detect.outputs.run_go_build_tool_native_resolver }}
+      run_safex_rust_qualification: ${{ steps.detect.outputs.run_safex_rust_qualification }}
     steps:
       - name: Checkout
         uses: actions/checkout@v7
@@ -351,6 +352,7 @@ jobs:
         env:
           GO_BUILD_TOOL_NATIVE_RESOLVER_OUTPUT: ${{ steps.detect.outputs.run_go_build_tool_native_resolver }}
           TORCH_EMBEDDING_WARRANT_MODEL_OUTPUT: ${{ steps.detect.outputs.run_torch_embedding_warrant_model }}
+          SAFEX_RUST_QUALIFICATION_OUTPUT: ${{ steps.detect.outputs.run_safex_rust_qualification }}
         run: |
           python3 - <<'PY'
           import json
@@ -398,6 +400,20 @@ jobs:
             print(
               "::error::Warrant model job output does not match the validated "
               f"ci_jobs verdict ({emitted_model!r} != {str(model_verdict).lower()!r})"
+            )
+            sys.exit(1)
+
+          safex_gate = "safex-rust-qualification"
+          safex_verdict = verdicts.get(safex_gate)
+          if type(safex_verdict) is not bool:
+            print(f"::error::CI gate {safex_gate} is missing a boolean ci_jobs verdict")
+            sys.exit(1)
+          safex_emitted = os.environ.get("SAFEX_RUST_QUALIFICATION_OUTPUT", "")
+          safex_expected_output = str(safex_verdict).lower()
+          if safex_emitted != safex_expected_output:
+            print(
+              "::error::SafeX Rust qualification job output does not match the validated "
+              f"ci_jobs verdict ({safex_emitted!r} != {safex_expected_output!r})"
             )
             sys.exit(1)
 
@@ -955,6 +971,7 @@ jobs:
           cargo build --manifest-path code/packages/rust/adj-lang-cli/Cargo.toml --bin adj-formula-audit
           python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_report.py'
           python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_manifest.py'
+          python3 -m unittest discover -s code/scripts/tests -p 'test_adj_stdlib_contiguity_screen.py'
           ADJ_CGROUP_ORIGINAL=$(awk -F: '$1 == "0" {print $3}' /proc/self/cgroup)
           ADJ_CGROUP_ROOT="/sys/fs/cgroup/adj-provenance-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           ADJ_CGROUP_SHELL_PID=$$
@@ -1329,7 +1346,18 @@ jobs:
           # own currently-empty monotone inventory.
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir --base-ref origin/main
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem elixir-tools --base-ref origin/main
+          # Gradle scripts and version catalogs are parsed as data, never run.
+          # Only literal group:name coordinates and plugin ids are accepted;
+          # in-repository com.codingadventures coordinates and includeBuild
+          # edges are local. B06a: the name set may only shrink.
+          python3 code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
+          # B06b: the per-manifest ratchet for legacy JavaScript test tooling
+          # (vitest, jsdom, @testing-library/*, jest). One shard per manifest
+          # under code/specs/data/vitest-legacy/; the set only shrinks, so a
+          # new package cannot adopt the tooling while the name stays allowlisted.
+          python3 code/scripts/vitest_legacy_policy.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_vitest_legacy_policy.py'
           # CI-S15 phase 1: no test may turn an error from the code under test
           # into a pass or skip (print-"skip"-and-return on an error path,
           # error -> Skipped mappings, `known_bug: Some(..)` switch-offs, and
@@ -1337,6 +1365,14 @@ jobs:
           # findings fail, stale entries fail, growth against the base ref fails.
           python3 code/scripts/silent_skip_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_silent_skip_policy.py'
+          # CI-S16 phase 1: no code may change code it does not own at runtime
+          # (prototype/global/module monkey patching, whole-module mocks, and
+          # process-environment writes, in every language; see the spec's
+          # detector table JS1..SH1). Exact per-file count ratchet: new, higher,
+          # lower and stale entries fail, and the allowlist may not grow against
+          # the base ref (fetch-depth 0 above).
+          python3 code/scripts/monkey_patch_policy.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_monkey_patch_policy.py'
           # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
           # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
           # Route-A *-ir-compiler; stale allowlist entries fail; and the
@@ -2454,6 +2490,17 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64
+
+      # setup-chrome's install-dependencies runs its own apt index update,
+      # outside apt-install.sh, so a preinstalled vendor source that 403s
+      # (packages.microsoft.com, 2026-12-16) failed this job although Chrome's
+      # libraries come from the Ubuntu archive. Prune the unused sources first
+      # with the same allowlist the wrapper uses; prune-only stops before apt.
+      - name: Prune unused apt sources before Chrome dependencies
+        if: runner.os == 'Linux'
+        timeout-minutes: 2
+        shell: bash
+        run: APT_PRUNE_ONLY=1 bash code/scripts/ci/apt-install.sh
 
       - name: Install reviewed Chrome for Testing
         id: chrome
@@ -5590,9 +5637,11 @@ jobs:
           if [ "${{ needs.detect.outputs.needs_python }}" = "true" ]; then
             uv pip install --system pytest
           fi
-          if [ "${{ needs.detect.outputs.needs_typescript }}" = "true" ]; then
-            npm install -g jest@29.7.0
-          fi
+          # No global jest: no TypeScript package runs jest any more (the last
+          # one, typescript/gradient-descent, moved to node:test and
+          # test-bootstrap in Vitest-exit wave 41). An unpinned `npm install -g jest` resolved the newest
+          # @babel/core and broke every TypeScript job while an upstream Babel
+          # release was half-published (2026-12-15, @babel/helpers@^7.29.20).
 
       - name: Restore selected Ruby to Windows PATH
         if: needs.detect.outputs.needs_ruby == 'true' && runner.os == 'Windows'
@@ -7245,6 +7294,109 @@ jobs:
         env:
           WARRANT_COMPILER_ENTRY: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js
         run: node code/packages/python/neural-graph-vm/tests/run_nn58_warrant.mjs
+      - name: Validate NN59 lifecycle Warrant model
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node tests/validate_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test NN59 lifecycle model admission
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node --experimental-test-coverage --test-coverage-include='**/tests/warrant_admission.mjs' tests/test_warrant_admission.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Validate NN59 release descriptor Warrant model
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node tests/validate_release_warrant.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+      - name: Test NN59 release model admission
+        working-directory: code/programs/python/scalar-affine-vm-experiment
+        run: node --experimental-test-coverage --test-coverage-include='**/tests/release_warrant_admission.mjs' tests/test_release_warrant_admission.mjs "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+
+  # SafeX's ignored million-scalar target is a separate full CI qualification,
+  # selected through ci-gates.json and required by the existing roll-up.
+  safex-rust-qualification:
+    name: SafeX Rust full qualification
+    needs: detect
+    if: needs.detect.outputs.run_safex_rust_qualification == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CARGO_INCREMENTAL: "0"
+      CARGO_TERM_COLOR: never
+      RUST_TEST_THREADS: "1"
+      SAFEX_PROFILE_SELECTED: ${{ needs.detect.outputs.run_safex_rust_qualification }}
+    steps:
+      - name: Initialize SafeX runtime paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf 'CARGO_HOME=%s\n' "$RUNNER_TEMP/safex-cargo-home/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+          printf 'CARGO_TARGET_DIR=%s\n' "$RUNNER_TEMP/safex-rust-target/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+          printf 'SAFEX_ARTIFACT_DIR=%s\n' "$RUNNER_TEMP/safex-rust-qualification/${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}" >> "$GITHUB_ENV"
+
+      - name: Checkout qualification inputs
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: ${{ env.LEAN_SPARSE_PATTERNS }}
+          sparse-checkout-cone-mode: false
+          filter: blob:none
+
+      - name: Set up pinned Rust 1.100.0
+        uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: "1.100.0"
+
+      - name: Validate fixed profile inputs and Cargo configuration
+        id: safex-profile-preflight
+        run: python3 code/scripts/safex_rust_qualification.py preflight
+
+      - name: Execute the three fixed qualification commands
+        if: steps.safex-profile-preflight.outcome == 'success'
+        working-directory: code/packages/rust
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$SAFEX_ARTIFACT_DIR"
+          for command_id in 1 2 3; do
+            argv_file="$SAFEX_ARTIFACT_DIR/command-${command_id}.argv0"
+            log_file="$SAFEX_ARTIFACT_DIR/command-${command_id}.log"
+            if ! python3 "$GITHUB_WORKSPACE/code/scripts/safex_rust_qualification.py" argv "$command_id" > "$argv_file"; then
+              echo "::error::Could not load fixed SafeX argv for command ${command_id}."
+              exit 1
+            fi
+            mapfile -d '' -t cargo_argv < "$argv_file"
+            rm "$argv_file"
+            capture_limit="$(python3 "$GITHUB_WORKSPACE/code/scripts/safex_rust_qualification.py" capture-limit)"
+            if [[ ! "$capture_limit" =~ ^[0-9]+$ ]]; then
+              echo "::error::SafeX log capture limit is not numeric."
+              exit 1
+            fi
+            set +e
+            "${cargo_argv[@]}" 2>&1 | head -c "$capture_limit" > "$log_file"
+            pipeline_status=("${PIPESTATUS[@]}")
+            set -e
+            command_status="${pipeline_status[0]:-125}"
+            capture_status="${pipeline_status[1]:-125}"
+            printf '%s\n' "$command_status" > "$SAFEX_ARTIFACT_DIR/command-${command_id}.exit"
+            printf '%s\n' "$capture_status" > "$SAFEX_ARTIFACT_DIR/command-${command_id}.capture.exit"
+            echo "SafeX profile command ${command_id} exited with cargo=${command_status} capture=${capture_status}; captured bytes=$(wc -c < "$log_file")."
+            tail -c 65536 "$log_file" || true
+            if [ "$command_status" -ne 0 ] || [ "$capture_status" -ne 0 ]; then
+              break
+            fi
+          done
+
+      - name: Verify completed profile and write run summary
+        if: always()
+        run: python3 code/scripts/safex_rust_qualification.py verify
+
+      - name: Upload SafeX qualification logs and summary
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: safex-rust-qualification-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/safex-rust-qualification/${{ github.run_id }}-${{ github.run_attempt }}
+          if-no-files-found: ignore
+          retention-days: 7
 
   # ── Job 17: CI gate ────────────────────────────────────────────
   #
@@ -7267,7 +7419,7 @@ jobs:
   # accepts skipped required checks.
   ci-gate:
     name: ${{ github.event_name == 'pull_request' && 'CI gate' || 'CI push gate' }}
-    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver, torch-embedding-warrant-model]
+    needs: [detect, contracts, consumer-validation, ocaml-capability-gate, phy00-phy01-fixture-consumers, kiln-sandbox, d18f-message-conformance, d18p-channel-conformance, d18q-channel-key-grant-conformance, d18t-durable-epoch-activation-conformance, ruby-grammar-regen-check, mosaic-grammar-regen-check, rust-grammar-regen-check, swift-grammar-regen-check, unicode17-elixir-conformance, unicode17-lua-conformance, unicode17-perl-conformance, unicode17-haskell-conformance, unicode17-swift-conformance, unicode17-dart-conformance, mosaic-flutter-platform-library, forme-release-platform, forme-release-verdict, build, mosaic-linux-runtime, neural-framework-conformance, go-build-tool-native-resolver, torch-embedding-warrant-model, safex-rust-qualification]
     if: always()
     runs-on: ubuntu-latest
     permissions:
@@ -7322,6 +7474,8 @@ jobs:
           GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT: ${{ needs['go-build-tool-native-resolver'].result }}
           TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED: ${{ needs.detect.outputs.run_torch_embedding_warrant_model }}
           TORCH_EMBEDDING_WARRANT_MODEL_RESULT: ${{ needs['torch-embedding-warrant-model'].result }}
+          SAFEX_PROFILE_REQUIRED: ${{ needs.detect.outputs.run_safex_rust_qualification }}
+          SAFEX_PROFILE_RESULT: ${{ needs['safex-rust-qualification'].result }}
         run: |
           set -euo pipefail
           if [ "$EVENT_NAME" = "pull_request" ]; then
@@ -7349,7 +7503,7 @@ jobs:
             fi
           fi
 
-          echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT consumer_validation=$CONSUMER_VALIDATION_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT go_build_tool_native_resolver=$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT torch_embedding_warrant_model=$TORCH_EMBEDDING_WARRANT_MODEL_RESULT (required: $TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED)"
+          echo "detect=$DETECT_RESULT contracts=$CONTRACTS_RESULT consumer_validation=$CONSUMER_VALIDATION_RESULT ocaml_capability=$OCAML_CAPABILITY_RESULT phy=$PHY_RESULT kiln_sandbox=$KILN_SANDBOX_RESULT d18f=$D18F_RESULT d18p=$D18P_RESULT d18q=$D18Q_RESULT d18t=$D18T_RESULT ruby_grammar_regen=$RUBY_GRAMMAR_REGEN_RESULT mosaic_grammar_regen=$MOSAIC_GRAMMAR_REGEN_RESULT rust_grammar_regen=$RUST_GRAMMAR_REGEN_RESULT swift_grammar_regen=$SWIFT_GRAMMAR_REGEN_RESULT unicode17_elixir=$UNICODE17_ELIXIR_RESULT unicode17_lua=$UNICODE17_LUA_RESULT unicode17_perl=$UNICODE17_PERL_RESULT unicode17_haskell=$UNICODE17_HASKELL_RESULT unicode17_swift=$UNICODE17_SWIFT_RESULT unicode17_dart=$UNICODE17_DART_RESULT mosaic_flutter_platform_library=$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT forme_release_platform=$FORME_RELEASE_PLATFORM_RESULT forme_release_verdict=$FORME_RELEASE_VERDICT_RESULT build=$BUILD_RESULT mosaic_linux_runtime=$MOSAIC_LINUX_RUNTIME_RESULT go_build_tool_native_resolver=$GO_BUILD_TOOL_NATIVE_RESOLVER_RESULT torch_embedding_warrant_model=$TORCH_EMBEDDING_WARRANT_MODEL_RESULT (required: $TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED) safex_rust_qualification=$SAFEX_PROFILE_RESULT (required: $SAFEX_PROFILE_REQUIRED)"
           fail=0
           # A selected conformance job may not silently skip: missing training
           # evidence must not become a green required check.
@@ -7409,7 +7563,11 @@ jobs:
             true:success|false:success|false:skipped) ;;
             *) echo "::error::Torch embedding Warrant model check did not match its selector (required: $TORCH_EMBEDDING_WARRANT_MODEL_REQUIRED, result: $TORCH_EMBEDDING_WARRANT_MODEL_RESULT)"; fail=1 ;;
           esac
-          for r in "$DETECT_RESULT" "$CONTRACTS_RESULT" "$CONSUMER_VALIDATION_RESULT" "$OCAML_CAPABILITY_RESULT" "$PHY_RESULT" "$KILN_SANDBOX_RESULT" "$D18F_RESULT" "$D18P_RESULT" "$D18Q_RESULT" "$D18T_RESULT" "$RUBY_GRAMMAR_REGEN_RESULT" "$MOSAIC_GRAMMAR_REGEN_RESULT" "$RUST_GRAMMAR_REGEN_RESULT" "$SWIFT_GRAMMAR_REGEN_RESULT" "$UNICODE17_ELIXIR_RESULT" "$UNICODE17_LUA_RESULT" "$UNICODE17_PERL_RESULT" "$UNICODE17_HASKELL_RESULT" "$UNICODE17_SWIFT_RESULT" "$UNICODE17_DART_RESULT" "$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT" "$FORME_RELEASE_PLATFORM_RESULT" "$FORME_RELEASE_VERDICT_RESULT" "$BUILD_RESULT" "$MOSAIC_LINUX_RUNTIME_RESULT"; do
+          case "$SAFEX_PROFILE_REQUIRED:$SAFEX_PROFILE_RESULT" in
+            true:success|false:success|false:skipped) ;;
+            *) echo "::error::SafeX Rust qualification did not match its selector (required: $SAFEX_PROFILE_REQUIRED, result: $SAFEX_PROFILE_RESULT)"; fail=1 ;;
+          esac
+          for r in "$DETECT_RESULT" "$CONTRACTS_RESULT" "$CONSUMER_VALIDATION_RESULT" "$OCAML_CAPABILITY_RESULT" "$PHY_RESULT" "$KILN_SANDBOX_RESULT" "$D18F_RESULT" "$D18P_RESULT" "$D18Q_RESULT" "$D18T_RESULT" "$RUBY_GRAMMAR_REGEN_RESULT" "$MOSAIC_GRAMMAR_REGEN_RESULT" "$RUST_GRAMMAR_REGEN_RESULT" "$SWIFT_GRAMMAR_REGEN_RESULT" "$UNICODE17_ELIXIR_RESULT" "$UNICODE17_LUA_RESULT" "$UNICODE17_PERL_RESULT" "$UNICODE17_HASKELL_RESULT" "$UNICODE17_SWIFT_RESULT" "$UNICODE17_DART_RESULT" "$MOSAIC_FLUTTER_PLATFORM_LIBRARY_RESULT" "$FORME_RELEASE_PLATFORM_RESULT" "$FORME_RELEASE_VERDICT_RESULT" "$BUILD_RESULT" "$MOSAIC_LINUX_RUNTIME_RESULT" "$SAFEX_PROFILE_RESULT"; do
             case "$r" in
               success|skipped) ;;
               *) echo "::error::a required job did not pass (result: $r)"; fail=1 ;;

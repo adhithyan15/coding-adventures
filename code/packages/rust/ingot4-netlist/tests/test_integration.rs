@@ -19,7 +19,7 @@ mod common;
 use common::*;
 use gate_netlist_format::Netlist;
 use hardware_vm::hnl::HnlSimulator;
-use hnl_builder::datapath::is_zero;
+use hnl_bricks_comb::is_zero;
 use hnl_builder::{Bus, NetlistBuilder, Sig};
 use ingot4_netlist::*;
 use intel4004_simulator::Intel4004Simulator;

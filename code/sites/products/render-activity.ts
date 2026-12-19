@@ -83,9 +83,9 @@ export function renderNowBuilding(ctx: ActivityContext, _sectionId: string, perG
     : `<p class="muted">Dependency updates: ${n(data.bots.count)} pull requests opened by ${html(clip(data.bots.label, L.labelChars))}, grouped here and not listed one by one.</p>`;
   return `<p class="muted">Generated from the last ${data.windowDays} days of history on main as of commit <code>${html(data.asOf.slice(0, 11))}</code>, ${html(data.asOfDate)}. A change is shown under a product when it touches the product's paths or names one of its specs; a spec or backlog ID is linked only when a file with that ID exists.</p>
     ${stats}
-    ${groupsBlock(data, groupLimit)}
+    ${groupsBlock(data, groupLimit, compact)}
     ${bots}
-    ${inProgressBlock(data, compact ? groupLimit : L.inProgress)}
+    ${inProgressBlock(data, compact)}
     ${compact ? "" : openPrsBlock(ctx.openPrs)}${compact ? `<p><a href="${BASE}/factory/now-building/">Everything merged in this window, per product line, with the open pull requests</a>.</p>` : ""}`;
 }
 
@@ -96,15 +96,15 @@ export function renderNowBuilding(ctx: ActivityContext, _sectionId: string, perG
  * candidates are then admitted newest first, across all groups, until
  * FEED_BYTES is spent, so a busy window drops its oldest changes first.
  */
-function groupsBlock(data: Activity, limit: number): string {
+function groupsBlock(data: Activity, limit: number, compact: boolean): string {
   const groups = [...LINES.map(line => line.name as string), OTHER]
     .map((name, order) => ({ name, order, items: data.items.filter(item => (item.line ?? OTHER) === name) }))
     .filter(group => group.items.length > 0);
-  const shown = [...groups].sort((a, b) => b.items.length - a.items.length || a.order - b.order).slice(0, L.groups).sort((a, b) => a.order - b.order);
+  const shown = [...groups].sort((a, b) => b.items.length - a.items.length || a.order - b.order).slice(0, compact ? L.compactGroups : L.groups).sort((a, b) => a.order - b.order);
   const candidates = shown
     .flatMap(group => group.items.slice(0, limit).map((item, rank) => ({ group: group.name, item, rank, row: feedItem(item) })))
     .sort((a, b) => b.item.date.localeCompare(a.item.date) || a.rank - b.rank);
-  const admitted = candidates.slice(0, fill(candidates.map(c => c.row), L.feedBytes));
+  const admitted = candidates.slice(0, fill(candidates.map(c => c.row), compact ? L.compactFeedBytes : L.feedBytes));
   const blocks = shown.map(group => {
     const rows = admitted.filter(c => c.group === group.name).sort((a, b) => a.rank - b.rank).map(c => c.row);
     const rest = group.items.length - rows.length;
@@ -141,9 +141,9 @@ function feedItem(item: FeedItem): string {
   );
 }
 
-function inProgressBlock(data: Activity, limit: number): string {
+function inProgressBlock(data: Activity, compact: boolean): string {
   if (data.inProgress.length === 0) return "";
-  const all = data.inProgress.slice(0, limit).map(row => {
+  const all = data.inProgress.slice(0, compact ? L.compactInProgress : L.inProgress).map(row => {
     const id = html(clip(row.id, L.labelChars));
     const text = html(clip(row.text, L.titleChars));
     const status = html(clip(row.status, L.labelChars));
@@ -152,7 +152,7 @@ function inProgressBlock(data: Activity, limit: number): string {
       () => `<li><code>${id}</code> ${text}</li>`,
     );
   });
-  const rows = all.slice(0, fill(all, L.inProgressBytes));
+  const rows = all.slice(0, fill(all, compact ? L.compactInProgressBytes : L.inProgressBytes));
   const more = data.inProgress.length > rows.length ? `<li class="muted">and ${n(data.inProgress.length - rows.length)} more rows in the backlog files.</li>` : "";
   return `<div class="activity-group"><h3 id="in-progress">In progress</h3><p class="muted">Backlog rows whose status says in progress or open PR.</p><ul class="recent">${rows.join("")}${more}</ul></div>`;
 }
@@ -185,14 +185,22 @@ export function renderRecentLessons(limit: number | null, ctx: ActivityContext):
       <li><strong>${n(lessons.laterCitations)}</strong> later citations of a lesson in the same window</li></ul>`;
   if (lessons.items.length === 0) return `${stats}<p class="empty">No lessons were added in this window.</p>`;
   const shown = limit === null ? lessons.items : lessons.items.slice(0, limit);
+  // On a capped list (the front page) every free-text field is clipped and the
+  // "applied later" PR list is cut, so a row is bounded; the full text is one
+  // click away in the lesson file.  The uncapped list keeps the full text.
+  const isCapped = limit !== null;
   const rows = shown.map(lesson => {
+    const title = isCapped ? clip(lesson.title, L.titleChars) : lesson.title;
+    const changeText = isCapped ? clip(lesson.change.text, L.titleChars) : lesson.change.text;
+    const later = isCapped ? lesson.appliedLater.slice(0, L.laterPrs) : lesson.appliedLater;
+    const laterMore = lesson.appliedLater.length - later.length;
     const pr = lesson.pr === null ? "" : ` · <a href="${REPO_URL}/pull/${lesson.pr}">#${lesson.pr}</a>`;
-    const fixed = lesson.change.text === "" ? "" : `<p class="meta"><strong>Fixed in the same change:</strong> ${html(lesson.change.text)}</p>`;
-    const later = lesson.appliedLater.length === 0
+    const fixed = changeText === "" ? "" : `<p class="meta"><strong>Fixed in the same change:</strong> ${html(changeText)}</p>`;
+    const appliedLater = later.length === 0
       ? ""
-      : `<p class="meta"><strong>Applied later:</strong> ${lesson.appliedLater.map(p => `<a href="${REPO_URL}/pull/${p}">#${p}</a>`).join(", ")}</p>`;
-    return `<li><a href="${REPO_URL}/blob/main/lessons.d/${attr(lesson.file)}.md">${html(lesson.title)}</a> <span class="badge evidence-badge">${html(lesson.category)}</span>
-      <p class="meta">${html(lesson.date)}${pr}</p>${fixed}${later}</li>`;
+      : `<p class="meta"><strong>Applied later:</strong> ${later.map(p => `<a href="${REPO_URL}/pull/${p}">#${p}</a>`).join(", ")}${laterMore > 0 ? ` +${n(laterMore)} more` : ""}</p>`;
+    return `<li><a href="${REPO_URL}/blob/main/lessons.d/${attr(lesson.file)}.md">${html(title)}</a> <span class="badge evidence-badge">${html(lesson.category)}</span>
+      <p class="meta">${html(lesson.date)}${pr}</p>${fixed}${appliedLater}</li>`;
   }).join("");
   const note = limit !== null && lessons.items.length > limit
     ? `<p class="muted">Showing the newest ${n(limit)} of ${n(lessons.items.length)} lessons added in this window. The list is capped so the page stays fast; every lesson is a file in <code>lessons.d</code>.</p>`

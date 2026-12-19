@@ -7,6 +7,10 @@
 //! `governing` resolution the plain JSON already reports; it re-decides nothing.
 //! An uncontested recall query is left exactly as ADR-6 rendered it (no noise).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -16,13 +20,6 @@ fn arg_dir() -> PathBuf {
 
 fn facts_dir() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../specs/data/adj-facts-stdlib")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_defby_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn explain(program: &Path) -> String {

@@ -1,0 +1,8 @@
+-- expect: W0814
+-- span: machine
+warrant m v1 profile hardware
+  machine M:
+    state S
+    inputs I
+    init i
+    step s

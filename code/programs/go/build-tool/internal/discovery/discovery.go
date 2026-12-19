@@ -125,6 +125,7 @@ var skipDirs = map[string]bool{
 	".build":        true, // Swift Package Manager build artefacts and dependency checkouts
 	".gradle":       true, // Gradle build cache and wrapper metadata
 	"gradle-build":  true, // Gradle output dir (renamed from "build" to avoid BUILD file conflict)
+	".tools":        true, // CI receipt staging: BVMS-58 write-control runs materialize full source projections here mid-build, and the projected package copies surface as duplicate identities
 }
 
 // readLines reads a file and returns non-blank, non-comment,

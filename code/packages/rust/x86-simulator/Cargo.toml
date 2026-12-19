@@ -17,3 +17,7 @@ lang-aot = { path = "../lang-aot" }
 aot-core = { path = "../aot-core" }
 # For walking an `IIRModule` to assign module-global slots (E6/O3/AL6 globals).
 interpreter-ir = { path = "../interpreter-ir" }
+# The checked Nib frontend refuses `/` (NIB00 N13, #21481); the unsigned-division
+# row lowers the refused tree through the unchecked entry, so it needs both crates.
+nib-type-checker = { path = "../nib-type-checker" }
+nib-iir-compiler = { path = "../nib-iir-compiler" }

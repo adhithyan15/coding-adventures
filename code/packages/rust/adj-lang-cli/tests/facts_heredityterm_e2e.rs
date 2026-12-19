@@ -7,6 +7,12 @@
 
 mod common;
 
+#[path = "common/envelope.rs"]
+mod envelope;
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -15,13 +21,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_hereditytterm_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -370,7 +369,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
         "the shipped column names are unchanged"
     );
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"Genetics is the branch of biology concerned with the study of inheritance, including the interplay of genes, DNA variation and their interactions with environmental factors.\"\n    locator \"https://www.genome.gov/genetics-glossary/Genetics\"\n    trust authoritative"
         ),
         "the envelope carries the glossary's definition of genetics, verbatim"

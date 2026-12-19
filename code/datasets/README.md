@@ -22,6 +22,7 @@ programs) so:
 | Directory | What's there | Licence |
 |-----------|--------------|---------|
 | [`test-images/`](test-images/) | 5 synthetic 256×256 RGB PPM images for image-processing demos. | CC0 |
+| [`scalar-threshold-v1/`](scalar-threshold-v1/) | Eight deterministic synthetic threshold rows for the scalar-affine VM lifecycle example. | CC0-1.0 |
 
 ## Contributing a new dataset
 

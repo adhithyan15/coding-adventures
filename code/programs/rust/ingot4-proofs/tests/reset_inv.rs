@@ -1,9 +1,8 @@
 //! The slice-2 claims: reset (VER18 5.3), the stack-pointer invariant (5.5, 12.3), and the pure
 //! mod-3 stack stated under it (5.2 with `Inv`, 8.8), with their negative controls.
 
-use hnl_builder::datapath::{
-    decoder_n, decrementer, equals_const, incrementer, mux_tree, StackCfg,
-};
+use hnl_bricks_comb::{decoder_n, decrementer, equals_const, incrementer, mux_tree};
+use hnl_bricks_mem::StackCfg;
 use hnl_builder::NetlistBuilder;
 use hnl_flat::{from_netlist, FlatNetlist, FlopKind};
 use hw_proof::mutate::{apply, Mutation};

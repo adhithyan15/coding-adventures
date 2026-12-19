@@ -1,5 +1,7 @@
 package com.codingadventures.zip;
 
+import static com.codingadventures.zip.Check.*;
+
 // Unit tests for the Java ZIP (CMP09) implementation.
 //
 // Tests TC-1 through TC-12 mirror the C# reference test suite to ensure
@@ -19,24 +21,69 @@ package com.codingadventures.zip;
 //   TC-11  Nested path (e.g., "dir/sub/file.txt").
 //   TC-12  Empty archive (no entries).
 
-import org.junit.jupiter.api.Test;
 
+import com.codingadventures.testbootstrap.l0.BootstrapAssertionError;
+import com.codingadventures.testbootstrap.l0.Expect;
+import com.codingadventures.testbootstrap.l0.FailureIds;
+import com.codingadventures.testbootstrap.l0.L0Runner;
+import com.codingadventures.testbootstrap.l0.Suite;
+import com.codingadventures.testbootstrap.l0.Verdict;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 
-import static org.junit.jupiter.api.Assertions.*;
 
 /**
- * JUnit 5 tests for {@link Zip}.
+ * Tests for {@link Zip}, run on the in-repo test-bootstrap harness.
  *
  * <p>Each test is self-contained and labelled for human-readable test reports.
  * All tests exercise the public API ({@link Zip.ZipWriter}, {@link Zip.ZipReader},
  * {@link Zip#zip}, {@link Zip#unzip}) rather than internal helpers.</p>
  */
-class ZipTest {
+public final class ZipTest {
+
+    private ZipTest() {}
+
+    public static void main(String[] args) {
+        Suite suite = new Suite();
+        test(suite, "roundTripSingleFileStored", ZipTest::roundTripSingleFileStored);
+        test(suite, "roundTripSingleFileDeflate", ZipTest::roundTripSingleFileDeflate);
+        test(suite, "multipleFiles", ZipTest::multipleFiles);
+        test(suite, "directoryEntry", ZipTest::directoryEntry);
+        test(suite, "crcMismatchDetected", ZipTest::crcMismatchDetected);
+        test(suite, "randomAccessRead", ZipTest::randomAccessRead);
+        test(suite, "incompressibleDataStoredMethod", ZipTest::incompressibleDataStoredMethod);
+        test(suite, "emptyFile", ZipTest::emptyFile);
+        test(suite, "largeFileCompressed", ZipTest::largeFileCompressed);
+        test(suite, "unicodeFilename", ZipTest::unicodeFilename);
+        test(suite, "nestedPaths", ZipTest::nestedPaths);
+        test(suite, "emptyArchive", ZipTest::emptyArchive);
+        test(suite, "malformedCompressedSizeRejectedCleanly", ZipTest::malformedCompressedSizeRejectedCleanly);
+        test(suite, "malformedLocalOffsetRejectedCleanly", ZipTest::malformedLocalOffsetRejectedCleanly);
+        test(suite, "closedPortableCorpusPasses", RawRfc1951ConformanceTest::closedPortableCorpusPasses);
+        test(suite, "foreignFullWindowAndHistoricalWrapperPass", RawRfc1951ConformanceTest::foreignFullWindowAndHistoricalWrapperPass);
+        test(suite, "zipReaderRequiresExactContainerBoundaries", RawRfc1951ConformanceTest::zipReaderRequiresExactContainerBoundaries);
+        System.exit(L0Runner.runMain(suite, args));
+    }
+
+    private static void test(Suite suite, String id, Expect.ThrowingRunnable body) {
+        suite.add(
+                id,
+                ctx -> {
+                    try {
+                        body.run();
+                        return Verdict.PASS;
+                    } catch (BootstrapAssertionError e) {
+                        return Verdict.fail(FailureIds.NOT_DEEP_EQUAL, e.getMessage());
+                    } catch (RuntimeException | Error e) {
+                        throw e;
+                    } catch (Throwable t) {
+                        throw new AssertionError(t);
+                    }
+                });
+    }
 
     // ─── Helpers ─────────────────────────────────────────────────────────────
 
@@ -53,8 +100,7 @@ class ZipTest {
      * <p>We force {@code compress=false} so the archive uses method 0 (Stored).
      * After reading back the entry the bytes must match exactly.</p>
      */
-    @Test
-    void roundTripSingleFileStored() throws IOException {
+    static void roundTripSingleFileStored() throws IOException {
         byte[] content = utf8("Hello, ZIP!");
         Zip.ZipWriter w = new Zip.ZipWriter();
         w.addFile("hello.txt", content, false);
@@ -74,8 +120,7 @@ class ZipTest {
      * <p>Repetitive data ("ABCABC...") is highly compressible so the archive
      * will use method 8 (DEFLATE).  After reading back, the bytes must match.</p>
      */
-    @Test
-    void roundTripSingleFileDeflate() throws IOException {
+    static void roundTripSingleFileDeflate() throws IOException {
         // Build a 2 KB repetitive payload that DEFLATE will compress well.
         byte[] base = utf8("ABCDEFGHIJ");
         byte[] content = new byte[2048];
@@ -101,8 +146,7 @@ class ZipTest {
      * <p>This exercises the sequential-write path (multiple Local Headers) and
      * the multi-entry Central Directory parse.</p>
      */
-    @Test
-    void multipleFiles() throws IOException {
+    static void multipleFiles() throws IOException {
         byte[] data1 = utf8("File one content");
         byte[] data2 = utf8("File two content");
         byte[] data3 = utf8("File three content");
@@ -129,8 +173,7 @@ class ZipTest {
      * <p>Directory entries are stored with method 0, zero bytes of data, and
      * Unix mode 0o040755 in the external attributes.</p>
      */
-    @Test
-    void directoryEntry() throws IOException {
+    static void directoryEntry() throws IOException {
         Zip.ZipWriter w = new Zip.ZipWriter();
         w.addDirectory("mydir/");
         w.addFile("mydir/file.txt", utf8("content"), false);
@@ -158,8 +201,7 @@ class ZipTest {
      * stored in the header must match the CRC of the decompressed content.
      * We flip one byte after the Local File Header to simulate corruption.</p>
      */
-    @Test
-    void crcMismatchDetected() throws IOException {
+    static void crcMismatchDetected() throws IOException {
         byte[] content = utf8("This content will be corrupted.");
         Zip.ZipWriter w = new Zip.ZipWriter();
         w.addFile("corrupt.txt", content, false);
@@ -188,8 +230,7 @@ class ZipTest {
      * <p>This tests the random-access property of ZIP: the Central Directory
      * stores local offsets so we can jump directly to any entry.</p>
      */
-    @Test
-    void randomAccessRead() throws IOException {
+    static void randomAccessRead() throws IOException {
         Zip.ZipWriter w = new Zip.ZipWriter();
         w.addFile("first.txt",  utf8("first"),  false);
         w.addFile("second.txt", utf8("second"), false);
@@ -214,8 +255,7 @@ class ZipTest {
      * <p>Pseudo-random bytes cannot be made smaller by DEFLATE.  The auto-
      * compression policy stores them verbatim when compressed >= original.</p>
      */
-    @Test
-    void incompressibleDataStoredMethod() throws IOException {
+    static void incompressibleDataStoredMethod() throws IOException {
         // Generate 4 KB of pseudo-random bytes.
         byte[] random = new byte[4096];
         new Random(42L).nextBytes(random);
@@ -236,8 +276,7 @@ class ZipTest {
      * <p>Empty files are stored with method 0 (no DEFLATE needed), CRC 0x00000000,
      * compressed and uncompressed sizes both 0.</p>
      */
-    @Test
-    void emptyFile() throws IOException {
+    static void emptyFile() throws IOException {
         Zip.ZipWriter w = new Zip.ZipWriter();
         w.addFile("empty.txt", new byte[0], true);
         byte[] archive = w.finish();
@@ -257,8 +296,7 @@ class ZipTest {
      * verifies the LZSS + Huffman pipeline handles multi-kilobyte payloads
      * without data loss or truncation.</p>
      */
-    @Test
-    void largeFileCompressed() throws IOException {
+    static void largeFileCompressed() throws IOException {
         byte[] pattern = utf8("HELLO WORLD ");
         byte[] large = new byte[100 * 1024];
         for (int i = 0; i < large.length; i++) {
@@ -287,8 +325,7 @@ class ZipTest {
      * The reader decodes names as UTF-8.  This test uses Japanese characters
      * that occupy multiple bytes in UTF-8.</p>
      */
-    @Test
-    void unicodeFilename() throws IOException {
+    static void unicodeFilename() throws IOException {
         String name = "日本語/ファイル.txt"; // Japanese path
         byte[] content = utf8("内容");      // "content" in Japanese
 
@@ -312,8 +349,7 @@ class ZipTest {
      * represented by '/' characters in the name.  No special handling is
      * needed beyond treating the name as a string.</p>
      */
-    @Test
-    void nestedPaths() throws IOException {
+    static void nestedPaths() throws IOException {
         Zip.ZipWriter w = new Zip.ZipWriter();
         w.addFile("a/b/c.txt",   utf8("deep"), false);
         w.addFile("a/d.txt",     utf8("mid"),  false);
@@ -336,8 +372,7 @@ class ZipTest {
      * <p>Many tools create empty ZIPs (e.g., when archiving an empty directory
      * tree).  The EOCD is the minimal valid ZIP archive.</p>
      */
-    @Test
-    void emptyArchive() throws IOException {
+    static void emptyArchive() throws IOException {
         Zip.ZipWriter w = new Zip.ZipWriter();
         byte[] archive = w.finish();
 
@@ -371,8 +406,7 @@ class ZipTest {
      * handled parse failure. The reader must instead validate the field while
      * it is still a {@code long} and fail with {@code IOException}.</p>
      */
-    @Test
-    void malformedCompressedSizeRejectedCleanly() throws IOException {
+    static void malformedCompressedSizeRejectedCleanly() throws IOException {
         Zip.ZipWriter w = new Zip.ZipWriter();
         w.addFile("f.txt", utf8("hello"), false);
         byte[] archive = w.finish();
@@ -407,8 +441,7 @@ class ZipTest {
      * field of {@code 0xFFFFFFFF} must likewise be rejected with
      * {@link IOException} rather than crashing with a negative array index.
      */
-    @Test
-    void malformedLocalOffsetRejectedCleanly() throws IOException {
+    static void malformedLocalOffsetRejectedCleanly() throws IOException {
         Zip.ZipWriter w = new Zip.ZipWriter();
         w.addFile("f.txt", utf8("hello"), false);
         byte[] archive = w.finish();

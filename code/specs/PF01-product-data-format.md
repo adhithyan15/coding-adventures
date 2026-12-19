@@ -89,8 +89,8 @@ Any string in a product file may contain `{{stat:counts.packages}}`. The key is 
 ## 6. Optional `docs` (PF-021)
 
 A product that has a documentation site lists its pages in `docs`. This is an
-optional field (the others are `screenshots`, section 7, and `showcase`,
-section 8).
+optional field (the others are `screenshots`, section 7, `showcase`,
+section 8, and `measuredAt`, section 9).
 
 Each entry has:
 
@@ -176,3 +176,33 @@ The first accompanying article explains this delivery contract with a
 reproducible source-checkout build/check. Further articles and validation work
 are separate, tracked increments and do not block this landing-page change.
 
+## 9. Optional `measuredAt`: when the record's numbers were checked
+
+A product page prints "As of <commit>, <date>" above its evidence and in the
+At a glance strip. Until this field existed the stamp was site-wide: every
+page printed the seed snapshot (`c4b6c10cded`, 2026-11-30, PF00 Appendix A),
+including pages written two weeks after it.
+
+`measuredAt` is an optional object with exactly two string fields:
+
+| Field | Rule |
+|---|---|
+| `sha` | 7 to 40 lowercase hex digits: the commit on `main` the record's counts, statuses and limitations were checked against. Use the merge commit of the pull request that wrote or fully re-checked the record. |
+| `date` | `YYYY-MM-DD`, that commit's date on `main`. Not earlier than the seed snapshot date, which is the stamp a record without the field falls back to. |
+
+| Record | Stamp printed |
+|---|---|
+| has `measuredAt` | its own `sha` and `date`; the `sha` links to the commit |
+| has none | the seed snapshot |
+
+Rules for authors:
+
+- Set or move the stamp only when the whole record was re-checked. Adding a
+  `usedBy` link or a blog post does not re-measure anything.
+- A record whose `timeline` cites a pull request dated after its stamp was
+  edited without being re-measured; the products test suite refuses it.
+
+Both validators (`model.ts` and `portfolio_claims_lint.py`, rule PC-02) check
+the shape, the hex id, the date format and the seed lower bound. Neither
+checks that the commit exists: CI checkouts can be shallow, so the id is
+format-checked only.

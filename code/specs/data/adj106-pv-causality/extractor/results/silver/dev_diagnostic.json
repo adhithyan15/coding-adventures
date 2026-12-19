@@ -1,0 +1,68 @@
+{
+ "arms": {
+  "v2": {
+   "abstain": 51,
+   "abstain_reasons": {
+    "key_fact_not_reported": 51
+   },
+   "cases_with_admitted": {
+    "alternative_causes": 9,
+    "dechallenge": 5,
+    "objective_evidence": 1,
+    "rechallenge": 1,
+    "temporal_sequence": 4
+   },
+   "forced_category_right": 4,
+   "n": 52,
+   "right": 0,
+   "thresholds": {
+    "item": 0.9,
+    "other": 0.5
+   },
+   "total_minus_authors": {
+    "above": 0,
+    "below": 45,
+    "equal": 1,
+    "mean": -5.739130434782608,
+    "n": 46
+   },
+   "weights_sha256": "eae897910d978f585797a7f0530faac5e0ca96b46f36f8130fecb8ecac1cd612",
+   "wrong": 1
+  },
+  "v2_silver": {
+   "abstain": 50,
+   "abstain_reasons": {
+    "key_fact_not_reported": 44,
+    "no_subject": 6
+   },
+   "cases_with_admitted": {
+    "alternative_causes": 8,
+    "dechallenge": 21,
+    "objective_evidence": 2,
+    "rechallenge": 4,
+    "temporal_sequence": 4
+   },
+   "forced_category_right": 5,
+   "n": 52,
+   "right": 1,
+   "thresholds": {
+    "item": 0.9,
+    "other": 0.4
+   },
+   "total_minus_authors": {
+    "above": 2,
+    "below": 44,
+    "equal": 0,
+    "mean": -5.282608695652174,
+    "n": 46
+   },
+   "weights_sha256": "8f4e6cf1265c934f94b6e7429159ddb10390ac08247daa895b8b53d1e6d8e191",
+   "wrong": 1
+  }
+ },
+ "code_sha256": "5d39b9ba4b5d97f103b6d70d64b03b9f33d63dda49c9802abb5955406e5358ad",
+ "guard": "arms/devset.py (section 11.1)",
+ "n_cases": 52,
+ "note": "diagnostic, run once after selection and test; not used for any choice",
+ "split": "dev"
+}

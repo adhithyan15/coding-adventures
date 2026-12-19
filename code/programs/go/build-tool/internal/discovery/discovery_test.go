@@ -464,6 +464,24 @@ func TestGetBuildFileWindowsPreferred(t *testing.T) {
 	}
 }
 
+func TestScalarAffineProgramUsesItsWindowsBuildOverride(t *testing.T) {
+	workingDirectory, err := os.Getwd()
+	if err != nil {
+		t.Fatal(err)
+	}
+	repositoryRoot := workingDirectory
+	for range 6 {
+		repositoryRoot = filepath.Dir(repositoryRoot)
+	}
+	packageDirectory := filepath.Join(
+		repositoryRoot, "code", "programs", "python", "scalar-affine-vm-experiment",
+	)
+	got := GetBuildFileForPlatform(packageDirectory, "windows")
+	if filepath.Base(got) != "BUILD_windows" {
+		t.Fatalf("Windows discovery selected %q for scalar-affine-vm-experiment; want its BUILD_windows override", got)
+	}
+}
+
 func TestGetBuildFileWindowsFallback(t *testing.T) {
 	root := makeFixture(t, map[string]string{
 		"BUILD": "echo generic",
@@ -758,5 +776,28 @@ func TestDiscoverOCamlPackagesAndProgramsButNotFixtures(t *testing.T) {
 	}
 	if packages[1].Name != "ocaml/programs/graph-cli" || packages[1].Language != "ocaml" {
 		t.Fatalf("unexpected OCaml program identity: %#v", packages[1])
+	}
+}
+
+func TestDiscoverSkipsToolsReceiptProjections(t *testing.T) {
+	// CI stages BLE waiter receipts (full source projections of the repo)
+	// under .tools/receipts/... while the build is still running. Discovery
+	// must not descend there: the projected package copies normalize to
+	// the same identities as the real packages, which surfaces as
+	// DUPLICATE_PACKAGE_IDENTITY in any test that re-discovers mid-build.
+	root := makeFixture(t, map[string]string{
+		"code/packages/rust/pkg-a/BUILD":                                                       "echo a\n",
+		".tools/receipts/ctl/run-1/git-input-source/code/packages/rust/pkg-a/BUILD":            "echo a\n",
+		".tools/receipts/ctl/run-1/source-projections/baseline/code/packages/rust/pkg-a/BUILD": "echo a\n",
+		".tools/receipts/ctl/run-1/source-projections/mutant/code/packages/rust/pkg-a/BUILD":   "echo a\n",
+	})
+
+	packages := mustDiscoverPackages(t, root)
+	if len(packages) != 1 {
+		t.Fatalf("expected 1 package, got %d: %#v", len(packages), packages)
+	}
+	want := filepath.Join(root, "code", "packages", "rust", "pkg-a")
+	if packages[0].Path != want {
+		t.Errorf("expected package path %s, got %s", want, packages[0].Path)
 	}
 }

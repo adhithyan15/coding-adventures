@@ -1,0 +1,1 @@
+fn main() -> u8 { let a: u8 = 0; let b: u8 = 1; let c: u8 = a - b; if c == 255 { return 1; } return 0; }

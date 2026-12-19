@@ -75,6 +75,14 @@ All 46 Intel 4004 instructions are implemented:
 - **Port I/O**: WRR, RDR, WMP, WPM
 - **Bank select**: DCL
 
+## Page-relative instructions at a page end
+
+`FIN` and `JIN` build their address from the page of the *next* byte: the
+program counter has already advanced when the indirect fetch happens. A `FIN`
+or `JIN` at `0x0FF` therefore addresses page `0x1xx` (and `0xFFF` wraps to page
+0). This agrees with `intel4004-simulator`; `JCN`/`ISZ` always used the next
+page. Locked by `tests/page_end.rs`.
+
 ## Dependencies
 
 - `logic-gates` -- fundamental gates and sequential circuits

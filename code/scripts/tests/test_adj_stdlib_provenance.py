@@ -2761,6 +2761,160 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
 
         waitpid.assert_not_called()
 
+    def test_guardian_reaping_echild_before_deadline_is_terminal_success(self) -> None:
+        clock = [0.0]
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(
+                guardian.os,
+                "waitpid",
+                side_effect=ChildProcessError("no children"),
+            ) as waitpid,
+        ):
+            self.assertTrue(guardian._reap_children(1.0))
+        waitpid.assert_called_once_with(-1, 1)
+
+    def test_guardian_reaping_zero_then_child_then_echild_uses_positive_dispatch(self) -> None:
+        clock = [0.0]
+        polls: list[tuple[int, int]] = []
+
+        def waitpid(_pid: int, _options: int) -> tuple[int, int]:
+            if len(polls) == 0:
+                polls.append((0, 0))
+                return polls[-1]
+            if len(polls) == 1:
+                polls.append((1234, 0))
+                return polls[-1]
+            raise ChildProcessError("no children")
+
+        def sleep(duration: float) -> None:
+            self.assertGreater(duration, 0.0)
+            self.assertLessEqual(duration, 0.01)
+            clock[0] += duration
+
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.time, "sleep", side_effect=sleep),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+        ):
+            self.assertTrue(guardian._reap_children(1.0))
+        self.assertEqual(polls, [(0, 0), (1234, 0)])
+
+    def test_guardian_reaping_zero_poll_clips_residual_after_poll(self) -> None:
+        clock = [0.0]
+        sleep_calls: list[float] = []
+        poll_count = [0]
+
+        def waitpid(_pid: int, _options: int) -> tuple[int, int]:
+            poll_count[0] += 1
+            self.assertLess(poll_count[0], 10, "zero-child poll spun past finite guard")
+            clock[0] += 0.002
+            return (0, 0)
+
+        def sleep(duration: float) -> None:
+            sleep_calls.append(duration)
+            clock[0] += duration
+
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.time, "sleep", side_effect=sleep),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+        ):
+            self.assertFalse(guardian._reap_children(0.005))
+        self.assertTrue(sleep_calls)
+        self.assertAlmostEqual(sleep_calls[0], 0.003, places=9)
+
+    def test_guardian_reaping_echild_after_deadline_is_refused(self) -> None:
+        clock = [0.0]
+
+        def waitpid(_pid: int, _options: int) -> tuple[int, int]:
+            clock[0] = 1.0
+            raise ChildProcessError("no children")
+
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+        ):
+            self.assertFalse(guardian._reap_children(1.0))
+
+    def test_guardian_reaping_nonfinite_deadline_fails_without_poll(self) -> None:
+        for deadline in (float("nan"), float("inf"), float("-inf")):
+            with mock.patch.object(guardian.os, "waitpid") as waitpid:
+                self.assertFalse(guardian._reap_children(deadline))
+            waitpid.assert_not_called()
+
+    def test_guardian_reaping_other_wait_error_fails_closed(self) -> None:
+        with (
+            mock.patch.object(guardian.time, "monotonic", return_value=0.0),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "waitpid", side_effect=OSError(4, "interrupted")),
+        ):
+            self.assertFalse(guardian._reap_children(1.0))
+
+    def test_guardian_reaping_positive_children_continue_until_deadline(self) -> None:
+        clock = [0.0]
+        pids: list[int] = []
+
+        def waitpid(_pid: int, _options: int) -> tuple[int, int]:
+            self.assertLess(len(pids), 4, "positive-child reap spun past finite guard")
+            pids.append(1000 + len(pids))
+            clock[0] += 0.003
+            return (pids[-1], 0)
+
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+        ):
+            self.assertFalse(guardian._reap_children(0.005))
+        self.assertEqual(pids, [1000, 1001])
+
+    def test_guardian_reaping_zero_at_deadline_does_not_sleep(self) -> None:
+        clock = [0.0]
+
+        def waitpid(_pid: int, _options: int) -> tuple[int, int]:
+            clock[0] = 1.0
+            return (0, 0)
+
+        with (
+            mock.patch.object(guardian.time, "monotonic", side_effect=lambda: clock[0]),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+            mock.patch.object(guardian.time, "sleep") as sleep,
+        ):
+            self.assertFalse(guardian._reap_children(1.0))
+        sleep.assert_not_called()
+
+    def test_public_supervise_rejects_invalid_cleanup_bounds_before_open_or_fork(self) -> None:
+        for bound in (
+            float("nan"),
+            float("inf"),
+            float("-inf"),
+            0.0,
+            -1.0,
+            True,
+            10**400,
+        ):
+            with (
+                mock.patch.object(guardian.sys, "platform", "linux"),
+                mock.patch.object(guardian.os, "fork", create=True) as fork,
+                mock.patch.object(guardian.os, "open") as open_file,
+                self.assertRaises(guardian.GuardianError) as raised,
+            ):
+                guardian.supervise(
+                    ["fixture"],
+                    control_fd=5,
+                    cgroup_root="/delegated",
+                    cleanup_timeout_seconds=bound,
+                )
+            self.assertEqual(raised.exception.code, "CLEANUP_BOUND_INVALID")
+            fork.assert_not_called()
+            open_file.assert_not_called()
+
     def test_guardian_status_bytes_round_trip_through_verifier_contract(self) -> None:
         status = {
             "cleanup_confirmed": True,
@@ -2900,13 +3054,264 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
             ["CGROUP_CLEANUP_TIMEOUT"],
         )
 
+    def test_guardian_terminal_selector_close_has_no_group_or_second_wait(self) -> None:
+        cgroup = guardian.CgroupHandle(root_fd=10, child_fd=11, name="known")
+        selector = mock.Mock()
+        selector.close.side_effect = OSError(9, "selector close failed")
+        waits: list[tuple[int, int]] = []
+
+        def waitpid(pid: int, options: int) -> tuple[int, int]:
+            waits.append((pid, options))
+            return 321, 0
+
+        cleanup_groups: list[int | None] = []
+
+        def cleanup(_cgroup: object, _deadline: float, *, process_group: int | None = None) -> None:
+            cleanup_groups.append(process_group)
+
+        with (
+            mock.patch.object(guardian.sys, "platform", "linux"),
+            mock.patch.object(guardian.signal, "SIGCHLD", 17, create=True),
+            mock.patch.object(guardian.signal, "getsignal", return_value=guardian.signal.SIG_DFL, create=True),
+            mock.patch.object(guardian.os, "O_CLOEXEC", 0, create=True),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "open", return_value=10),
+            mock.patch.object(guardian, "_enable_subreaper"),
+            mock.patch.object(guardian, "create_command_cgroup", return_value=cgroup),
+            mock.patch.object(guardian.os, "pipe2", return_value=(20, 21), create=True),
+            mock.patch.object(guardian.os, "fork", return_value=321, create=True),
+            mock.patch.object(guardian.os, "close"),
+            mock.patch.object(guardian, "_write_small_at"),
+            mock.patch.object(guardian.os, "write", return_value=1),
+            mock.patch.object(guardian.os, "set_blocking"),
+            mock.patch.object(guardian.selectors, "DefaultSelector", return_value=selector),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+            mock.patch.object(guardian, "cleanup_command_cgroup", side_effect=cleanup),
+            mock.patch.object(guardian, "_reap_children", return_value=True),
+            self.assertRaises(guardian.GuardianError),
+        ):
+            guardian.supervise(
+                ["fixture"], control_fd=5, cgroup_root="/delegated", cleanup_timeout_seconds=1
+            )
+
+        self.assertEqual(cleanup_groups, [None])
+        self.assertEqual(waits, [(321, 1)])
+        selector.close.assert_called_once()
+
+    def test_guardian_ignored_sigchld_refuses_before_delegation_or_fork(self) -> None:
+        with (
+            mock.patch.object(guardian.sys, "platform", "linux"),
+            mock.patch.object(guardian.signal, "SIGCHLD", 17, create=True),
+            mock.patch.object(guardian.signal, "getsignal", return_value=guardian.signal.SIG_IGN, create=True),
+            mock.patch.object(guardian.os, "open") as open_root,
+            mock.patch.object(guardian.os, "fork", create=True) as fork,
+            self.assertRaises(guardian.GuardianError) as raised,
+        ):
+            guardian.supervise(
+                ["fixture"], control_fd=5, cgroup_root="/delegated", cleanup_timeout_seconds=1
+            )
+        self.assertEqual(raised.exception.code, "GUARDIAN_RUNTIME_FAILED")
+        open_root.assert_not_called()
+        fork.assert_not_called()
+
+    def test_guardian_echild_has_no_group_or_targeted_retry(self) -> None:
+        cgroup = guardian.CgroupHandle(root_fd=10, child_fd=11, name="known")
+        selector = mock.Mock()
+        waits: list[tuple[int, int]] = []
+
+        def waitpid(pid: int, options: int) -> tuple[int, int]:
+            waits.append((pid, options))
+            raise ChildProcessError("already consumed")
+
+        cleanup_groups: list[int | None] = []
+
+        def cleanup(_cgroup: object, _deadline: float, *, process_group: int | None = None) -> None:
+            cleanup_groups.append(process_group)
+
+        with (
+            mock.patch.object(guardian.sys, "platform", "linux"),
+            mock.patch.object(guardian.signal, "SIGCHLD", 17, create=True),
+            mock.patch.object(guardian.signal, "getsignal", return_value=guardian.signal.SIG_DFL, create=True),
+            mock.patch.object(guardian.os, "O_CLOEXEC", 0, create=True),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "open", return_value=10),
+            mock.patch.object(guardian, "_enable_subreaper"),
+            mock.patch.object(guardian, "create_command_cgroup", return_value=cgroup),
+            mock.patch.object(guardian.os, "pipe2", return_value=(20, 21), create=True),
+            mock.patch.object(guardian.os, "fork", return_value=321, create=True),
+            mock.patch.object(guardian.os, "close"),
+            mock.patch.object(guardian, "_write_small_at"),
+            mock.patch.object(guardian.os, "write", return_value=1),
+            mock.patch.object(guardian.os, "set_blocking"),
+            mock.patch.object(guardian.selectors, "DefaultSelector", return_value=selector),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+            mock.patch.object(guardian, "cleanup_command_cgroup", side_effect=cleanup),
+            mock.patch.object(guardian, "_reap_children", return_value=True),
+            self.assertRaises(guardian.GuardianError),
+        ):
+            guardian.supervise(
+                ["fixture"], control_fd=5, cgroup_root="/delegated", cleanup_timeout_seconds=1
+            )
+
+        self.assertEqual(cleanup_groups, [None])
+        self.assertEqual(waits, [(321, 1)])
+
+    def test_guardian_terminal_decode_failure_still_reaps_adopted_and_closes_root(self) -> None:
+        cgroup = guardian.CgroupHandle(root_fd=10, child_fd=11, name="known")
+        selector = mock.Mock()
+        cleanup_groups: list[int | None] = []
+
+        def cleanup(_cgroup: object, _deadline: float, *, process_group: int | None = None) -> None:
+            cleanup_groups.append(process_group)
+
+        with (
+            mock.patch.object(guardian.sys, "platform", "linux"),
+            mock.patch.object(guardian.signal, "SIGCHLD", 17, create=True),
+            mock.patch.object(guardian.signal, "getsignal", return_value=guardian.signal.SIG_DFL, create=True),
+            mock.patch.object(guardian.os, "O_CLOEXEC", 0, create=True),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "open", return_value=10),
+            mock.patch.object(guardian, "_enable_subreaper"),
+            mock.patch.object(guardian, "create_command_cgroup", return_value=cgroup),
+            mock.patch.object(guardian.os, "pipe2", return_value=(20, 21), create=True),
+            mock.patch.object(guardian.os, "fork", return_value=321, create=True),
+            mock.patch.object(guardian.os, "close") as close,
+            mock.patch.object(guardian, "_write_small_at"),
+            mock.patch.object(guardian.os, "write", return_value=1),
+            mock.patch.object(guardian.os, "set_blocking"),
+            mock.patch.object(guardian.selectors, "DefaultSelector", return_value=selector),
+            mock.patch.object(guardian.os, "waitpid", return_value=(321, 0)) as waitpid,
+            mock.patch.object(guardian, "_wait_status_returncode", side_effect=ValueError("bad status")),
+            mock.patch.object(guardian, "cleanup_command_cgroup", side_effect=cleanup),
+            mock.patch.object(guardian, "_reap_children", return_value=True) as adopted,
+            self.assertRaises(guardian.GuardianError) as raised,
+        ):
+            guardian.supervise(
+                ["fixture"], control_fd=5, cgroup_root="/delegated", cleanup_timeout_seconds=1
+            )
+        self.assertEqual(raised.exception.code, "GUARDIAN_RUNTIME_FAILED")
+        self.assertEqual(cleanup_groups, [None])
+        adopted.assert_called_once()
+        waitpid.assert_called_once_with(321, 1)
+        close.assert_any_call(10)
+
+    def test_guardian_monitor_registration_failure_closes_selector(self) -> None:
+        selector = mock.Mock()
+        selector.register.side_effect = OSError(9, "register failed")
+        custody = guardian.LeaderCustody()
+        custody.own(321)
+        with (
+            mock.patch.object(guardian.os, "set_blocking"),
+            mock.patch.object(guardian.selectors, "DefaultSelector", return_value=selector),
+            self.assertRaises(OSError),
+        ):
+            guardian._monitor(5, custody)
+        selector.close.assert_called_once()
+
+    def test_guardian_monitor_unexpected_pid_fails_closed_without_retry(self) -> None:
+        selector = mock.Mock()
+        custody = guardian.LeaderCustody()
+        custody.own(321)
+        waits: list[tuple[int, int]] = []
+
+        def waitpid(pid: int, options: int) -> tuple[int, int]:
+            waits.append((pid, options))
+            return 999, 0
+
+        with (
+            mock.patch.object(guardian.os, "set_blocking"),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.selectors, "DefaultSelector", return_value=selector),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+            self.assertRaises(guardian.GuardianError),
+        ):
+            guardian._monitor(5, custody)
+        self.assertEqual(waits, [(321, 1)])
+        selector.close.assert_called_once()
+
+    def test_guardian_monitor_keeps_operation_and_selector_close_failures(self) -> None:
+        monitor_error = guardian.GuardianError("CONTROL_PROTOCOL_INVALID", "monitor failed")
+        selector = mock.Mock()
+        custody = guardian.LeaderCustody()
+        custody.own(321)
+        selector.select.side_effect = monitor_error
+        selector.close.side_effect = OSError(9, "selector close failed")
+        with (
+            mock.patch.object(guardian.os, "set_blocking"),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.selectors, "DefaultSelector", return_value=selector),
+            mock.patch.object(guardian.os, "waitpid", return_value=(0, 0)),
+            self.assertRaises(guardian.GuardianError) as raised,
+        ):
+            guardian._monitor(5, custody)
+        self.assertEqual(raised.exception.code, "CONTROL_PROTOCOL_INVALID")
+        self.assertTrue(raised.exception.cleanup_causes)
+        selector.close.assert_called_once()
+
+    def test_guardian_zero_wait_eof_echild_retains_owned_group_and_reports_root_failure(self) -> None:
+        cgroup = guardian.CgroupHandle(root_fd=10, child_fd=11, name="known")
+        selector = mock.Mock()
+        selector.select.return_value = [(mock.Mock(), guardian.selectors.EVENT_READ)]
+        waits: list[tuple[int, int]] = []
+
+        def waitpid(pid: int, options: int) -> tuple[int, int]:
+            waits.append((pid, options))
+            if len(waits) == 1:
+                return 0, 0
+            raise ChildProcessError("root status was consumed")
+
+        cleanup_groups: list[int | None] = []
+
+        def cleanup(_cgroup: object, _deadline: float, *, process_group: int | None = None) -> None:
+            cleanup_groups.append(process_group)
+
+        with (
+            mock.patch.object(guardian.sys, "platform", "linux"),
+            mock.patch.object(guardian.signal, "SIGCHLD", 17, create=True),
+            mock.patch.object(guardian.signal, "getsignal", return_value=guardian.signal.SIG_DFL, create=True),
+            mock.patch.object(guardian.os, "O_CLOEXEC", 0, create=True),
+            mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
+            mock.patch.object(guardian.os, "open", return_value=10),
+            mock.patch.object(guardian, "_enable_subreaper"),
+            mock.patch.object(guardian, "create_command_cgroup", return_value=cgroup),
+            mock.patch.object(guardian.os, "pipe2", return_value=(20, 21), create=True),
+            mock.patch.object(guardian.os, "fork", return_value=321, create=True),
+            mock.patch.object(guardian.os, "close"),
+            mock.patch.object(guardian, "_write_small_at"),
+            mock.patch.object(guardian.os, "write", return_value=1),
+            mock.patch.object(guardian.os, "set_blocking"),
+            mock.patch.object(guardian.os, "read", return_value=b""),
+            mock.patch.object(guardian.selectors, "DefaultSelector", return_value=selector),
+            mock.patch.object(guardian.os, "waitpid", side_effect=waitpid),
+            mock.patch.object(guardian, "cleanup_command_cgroup", side_effect=cleanup),
+            mock.patch.object(guardian, "_reap_children", return_value=True),
+            self.assertRaises(guardian.GuardianError) as raised,
+        ):
+            guardian.supervise(
+                ["fixture"], control_fd=5, cgroup_root="/delegated", cleanup_timeout_seconds=1
+            )
+
+        self.assertEqual(cleanup_groups, [321])
+        self.assertEqual(waits, [(321, 1), (321, 1)])
+        self.assertEqual(raised.exception.code, "ROOT_REAP_FAILED")
+        selector.close.assert_called_once()
+
     def test_guardian_reap_timeout_appends_to_cleanup_failure(self) -> None:
         cgroup = guardian.CgroupHandle(root_fd=10, child_fd=11, name="known")
         cleanup_error = guardian.GuardianError(
             "CGROUP_CLEANUP_TIMEOUT", "cgroup remained populated"
         )
+
+        def cleanup(_cgroup: object, _deadline: float, *, process_group: int | None = None) -> None:
+            self.assertIsNone(process_group)
+            raise cleanup_error
+
+        selector = mock.Mock()
+
         with (
             mock.patch.object(guardian.sys, "platform", "linux"),
+            mock.patch.object(guardian.signal, "SIGCHLD", 17, create=True),
+            mock.patch.object(guardian.signal, "getsignal", return_value=guardian.signal.SIG_DFL, create=True),
             mock.patch.object(guardian.os, "O_CLOEXEC", 0, create=True),
             mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
             mock.patch.object(guardian.os, "open", return_value=10),
@@ -2921,13 +3326,10 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
             mock.patch.object(guardian.os, "close"),
             mock.patch.object(guardian, "_write_small_at"),
             mock.patch.object(guardian.os, "write", return_value=1),
-            mock.patch.object(guardian, "_monitor", return_value=(0, False)),
-            mock.patch.object(
-                guardian, "cleanup_command_cgroup", side_effect=cleanup_error
-            ),
-            mock.patch.object(
-                guardian.os, "waitpid", side_effect=ChildProcessError
-            ),
+            mock.patch.object(guardian.os, "set_blocking"),
+            mock.patch.object(guardian.selectors, "DefaultSelector", return_value=selector),
+            mock.patch.object(guardian, "cleanup_command_cgroup", side_effect=cleanup) as cleanup_call,
+            mock.patch.object(guardian.os, "waitpid", return_value=(321, 0)),
             mock.patch.object(guardian, "_reap_children", return_value=False),
             self.assertRaisesRegex(
                 guardian.GuardianError, "cgroup remained populated"
@@ -2945,6 +3347,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
             [cause.code for cause in raised.exception.cleanup_causes],
             ["ADOPTED_REAP_TIMEOUT"],
         )
+        cleanup_call.assert_called_once()
 
     def test_guardian_assigns_cgroup_before_releasing_child(self) -> None:
         cgroup = guardian.CgroupHandle(root_fd=10, child_fd=11, name="known")
@@ -2959,8 +3362,15 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
             events.append("release")
             return 1
 
+        def cleanup(_cgroup: object, _deadline: float, *, process_group: int | None = None) -> None:
+            self.assertIsNone(process_group)
+
+        selector = mock.Mock()
+
         with (
             mock.patch.object(guardian.sys, "platform", "linux"),
+            mock.patch.object(guardian.signal, "SIGCHLD", 17, create=True),
+            mock.patch.object(guardian.signal, "getsignal", return_value=guardian.signal.SIG_DFL, create=True),
             mock.patch.object(guardian.os, "O_CLOEXEC", 0, create=True),
             mock.patch.object(guardian.os, "WNOHANG", 1, create=True),
             mock.patch.object(guardian.os, "open", return_value=10),
@@ -2975,11 +3385,10 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
             mock.patch.object(guardian.os, "close"),
             mock.patch.object(guardian, "_write_small_at", side_effect=write_control),
             mock.patch.object(guardian.os, "write", side_effect=release),
-            mock.patch.object(guardian, "_monitor", return_value=(0, False)),
-            mock.patch.object(guardian, "cleanup_command_cgroup") as cleanup,
-            mock.patch.object(
-                guardian.os, "waitpid", side_effect=ChildProcessError
-            ),
+            mock.patch.object(guardian.os, "set_blocking"),
+            mock.patch.object(guardian.selectors, "DefaultSelector", return_value=selector),
+            mock.patch.object(guardian, "cleanup_command_cgroup", side_effect=cleanup) as cleanup_call,
+            mock.patch.object(guardian.os, "waitpid", return_value=(321, 0)),
             mock.patch.object(guardian, "_reap_children") as reap,
         ):
             status = guardian.supervise(
@@ -2992,7 +3401,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
         self.assertEqual(events, ["assign", "release"])
         self.assertEqual(status["returncode"], 0)
         self.assertTrue(status["cleanup_confirmed"])
-        cleanup.assert_called_once()
+        cleanup_call.assert_called_once()
         reap.assert_called_once()
 
     def test_guardian_cgroup_setup_failure_precedes_fork(self) -> None:
@@ -3001,6 +3410,8 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
         )
         with (
             mock.patch.object(guardian.sys, "platform", "linux"),
+            mock.patch.object(guardian.signal, "SIGCHLD", 17, create=True),
+            mock.patch.object(guardian.signal, "getsignal", return_value=guardian.signal.SIG_DFL, create=True),
             mock.patch.object(guardian.os, "O_CLOEXEC", 0, create=True),
             mock.patch.object(guardian.os, "open", return_value=10),
             mock.patch.object(guardian, "_enable_subreaper"),
@@ -8805,7 +9216,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
             b"<mrow><mtext>3 \xc3\x97 4</mtext></mrow>"
             b"</annotation-xml></semantics></math>"
         )
-        result = "3 × 4".encode("utf-8")
+        result = "3 × 4".encode()
         transform = provenance.build_text_transform(
             source_sha256=provenance.sha256_bytes(source),
             source=source,
@@ -8925,7 +9336,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
         # A bidi override inside quoted evidence makes the DISPLAYED text differ
         # from the bytes that were pinned.
         self._mathml_raises(
-            "<math><mtext>a‮b</mtext></math>".encode(),
+            "<math><mtext>a\u202eb</mtext></math>".encode(),
             "control or format character",
         )
 
@@ -8953,7 +9364,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
                 + b'="'
                 + value
                 + b'">is false</mtext></mrow></math>',
-                r"unsupported attributes \['%s'\]" % attribute.decode(),
+                rf"unsupported attributes \['{attribute.decode()}'\]",
             )
 
     def test_mathml_transform_rejects_hiding_by_indirection_on_leaves(self) -> None:
@@ -8964,7 +9375,7 @@ class AdjStdlibProvenanceTests(unittest.TestCase):
         for attribute in (b"class", b"id"):
             self._mathml_raises(
                 b"<math><mtext " + attribute + b'="x">SECRET</mtext></math>',
-                r"unsupported attributes \['%s'\]" % attribute.decode(),
+                rf"unsupported attributes \['{attribute.decode()}'\]",
             )
 
     def test_mathml_transform_rejects_character_remapping_mathvariant(self) -> None:

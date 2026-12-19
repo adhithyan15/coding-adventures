@@ -4,6 +4,29 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- F10 bracket-scoped regions: `parseTokenGrammar` reads the transition
+  actions `open-region GROUP on paren|bracket|brace` (as
+  `{ kind: "open_region", target, bracket }`) and `close-region` (as
+  `{ kind: "close_region" }`). A malformed `open-region` (missing words, an
+  unknown bracket kind, trailing words) is an error naming the expected
+  form. `validateTokenGrammar` reports an `open-region` group that is not
+  declared, and an `open_region` action without a valid bracket kind. `compileTokenGrammar` writes the `bracket` key. New exports:
+  the `RegionBracket` type, `REGION_BRACKETS` and `MAX_REGION_FRAMES` (256).
+
+### Fixed
+
+- `compileTokenGrammar` now emits `startMode` and `transitions` (F10).
+  Before this, a compiled token grammar kept its pattern groups but lost
+  the rules that switch between them, so a lexer built from it never left
+  its start mode: every `/` read as the start mode's guess. Each rule is
+  written field by field with every string through `JSON.stringify`, in the
+  same shape `parseTokenGrammar` returns (`onValue` and `inMode` present,
+  `undefined` when unset). A grammar without F10 directives compiles both
+  as `undefined`, as before. Existing compiled files change only when they
+  are regenerated (F12 T3a, #21879).
+
 ### Changed
 
 - Migrated test suite from `vitest` / `@vitest/coverage-v8` to `@coding-adventures/test-bootstrap` and native `node --test --experimental-transform-types` with `--experimental-test-coverage`.

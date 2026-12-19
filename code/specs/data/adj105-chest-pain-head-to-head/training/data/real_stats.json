@@ -1,0 +1,18 @@
+{
+ "docs_both": 16,
+ "facts_A_raw": 208,
+ "facts_B_raw": 183,
+ "quote_fail_A": 33,
+ "quote_fail_B": 68,
+ "facts_A_verified": 175,
+ "facts_B_verified": 115,
+ "kept": 28,
+ "disagree": 228,
+ "docs_with_kept": 14,
+ "agreed_but_rule_rejected": 3,
+ "unparseable_A": 12,
+ "unparseable_B": 13,
+ "quote_fail_rate_A": 0.1587,
+ "quote_fail_rate_B": 0.3716,
+ "agreement_rate": 0.2138
+}

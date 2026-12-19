@@ -1,0 +1,1 @@
+fn main() -> u8 { let b: bcd = ~0; return 0; }

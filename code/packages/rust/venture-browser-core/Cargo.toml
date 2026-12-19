@@ -22,3 +22,6 @@ url-parser = { path = "../url-parser" }
 [dev-dependencies]
 image-codec-gif = { path = "../image-codec-gif" }
 paint-vm-cairo = { path = "../paint-vm-cairo" }
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+text-native-cairo = { path = "../text-native-cairo" }

@@ -801,7 +801,7 @@ fn proposal_with(entry_edit: impl Fn(&str) -> String) -> Result<Proposal, HwErro
 #[test]
 fn the_proposal_is_unsigned_and_never_discharges_anything() {
     let p = proposal();
-    assert_eq!(p.ids.len(), 9);
+    assert_eq!(p.ids.len(), 12);
     assert!(p.ids.contains_key("gate.isa-model.rust-not-warrant"));
     assert_eq!(p.ids["gate.reset.single-clock"].bucket, "a");
     assert!(p.ids["gate.reset.single-clock"].floor);

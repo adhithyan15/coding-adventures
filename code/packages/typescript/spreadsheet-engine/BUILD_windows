@@ -1,0 +1,25 @@
+# build-tool: deps=typescript/test-bootstrap
+npm ci --prefix ../test-bootstrap --silent
+npm run build --prefix ../test-bootstrap
+npm ci --prefix ../directed-graph --silent
+npm ci --prefix ../state-machine --silent
+npm ci --prefix ../cli-builder --silent
+npm ci --prefix ../grammar-tools --silent
+npm ci --prefix ../lexer --silent
+npm ci --prefix ../excel-lexer --silent
+npm run build --prefix ../excel-lexer --silent
+npm ci --prefix ../parser --silent
+npm ci --prefix ../symbolic-ir --silent
+npm run build --prefix ../symbolic-ir --silent
+npm ci --prefix ../cas-pattern-matching --silent
+npm run build --prefix ../cas-pattern-matching --silent
+npm ci --prefix ../cas-simplify --silent
+npm run build --prefix ../cas-simplify --silent
+npm ci --prefix ../cas-factor --silent
+npm run build --prefix ../cas-factor --silent
+npm ci --prefix ../symbolic-vm --silent
+npm run build --prefix ../symbolic-vm --silent
+npm ci --prefix ../excel-parser --silent
+npm ci --quiet
+npm run build
+npm test

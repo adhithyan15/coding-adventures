@@ -9,6 +9,10 @@
 //! case Na = 140, K = 5, Cl = 100, HCO3 = 25 mEq/L: (140 + 5) - (100 + 25) = 20, and both
 //! 20 + 100 + 25 - 5 = 140 and 140 + 5 - 100 - 20 = 25 recover the inputs.
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -19,13 +23,6 @@ fn shipped_anion_gap_lib() -> PathBuf {
         .join("../../../specs/data/adj-formula-stdlib/clinical/anion-gap.adj")
         .canonicalize()
         .expect("shipped anion-gap.adj must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_ag_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {

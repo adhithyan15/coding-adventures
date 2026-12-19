@@ -1,0 +1,1 @@
+Add a private, unwired caller assertion owner that seals bounded intended request metadata and original transferred product identities. It provides no execution or lifecycle attestation; consumer integration and activation remain separate work.

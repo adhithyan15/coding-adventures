@@ -11,10 +11,6 @@ plugins {
 group = "com.codingadventures"
 version = "0.1.0"
 
-repositories {
-    mavenCentral()
-}
-
 dependencies {
     // GF(256) field arithmetic — MA01 package in this monorepo.
     // Pulled in via composite build declared in settings.gradle.kts.
@@ -24,8 +20,7 @@ dependencies {
     // and the layout() function.  Pulled in via composite build.
     api("com.codingadventures:barcode-2d")
 
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap:0.5.0")
 }
 
 tasks.withType<JavaCompile> {
@@ -34,6 +29,16 @@ tasks.withType<JavaCompile> {
     options.release.set(21)
 }
 
+val runTests = tasks.register<JavaExec>("runTests") {
+    group = "verification"
+    description = "Runs the test-bootstrap L0 suite."
+    dependsOn(tasks.testClasses)
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.microqr.MicroQRTest")
+    outputs.upToDateWhen { false }
+}
+
 tasks.test {
-    useJUnitPlatform()
+    enabled = false
+    dependsOn(runTests)
 }

@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import pytest
+from _harness import raises
 from sql_backend.in_memory import InMemoryBackend
 from sql_backend.schema import ColumnDef as BackendColumnDef
 from sql_codegen import compile
@@ -69,7 +69,7 @@ def test_create_table_duplicate_raises() -> None:
         table="t",
         columns=(AstColumnDef(name="x", type_name="INTEGER"),),
     )
-    with pytest.raises(TableAlreadyExists):
+    with raises(TableAlreadyExists):
         execute(compile(plan), be)
 
 
@@ -83,7 +83,7 @@ def test_drop_table() -> None:
 
 def test_drop_table_missing_raises() -> None:
     be = InMemoryBackend()
-    with pytest.raises(TableNotFound):
+    with raises(TableNotFound):
         execute(compile(DropTable(table="ghost")), be)
 
 
@@ -185,7 +185,7 @@ def test_insert_unknown_table_raises() -> None:
         columns=("x",),
         source=InsertSource(values=((Literal(1),),)),
     )
-    with pytest.raises(TableNotFound):
+    with raises(TableNotFound):
         execute(compile(plan), be)
 
 
@@ -255,7 +255,7 @@ def test_check_constraint_insert_violates() -> None:
         columns=("id", "val"),
         source=InsertSource(values=((Literal(1), Literal(-1)),)),
     )
-    with pytest.raises(ConstraintViolation) as exc_info:
+    with raises(ConstraintViolation) as exc_info:
         execute(compile(plan_insert), be, check_registry=registry)
     assert "CHECK constraint failed" in str(exc_info.value)
 
@@ -281,7 +281,7 @@ def test_check_constraint_update_violates() -> None:
         table="t",
         assignments=(Assignment(column="val", value=Literal(-99)),),
     )
-    with pytest.raises(ConstraintViolation):
+    with raises(ConstraintViolation):
         execute(compile(plan_update), be, check_registry=registry)
     # Row should be unchanged.
     assert _scan_rows(be, "t") == [{"id": 1, "val": 10}]
@@ -376,7 +376,7 @@ def test_fk_insert_violates() -> None:
         columns=("id", "parent_id"),
         source=InsertSource(values=((Literal(1), Literal(99)),)),
     )
-    with pytest.raises(ConstraintViolation) as exc_info:
+    with raises(ConstraintViolation) as exc_info:
         execute(compile(plan), be, fk_child=fk_c, fk_parent=fk_p)
     assert "FOREIGN KEY" in str(exc_info.value)
 
@@ -408,7 +408,7 @@ def test_fk_update_child_violates() -> None:
         table="children",
         assignments=(Assignment(column="parent_id", value=Literal(999)),),
     )
-    with pytest.raises(ConstraintViolation):
+    with raises(ConstraintViolation):
         execute(compile(plan), be, fk_child=fk_c, fk_parent=fk_p)
     assert _scan_rows(be, "children") == [{"id": 10, "parent_id": 1}]
 
@@ -426,7 +426,7 @@ def test_fk_delete_parent_restricted() -> None:
         table="parents",
         predicate=BinaryExpr(op=BinaryOp.EQ, left=Column("parents", "id"), right=Literal(1)),
     )
-    with pytest.raises(ConstraintViolation) as exc_info:
+    with raises(ConstraintViolation) as exc_info:
         execute(compile(plan), be, fk_child=fk_c, fk_parent=fk_p)
     assert "FOREIGN KEY" in str(exc_info.value)
     assert _scan_rows(be, "parents") == [{"id": 1}]
@@ -673,7 +673,7 @@ def test_alter_table_drop_column_unknown_raises() -> None:
     )
 
     plan = PlanAlterTable(table="t", drop_column="ghost")
-    with pytest.raises(ColumnNotFound):
+    with raises(ColumnNotFound):
         execute(compile(plan), be)
 
 
@@ -683,5 +683,5 @@ def test_alter_table_rename_table_missing_raises() -> None:
 
     be = InMemoryBackend()
     plan = PlanAlterTable(table="ghost", rename_to="new_name")
-    with pytest.raises(TableNotFound):
+    with raises(TableNotFound):
         execute(compile(plan), be)

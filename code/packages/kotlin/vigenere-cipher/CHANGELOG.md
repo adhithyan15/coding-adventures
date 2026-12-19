@@ -1,6 +1,13 @@
 # Changelog — vigenere-cipher (Kotlin)
 
-## Unreleased - 2026-08-26
+## [Unreleased]
+
+### Changed
+
+- Migrate the unit tests and the generated `classical-ciphers-v1` fixture tests off JUnit / `kotlin.test` onto the
+  repo's own `test-bootstrap-kt` runner (TAP output, `runTests` Gradle task).
+
+### Added
 
 - Execute all 26 normative Vigenere fixture objects through the generated native consumer.
 - Align Vigenere transforms and cryptanalysis with CR03 ASCII, limit, ordering, 90%-threshold, tie, and exact-key-length behavior.

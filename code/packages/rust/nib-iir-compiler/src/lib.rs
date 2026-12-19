@@ -40,7 +40,6 @@
 
 use std::collections::HashMap;
 
-use coding_adventures_nib_parser::parse_nib;
 use interpreter_ir::function::IIRFunction;
 use interpreter_ir::instr::{IIRInstr, Operand};
 use interpreter_ir::module::IIRModule;
@@ -97,8 +96,20 @@ impl std::error::Error for CompileError {}
 /// The module's `entry_point` is set to `"main"` if the source contains a
 /// `fn main()` declaration; otherwise the first compiled function.
 pub fn compile_source(source: &str, module_name: &str) -> Result<IIRModule, CompileError> {
-    let ast = parse_nib(source).map_err(|e| CompileError::Parse(format!("{e}")))?;
-    compile_ast(ast, module_name)
+    // `check_source` lexes, parses and checks in one go and never panics, so
+    // the refusal of a program with a lexical error is a value here (NIB00
+    // N15, `nib.E26-syntax`), and the id of every refusal reaches the caller.
+    let result = nib_type_checker::check_source(source);
+    if !result.ok {
+        let messages: Vec<String> = result.errors.iter().map(|e| e.message.clone()).collect();
+        return Err(match messages.first() {
+            Some(first) if first.starts_with("nib.E26-syntax") => {
+                CompileError::Parse(first.clone())
+            }
+            _ => CompileError::Type(messages),
+        });
+    }
+    compile_typed(result.typed_ast, module_name)
 }
 
 /// Compile an already-parsed Nib AST, including one parsed from a
@@ -219,8 +230,8 @@ impl Compiler {
     ) -> Result<(), CompileError> {
         // Collect module-scoped `const`s first, so a function body that
         // references one resolves to its folded value (see `compile_primary`).
-        self.consts = collect_consts(root)?;
-        let static_inits = collect_static_inits(root, &self.consts)?;
+        self.consts = collect_consts(root, types)?;
+        let static_inits = collect_static_inits(root, &self.consts, types)?;
         self.statics = static_inits
             .iter()
             .map(|init| (init.name.clone(), init.ty.clone()))
@@ -424,7 +435,12 @@ impl Compiler {
                         // compiler, and the AOT backends.
                         self.emit_to(
                             out,
-                            IIRInstr::new("mov", Some(self.slot(&name)), vec![Operand::Var(v)], "any"),
+                            IIRInstr::new(
+                                "mov",
+                                Some(self.slot(&name)),
+                                vec![Operand::Var(v)],
+                                "any",
+                            ),
                         );
                     }
                 }
@@ -947,6 +963,22 @@ impl Compiler {
             }
         }
 
+        // Case 0 (NIB00 N17, 14a): the four conversion built-ins.  They are
+        // total and pure, and they are NOT calls: each is lowered in place to
+        // the existing IIR ops `and`/`shr`/`mov`, so no helper function and no `call`
+        // edge exists for them (N10, N12).  The type checker has already
+        // refused a wrong arity or argument type, so a mismatch here can only
+        // come from compiling an unchecked tree.
+        if let Some(builtin) = nib_builtin(&fn_name) {
+            let [arg] = arg_slots.as_slice() else {
+                return Err(CompileError::Unsupported(format!(
+                    "{fn_name}() takes exactly 1 argument, got {}",
+                    arg_slots.len(),
+                )));
+            };
+            return Ok(self.lower_nib_builtin(builtin, arg.clone(), out));
+        }
+
         // Case 1: `print(x)` → `call_builtin "print_i64", x`.
         if fn_name == "print" {
             if arg_slots.len() != 1 {
@@ -992,6 +1024,72 @@ impl Compiler {
             IIRInstr::new("call", Some(dest.clone()), srcs, &result_ty),
         );
         Ok(dest)
+    }
+
+    /// Lower one NIB00 N17 conversion built-in applied to the value in `arg`.
+    ///
+    /// Every Nib integer lives in an `i64` IIR slot; the narrow width is a
+    /// *mask hint* on the op that produces the value (LANG-FULL E2).  So a
+    /// conversion between widths is a mask or a shift, never a call:
+    ///
+    /// ```text
+    /// lo(x)     u8 -> u4    c = const 0xF ; r = and x, c   : u4   (x mod 16)
+    /// hi(x)     u8 -> u4    c = const 4   ; r = shr x, c   : u8   (x div 16)
+    /// widen(x)  u4 -> u8    r = mov x                      : i64  (zero-extend)
+    /// digit(x)  bcd -> u4   r = mov x                      : i64  (same 0..9)
+    /// ```
+    ///
+    /// * `lo` masks with the `u4` hint, so the result is exactly `x & 0xF` on
+    ///   every backend, whatever the backend does with the high bits.
+    /// * `hi` carries the **`u8`** hint, the width of its *operand*: a logical
+    ///   right shift of an 8-bit value by 4 is already in `0..=15`, and an
+    ///   unsigned hint makes the RV32 backend pick a logical (not arithmetic)
+    ///   shift.  Hinting `u4` would also be correct for the result but would
+    ///   let a backend that narrows operands to the hint width truncate `x`
+    ///   to its low nibble before shifting.
+    /// * `widen` and `digit` change only the *type*, never the integer: a
+    ///   `u4` slot is already a masked non-negative value, and a conforming
+    ///   `bcd` slot holds 0..9, so zero-extension to `u8` and reading a
+    ///   `bcd` digit as a `u4` are both the same bits.  (A `bcd` value
+    ///   produced by `+` or `+?` is not decimal-adjusted, #21473; `digit`
+    ///   inherits that and adds no mask.)  A `mov` keeps the result in its own slot, exactly
+    ///   as `let` does.
+    fn lower_nib_builtin(
+        &mut self,
+        builtin: NibBuiltin,
+        arg: String,
+        out: &mut Vec<IIRInstr>,
+    ) -> String {
+        let dest = self.fresh_var();
+        match builtin {
+            NibBuiltin::Lo | NibBuiltin::Hi => {
+                let (op, operand, hint) = match builtin {
+                    NibBuiltin::Lo => ("and", 0xF, "u4"),
+                    _ => ("shr", 4, "u8"),
+                };
+                let c = self.fresh_var();
+                self.emit_to(
+                    out,
+                    IIRInstr::new("const", Some(c.clone()), vec![Operand::Int(operand)], "i64"),
+                );
+                self.emit_to(
+                    out,
+                    IIRInstr::new(
+                        op,
+                        Some(dest.clone()),
+                        vec![Operand::Var(arg), Operand::Var(c)],
+                        hint,
+                    ),
+                );
+            }
+            NibBuiltin::Widen | NibBuiltin::Digit => {
+                self.emit_to(
+                    out,
+                    IIRInstr::new("mov", Some(dest.clone()), vec![Operand::Var(arg)], "i64"),
+                );
+            }
+        }
+        dest
     }
 
     /// Compile a short-circuiting `&&` (`is_and = true`) or `||` chain (LANG-FULL N4).
@@ -1401,7 +1499,10 @@ struct StaticInit {
 /// LANG-FULL N10 folds deterministic integer/boolean expressions at compile
 /// time, so a const reference in a function body compiles to a plain `const`
 /// instruction and needs no runtime storage.
-fn collect_consts(root: &GrammarASTNode) -> Result<HashMap<String, i64>, CompileError> {
+fn collect_consts(
+    root: &GrammarASTNode,
+    types: &HashMap<usize, NibType>,
+) -> Result<HashMap<String, i64>, CompileError> {
     let mut consts = HashMap::new();
     for decl in child_nodes(root) {
         // A `const_decl` may be wrapped in a generic `top_decl` node.
@@ -1429,8 +1530,15 @@ fn collect_consts(root: &GrammarASTNode) -> Result<HashMap<String, i64>, Compile
             .into_iter()
             .find(|n| is_expr_rule(&n.rule_name))
             .ok_or_else(|| CompileError::Unsupported(format!("const `{name}` missing value")))?;
-        let value = const_expr_value(value_expr, &consts, declared.as_ref())
-            .map_err(|msg| CompileError::Unsupported(format!("const `{name}`: {msg}")))?;
+        let value = const_expr_value(
+            value_expr,
+            &ConstCx {
+                vals: &consts,
+                types,
+            },
+            declared.as_ref(),
+        )
+        .map_err(|msg| CompileError::Unsupported(format!("const `{name}`: {msg}")))?;
         consts.insert(name, value);
     }
     Ok(consts)
@@ -1442,6 +1550,7 @@ fn collect_consts(root: &GrammarASTNode) -> Result<HashMap<String, i64>, Compile
 fn collect_static_inits(
     root: &GrammarASTNode,
     consts: &HashMap<String, i64>,
+    types: &HashMap<usize, NibType>,
 ) -> Result<Vec<StaticInit>, CompileError> {
     let mut statics = Vec::new();
     for decl in child_nodes(root) {
@@ -1475,18 +1584,43 @@ fn collect_static_inits(
             .into_iter()
             .find(|n| is_expr_rule(&n.rule_name))
             .ok_or_else(|| CompileError::Unsupported(format!("static `{name}` missing value")))?;
-        let value = const_expr_value(value_expr, consts, declared.as_ref())
-            .map_err(|msg| CompileError::Unsupported(format!("static `{name}`: {msg}")))?;
+        let value = const_expr_value(
+            value_expr,
+            &ConstCx {
+                vals: consts,
+                types,
+            },
+            declared.as_ref(),
+        )
+        .map_err(|msg| CompileError::Unsupported(format!("static `{name}`: {msg}")))?;
         statics.push(StaticInit { name, ty, value });
     }
     Ok(statics)
 }
 
+/// What a constant fold needs besides the expression: the values of the
+/// consts folded so far, and the types the checker recorded for every node.
+///
+/// Folding used to apply the *declared* type of the const or static to every
+/// literal in its initialiser.  With `const K: bool = 3 == 12;` that squashed
+/// `3` and `12` to `bool` (1 and 1) before comparing, so `K` was true.  NIB00
+/// N1 types the two literals of a comparison as `u8` (the declared type only
+/// applies to the comparison's *result*), so each node now folds at the type
+/// the checker recorded for it, and the declared type is only the fallback.
+struct ConstCx<'a> {
+    vals: &'a HashMap<String, i64>,
+    types: &'a HashMap<usize, NibType>,
+}
+
 fn const_expr_value(
     expr: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
+    // The type the checker recorded for THIS node wins over the type the
+    // position declares (see `ConstCx`): that is what makes the operands of
+    // a comparison fold at their own type and only the result at `bool`.
+    let declared = lookup_node_type(expr, consts.types).or(declared);
     if let Some(v) = parse_const_literal(expr) {
         return Ok(fold_width(v, declared));
     }
@@ -1511,7 +1645,7 @@ fn const_expr_value(
 
 fn fold_single_const_child(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     child_nodes(node)
@@ -1523,7 +1657,7 @@ fn fold_single_const_child(
 
 fn fold_const_chain(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     let mut iter = node.children.iter();
@@ -1560,22 +1694,58 @@ fn fold_const_binary(
     let value = match (op_value, op_type) {
         ("||", _) | (_, "LOR") => bool_int(truthy(lhs) || truthy(rhs)),
         ("&&", _) | (_, "LAND") => bool_int(truthy(lhs) && truthy(rhs)),
-        ("+", _) | (_, "PLUS") | ("+%", _) | (_, "WRAP_ADD") => {
-            fold_width(lhs.wrapping_add(rhs), declared)
+        // `+`, `-` and `*` are checked on the i64.  A checked Nib program can
+        // not overflow here (E01 keeps every literal inside its type's range,
+        // so the largest intermediate is a product of two u8 values, and the
+        // narrow mask below is applied after the operation, not before), so
+        // refusing an i64 overflow changes no program a checker accepts.  An
+        // unchecked AST with huge literals gets a clean refusal instead of a
+        // debug-build panic.
+        ("+", _) | (_, "PLUS") => {
+            let sum = lhs
+                .checked_add(rhs)
+                .ok_or_else(|| overflow_refusal("`+`"))?;
+            fold_width(sum, declared)
         }
-        ("-", _) | (_, "MINUS") => fold_width(lhs.wrapping_sub(rhs), declared),
-        ("*", _) | (_, "STAR") => fold_width(lhs.wrapping_mul(rhs), declared),
+        // `+%` is the explicit wrapping add: wrapping is its meaning, so it
+        // keeps `wrapping_add` and never refuses.
+        ("+%", _) | (_, "WRAP_ADD") => fold_width(lhs.wrapping_add(rhs), declared),
+        ("-", _) | (_, "MINUS") => {
+            let difference = lhs
+                .checked_sub(rhs)
+                .ok_or_else(|| overflow_refusal("`-`"))?;
+            fold_width(difference, declared)
+        }
+        ("*", _) | (_, "STAR") => {
+            let product = lhs
+                .checked_mul(rhs)
+                .ok_or_else(|| overflow_refusal("`*`"))?;
+            fold_width(product, declared)
+        }
         ("/", _) | (_, "SLASH") => {
+            // Dividing by zero has no value, so it is refused by name.  The
+            // only other quotient that leaves the i64 range is `i64::MIN / -1`
+            // (+2^63 does not fit), which `checked_div` reports as `None` and
+            // which would otherwise panic in a debug build.
             if rhs == 0 {
                 return Err("division by zero in const-expression".to_string());
             }
-            fold_width(lhs / rhs, declared)
+            let quotient = lhs
+                .checked_div(rhs)
+                .ok_or_else(|| overflow_refusal("`/` of `i64::MIN` by `-1`"))?;
+            fold_width(quotient, declared)
         }
         ("%", _) | (_, "PERCENT") => {
+            // The same two cases as `/`: a zero divisor has no remainder, and
+            // `i64::MIN % -1` panics in a debug build even though its
+            // mathematical value is 0.  `checked_rem` refuses it cleanly.
             if rhs == 0 {
                 return Err("remainder by zero in const-expression".to_string());
             }
-            fold_width(lhs % rhs, declared)
+            let remainder = lhs
+                .checked_rem(rhs)
+                .ok_or_else(|| overflow_refusal("`%` of `i64::MIN` by `-1`"))?;
+            fold_width(remainder, declared)
         }
         ("+?", _) | (_, "SAT_ADD") => {
             let max = match declared {
@@ -1589,7 +1759,16 @@ fn fold_const_binary(
         ("&", _) | (_, "AMP") => fold_width(lhs & rhs, declared),
         ("|", _) | (_, "PIPE") => fold_width(lhs | rhs, declared),
         ("^", _) | (_, "CARET") => fold_width(lhs ^ rhs, declared),
+        // A shift amount must be in `0..64`: Rust panics in a debug build
+        // for a negative amount or one of 64 or more.  A negative amount has
+        // no meaning, so it is refused.  An amount of 64 or more shifts every
+        // bit out, so it folds to 0; that is the existing behaviour, and a
+        // checked program can write `x << 64` (E01 only limits the literal),
+        // so it must keep compiling to the same value.
         ("<<", _) | (_, "SHL") => {
+            if rhs < 0 {
+                return Err(negative_shift_refusal("<<"));
+            }
             if rhs >= 64 {
                 0
             } else {
@@ -1597,6 +1776,9 @@ fn fold_const_binary(
             }
         }
         (">>", _) | (_, "SHR") => {
+            if rhs < 0 {
+                return Err(negative_shift_refusal(">>"));
+            }
             if rhs >= 64 {
                 0
             } else {
@@ -1618,9 +1800,23 @@ fn fold_const_binary(
     Ok(value)
 }
 
+/// The folder's refusal for an operation whose i64 result does not fit.
+///
+/// It is the same `Err(String)` every other refusal uses (for example
+/// "division by zero in const-expression"), so the compiler reports it as a
+/// clean error and never as a panic.
+fn overflow_refusal(operation: &str) -> String {
+    format!("integer overflow in const-expression: {operation}")
+}
+
+/// The folder's refusal for a shift by a negative amount.
+fn negative_shift_refusal(operator: &str) -> String {
+    format!("negative shift amount in const-expression `{operator}`")
+}
+
 fn fold_const_unary(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     let inner = child_nodes(node)
@@ -1642,7 +1838,7 @@ fn fold_const_unary(
 
 fn fold_const_primary(
     node: &GrammarASTNode,
-    consts: &HashMap<String, i64>,
+    consts: &ConstCx<'_>,
     declared: Option<&NibType>,
 ) -> Result<i64, String> {
     if let Some(v) = parse_const_literal(node) {
@@ -1656,6 +1852,7 @@ fn fold_const_primary(
     }
     if let Some(name) = direct_name(node) {
         return consts
+            .vals
             .get(&name)
             .copied()
             .ok_or_else(|| format!("unknown const `{name}` in const-expression"));
@@ -1883,6 +2080,32 @@ fn parse_literal(node: &GrammarASTNode) -> Option<i64> {
     None
 }
 
+/// The four NIB00 N17 conversion built-ins (decision 14a).  The names are
+/// case-sensitive and cannot be declared by a program (the type checker
+/// refuses them as `nib.E11-duplicate-global` / `nib.E12-duplicate-local`),
+/// so a call to one of them is always the built-in.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum NibBuiltin {
+    /// `lo(u8) -> u4`: the low nibble.
+    Lo,
+    /// `hi(u8) -> u4`: the high nibble.
+    Hi,
+    /// `widen(u4) -> u8`: zero-extension.
+    Widen,
+    /// `digit(bcd) -> u4`: the bcd digit as a nibble.
+    Digit,
+}
+
+fn nib_builtin(name: &str) -> Option<NibBuiltin> {
+    match name {
+        "lo" => Some(NibBuiltin::Lo),
+        "hi" => Some(NibBuiltin::Hi),
+        "widen" => Some(NibBuiltin::Widen),
+        "digit" => Some(NibBuiltin::Digit),
+        _ => None,
+    }
+}
+
 fn lookup_node_type<'a>(
     node: &'a GrammarASTNode,
     types: &'a HashMap<usize, NibType>,
@@ -1969,6 +2192,53 @@ fn cir_op_for(text: &str, type_name: &str) -> Option<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use coding_adventures_nib_parser::parse_nib;
+
+    /// Lower `src` WITHOUT refusing it first: type-check for the recorded
+    /// types only and hand the tree to [`compile_typed`], ignoring the
+    /// verdict.  NIB00 v1 refuses `while`, `*`, `/`, `%` (`nib.E25-not-in-v1`)
+    /// and `print` (`nib.E10-unknown-function`), so [`compile_source`] never
+    /// reaches the lowering of these forms; the tests below that pin that
+    /// lowering call this instead, as the backstop for an AST that reaches
+    /// `compile_typed` unchecked.  Each is paired with a test that the public
+    /// entry point refuses the same program.
+    fn compile_unchecked(src: &str) -> Result<IIRModule, CompileError> {
+        compile_typed(nib_type_checker::check_source(src).typed_ast, "test")
+    }
+
+    /// The public entry point refuses `src` with the NIB00 id `id`.
+    fn assert_refused(src: &str, id: &str) {
+        match compile_source(src, "test") {
+            Err(CompileError::Type(messages)) => assert!(
+                messages.iter().any(|m| m.starts_with(&format!("nib.{id}"))),
+                "expected nib.{id} for {src}; got {messages:?}"
+            ),
+            other => panic!("expected nib.{id} for {src}; got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn v1_excluded_forms_are_refused_by_compile_source() {
+        for src in [
+            "fn main() -> u8 { return 6 * 7; }",
+            "fn main() -> u8 { return 84 / 2; }",
+            "fn main() -> u8 { return 86 % 7; }",
+            "fn main() -> u8 { return 2 + 3 * 4; }",
+            "const N: u8 = 6 * 7; fn main() -> u8 { return N; }",
+            "fn main() -> u4 { let n: u4 = 0; while n < 10 { n = n + 1; } return n; }",
+            "fn one() -> u4 { return 1; } fn main() -> u4 { let n: u4 = 0; while n < 3 { n = n + one(); } return n; }",
+        ] {
+            assert_refused(src, "E25-not-in-v1");
+        }
+        assert_refused(
+            "fn main() -> u8 { print(42); return 0; }",
+            "E10-unknown-function",
+        );
+        assert_refused(
+            "fn main() -> u8 { print(); return 0; }",
+            "E10-unknown-function",
+        );
+    }
 
     #[test]
     fn compiles_minimal_main() {
@@ -2016,7 +2286,7 @@ mod tests {
         // LANG-FULL N1: `*` lowers to the shared IIR `mul` op (not `call_builtin "*"`),
         // so it runs on every IIR-to-* backend.
         let src = "fn main() -> u8 { return 6 * 7; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter().any(|i| i.op == "mul"),
@@ -2032,7 +2302,7 @@ mod tests {
     fn compiles_division() {
         // LANG-FULL N1: `/` lowers to the shared IIR `div` op.
         let src = "fn main() -> u8 { return 84 / 2; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter().any(|i| i.op == "div"),
@@ -2047,7 +2317,7 @@ mod tests {
     #[test]
     fn compiles_remainder() {
         let src = "fn main() -> u8 { return 86 % 7; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter().any(|i| i.op == "mod"),
@@ -2104,6 +2374,174 @@ mod tests {
             assert!(
                 !body.iter().any(|i| i.op == "call_builtin"),
                 "regression: `~` leaked a call_builtin in {src:?}; got body: {body:?}"
+            );
+        }
+    }
+
+    /// The narrow width of every arithmetic/shift op, by op name, in `main`
+    /// (the IIR contract: the op's `type_hint` is the width every backend
+    /// masks to, so a missing hint is a silent wrong result).
+    fn arith_hints(src: &str, fn_name: &str) -> Vec<(String, String)> {
+        let m = compile_source(src, "test").expect("ok");
+        let f = m.functions.iter().find(|f| f.name == fn_name).expect("fn");
+        f.instructions
+            .iter()
+            .filter(|i| matches!(i.op.as_str(), "add" | "sub" | "mul" | "shl" | "shr"))
+            .map(|i| (i.op.clone(), i.type_hint.clone()))
+            .collect()
+    }
+
+    #[test]
+    fn narrow_arithmetic_and_shifts_carry_the_width_hint() {
+        // #21512 shapes: every narrow op must carry its width so the compiled
+        // JIT / wasm / jvm / ... masks it.
+        for (src, op, hint) in [
+            ("fn main() -> u8 { return 0 - 1; }", "sub", "u8"),
+            (
+                "fn main() -> u8 { let r: u8 = 3 - 5; return r; }",
+                "sub",
+                "u8",
+            ),
+            (
+                "fn main() -> u8 { let r: u8 = 1 << 8; return r; }",
+                "shl",
+                "u8",
+            ),
+            (
+                "fn main() -> u4 { let r: u4 = 3 - 5; return r; }",
+                "sub",
+                "u4",
+            ),
+            (
+                "fn main() -> u4 { let r: u4 = 12 +% 9; return r; }",
+                "add",
+                "u4",
+            ),
+            (
+                "const A: u8 = 200; const B: u8 = 100; fn main() -> u8 { return A +% B; }",
+                "add",
+                "u8",
+            ),
+        ] {
+            assert_eq!(
+                arith_hints(src, "main"),
+                vec![(op.to_string(), hint.to_string())],
+                "{src}"
+            );
+        }
+    }
+
+    #[test]
+    fn arithmetic_on_call_results_carries_the_width_hint() {
+        // #21502: `a() - b()` has two calls as operands.  A call used to have no
+        // type at all, so the subtraction fell back to the unmasked `i64` hint
+        // and went to -10 instead of 246 on every backend that trusts the hint.
+        let src = "static s: u8 = 0; \
+                   fn a() -> u8 { s = s + 1; return s; } \
+                   fn b() -> u8 { s = s + 10; return s; } \
+                   fn main() -> u8 { return a() - b(); }";
+        assert_eq!(
+            arith_hints(src, "main"),
+            vec![("sub".to_string(), "u8".to_string())]
+        );
+        // One call operand and one literal / variable, on either side.
+        for src in [
+            "fn f() -> u8 { return 1; } fn main() -> u8 { return f() - 2; }",
+            "fn f() -> u8 { return 1; } fn main() -> u8 { return 2 - f(); }",
+            "fn f() -> u8 { return 1; } fn main() -> u8 { let x: u8 = 2; return x - f(); }",
+        ] {
+            assert_eq!(
+                arith_hints(src, "main"),
+                vec![("sub".to_string(), "u8".to_string())],
+                "{src}"
+            );
+        }
+        // The callee's *return* type decides the width, not an argument's:
+        // `g(x)` takes a u4 and returns u8, so `g(x) - g(x)` is a u8 subtraction.
+        let src = "fn g(n: u4) -> u8 { return 200; } \
+                   fn main() -> u8 { let x: u4 = 3; return g(x) - g(x); }";
+        assert_eq!(
+            arith_hints(src, "main"),
+            vec![("sub".to_string(), "u8".to_string())]
+        );
+        // Arithmetic inside an argument is typed from the parameter.
+        let src = "fn g(n: u8) -> u8 { return n; } fn main() -> u8 { return g(3 - 5); }";
+        assert_eq!(
+            arith_hints(src, "main"),
+            vec![("sub".to_string(), "u8".to_string())]
+        );
+    }
+
+    #[test]
+    fn sibling_typing_gives_every_narrow_op_its_width_hint() {
+        // NIB00 N1: a literal takes its SIBLING's type first.  Each program
+        // below is valid per the reference checker; the (op, hint) list is the
+        // arithmetic the lowering must mask.
+        let f = "fn f() -> u8 { return 1; } ";
+        for (src, want) in [
+            // The comparison is `bool`, but the addition under it is a u8 add.
+            (format!("{f}fn main() -> u8 {{ if f() + 1 == 2 {{ return 1; }} return 0; }}"), vec![("add", "u8")]),
+            (format!("{f}fn main() -> u8 {{ if 1 + f() == 2 {{ return 1; }} return 0; }}"), vec![("add", "u8")]),
+            (format!("{f}fn main() -> u8 {{ if f() << 1 == 2 {{ return 1; }} return 0; }}"), vec![("shl", "u8")]),
+            (format!("{f}fn main() -> u8 {{ let b: bool = f() + 200 == 201; if b {{ return 1; }} return 0; }}"), vec![("add", "u8")]),
+            // A call on the RIGHT of a comparison (finding: only the first
+            // operand used to be typed).
+            (
+                "fn f() -> u8 { return 200; } fn main() -> u8 { let x: u8 = 144; if x == f() + f() { return 1; } return 0; }".to_string(),
+                vec![("add", "u8")],
+            ),
+            (
+                "fn f() -> u4 { return 9; } fn main() -> u8 { let x: u4 = 2; if x == f() + f() { return 1; } return 0; }".to_string(),
+                vec![("add", "u4")],
+            ),
+            (
+                "fn f() -> u8 { return 250; } fn main() -> u8 { if 4 == f() + 10 { return 1; } return 0; }".to_string(),
+                vec![("add", "u8")],
+            ),
+            // #21503: `15 + 1` beside a u4 variable is a u4 sum.
+            (
+                "fn main() -> u8 { let x: u4 = 0; if x == 15 + 1 { return 1; } return 0; }".to_string(),
+                vec![("add", "u4")],
+            ),
+            // #21519: every step of a chain, not the first two operands.
+            (
+                "fn main() -> u8 { let a: u8 = 1; let b: u8 = 2; let c: u8 = 3; let d: u8 = 4; let r: u8 = a + b - c + d; return r; }".to_string(),
+                vec![("add", "u8"), ("sub", "u8"), ("add", "u8")],
+            ),
+            (
+                "fn main() -> u8 { let a: u8 = 5; let r: u8 = 1 - 2 + a; return r; }".to_string(),
+                vec![("sub", "u8"), ("add", "u8")],
+            ),
+        ] {
+            let want: Vec<(String, String)> = want
+                .into_iter()
+                .map(|(o, h)| (o.to_string(), h.to_string()))
+                .collect();
+            assert_eq!(arith_hints(&src, "main"), want, "{src}");
+        }
+    }
+
+    #[test]
+    fn saturating_add_of_a_call_result_clamps_at_the_type_maximum() {
+        // `+?` reads the node's type for its MAX; an untyped call operand used
+        // to leave it at the u8 default even for a u4.
+        for (src, max) in [
+            (
+                "fn f() -> u4 { return 9; } fn main() -> u8 { let r: u4 = f() +? 10; return 0; }",
+                15,
+            ),
+            (
+                "fn f() -> u8 { return 250; } fn main() -> u8 { let r: u8 = f() +? 10; return 0; }",
+                255,
+            ),
+        ] {
+            let m = compile_source(src, "test").expect("ok");
+            let main = m.functions.iter().find(|f| f.name == "main").unwrap();
+            assert!(
+                main.instructions
+                    .iter()
+                    .any(|i| i.op == "const" && i.srcs == vec![Operand::Int(max)]),
+                "{src}: no clamp constant {max}"
             );
         }
     }
@@ -2319,8 +2757,8 @@ mod tests {
         // LANG-FULL N10: const initializers may be deterministic expressions.
         // The expression folds at compile time, so using N later emits a literal
         // 42 and no runtime `mul`.
-        let m = compile_source("const N: u8 = 6 * 7; fn main() -> u8 { return N; }", "test")
-            .expect("ok");
+        let m =
+            compile_unchecked("const N: u8 = 6 * 7; fn main() -> u8 { return N; }").expect("ok");
         let body = &m.functions[0].instructions;
         assert!(
             body.iter()
@@ -2350,12 +2788,168 @@ mod tests {
 
     #[test]
     fn const_expression_rejects_calls() {
-        let err =
-            compile_source("const N: u8 = f(); fn f() -> u8 { return 1; }", "test").unwrap_err();
+        let err = compile_source(
+            "const N: u8 = f(); fn f() -> u8 { return 1; } fn main() -> u8 { return N; }",
+            "test",
+        )
+        .unwrap_err();
         let msg = format!("{err:?}");
+        // NIB00 N9: the type checker refuses any call in an initialiser as
+        // `nib.E24-nonconst-init` before lowering is reached; the folder's own
+        // "calls are not const-expressions" stays as a backstop for ASTs that
+        // reach `compile_typed` unchecked.
+        assert!(
+            msg.contains("nib.E24-nonconst-init"),
+            "expected a clear const call error; got {msg}"
+        );
+    }
+
+    /// The folder's own refusal is a backstop for ASTs that reach
+    /// `compile_typed` without the checker (an embedder that skips it, or a
+    /// checker bug).  The checker now refuses first, so this test drives the
+    /// folder directly with an unchecked AST and an empty type table to keep
+    /// the backstop's message pinned.
+    #[test]
+    fn const_folder_still_refuses_calls_on_an_unchecked_ast() {
+        let root = parse_nib(
+            "const N: u8 = f(); fn f() -> u8 { return 1; } fn main() -> u8 { return N; }",
+        )
+        .expect("parses");
+        let typed = TypedAst {
+            root,
+            types: HashMap::new(),
+        };
+        let msg = format!("{:?}", compile_typed(typed, "test").unwrap_err());
         assert!(
             msg.contains("calls are not const-expressions"),
-            "expected a clear const call error; got {msg}"
+            "expected the folder's backstop refusal; got {msg}"
+        );
+    }
+
+    // Const-folder guards on an unchecked AST.
+    //
+    // Each source case is built the same way as
+    // `const_folder_still_refuses_calls_on_an_unchecked_ast`: parse, then hand
+    // `compile_typed` an empty type table so no checker has run.  Nib source
+    // has no negative literal (the folder has no unary minus) and cannot spell
+    // `i64::MIN` or an i64 overflow, so the cases that need those operands call
+    // `fold_const_binary` directly with the operands the folder would see.
+
+    /// Compile `const K: u8 = <expr>;` with an empty type table, no checker.
+    /// Returns `Ok(())` if it compiled, or the refusal's text.
+    fn compile_const_unchecked(expr: &str) -> Result<(), String> {
+        let root = parse_nib(&format!(
+            "const K: u8 = {expr}; fn main() -> u8 {{ return K; }}"
+        ))
+        .expect("parses");
+        let typed = TypedAst {
+            root,
+            types: HashMap::new(),
+        };
+        compile_typed(typed, "test")
+            .map(|_| ())
+            .map_err(|e| format!("{e:?}"))
+    }
+
+    #[test]
+    fn const_folder_refuses_division_by_zero_on_an_unchecked_ast() {
+        // A zero divisor has no quotient, so the folder refuses it cleanly.
+        let msg = compile_const_unchecked("7 / 0").unwrap_err();
+        assert!(msg.contains("division by zero"), "got {msg}");
+    }
+
+    #[test]
+    fn const_folder_refuses_remainder_by_zero_on_an_unchecked_ast() {
+        let msg = compile_const_unchecked("7 % 0").unwrap_err();
+        assert!(msg.contains("remainder by zero"), "got {msg}");
+    }
+
+    #[test]
+    fn const_folder_folds_a_shift_of_64_or_more_to_zero_on_an_unchecked_ast() {
+        // A shift of 64 or more shifts every bit out and folds to 0 (the value
+        // checked Nib gets for `x << 64`).  It must compile, not panic.
+        compile_const_unchecked("1 << 64").expect("1 << 64 compiles");
+        compile_const_unchecked("1 << 200").expect("1 << 200 compiles");
+        compile_const_unchecked("1 >> 200").expect("1 >> 200 compiles");
+        assert_eq!(fold_const_binary(1, 64, "<<", "SHL", None), Ok(0));
+        assert_eq!(fold_const_binary(1, 200, "<<", "SHL", None), Ok(0));
+        assert_eq!(fold_const_binary(1, 200, ">>", "SHR", None), Ok(0));
+    }
+
+    #[test]
+    fn const_folder_refuses_a_negative_shift_amount() {
+        // Rust panics on a negative shift amount in a debug build.  Each is
+        // refused by name for both shift operators.
+        for (op_value, op_type) in [("<<", "SHL"), (">>", "SHR")] {
+            for rhs in [-1, -64, i64::MIN] {
+                let msg = fold_const_binary(1, rhs, op_value, op_type, None).unwrap_err();
+                assert!(
+                    msg.contains("negative shift amount"),
+                    "`{op_value}` by {rhs}: got {msg}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn const_folder_refuses_i64_min_divided_or_reduced_by_minus_one() {
+        // `i64::MIN / -1` leaves the i64 range and panics in a debug build; the
+        // remainder panics too, though its mathematical value is 0.
+        let msg = fold_const_binary(i64::MIN, -1, "/", "SLASH", None).unwrap_err();
+        assert!(msg.contains("integer overflow"), "got {msg}");
+        let msg = fold_const_binary(i64::MIN, -1, "%", "PERCENT", None).unwrap_err();
+        assert!(msg.contains("integer overflow"), "got {msg}");
+        // The neighbouring quotients and remainders are ordinary and still fold.
+        assert_eq!(
+            fold_const_binary(i64::MIN, 1, "/", "SLASH", None),
+            Ok(i64::MIN)
+        );
+        assert_eq!(
+            fold_const_binary(i64::MIN, -2, "/", "SLASH", None),
+            Ok(1 << 62)
+        );
+        assert_eq!(fold_const_binary(i64::MIN, 2, "%", "PERCENT", None), Ok(0));
+    }
+
+    #[test]
+    fn const_folder_refuses_i64_add_sub_mul_overflow() {
+        // Each i64 result falls outside the i64 range, so each is refused.
+        // Called directly: a `const` literal is masked to its declared width
+        // before the operation, so no source program reaches these values.
+        for (lhs, rhs, op_value, op_type) in [
+            (i64::MAX, 1, "+", "PLUS"),
+            (i64::MIN, 1, "-", "MINUS"),
+            (i64::MAX, 2, "*", "STAR"),
+            (i64::MIN, -1, "*", "STAR"),
+        ] {
+            let msg = fold_const_binary(lhs, rhs, op_value, op_type, None).unwrap_err();
+            assert!(
+                msg.contains("integer overflow"),
+                "{lhs} {op_value} {rhs}: got {msg}"
+            );
+        }
+        // Operands a checked program produces fold exactly as before, and the
+        // narrow mask still applies after the operation.
+        assert_eq!(
+            fold_const_binary(200, 100, "+", "PLUS", Some(&NibType::U8)),
+            Ok(44)
+        );
+        assert_eq!(
+            fold_const_binary(3, 5, "-", "MINUS", Some(&NibType::U4)),
+            Ok(14)
+        );
+        assert_eq!(
+            fold_const_binary(15, 15, "*", "STAR", Some(&NibType::U8)),
+            Ok(225)
+        );
+    }
+
+    #[test]
+    fn explicit_wrapping_add_still_wraps_instead_of_refusing() {
+        // `+%` is the explicit wrapping add, so overflow is its defined result.
+        assert_eq!(
+            fold_const_binary(i64::MAX, 1, "+%", "WRAP_ADD", None),
+            Ok(i64::MIN)
         );
     }
 
@@ -2482,7 +3076,7 @@ mod tests {
         // `mul`, so the mul is emitted before the add reads it. The VM-checked value
         // (14, not 20) lives in lang-aot's lang_matrix battery; here we assert structure.
         let src = "fn main() -> u8 { return 2 + 3 * 4; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         let mul_idx = body.iter().position(|i| i.op == "mul").expect("a mul op");
         let add_idx = body.iter().position(|i| i.op == "add").expect("an add op");
@@ -2523,7 +3117,7 @@ mod tests {
     #[test]
     fn compiles_print_call() {
         let src = "fn main() -> u8 { print(42); return 0; }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         let print_call = body.iter().find(|i| {
             i.op == "call_builtin"
@@ -2597,7 +3191,7 @@ mod tests {
     #[test]
     fn rejects_print_with_wrong_arity() {
         // V1 print() takes exactly one arg.
-        let err = compile_source("fn main() -> u8 { print(); return 0; }", "t").unwrap_err();
+        let err = compile_unchecked("fn main() -> u8 { print(); return 0; }").unwrap_err();
         match err {
             CompileError::Unsupported(_) => {}
             other => panic!("expected Unsupported for print() with 0 args, got {other:?}"),
@@ -2619,7 +3213,7 @@ mod tests {
                      while n < 10 { n = n + 1; } \
                      return n; \
                    }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let body = &m.functions[0].instructions;
         let ops: Vec<&str> = body.iter().map(|i| i.op.as_str()).collect();
         // Must have a label, a cmp via call_builtin "<", a jmp_if_false, an
@@ -2649,7 +3243,7 @@ mod tests {
                      while n < 3 { n = n + one(); } \
                      return n; \
                    }";
-        let m = compile_source(src, "test").expect("ok");
+        let m = compile_unchecked(src).expect("ok");
         let main_fn = m
             .functions
             .iter()
@@ -2749,15 +3343,17 @@ mod tests {
         // (source, op that must appear, variables the whole program must read
         // through that op).
         let cases = [
-            ("(a + b) & c", "and"),
-            ("a + (b & c)", "and"),
-            ("a == (b + 4)", "cmp_eq"),
-            ("~(a & b)", "and"),
-            ("!(a == b)", "cmp_eq"),
+            ("(a + b) & c", "and", "u8"),
+            ("a + (b & c)", "and", "u8"),
+            // A comparison is a `bool`: returning one from a `-> u8` function is
+            // `nib.E05-return-type`, so these functions return `bool`.
+            ("a == (b + 4)", "cmp_eq", "bool"),
+            ("~(a & b)", "and", "u8"),
+            ("!(a == b)", "cmp_eq", "bool"),
         ];
-        for (expr, op) in cases {
+        for (expr, op, ret) in cases {
             let src = format!(
-                "fn main() -> u8 {{ let a: u8 = 6; let b: u8 = 3; let c: u8 = 2; return {expr}; }}"
+                "fn main() -> {ret} {{ let a: u8 = 6; let b: u8 = 3; let c: u8 = 2; return {expr}; }}"
             );
             let m = compile_source(&src, "test").unwrap_or_else(|e| panic!("{expr}: {e:?}"));
             let ins = &m.functions[0].instructions;
@@ -2789,7 +3385,8 @@ mod tests {
         .unwrap();
         let ins = &m.functions[0].instructions;
         assert!(
-            ins.iter().any(|i| i.op == "const" && i.srcs == vec![Operand::Int(7)]),
+            ins.iter()
+                .any(|i| i.op == "const" && i.srcs == vec![Operand::Int(7)]),
             "B must fold to 7; got {ins:?}"
         );
     }
@@ -2807,7 +3404,8 @@ mod tests {
         assert_eq!(var_reads(ret), vec!["i".to_string()], "outer i restored");
         let cmp = ins.iter().find(|i| i.op == "cmp_lt").unwrap();
         assert_ne!(
-            var_reads(cmp)[0], "i",
+            var_reads(cmp)[0],
+            "i",
             "loop guard must test the loop's own slot, not the outer `i`"
         );
         // No write to the outer `i` after its `let`.

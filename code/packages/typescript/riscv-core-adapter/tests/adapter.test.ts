@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { Core, simpleConfig } from "@coding-adventures/core";
 import { newToken } from "@coding-adventures/cpu-pipeline";
 import { RiscVCoreAdapter } from "../src/index.js";
+import { expectContainsObjects } from "./contains-objects.js";
 
 const programHex = "13003006930000001301000823201100930110008321010063841100930230061382110073000000";
 const program = Uint8Array.from(
@@ -54,10 +55,10 @@ describe("RISC-V Core adapter", () => {
     const retired = snapshots.flatMap((s) => s.stages.WB ? [s.stages.WB] : []);
     expect(retired.filter((t) => !t.isBubble).map((t) => t.pc)).toEqual([0, 4, 8, 12, 16, 20, 24, 32, 36]);
     expect(retired.some((t) => t.pc === 28)).toBe(false);
-    expect(retired.find((t) => t.pc === 12)?.forwardedOperands).toEqual(expect.arrayContaining([
-      expect.objectContaining({ operand: "rs1", register: 2, sourceStage: "EX" }),
-      expect.objectContaining({ operand: "rs2", register: 1, sourceStage: "MEM" }),
-    ]));
+    expectContainsObjects(retired.find((t) => t.pc === 12)?.forwardedOperands, [
+      { operand: "rs1", register: 2, sourceStage: "EX" },
+      { operand: "rs2", register: 1, sourceStage: "MEM" },
+    ]);
     expect(core.stats().instructionsCompleted).toBe(9);
   });
 });

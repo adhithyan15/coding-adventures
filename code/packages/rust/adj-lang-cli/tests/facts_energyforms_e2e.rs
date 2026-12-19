@@ -4,6 +4,12 @@
 //! recall with the EIA citation, runs backward (token → form), and abstains on
 //! something that is not one of the enumerated forms — 0 model calls.
 
+#[path = "common/envelope.rs"]
+mod envelope;
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -12,13 +18,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_factsef_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -214,7 +213,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
     )
     .expect("read shipped energy-forms.adj");
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"Many forms of energy exist, but energy is either potential energy or kinetic energy.\"\n    locator \"https://www.eia.gov/energyexplained/what-is-energy/forms-of-energy.php\"\n    trust authoritative"
         ),
         "the envelope carries the page's framing sentence, verbatim"

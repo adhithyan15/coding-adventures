@@ -6,26 +6,27 @@
 //! Ingot-4 CPU, and is meant to be reused by every later chip (Ingot-8, a tiny
 //! GPU, ...).
 //!
-//! Two layers:
+//! This crate is the **core**: [`builder`] holds [`NetlistBuilder`] (ports,
+//! wires, gates, flip-flops with pre-allocated feedback outputs, and
+//! sub-modules) and nothing else.  The width-parametric datapath blocks that
+//! used to live here as `hnl_builder::datapath` moved, whole and unedited, to
+//! two brick crates (ING05 section 3, slice K2):
 //!
-//! * [`builder`]: [`NetlistBuilder`] (ports, wires, gates, flip-flops with
-//!   pre-allocated feedback outputs, and sub-modules).
-//! * [`datapath`]: width-parametric blocks (adders, comparators, mux trees,
-//!   decoders, registers, register files, counters, stacks), each available
-//!   as an **inline** function and as a **sub-module** definition plus an
-//!   instantiation helper.
+//! * `hnl-bricks-comb`: adders, incrementer, decrementer, subtractor, equality,
+//!   zero detect, mux trees, decoders (plus `clog2`, `MAX_DECODER_BITS`,
+//!   `MAX_PORTS`).
+//! * `hnl-bricks-mem`: registers, register files, up-counters, stacks.
 //!
 //! ```
-//! use hnl_builder::{datapath, NetlistBuilder};
+//! use hnl_builder::NetlistBuilder;
 //!
-//! // A 4-bit counter with enable and async reset.
-//! let mut b = NetlistBuilder::new("counter4");
+//! // A 2-bit toggle register built from gates only.
+//! let mut b = NetlistBuilder::new("toggle2");
 //! let clk = b.input("clk", 1)[0];
 //! let rst = b.input("rst", 1)[0];
-//! let en = b.input("en", 1)[0];
-//! let load = b.konst(false);
-//! let zero = b.konst_bus(0, 4);
-//! let (q, _carry) = datapath::up_counter(&mut b, &zero, load, en, clk, rst);
+//! let q = b.wires("q", 2);
+//! let d: Vec<_> = q.iter().map(|&s| b.not(s)).collect();
+//! b.dff_r_bus_into(&d, clk, rst, &q);
 //! b.output_bus("q", &q);
 //! let netlist = b.finish().expect("valid build");
 //! assert!(netlist.validate().ok());
@@ -44,7 +45,6 @@ pub mod builder;
 /// The sealed capability witness generated from `required_capabilities.json`
 /// (no capabilities: the library is pure).  Needed by the effect certificate.
 pub mod capabilities;
-pub mod datapath;
 
 pub use builder::{
     BuildError, Bus, InstOut, Limits, NetlistBuilder, Sig, Usage, HARD_MAX_CELLS,

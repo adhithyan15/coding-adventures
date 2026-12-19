@@ -18,15 +18,12 @@
 //! - **(d) determinism** — the `--explain` render is byte-identical across two runs
 //!   (ADJ-REASON-MATH §E.8 P4).
 
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_rs3c_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
-}
 
 /// Run the CLI with optional leading args; returns (success, stdout, stderr).
 fn run_with(args: &[&str], program: &Path) -> (bool, String, String) {
@@ -85,7 +82,7 @@ fn terminating_run_halts_with_the_yielded_result() {
     let dir = scratch("halt");
     // observe inr(2.5): both `check` guards fail (2.5 is neither < 2 nor > 3), and
     // the exit `inr >= 2` holds, so the machine halts in `check` in 0 transitions.
-    let prog = write(dir.as_path(), "case.adj", &format!("{TITRATE}observe inr(2.5)\n"));
+    let prog = write(&dir, "case.adj", &format!("{TITRATE}observe inr(2.5)\n"));
 
     let out = run_json(&prog);
     assert!(
@@ -130,7 +127,7 @@ fn spin_loop_is_caught_and_never_hangs() {
     // budget would return StepBudgetExceeded. Either is a typed, grounded
     // abstention — and the mere fact this test RETURNS proves the loop is bounded.
     let prog = write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "statemachine spin {\n\
          \x20   initial a\n\
@@ -168,7 +165,7 @@ fn dead_end_run_is_stuck() {
     // (5 is not < 2), and the exit `inr < 0` is false (5 is not < 0). No transition
     // applies and no exit holds → Stuck in `check`.
     let prog = write(
-        dir.as_path(),
+        &dir,
         "case.adj",
         "statemachine stuck_demo {\n\
          \x20   initial check\n\
@@ -203,7 +200,7 @@ fn dead_end_run_is_stuck() {
 #[test]
 fn explain_render_is_deterministic() {
     let dir = scratch("determinism");
-    let prog = write(dir.as_path(), "case.adj", &format!("{TITRATE}observe inr(2.5)\n"));
+    let prog = write(&dir, "case.adj", &format!("{TITRATE}observe inr(2.5)\n"));
     let a = run_explain(&prog);
     let b = run_explain(&prog);
     assert_eq!(a, b, "the same program renders byte-identical --explain output");
@@ -217,7 +214,7 @@ fn explain_render_is_deterministic() {
 #[test]
 fn no_statemachine_omits_the_section() {
     let dir = scratch("omit");
-    let prog = write(dir.as_path(), "case.adj", "let dose = 5 * 60 / 100\n? dose\n");
+    let prog = write(&dir, "case.adj", "let dose = 5 * 60 / 100\n? dose\n");
     let out = run_json(&prog);
     assert!(
         !out.contains("state_machines"),
@@ -237,7 +234,7 @@ fn fired_transitions_carry_provenance_and_asserted_facts() {
     // observe inr(1.5): `check` takes `inr < 2` → increase_dose (asserts
     // dose_changed), loops back, and eventually the `(state, asserted-set)` key
     // repeats → NonTerminating, with several recorded steps along the way.
-    let prog = write(dir.as_path(), "case.adj", &format!("{TITRATE}observe inr(1.5)\n"));
+    let prog = write(&dir, "case.adj", &format!("{TITRATE}observe inr(1.5)\n"));
 
     let out = run_json(&prog);
     assert!(

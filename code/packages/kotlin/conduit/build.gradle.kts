@@ -34,9 +34,7 @@ dependencies {
     // the native cdylib loader and the Application/Server/Request/Response API.
     api("com.codingadventures:conduit")
 
-    testImplementation(kotlin("test"))
-    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
-    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
+    testImplementation("com.codingadventures:test-bootstrap-kt:0.2.0")
 }
 
 // Point the JVM's native library search path at the Rust release output so the
@@ -51,10 +49,18 @@ application {
     mainClass.set("com.codingadventures.conduitkt.ConduitHelloKt")
 }
 
-tasks.test {
-    useJUnitPlatform()
+// The suite runs on test-bootstrap's L0 runner via a plain JavaExec.
+val runTests by tasks.registering(JavaExec::class) {
+    dependsOn(tasks.testClasses)
+    outputs.upToDateWhen { false }
+    classpath = sourceSets["test"].runtimeClasspath
+    mainClass.set("com.codingadventures.conduitkt.ConduitKtTestKt")
     jvmArgs("-Djava.library.path=$rustReleaseDir")
-    testLogging { events("passed", "skipped", "failed") }
+}
+
+tasks.test {
+    enabled = false
+    dependsOn(runTests)
 }
 
 tasks.named<JavaExec>("run") {

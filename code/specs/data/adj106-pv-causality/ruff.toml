@@ -1,0 +1,35 @@
+# Same rule families as the repo's Python packages (E, W, F, I, UP); the line
+# length is relaxed to 130 because these are literate experiment scripts with
+# long explanatory strings.
+target-version = "py312"
+line-length = 130
+
+[lint]
+select = ["E", "W", "F", "I", "UP"]
+
+[lint.per-file-ignores]
+# the clinical phrase tables are long literal data, kept one phrase per line
+"templates.py" = ["E501"]
+"llm.py" = ["E501"]  # the verbatim prompt text is hashed; do not re-wrap it
+# the cue-regex table in ingest_phee.py and the tests' long literal fixtures are data
+"ingest_phee.py" = ["E501"]
+"test_*.py" = ["E501"]
+"make_card.py" = ["E501"]  # the card prose is long-line markdown
+# phase 2 extractor: report-printing and record-message strings are long single-line literals
+"extractor/summarize.py" = ["E501"]
+"extractor/negative_controls.py" = ["E501"]
+"extractor/verify_record.py" = ["E501"]
+"extractor/corrections.py" = ["E501"]
+"make_manifest.py" = ["E501"]
+"noise.py" = ["E501"]
+"render.py" = ["E501"]
+"synth.py" = ["E501"]
+# llm_synth + phrasebank: dense rule tables / name bank / prompt-adjacent literals
+"ls_checks.py" = ["E501"]
+"cues.py" = ["E501"]
+"mine.py" = ["E501"]
+"fixtures.py" = ["E501"]
+"pairs.py" = ["E501"]
+"make_specs.py" = ["E501"]
+# phase 3 arms: markdown table rows are long single-line f-strings
+"arms/report.py" = ["E501"]

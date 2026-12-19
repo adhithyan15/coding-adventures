@@ -1,5 +1,7 @@
 # Kiln
 
+The private native request assertion owner retains bounded caller intent and original product identity metadata. Since #21728 it is wired to one consumer: the private, default-off native request audit described at the end of this README, which seals the inputs and products and compares them after successful cleanup, before publication. Every command and public wrapper still leaves it off. It does not attest to execution and grants no cache, SDK, site or Warrant authority.
+
 Kiln is a language-agnostic, content-addressed build system. The design is in
 [KILN00](../../../specs/KILN00-kiln-build-system.md); this program is its Go
 implementation, built up one spec at a time.
@@ -1097,9 +1099,22 @@ byte budgets are not a total heap/RSS bound. Only builtin Linux/amd64 captures
 are admitted, with the existing typed capture limits and no new tool tags.
 
 This pure API performs no host operation and has no CLI or consumer caller.
+The internal `nativecapture` package also provides scalar plan and effective
+argv identity helpers as a provider foundation. Plan identity runs full plan
+preflight, including the shared preimage limit; argv identity validates only
+its own name and operands. Both use borrowed inputs, which callers must not
+mutate concurrently during projection. These helpers do not acquire caller
+assertions or activate CLI/output behavior.
 Successful completion validates supplied producer assertions; it does not prove
 native execution, tests, quiescence, cleanup, truth, authentication, or freshness.
 It grants no cache lookup/restore/skip, site, Warrant, or SDK authority. Existing
 `MapNativeAction`, KILN11 legacy receipts, and action-key semantics remain intact.
 See [KILN14](../../../specs/KILN14-native-request-audit.md) for the exact typed
 contract and the complete normative byte vectors.
+
+A private, default-off native request audit consumer now derives expected facts
+from caller-owned frozen plan and staging inputs, seals transferred products,
+and compares them after successful cleanup before publication. Existing command
+and public wrappers continue to use legacy behavior. This is a consistency
+assertion only; it grants no execution proof, cache, host, SDK, site, or Warrant
+authority.

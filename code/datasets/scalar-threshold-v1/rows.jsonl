@@ -1,0 +1,8 @@
+{"id":"train-neg-2","partition":"train","x":-2,"target":-1}
+{"id":"train-neg-1","partition":"train","x":-1,"target":-1}
+{"id":"train-pos-1","partition":"train","x":1,"target":1}
+{"id":"train-pos-2","partition":"train","x":2,"target":1}
+{"id":"validation-neg-3","partition":"validation","x":-3,"target":-1}
+{"id":"validation-pos-3","partition":"validation","x":3,"target":1}
+{"id":"test-neg-4","partition":"test","x":-4,"target":-1}
+{"id":"test-pos-4","partition":"test","x":4,"target":1}

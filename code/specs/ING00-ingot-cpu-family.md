@@ -57,9 +57,25 @@ claim.
    a product name, and never use vendor logos or die imagery. Saying that a chip
    "executes a 4004-compatible instruction subset" or "is RV32I-compatible"
    (RISC-V is an open standard) is an accurate ISA statement and is fine.
-4. **Trademark check.** A trademark search on the name "Ingot" has not been
-   done. It is an **owner action** and must happen before any public page,
-   `info.yaml` or tape-out metadata uses the name.
+4. **Trademark check.** A first **web screen** was done on 2026-12-17 at the
+   owner's request. It searched public aggregator mirrors of the USPTO record
+   (Justia, Alter, Trademarkia) and the general web. It is **not** a formal
+   clearance search: the USPTO and EUIPO registers were not queried directly,
+   and it is no legal opinion. What it found:
+   * no live mark "INGOT" for processors, chips or computer hardware (Nice
+     class 9), and no product named Ingot-4, Ingot-8 or Ingot-G1;
+   * a live mark "INGOT" for jewellery (Reg. No. 1584556, class 14), which is
+     unrelated goods;
+   * an "INGOT" mark of Applied Information Systems (Reg. No. 2064440),
+     cancelled in 2004;
+   * old Siltec marks for silicon ingot and wafer machinery, not word marks
+     for "INGOT";
+   * "ingot" is the generic industry word for a silicon crystal. That lowers
+     the risk of conflict but makes the name weak as a mark of our own.
+
+   The owner is not tied to the name: if a conflict appears, the family is
+   renamed. A direct register search before any public page, `info.yaml` or
+   tape-out metadata uses the name remains an **owner action**.
 5. **Licence: MIT, for everything** (owner decision, 2026-12-07): every kit
    crate, every chip crate and the Tiny Tapeout package. This also satisfies
    VER31 release floor F9 (manifest licence `MIT` plus a `LICENSE` file). It
@@ -111,7 +127,7 @@ never influence another's colour), **mask semantics** against a Warrant *vector*
 machine (a masked lane retains its old value; an unmasked lane takes the
 scalar result), and a **timing contract** (the sync pulses and blanking
 intervals are exactly the VGA numbers, so a real monitor locks on). Its
-detailed design belongs to its own future spec (#21023). After it, an **SIMT
+detailed design is [GPU00](GPU00-ingot-g1.md) (#21023). After it, an **SIMT
 compute core with external RAM** is the natural next step on the GPU branch.
 
 ---
@@ -316,6 +332,20 @@ action**.
   three-segment examples in VER13 section 5 (`gate/rv32i/step-equivalence`) are
   illustrative and do not match the committed patterns; this spec follows the
   patterns.
+- **Brick receipt ids** (amendment, ING05 section 2.2, slice K1b). A row of a
+  *brick claim* has the id `gate/brick/<name>/<slug>/<obligation>` and its
+  receipt has the chip token `brick`. The first segment is `gate`, the second
+  is the fixed word `brick` (in the place of a chip name), `<name>` is the
+  brick's lowercase kebab-case name, `<slug>` is the id-safe form of its
+  canonical parameter string (ING05 section 2.3), and `<obligation>` is one or
+  more segments (`miter`, `exhaustive`, `inv/base`, ...). That is **five or
+  more segments** (at most 16, none empty, none `.` or `..`; a chip receipt may not hold a
+  `gate/brick/` row), so it is *not* a four-segment per-chip id; the two families
+  never overlap because `brick` is reserved as a chip token. These are receipt
+  and hardware-manifest row ids, which `ca-assurance-report --check-hw-claims`
+  reads as plain tokens: they are not matched against an evidence-kind pattern
+  of `evidence-kinds.json`, so no row was added there (add one when a
+  manifest that matches by pattern first carries brick ids).
 
 ### 6.2 The existing `gate.*` ids are RV32I-shaped
 
@@ -368,6 +398,11 @@ VER29-conformant spelling is therefore **`contract.ingot4-isa.step`**, with
 `ingot4-isa` the Rust package holding the ISA machine (section 4.3). `ingot4.isa.step`
 remains the informal name in issues and prose. A software proof (#21021) cites
 the contract id; it never cites the netlist directly.
+
+The id stays **open**, with the reason "impl is not the bound netlist", until
+#20812 binds the netlist to the claim by digest: a `checked` `refines` row over
+two Warrant machines is not a statement about any netlist
+([VER04y](VER04y-warrant-machine-refines.md) 12.1).
 
 ---
 

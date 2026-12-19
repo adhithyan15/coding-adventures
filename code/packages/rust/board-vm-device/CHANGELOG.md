@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `BoardVmDevice::stop_and_reset()` for hosted owners. It clears the
+  background cursor and delegates fallible runtime cleanup while retaining
+  failed resources for an explicit retry.
+
 - Add an opt-in device and stream-endpoint admission path that can refuse
   validated requests before dispatch while preserving the existing default
   entry points and error enums. Valid RUN payloads are decoded once and the

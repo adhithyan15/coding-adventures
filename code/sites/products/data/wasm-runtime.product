@@ -125,5 +125,9 @@
   ],
   "posts": [
     "2026-12-17-a-spec-test-suite-beats-500-unit-tests"
-  ]
+  ],
+  "measuredAt": {
+    "sha": "5689a65ad45",
+    "date": "2026-12-09"
+  }
 }

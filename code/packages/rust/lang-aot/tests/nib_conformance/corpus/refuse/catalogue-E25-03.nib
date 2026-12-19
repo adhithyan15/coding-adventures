@@ -1,0 +1,1 @@
+fn main() -> u8 { /* note */ return 0; }

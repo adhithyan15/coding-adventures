@@ -18,7 +18,6 @@ from __future__ import annotations
 import sqlite3
 from pathlib import Path
 
-import pytest
 from sql_backend import (
     ColumnDef,
     ColumnNotFound,
@@ -28,6 +27,7 @@ from sql_backend import (
     TableNotFound,
 )
 
+from _harness import raises
 from storage_sqlite import SqliteFileBackend
 from storage_sqlite.schema import SchemaError
 
@@ -77,7 +77,7 @@ class TestSchemaIndex:
     def test_create_duplicate_raises_schema_error(self, tmp_path: Path) -> None:
         b = _make_backend(tmp_path)
         b._schema.create_index("idx_score", "players", None)  # noqa: SLF001
-        with pytest.raises(SchemaError, match="already exists"):
+        with raises(SchemaError, match="already exists"):
             b._schema.create_index("idx_score", "players", None)  # noqa: SLF001
         b.close()
 
@@ -90,7 +90,7 @@ class TestSchemaIndex:
 
     def test_drop_nonexistent_raises(self, tmp_path: Path) -> None:
         b = _make_backend(tmp_path)
-        with pytest.raises(SchemaError, match="does not exist"):
+        with raises(SchemaError, match="does not exist"):
             b._schema.drop_index("no_such_index")  # noqa: SLF001
         b.close()
 
@@ -160,20 +160,20 @@ class TestBackendCreateIndex:
     def test_duplicate_raises(self, tmp_path: Path) -> None:
         b = _make_backend(tmp_path)
         b.create_index(IndexDef(name="idx_score", table="players", columns=["score"]))
-        with pytest.raises(IndexAlreadyExists) as exc_info:
+        with raises(IndexAlreadyExists) as exc_info:
             b.create_index(IndexDef(name="idx_score", table="players", columns=["score"]))
         assert exc_info.value == IndexAlreadyExists(index="idx_score")
         b.close()
 
     def test_unknown_table_raises(self, tmp_path: Path) -> None:
         b = _make_backend(tmp_path)
-        with pytest.raises(TableNotFound):
+        with raises(TableNotFound):
             b.create_index(IndexDef(name="idx", table="no_table", columns=["score"]))
         b.close()
 
     def test_unknown_column_raises(self, tmp_path: Path) -> None:
         b = _make_backend(tmp_path)
-        with pytest.raises(ColumnNotFound) as exc_info:
+        with raises(ColumnNotFound) as exc_info:
             b.create_index(IndexDef(name="idx", table="players", columns=["no_col"]))
         assert exc_info.value == ColumnNotFound(table="players", column="no_col")
         b.close()
@@ -224,7 +224,7 @@ class TestBackendScanIndex:
 
     def test_unknown_index_raises(self, tmp_path: Path) -> None:
         b = _make_backend(tmp_path)
-        with pytest.raises(IndexNotFound):
+        with raises(IndexNotFound):
             list(b.scan_index("no_index", None, None))
         b.close()
 
@@ -292,7 +292,7 @@ class TestBackendScanIndex:
             if s is not None:
                 saw_non_null = True
             elif saw_non_null:
-                pytest.fail("NULL appeared after non-NULL in scan_index output")
+                raise AssertionError("NULL appeared after non-NULL in scan_index output")
         non_null = [s for s in scores if s is not None]
         assert non_null == sorted(non_null)
         b.close()
@@ -327,7 +327,7 @@ class TestBackendDropIndex:
 
     def test_drop_missing_raises(self, tmp_path: Path) -> None:
         b = _make_backend(tmp_path)
-        with pytest.raises(IndexNotFound) as exc_info:
+        with raises(IndexNotFound) as exc_info:
             b.drop_index("no_index")
         assert exc_info.value == IndexNotFound(index="no_index")
         b.close()
@@ -348,7 +348,7 @@ class TestBackendDropIndex:
         b = _make_backend(tmp_path)
         b.create_index(IndexDef(name="idx_score", table="players", columns=["score"]))
         b.drop_index("idx_score")
-        with pytest.raises(IndexNotFound):
+        with raises(IndexNotFound):
             list(b.scan_index("idx_score", None, None))
         b.close()
 
@@ -543,7 +543,7 @@ class TestUniqueIndex:
             self._setup_users(b)
             b.insert("users", {"id": 1, "email": "alice@example.com", "name": "Alice"})
             b.insert("users", {"id": 2, "email": "alice@example.com", "name": "Alice2"})
-            with pytest.raises(ConstraintViolation, match="UNIQUE INDEX"):
+            with raises(ConstraintViolation, match="UNIQUE INDEX"):
                 b.create_index(
                     IndexDef(
                         name="idx_email", table="users",
@@ -652,7 +652,7 @@ class TestRuntimeIndexMaintenance:
         with SqliteFileBackend(path) as b:
             self._setup(b, unique=True)
             b.insert("users", {"id": 1, "email": "a@x.com", "age": 30})
-            with pytest.raises(ConstraintViolation, match="UNIQUE constraint"):
+            with raises(ConstraintViolation, match="UNIQUE constraint"):
                 b.insert("users", {"id": 2, "email": "a@x.com", "age": 31})
             # Failed insert must leave the table and the index unchanged.
             cursor = b.scan("users")
@@ -723,7 +723,7 @@ class TestRuntimeIndexMaintenance:
             b.insert("users", {"id": 2, "email": "b@x.com", "age": 31})
             cursor = b.scan("users")
             cursor.next()  # row 1 (email=a@x.com)
-            with pytest.raises(ConstraintViolation, match="UNIQUE constraint"):
+            with raises(ConstraintViolation, match="UNIQUE constraint"):
                 b.update("users", cursor, {"email": "b@x.com"})
             # State unchanged: row 1 keeps a@x.com, row 2 keeps b@x.com.
             assert list(b.scan_index("idx_email", ["a@x.com"], ["a@x.com"])) == [1]
@@ -855,7 +855,7 @@ class TestAutoUniqueIndex:
                 if_not_exists=False,
             )
             b.insert("users", {"id": 1, "email": "alice@x.com"})
-            with pytest.raises(ConstraintViolation, match="UNIQUE"):
+            with raises(ConstraintViolation, match="UNIQUE"):
                 b.insert("users", {"id": 2, "email": "alice@x.com"})
 
     def test_auto_index_allows_multiple_nulls(self, tmp_path: Path) -> None:
@@ -915,5 +915,5 @@ class TestAutoUniqueIndex:
             b.insert("users", {"id": 2, "email": "b@x.com"})
             cursor = b.scan("users")
             cursor.next()  # row 1
-            with pytest.raises(ConstraintViolation, match="UNIQUE"):
+            with raises(ConstraintViolation, match="UNIQUE"):
                 b.update("users", cursor, {"email": "b@x.com"})

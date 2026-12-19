@@ -1,10 +1,12 @@
 package com.codingadventures.polynomial
 
 import com.codingadventures.gf256.GF256
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
-import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
+import com.codingadventures.testbootstrapkt.l0.L0Runner
+import com.codingadventures.testbootstrapkt.l0.Suite
+import com.codingadventures.testbootstrapkt.l0.Verdict
+import com.codingadventures.testbootstrapkt.l0.expect
+import com.codingadventures.testbootstrapkt.l0.expectThrown
+import kotlin.system.exitProcess
 
 /**
  * Tests for GF(256) polynomial arithmetic.
@@ -13,150 +15,143 @@ import kotlin.test.assertEquals
  * Test vectors are cross-checked against the TypeScript reference
  * implementation and the MA00/MA01 specifications.
  */
-class PolynomialTest {
+
+// This suite runs on test-bootstrap's L0 runner (suite.add cases, expect matchers).
+
+fun buildSuite(): Suite {
+    val suite = Suite()
 
     // =========================================================================
     // normalize
     // =========================================================================
-
-    @Test
-    fun `normalize removes trailing zeros`() {
-        assertContentEquals(intArrayOf(1), normalize(intArrayOf(1, 0, 0)))
+    suite.add("polynomial/normalize-removes-trailing-zeros") {
+        expect((normalize(intArrayOf(1, 0, 0))).toList()).toBe((intArrayOf(1)).toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `normalize of all-zeros is empty`() {
-        assertContentEquals(intArrayOf(), normalize(intArrayOf(0)))
-        assertContentEquals(intArrayOf(), normalize(intArrayOf(0, 0, 0)))
+    suite.add("polynomial/normalize-of-all-zeros-is-empty") {
+        expect((normalize(intArrayOf(0))).toList()).toBe(intArrayOf().toList())
+        expect((normalize(intArrayOf(0, 0, 0))).toList()).toBe(intArrayOf().toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `normalize preserves already-normalised polynomial`() {
-        assertContentEquals(intArrayOf(1, 2, 3), normalize(intArrayOf(1, 2, 3)))
+    suite.add("polynomial/normalize-preserves-already-normalised-polynomial") {
+        expect((normalize(intArrayOf(1, 2, 3))).toList()).toBe((intArrayOf(1, 2, 3)).toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `normalize of empty is empty`() {
-        assertContentEquals(intArrayOf(), normalize(intArrayOf()))
+    suite.add("polynomial/normalize-of-empty-is-empty") {
+        expect((normalize(intArrayOf())).toList()).toBe(intArrayOf().toList())
+        Verdict.Pass
     }
 
     // =========================================================================
     // degree
     // =========================================================================
-
-    @Test
-    fun `degree of zero polynomial is -1`() {
-        assertEquals(-1, degree(intArrayOf()))
-        assertEquals(-1, degree(intArrayOf(0)))
+    suite.add("polynomial/degree-of-zero-polynomial-is--1") {
+        expect(degree(intArrayOf())).toBe(-1)
+        expect(degree(intArrayOf(0))).toBe(-1)
+        Verdict.Pass
     }
 
-    @Test
-    fun `degree of constant polynomial is 0`() {
-        assertEquals(0, degree(intArrayOf(7)))
+    suite.add("polynomial/degree-of-constant-polynomial-is-0") {
+        expect(degree(intArrayOf(7))).toBe(0)
+        Verdict.Pass
     }
 
-    @Test
-    fun `degree of x-squared term is 2`() {
-        assertEquals(2, degree(intArrayOf(3, 0, 2)))
+    suite.add("polynomial/degree-of-x-squared-term-is-2") {
+        expect(degree(intArrayOf(3, 0, 2))).toBe(2)
+        Verdict.Pass
     }
 
     // =========================================================================
     // add / sub
     // =========================================================================
-
-    @Test
-    fun `add is XOR of each coefficient`() {
+    suite.add("polynomial/add-is-XOR-of-each-coefficient") {
         // [1, 2, 3] + [4, 5] = [1^4, 2^5, 3] = [5, 7, 3]
-        assertContentEquals(
-            intArrayOf(5, 7, 3),
-            add(intArrayOf(1, 2, 3), intArrayOf(4, 5))
-        )
+        expect((add(intArrayOf(1, 2, 3), intArrayOf(4, 5))).toList()).toBe((intArrayOf(5, 7, 3)).toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `add with zero polynomial is identity`() {
+    suite.add("polynomial/add-with-zero-polynomial-is-identity") {
         val p = intArrayOf(1, 2, 3)
-        assertContentEquals(p, add(p, intArrayOf()))
-        assertContentEquals(p, add(intArrayOf(), p))
+        expect((add(p, intArrayOf())).toList()).toBe(p.toList())
+        expect((add(intArrayOf(), p)).toList()).toBe(p.toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `add a polynomial to itself gives zero`() {
+    suite.add("polynomial/add-a-polynomial-to-itself-gives-zero") {
         // In GF(256), p + p = 0 for any polynomial p.
         val p = intArrayOf(1, 2, 3, 255)
-        assertContentEquals(intArrayOf(), add(p, p))
+        expect((add(p, p)).toList()).toBe(intArrayOf().toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `sub equals add in GF(256)`() {
+    suite.add("polynomial/sub-equals-add-in-GF-256") {
         val a = intArrayOf(3, 7, 0x53)
         val b = intArrayOf(0xCA, 1)
-        assertContentEquals(add(a, b), sub(a, b))
+        expect((sub(a, b)).toList()).toBe((add(a, b)).toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `add is commutative`() {
+    suite.add("polynomial/add-is-commutative") {
         val a = intArrayOf(1, 2, 3)
         val b = intArrayOf(4, 5, 6)
-        assertContentEquals(add(a, b), add(b, a))
+        expect((add(b, a)).toList()).toBe((add(a, b)).toList())
+        Verdict.Pass
     }
 
     // =========================================================================
     // mul
     // =========================================================================
-
-    @Test
-    fun `mul by zero polynomial gives zero`() {
+    suite.add("polynomial/mul-by-zero-polynomial-gives-zero") {
         val p = intArrayOf(1, 2, 3)
-        assertContentEquals(intArrayOf(), mul(p, intArrayOf()))
-        assertContentEquals(intArrayOf(), mul(intArrayOf(), p))
+        expect((mul(p, intArrayOf())).toList()).toBe(intArrayOf().toList())
+        expect((mul(intArrayOf(), p)).toList()).toBe(intArrayOf().toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `mul by one polynomial is identity`() {
+    suite.add("polynomial/mul-by-one-polynomial-is-identity") {
         val p = intArrayOf(3, 7, 0x53)
-        assertContentEquals(p, mul(p, intArrayOf(1)))
-        assertContentEquals(p, mul(intArrayOf(1), p))
+        expect((mul(p, intArrayOf(1))).toList()).toBe(p.toList())
+        expect((mul(intArrayOf(1), p)).toList()).toBe(p.toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `mul by scalar scales every coefficient`() {
+    suite.add("polynomial/mul-by-scalar-scales-every-coefficient") {
         // [1, 2, 3] × [c] = [mul(1,c), mul(2,c), mul(3,c)]
         val c = 3
         val p = intArrayOf(1, 2, 3)
         val expected = IntArray(p.size) { GF256.mul(p[it], c) }
-        assertContentEquals(expected, mul(p, intArrayOf(c)))
+        expect((mul(p, intArrayOf(c))).toList()).toBe(expected.toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `mul degree is sum of degrees`() {
+    suite.add("polynomial/mul-degree-is-sum-of-degrees") {
         val a = intArrayOf(1, 0, 1)  // degree 2
         val b = intArrayOf(1, 1)     // degree 1
         val product = mul(a, b)
-        assertEquals(degree(a) + degree(b), degree(product))
+        expect(degree(product)).toBe(degree(a) + degree(b))
+        Verdict.Pass
     }
 
-    @Test
-    fun `mul is commutative`() {
+    suite.add("polynomial/mul-is-commutative") {
         val a = intArrayOf(1, 2, 3)
         val b = intArrayOf(4, 5)
-        assertContentEquals(mul(a, b), mul(b, a))
+        expect((mul(b, a)).toList()).toBe((mul(a, b)).toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `mul is distributive over add`() {
+    suite.add("polynomial/mul-is-distributive-over-add") {
         // a × (b + c) = a×b + a×c
         val a = intArrayOf(1, 2)
         val b = intArrayOf(3, 4, 5)
         val c = intArrayOf(6, 7)
-        assertContentEquals(
-            mul(a, add(b, c)),
-            add(mul(a, b), mul(a, c))
-        )
+        expect((add(mul(a, b), mul(a, c))).toList()).toBe((mul(a, add(b, c))).toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `mul known RS generator - 2 check bytes`() {
+    suite.add("polynomial/mul-known-RS-generator---2-check-bytes") {
         // buildGenerator(2) in RS gives [8, 6, 1] (little-endian)
         // Manually: start with [1], multiply by [2, 1] (x + alpha^1 = x + 2):
         //   [1] × [2, 1] = [2, 1]
@@ -166,101 +161,97 @@ class PolynomialTest {
         val factor1 = intArrayOf(2, 1)   // (x + alpha^1)
         val factor2 = intArrayOf(4, 1)   // (x + alpha^2)
         val gen = mul(factor1, factor2)
-        assertContentEquals(intArrayOf(8, 6, 1), gen)
+        expect(gen.toList()).toBe((intArrayOf(8, 6, 1)).toList())
+        Verdict.Pass
     }
 
     // =========================================================================
     // divmod
     // =========================================================================
-
-    @Test
-    fun `divmod by zero throws`() {
-        assertThrows<ArithmeticException> {
+    suite.add("polynomial/divmod-by-zero-throws") {
+        expectThrown {
             divmod(intArrayOf(1, 2, 3), intArrayOf())
-        }
+        }.toThrow<ArithmeticException>()
+        Verdict.Pass
     }
 
-    @Test
-    fun `divmod when dividend degree less than divisor`() {
+    suite.add("polynomial/divmod-when-dividend-degree-less-than-divisor") {
         // x / (x^2 + 1) = quotient 0, remainder x
         val (q, r) = divmod(intArrayOf(0, 1), intArrayOf(1, 0, 1))
-        assertContentEquals(intArrayOf(), q)
-        assertContentEquals(intArrayOf(0, 1), r)
+        expect(q.toList()).toBe(intArrayOf().toList())
+        expect(r.toList()).toBe((intArrayOf(0, 1)).toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `divmod basic case - exact division`() {
+    suite.add("polynomial/divmod-basic-case---exact-division") {
         // [2, 1] × [4, 1] = [8, 6, 1], so [8, 6, 1] / [2, 1] = [4, 1], rem 0
         val product = mul(intArrayOf(2, 1), intArrayOf(4, 1))
         val (q, r) = divmod(product, intArrayOf(2, 1))
-        assertContentEquals(intArrayOf(4, 1), q)
-        assertContentEquals(intArrayOf(), r)
+        expect(q.toList()).toBe((intArrayOf(4, 1)).toList())
+        expect(r.toList()).toBe(intArrayOf().toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `divmod remainder has lower degree than divisor`() {
+    suite.add("polynomial/divmod-remainder-has-lower-degree-than-divisor") {
         val a = intArrayOf(1, 2, 3, 4)   // degree 3
         val b = intArrayOf(1, 1, 1)      // degree 2
         val (q, r) = divmod(a, b)
-        assert(degree(r) < degree(b)) {
-            "Remainder degree ${degree(r)} should be < divisor degree ${degree(b)}"
-        }
+        expect(degree(r) < degree(b)).toBeTrue()
+        Verdict.Pass
     }
 
-    @Test
-    fun `divmod satisfies a equals b times q plus r`() {
+    suite.add("polynomial/divmod-satisfies-a-equals-b-times-q-plus-r") {
         // The fundamental division identity: a = b*q + r
         val a = intArrayOf(3, 1, 4, 1, 5)
         val b = intArrayOf(1, 2, 1)
         val (q, r) = divmod(a, b)
         val reconstructed = add(mul(b, q), r)
-        assertContentEquals(normalize(a), reconstructed)
+        expect(reconstructed.toList()).toBe((normalize(a)).toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `divmod single byte divisor`() {
+    suite.add("polynomial/divmod-single-byte-divisor") {
         // [6, 4, 2] / [2] = [div(6,2), div(4,2), div(2,2)] = [3, 2, 1]
         val (q, r) = divmod(intArrayOf(6, 4, 2), intArrayOf(2))
-        assertContentEquals(intArrayOf(), r)
+        expect(r.toList()).toBe(intArrayOf().toList())
         // Verify b * q = a
-        assertContentEquals(normalize(intArrayOf(6, 4, 2)), mul(intArrayOf(2), q))
+        expect((mul(intArrayOf(2), q)).toList()).toBe((normalize(intArrayOf(6, 4, 2))).toList())
+        Verdict.Pass
     }
 
     // =========================================================================
     // eval
     // =========================================================================
-
-    @Test
-    fun `eval of zero polynomial at any point is 0`() {
+    suite.add("polynomial/eval-of-zero-polynomial-at-any-point-is-0") {
         for (x in 0..255) {
-            assertEquals(0, eval(intArrayOf(), x))
+            expect(eval(intArrayOf(), x)).toBe(0)
         }
+        Verdict.Pass
     }
 
-    @Test
-    fun `eval of constant polynomial is that constant`() {
-        assertEquals(7, eval(intArrayOf(7), 0))
-        assertEquals(7, eval(intArrayOf(7), 5))
-        assertEquals(7, eval(intArrayOf(7), 255))
+    suite.add("polynomial/eval-of-constant-polynomial-is-that-constant") {
+        expect(eval(intArrayOf(7), 0)).toBe(7)
+        expect(eval(intArrayOf(7), 5)).toBe(7)
+        expect(eval(intArrayOf(7), 255)).toBe(7)
+        Verdict.Pass
     }
 
-    @Test
-    fun `eval of polynomial at 0 is constant term`() {
+    suite.add("polynomial/eval-of-polynomial-at-0-is-constant-term") {
         // p(0) = p[0] (only the constant term survives when x = 0)
         val p = intArrayOf(42, 7, 3, 1)
-        assertEquals(42, eval(p, 0))
+        expect(eval(p, 0)).toBe(42)
+        Verdict.Pass
     }
 
-    @Test
-    fun `eval linear polynomial`() {
+    suite.add("polynomial/eval-linear-polynomial") {
         // p(x) = 3 + 5x  →  p(2) = 3 XOR mul(5, 2)
         val p = intArrayOf(3, 5)
         val expected = GF256.add(3, GF256.mul(5, 2))
-        assertEquals(expected, eval(p, 2))
+        expect(eval(p, 2)).toBe(expected)
+        Verdict.Pass
     }
 
-    @Test
-    fun `eval agrees with direct computation`() {
+    suite.add("polynomial/eval-agrees-with-direct-computation") {
         // p(x) = 1 + 2x + 3x^2; evaluate at x = 7
         // = 1 XOR mul(2,7) XOR mul(3, mul(7,7))
         val p = intArrayOf(1, 2, 3)
@@ -269,98 +260,102 @@ class PolynomialTest {
             GF256.add(1, GF256.mul(2, x)),
             GF256.mul(3, GF256.mul(x, x))
         )
-        assertEquals(manual, eval(p, x))
+        expect(eval(p, x)).toBe(manual)
+        Verdict.Pass
     }
 
-    @Test
-    fun `eval generator roots are zero - RS property`() {
+    suite.add("polynomial/eval-generator-roots-are-zero---RS-property") {
         // The RS generator polynomial g = [8, 6, 1] has roots alpha^1=2, alpha^2=4.
         val gen = intArrayOf(8, 6, 1)
-        assertEquals(0, eval(gen, 2),  "g(alpha^1) should be 0")
-        assertEquals(0, eval(gen, 4),  "g(alpha^2) should be 0")
+        expect(eval(gen, 2)).toBe(0)
+        expect(eval(gen, 4)).toBe(0)
+        Verdict.Pass
     }
 
     // =========================================================================
     // gcd
     // =========================================================================
-
-    @Test
-    fun `gcd of polynomial with itself is normalised self`() {
+    suite.add("polynomial/gcd-of-polynomial-with-itself-is-normalised-self") {
         val p = intArrayOf(1, 2, 3)
         val g = gcd(p, p)
         // GCD is defined up to a scalar; the leading coefficient may differ.
         // The key property: g divides p with zero remainder.
         val (_, r) = divmod(p, g)
-        assertContentEquals(intArrayOf(), r)
+        expect(r.toList()).toBe(intArrayOf().toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `gcd of polynomial with zero is that polynomial`() {
+    suite.add("polynomial/gcd-of-polynomial-with-zero-is-that-polynomial") {
         val p = intArrayOf(1, 2, 3)
         val g = gcd(p, intArrayOf())
-        assertContentEquals(normalize(p), g)
+        expect(g.toList()).toBe((normalize(p)).toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `gcd of coprime polynomials is constant`() {
+    suite.add("polynomial/gcd-of-coprime-polynomials-is-constant") {
         // p = (x + 2)(x + 4) = [8, 6, 1]; q = (x + 3) = [3, 1]
         // These share no common root, so GCD should be degree 0.
         val p = mul(intArrayOf(2, 1), intArrayOf(4, 1))  // [8, 6, 1]
         val q = intArrayOf(3, 1)
         val g = gcd(p, q)
-        assertEquals(0, degree(g))
+        expect(degree(g)).toBe(0)
+        Verdict.Pass
     }
 
-    @Test
-    fun `gcd divides both inputs`() {
+    suite.add("polynomial/gcd-divides-both-inputs") {
         val a = mul(intArrayOf(2, 1), intArrayOf(4, 1))  // (x+2)(x+4)
         val b = mul(intArrayOf(2, 1), intArrayOf(3, 1))  // (x+2)(x+3)
         val g = gcd(a, b)
         // g must divide both a and b
         val (_, ra) = divmod(a, g)
         val (_, rb) = divmod(b, g)
-        assertContentEquals(intArrayOf(), ra)
-        assertContentEquals(intArrayOf(), rb)
+        expect(ra.toList()).toBe(intArrayOf().toList())
+        expect(rb.toList()).toBe(intArrayOf().toList())
+        Verdict.Pass
     }
 
     // =========================================================================
     // poly helper
     // =========================================================================
-
-    @Test
-    fun `poly vararg constructor normalises`() {
-        assertContentEquals(intArrayOf(1), poly(1, 0, 0))
-        assertContentEquals(intArrayOf(), poly(0))
+    suite.add("polynomial/poly-vararg-constructor-normalises") {
+        expect((poly(1, 0, 0)).toList()).toBe((intArrayOf(1)).toList())
+        expect((poly(0)).toList()).toBe(intArrayOf().toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `poly with multiple non-zero coefficients`() {
-        assertContentEquals(intArrayOf(3, 0, 2), poly(3, 0, 2))
+    suite.add("polynomial/poly-with-multiple-non-zero-coefficients") {
+        expect((poly(3, 0, 2)).toList()).toBe((intArrayOf(3, 0, 2)).toList())
+        Verdict.Pass
     }
 
     // =========================================================================
     // zero and one helpers
     // =========================================================================
-
-    @Test
-    fun `zero polynomial is empty`() {
-        assertContentEquals(intArrayOf(), zero())
+    suite.add("polynomial/zero-polynomial-is-empty") {
+        expect(zero().toList()).toBe(intArrayOf().toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `one polynomial is the constant 1`() {
-        assertContentEquals(intArrayOf(1), one())
+    suite.add("polynomial/one-polynomial-is-the-constant-1") {
+        expect(one().toList()).toBe((intArrayOf(1)).toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `add with zero is identity via zero helper`() {
+    suite.add("polynomial/add-with-zero-is-identity-via-zero-helper") {
         val p = poly(3, 7, 0x53)
-        assertContentEquals(p, add(p, zero()))
+        expect((add(p, zero())).toList()).toBe(p.toList())
+        Verdict.Pass
     }
 
-    @Test
-    fun `mul with one is identity via one helper`() {
+    suite.add("polynomial/mul-with-one-is-identity-via-one-helper") {
         val p = poly(3, 7, 0x53)
-        assertContentEquals(p, mul(p, one()))
+        expect((mul(p, one())).toList()).toBe(p.toList())
+        Verdict.Pass
     }
+
+    return suite
+}
+
+fun main(args: Array<String>) {
+    exitProcess(L0Runner.runMain(buildSuite(), args))
 }

@@ -7,6 +7,12 @@
 
 mod common;
 
+#[path = "common/envelope.rs"]
+mod envelope;
+#[path = "common/scratch.rs"]
+mod scratch;
+use scratch::scratch;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -15,13 +21,6 @@ fn facts_stdlib() -> PathBuf {
         .join("../../../specs/data/adj-facts-stdlib")
         .canonicalize()
         .expect("shipped adj-facts-stdlib must exist")
-}
-
-fn scratch(tag: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("adjcli_factseg_{tag}_{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    dir
 }
 
 fn run(program: &Path) -> (bool, String) {
@@ -348,7 +347,7 @@ fn the_framing_envelope_never_reaches_an_answer_and_is_pinned() {
     let adj = std::fs::read_to_string(facts_stdlib().join("chemistry/element-groups.adj"))
         .expect("read shipped element-groups.adj");
     assert!(
-        adj.contains(
+        envelope::table_envelope(&adj).contains(
             "    source \"In chemistry, a group (also known as a family)[1] is a column of elements in the periodic table of the chemical elements.\"\n    locator \"https://en.wikipedia.org/wiki/Group_(periodic_table)\"\n    trust consensus"
         ),
         "the envelope carries the page's definition of a group, verbatim"

@@ -11,7 +11,7 @@
  * Each instruction is 4 bytes (padded with zeros for alignment).
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import { CPU } from "../src/cpu.js";
 import type { InstructionDecoder, InstructionExecutor } from "../src/cpu.js";
 import { Memory } from "../src/memory.js";

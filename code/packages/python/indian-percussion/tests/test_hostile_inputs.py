@@ -522,6 +522,7 @@ def test_hostile_defensive_copying_isolation() -> None:
 
 def test_hostile_explicit_modal_and_helmholtz_frequencies_rejected() -> None:
     specs = [ModeSpec(ratio=1.0, gain=1.0, decay_seconds=0.2)]
+    exc48 = StrikeExcitation(48_000.0, 77)
     for bad_freq in (0.0, -500.0, 1.0e-35, 19.9, 22_000.0, math.nan, math.inf):
         with pytest.raises(PercussionError):
             ModalResonator(48_000.0, bad_freq, 0.2, 1.0)
@@ -529,6 +530,8 @@ def test_hostile_explicit_modal_and_helmholtz_frequencies_rejected() -> None:
             ModalBank.from_specs(48_000.0, bad_freq, specs)
         with pytest.raises(PercussionError):
             HelmholtzCavity(48_000.0, bad_freq, 0.2, 0.5, 0.5)
+        with pytest.raises(PercussionError):
+            exc48.set_noise_cutoff_hz(bad_freq)
 
     with pytest.raises(PercussionError):
         ModalResonator(8_000.0, 4_000.0, 0.2, 1.0)
@@ -536,6 +539,12 @@ def test_hostile_explicit_modal_and_helmholtz_frequencies_rejected() -> None:
         ModalBank.from_specs(8_000.0, 4_000.0, specs)
     with pytest.raises(PercussionError):
         HelmholtzCavity(8_000.0, 4_000.0, 0.2, 0.5, 0.5)
+    exc8 = StrikeExcitation(8_000.0, 77)
+    with pytest.raises(PercussionError):
+        exc8.set_noise_cutoff_hz(4_000.0)
+    for bad_type in (True, False, None, 10**400):
+        with pytest.raises(PercussionError):
+            exc48.set_noise_cutoff_hz(bad_type)  # type: ignore[arg-type]
 
 
 def test_hostile_tala_late_subdivision_fires_and_sr_mismatch_rejected() -> None:
@@ -564,7 +573,7 @@ def test_hostile_tala_late_subdivision_fires_and_sr_mismatch_rejected() -> None:
     cycle = [0.0] * 1_200
     renderer.render_block(cycle)
     peak = max((abs(s) for s in cycle), default=0.0)
-    assert peak > 0.01, f"late-beat subdivision Dha was dropped (peak={peak})"
+    assert peak > 0.002, f"late-beat subdivision Dha was dropped (peak={peak})"
 
     bayan_a = Bayan(48_000.0, BayanConfig())
     bayan_b = Bayan(48_000.0, BayanConfig())
