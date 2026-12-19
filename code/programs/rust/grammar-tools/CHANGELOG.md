@@ -1,5 +1,17 @@
 # Changelog — grammar-tools (Rust program)
 
+## Unreleased — F12 phase 2: `relex:` sections
+
+### Changed
+- `validate` and `validate-grammar` read the F12 `relex:` section and report
+  its errors (undefined tokens, unknown modes) with the others.
+- `compile-grammar` and the flat `generate-rust-compiled-grammars` layout
+  compile a grammar with a `relex:` section, adding `relex_rules()` to the
+  generated module. The versioned, release and combined layouts still use
+  `parse_parser_grammar`, so they refuse such a grammar with a clear message
+  rather than drop its rules. No grammar in the repository has the section
+  yet, so all generated output is unchanged.
+
 ## Unreleased — LANG84 E1 and E8
 
 ### Changed

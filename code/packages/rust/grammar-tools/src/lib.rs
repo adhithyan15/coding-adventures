@@ -32,9 +32,11 @@
 //! - **[`parser_grammar`]** — parse and validate `.grammar` files (EBNF).
 //! - **[`cross_validator`]** — check that `.tokens` and `.grammar` files
 //!   are consistent with each other.
+//! - **[`relex`]** — the F12 `relex:` section: parser-driven re-lexing rules.
 
 pub mod compiler;
 pub mod cross_validator;
 pub mod dump_spec;
 pub mod parser_grammar;
+pub mod relex;
 pub mod token_grammar;

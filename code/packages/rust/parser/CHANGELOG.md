@@ -4,6 +4,72 @@ All notable changes to the `parser` crate will be documented in this file.
 
 ## Unreleased
 
+### Added — F12 phase 2: re-lexing where the grammar disagrees with the lexer
+
+- `GrammarParser::with_lexer(lexer, grammar, &relex_rules)` parses from a
+  lexer instead of a token vector, reading tokens only as the parse needs
+  them. Where the grammar expects `TARGET` and the token is one of a
+  `relex:` rule's sources, the token is re-read in the rule's lexer mode;
+  if that reading is `TARGET`, the parse goes on with it (`a / b / c` lexed
+  `a`, regex `/ b /`, `c` becomes three divisions). `GrammarParser::new`
+  is unchanged, and the two parse identically when nothing is re-read.
+- `ResumableLexer` (new `token_source` module): the four lexer operations
+  the parser needs (`snapshot`, `restore`, `next_token_in_mode`,
+  `offset`), implemented for `GrammarLexer`.
+- Backtracking undoes re-reads. Each accepted re-read is logged with the
+  lexer state and the overrides it replaced; a checkpoint records the log
+  length, and restoring one undoes newer re-reads, newest first, after
+  undoing `>>` splits. A token the angle-bracket splitter rewrote is never
+  re-read.
+- Memo entries record how far their computation looked (`max_examined`).
+  Accepting a re-read of token p removes the entries that looked at p or
+  later and keeps them with the log entry; undoing it drops the entries
+  computed from the new tokens and puts the kept ones back. Entries are
+  filed by `max_examined`, so a re-read visits only the entries it affects
+  and a file with one correction per statement stays linear.
+- Fail-closed limits (`RELEX_*` constants): at most
+  `4 × re-readable tokens seen + 64` re-read attempts, and one work counter
+  (element matches, memo hits, skipped newlines, tokens and characters
+  lexed, cached readings, moved overrides, memo entries visited) against
+  `16 × rules × tokens seen + 8 × characters seen + 2^20`. The counter
+  starts at the first re-read, so input that needs none cannot fail on it.
+  `relex_stats()` reports attempts, work and budget.
+- Lexer failures are fatal. Text the lexer cannot read ends the stream at
+  a `LEX_ERROR` token, which nothing matches, and the EOF the lexer hands
+  out after it is never treated as the end of the input
+  (`INPUT_DOES_NOT_LEX_MESSAGE`). A lexer error, a source whose offset
+  runs backwards, the attempt cap and the budget all fail the whole parse.
+- A lazy parser is single-use (`LAZY_PARSER_REUSED_MESSAGE`) and refuses
+  pre-parse hooks, which need every token up front
+  (`LAZY_PRE_PARSE_HOOKS_MESSAGE`).
+- Tests: `tests/relex.rs` (22: re-reading, negative controls without the
+  rule and from a token vector, parity with the token-vector parser,
+  undo through alternatives, lookaheads and separators, memo invalidation
+  and restoration, the reading cache, `LEX_ERROR` and stopped-EOF handling,
+  the `>>` splitter, the attempt cap, linear scaling, two budget attacks,
+  and an ES2025 corpus file far inside the budget) and 5 unit tests in
+  `token_source`.
+- Re-lexing relies on the lexer's scan cache (lexer crate, F12 phase 2b):
+  the token source charges the characters each token consumed, which is
+  only the true cost if the lexer never repeats a scan. New test
+  `re_lexing_never_rescans_text_the_lexer_already_scanned` (a 102 KB
+  input whose `"` sits behind a failing 100,000-char string scan: 9.2 s
+  in a debug build without the cache, 0.14 s with it), run plain, behind a
+  `TEMPLATE_HEAD` whose template group the grammar lacks, and behind a
+  `push` to an undeclared mode.
+
+### Security — never consume an F12 `LEX_ERROR` token
+
+- The lexer's one-token-at-a-time API (`GrammarLexer::next_token_in_mode`)
+  turns text it cannot lex into a token whose `type_name` is `LEX_ERROR`
+  (`lexer::grammar_lexer::LEX_ERROR`), so a parse fails only if it needs
+  that text. A `Literal` element matched tokens by value alone, so with
+  `enum` reserved, es2025's `x.enum` would have parsed with the error token
+  standing in for the keyword `"enum"`. `Literal` elements, token
+  references (even one named `LEX_ERROR`) and the `@asi` closer check
+  (`token_has_type`) now refuse a `LEX_ERROR` token.
+- New suite `tests/lex_error_tokens.rs` (3 tests, one a positive control).
+
 ### Security — fail-closed depth exhaustion (LGE-PARSER-DEPTH)
 
 - `GrammarParser::parse` now fails the whole parse once the recursion-depth cap
