@@ -1,0 +1,863 @@
+{
+  "evidence_seed": "4707744067224556626",
+  "module": "adjudication_audit_trail",
+  "schema": "warrant-test-evidence-v1",
+  "source_sha256": "0234d763c146f810988cf1bf57811117fb85aa38ca88a6cbd9a5866ca5729adb",
+  "spec": "code/specs/adjudication-audit-trail.warrant",
+  "spec_sha256": "16a40f5e52c93b3cd6154bc6f0938695247006e5fee147b99ac7ded13a03ddba",
+  "tests": [
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/schema_version_0",
+      "kind": "example",
+      "op": "schema_version_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/schema_version_1",
+      "kind": "example",
+      "op": "schema_version_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/schema_version_2",
+      "kind": "example",
+      "op": "schema_version_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_0",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_1",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_2",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_3",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_4",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_5",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_6",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_7",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_8",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_9",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_10",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_11",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_12",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_13",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_14",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_15",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_16",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_17",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_18",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_19",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_20",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_21",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_22",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_23",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_24",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_25",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_26",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_27",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_28",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/outcome_shape_0",
+      "kind": "example",
+      "op": "outcome_shape_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/outcome_shape_1",
+      "kind": "example",
+      "op": "outcome_shape_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/outcome_shape_2",
+      "kind": "example",
+      "op": "outcome_shape_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/outcome_shape_3",
+      "kind": "example",
+      "op": "outcome_shape_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/outcome_shape_4",
+      "kind": "example",
+      "op": "outcome_shape_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/trail_roundtrip_0",
+      "kind": "example",
+      "op": "trail_roundtrip_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/trail_roundtrip_1",
+      "kind": "example",
+      "op": "trail_roundtrip_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/trail_roundtrip_2",
+      "kind": "example",
+      "op": "trail_roundtrip_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/trail_roundtrip_3",
+      "kind": "example",
+      "op": "trail_roundtrip_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/trail_roundtrip_4",
+      "kind": "example",
+      "op": "trail_roundtrip_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/trail_roundtrip_5",
+      "kind": "example",
+      "op": "trail_roundtrip_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/trail_roundtrip_6",
+      "kind": "example",
+      "op": "trail_roundtrip_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/trail_roundtrip_7",
+      "kind": "example",
+      "op": "trail_roundtrip_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/schema_version_huge",
+      "kind": "example",
+      "op": "schema_version_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/enum_wire_huge",
+      "kind": "example",
+      "op": "enum_wire_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/outcome_shape_huge",
+      "kind": "example",
+      "op": "outcome_shape_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 1,
+      "claim": "",
+      "id": "warrant/adjudication_audit_trail/example/trail_roundtrip_huge",
+      "kind": "example",
+      "op": "trail_roundtrip_bytes",
+      "verdict": "pass"
+    },
+    {
+      "cases": 3,
+      "claim": "schema_version_law",
+      "demoted": [],
+      "discarded": 62,
+      "domain": "c: Nat set(65)",
+      "id": "warrant/adjudication_audit_trail/exhaustive/schema_version_law",
+      "kind": "exhaustive",
+      "op": "schema_version_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "schema_version_law",
+      "discarded": 84025,
+      "equal_cases": 0,
+      "id": "warrant/adjudication_audit_trail/property/schema_version_law",
+      "kind": "property",
+      "op": "schema_version_bytes",
+      "seed": "17527882521375922356",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 765,
+      "claim": "schema_version_law",
+      "id": "warrant/adjudication_audit_trail/fuzz/schema_version_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "schema_version_bytes",
+      "seed": "3709685026891936164",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 29,
+      "claim": "enum_wire_law",
+      "demoted": [],
+      "discarded": 36,
+      "domain": "c: Nat set(65)",
+      "id": "warrant/adjudication_audit_trail/exhaustive/enum_wire_law",
+      "kind": "exhaustive",
+      "op": "enum_wire_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "enum_wire_law",
+      "discarded": 4963,
+      "equal_cases": 0,
+      "id": "warrant/adjudication_audit_trail/property/enum_wire_law",
+      "kind": "property",
+      "op": "enum_wire_bytes",
+      "seed": "15534170819013099096",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 2293,
+      "claim": "enum_wire_law",
+      "id": "warrant/adjudication_audit_trail/fuzz/enum_wire_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "enum_wire_bytes",
+      "seed": "15954286882419734919",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 5,
+      "claim": "outcome_shape_law",
+      "demoted": [],
+      "discarded": 60,
+      "domain": "c: Nat set(65)",
+      "id": "warrant/adjudication_audit_trail/exhaustive/outcome_shape_law",
+      "kind": "exhaustive",
+      "op": "outcome_shape_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "outcome_shape_law",
+      "discarded": 49890,
+      "equal_cases": 0,
+      "id": "warrant/adjudication_audit_trail/property/outcome_shape_law",
+      "kind": "property",
+      "op": "outcome_shape_bytes",
+      "seed": "4709294415886572819",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 501,
+      "claim": "outcome_shape_law",
+      "id": "warrant/adjudication_audit_trail/fuzz/outcome_shape_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "outcome_shape_bytes",
+      "seed": "16905166604294348269",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 8,
+      "claim": "trail_roundtrip_law",
+      "demoted": [],
+      "discarded": 57,
+      "domain": "c: Nat set(65)",
+      "id": "warrant/adjudication_audit_trail/exhaustive/trail_roundtrip_law",
+      "kind": "exhaustive",
+      "op": "trail_roundtrip_bytes",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "cases": 4096,
+      "claim": "trail_roundtrip_law",
+      "discarded": 29213,
+      "equal_cases": 0,
+      "id": "warrant/adjudication_audit_trail/property/trail_roundtrip_law",
+      "kind": "property",
+      "op": "trail_roundtrip_bytes",
+      "seed": "17463350884355857639",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "admitted": 1179,
+      "claim": "trail_roundtrip_law",
+      "id": "warrant/adjudication_audit_trail/fuzz/trail_roundtrip_law",
+      "iterations": 5000,
+      "kind": "fuzz",
+      "op": "trail_roundtrip_bytes",
+      "seed": "9292984433167154300",
+      "unreachable_by_type": 0,
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "enum_wire_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/example/enum_wire_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "enum_wire_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "enum_wire_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/example/enum_wire_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "enum_wire_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "enum_wire_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/exhaustive/enum_wire_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "enum_wire_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "enum_wire_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/exhaustive/enum_wire_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "enum_wire_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "enum_wire_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/property/enum_wire_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "enum_wire_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "enum_wire_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/property/enum_wire_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "enum_wire_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "enum_wire_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/fuzz/enum_wire_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "enum_wire_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "enum_wire_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/fuzz/enum_wire_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "enum_wire_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "outcome_shape_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/example/outcome_shape_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "outcome_shape_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "outcome_shape_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/example/outcome_shape_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "outcome_shape_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "outcome_shape_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/exhaustive/outcome_shape_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "outcome_shape_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "outcome_shape_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/exhaustive/outcome_shape_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "outcome_shape_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "outcome_shape_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/property/outcome_shape_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "outcome_shape_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "outcome_shape_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/property/outcome_shape_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "outcome_shape_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "outcome_shape_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/fuzz/outcome_shape_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "outcome_shape_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "outcome_shape_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/fuzz/outcome_shape_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "outcome_shape_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "schema_version_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/example/schema_version_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "schema_version_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "schema_version_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/example/schema_version_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "schema_version_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "schema_version_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/exhaustive/schema_version_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "schema_version_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "schema_version_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/exhaustive/schema_version_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "schema_version_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "schema_version_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/property/schema_version_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "schema_version_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "schema_version_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/property/schema_version_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "schema_version_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "schema_version_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/fuzz/schema_version_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "schema_version_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "schema_version_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/fuzz/schema_version_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "schema_version_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "trail_roundtrip_0",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/example/trail_roundtrip_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "trail_roundtrip_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "trail_roundtrip_0",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/example/trail_roundtrip_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "trail_roundtrip_bytes",
+      "target": "example",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "trail_roundtrip_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/exhaustive/trail_roundtrip_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "trail_roundtrip_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "trail_roundtrip_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/exhaustive/trail_roundtrip_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "trail_roundtrip_bytes",
+      "target": "exhaustive",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "trail_roundtrip_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/property/trail_roundtrip_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "trail_roundtrip_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "trail_roundtrip_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/property/trail_roundtrip_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "trail_roundtrip_bytes",
+      "target": "property",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "trail_roundtrip_law",
+      "claim": "",
+      "fault": "drop-last-result-byte",
+      "id": "warrant/adjudication_audit_trail/negctl/fuzz/trail_roundtrip_bytes/drop-last-result-byte",
+      "kind": "negctl",
+      "op": "trail_roundtrip_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    },
+    {
+      "caught_by": "trail_roundtrip_law",
+      "claim": "",
+      "fault": "flip-result-bit",
+      "id": "warrant/adjudication_audit_trail/negctl/fuzz/trail_roundtrip_bytes/flip-result-bit",
+      "kind": "negctl",
+      "op": "trail_roundtrip_bytes",
+      "target": "fuzz",
+      "verdict": "pass"
+    }
+  ],
+  "warrant_version": "v1"
+}
