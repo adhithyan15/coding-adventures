@@ -1775,19 +1775,15 @@ local function parser_grammar()
         { type="rule_reference", name="TEMPLATE_NO_SUB", is_token=true },
         { type="sequence", elements={
           { type="rule_reference", name="TEMPLATE_HEAD", is_token=true },
-          { type="repetition", element={ type="rule_reference", name="template_span", is_token=false } },
+          { type="repetition", element={ type="sequence", elements={
+              { type="rule_reference", name="expression", is_token=false },
+              { type="rule_reference", name="TEMPLATE_MIDDLE", is_token=true },
+            } } },
+          { type="rule_reference", name="expression", is_token=false },
           { type="rule_reference", name="TEMPLATE_TAIL", is_token=true },
         } },
       } },
       line_number=600,
-    },
-    {
-      name="template_span",
-      body={ type="sequence", elements={
-        { type="rule_reference", name="expression", is_token=false },
-        { type="rule_reference", name="TEMPLATE_MIDDLE", is_token=true },
-      } },
-      line_number=603,
     },
     {
       name="type_annotation",
@@ -1795,12 +1791,12 @@ local function parser_grammar()
         { type="rule_reference", name="COLON", is_token=true },
         { type="rule_reference", name="type_expression", is_token=false },
       } },
-      line_number=609,
+      line_number=607,
     },
     {
       name="type_expression",
       body={ type="rule_reference", name="conditional_type", is_token=false },
-      line_number=611,
+      line_number=609,
     },
     {
       name="conditional_type",
@@ -1816,7 +1812,7 @@ local function parser_grammar()
           { type="rule_reference", name="type_expression", is_token=false },
         } },
       } },
-      line_number=620,
+      line_number=618,
     },
     {
       name="union_type",
@@ -1827,7 +1823,7 @@ local function parser_grammar()
             { type="rule_reference", name="intersection_type", is_token=false },
           } } },
       } },
-      line_number=623,
+      line_number=621,
     },
     {
       name="intersection_type",
@@ -1838,7 +1834,7 @@ local function parser_grammar()
             { type="rule_reference", name="array_type", is_token=false },
           } } },
       } },
-      line_number=625,
+      line_number=623,
     },
     {
       name="array_type",
@@ -1849,7 +1845,7 @@ local function parser_grammar()
             { type="rule_reference", name="RBRACKET", is_token=true },
           } } },
       } },
-      line_number=627,
+      line_number=625,
     },
     {
       name="primary_type",
@@ -1893,7 +1889,7 @@ local function parser_grammar()
           { type="rule_reference", name="RPAREN", is_token=true },
         } },
       } },
-      line_number=633,
+      line_number=631,
     },
     {
       name="predefined_type",
@@ -1911,7 +1907,7 @@ local function parser_grammar()
         { type="literal", value="null" },
         { type="literal", value="unknown" },
       } },
-      line_number=649,
+      line_number=647,
     },
     {
       name="literal_type",
@@ -1922,7 +1918,7 @@ local function parser_grammar()
         { type="literal", value="true" },
         { type="literal", value="false" },
       } },
-      line_number=652,
+      line_number=650,
     },
     {
       name="type_reference",
@@ -1934,7 +1930,7 @@ local function parser_grammar()
           } } },
         { type="optional", element={ type="rule_reference", name="type_arguments", is_token=false } },
       } },
-      line_number=654,
+      line_number=652,
     },
     {
       name="type_arguments",
@@ -1943,7 +1939,7 @@ local function parser_grammar()
         { type="rule_reference", name="type_argument_list", is_token=false },
         { type="rule_reference", name="GREATER_THAN", is_token=true },
       } },
-      line_number=655,
+      line_number=653,
     },
     {
       name="type_argument_list",
@@ -1954,7 +1950,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=656,
+      line_number=654,
     },
     {
       name="type_parameters",
@@ -1963,7 +1959,7 @@ local function parser_grammar()
         { type="rule_reference", name="type_parameter_list", is_token=false },
         { type="rule_reference", name="GREATER_THAN", is_token=true },
       } },
-      line_number=658,
+      line_number=656,
     },
     {
       name="type_parameter_list",
@@ -1974,7 +1970,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_parameter", is_token=false },
           } } },
       } },
-      line_number=659,
+      line_number=657,
     },
     {
       name="type_parameter",
@@ -1998,7 +1994,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=660,
+      line_number=658,
     },
     {
       name="object_type",
@@ -2007,7 +2003,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="type_member", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=667,
+      line_number=665,
     },
     {
       name="type_member",
@@ -2033,7 +2029,7 @@ local function parser_grammar()
           { type="rule_reference", name="SEMICOLON", is_token=true },
         } },
       } },
-      line_number=669,
+      line_number=667,
     },
     {
       name="property_signature",
@@ -2046,7 +2042,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=675,
+      line_number=673,
     },
     {
       name="index_signature",
@@ -2059,7 +2055,7 @@ local function parser_grammar()
         { type="rule_reference", name="COLON", is_token=true },
         { type="rule_reference", name="type_expression", is_token=false },
       } },
-      line_number=677,
+      line_number=675,
     },
     {
       name="method_signature",
@@ -2075,7 +2071,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=679,
+      line_number=677,
     },
     {
       name="call_signature",
@@ -2089,7 +2085,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=682,
+      line_number=680,
     },
     {
       name="construct_signature",
@@ -2116,7 +2112,7 @@ local function parser_grammar()
             } } },
         } },
       } },
-      line_number=684,
+      line_number=682,
     },
     {
       name="tuple_type",
@@ -2125,7 +2121,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="tuple_element_list", is_token=false } },
         { type="rule_reference", name="RBRACKET", is_token=true },
       } },
-      line_number=698,
+      line_number=696,
     },
     {
       name="tuple_element_list",
@@ -2136,7 +2132,7 @@ local function parser_grammar()
             { type="rule_reference", name="tuple_element", is_token=false },
           } } },
       } },
-      line_number=699,
+      line_number=697,
     },
     {
       name="tuple_element",
@@ -2150,7 +2146,7 @@ local function parser_grammar()
         { type="rule_reference", name="type_expression", is_token=false },
         { type="optional", element={ type="rule_reference", name="QUESTION", is_token=true } },
       } },
-      line_number=700,
+      line_number=698,
     },
     {
       name="function_type",
@@ -2162,7 +2158,7 @@ local function parser_grammar()
         { type="rule_reference", name="ARROW", is_token=true },
         { type="rule_reference", name="type_expression", is_token=false },
       } },
-      line_number=706,
+      line_number=704,
     },
     {
       name="constructor_type",
@@ -2187,7 +2183,7 @@ local function parser_grammar()
           { type="rule_reference", name="type_expression", is_token=false },
         } },
       } },
-      line_number=708,
+      line_number=706,
     },
     {
       name="mapped_type",
@@ -2210,7 +2206,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=715,
+      line_number=713,
     },
     {
       name="readonly_modifier",
@@ -2225,7 +2221,7 @@ local function parser_grammar()
           { type="literal", value="readonly" },
         } },
       } },
-      line_number=719,
+      line_number=717,
     },
     {
       name="question_modifier",
@@ -2240,7 +2236,7 @@ local function parser_grammar()
           { type="rule_reference", name="QUESTION", is_token=true },
         } },
       } },
-      line_number=720,
+      line_number=718,
     },
     {
       name="template_literal_type",
@@ -2256,7 +2252,7 @@ local function parser_grammar()
           { type="rule_reference", name="TEMPLATE_TAIL", is_token=true },
         } },
       } },
-      line_number=726,
+      line_number=724,
     },
     {
       name="typed_parameter_list",
@@ -2274,7 +2270,7 @@ local function parser_grammar()
         } },
         { type="rule_reference", name="rest_typed_parameter", is_token=false },
       } },
-      line_number=733,
+      line_number=731,
     },
     {
       name="typed_parameter",
@@ -2300,7 +2296,7 @@ local function parser_grammar()
             { type="rule_reference", name="assignment_expression", is_token=false },
           } } },
       } },
-      line_number=736,
+      line_number=734,
     },
     {
       name="rest_typed_parameter",
@@ -2312,7 +2308,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_expression", is_token=false },
           } } },
       } },
-      line_number=740,
+      line_number=738,
     },
     {
       name="interface_declaration",
@@ -2323,7 +2319,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="interface_heritage", is_token=false } },
         { type="rule_reference", name="object_type", is_token=false },
       } },
-      line_number=746,
+      line_number=744,
     },
     {
       name="interface_heritage",
@@ -2335,7 +2331,7 @@ local function parser_grammar()
             { type="rule_reference", name="type_reference", is_token=false },
           } } },
       } },
-      line_number=748,
+      line_number=746,
     },
     {
       name="type_alias_declaration",
@@ -2347,7 +2343,7 @@ local function parser_grammar()
         { type="rule_reference", name="type_expression", is_token=false },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=750,
+      line_number=748,
     },
     {
       name="enum_declaration",
@@ -2359,7 +2355,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="enum_body", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=752,
+      line_number=750,
     },
     {
       name="enum_body",
@@ -2371,7 +2367,7 @@ local function parser_grammar()
           } } },
         { type="optional", element={ type="rule_reference", name="COMMA", is_token=true } },
       } },
-      line_number=754,
+      line_number=752,
     },
     {
       name="enum_member",
@@ -2382,7 +2378,7 @@ local function parser_grammar()
             { type="rule_reference", name="assignment_expression", is_token=false },
           } } },
       } },
-      line_number=756,
+      line_number=754,
     },
     {
       name="namespace_declaration",
@@ -2396,7 +2392,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="namespace_element", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=758,
+      line_number=756,
     },
     {
       name="qualified_name",
@@ -2407,7 +2403,7 @@ local function parser_grammar()
             { type="rule_reference", name="NAME", is_token=true },
           } } },
       } },
-      line_number=760,
+      line_number=758,
     },
     {
       name="namespace_element",
@@ -2425,7 +2421,7 @@ local function parser_grammar()
         { type="rule_reference", name="export_namespace_element", is_token=false },
         { type="rule_reference", name="statement", is_token=false },
       } },
-      line_number=762,
+      line_number=760,
     },
     {
       name="export_assignment",
@@ -2435,7 +2431,7 @@ local function parser_grammar()
         { type="rule_reference", name="NAME", is_token=true },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=767,
+      line_number=765,
     },
     {
       name="export_namespace_element",
@@ -2452,7 +2448,7 @@ local function parser_grammar()
             { type="rule_reference", name="variable_statement", is_token=false },
           } } },
       } },
-      line_number=769,
+      line_number=767,
     },
     {
       name="ambient_declaration",
@@ -2460,7 +2456,7 @@ local function parser_grammar()
         { type="literal", value="declare" },
         { type="rule_reference", name="ambient_declaration_body", is_token=false },
       } },
-      line_number=773,
+      line_number=771,
     },
     {
       name="ambient_declaration_body",
@@ -2480,7 +2476,7 @@ local function parser_grammar()
           { type="rule_reference", name="RBRACE", is_token=true },
         } },
       } },
-      line_number=775,
+      line_number=773,
     },
     {
       name="ambient_module_declaration",
@@ -2491,7 +2487,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="namespace_element", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=780,
+      line_number=778,
     },
     {
       name="ambient_function_declaration",
@@ -2508,7 +2504,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=784,
+      line_number=782,
     },
     {
       name="ts_class_declaration",
@@ -2521,7 +2517,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="ts_class_heritage", is_token=false } },
         { type="rule_reference", name="ts_class_body", is_token=false },
       } },
-      line_number=800,
+      line_number=798,
     },
     {
       name="ts_class_expression",
@@ -2534,7 +2530,7 @@ local function parser_grammar()
         { type="optional", element={ type="rule_reference", name="ts_class_heritage", is_token=false } },
         { type="rule_reference", name="ts_class_body", is_token=false },
       } },
-      line_number=803,
+      line_number=801,
     },
     {
       name="ts_class_modifiers",
@@ -2542,7 +2538,7 @@ local function parser_grammar()
         { type="literal", value="abstract" },
         { type="literal", value="declare" },
       } },
-      line_number=806,
+      line_number=804,
     },
     {
       name="ts_class_heritage",
@@ -2568,7 +2564,7 @@ local function parser_grammar()
             } } },
         } },
       } },
-      line_number=808,
+      line_number=806,
     },
     {
       name="ts_class_body",
@@ -2577,7 +2573,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="ts_class_element", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=811,
+      line_number=809,
     },
     {
       name="ts_class_element",
@@ -2586,7 +2582,7 @@ local function parser_grammar()
         { type="rule_reference", name="static_block", is_token=false },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=813,
+      line_number=811,
     },
     {
       name="ts_class_member",
@@ -2599,7 +2595,7 @@ local function parser_grammar()
         { type="rule_reference", name="ts_accessor_declaration", is_token=false },
         { type="rule_reference", name="index_signature", is_token=false },
       } },
-      line_number=817,
+      line_number=815,
     },
     {
       name="static_block",
@@ -2609,7 +2605,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="statement", is_token=false } },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=825,
+      line_number=823,
     },
     {
       name="ts_private_field_declaration",
@@ -2626,7 +2622,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=827,
+      line_number=825,
     },
     {
       name="ts_private_method_declaration",
@@ -2687,7 +2683,7 @@ local function parser_grammar()
           { type="rule_reference", name="RBRACE", is_token=true },
         } },
       } },
-      line_number=831,
+      line_number=829,
     },
     {
       name="ts_constructor_declaration",
@@ -2705,7 +2701,7 @@ local function parser_grammar()
         { type="rule_reference", name="function_body", is_token=false },
         { type="rule_reference", name="RBRACE", is_token=true },
       } },
-      line_number=846,
+      line_number=844,
     },
     {
       name="ts_constructor_params",
@@ -2723,7 +2719,7 @@ local function parser_grammar()
         } },
         { type="rule_reference", name="rest_typed_parameter", is_token=false },
       } },
-      line_number=850,
+      line_number=848,
     },
     {
       name="ts_constructor_param",
@@ -2733,7 +2729,7 @@ local function parser_grammar()
         { type="optional", element={ type="literal", value="readonly" } },
         { type="rule_reference", name="typed_parameter", is_token=false },
       } },
-      line_number=853,
+      line_number=851,
     },
     {
       name="accessibility_modifier",
@@ -2742,7 +2738,7 @@ local function parser_grammar()
         { type="literal", value="private" },
         { type="literal", value="protected" },
       } },
-      line_number=855,
+      line_number=853,
     },
     {
       name="ts_method_declaration",
@@ -2751,7 +2747,7 @@ local function parser_grammar()
         { type="repetition", element={ type="rule_reference", name="ts_member_modifier", is_token=false } },
         { type="rule_reference", name="ts_method_body", is_token=false },
       } },
-      line_number=857,
+      line_number=855,
     },
     {
       name="ts_member_modifier",
@@ -2765,7 +2761,7 @@ local function parser_grammar()
         { type="literal", value="override" },
         { type="literal", value="declare" },
       } },
-      line_number=859,
+      line_number=857,
     },
     {
       name="ts_method_body",
@@ -2842,7 +2838,7 @@ local function parser_grammar()
           { type="rule_reference", name="RBRACE", is_token=true },
         } },
       } },
-      line_number=862,
+      line_number=860,
     },
     {
       name="ts_property_declaration",
@@ -2861,7 +2857,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=876,
+      line_number=874,
     },
     {
       name="ts_accessor_declaration",
@@ -2881,7 +2877,7 @@ local function parser_grammar()
           } } },
         { type="rule_reference", name="SEMICOLON", is_token=true },
       } },
-      line_number=879,
+      line_number=877,
     },
     {
       name="ts_as_expression",
@@ -2890,7 +2886,7 @@ local function parser_grammar()
         { type="literal", value="as" },
         { type="rule_reference", name="type_expression", is_token=false },
       } },
-      line_number=886,
+      line_number=884,
     },
     {
       name="ts_satisfies_expression",
@@ -2899,7 +2895,7 @@ local function parser_grammar()
         { type="literal", value="satisfies" },
         { type="rule_reference", name="type_expression", is_token=false },
       } },
-      line_number=888,
+      line_number=886,
     },
     {
       name="type_predicate",
@@ -2915,7 +2911,7 @@ local function parser_grammar()
           { type="rule_reference", name="NAME", is_token=true },
         } },
       } },
-      line_number=893,
+      line_number=891,
     },
   }
   g.version = 0

@@ -1,0 +1,278 @@
+% ADJ110 -- acute myocarditis and pericarditis (CDC, MMWR 2021;70(27):977-982, Table 1)
+% in Adj-Lang. README 6.2 (transcription), 6.3 (policy defaults), 6.4a (the rules).
+%
+% This is the second implementation. myocarditis.py is the first. They were written
+% separately from the README 6.4a table, and equivalence.py requires them to agree on
+% every output and every support fact.
+%
+% Inputs (one case C per report):
+%     node(C, Id, Type, Polarity, Modality, Origin)   the verified provenance graph
+%     edge(C, EdgeId, Rel, From, To, Origin)
+%     age_band(C, under_12 | twelve_plus | unknown)   from the structured AGE_YRS field
+%     cmp(C, Q, L, gt | eq | lt)                      compare.py: value Q against limit L,
+%                                                     same unit, exact decimals (#21937)
+%
+% Outputs:
+%     myo(C, Out)              confirmed | probable | subclinical_confirmed |
+%                              subclinical_probable | not_a_case |
+%                              insufficient_<reason>
+%     peri(C, case | not_a_case)
+%     myoperi(C)               both are cases
+%     upgrade_blocked(C, R)    the grade stays probable because R is missing
+%     support(C, Fact, Id)     the derivation: which ids made each fact true
+%
+% "First matching row wins" (README 6.4a) is written with done_N predicates: done_N(C)
+% holds when some row up to N matched, and row N+1 requires "not done_N(C)". Every
+% negation is of a predicate that does not depend on the one being defined, so the
+% program is stratified and its answer is unique.
+
+% ------------------------------------------------------------------------------
+% Vocabulary classes (README 5.1, 6.2)
+% ------------------------------------------------------------------------------
+
+relate adult_symptom(chest_pain)
+relate adult_symptom(chest_pressure)
+relate adult_symptom(dyspnea)
+relate adult_symptom(pleuritic_pain)
+relate adult_symptom(palpitations)
+relate adult_symptom(syncope)
+
+relate child_symptom_type(irritability)
+relate child_symptom_type(vomiting)
+relate child_symptom_type(poor_feeding)
+relate child_symptom_type(tachypnea)
+relate child_symptom_type(lethargy)
+
+% differ(A, B): two different child-symptom types (Adj-Lang has no != yet).
+relate differ(irritability, vomiting)
+relate differ(irritability, poor_feeding)
+relate differ(irritability, tachypnea)
+relate differ(irritability, lethargy)
+relate differ(vomiting, irritability)
+relate differ(vomiting, poor_feeding)
+relate differ(vomiting, tachypnea)
+relate differ(vomiting, lethargy)
+relate differ(poor_feeding, irritability)
+relate differ(poor_feeding, vomiting)
+relate differ(poor_feeding, tachypnea)
+relate differ(poor_feeding, lethargy)
+relate differ(tachypnea, irritability)
+relate differ(tachypnea, vomiting)
+relate differ(tachypnea, poor_feeding)
+relate differ(tachypnea, lethargy)
+relate differ(lethargy, irritability)
+relate differ(lethargy, vomiting)
+relate differ(lethargy, poor_feeding)
+relate differ(lethargy, tachypnea)
+
+relate ecg_myo_type(st_elevation)
+relate ecg_myo_type(st_t_abnormality)
+relate ecg_myo_type(arrhythmia)
+relate ecg_myo_type(conduction_delay)
+relate echo_abn_type(reduced_function)
+relate echo_abn_type(wall_motion_abnormality)
+relate mri_unclear_type(lge)
+relate mri_unclear_type(myocardial_edema)
+relate alt_type(covid_infection)
+relate alt_type(other_viral)
+relate alt_type(coronary_disease)
+relate alt_type(ischemia)
+relate alt_type(autoimmune)
+relate alt_type(drug_cause)
+relate alt_type(other_cause)
+
+relate peri_chest_type(chest_pain)
+relate peri_chest_type(chest_pressure)
+relate peri_chest_type(pleuritic_pain)
+relate peri_ecg_type(st_elevation)
+relate peri_ecg_type(pr_depression)
+relate peri_differ(chest, rub)
+relate peri_differ(chest, ecg)
+relate peri_differ(chest, effusion)
+relate peri_differ(rub, chest)
+relate peri_differ(rub, ecg)
+relate peri_differ(rub, effusion)
+relate peri_differ(ecg, chest)
+relate peri_differ(ecg, rub)
+relate peri_differ(ecg, effusion)
+relate peri_differ(effusion, chest)
+relate peri_differ(effusion, rub)
+relate peri_differ(effusion, ecg)
+
+relate case_output(confirmed)
+relate case_output(probable)
+relate case_output(subclinical_confirmed)
+relate case_output(subclinical_probable)
+
+% ------------------------------------------------------------------------------
+% Which mentions count: affirmed, present, about the patient (README 6.4a).
+% ------------------------------------------------------------------------------
+
+rule { head: case($C)  when: node($C, $I, document, $P, $M, $O) }
+
+rule { head: other_subject($C, $F)
+       when: edge($C, $E, about_subject, $F, $X, $O), node($C, $X, other_person, $P, $M, $O2)
+       source "ADJ-PROVENANCE-GRAPH 3.2: an outcome of someone else is not the patient's." trust inferred }
+
+rule { head: counts($C, $F, $T)
+       when: node($C, $F, $T, affirmed, present, $O), not other_subject($C, $F)
+       source "ADJ110 README 6.4a: only affirmed, present, patient mentions are evidence." trust inferred }
+
+% ------------------------------------------------------------------------------
+% Symptoms
+% ------------------------------------------------------------------------------
+
+rule { head: support($C, symptom, $F)  when: counts($C, $F, $T), adult_symptom($T)
+       source "MMWR 2021;70(27) Table 1: chest pain, dyspnea, palpitations or syncope." trust authoritative }
+rule { head: symptomatic($C)  when: support($C, symptom, $F) }
+
+rule { head: child_pair($C)
+       when: counts($C, $F1, $T1), counts($C, $F2, $T2), child_symptom_type($T1), child_symptom_type($T2),
+             differ($T1, $T2) }
+rule { head: child_route($C)  when: age_band($C, under_12), child_pair($C)
+       source "MMWR 2021;70(27) Table 1: children under 12 may instead have two or more of the nonspecific symptoms." trust authoritative }
+rule { head: support($C, child_symptom, $F)  when: child_route($C), counts($C, $F, $T), child_symptom_type($T) }
+rule { head: symptomatic($C)  when: child_route($C) }
+
+% ------------------------------------------------------------------------------
+% Troponin above the upper limit of normal (README 6.3: a stated limit, or "elevated")
+% ------------------------------------------------------------------------------
+
+rule { head: trop_cmp($C, $T, $Q, $L)
+       when: counts($C, $T, troponin_test), edge($C, $E1, result_of, $Q, $T, $O1),
+             edge($C, $E2, limit_of, $L, $Q, $O2), cmp($C, $Q, $L, gt)
+       source "MMWR 2021;70(27) Table 1: troponin above the upper limit of normal." trust authoritative }
+rule { head: support($C, trop_above, $T)  when: trop_cmp($C, $T, $Q, $L) }
+rule { head: support($C, trop_value, $Q)  when: trop_cmp($C, $T, $Q, $L) }
+rule { head: support($C, trop_limit, $L)  when: trop_cmp($C, $T, $Q, $L) }
+
+rule { head: trop_word($C, $T, $W)
+       when: counts($C, $T, troponin_test), edge($C, $E, qualifies, $W, $T, $O), counts($C, $W, elevated_word)
+       source "ADJ110 README 6.3: the narrative's own word 'elevated' qualifying the test." trust inferred }
+rule { head: support($C, trop_above, $T)  when: trop_word($C, $T, $W) }
+rule { head: support($C, trop_qualifier, $W)  when: trop_word($C, $T, $W) }
+rule { head: trop_above($C)  when: support($C, trop_above, $T) }
+
+rule { head: limited($C, $Q)  when: edge($C, $E, limit_of, $L, $Q, $O) }
+rule { head: qualified($C, $T)  when: trop_word($C, $T, $W) }
+rule { head: support($C, trop_unknown, $T)
+       when: counts($C, $T, troponin_test), edge($C, $E, result_of, $Q, $T, $O), not limited($C, $Q),
+             not qualified($C, $T)
+       source "ADJ110 README 6.3: a bare troponin number has no stated limit." trust inferred }
+rule { head: trop_unknown($C)  when: support($C, trop_unknown, $T) }
+
+% ------------------------------------------------------------------------------
+% The other findings
+% ------------------------------------------------------------------------------
+
+rule { head: support($C, ecg_myo, $F)  when: counts($C, $F, $T), ecg_myo_type($T)
+       source "MMWR 2021;70(27) Table 1: ST/T abnormalities, arrhythmias, conduction delays." trust authoritative }
+rule { head: ecg_myo($C)  when: support($C, ecg_myo, $F) }
+
+rule { head: support($C, echo_abn, $F)  when: counts($C, $F, $T), echo_abn_type($T)
+       source "MMWR 2021;70(27) Table 1: abnormal function or wall motion on echocardiogram." trust authoritative }
+rule { head: echo_abn($C)  when: support($C, echo_abn, $F) }
+
+rule { head: support($C, mri_myo, $F)  when: counts($C, $F, mri_consistent)
+       source "MMWR 2021;70(27) Table 1: cardiac MRI consistent with myocarditis (Lake Louise)." trust authoritative }
+rule { head: mri_myo($C)  when: support($C, mri_myo, $F) }
+
+rule { head: support($C, mri_unclear, $F)  when: counts($C, $F, $T), mri_unclear_type($T), not mri_myo($C)
+       source "ADJ110 README 6.3: a bare LGE or edema finding waits for the clinicians." trust inferred }
+rule { head: mri_unclear($C)  when: support($C, mri_unclear, $F) }
+
+rule { head: support($C, ecg_unclear, $U)
+       when: node($C, $U, untyped, $P, $M, $O), edge($C, $E, finding_of, $U, $X, $O2), node($C, $X, ecg, $P2, $M2, $O3)
+       source "ADJ110 README 6.3: an untyped ECG finding cannot be graded." trust inferred }
+rule { head: ecg_unclear($C)  when: support($C, ecg_unclear, $U) }
+
+rule { head: support($C, histology, $F)  when: counts($C, $F, histology_myocarditis)
+       source "MMWR 2021;70(27) Table 1: histopathologic confirmation (Dallas criteria)." trust authoritative }
+rule { head: histology($C)  when: support($C, histology, $F) }
+rule { head: support($C, autopsy, $F)  when: counts($C, $F, autopsy) }
+rule { head: autopsy($C)  when: support($C, autopsy, $F) }
+
+rule { head: support($C, alternative, $F)  when: counts($C, $F, $T), alt_type($T)
+       source "MMWR 2021;70(27) Table 1: no other identifiable cause of the symptoms and findings." trust authoritative }
+rule { head: alternative($C)  when: support($C, alternative, $F) }
+rule { head: support($C, alternative_uncertain, $F)
+       when: node($C, $F, $T, uncertain, present, $O), alt_type($T), not other_subject($C, $F), not alternative($C)
+       source "ADJ110 README 6.3: an alternative cause stated as uncertain." trust inferred }
+rule { head: alternative_uncertain($C)  when: support($C, alternative_uncertain, $F) }
+
+rule { head: probable_finding($C)  when: trop_above($C) }
+rule { head: probable_finding($C)  when: ecg_myo($C) }
+rule { head: probable_finding($C)  when: echo_abn($C) }
+rule { head: probable_finding($C)  when: mri_myo($C) }
+rule { head: confirmed_finding($C)  when: histology($C) }
+rule { head: confirmed_finding($C)  when: mri_myo($C), trop_above($C)
+       source "MMWR 2021;70(27) Table 1: MRI consistent with myocarditis in the presence of elevated troponin." trust authoritative }
+rule { head: case_follows($C)  when: confirmed_finding($C) }
+rule { head: case_follows($C)  when: probable_finding($C) }
+rule { head: autopsy_histology($C)  when: autopsy($C), histology($C)
+       source "MMWR 2021;70(27) Table 1, footnote: autopsy cases may be confirmed on histopathology alone." trust authoritative }
+
+% ------------------------------------------------------------------------------
+% The myocarditis output: the first matching row of README 6.4a.
+% ------------------------------------------------------------------------------
+
+rule { head: myo($C, not_a_case)  when: alternative($C) }
+rule { head: done_1($C)  when: alternative($C) }
+
+rule { head: myo($C, insufficient_alternative_cause_uncertain)
+       when: case_follows($C), alternative_uncertain($C), not done_1($C) }
+rule { head: done_2($C)  when: done_1($C) }
+rule { head: done_2($C)  when: case_follows($C), alternative_uncertain($C) }
+
+rule { head: myo($C, confirmed)  when: confirmed_finding($C), symptomatic($C), not done_2($C) }
+rule { head: myo($C, confirmed)  when: confirmed_finding($C), autopsy_histology($C), not done_2($C) }
+rule { head: myo($C, subclinical_confirmed)
+       when: confirmed_finding($C), not symptomatic($C), not autopsy_histology($C), not done_2($C)
+       source "MMWR 2021;70(27) Table 1, footnote: findings without the symptoms are subclinical." trust authoritative }
+rule { head: done_4($C)  when: done_2($C) }
+rule { head: done_4($C)  when: confirmed_finding($C) }
+
+rule { head: myo($C, probable)  when: probable_finding($C), symptomatic($C), not done_4($C) }
+rule { head: myo($C, subclinical_probable)  when: probable_finding($C), not symptomatic($C), not done_4($C) }
+rule { head: done_5($C)  when: done_4($C) }
+rule { head: done_5($C)  when: probable_finding($C) }
+
+rule { head: myo($C, insufficient_troponin_limit_unknown)  when: trop_unknown($C), not done_5($C) }
+rule { head: done_6($C)  when: done_5($C) }
+rule { head: done_6($C)  when: trop_unknown($C) }
+
+rule { head: myo($C, insufficient_finding_unclear)  when: ecg_unclear($C), not done_6($C) }
+rule { head: done_7($C)  when: done_6($C) }
+rule { head: done_7($C)  when: ecg_unclear($C) }
+
+rule { head: myo($C, insufficient_mri_unclear)  when: mri_unclear($C), not done_7($C) }
+rule { head: done_8($C)  when: done_7($C) }
+rule { head: done_8($C)  when: mri_unclear($C) }
+
+rule { head: myo($C, not_a_case)  when: case($C), not done_8($C) }
+
+rule { head: probable_grade($C)  when: myo($C, probable) }
+rule { head: probable_grade($C)  when: myo($C, subclinical_probable) }
+rule { head: upgrade_blocked($C, troponin_limit_unknown)
+       when: probable_grade($C), trop_unknown($C), mri_myo($C), not trop_above($C)
+       source "ADJ110 README 6.4a: confirmed would need the troponin limit." trust inferred }
+
+% ------------------------------------------------------------------------------
+% Pericarditis: two or more distinct criteria (README 6.2, 6.5 #2).
+% ------------------------------------------------------------------------------
+
+rule { head: support($C, peri_chest, $F)  when: counts($C, $F, $T), peri_chest_type($T) }
+rule { head: support($C, peri_rub, $F)  when: counts($C, $F, pericardial_rub) }
+rule { head: support($C, peri_ecg, $F)  when: counts($C, $F, $T), peri_ecg_type($T) }
+rule { head: support($C, peri_effusion, $F)  when: counts($C, $F, pericardial_effusion) }
+rule { head: peri_met($C, chest)  when: support($C, peri_chest, $F) }
+rule { head: peri_met($C, rub)  when: support($C, peri_rub, $F) }
+rule { head: peri_met($C, ecg)  when: support($C, peri_ecg, $F) }
+rule { head: peri_met($C, effusion)  when: support($C, peri_effusion, $F) }
+rule { head: peri_case($C)  when: peri_met($C, $A), peri_met($C, $B), peri_differ($A, $B)
+       source "MMWR 2021;70(27) Table 1: pericarditis needs two or more of the four criteria." trust authoritative }
+rule { head: peri($C, case)  when: peri_case($C) }
+rule { head: peri($C, not_a_case)  when: case($C), not peri_case($C) }
+
+rule { head: myoperi($C)  when: myo($C, $X), case_output($X), peri_case($C)
+       source "MMWR 2021;70(27) Table 1: myopericarditis when both are met." trust authoritative }

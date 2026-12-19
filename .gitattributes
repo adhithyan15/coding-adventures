@@ -85,3 +85,6 @@ code/learning/human-languages/core/generated-*-hashes/** linguist-generated=true
 # (`brick-proofs index` sorts the result again).
 code/programs/rust/brick-proofs/src/bricks/mod.rs merge=union
 code/packages/rust/brick-models/src/models/mod.rs merge=union
+# VER04z: Warrant layout fixtures are byte-exact inputs (CRLF, bare CR, NUL,
+# invalid UTF-8, trailing spaces). Normalizing any of them would test nothing.
+code/specs/fixtures/warrant-layout-v1/inputs/** binary

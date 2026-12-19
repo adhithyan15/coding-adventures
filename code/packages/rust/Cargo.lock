@@ -8859,6 +8859,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "ingot8-isa-table-check"
+version = "0.1.0"
+dependencies = [
+ "coding-adventures-intel8008-gatelevel",
+ "coding-adventures-intel8008-simulator",
+ "coding_adventures_sha256",
+ "intel-8008-assembler",
+ "intel8008-encoder",
+]
+
+[[package]]
 name = "ingot8-oracle-ledger"
 version = "0.1.0"
 dependencies = [
@@ -9932,6 +9943,7 @@ version = "0.56.0"
 dependencies = [
  "bignum-core",
  "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
@@ -12522,6 +12534,10 @@ dependencies = [
 name = "regex-engine"
 version = "0.6.0"
 dependencies = [
+ "bit-blaster",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_ir",
  "regex",
  "serde",
  "serde_json",

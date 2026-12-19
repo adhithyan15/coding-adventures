@@ -6,6 +6,11 @@ All notable changes to this package will be documented in this file.
 
 ### Changed
 
+- `main.tsx` now passes `globalThis.indexedDB` as the second argument to
+  `IndexedDBStorage`, which takes its IndexedDB factory by injection instead of
+  reading the global (Vitest-exit wave 41). Behaviour is unchanged: when the
+  factory is missing, `open()` still rejects and the app falls back to
+  `MemoryStorage`.
 - Migrated unit and React component tests from `vitest` / `@vitest/coverage-v8` /
   `@testing-library/jest-dom` to `@coding-adventures/test-bootstrap` and Node's
   built-in test runner (`node --import=./test/setup.mjs --test`), adding
