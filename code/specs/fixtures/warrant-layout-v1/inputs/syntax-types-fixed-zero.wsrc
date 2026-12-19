@@ -1,0 +1,8 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  op eq_fixed<N: Nat>(a: Bytes<N>, b: Bytes<N>) -> Bool
+  example zero:
+    eq_fixed<0>(b"", b"") == true

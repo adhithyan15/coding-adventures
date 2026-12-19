@@ -49,10 +49,10 @@ not a proof.
 
 Where the oracles, the assembler and the encoder disagree, the table records the oracle's
 behaviour and `tests/encoders.rs` pins the disagreement with its ING07 finding id: `OUT` (F4,
-#21760: 22 of 24 assembler ports encode as another instruction, and ports 25 and 29 cannot be
-assembled), `RET` (F7, #21761: the assembler's `RET` is `RFC`, the encoder's `RET = 0x07` is
-`RTC`), `MOV` (F8: 27 of the 64 pairs the assembler accepts are not a `MOV`), and the aliases of
-F9. The two oracles themselves did **not** disagree on any probe.
+#21760: ports 25 and 29 cannot be assembled; the other 22 ports the assembler used to encode as
+another instruction are now refused, slice I8-06a), `MOV` (F8: 27 of the 64 pairs the assembler accepts are not a `MOV`), and the aliases of
+F9. `RET` (F7, #21761) is no longer a disagreement: slice I8-06a made the encoder and the
+assembler both emit `0x3F`. The two oracles themselves did **not** disagree on any probe.
 
 ## Running
 

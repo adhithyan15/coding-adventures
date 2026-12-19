@@ -1,0 +1,7 @@
+{
+  "manifest": "code/programs/typescript/journal-app/package.json",
+  "legacy_names": [
+    "@testing-library/react",
+    "jsdom"
+  ]
+}
