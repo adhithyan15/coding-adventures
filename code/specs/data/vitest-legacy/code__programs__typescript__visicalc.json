@@ -1,0 +1,7 @@
+{
+  "manifest": "code/programs/typescript/visicalc/package.json",
+  "legacy_names": [
+    "jsdom",
+    "vitest"
+  ]
+}

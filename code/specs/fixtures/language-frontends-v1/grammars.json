@@ -945,7 +945,7 @@
       "version": "ts3.0",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts3.0.grammar",
-      "sha256": "b1da5d0f68b1f6e4b2a288a4ebbb2507b2c841548e4619953308d4ca939ad372"
+      "sha256": "db1dfb43592efb5525d3b0a2e235176c22e50c9e8fa0998702f68f7784b2524e"
     },
     {
       "family": "typescript",
@@ -959,7 +959,7 @@
       "version": "ts4.0",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts4.0.grammar",
-      "sha256": "ea29f008fa31a15aab39cab615810a8a06d22f489d9bc3f8990e46776f1e17a6"
+      "sha256": "6196783c83ecef1b0a242f7fd3748ea208d36f801e35af7f13488076ac24f2c8"
     },
     {
       "family": "typescript",
@@ -973,7 +973,7 @@
       "version": "ts5.0",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts5.0.grammar",
-      "sha256": "7aaa68116ada56c036107a64411a22137445c7a721bd1168cda632e3a4ef747e"
+      "sha256": "9111f7d8c9d50ee1265e027bf83be1776648ad74c9ffc4a5994f47b1cb133d2c"
     },
     {
       "family": "typescript",
@@ -987,7 +987,7 @@
       "version": "ts5.8",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts5.8.grammar",
-      "sha256": "fb9d1d1587be02eece726d5247dcdaefe0a9a023bb53259811e6809cf9d0cfa2"
+      "sha256": "b28166921aaf522b7a4e0e1d2e8ef69a58ac4c22c36ed077c14aaef28d473eb3"
     },
     {
       "family": "typescript",

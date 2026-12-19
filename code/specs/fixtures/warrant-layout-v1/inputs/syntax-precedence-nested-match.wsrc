@@ -1,0 +1,6 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  model value(x: Option<Option<Int>>) -> Int = match x with None -> 0 | Some(y) -> (match y with None -> 1 | Some(z) -> z)
