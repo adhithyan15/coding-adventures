@@ -53,7 +53,7 @@
           "content_hex": "696e6572742d756e726567697374657265640a"
         },
         {
-          "path": "nested/code/specs/schemas/capability_operations.v1.json",
+          "path": "code/nested/code/specs/schemas/capability_operations.v1.json",
           "kind": "file",
           "tracked": true,
           "content_hex": "696e6572742d756e726567697374657265640a"

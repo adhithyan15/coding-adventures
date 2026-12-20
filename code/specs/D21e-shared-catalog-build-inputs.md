@@ -235,3 +235,11 @@ grant changes. Verify all positive fixture paths against existing native domain,
 rerun affected model/Go controls, and repeat exact-head independent review before
 one normal push. .NET/Swift still need actual fresh native CI. #22076 tracks
 common positive-case domain validation separately from #22074 inventories.
+
+The repair changes exactly one inert candidate path; all six candidates are
+now inside the existing code/ positive-input domain, expected selected files
+and every other fixture byte stay unchanged. Production C#/Swift validators/
+embeds and the Go outside-prefix negative are exact previous approved bytes.
+Fresh107Python runner and uncached focused Go controls, corpus210/sync,
+docs3023lessons and whitespace pass. Native success on this new head is still
+unverified and must come from fresh required CI.

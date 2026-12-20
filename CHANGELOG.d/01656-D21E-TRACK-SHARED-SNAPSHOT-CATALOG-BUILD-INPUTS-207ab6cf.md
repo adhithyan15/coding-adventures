@@ -14,3 +14,8 @@ Current-head CI exposed stale native corpus inventories. Keep C#/F# exact
 source-case counts at26 and add the catalog case to Swift's explicit list;
 retain all existing cases, controls and production selector policy. Local
 structural checks do not claim unavailable native execution.
+
+Keep the positive native fixture's excluded nested lookalike inside the existing
+code/ candidate domain; preserve production path rejection and the separate
+raw-Git outside-prefix negative. This repairs the fixture premise exposed by
+actual C# execution after its inventory check.
