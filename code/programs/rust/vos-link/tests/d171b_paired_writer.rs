@@ -129,11 +129,7 @@ fn paired_transition_uses_one_real_writer_publication() {
     let _ = std::fs::remove_file(&output);
     std::env::set_var("WARRANT_EVIDENCE_OUT", &output);
 
-    // The generated runner installs a quiet panic hook for expected subject
-    // panics. Restore this test process's hook before asserting on its result.
-    let previous_hook = std::panic::take_hook();
     let exit = generated::run_main(&fixture_source());
-    std::panic::set_hook(previous_hook);
 
     std::env::remove_var("WARRANT_EVIDENCE_OUT");
     assert_eq!(exit, 0, "the complete positive writer suite passes");

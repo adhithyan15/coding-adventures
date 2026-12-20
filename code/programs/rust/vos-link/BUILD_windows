@@ -1,3 +1,6 @@
+# needs-toolchain: python
 cargo test --manifest-path Cargo.toml -- --nocapture
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/programs/rust/vos-link
 cargo run -q --manifest-path ../../../packages/rust/Cargo.toml -p vos-shape-check -- .
 cargo run -q --manifest-path Cargo.toml -- check-publish
