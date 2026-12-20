@@ -1274,6 +1274,16 @@ export class GrammarLexer {
   }
 
   /**
+   * Characters (UTF-16 code units) of the source consumed so far: where
+   * the next token's leading trivia starts. Read-only. An F12 token source
+   * charges each token it lexes by how far this moves, so re-reading a
+   * token after a long comment costs what the lexer actually redid.
+   */
+  offset(): number {
+    return this._pos;
+  }
+
+  /**
    * Return to a state that `snapshot()` recorded on this lexer.
    *
    * @throws Error when `state` was not issued by this lexer's `snapshot()`:

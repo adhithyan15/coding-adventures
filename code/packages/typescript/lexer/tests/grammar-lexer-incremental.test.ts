@@ -195,6 +195,22 @@ describe("snapshot() and restore()", () => {
     }
   });
 
+  it("reports the characters consumed through offset()", () => {
+    const grammar = loadGrammar("ecmascript", "es2025.tokens");
+    const lexer = new GrammarLexer("a  /* c */ b", grammar);
+    expect(lexer.offset()).toBe(0);
+    const start = lexer.snapshot();
+    expect(lexer.nextToken().value).toBe("a");
+    expect(lexer.offset()).toBe(1);
+    // The next token's leading trivia counts toward it.
+    expect(lexer.nextToken().value).toBe("b");
+    expect(lexer.offset()).toBe(12);
+    expect(lexer.nextToken().type).toBe("EOF");
+    expect(lexer.offset()).toBe(12);
+    lexer.restore(start);
+    expect(lexer.offset()).toBe(0);
+  });
+
   it("is immutable and unaffected by later lexing", () => {
     const lexer = new GrammarLexer("a / b", slashGrammar(true));
     const s = lexer.snapshot();

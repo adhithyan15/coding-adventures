@@ -75,6 +75,7 @@ lexer.nextToken();                 // REGEX "/ b /"  (the grammar's first guess)
 lexer.restore(before);
 lexer.nextToken("div");            // SLASH "/"      (this token only, in mode "div")
 lexer.nextToken();                 // NAME "b"       (back in the active mode)
+lexer.offset();                    // characters consumed so far
 ```
 
 - `nextToken()` returns exactly the tokens `tokenize()` would, then EOF on
