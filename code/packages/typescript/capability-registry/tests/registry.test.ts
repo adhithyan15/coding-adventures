@@ -45,7 +45,7 @@ test("one exact sealed pair verifies frozen metadata without exposing parent/sou
   assert.deepEqual(Object.keys(record).sort(), ["kind", "profile", "category", "actions", "resourceLabel", "origin", "limits"].sort());
   assert.equal(record.kind, "snapshot-read-grant-v1"); assert.equal(record.origin, "sim");
   assert.equal(record.resourceLabel, "input"); assert.deepEqual(record.actions, ["read"]);
-  assert.deepEqual(record.limits, { readBytes: 8, reservedBytes: 16, readAttempts: 4 });
+  assert.deepEqual({ ...record.limits }, { readBytes: 8, reservedBytes: 16, readAttempts: 4 });
   for (const item of [issuer, pair, pair.binding, pair.handle, record, record.limits]) {
     assert.ok(Object.isFrozen(item)); assert.equal(Object.getPrototypeOf(item), null);
   }
