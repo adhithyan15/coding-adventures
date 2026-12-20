@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased - current-main catalog boundary integration
+
+- Preserve the upstream Python device-simulator root removal and the existing
+  exact snapshot catalog row. Regenerate shared metadata through the unchanged
+  sync tool:48 boundaries,64 inputs,514 scopes,536 build-source authorizations,
+  digest dcb3f872a0f81c423088f5e6b5e9693a9a52d6021e3471a6f3c4dd644f03754d.
+  Native conformance is unexercised locally; no runtime grant or qualification.
+
 ## Unreleased - source-input boundary sync (D21e snapshot catalog)
 
 - Regenerate the exact generator catalog/schema source boundary and digest pins
