@@ -111,3 +111,24 @@ actual expected-head merge twice and both named native gates before final/
 original archives, explicit fetch/reachability and clean owned checkout removal.
 No actual native/private artifact/SDK/registry/key/account/signing/F13 operation.
 No function-universe/effect/source/origin/eligibility qualification.
+
+## Delivery observations
+
+All ten transitive local production/test prerequisite blobs equal the approved
+shelf and actual main. Specification then tests/registry committed first; the
+missing-module refusal was observed before copying remaining files. All six
+original non-spec blobs/modes and the normative prefix remain exact.
+
+Fresh276pure tests across29modules pass with zero skips, excluding candidate/
+artifact-entry/release-floor execution. Nine focused groups cover71/73
+statements and16/16branches (98%combined); only the established-provider
+unavailable exception is unexercised, without adding a backend or patch.
+Seventeen registry contracts pass;41entries validate structurally and ONLY the
+new reference command executed. Two scoped Python files have zero policy
+findings and pass Ruff; docs/3008lessons/whitespace pass.
+
+Known answers and fixed existing-library interoperability do not establish
+authentication, hash strength or a semantic function universe. Literal integer
+index-conflict controls are not generated digest collisions. All function/
+mapping/source/effect/origin/eligibility qualifications stay unestablished.
+No actual native/private artifact/SDK/registry/key/signing operation ran.
