@@ -71,7 +71,7 @@ catalog or manifest refusal and never includes caller text, paths or errors.
 
 Both documents are nonempty genuine same-realm Uint8Array views over ordinary
 ArrayBuffer, at most16,384 bytes, copied after size admission. Shared buffers,
-subclasses, proxies/foreign objects and detached/empty data refuse. Use native
+views with nonstandard direct prototypes, proxies/foreign objects and detached/empty data refuse. Use native
 view brand/length/buffer observations without caller property/iteration hooks;
 never coerce an arbitrary object. Built-in/intrinsic integrity is a VM assumption,
 not established cold-import or kernel isolation evidence.
@@ -142,3 +142,10 @@ adds the immediately observed failed nonexistent warrant-directory search, with
 no implementation/build result claimed. Fresh-main review/free-slot/warehouse
 preservation holds remain. Future #22032–#22034 and all complete-effect/origin/
 native/browser/runtime/F13 checks remain required, not passed by this data slice.
+
+The new standalone package also changes the portability auditor's exact project
+inventory controls. Preserve the auditor and invariant zero-problem assertions;
+update only the actual newly classified project/count expectations in its
+repository contract test, with a named explanation. The first complete run
+failed at the old total546 versus actual547; a lesson records this integration
+obligation. These counts are test inventories, not security or effect verdicts.
