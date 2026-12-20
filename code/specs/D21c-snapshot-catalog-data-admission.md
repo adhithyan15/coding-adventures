@@ -1,0 +1,144 @@
+# D21c — Strict snapshot-operation catalog DATA admission
+
+Work item #22031, stacked on independently reviewed D21b. Commit before code,
+shared catalog/schema or package metadata. This is a pure DATA receiver in the
+planned TypeScript capability-ts-generator package, not generation, a grant,
+issuer/guard, host adapter, runtime check or release qualification. D21a's other
+profiles and proposed arg targets remain unavailable. F8 and existing schema-v1
+semantics stay unchanged. No registry/key/account or Rust/native execution.
+
+## 1. Shared catalog format
+
+Add D21a's planned `code/specs/schemas/capability_operations.v1.json` and its
+closed Draft2020-12 schema `capability_operations.schema.json`. Exact root keys:
+`schema` = `capability-operations-v1`, integer `version` =1, and `profiles`, an
+array of exactly one profile. Exact profile keys/values:
+
+| Key | Admitted data |
+| --- | --- |
+| id | `single-snapshot-read-v1` |
+| category / action | `fs` / `read` |
+| methods | ordered exact `["read","close"]` |
+| target_form | `single-resource-label-v1` |
+| semantics | `snapshot-sequential-reservation-v1` |
+| ceilings | exact keys `read_bytes`, `reserved_bytes`, `read_attempts` |
+
+Ceilings are positive true integers, respectively at most65,536 /8,388,608 /
+4,096; `read_bytes <= reserved_bytes`. The checked-in catalog uses those upper
+bounds. Lower positive ceilings satisfying the relation are admitted DATA;
+changing reviewed catalog bytes still changes the trusted generator input and
+requires future identity/policy checks. The parser never authorizes that change.
+No custom method, unsupported profile or arbitrary semantics string is accepted.
+The JSON Schema describes this same closed shape and numeric bounds; the pure
+receiver additionally enforces the cross-field relation, which is stated in
+the schema description rather than pretending standard JSON Schema expresses it.
+
+## 2. Requirement projection is a subset of existing schema v1
+
+Public APIs take explicit byte arguments only: `decodeOperationCatalog(bytes)`
+and `admitReadRequirement(manifestBytes, catalogBytes)`. No filesystem, provider,
+parser/limit callback, default backend or resource opens. A new empty-capability
+manifest describes the generator package itself as pure computation.
+
+The manifest root requires exactly `version`, `package`, `capabilities` and
+`justification`, with optional `$schema` and `banned_construct_exceptions` only.
+Version is integer1. Package follows the existing shared language/name pattern,
+with at most128 ASCII characters. Justifications are well-formed Unicode strings
+of10..1024 Unicode code points. Optional `$schema` must exactly equal the current
+shared required_capabilities.schema.json URL; optional exceptions must be an
+empty array. Empty requirements, any exception, extra field or broader action
+are explicitly unsupported by this read-requirement projection; this does not
+make them invalid under the broader shared manifest schema.
+
+Capabilities is exactly one object with `category`, `action`, `target`,
+`justification`; category/action must be fs/read. The concrete target is a
+single ASCII resource label matching `[a-z][a-z0-9_-]{0,63}` (for example input).
+That is a strict portable single-component subset of the existing target string
+syntax, not a new reserved target interpretation. Absolute/multi-component/
+glob/arg:/URL/parent/sibling selection strings refuse. Target admission is DATA;
+a trusted future binding must still prove the actual selected resource and
+program scope and cannot substitute arbitrary native paths. Profile choice is
+fixed here, not supplied through a caller-defined operation mapping.
+
+Return deeply frozen owned projections, with stable canonical JSON strings
+(sorted ASCII schema keys, compact standard string escaping, no normalization,
+LF) preserving admitted manifest/catalog data. Both carry `authorization` and
+`eligibility` equal to `not-evaluated`. No source digest or canonical text is
+presented as authenticated origin. Error code/message is fixed for input/JSON,
+catalog or manifest refusal and never includes caller text, paths or errors.
+
+## 3. Strict bounded JSON and input ownership
+
+Both documents are nonempty genuine same-realm Uint8Array views over ordinary
+ArrayBuffer, at most16,384 bytes, copied after size admission. Shared buffers,
+subclasses, proxies/foreign objects and detached/empty data refuse. Use native
+view brand/length/buffer observations without caller property/iteration hooks;
+never coerce an arbitrary object. Built-in/intrinsic integrity is a VM assumption,
+not established cold-import or kernel isolation evidence.
+
+Before allocation beyond the small admitted copy, apply that byte bound. Parse
+UTF-8 strictly with BOM retained (and consequently rejected as non-JSON). Admit
+standard JSON whitespace; reject duplicate keys including escaped equivalents,
+trailing text/commas, invalid/truncated syntax/escapes, raw controls, malformed
+UTF-8, lone surrogates, non-safe integers, negative zero, fractions/exponents,
+NaN/Infinity. Use null-prototype objects. Container nesting is at most8; scalars
+do not add container depth. Count every JSON value and every object key against
+a maximum1,024 nodes, before adding the next value/key. All strings/work are
+bounded by input size. Never use JSON.parse as the document trust boundary.
+
+Adapt the established pure recursive Reader approach from warrant-corpus jsonio,
+with fixed smaller limits/node accounting and fixed errors; do not import that
+module, which also owns filesystem/crypto/process-boundary utilities. Reference
+its provenance in source; leave its source and behavior unchanged. No shared
+mutable regex cursor, global host replacement or arbitrary execution seam.
+
+## 4. Semantics reserved for the later binding implementation
+
+The catalog semantics tag specifies a finite immutable snapshot, independent
+cursor/budgets per delegated handle, copied result bytes and sticky explicit
+EOF. Positive short reads are allowed; zero bytes without EOF refuses as Io.
+Read reserves the requested bytes and one attempt before delegation; neither is
+refunded on short reads/errors/EOF. This is conservative acquisition accounting,
+not a promise that a byte quota always permits consuming that many source bytes.
+
+Future binding limits are explicit positive integers within catalog ceilings.
+Guard/resource/profile checks precede closed state, request integer/per-read
+bounds, single-flight Busy check, remaining reservations/attempts and debiting.
+A valid read after sticky EOF still debits and returns empty EOF without provider
+work. A concurrent read/close refuses Busy without delegation or state change.
+Close is idempotent once closed; with no read in flight it marks logically closed
+before its one cleanup delegation. Cleanup failure reports Io and remains closed;
+it is not successful resource cleanup. Read after close refuses without provider
+work. Fixed error kinds are InvalidRequest, Denied, Closed, BudgetExceeded, Busy,
+Interrupted, Io and Unsupported. Unknown provider returns/errors map to Io without
+stringifying caller errors. Async never-resolving provider/deadline enforcement
+requires separately observed program orchestration, not a hidden timer capability.
+
+These semantics are named DATA only in this slice. #22033 must specify its exact
+issuer/grant protocol, limits wire format, cancellation and implementation checks
+before code; this catalog alone cannot prove the later implementation correct.
+
+## 5. Package and acceptance
+
+Use self-contained strict TS configs (no shared-config dependency), explicit
+Node built-in test scripts and package-owned compiled output directories, pinned
+TypeScript/Node types as dev inputs only, empty runtime dependency tables and
+portable BUILD/BUILD_windows recipes. Include README, changelog, required manifest
+and lockfile. No new shared build-input boundary is acquired by extending a
+parent config. Verify actual package discovery and relevant repo contracts.
+
+Tests cover complete/lowered catalog and requirement positives; exact field/
+profile/operation/ceiling/order/type/target refusals; UTF-8, escaped duplicates,
+numeric/prototype/surrogate and complete raw-document controls; actual byte/depth/
+node boundaries; same-realm input callback/mutation isolation and frozen output.
+Measure meaningful focused coverage (at least95% lines/branches/functions), run
+compiler/build/tests, applicable policy/docs/lessons/whitespace and shared-schema
+compatibility checks, and independently review the exact completed head. No test
+patches imports, globals, env, streams, providers or fixed limits. Candidate-only
+policy zero findings is not a global pass or restored CI-S16 enforcement.
+
+Preserve reviewed D21b non-lesson source exactly; the existing discovery lesson
+adds the immediately observed failed nonexistent warrant-directory search, with
+no implementation/build result claimed. Fresh-main review/free-slot/warehouse
+preservation holds remain. Future #22032–#22034 and all complete-effect/origin/
+native/browser/runtime/F13 checks remain required, not passed by this data slice.
