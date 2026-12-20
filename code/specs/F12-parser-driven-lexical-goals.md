@@ -128,7 +128,14 @@ is no longer trusted. The parser is the authority.
 
 - `GrammarLexer::snapshot() -> LexerState` and `restore(LexerState)`. The
   state is the byte position, line and column, group stack, bracket depths,
-  template entry depths, last emitted token and skip flag.
+  template entry depths, last emitted token, skip flag and whether a
+  `LEX_ERROR` has ended the stream (below).
+- **Snapshots are O(1).** The stacks in the state (group stack, template
+  entry depths) are persistent: a push or pop builds a new top that shares
+  everything below it, and a snapshot keeps a reference instead of a copy.
+  Copying them would cost O(depth) per snapshot, so a parser holding one
+  snapshot per token would need O(tokens × depth) memory (322 MB from 20 KB
+  of nested input in the first Rust port). The bound in §3 relies on this.
 - `next_token_in_mode(Option<&str>)` lexes exactly one token. A mode, if
   given, overrides the active group for that token only.
 - **Errors are deferred.** A wrong guess can run into text that does not lex.
@@ -136,6 +143,13 @@ is no longer trusted. The parser is the authority.
   lazy source turns that into an error token that only fails the parse if the
   parser actually needs it. Today the whole tokenize aborts before the parser
   can correct anything.
+- **A `LEX_ERROR` ends the stream.** After one, every call, in any mode,
+  returns EOF just after it, without scanning, until a `restore`. No rule can
+  consume a `LEX_ERROR`, so nothing after it is reachable without a restore.
+  Lexing on would also be quadratic: in `'\'\'\…` every failed string
+  attempt scans to the end of the source, and each `LEX_ERROR` moves on by
+  one character (40 KB took 0.8 s in Rust; 200 KB took 15 s in TypeScript,
+  2 ms once stopped). An unknown mode is still refused first.
 
 ### 3. A token source behind `GrammarParser` (`parser` crate)
 
