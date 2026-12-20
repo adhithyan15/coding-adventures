@@ -2,18 +2,14 @@
 
 from __future__ import annotations
 
-import contextlib
 import copy
 import hashlib
-import importlib.util
-import io
 import json
-import runpy
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ver35_definitions as definitions
@@ -101,8 +97,22 @@ class DefinitionsTests(unittest.TestCase):
         for value in (None, {}, [], [None]):
             with self.assertRaises(definitions.InventoryError):
                 self.capture(canonical(self.record | {"definitions": value}))
-        with patch.object(definitions, "MAX_DEFINITIONS", 1), self.assertRaises(definitions.InventoryError):
-            self.capture()
+        self.assertEqual(definitions.MAX_DEFINITIONS, 4096)
+        for profile, crate in (("fixed-fixture", "ver35_definition_fixture"), ("installed-codec", "wasm_leb128")):
+            value = copy.deepcopy(self.record)
+            value["crate_name"] = crate
+            value["definitions"] = value["definitions"][:1]+[
+                {"index": index, "kind": "function", "parent": 0, "payload": {}} for index in range(1, 4096)]
+            raw = canonical(value)
+            self.assertLess(len(raw), 512*1024)
+            result = self.capture(raw, profile=profile)
+            self.assertEqual(tuple(row.index for row in result.definitions), tuple(range(4096)))
+            self.assertEqual(result.canonical, raw)
+            self.assertEqual(result.describe()["eligibility"], "not-evaluated")
+            value["definitions"].append({"index": 4096, "kind": "function", "parent": 0, "payload": {}})
+            self.assertLess(len(canonical(value)), 512*1024)
+            with self.assertRaisesRegex(definitions.InventoryError, "^definition inventory entry count is unsupported$"):
+                self.capture(canonical(value), profile=profile)
 
     def test_unknown_and_unsupported_kinds_and_payloads_never_fall_back(self):
         changes = [{"kind": kind} for kind in ("static", "macro", "test_binder_constraints", "future_kind", None, {})]
@@ -130,44 +140,78 @@ class DefinitionsTests(unittest.TestCase):
         for payload in (b"", b"\xff", b"[" * 9 + b"]" * 9, b'{"n":NaN}', b'{"n":1e999}', b'{"n":1.0}', b"null", bytearray(self.payload)):
             with self.subTest(payload=repr(payload)[:30]), self.assertRaises(definitions.InventoryError):
                 self.capture(payload)
-        for setting in ("MAX_BYTES", "MAX_DEPTH", "MAX_NODES"):
-            with patch.object(definitions, setting, 1), self.assertRaises(definitions.InventoryError):
-                self.capture()
+        self.assertEqual((definitions.MAX_BYTES, definitions.MAX_DEPTH, definitions.MAX_NODES), (512*1024, 8, 65536))
+        depth = b"["*8+b"0"+b"]"*8
+        nodes = b"["+b",".join([b"0"]*65536)+b"]"
+        for at_cap, over in ((depth, b"["+depth+b"]"), (nodes, nodes[:-1]+b",0]")):
+            self.assertLess(len(over), 512*1024)
+            with self.assertRaisesRegex(definitions.InventoryError, "^definition inventory fields are unsupported$"):
+                self.capture(at_cap)
+            with self.assertRaisesRegex(definitions.InventoryError, "^definition inventory JSON refused$"):
+                self.capture(over)
+        padded = self.payload[:-1]+b" "*(512*1024-len(self.payload))+b"\n"
+        self.assertEqual(len(padded), 512*1024)
+        with self.assertRaisesRegex(definitions.InventoryError, "^definition inventory encoding is noncanonical$"):
+            self.capture(padded)
+        with self.assertRaisesRegex(definitions.InventoryError, "^definition inventory JSON refused$"):
+            self.capture(padded+b" ")
 
-    def test_core_import_and_computation_acquire_no_host_backend(self):
-        name = "ver35_definitions_pure_import"
-        specification = importlib.util.spec_from_file_location(name, definitions.__file__)
-        module = importlib.util.module_from_spec(specification)
-        self.addCleanup(sys.modules.pop, name, None)
-        sys.modules[name] = module
-        with patch("pathlib.Path.resolve", side_effect=AssertionError("no host resolve")), patch(
-            "os.open", side_effect=AssertionError("no file")
-        ), patch("builtins.open", side_effect=AssertionError("no file")), patch("subprocess.Popen", side_effect=AssertionError("no process")):
-            specification.loader.exec_module(module)
-            self.assertEqual(module.decode_inventory(self.payload, profile="fixed-fixture").describe()["definition_count"], 32)
+    def test_closed_byte_api_has_no_provider_hooks_or_object_callbacks(self):
+        class Trap:
+            def __len__(self):
+                raise AssertionError("caller length callback")
+
+            def __bytes__(self):
+                raise AssertionError("caller bytes callback")
+
+        for value in (Trap(), memoryview(self.payload), True):
+            with self.assertRaisesRegex(definitions.InventoryError, "^definition inventory JSON refused$"):
+                definitions.decode_inventory(value, profile="fixed-fixture")
+        for key in ("provider", "backend", "parser", "source", "environment", "max_bytes", "max_definitions"):
+            with self.assertRaises(TypeError):
+                definitions.decode_inventory(self.payload, profile="fixed-fixture", **{key: object()})
 
     def test_explicit_cli_emits_only_metadata_or_fixed_refusal(self):
-        with tempfile.TemporaryDirectory() as directory:
+        # Explicit fixed child argv exercises the actual entrypoint without
+        # replacing process-global streams, sys.argv or another module's reader.
+        with tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parent) as directory:
             path = Path(directory) / "inventory.json"
             path.write_bytes(self.payload)
             args = ["--input", str(path), "--profile", "fixed-fixture"]
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                self.assertEqual(cli.main(args), 0)
-            self.assertNotIn(directory, output.getvalue())
-            self.assertNotIn('"definitions"', output.getvalue())
+
+            def invoke(arguments):
+                result = subprocess.run([sys.executable, "-I", "-S", "-B", cli.__file__, *arguments],
+                                        cwd=directory, capture_output=True, timeout=10, check=False)
+                self.assertEqual(result.stderr, b"")
+                self.assertLessEqual(len(result.stdout), 4096)
+                self.assertNotIn(directory.encode(), result.stdout)
+                self.assertNotIn(b'"definitions"', result.stdout)
+                self.assertNotIn(b"inert-private", result.stdout)
+                return result.returncode, json.loads(result.stdout)
+
+            status, report = invoke(args)
+            self.assertEqual(status, 0)
+            self.assertEqual(report["definition_count"], 32)
+            self.assertEqual(report["eligibility"], "not-evaluated")
             path.write_bytes(b"inert-private-invalid-marker")
-            output = io.StringIO()
-            with contextlib.redirect_stdout(output):
-                self.assertEqual(cli.main(args), 1)
-            self.assertNotIn("inert-private", output.getvalue())
-            self.assertNotIn(directory, output.getvalue())
-            with patch.object(cli, "_read_identity", side_effect=AssertionError("profile before host read")), contextlib.redirect_stdout(io.StringIO()):
-                self.assertEqual(cli.main(["--input", str(path), "--profile", "unknown"]), 1)
+            status, report = invoke(args)
+            self.assertEqual(status, 1)
+            self.assertEqual(report["reason"], "definition inventory JSON refused")
+            absent = Path(directory)/"absent.json"
+            status, report = invoke(["--input", str(absent), "--profile", "unknown"])
+            self.assertEqual(status, 1)
+            self.assertEqual(report["reason"], "expected inventory profile is unsupported")
+            path.write_bytes(b"x"*(512*1024+1))
+            status, report = invoke(args)
+            self.assertEqual(status, 1)
+            self.assertEqual(report["reason"], "definition inventory input refused")
+            status, report = invoke(["--input", directory, "--profile", "fixed-fixture"])
+            self.assertEqual(status, 1)
+            self.assertEqual(report["reason"], "definition inventory input refused")
             path.unlink()
-            with patch.object(sys, "argv", [cli.__file__, *args]), contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as error:
-                runpy.run_path(cli.__file__, run_name="__main__")
-            self.assertEqual(error.exception.code, 1)
+            status, report = invoke(args)
+            self.assertEqual(status, 1)
+            self.assertEqual(report["reason"], "definition inventory input refused")
 
 
 if __name__ == "__main__":
