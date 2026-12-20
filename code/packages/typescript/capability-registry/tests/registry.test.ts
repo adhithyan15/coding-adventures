@@ -77,7 +77,7 @@ test("real snapshot8MiB and request64KiB ceilings plus zero snapshots stay disti
 });
 
 test("constructor and issuer require primitive exact arguments and supported native storage", () => {
-  const good = [bytes(1), "input", 1, 2, 2];
+  const good: unknown[] = [bytes(1), "input", 1, 2, 2];
   for (const args of [[], good.slice(0, 4), [...good, true]]) {
     refuses(() => Reflect.apply(createMemorySnapshotIssuer, undefined, args), "InvalidRequest");
   }
@@ -130,6 +130,8 @@ test("bindings, receiver identity and independent cursors cannot be cloned or wi
   const ar = port(a), br = port(b);
   await data(ar.read(1), [1], false); await data(ar.read(1), [2], false); await data(br.read(1), [1], false);
   assert.equal(verifySnapshotReadHandle(a.handle, b.binding), undefined);
+  const foreign = createMemorySnapshotIssuer(bytes(1, 2, 3), "input", 1, 1, 1).issue(1, 1, 1);
+  assert.equal(verifySnapshotReadHandle(a.handle, foreign.binding), undefined);
   let calls = 0;
   const lookalike = Object.create(null, { read: { get() { calls++; throw new Error("forged"); } } });
   for (const handle of [null, 1, "input", {}, lookalike, Object.assign({}, a.handle),
@@ -146,6 +148,38 @@ test("bindings, receiver identity and independent cursors cannot be cloned or wi
   assert.deepEqual(await Reflect.apply(ar.read, b.handle, [1]), { kind: "error", error: "Denied" });
   assert.deepEqual(await Reflect.apply(ar.close, {}, []), { kind: "error", error: "Denied" });
   await ar.close(); await data(br.read(1), [2], false);
+});
+
+test("actual4096 attempts and byte balances debit sticky EOF without repeated provider work", async () => {
+  const calls = controlled("normal");
+  const issuer = createTrustedSnapshotIssuer(bytes(), "empty", 1, 4097, 4096, calls.factory);
+  const reader = port(issuer.issue(1, 4097, 4096));
+  for (let i = 0; i < 4096; i++) await data(reader.read(1), [], true);
+  assert.deepEqual(await reader.read(1), { kind: "error", error: "BudgetExceeded" });
+  assert.equal(calls.calls.reads.length, 1);
+  const oneByte = port(createMemorySnapshotIssuer(bytes(), "empty", 1, 1, 2).issue(1, 1, 2));
+  await data(oneByte.read(1), [], true);
+  assert.deepEqual(await oneByte.read(1), { kind: "error", error: "BudgetExceeded" });
+});
+
+test("post-allocation reader construction failure retains allocations and fixed diagnostics", () => {
+  let constructions = 0;
+  const issuer = createTrustedSnapshotIssuer(bytes(1), "input", 1, 1, 1, () => ({
+    newReader() { constructions++; throw new Error("owned construction failure"); },
+  }));
+  refuses(() => issuer.issue(1, 1, 1), "Io");
+  refuses(() => issuer.issue(1, 1, 1), "BudgetExceeded");
+  assert.equal(constructions, 1);
+});
+
+test("invalid method arguments refuse before source work or budget changes", async () => {
+  const f = fixture("normal", 8, 1);
+  for (const args of [[], [0], [-0], [1.5], [Infinity], ["1"], [new Number(1)], [9], [1, 2]]) {
+    assert.deepEqual(await Reflect.apply(f.reader.read, f.pair.handle, args), { kind: "error", error: "InvalidRequest" });
+  }
+  assert.equal(f.calls.reads.length, 0);
+  await data(f.reader.read(8), [1, 2, 3, 4, 5], true);
+  assert.deepEqual(await f.reader.read(1), { kind: "error", error: "BudgetExceeded" });
 });
 
 test("positive short reads reserve requested work, EOF is explicit and provider errors are terminal", async () => {
