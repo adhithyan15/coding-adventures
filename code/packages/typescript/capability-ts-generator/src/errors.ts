@@ -1,5 +1,5 @@
 /** Fixed diagnostics are independent of caller text and native exception data. */
-export type DataErrorCode = "input" | "catalog" | "manifest";
+export type DataErrorCode = "input" | "catalog" | "manifest" | "generated" | "drift";
 
 export class CapabilityDataError extends Error {
   constructor(readonly code: DataErrorCode) {
