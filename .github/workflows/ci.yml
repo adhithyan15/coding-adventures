@@ -953,7 +953,7 @@ jobs:
 
       - name: Set up Gradle for build-tool conformance
         if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
 
@@ -1084,9 +1084,11 @@ jobs:
   # here lets `build` start as soon as the plan is ready.
   #
   # The job itself stays unconditional, because several of these checks are
-  # genuinely repo-wide invariants (package parity is computed from `git
-  # ls-files` across every language bucket, so any package added or renamed
-  # anywhere changes the answer). What IS gated is the expensive minority: two
+  # genuinely repo-wide invariants (portfolio aggregates are computed from
+  # `git ls-files` across every language bucket, so any package added or
+  # renamed anywhere changes the answer). Package parity is deliberately
+  # not one of them: it is tracked in GitHub Issues, not gated here. What
+  # IS gated is the expensive minority: two
   # cargo builds, a cgroup-scoped provenance verification, the build-tool
   # conformance corpus, and the capability-cage Go/Rust suites. On a change that
   # touches none of them this job does about a minute of cheap Python instead of
@@ -1135,7 +1137,7 @@ jobs:
 
       - name: Set up Gradle for native build-tool contract consumers
         if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Set up Dart for native build-tool contract consumers
         if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
@@ -1447,9 +1449,9 @@ jobs:
           # independent reference.
           python3 code/scripts/fuzz_conformance.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_fuzz_conformance.py'
-          # rng spec v2: the shared corpus and its independent reference.
-          python3 code/scripts/rng_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_rng_conformance.py'
+          # rng spec v2 conformance runs at package level from python/rng's
+          # BUILD files; the build tool selects that package when the rng-v1
+          # corpus, the validator, or its tests change (issue #21974).
           python3 code/scripts/starlark_opcode_provider_conformance.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_starlark_opcode_provider_conformance.py'
           python3 code/scripts/compiler_ir_conformance.py
@@ -1512,7 +1514,11 @@ jobs:
           # this list before, which is how two deploy workflows drifted back to
           # refreshing the apt index by hand without anything going red.
           python3 -m unittest discover -s code/scripts/tests -p 'test_apt_install.py'
-          python3 code/scripts/package_parity_report.py --format json --fail-on-collisions > /tmp/package-parity-report.json
+          # Package parity is not a CI gate. The repo does not have full
+          # cross-language parity, and checking the whole tree on every PR
+          # only re-proves that. Parity gaps are tracked in GitHub Issues;
+          # code/scripts/package_parity_report.py remains an on-demand
+          # report tool for refreshing those issues.
 
       # The cgroup lifecycle (mkdir, chown, trap, cleanup) must stay inside one
       # step: `trap ... EXIT` does not survive across steps, and an orphaned
@@ -1749,7 +1755,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1815,7 +1821,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1881,7 +1887,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1954,7 +1960,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1991,7 +1997,7 @@ jobs:
           filter: blob:none
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -3003,7 +3009,7 @@ jobs:
 
       - name: Set up Gradle
         if: needs.detect.outputs.needs_mosaic_compose_runtime == 'true'
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Set up Android SDK
         if: needs.detect.outputs.needs_mosaic_compose_runtime == 'true'
@@ -4765,7 +4771,7 @@ jobs:
       - name: Set up Ruby
         if: needs.detect.outputs.needs_ruby == 'true'
         id: setup-ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -5387,7 +5393,7 @@ jobs:
 
       - name: Set up Gradle
         if: needs.detect.outputs.needs_java == 'true' || needs.detect.outputs.needs_kotlin == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || (needs.detect.outputs.needs_mosaic_compose_runtime == 'true' && runner.os == 'Linux')
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Disable long-lived Gradle services on Windows CI
         if: (needs.detect.outputs.needs_java == 'true' || needs.detect.outputs.needs_kotlin == 'true' || needs.detect.outputs.needs_venture_windows == 'true') && runner.os == 'Windows'
