@@ -63,6 +63,28 @@ capability receipt. Retained producer metadata and pinned public source do not
 establish that exact producer binary was built from that source. Preserve this
 binding uncertainty even if format behavior appears consistent.
 
+## Finite diagnostic outcome, with details private
+
+The bounded original-byte witness inspection completed under unchanged reviewed
+parser blobs. It retained serialized counter-term offsets/words, all definition
+observations/reachability and documented metadata-slot decisions privately.
+Selection did not remove the operator uncertainty. Missing observations were
+outside serialized region-root reachability; operator-free dependency structure
+was checked separately without inventing operators. The strict graph result
+remains REFUSED. No production code or admission policy changed.
+
+These observations distinguish the scope of the refusal, not the exact reason
+the producer emitted those definitions or an authenticated compiler-source
+binding. Reader slots also do not establish the semantic exported function
+universe. Detailed raw positions/populations/identities remain private.
+
+A separately named rooted-data projection may be useful only if it preserves
+ALL original definitions/indices and explicit unknown/unreachable dispositions,
+keeps global observed-operator agreement and bounded acyclicity, and validates
+the serialized-root closure without defaults. It would remain partial data,
+with the existing strict refusal and all qualification unknowns preserved.
+Log/spec/review that work separately before code; this research does not adopt it.
+
 ## Outcome and follow-up decision
 
 Determine whether missing observations occur in selected/unselected records,
