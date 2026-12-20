@@ -74,7 +74,8 @@ test("whole source headers escape controls, line separators and directive/commen
 
 test("exact byte drift and real generated-input caps keep stale and orphan-shaped bytes refused", () => {
   const m = encode(manifest()); const c = encode(catalog()); const expected = emitSnapshotReadTypes(m, c).artifact.content;
-  for (const changed of [expected + "\n", expected.replace("read(", "write("), "src/other.ts", "{}", "export {};\n"]) {
+  for (const changed of [expected + "\n", expected.replace("read(", "write("), expected.replace("read(", "drop("),
+    "src/other.ts", "{}", "export {};\n"]) {
     refuses(() => requireSnapshotReadTypes(m, c, bytes(changed)), "drift");
   }
   const padded = expected + " ".repeat(65536 - expected.length);

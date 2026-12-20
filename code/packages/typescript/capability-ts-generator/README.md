@@ -1,9 +1,10 @@
-# Capability TypeScript Generator — catalog DATA receiver
+# Capability TypeScript Generator — DATA admission and partial types
 
-This first D21c slice admits bounded operation-catalog and schema-v1 requirement
+D21c admits bounded operation-catalog and schema-v1 requirement
 bytes. It emits frozen data with authorization/eligibility `not-evaluated`.
-Executable generation, drift/closure checking, sealed bindings and providers
-are not implemented here. No package is qualified for publication.
+D21d additionally emits narrow erased type declarations and checks their exact
+bytes. Executable guards, closure/CI identity checking, sealed bindings and
+providers are not implemented here. No package is qualified for publication.
 
 ```typescript
 import { decodeOperationCatalog, admitReadRequirement } from "@coding-adventures/capability-ts-generator";
@@ -46,3 +47,28 @@ beyond the actual exercised host is implied. See [D21c](../../../specs/D21c-snap
 and [D21b](../../../specs/D21b-single-snapshot-reader-adoption.md). Follow-ups:
 #22032 generation, #22033 bindings and #22034 separate codec consumer. Native,
 browser, complete-effect, source/origin/runtime and F13 checks remain blockers.
+
+## Partial snapshot type artifacts
+
+`emitSnapshotReadTypes(manifestBytes, catalogBytes)` returns one frozen
+`types-only-data` artifact at `src/capabilities.generated.ts`. Its metadata says
+`runtimeGuard: unavailable` and keeps authorization/eligibility unevaluated.
+`requireSnapshotReadTypes(manifestBytes, catalogBytes, actualGeneratedBytes)`
+refuses any byte difference. The document cap remains 16 KiB; supplied generated
+bytes have their separate fixed 64 KiB cap and the same native byte/ordinary
+buffer checks. There is no caller-controlled output path, limit or provider.
+
+The file exposes only branded readonly read/close types and the declared
+resource bag. The private nominal brand is a compile-time hint, defeated by a
+cast; it is not a sealed runtime handle. Canonical input strings are safely
+ASCII-escaped inside single-line comments. They bind canonical meaning rather
+than original raw input bytes or authenticated generator/source identity.
+Future shared source/build/CI closure and real guards remain #22032 work.
+
+Tests use the pinned compiler on owned temporary sources: positive usage,
+meaningful forbidden-operation/brand/readonly controls, a genuinely failing
+compiler negative control, and erased JS containing only an empty module marker.
+No generated JavaScript is executed. The output-size guard is defensive under
+the admitted v1 fields; actual 64 KiB/+1 supplied-artifact tests do not claim a
+complete valid maximum generated source. See [D21d](../../../specs/D21d-snapshot-read-type-artifacts.md)
+and #22036. This partial formatter does not close #22032 or qualify a package.
