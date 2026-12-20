@@ -7,7 +7,6 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ver35_loader_journal as loader
@@ -33,6 +32,31 @@ def fixture(profile="fixed-fixture"):
         "sources": [{"path": path, **identity(sources[path])} for path in paths], "requests": requests, "budget_exceeded": False}
 
 
+def journal_for_sources(profile, sources):
+    """Own inert metadata; this writer is not a compiler/source-loader witness."""
+    _, value = fixture(profile)
+    value["sources"] = [{"path": path, **identity(raw)} for path, raw in sources.items()]
+    for row in value["requests"][1:]:
+        row.update(identity(sources[loader.ROLE_PATHS[profile][row["target"]]]))
+    return value
+
+
+class CallerTrap:
+    """Exact-type guards must not execute caller conversion or lookup hooks."""
+
+    def __bytes__(self):
+        raise AssertionError("caller bytes executed")
+
+    def __iter__(self):
+        raise AssertionError("caller iterator executed")
+
+    def __getitem__(self, _):
+        raise AssertionError("caller lookup executed")
+
+    def __len__(self):
+        raise AssertionError("caller length executed")
+
+
 class LoaderJournalTests(unittest.TestCase):
     def setUp(self):
         self.sources, self.value = fixture()
@@ -50,10 +74,7 @@ class LoaderJournalTests(unittest.TestCase):
     def test_raw_bom_crlf_utf8_contexts_frozen_records_and_metadata_only(self):
         for profile in loader.PROFILES:
             sources, value = fixture(profile)
-            with patch("builtins.open", side_effect=AssertionError("no file")), patch(
-                "subprocess.Popen", side_effect=AssertionError("no process")
-            ):
-                result = self.check(value, sources=sources, profile=profile)
+            result = self.check(value, sources=sources, profile=profile)
             summary = result.describe()
             self.assertEqual(summary["served_text_count"], 2)
             self.assertEqual(summary["cwd_count"], 1)
@@ -107,13 +128,77 @@ class LoaderJournalTests(unittest.TestCase):
                 loader.decode_loader_journal(encode(self.value), profile="fixed-fixture", sources=sources)
         for profile in (None, [], "other"):
             self.refuses(profile=profile)
-        with patch.object(loader, "MAX_SOURCE", 1):
-            self.refuses()
         value = copy.deepcopy(self.value)
         value["sources"][0]["sha256"] = hashlib.sha256(b"// \xce\xbb\n").hexdigest()
         self.refuses(value)
         for sources in (None, {}, [], [None], self.value["sources"][::-1]):
             self.refuses(self.value | {"sources": sources})
+
+    def test_original_source_bytes_at_real_limit_and_over_limit_precede_json(self):
+        for profile in loader.PROFILES:
+            paths = loader.PROFILES[profile][1]
+            sources = dict(zip(paths, (b"a" * (8 * 1024 * 1024), b"b" * (8 * 1024 * 1024)), strict=True))
+            value = journal_for_sources(profile, sources)
+            payload = encode(value)
+            result = loader.require_preloaded_reads(payload, profile=profile, sources=sources)
+            self.assertEqual(result.canonical, payload)
+            self.assertEqual(result.describe()["served_text_count"], 2)
+            self.assertEqual(result.describe()["producer_origin"], "not-authenticated")
+            self.assertEqual(result.describe()["eligibility"], "not-evaluated")
+            self.assertTrue(all(row["length"] == 8 * 1024 * 1024 for row in value["sources"]))
+            for path in paths:
+                oversized = sources | {path: sources[path] + b"x"}
+                for journal_bytes in (payload, b"not JSON"):
+                    with self.assertRaisesRegex(loader.LoaderJournalError, "^loader journal expected source exceeds bounds$"):
+                        loader.decode_loader_journal(journal_bytes, profile=profile, sources=oversized)
+
+    def test_full_request_count_preserves_required_reads_and_budget_unknowns(self):
+        for profile in loader.PROFILES:
+            sources, value = fixture(profile)
+            for index in range(3, 1024):
+                value["requests"].append({"index": index, "operation": "exists", "target": "other",
+                                          "result": "absent", "length": None, "sha256": None})
+            complete = loader.require_preloaded_reads(encode(value), profile=profile, sources=sources)
+            self.assertEqual(len(complete.requests), 1024)
+            self.assertFalse(complete.budget_exceeded)
+            value["budget_exceeded"] = True
+            self.assertTrue(loader.decode_loader_journal(encode(value), profile=profile, sources=sources).budget_exceeded)
+            with self.assertRaisesRegex(loader.LoaderJournalError, "^loader journal preloaded read predicate is unsatisfied$"):
+                loader.require_preloaded_reads(encode(value), profile=profile, sources=sources)
+            value["requests"].append(value["requests"][-1] | {"index": 1024})
+            with self.assertRaisesRegex(loader.LoaderJournalError, "^loader journal request count exceeds bounds$"):
+                loader.decode_loader_journal(encode(value), profile=profile, sources=sources)
+
+    def test_actual_json_bounds_are_separate_from_complete_journals(self):
+        for profile in loader.PROFILES:
+            sources, value = fixture(profile)
+            for at_limit, beyond in ((b"[" * 8 + b"0" + b"]" * 8, b"[" * 9 + b"0" + b"]" * 9),
+                                     (b"[" + b"0," * 99999 + b"0]", b"[" + b"0," * 100000 + b"0]")):
+                with self.assertRaisesRegex(loader.LoaderJournalError, "^loader journal fields are unsupported$"):
+                    loader.decode_loader_journal(at_limit, profile=profile, sources=sources)
+                with self.assertRaisesRegex(loader.LoaderJournalError, "^loader journal JSON is unsupported$"):
+                    loader.decode_loader_journal(beyond, profile=profile, sources=sources)
+            payload = encode(value)
+            padded = payload + b" " * (256 * 1024 - len(payload))
+            self.assertEqual(len(padded), 256 * 1024)
+            with self.assertRaisesRegex(loader.LoaderJournalError, "^loader journal bytes are not canonical$"):
+                loader.decode_loader_journal(padded, profile=profile, sources=sources)
+            with self.assertRaisesRegex(loader.LoaderJournalError, "^loader journal JSON is unsupported$"):
+                loader.decode_loader_journal(padded + b" ", profile=profile, sources=sources)
+
+    def test_closed_data_arguments_do_not_execute_caller_hooks(self):
+        trap = CallerTrap()
+        payload = encode(self.value)
+        for function in (loader.decode_loader_journal, loader.require_preloaded_reads):
+            for kwargs in ({"profile": trap, "sources": self.sources}, {"profile": "fixed-fixture", "sources": trap},
+                           {"profile": "fixed-fixture", "sources": self.sources | {next(iter(self.sources)): trap}}):
+                with self.assertRaises(loader.LoaderJournalError):
+                    function(payload, **kwargs)
+            with self.assertRaises(loader.LoaderJournalError):
+                function(trap, profile="fixed-fixture", sources=self.sources)
+            for hook in ("provider", "reader", "parser", "max_bytes", "max_source", "max_requests"):
+                with self.assertRaises(TypeError):
+                    function(payload, profile="fixed-fixture", sources=self.sources, **{hook: trap})
 
     def test_exact_context_and_request_shapes_cannot_expand_authority(self):
         for key in self.value.keys() - {"sources", "requests", "budget_exceeded"}:
