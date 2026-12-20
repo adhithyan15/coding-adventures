@@ -216,3 +216,22 @@ confirm C#/F#26 and Swift's complete15-case repository set. The three native
 files retain exactly two unchanged legacyCS1 environment-mutation findings,
 with zero new findings and no allowance changes. Docs/3021lessons/whitespace
 pass; actual new-head .NET/Swift execution remains pending native CI.
+
+## Positive native-candidate domain repair before fixture change
+
+Current ae6401e077258c44f1980e0cb7f344dab8e49230 Linux job156385269562
+reaches the new corpus case after the count fix and rejects its outside-code
+lookalike at C# ValidateCandidate/SourceHashing.cs:994. That receiver deliberately
+validates code/ repository candidates before eligibility, with only its existing
+declared root Cargo-config exception. This is a fixture premise error, not
+permission to broaden a production validator.
+
+Change only that new case's inert excluded path from nested/code/specs/... to
+code/nested/code/specs/..., preserving all other candidate/body/expected/limit
+bytes and the boundary pin. Keep the Go raw-Git selector's independent
+nested/code/... negative unchanged: its raw-path input domain is different.
+No production behavior, count, metadata policy, source authorization or runtime
+grant changes. Verify all positive fixture paths against existing native domain,
+rerun affected model/Go controls, and repeat exact-head independent review before
+one normal push. .NET/Swift still need actual fresh native CI. #22076 tracks
+common positive-case domain validation separately from #22074 inventories.
