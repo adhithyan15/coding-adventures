@@ -30,11 +30,14 @@ one byte per virtual-file index and two per expression. Earlier64KiB per-body,
 1MiB aggregate body and4096-record bounds remain unchanged.
 
 Use the function link's shared filename group and a representative module's
-identical encoded table. Version7's initial label is CWD, outside the filename
-index space: each virtual-file index must be smaller than labels-minus-one,
-selecting label[index+1]. Preserve duplicate/ordered virtual entries; do not
-join paths, acquire a source, grant a handle or infer file existence. A table
-with only CWD can support zero virtual files, not a positive index.
+identical encoded table. Version7 RETAINS the initial CWD at raw table index0:
+Reader.cpp154–168/1375–1378/403–412 passes/selects the complete table without
+rebasing. Preserve raw index I and select label[I]; require I<len(labels).
+This narrow profile explicitly refuses I==0 (CWD), rather than shifting later
+indices down. Thus table[CWD,first,last] maps raw1 to first and raw2 to last;
+raw0 is unsupported and raw3 is out of range. Preserve duplicate/ordered virtual
+entries; do not join paths, acquire a source, grant a handle or infer existence.
+A table with only CWD supports zero virtual files but no admitted index.
 
 Each expression has exactly two canonical unsigned32 counter words. Low two
 bits:0 zero,1 direct counter reference,2 subtract-expression reference,3 add-
@@ -63,8 +66,9 @@ terms. Fresh descriptions identify original/prefix/tail scopes, counts, indices
 and exact uint32 words/kinds/references/tags without plaintext labels. Errors
 have fixed text without paths, labels, hashes, input values or sizes.
 
-Independent byte fixtures cover zero/multiple tables, CWD exclusion and last
-valid/first-invalid filename indices, private labels, canonical/truncated/
+Independent byte fixtures cover zero/multiple tables, literal raw1/raw2/CWD0/
+out-of-range3 controls and last valid/first-invalid full-table indices, private
+labels, canonical/truncated/
 overflow integers, true uint32 counter maximum/+1, canonical zero, add/subtract,
 forward/self and out-of-range expression references. Exercise real per-record/
 aggregate and combined maxima with4096 raw records inside unchanged earlier
