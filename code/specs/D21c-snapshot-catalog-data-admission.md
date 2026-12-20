@@ -183,3 +183,19 @@ attached PR and protected squash auto-merge. Native required gates, actual merge
 verification, remote archive reachability and clean OWNED checkout cleanup
 remain completion requirements. No catalog admission is capability certification,
 runtime adoption, source/CI authenticity, F8 qualification or publication.
+
+Actual standalone delivery observations: six complete Node groups/zero skips,
+100%library lines/functions and99.46%branches;28targeted taxonomy/TypeScript
+metadata tests pass. The actual shared catalog validates against its schema and
+corresponds through the real pure receiver; a changed action refuses. Fresh
+inventory becomes547projects/203standalone emitters/203isolated emitters/
+559compiler locks with zero issues; the only four count edits equal the original
+reviewed test bytes. Four TS paths have zero scoped policy findings; the touched
+Python test retains its one unchanged baseline finding. Ruff/docs/3001lessons/
+whitespace pass; all24copied blobs and the original normative spec prefix match.
+
+A fresh main-source Go build-tool binary ran only the explicit dry-run metadata
+plan: exit0/stderr0,6457discovered packages, exactly this one TypeScript package
+affected. No BUILD recipe was executed by that check. This records discovery,
+not runtime/toolchain qualification. All existing main schemas/auditor/Go/CI
+behavior stays unchanged. Fresh origin/main remains the stated766907baseline.
