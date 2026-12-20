@@ -122,13 +122,18 @@ consumer-bound assembly module. It accepts no verifier callback, bypass flag,
 origin string, parent grant or caller-selected expected-binding argument.
 A token from another binding with the same label must fail this guard.
 
-The trusted program boundary creates the binding before handing the capability
-bag to the library. Its read-only generated context exports only that binding
-reference; it cannot mint. The library guard imports that fixed context and the
-registry's read-only entrypoint. Only the selected composition root may reach
-mint/issuer/provider constructors. Exact source paths, exports and generated
-module protocol require the #22032 implementation contract and closure check;
-until they exist, no generated runtime guard is activated or called qualified.
+The trusted program boundary creates the binding before library use.
+[D21i](D21i-generated-snapshot-guard-context.md) refines the proposed context
+linkage: a pure generated per-instance identity is registered exactly once to
+the actual sealed pair by its authorized issuer, inside the existing registry.
+The guard captures that context and uses only read-only verification to obtain
+the expected private binding. Constructing an unregistered context grants nothing.
+This replaces a direct binding-reference/program-module import without importing
+issuer construction into the library. No caller verifier or expected-binding
+option is introduced. Both contracts remain proposed until their exact API,
+generator format and actual source/compiled closure checks are implemented.
+Only the selected composition root may reach mint/issuer/provider constructors;
+no generated runtime guard is activated or called qualified by these documents.
 
 D21b's no-global rule supersedes D21a's proposed Symbol.for duplicate sentinel
 for this profile. Each loaded registry instance has independent private state;
