@@ -176,10 +176,10 @@ EXPECTED_INPUT_IDENTITIES = {
         "git_blob": "403b146de2e53a441117b62a317eadea0d474045",
     },
     "code/packages/rust/Cargo.toml": {
-        "git_blob": "6ee996e4c53a7d338a15b3bfdb9d64b8f8e9e55e",
+        "git_blob": "add3a64e3e5276f55580b5ee07f07892d89852b8",
     },
     "code/packages/rust/Cargo.lock": {
-        "git_blob": "7f2f840fd0181ebaeffbe95a5928cc4dd348fd71",
+        "git_blob": "a5f565032d60ffa8123827845470d52df0acbf34",
     },
     "code/packages/rust/regex-engine/Cargo.toml": {
         "git_blob": "1a63365d36311fa7885ccc88be1c8962c5b34cc9",
