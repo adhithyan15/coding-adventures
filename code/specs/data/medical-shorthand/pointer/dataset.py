@@ -49,10 +49,13 @@ def compose(bank: list[dict], split: str, index: int, seed: int, maximum_bytes: 
     for source in chosen:
         checked_record(source)
         clause = source["text"]
-        if rng.randrange(5) == 0:
-            clause = clause.upper()
-        elif rng.randrange(5) == 0:
-            clause = clause.lower()
+        # Case can carry meaning (e.g. mM, mm, gene symbols). A generic
+        # compositor must preserve it unless the source explicitly permits it.
+        if source.get("case_invariant") is True:
+            if rng.randrange(5) == 0:
+                clause = clause.upper()
+            elif rng.randrange(5) == 0:
+                clause = clause.lower()
         # Only one full-clause item is admitted from this rendering tier.
         if len(source["items"]) != 1 or (source["items"][0]["start"], source["items"][0]["end"]) != (0, len(source["text"].encode())):
             raise core.Invalid("composition requires one fully anchored clause")

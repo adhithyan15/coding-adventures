@@ -24,7 +24,7 @@ from . import dataset as data
 from .clinical_specs import screen, specification
 from .network import Config, encode, forward, initialize, loss, parameter_count
 
-PINNED_CODE = ("contract.py", "dataset.py", "clinical_specs.py", "network.py", "experiment.py", "warmstart.py", "repair.py")
+PINNED_CODE = ("contract.py", "dataset.py", "clinical_specs.py", "network.py", "experiment.py", "warmstart.py", "repair.py", "model_assets.py")
 
 
 def code_identity():
@@ -108,8 +108,12 @@ def save_student(root: Path, parameters: dict, config: Config, vocabulary: dict,
 
 
 def load_student(root: Path) -> tuple[dict, Config, dict, dict]:
+    return load_student_bytes(read(root / "manifest.json"), read(root / "weights.npz"))
+
+
+def load_student_bytes(manifest_raw: bytes, raw: bytes) -> tuple[dict, Config, dict, dict]:
     check_loaded_code()
-    manifest = json.loads(read(root / "manifest.json"))
+    manifest = json.loads(manifest_raw)
     if (manifest.get("version") != 1 or manifest.get("architecture") != "byte-transformer-factorized-bio"
             or set(manifest) != {"version", "architecture", "config", "schema", "weights_sha256", "parameter_count", "training"}):
         raise core.Invalid("unsupported student manifest")
@@ -119,7 +123,6 @@ def load_student(root: Path) -> tuple[dict, Config, dict, dict]:
     c.check_schema(vocabulary)
     if parameter_count(config, vocabulary) * 4 > 32 * 1024 * 1024:
         raise core.Invalid("architecture exceeds the numeric allocation budget")
-    raw = read(root / "weights.npz")
     if core.digest(raw) != manifest["weights_sha256"]:
         raise core.Invalid("student weights changed")
     # Inspect archive sizes BEFORE NumPy allocates arrays from untrusted headers.
@@ -257,6 +260,7 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
                 "devices": [str(d) for d in jax.devices()], "dev": dev_results, "test": test_result,
                 "interpretation": "synthetic grouped holdout; not real clinical accuracy"}
     metadata["encoder_initialization"] = encoder or {"kind": "random"}
+    metadata["selected_threshold"] = chosen
     manifest = save_student(output, parameters, config, vocabulary, metadata)
     write_files(output, {"test-predictions.json": core.canonical(examples)})
     print(json.dumps({"parameter_count": manifest["parameter_count"], "test": test_result}), flush=True)

@@ -108,6 +108,11 @@ class ContractTests(unittest.TestCase):
 
 
 class DataTests(unittest.TestCase):
+    def test_case_sensitive_units_are_preserved_by_default(self):
+        row = record("mM MM mm")
+        for index in range(20):
+            self.assertEqual(d.compose([row], row["split"], index, 117)["text"], row["text"])
+
     def test_semantic_family_split_is_style_invariant(self):
         for i in range(128):
             a, b = clinical.specification(i, 117), clinical.specification(i + 128, 117)

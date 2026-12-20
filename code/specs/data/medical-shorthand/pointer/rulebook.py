@@ -34,7 +34,7 @@ def variables(value: dict) -> set[str]:
 
 def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
     expected = {"name", "specialty", "revision", "applicability", "signatures", "rules", "queries"}
-    if not isinstance(spec, dict) or set(spec) - {"vocabulary", "relation_domains"} != expected:
+    if not isinstance(spec, dict) or set(spec) - {"vocabulary", "relation_domains", "inputs"} != expected:
         raise core.Invalid("unsupported rulebook specification")
     vocabulary = spec.get("vocabulary")
     if vocabulary is not None:
@@ -55,6 +55,10 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
                 or (name in RESERVED and RESERVED[name] != arity)):
             raise core.Invalid("invalid or conflicting signature")
     signatures = RESERVED | signatures
+    inputs = spec.get("inputs")
+    if inputs is not None and (not isinstance(inputs, list) or not inputs or inputs != sorted(set(inputs))
+                               or any(not isinstance(x, str) or x not in signatures for x in inputs)):
+        raise core.Invalid("invalid declared input interface")
     domains = spec.get("relation_domains", {})
     if not isinstance(domains, dict) or not set(domains) <= set(signatures) - set(RESERVED):
         raise core.Invalid("invalid finite output domains")
@@ -83,6 +87,8 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
         head = relation(rule["head"], signatures, prefix=prefix)
         if rule["head"]["predicate"] in RESERVED:
             raise core.Invalid("assets cannot manufacture case findings or override workflow predicates")
+        if inputs is not None and rule["head"]["predicate"] in inputs:
+            raise core.Invalid("rulebook cannot overwrite its declared inputs")
         if rule["head"]["predicate"] in domains:
             if any(value not in choices for value, choices in zip(rule["head"]["args"], domains[rule["head"]["predicate"]], strict=True)):
                 raise core.Invalid("finite-domain heads require declared literal outputs")
@@ -90,6 +96,8 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
         if not isinstance(body, list) or len(body) > 8:
             raise core.Invalid("rule body exceeds positive-Datalog interface")
         terms = [relation(term, signatures, prefix=prefix) for term in body]
+        if inputs is not None and any(term["predicate"] not in inputs for term in body):
+            raise core.Invalid("rule body exceeds its declared input interface")
         if vocabulary is not None:
             for term in body:
                 fields = (("subject", "predicate", "value", "polarity", "certainty", "time") if term["predicate"] == "finding"

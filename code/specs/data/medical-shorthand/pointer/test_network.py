@@ -112,6 +112,36 @@ class NetworkTests(unittest.TestCase):
             with self.assertRaises(core.Invalid):
                 e.load_student(root)
 
+    def test_readers_are_independent_typed_cas_assets(self):
+        from .assets import Store
+        from .model_assets import install_reader, load_reader
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            e.save_student(root / "model", self.parameters, self.config, self.vocabulary, {"fixture": True})
+            store = Store(root / "cas")
+            identity = install_reader(store, root / "model", "test_only")
+            loaded, config, vocabulary, _, package = load_reader(store, identity)
+            self.assertEqual(config, self.config)
+            self.assertEqual(vocabulary, self.vocabulary)
+            self.assertEqual(package["status"], "research_checkpoint")
+            for key in loaded:
+                np.testing.assert_array_equal(loaded[key], self.parameters[key])
+            with self.assertRaises(core.Invalid):
+                store.load(identity)
+
+    def test_existing_medical_encoder_is_copied_without_its_label_heads(self):
+        from .warmstart import transfer
+        checkpoint = Path(__file__).resolve().parents[2] / "adj106-pv-causality/extractor/weights/silver/extractor_v2silver_step4500.npz"
+        config = n.Config(width=128, layers=3, heads=4, feedforward=512, context=32, feedforward_bias=True)
+        initialized = n.initialize(config, self.vocabulary, 117)
+        parameters, meta = transfer(initialized, config, checkpoint)
+        self.assertGreater(meta["copied_parameters"], 600000)
+        np.testing.assert_array_equal(parameters["bio_w"], initialized["bio_w"])
+        self.assertFalse(np.array_equal(parameters["token"], initialized["token"]))
+        self.assertEqual(n.parameter_count(config, self.vocabulary), sum(v.size for v in parameters.values()))
+        with self.assertRaises(core.Invalid):
+            transfer(self.parameters, self.config, checkpoint)
+
 
 if __name__ == "__main__":
     unittest.main()

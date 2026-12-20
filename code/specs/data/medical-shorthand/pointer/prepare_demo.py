@@ -34,6 +34,7 @@ def prepare(root: Path, existing_asset: Path):
     base = {"name": "hepatorenal", "specialty": "infectious_disease", "revision": "v1",
             "vocabulary": vocabulary, "signatures": {"dose_review": 1},
             "relation_domains": {"dose_review": [["ceftriaxone"]]},
+            "inputs": ["finding"],
             "queries": [{"predicate": "dose_review", "args": ["$Drug"]}],
             "applicability": {"population": "restricted adult evidence-screening research interface",
                               "jurisdiction": "inherited US FDA label quotation",

@@ -30,7 +30,7 @@ queries or applicability. No arithmetic, quantities, negation-as-failure or code
 LOADED_AUTHOR_SHA256 = core.digest(read(Path(__file__)))
 
 
-def authoring_schema(base: dict):
+def authoring_schema(base: dict, source: bytes | None = None):
     if (not isinstance(base, dict) or "rules" in base or not isinstance(base.get("signatures"), dict)
             or not 1 <= len(base["signatures"]) <= 128):
         raise core.Invalid("invalid author interface")
@@ -80,9 +80,10 @@ def authoring_schema(base: dict):
                   "head": relation_schema(base["signatures"], head=True),
                   "when": {"type": "array", "maxItems": 8,
                            "items": relation_schema({name: arity for name, arity in signatures.items()
-                                                     if name in base["signatures"] or name in ("finding", "asked")})},
+                                                     if name in base.get("inputs", ("finding", "asked"))})},
                   "support": {"type": "object", "properties": {"source": {"type": "string", "const": "guideline"},
-                              "quote": {"type": "string"}, "occurrence": {"type": "integer", "const": 0}},
+                              "quote": ({"type": "string", "const": source.decode()} if source is not None else {"type": "string"}),
+                              "occurrence": {"type": "integer", "const": 0}},
                               "required": ["source", "quote", "occurrence"], "additionalProperties": False}},
                   "required": ["head", "when", "support"], "additionalProperties": False}}},
               "required": ["rules"], "additionalProperties": False}
@@ -91,7 +92,7 @@ def authoring_schema(base: dict):
 def draft(producer, source: bytes, base: dict, record_response=None) -> tuple[dict, str]:
     if len(source) > 4096 or len(core.canonical(base)) > 16384:
         raise core.Invalid("authoring request exceeds the local context budget")
-    schema = authoring_schema(base)
+    schema = authoring_schema(base, source)
     raw = producer.complete(PROMPT, json.dumps({"source": source.decode(), "interface": base}, sort_keys=True), schema, 1200)
     if record_response is not None:
         record_response(raw)
@@ -108,7 +109,7 @@ def author(root: Path, store: Store, model, source: bytes, base: dict, tests: li
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
     producer_identity = {**model.metadata, "prompt_sha256": core.digest(PROMPT.encode()),
                          "author_sha256": LOADED_AUTHOR_SHA256, "compiler": store.compiler,
-                         "schema_sha256": core.digest(core.canonical(authoring_schema(base)))}
+                         "schema_sha256": core.digest(core.canonical(authoring_schema(base, source)))}
     write_files(root, {"source.txt": source, "interface.json": core.canonical(base),
                        "tests.json": core.canonical(tests), "producer.json": core.canonical(producer_identity)})
     try:
