@@ -7,6 +7,9 @@ cargo test --locked -q -p lzw --doc
 cargo test --locked -q -p lzw --test hostile_headers --test decompression_cap --test decoder_memory --test encoder_cost --test decoder_equivalence
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check lzw
+REM CI-S16 at package level (issue #21974): see BUILD for why this scoped
+REM monkey-patch policy run lives here instead of the repo-wide metadata step.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/lzw
 set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --locked -q -p lzw --test warrant_evidence
 # Negative controls (WD-HARN1c): each line plants a fault (WARRANT_EVIDENCE_FAULT), aims the
 # generated test target at one cheap claim (WARRANT_EVIDENCE_FILTER) and hands the run to the
