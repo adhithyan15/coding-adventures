@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Add deterministic TCP regressions for pending-read exclusion, invalid Uint16 writes, idempotent close, and clean EOF.
 - Add standalone typed PROGRAM_BEGIN, PROGRAM_CHUNK, and PROGRAM_END payload
   codecs plus bounded chunk-size calculation. These payload codecs do not
   validate BVM1 modules or implement a session upload operation. The sizing
