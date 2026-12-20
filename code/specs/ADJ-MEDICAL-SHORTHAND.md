@@ -17,7 +17,7 @@ contract. Test fixtures are identified as fixtures, excluded from training.
 ## Interpretation contract
 
 Model output is one JSON object with `items` and `discards` arrays. Each item has
-`kind` (`fact`, `uncertainty`, `query`), `quote`, zero-based `occurrence`, `subject`,
+`kind` (`fact`, `uncertainty`, `query`), `quote`, optional zero-based `occurrence`, `subject`,
 `predicate`, `value`, `polarity`, `certainty` and `time`. Semantic identifiers are
 lowercase ADJ atoms; fixed structural labels constrain kind, polarity, certainty
 and time. No raw ADJ, rules, imports or arbitrary executable strings are accepted
@@ -26,13 +26,19 @@ An uncertainty cannot be upgraded to a certain observation. Explicitly denied
 and family-subject assertions remain distinct from positive patient assertions.
 
 Offsets are computed over the original bytes from exact quoted occurrences.
+Uniquely occurring quotes need no model-supplied occurrence count; an ambiguous
+repeated quote without an explicit occurrence is rejected. Constrained decoding
+binds kind and certainty together. A small explicit abbreviation glossary is
+part of the versioned pilot prompt, not a claim of open medical vocabulary
+accuracy. Validation feedback may request a bounded new extraction; every
+attempt is retained. No accepted model output is silently repaired by hand.
 Spans can overlap. Every uncovered non-layout span is retained as an explicit
 uninterpreted fragment and clarification need. Missing evidence is not negation.
 Discard entries require a nonempty reason; they remain in the record for review.
 Byte validity does not establish semantic entailment.
 
 The ADJ surface uses `finding(subject,predicate,value,polarity,certainty,time)`
-and `asked(subject,predicate,value)` relations. Uncertainty is a finding with
+and `asked(subject,predicate,value,polarity,time)` relations. Uncertainty is a finding with
 `possible` certainty, not the language's likelihood-ratio `uncertain` marker:
 that marker has different semantics. Model interpretations have `inferred`
 trust. Each emitted input assertion carries quote, byte offset and snapshot.
