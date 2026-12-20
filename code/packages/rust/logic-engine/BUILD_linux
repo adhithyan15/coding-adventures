@@ -8,6 +8,8 @@ cargo test --locked -q -p logic-engine --lib --test test_family_relations --test
 # Fail if the checked-in file drifted, rewrite the evidence manifest from a real
 # run, and prove each sabotage mode makes the exhaustive suites report `not ok`.
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check logic-engine
+# CI-S16 at package level (issue #21974): see BUILD.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/logic-engine
 WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --locked -q -p logic-engine --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=flip-result-bit WARRANT_EVIDENCE_FILTER=/exhaustive/ python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p logic-engine --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=drop-last-result-byte WARRANT_EVIDENCE_FILTER=/exhaustive/ python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p logic-engine --test warrant_evidence
