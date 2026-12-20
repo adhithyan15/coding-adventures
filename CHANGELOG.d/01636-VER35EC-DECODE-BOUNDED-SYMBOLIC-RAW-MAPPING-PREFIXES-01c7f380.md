@@ -2,7 +2,8 @@
 
 Added a pure original-ELF-byte virtual-file/counter-expression prefix decoder
 atop unchanged raw reference correspondence. Validate canonical fields,
-CWD-excluding indices, uint32 symbolic words and all population/extent plans
+unaltered native filename indices with explicit CWD0 refusal, uint32 symbolic
+words and all population/extent plans
 before materializing tables. Retain exact original/prefix/opaque region-tail
 identities, raw record order and immutable symbolic forward/self references
 without recursion or semantic graph/region evaluation. Direct controls cover

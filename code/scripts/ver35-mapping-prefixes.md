@@ -6,8 +6,10 @@ earlier bound. No DTO, parser/backend, source provider, path, version or limit
 option. The fixed raw Version7 layout comes from pinned public LLVM source.
 
 Each mapping prefix contains virtual-file indices and paired symbolic counter
-terms. The initial filename-table label is CWD, outside that index space:
-index0 selects label1. Duplicate virtual indices remain ordered. These are
+terms. The initial CWD retains raw filename-table index0. This narrow profile
+explicitly refuses0 without rebasing: raw1 selects label1 and raw2 selects
+label2. Bounds use the complete table length, including CWD. Duplicate virtual
+indices remain ordered. These are
 reported labels, with no path joining, file lookup or transferred authority.
 
 Canonical unsigned64 framing and minimum remaining-byte guards precede loops.
@@ -33,7 +35,8 @@ earlier envelope receiver continues retaining their raw bytes.
 
     python3 -S -m unittest discover -s code/scripts/tests -p test_ver35_mapping_prefixes.py
 
-Independent fixtures cover zero/multiple tables, CWD exclusion and boundary
+Independent fixtures cover zero/multiple tables, literal native raw1/raw2/CWD0/
+out-of-range3 controls, the full table's last filename index, CWD refusal and boundary
 indices, symbolic add/subtract/forward/self terms, true uint32 range and
 canonical zero, malformed/canonical/overflow framing, minimum wire extents,
 real individual/aggregate caps and+1, combined maxima across4096 records,

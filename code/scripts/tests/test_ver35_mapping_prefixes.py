@@ -43,16 +43,16 @@ class MappingPrefixTests(unittest.TestCase):
         # Forward/self references are preserved data, never recursively evaluated.
         words = ((2**32-3, 7), (6, 0))
         tail = b"\xffprivate_marker-tail-marker\0"
-        body = program((0, 0), words, tail)
+        body = program((1, 1), words, tail)
         raw = fixture((body,))
         value = data.decode_mapping_prefixes(raw)
         row = value.prefixes[0]
         self.assertIs(value.references.filenames.envelopes.sections.payload, raw)
         self.assertIs(row.mapping, value.references.filenames.envelopes.functions[0].mapping)
-        self.assertEqual(row.prefix, program((0, 0), words))
+        self.assertEqual(row.prefix, program((1, 1), words))
         self.assertEqual(row.region_tail, tail)
         self.assertEqual(row.prefix+row.region_tail, row.mapping)
-        self.assertEqual(row.virtual_files, (0, 0))
+        self.assertEqual(row.virtual_files, (1, 1))
         self.assertEqual((row.function_index, row.filename_group), (0, 0))
         direct, forward = row.expressions[0]
         self.assertEqual((direct.word, direct.kind, direct.reference, direct.reference_operator), (2**32-3, "counter", 2**30-1, None))
@@ -74,7 +74,7 @@ class MappingPrefixTests(unittest.TestCase):
         self.assertNotIn("tail-marker", json.dumps(described))
         described["prefixes"][0]["virtual_file_indices"].clear()
         described["prefixes"][0]["expressions"][0]["lhs"]["word"] = 99
-        self.assertEqual(value.describe()["prefixes"][0]["virtual_file_indices"], [0, 0])
+        self.assertEqual(value.describe()["prefixes"][0]["virtual_file_indices"], [1, 1])
         self.assertEqual(value.describe()["prefixes"][0]["expressions"][0]["lhs"]["word"], 2**32-3)
         for owner, field in ((value, "prefixes"), (row, "region_tail"), (direct, "word")):
             with self.assertRaises(dataclasses.FrozenInstanceError):
@@ -94,15 +94,28 @@ class MappingPrefixTests(unittest.TestCase):
     def test_filename_space_excludes_cwd_and_preserves_virtual_duplicates(self):
         labels = (b"/private_marker/cwd", *(f"file{index}".encode() for index in range(255)))
         table = filenames.wire(labels, compressed=True)
-        value = data.decode_mapping_prefixes(fixture((program((0, 254, 0)),), table))
+        value = data.decode_mapping_prefixes(fixture((program((1, 255, 1)),), table))
         row = value.prefixes[0]
-        self.assertEqual(row.virtual_files, (0, 254, 0))
+        self.assertEqual(row.virtual_files, (1, 255, 1))
         held_labels = value.references.filenames.tables[0].labels
-        self.assertEqual(tuple(held_labels[index+1] for index in row.virtual_files), (b"file0", b"file254", b"file0"))
-        self.refuse(fixture((program((255,)),), table), "raw mapping filename index exceeds bounds")
+        self.assertEqual(tuple(held_labels[index] for index in row.virtual_files), (b"file0", b"file254", b"file0"))
+        self.refuse(fixture((program((256,)),), table), "raw mapping filename index exceeds bounds")
         cwd_only = filenames.wire((b"cwd",))
         self.assertEqual(data.decode_mapping_prefixes(fixture((program(),), cwd_only)).prefixes[0].virtual_files, ())
-        self.refuse(fixture((program((0,)),), cwd_only), "raw mapping filename index exceeds bounds")
+        self.refuse(fixture((program((0,)),), cwd_only), "raw mapping CWD index is unsupported")
+        self.refuse(fixture((program((1,)),), cwd_only), "raw mapping filename index exceeds bounds")
+
+    def test_literal_native_indices_keep_cwd_slot_without_rebasing(self):
+        table = filenames.wire((b"CWD", b"first", b"last"))
+        # Literal native words: two virtual files [1,2], zero expressions.
+        value = data.decode_mapping_prefixes(fixture((b"\x02\x01\x02\0",), table))
+        indices = value.prefixes[0].virtual_files
+        self.assertEqual(indices, (1, 2))
+        held = value.references.filenames.tables[0].labels
+        self.assertEqual(tuple(held[index] for index in indices), (b"first", b"last"))
+        self.assertEqual(value.describe()["virtual_file_index_space"], "original-filename-table-indices-with-cwd-zero-refused")
+        self.refuse(fixture((b"\x01\0\0",), table), "raw mapping CWD index is unsupported")
+        self.refuse(fixture((b"\x01\x03\0",), table), "raw mapping filename index exceeds bounds")
 
     def test_closed_original_byte_and_reference_admission(self):
         raw = fixture()
@@ -123,7 +136,7 @@ class MappingPrefixTests(unittest.TestCase):
 
     def test_count_minimum_encoded_bytes_and_complete_counter_terms(self):
         self.refuse(fixture((b"\x02\0",)), "raw mapping virtual count exceeds encoded bytes")
-        self.refuse(fixture((b"\x01\0",)), "raw mapping integer encoding refused")
+        self.refuse(fixture((b"\x01\x01",)), "raw mapping integer encoding refused")
         self.refuse(fixture((b"\0\x02\0",)), "raw mapping expression count exceeds encoded bytes")
         self.refuse(fixture((b"\0\x01\0\x80",)), "raw mapping integer encoding refused")
         self.refuse(fixture((b"\0\x01\x80\0\0",)), "raw mapping integer encoding refused")
@@ -142,18 +155,18 @@ class MappingPrefixTests(unittest.TestCase):
         self.assertEqual(tuple(term.reference_operator for term in row.expressions[0]), ("subtract", "add"))
 
     def test_actual_per_record_virtual_and_expression_caps_plus_one(self):
-        body = program((0,)*256, ((0, 0),)*4096)
+        body = program((1,)*256, ((0, 0),)*4096)
         row = data.decode_mapping_prefixes(fixture((body,))).prefixes[0]
         self.assertEqual(len(row.virtual_files), 256)
         self.assertEqual(len(row.expressions), 4096)
-        self.refuse(fixture((program((0,)*257),)), "raw mapping virtual count exceeds bounds")
+        self.refuse(fixture((program((1,)*257),)), "raw mapping virtual count exceeds bounds")
         self.refuse(fixture((program(expressions=((0, 0),)*4097),)), "raw mapping expression count exceeds bounds")
 
     def test_actual_aggregate_virtual_and_expression_caps_plus_one(self):
-        virtual = program((0,)*256)
+        virtual = program((1,)*256)
         value = data.decode_mapping_prefixes(fixture((virtual,)*64))
         self.assertEqual(sum(len(row.virtual_files) for row in value.prefixes), 16384)
-        self.refuse(fixture((virtual,)*64+(program((0,)),)), "raw mapping aggregate virtual files exceed bounds")
+        self.refuse(fixture((virtual,)*64+(program((1,)),)), "raw mapping aggregate virtual files exceed bounds")
         expressions = program(expressions=((0, 0),)*4096)
         value = data.decode_mapping_prefixes(fixture((expressions,)*4))
         self.assertEqual(sum(len(row.expressions) for row in value.prefixes), 16384)
@@ -165,8 +178,8 @@ class MappingPrefixTests(unittest.TestCase):
         self.refuse(fixture((program(), b"\x80")), "raw mapping integer encoding refused")
 
     def test_combined_real_maxima_with_all_4096_raw_records(self):
-        bodies = ((program((0,)*256, ((0, 0),)*4096, b"\xff"),)*4
-                  +(program((0,)*256, tail=b"\xff"),)*60+(program(),)*4032)
+        bodies = ((program((1,)*256, ((0, 0),)*4096, b"\xff"),)*4
+                  +(program((1,)*256, tail=b"\xff"),)*60+(program(),)*4032)
         value = data.decode_mapping_prefixes(fixture(bodies))
         self.assertEqual(len(value.prefixes), 4096)
         self.assertEqual(sum(len(row.virtual_files) for row in value.prefixes), 16384)

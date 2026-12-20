@@ -1,7 +1,7 @@
 """Decode only a bounded prefix; region tails and expression graphs stay opaque.
 
-The first filename label is a reported CWD and is outside the virtual-file
-index space. Counter words are symbolic observations, not evaluated counts.
+The reported CWD retains raw filename index0, which this profile refuses.
+Other raw indices are unchanged. Counter words are symbolic observations.
 Two linear scans validate ALL prefix plans before allocating prefix tables.
 VER35ec. An accepted prefix is not an accepted complete mapping program.
 """
@@ -59,7 +59,10 @@ def _plan(payload, filenames):
     if virtual > len(payload)-reader.offset:
         raise MappingPrefixError("raw mapping virtual count exceeds encoded bytes")
     for _ in range(virtual):
-        if reader.uint() >= filenames:
+        index = reader.uint()
+        if index == 0:
+            raise MappingPrefixError("raw mapping CWD index is unsupported")
+        if index >= filenames:
             raise MappingPrefixError("raw mapping filename index exceeds bounds")
     expressions = reader.uint()
     if expressions > MAX_EXPRESSIONS:
@@ -113,7 +116,7 @@ class MappingPrefixes:
         return {"profile": "ver35-llvm7-mapping-prefix-data-v1", "status": "data-only", "raw_version_word": 6,
                 "scope": "mapping-prefix-only-with-opaque-region-tail",
                 "identity": identity(self.references.filenames.envelopes.sections.payload),
-                "virtual_file_index_space": "reported-filenames-excluding-cwd",
+                "virtual_file_index_space": "original-filename-table-indices-with-cwd-zero-refused",
                 "prefixes": [{"function_index": row.function_index, "filename_group": row.filename_group,
                               "mapping": identity(row.mapping), "prefix": {"identity_scope": "derived-mapping-prefix", **identity(row.prefix)},
                               "region_tail": {"identity_scope": "opaque-mapping-region-tail", **identity(row.region_tail)},
@@ -140,7 +143,7 @@ def decode_mapping_prefixes(payload):
         # identical. Select a representative LABEL table, never a source file.
         module_index = references.filename_groups[link.filename_group].occurrences[0][0]
         mapping = functions[link.function_index].mapping
-        end, virtual, count = _plan(mapping, len(tables[module_index].labels)-1)
+        end, virtual, count = _plan(mapping, len(tables[module_index].labels))
         files += virtual
         expressions += count
         if files > MAX_TOTAL_FILES:
