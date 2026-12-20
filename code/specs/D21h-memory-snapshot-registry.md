@@ -32,7 +32,8 @@ Validate label as D21c's lowercase ASCII component1..64. Limits are positive
 true safe integers, read<=reserved, within fixed profile hard ceilings65536,
 8388608 and4096. They can be lower. Unknown/nonprimitive/coercible values,
 negative zero, wrong arity and invalid ordinary byte storage refuse with fixed
-SnapshotRegistryError (name and message fixed, code InvalidRequest). Error
+SnapshotRegistryError (name SnapshotRegistryError, message
+"snapshot registry input is unsupported", code InvalidRequest). Error
 codes Denied/BudgetExceeded/Io represent identity/allocation/internal-source
 construction refusals, without caller text or native exception details.
 Unsupported profiles/actions have no constructor or interpretation here.
@@ -59,8 +60,11 @@ Validate child arguments against the immutable root per-read cap and root
 original limits, then remaining root reserved-byte/attempt allocations and
 maximum64 successful issuances per root lifetime. No partial/silent narrowing.
 A rejected validation/allocation changes no balance and delegates no source
-read/cleanup. A successful issuance reserves its full child bytes/attempts
-before returning and increments the lifetime issuance count. No refund on
+read/cleanup. An accepted allocation reserves its full child bytes/attempts and one of the
+64 lifetime issuance slots before constructing the private reader or returning
+a handle. If trusted reader construction subsequently fails, report fixed Io
+without a handle and do not refund that accepted allocation/slot. This is
+different from an allocation denial, which changes no balance. No refund on
 short read, EOF, error, interruption or close. Later issuance cannot replenish
 or reuse an earlier allocation. Authority is local to this root, not a global
 process quota; trusted code can create another root, which remains a distinct
