@@ -165,6 +165,7 @@ var (
 		boardVMProtocolReferencePath,
 	}
 	boardVMResponseExchangesPath          = "code/fixtures/board-vm/protocol/v1/response-exchanges.tsv"
+	boardVMPingSessionFixturePath         = "code/fixtures/board-vm/protocol/v1/ping-session.tsv"
 	boardVMTypeScriptBaseConfigPath       = "code/packages/typescript/tsconfig.base.json"
 	boardVMTypeScriptInputControlsPath    = "code/scripts/board_vm_typescript_input_controls.py"
 	boardVMTypeScriptInputSupervisorPath  = "code/scripts/warrant_negctl.py"
@@ -1141,6 +1142,18 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		inputs:  "the shared high-level response exchange cases",
 		matches: isBoardVMResponseExchangeInput,
 		paths:   []string{boardVMResponseExchangesPath},
+	},
+	{
+		name: "rust/board-vm-device", language: "rust",
+		inputs:  "the shared literal PING session cases compiled into Device endpoint tests",
+		matches: isBoardVMPingSessionFixtureInput,
+		paths:   []string{boardVMPingSessionFixturePath},
+	},
+	{
+		name: "rust/board-vm-loopback", language: "rust",
+		inputs:  "the shared literal PING session cases compiled into Loopback endpoint tests",
+		matches: isBoardVMPingSessionFixtureInput,
+		paths:   []string{boardVMPingSessionFixturePath},
 	},
 	{
 		name: "typescript/board-vm-client", language: "typescript",
@@ -3539,6 +3552,10 @@ func isBoardVMResponseExchangeInput(changed string) bool {
 	return changed == boardVMResponseExchangesPath
 }
 
+func isBoardVMPingSessionFixtureInput(changed string) bool {
+	return changed == boardVMPingSessionFixturePath
+}
+
 func isJavaBoardVMProtocolInput(changed string) bool {
 	for _, path := range javaBoardVMProtocolInputPaths {
 		if changed == path {
@@ -3643,6 +3660,9 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // Absence-sensitive BLE refusal paths are intentionally excluded here because
 // their bytes are added by the root-aware BLE hash dispatcher only when present.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "rust/board-vm-device" || packageName == "rust/board-vm-loopback" {
+		return []string{boardVMPingSessionFixturePath}
+	}
 	if packageName == "rust/board-vm-bluetooth" {
 		return append([]string(nil), boardVMBluetoothWriteControlPaths...)
 	}

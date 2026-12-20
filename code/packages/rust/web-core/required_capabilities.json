@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/web-core",
+  "capabilities": [
+    {
+      "category": "net",
+      "action": "listen",
+      "target": "*",
+      "justification": "WebServer::bind binds the caller-named host and port through embeddable-http-server's HttpServer::bind. No outbound connections."
+    },
+    {
+      "category": "net",
+      "action": "dns",
+      "target": "*",
+      "justification": "resolve_addr resolves the caller-named bind host with ToSocketAddrs before binding (also on the sharded/mailbox bind paths), so a hostname bind target triggers name resolution."
+    },
+    {
+      "category": "time",
+      "action": "read",
+      "target": "*",
+      "justification": "WebApp::handle stamps Instant::now for per-request timing. No sleeps, no wall clock."
+    }
+  ],
+  "justification": "HTTP framework core: routing, hooks, and request dispatch are pure over caller-provided requests; serving requires listening plus request timing. Worker threads and connection I/O live in the tcp-runtime/transport-platform dependencies (see their manifests). No filesystem, process, environment, randomness, FFI, stdin, or stdout access."
+}

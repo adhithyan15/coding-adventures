@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- Keep lifecycle EOF tests portable by setting bounded read timeouts before socket shutdown; exact EOF reads remain asserted.
+- Update the admission literal-oracle test for the dual-profile PING endpoint work: a PING error frame now carries NO_PROGRAM_ID (0xFFFF) instead of the loaded program's id.
+- Keep lifecycle EOF tests portable by using the bounded nonblocking-poll helper after socket shutdown; exact EOF reads remain asserted.
 
 - Add an owned loopback-only TCP server that creates a fresh device per peer
   after socket setup and keeps fallible cleanup custody in place.

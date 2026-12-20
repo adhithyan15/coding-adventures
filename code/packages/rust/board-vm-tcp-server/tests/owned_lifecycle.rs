@@ -316,7 +316,7 @@ fn eof_resets_before_fresh_factory_accept() {
     ));
     first.shutdown(Shutdown::Both).unwrap();
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Closed {
             reason: PeerCloseReason::CleanEof,
             ..
@@ -878,12 +878,15 @@ mod p1_23_owned_server {
                 response_wire_bytes: 34
             }
         ));
+        // The 256-byte PING is an invalid frame, and a PING error carries
+        // NO_PROGRAM_ID (0xFFFF) rather than the loaded program's id, per
+        // the dual-profile PING endpoint work in board-vm-device.
         assert_exact_wire(
             &mut control,
             &[
-                0x08, 0x01, 0x06, 0x13, 0x01, 0x22, 0x18, 0x01, 0x03, 0x01, 0x22, 0x01, 0x15, 0xFF,
+                0x08, 0x01, 0x06, 0x13, 0x01, 0x22, 0x18, 0x01, 0x19, 0x01, 0x22, 0xFF, 0xFF, 0xFF,
                 0xFF, 0xFF, 0xFF, 0x0D, 0x69, 0x6E, 0x76, 0x61, 0x6C, 0x69, 0x64, 0x20, 0x66, 0x72,
-                0x61, 0x6D, 0x65, 0xBF, 0xB2, 0x00,
+                0x61, 0x6D, 0x65, 0x07, 0x44, 0x00,
             ],
         );
         drop(refused);
