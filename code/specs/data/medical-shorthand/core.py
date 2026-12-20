@@ -11,11 +11,11 @@ import hashlib
 import json
 import re
 
-VERSION = 1
+VERSION = 2
 MAX_NOTE = 65536
 ATOM = re.compile(r"[a-z][a-z0-9_]{0,79}\Z")
 KINDS = ("fact", "uncertainty", "query")
-POLARITIES = ("affirmed", "denied")
+POLARITIES = ("affirmed", "denied", "unknown")
 CERTAINTIES = ("certain", "possible", "unknown")
 TIMES = ("current", "historical", "planned", "unspecified")
 FIELDS = ("kind", "quote", "occurrence", "subject", "predicate", "value", "polarity", "certainty", "time")
@@ -30,8 +30,8 @@ POLICY = (
 )
 RULES = (
     ("needs_clarification($S, $P, $V, $Pol, $T)", "finding($S, $P, $V, $Pol, possible, $T)"),
-    ("open_question($S, $P, $V, $Pol, $T)", "asked($S, $P, $V, $Pol, $T), needs_clarification($S, $P, $V, $Pol, $T)"),
-    ("open_question($S, $P, $V, $Pol, unspecified)", "asked($S, $P, $V, $Pol, unspecified), needs_clarification($S, $P, $V, $Pol, $T)"),
+    ("open_question($S, $P, $V, $T)", "asked($S, $P, $V, $T), needs_clarification($S, $P, $V, $Pol, $T)"),
+    ("open_question($S, $P, $V, unspecified)", "asked($S, $P, $V, unspecified), needs_clarification($S, $P, $V, $Pol, $T)"),
     ("needs_review($Fragment)", "uninterpreted($Fragment)"),
 )
 
@@ -105,6 +105,8 @@ def validate(source: bytes, obj: object) -> dict:
             raise Invalid("uncertain assertions must use uncertainty kind")
         if item["kind"] == "query" and item["certainty"] != "unknown":
             raise Invalid("query requires unknown certainty")
+        if (item["kind"] == "query") != (item["polarity"] == "unknown"):
+            raise Invalid("queries have unknown polarity; assertions require affirmed or denied")
         span = anchor(source, item["quote"], item["occurrence"])
         items.append(dict(item, span=span))
         covered[span["start"]:span["end"]] = b"\1" * (span["end"] - span["start"])
@@ -148,9 +150,9 @@ def finding(item: dict) -> str:
 def emit(validated: dict, policy: bytes = POLICY) -> bytes:
     if policy != POLICY:
         raise Invalid("unsupported workflow policy version")
-    lines = ["% Medical language-to-ADJ v1; model interpretations are inferred, not clinical truth."]
+    lines = ["% Medical language-to-ADJ v2; model interpretations are inferred, not clinical truth."]
     for item in validated["items"]:
-        term = (f'asked({item["subject"]}, {item["predicate"]}, {item["value"]}, {item["polarity"]}, {item["time"]})'
+        term = (f'asked({item["subject"]}, {item["predicate"]}, {item["value"]}, {item["time"]})'
                 if item["kind"] == "query" else finding(item))
         lines.append(f'relate {term}\n    {citation(item["span"], "local medical note")}')
     for i, span in enumerate(validated["uninterpreted"]):
@@ -162,27 +164,19 @@ def emit(validated: dict, policy: bytes = POLICY) -> bytes:
     # fire a rule must still reach the native citation verifier's proof path.
     lines += [
         "? finding($Subject, $Predicate, $Value, $Polarity, $Certainty, $Time)",
-        "? asked($Subject, $Predicate, $Value, $Polarity, $Time)",
+        "? asked($Subject, $Predicate, $Value, $Time)",
         "? uninterpreted($Fragment)",
         "? needs_clarification($Subject, $Predicate, $Value, $Polarity, $Time)",
-        "? open_question($Subject, $Predicate, $Value, $Polarity, $Time)",
+        "? open_question($Subject, $Predicate, $Value, $Time)",
         "? needs_review($Fragment)",
     ]
-    for index, item in enumerate(validated["items"]):
+    for item in validated["items"]:
         if item["kind"] == "query":
             time = "$Time" if item["time"] == "unspecified" else item["time"]
-            # Keep a binding query even with an explicit time: the CLI returns
-            # relational recall (including an honest empty answer), not an LR
-            # prior. Certainty must unify with the literal `certain` fact slot.
-            if time == "$Time":
-                goal = f'finding({item["subject"]}, {item["predicate"]}, {item["value"]}, {item["polarity"]}, certain, $Time)'
-            else:
-                # A small ADJ query rule carries the question's own source;
-                # matching the explicit time happens in ADJ, not Python.
-                name = f"question_{index}"
-                body = f'finding({item["subject"]}, {item["predicate"]}, {item["value"]}, {item["polarity"]}, certain, {time})'
-                lines.append(f'rule {{ head: {name}(supported)\n    when: {body}\n    {citation(item["span"], "local medical question")}\n}}')
-                goal = f"{name}($Answer)"
+            # The question asserts neither answer: ADJ returns the polarity of
+            # any certain finding in the requested subject/time scope. Keeping
+            # that variable also routes the goal through native recall.
+            goal = f'finding({item["subject"]}, {item["predicate"]}, {item["value"]}, $Polarity, certain, {time})'
             lines.append(f'? {goal}')
     return ("\n".join(lines) + "\n").encode()
 
@@ -216,7 +210,7 @@ def make_spec(seed: int, index: int) -> dict:
         return {"kind": kind, "subject": who, "predicate": pred, "value": value, "polarity": polarity, "certainty": certainty, "time": when}
     items = [row("fact", "patient", "symptom", symptom, POLARITIES[h[3] % 2]),
              row("uncertainty", "patient", "condition", condition, certainty="possible"),
-             row("query", "patient", "condition", condition, certainty="unknown", when="unspecified"),
+             row("query", "patient", "condition", condition, polarity="unknown", certainty="unknown", when="unspecified"),
              row("fact", subject, "condition", "diabetes", when="historical")]
     # The same semantic scenario sampled twice (even under different seeds)
     # must remain in the same split. Index-only grouping leaks paraphrases.

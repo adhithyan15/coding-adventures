@@ -74,7 +74,7 @@ class CoreTests(unittest.TestCase):
         self.assertNotIn("patient, condition, diabetes", program)
         self.assertIn("pneumonia, affirmed, possible", program)
         self.assertNotIn("relate finding(patient, condition, pneumonia, affirmed, certain", program)
-        self.assertIn("relate asked(patient, condition, pneumonia, affirmed, unspecified)", program)
+        self.assertIn("relate asked(patient, condition, pneumonia, unspecified)", program)
 
     def test_shorthand_omission_is_an_explicit_grounded_gap(self):
         source, obj = fixture()
@@ -115,6 +115,14 @@ class CoreTests(unittest.TestCase):
             changed = copy.deepcopy(obj)
             changed["items"][index]["certainty"] = certainty
             with self.subTest(index=index), self.assertRaises(core.Invalid):
+                core.validate(source, changed)
+
+    def test_questions_assert_neither_positive_nor_negative_polarity(self):
+        source, obj = fixture()
+        for index, polarity in ((3, "affirmed"), (3, "denied"), (0, "unknown")):
+            changed = copy.deepcopy(obj)
+            changed["items"][index]["polarity"] = polarity
+            with self.subTest(index=index, polarity=polarity), self.assertRaisesRegex(core.Invalid, "queries have unknown polarity"):
                 core.validate(source, changed)
 
     def test_discard_requires_a_reason_and_keeps_its_bytes(self):
@@ -284,7 +292,7 @@ class NativeTests(NativeCase):
         self.obj["items"][3]["time"] = "current"
         bundle = self.bundle()
         result = json.loads(runtime.read(bundle / "result.json"))
-        answer = next(q for q in result["recall"] if q["query"].startswith("question_3("))
+        answer = next(q for q in result["recall"] if q["query"].startswith("finding(patient, condition, pneumonia"))
         self.assertTrue(answer["abstained"])
 
     def test_explicitly_scoped_question_can_be_answered_by_matching_finding(self):
@@ -292,8 +300,17 @@ class NativeTests(NativeCase):
         self.obj["items"][3]["time"] = "current"
         bundle = self.bundle()
         result = json.loads(runtime.read(bundle / "result.json"))
-        answer = next(q for q in result["recall"] if q["query"].startswith("question_3("))
-        self.assertEqual(answer["answers"][0]["bindings"]["Answer"], "supported")
+        answer = next(q for q in result["recall"] if q["query"].startswith("finding(patient, condition, pneumonia"))
+        self.assertEqual(answer["answers"][0]["bindings"]["Polarity"], "affirmed")
+
+    def test_question_can_retrieve_an_explicit_negative_finding(self):
+        self.source = self.source.replace(b"poss PNA", b"no PNA")
+        self.obj["items"][2].update(kind="fact", certainty="certain", polarity="denied", quote="no PNA")
+        self.obj["items"][3]["time"] = "current"
+        bundle = self.bundle()
+        result = json.loads(runtime.read(bundle / "result.json"))
+        answer = next(q for q in result["recall"] if q["query"].startswith("finding(patient, condition, pneumonia"))
+        self.assertEqual(answer["answers"][0]["bindings"]["Polarity"], "denied")
 
     def test_current_question_does_not_link_historical_uncertainty(self):
         self.obj["items"][2]["time"] = "historical"

@@ -83,6 +83,10 @@ semantic correctness. Questions are recorded and queried, never asserted as
 answers. Current questions cannot match historical findings. Missing meaningful
 text remains explicit and drives review. Unspecified-time questions allow any
 time deliberately.
+The v2 contract gives questions unknown polarity and retrieves the explicit
+polarity of a supported finding. It does not yet represent arbitrary why/how
+or compound questions. Earlier v1 runs exposed question-polarity confusion and
+remain diagnostic records requiring their original software, not v2 bundles.
 
 Replay checks pins, rebuilds ADJ from the recorded interpretation, runs the
 selected CPU binaries and compares all three output artifacts byte for byte.

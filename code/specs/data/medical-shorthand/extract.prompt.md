@@ -7,7 +7,9 @@ nonmedical boilerplate; every discard needs quote, occurrence and reason.
 
 kind: fact | uncertainty | query.
 certainty: certain for fact, possible for uncertainty, unknown for query.
-polarity: affirmed | denied. Preserve explicit denial; never infer absence.
+polarity: affirmed | denied for assertions; unknown for every query.
+Questions assert neither presence nor absence. Preserve explicit denial in
+facts; never infer absence. The CPU query returns grounded finding polarity.
 time: current | historical | planned | unspecified.
 subject/value: short lowercase snake_case identifiers.
 predicate: symptom | condition | medication | allergy | measurement | procedure |

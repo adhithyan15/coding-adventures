@@ -37,6 +37,8 @@ def extraction_schema() -> dict:
     alternatives = []
     for kind, certainty in (("fact", "certain"), ("uncertainty", "possible"), ("query", "unknown")):
         bound = dict(properties, kind={"type": "string", "const": kind}, certainty={"type": "string", "const": certainty})
+        bound["polarity"] = ({"type": "string", "const": "unknown"} if kind == "query"
+                             else {"type": "string", "enum": ["affirmed", "denied"]})
         alternatives.append({"type": "object", "properties": bound,
                              "required": [k for k in core.FIELDS if k != "occurrence"], "additionalProperties": False})
     item = {"oneOf": alternatives}
