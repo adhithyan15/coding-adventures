@@ -185,3 +185,24 @@ native-reader selection and prerequisites intentionally join that set. This
 is distinct from the focused catalog-only fixture, which proves prerequisites
 without dependents. No package build commands ran. The three development SDK
 package versions match the existing lock; their presence is not qualification.
+
+## Current-head native corpus repair contract
+
+Linux CI job156371032163/run50676002688 at reviewed
+5e4d9cc3679837390775d8f912215a96bcf3e8e9 ran165 C# tests:164 passed and
+EveryNeutralSourceCollectionFixtureUsesTheProductionSelector failed before
+its case loop because its count pin was25 while the actual corpus has26.
+Count the real7local+15repository+4shared cases. Update exactly the C# and F#
+source-collection count pins to26 and add the D21e filename to Swift's existing
+repository fixture arguments. Preserve every existing case/test/selector and
+production bound, generated pin/projection, registry and grant.
+
+Refresh main normally and retain all incoming paths, including unrelated Rust
+work and upstream policy changes, without executing or editing them. Verify
+native inventories structurally against the current corpus, existing Python
+runner/sync/corpus and relevant uncached Go reader-selection controls. .NET/
+Swift remain unavailable locally; structural checks do not replace fresh
+platform CI. Batch the complete test fix and changelogs, repeat independent
+exact-head review, re-read PR head/state and push normally once. Never cancel
+unrelated/pending native runs or bypass protections. #22074 tracks an earlier
+metadata drift detector; do not expand this repair into a new analyzer.
