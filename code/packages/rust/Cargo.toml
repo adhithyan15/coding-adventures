@@ -424,6 +424,7 @@ members = [
     "unicode-math",
     "mathml",
     "adjudication-ir",
+    "adj-provenance-graph",
     "llm-cache",
     "llm-gateway",
     "llm-primitives",

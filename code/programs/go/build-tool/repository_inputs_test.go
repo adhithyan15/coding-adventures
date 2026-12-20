@@ -99,6 +99,34 @@ func TestRngCorpusSelectsEveryFixedLane(t *testing.T) {
 			t.Errorf("isRngCorpus(%q) != %v", path, want)
 		}
 	}
+	// The validator and its falsification tests run from python/rng's BUILD
+	// (issue #21974), so each selects only python/rng; lookalikes select
+	// nothing, and corpus lanes must not be selected by script edits.
+	for _, path := range []string{
+		"code/scripts/rng_conformance.py",
+		"code/scripts/tests/test_rng_conformance.py",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, map[string]bool{"python/rng": true}) {
+			t.Fatalf("%s selected %v, err %v, want only python/rng", path, got, err)
+		}
+		if isRngCorpus(path) {
+			t.Errorf("isRngCorpus(%q) must stay corpus-only", path)
+		}
+	}
+	for path, want := range map[string]bool{
+		"code/specs/fixtures/rng-v1/cases.json":       true,
+		"code/scripts/rng_conformance.py":             true,
+		"code/scripts/tests/test_rng_conformance.py":  true,
+		"code/scripts/rng_conformance.py.bak":         false,
+		"code/scripts/tests/test_rng_conformance.pyc": false,
+		"code/specs/fixtures/rng-v10/cases.json":      false,
+		"code/specs/rng.md":                           false,
+	} {
+		if isRngInput(path) != want {
+			t.Errorf("isRngInput(%q) != %v", path, want)
+		}
+	}
 }
 
 func TestMicrobenchmarkPairsFixtureSelectsThirtyNineConsumers(t *testing.T) {
