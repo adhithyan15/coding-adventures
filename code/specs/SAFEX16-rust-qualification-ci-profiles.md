@@ -185,7 +185,9 @@ The normative/test-input paths include
 `code/specs/SAFEX14-rust-unicode-scalar-qualification.md`,
 `code/specs/SAFEX15-rust-bounded-vm-model-checks.md`,
 `code/specs/SAFEX16-rust-qualification-ci-profiles.md`, and
+`code/specs/SAFEX12-bounded-conformance-run-receipts.md`,
 `code/specs/SAFEX18-rust-emitted-program-validation.md`, plus
+`code/packages/rust/regex-engine/tests/support/safex_receipt.rs`,
 `code/packages/rust/regex-engine/tests/support/safex_source.rs`,
 `code/packages/rust/regex-engine/tests/support/safex_model.rs`,
 `code/packages/rust/regex-engine/tests/safex_source_language.rs`,
@@ -397,25 +399,28 @@ expected sets on the reviewed candidate:
   `count_guards_stop_before_scanning_unprecharged_output`,
   `checked_emitter_failure_maps_without_a_legacy_string`, and
   `public_group_limit_short_circuits_anchor_derivation`.
-* `TARGET_ARGS_2` / `safex_source_language`: exactly 11 tests, consisting of
+* `TARGET_ARGS_2` / `safex_source_language`: exactly 13 tests, consisting of
   `independent_grammar_agrees_on_every_token_sequence`,
   `escaped_literals_remain_atoms_before_every_greedy_quantifier`,
   `class_escapes_are_single_items_and_raw_bracket_carets_follow_grammar`,
   `directed_source_mutations_keep_independent_error_precedence`,
   `recognizer_resource_limits_are_independent_and_preallocation_bounded`, and
-  the six `safex_model::tests` below.
-* `TARGET_ARGS_2` / `safex_language_conformance`: exactly 10 tests, consisting
+  the six `safex_model::tests` below and the two shared `safex_receipt::tests`.
+* `TARGET_ARGS_2` / `safex_language_conformance`: exactly 13 tests, consisting
   of `checked_api_matches_the_pinned_bounded_domain`,
+  `fixed_semantic_mutants_have_public_api_discriminators`,
   `checked_parser_corpus_pins_supported_and_rejected_constructs`,
   `comparison_control_rejects_a_mutated_candidate_and_lf_is_raw_source`,
-  `checked_compile_limits_remain_typed_rejections`, and the same six
-  `safex_model::tests`.
+  `checked_compile_limits_remain_typed_rejections`, the same six
+  `safex_model::tests`, and the same two `safex_receipt::tests`.
 * Six shared model tests: `denotation_covers_sequence_alternation_classes_anchors_and_dot`,
   `nullable_star_reaches_a_finite_fixed_point`,
   `reference_work_counter_rejects_overflow`,
   `source_rendering_escapes_the_finite_subset_without_losing_literals`,
   `finite_domain_is_pinned_and_includes_all_cost_three_ast_shapes`, and
   `negative_controls_are_killed_by_required_model_cases`.
+* Two shared receipt tests: `safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits` and
+  `safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains`.
 * `TARGET_ARGS_2` / `safex_unicode_qualification`: exactly one ordinary
   passing test, `unicode_scalar_negative_controls_and_boundary_witnesses`,
   plus exactly one ignored test,
@@ -440,7 +445,7 @@ assertions where it does not:
 | --- | --- |
 | `program::` | Exactly 12 named tests: 4 MicroVM tests and 8 checked-program validation tests; 3 checked-compiler graphs × 15 `{a,b}` inputs × 2 modes = **90 tuples**; exact/one-under work, active-state, and workspace controls pass, and all 8 validator tests pass by their pinned statuses |
 | `safex_source_language` | **65,641** attempts and unique sources; **4,204** accepted, **42,563** unsupported, **18,874** invalid; 65,641 compiler comparisons and **479,256** semantic comparisons; zero resource outcomes/mismatches |
-| `safex_language_conformance` | Exactly 10 named tests; **4,329** ASTs × **57** inputs × 2 modes = **493,506** production/model comparisons; all fixed constructor-ID counts pass |
+| `safex_language_conformance` | Exactly 13 named tests; **4,329** ASTs × **57** inputs × 2 modes = **493,506** production/model comparisons; all fixed constructor-ID counts pass |
 | ordinary `safex_unicode_qualification` | Exactly 1 ordinary test passes and exactly 1 full test is ignored; boundary and negative-control witnesses pass |
 | explicit full Unicode target | **1,112,064** scalars complete; UTF-8 widths `[128, 1920, 61440, 1048576]`; **4,448,257** compile attempts, **3,336,193** successes, **1,112,064** typed diagnostic errors, zero resource/unexpected compile errors; **14,456,832** boolean calls complete; **1,112,064** offset checks pass; zero mismatches; `EXHAUSTIVE PASS` marker |
 
@@ -838,10 +843,49 @@ objects after adding those four development edges, are:
 | `code/packages/rust/Cargo.lock` | `264e7c8d7fe2b55fc3dd44fd70d7d60f243145d2` | `4483d9e5b73fd2857a144522a82453f9f1977377c1ef56d28818d7cd19408c1c` |
 | `code/packages/rust/regex-engine/Cargo.toml` | `1a63365d36311fa7885ccc88be1c8962c5b34cc9` | `39693f591fc551119bc4b42f21ef3ba579bdb46d05b3047223756560cf18719e` |
 
-The fixed-profile list remains 43 inputs and the native source inventory still
-contains the same eight production Rust sources. These receipt tests are package
-BUILD/native/export checks, not additions to the three fixed profile test-name
-sets. The helper identity implementation must pin the exact two changed Cargo
-input blobs above and preserve every other current profile/fixed identity. If
-either Cargo input changes, derive a new pin from the final trusted Git tree
-and update this specification before helper changes or qualification.
+The source-adopter stage itself added no profile targets. A later current-main
+receipt integration adds `safex_receipt.rs` as a compiled support module and
+SAFEX12 as its normative contract; see the current-main receipt reconciliation
+at the end of this specification for the resulting 45-input profile closure
+and exact test inventory. Do not treat those additions as part of the earlier
+43-input snapshot.
+
+### Current-main run-receipt profile reconciliation
+
+The receipt reconstruction is parent-relative on verified public main
+`3a03ee09945001c18d7d40cf9a39ab2ad4b64160` (tree
+`83ea5e65c0597fd842a94bbb227a5cda107afc79`). It preserves that mainline
+workspace Cargo union, source-adopter tests, scalar helpers, current SAFEX13
+diagnostic contract, and the 14 fixed profile identities. The receipt runner
+uses the already-present path-only `coding_adventures_sha256` development
+dependency. Current public-main Cargo identities are: workspace manifest blob
+`d0a37cff9406c14976840b036b6b02a7d851140e` / SHA-256
+`c2beecccb22ce20270375bce9876a25b476e46ae0f692bc91464ebbdc5cf10df`, lock
+blob `6d543e9ad380a191d4a5c01d6994a2eff044dc42` / SHA-256
+`a4f6a8113d60ea16bbc0581d435aa34c4d8bc1383ce9f2ce15a14f68ebd5bc3c`, and
+regex-engine manifest blob `1a63365d36311fa7885ccc88be1c8962c5b34cc9` /
+SHA-256 `39693f591fc551119bc4b42f21ef3ba579bdb46d05b3047223756560cf18719e`.
+Preserve these current-main Cargo files and the full dependency union. Refresh
+helper pins from the exact final trusted Git tree before qualification; never
+use private lock pins or older public-main Cargo identities.
+
+The current public-main helper has 43 explicit profile inputs. The receipt
+closure adds two paths:
+`code/packages/rust/regex-engine/tests/support/safex_receipt.rs`, compiled into
+the source and API integration tests, and
+`code/specs/SAFEX12-bounded-conformance-run-receipts.md`, the normative receipt
+contract. Thus this profile closure has 45 explicit paths. The receipt example
+is not compiled by the three SAFEX16 commands and is not added to this list;
+the runner separately includes and hashes its own source and all selected
+current test/spec inputs.
+
+The two helper tests are compiled into both integration-test binaries. The
+exact source test inventory is 13 names and the exact API test inventory is 13
+names. Each target includes
+`safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits` and
+`safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains`.
+These are counted profile tests, not unregistered helper executions. The
+profile runner, this specification, and its tests must all carry the same
+45-path closure and the complete source/API names. Keep all 14 existing fixed
+identity pins; derive every input identity, including the two additions, from
+the exact frozen candidate. Do not relax the CI-path preflight for local runs.
