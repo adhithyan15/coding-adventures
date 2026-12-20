@@ -21,7 +21,7 @@ class PrepareTests(unittest.TestCase):
             base = json.loads((root / "interface.json").read_bytes())
             tests = json.loads((root / "tests.json").read_bytes())
             validate_tests(base, tests)
-            self.assertEqual(len(tests), 8)
+            self.assertEqual(len(tests), 13)
             self.assertFalse(tests[-1]["expected"])
 
 

@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+- Add local student updates with schema-column transfer, fresh optimizer state
+  and separate immutable periodic checkpoints.
+- Retain the original rulebook's shared-experiencer scope failure. Add thirteen
+  single/joint controls and a source-grounded CPU input-view correction requiring
+  no model call. Reserve generated view names and package namespace delimiters.
+- Publish actual three-student negative generalization results, source/repair
+  ledgers, 100,000-composition shard manifests and model-free correction replays.
+- Add a pinned transfer path from the existing ADJ106 medical encoder, with new
+  factorized heads and explicit encoder-update scaling; retain the failed small
+  random-initialized student as an exploratory baseline.
+- Add specialty-reader installation into the shared CAS and byte-checked numeric
+  model loading. Preserve unit/symbol case by default and bound deployment
+  attention/output allocations before materializing tensors.
+- Add immutable silver repair lineages, retained raw request responses, source
+  snapshots and source-binding guards before long inference calls.
+- Add hard-limited native supervision with a real enforcement probe, bounded
+  output and wall time; retain candidate/clinical-review requirements in results.
+- Add an end-to-end showcase using the first held-out composition even when it
+  fails, a synthetic-specification correction, same-logic asset update control,
+  and socket-denied replay from a CAS containing no reader weights.
+
 - Add a schema-driven byte encoder with BIO evidence pointers, factorized
   semantic heads, constrained UTF-8 decoding, numeric checkpoints and NumPy CPU
   deployment. Training uses explicit seeds, source/code/batch identities and a

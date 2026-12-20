@@ -29,6 +29,13 @@ plus a checked JSON manifest. Replay uses the saved interpretation and existing
 ADJ engine without importing the neural runtime. Byte-valid citations establish
 where the model looked, not whether its interpretation is clinically true.
 
+Validate architecture budgets and numeric archive headers before allocating
+checkpoint tensors. Existing compact ADJ106 encoder weights may initialize a
+larger student with new factorized heads. A later local update may carry forward
+weights and schema columns into a label union, with fresh optimizer state
+explicitly distinguished from an exact interrupted-run resume. Periodic
+weight-only checkpoints are immutable and separate from final evaluation output.
+
 ## Data contract
 
 Preserve the existing reviewed-export path. A separately identified exploratory
@@ -43,6 +50,11 @@ Only combine source records from the same split. Retain origin IDs and group
 identities in every augmented record, deduplicate finished texts, and refuse
 cross-split origin/family/text collisions. Report distinct source families as
 well as augmented record counts; combinatorial volume is not independent data.
+
+Repair rejected clauses through the pinned local teacher while retaining every
+raw completion, parent record and code identity. Repairs remain silver and keep
+their original split family. Preserve case by default; changing case requires an
+explicit source declaration because units and medical symbols are case-sensitive.
 
 Provide bounded-memory sharded generation, deterministic seeds and resumable
 source collection. Whitespace, byte-safe character noise and composition can
@@ -61,6 +73,14 @@ lowering produces ADJ; a model cannot inject executable host commands or arbitra
 ADJ strings. Package applicability and validation status are explicit. Candidate
 packages require an explicit research override for execution; they do not
 silently become reviewed clinical knowledge.
+
+An asset can declare per-argument input domains. Compile these to package-local
+CPU-filtered views and ground the filters in a separate immutable JSON interface
+snapshot. The rules' original source warrants remain intact. Reserve generated
+input-view predicate names and an unambiguous package delimiter. Bound view
+expansion, compiled bytes and combined case size. Exercise single and joint
+qualifier perturbations: a shared subject variable can conceal a scope defect
+when only one finding is perturbed.
 
 This first asset language is positive Datalog over atoms, with explicit finding
 polarity/time/certainty. It does not yet model medical quantities, unit arithmetic,
@@ -91,6 +111,12 @@ native execution, literal quotation verification, and clinical source validation
 Do not claim full clinical provenance when the inherited rulebooks contain
 unquoted definitions or unvalidated assumptions. Native decision replay compares
 recorded output bytes and pins the executable, adapter and rulebook identities.
+
+Candidate programs run under observed hard memory/CPU limits, bounded captured
+output and a wall timeout in a fresh supervisor process. Fail closed when the
+host cannot demonstrate enforcement. These resource checks do not establish OS
+filesystem confinement or clinical validation. The first enforcement evidence
+is Linux; Mac behavior requires its own measured validation.
 
 ## Acceptance evidence
 

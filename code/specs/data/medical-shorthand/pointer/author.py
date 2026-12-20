@@ -59,7 +59,10 @@ def authoring_schema(base: dict, source: bytes | None = None):
                       else ("subject", "predicate", "value", "time") if name == "asked" else ())
             positions = []
             for index in range(signatures[name]):
-                if name in domains:
+                scoped = base.get("input_constraints", {}).get(name)
+                if scoped is not None and scoped[index] is not None:
+                    argument = {"type": "string", "enum": scoped[index]}
+                elif name in domains:
                     choices = domains[name][index] + ([] if head else [f"$Arg{index}"])
                     argument = {"type": "string", "enum": choices}
                 elif fields and vocabulary:

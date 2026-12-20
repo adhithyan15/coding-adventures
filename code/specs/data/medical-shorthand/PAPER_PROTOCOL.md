@@ -1,10 +1,11 @@
 # Study protocol: local medical extraction with reusable ADJ rulebooks
 
 This is an experimental design, not a completed study or a preregistration of
-the already observed pilot. The present PR supplies an executable foundation
+the already observed pilots. The present PR supplies an executable foundation,
+compact-reader training experiments, local candidate rulebook/reader assets,
 and positive/negative pilot artifacts. It does not establish frontier-level
-medical accuracy, train a new small model, or implement the shared rulebook CAS
-and dependency-indexed correction experiments described below.
+medical accuracy, clinical validity, or dependency-indexed cross-case correction
+locality.
 
 ## First task
 
@@ -78,10 +79,28 @@ predecessor. Existing decisions retain their original dependency pins. Updating
 new cases to a different rulebook is explicit. A missing object in offline mode
 fails closed; it must not silently trigger fresh model-generated knowledge.
 
-The current demo has content-addressed source/policy snapshots **inside each
-bundle**. It does not yet demonstrate a shared cross-case rulebook registry,
-compiled-cache reuse, clinical rulebook validation, or update propagation. Those
-are separate measured extensions, not claims inferred from snapshot filenames.
+The parent demo retains content-addressed source/policy snapshots inside each
+bundle. The `pointer/` extension now demonstrates a **shared local CAS** for
+candidate typed rulebooks and numeric reader checkpoints, source/test lineage,
+namespaced multi-package execution, and model-free case revisions/replay. Its
+current asset language is positive Datalog over atoms; quantities and unit
+arithmetic are not yet exposed through this authoring interface. The inherited
+MYCIN source quote drives a categorical dose-review control, not a complete dose
+calculation or a validated prescribing decision.
+
+The recorded authoring pilot also demonstrates a failed scope test: two findings
+about the mother activated a rule that passed eight earlier controls. The
+expanded thirteen-case suite exposes it. A typed input-view contract fixes the
+scope on CPU with unchanged model-authored rules and zero new model calls; its
+interface snapshot is cited separately from the clinical warrant. This is a
+structural correction experiment, not evidence of clinician-approved knowledge.
+
+This does not establish authenticated publication, clinical rulebook validation,
+guideline currency/applicability, native compiled-cache reuse, or automatic
+cross-case update propagation. Current source/code/binary pins deliberately
+reject mismatched execution versions; an unchanged recorded typed draft can be
+recompiled on CPU without another model call, with that new producer identity
+recorded explicitly.
 
 ## Correction locality
 
@@ -161,4 +180,17 @@ The intended paper claim, **if the experiments support it**, is that a compact
 domain extractor plus reusable, tested knowledge and CPU reasoning can approach
 strong-model performance on the bounded task while providing measurable audit,
 offline execution and correction properties. The present PR is the foundation
-for that test, not a paper claiming the outcome in advance.
+for that test, not a paper claiming the outcome in advance. The new compact
+reader pilots and automatically screened synthetic source families must be
+reported as exploratory infrastructure experiments. In particular, valid byte
+pointers and fully verified CPU traces can coexist with incorrect semantic
+extraction; the failed first student is retained as evidence of that distinction.
+
+The subsequent 655,260-parameter transfer/update pilots also fail generalization
+(strict synthetic joint F1 0.034 and 0.087; zero completely correct test notes).
+The dataset scale demonstration produces 100,000 distinct training compositions
+from only forty training source families. All three checkpoints, predictions,
+raw rejections, repair lineages and correction/replay artifacts are retained in
+[the exploratory results](evidence/pointer-2026/RESULTS.md). These observations
+motivate independently adjudicated real text and broader source diversity; they
+do not support a medical accuracy or frontier-comparison claim.

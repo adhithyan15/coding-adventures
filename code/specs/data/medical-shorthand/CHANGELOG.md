@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Publish three numeric reader checkpoints and their negative holdout results,
+  raw rulebook authoring failures, 100k-composition manifests and exact replays.
+  Retain the mother/patient join defect and demonstrate its typed CPU scope
+  correction with unchanged model rules and thirteen structural controls.
 - Add the schema-driven byte-pointer student, local CPU training/inference,
   exploratory silver-data feedback and sharding, specialty reader assets and
   LLM-authored typed rulebook candidates under `pointer/`.

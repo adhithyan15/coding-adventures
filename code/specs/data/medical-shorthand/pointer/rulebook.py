@@ -8,6 +8,7 @@ a future typed extension, not arbitrary strings smuggled into a program.
 from __future__ import annotations
 
 import re
+from itertools import product
 
 import core
 
@@ -16,7 +17,7 @@ RESERVED = {"finding": 6, "asked": 4, "uninterpreted": 1, "needs_clarification":
             "open_question": 4, "needs_review": 1}
 
 
-def relation(value: object, signatures: dict, *, ground=False, prefix="") -> str:
+def relation(value: object, signatures: dict, *, ground=False, prefix="", input_views=None) -> str:
     if not isinstance(value, dict) or set(value) != {"predicate", "args"}:
         raise core.Invalid("relation must contain predicate and args")
     name, args = value["predicate"], value["args"]
@@ -25,7 +26,25 @@ def relation(value: object, signatures: dict, *, ground=False, prefix="") -> str
     for term in args:
         if not isinstance(term, str) or not (core.ATOM.fullmatch(term) or (not ground and VARIABLE.fullmatch(term))):
             raise core.Invalid("only typed atoms and safe variables are supported")
-    return (name if name in RESERVED else prefix + name) + "(" + ", ".join(args) + ")"
+    rendered = (input_views or {}).get(name, name if name in RESERVED else prefix + name)
+    return rendered + "(" + ", ".join(args) + ")"
+
+
+def interface_snapshot(spec: dict) -> bytes | None:
+    if not spec.get("input_constraints"):
+        return None
+    return core.canonical({"interface": "filtered_rulebook_inputs_v1", "package": spec["name"],
+                           "input_constraints": spec["input_constraints"]})
+
+
+def normalized_sources(spec: dict, sources: dict[str, bytes]) -> dict[str, bytes]:
+    result = dict(sources)
+    snapshot = interface_snapshot(spec)
+    if snapshot is not None:
+        if "input_interface" in result and result["input_interface"] != snapshot:
+            raise core.Invalid("input interface source differs from its declaration")
+        result["input_interface"] = snapshot
+    return result
 
 
 def variables(value: dict) -> set[str]:
@@ -34,7 +53,7 @@ def variables(value: dict) -> set[str]:
 
 def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
     expected = {"name", "specialty", "revision", "applicability", "signatures", "rules", "queries"}
-    if not isinstance(spec, dict) or set(spec) - {"vocabulary", "relation_domains", "inputs"} != expected:
+    if not isinstance(spec, dict) or set(spec) - {"vocabulary", "relation_domains", "inputs", "input_constraints"} != expected:
         raise core.Invalid("unsupported rulebook specification")
     vocabulary = spec.get("vocabulary")
     if vocabulary is not None:
@@ -43,6 +62,11 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
     for key in ("name", "specialty", "revision"):
         if not isinstance(spec[key], str) or not core.ATOM.fullmatch(spec[key]):
             raise core.Invalid(f"invalid rulebook {key}")
+    # The first double underscore separates the package from its predicate.
+    # Keeping it out of package names makes that boundary unambiguous. The
+    # input__ prefix below belongs solely to compiler-generated filtered views.
+    if "__" in spec["name"]:
+        raise core.Invalid("package names cannot contain the namespace delimiter")
     applicability = spec["applicability"]
     if (not isinstance(applicability, dict) or set(applicability) != {"population", "jurisdiction", "source_date", "limitations"}
             or any(not isinstance(v, str) or not 1 <= len(v.encode()) <= 4096 for v in applicability.values())):
@@ -54,11 +78,15 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
         if (not isinstance(name, str) or not core.ATOM.fullmatch(name) or type(arity) is not int or not 1 <= arity <= 16
                 or (name in RESERVED and RESERVED[name] != arity)):
             raise core.Invalid("invalid or conflicting signature")
+        if name.startswith("input__"):
+            raise core.Invalid("input view names are reserved for the compiler")
     signatures = RESERVED | signatures
     inputs = spec.get("inputs")
     if inputs is not None and (not isinstance(inputs, list) or not inputs or inputs != sorted(set(inputs))
                                or any(not isinstance(x, str) or x not in signatures for x in inputs)):
         raise core.Invalid("invalid declared input interface")
+    if inputs is not None and not set(inputs) <= set(RESERVED):
+        raise core.Invalid("cross-package derived inputs require a future explicit interface")
     domains = spec.get("relation_domains", {})
     if not isinstance(domains, dict) or not set(domains) <= set(signatures) - set(RESERVED):
         raise core.Invalid("invalid finite output domains")
@@ -71,6 +99,32 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
     prefix = spec["name"] + "__"
     if any(len(prefix + name) > 80 for name in signatures if name not in RESERVED):
         raise core.Invalid("namespaced relation exceeds atom limit")
+    constraints = spec.get("input_constraints", {})
+    if not isinstance(constraints, dict) or (constraints and (inputs is None or not set(constraints) <= set(inputs))):
+        raise core.Invalid("input constraints must target declared input relations")
+    views = {}
+    expansions = {}
+    total_expansions = 0
+    for name, positions in constraints.items():
+        if not isinstance(positions, list) or len(positions) != signatures[name]:
+            raise core.Invalid("input constraint arity differs")
+        count = 1
+        for values in positions:
+            if values is None:
+                continue
+            if (not isinstance(values, list) or not 1 <= len(values) <= 64
+                    or any(not isinstance(x, str) or not core.ATOM.fullmatch(x) for x in values)
+                    or values != sorted(set(values))):
+                raise core.Invalid("invalid input argument domain")
+            count *= len(values)
+        if count > 256 or len(prefix + "input__" + name) > 80:
+            raise core.Invalid("input view expansion exceeds its budget")
+        total_expansions += count
+        if total_expansions > 256:
+            raise core.Invalid("combined input view expansion exceeds its budget")
+        views[name] = prefix + "input__" + name
+        expansions[name] = positions
+    sources = normalized_sources(spec, sources)
     if (not isinstance(sources, dict) or not 1 <= len(sources) <= 32
             or any(not core.ATOM.fullmatch(name) or not isinstance(raw, bytes) or not 1 <= len(raw) <= core.MAX_NOTE
                    for name, raw in sources.items())):
@@ -81,6 +135,22 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
     if not isinstance(rules, list) or not 1 <= len(rules) <= 256 or not isinstance(queries, list) or not 1 <= len(queries) <= 32:
         raise core.Invalid("bounded rules and queries are required")
     lines = []
+    byte_count = 0
+    def add(line):
+        nonlocal byte_count
+        byte_count += len(line.encode()) + 1
+        if byte_count > 4 * 1024 * 1024:
+            raise core.Invalid("compiled rulebook exceeds its byte budget")
+        lines.append(line)
+    if views:
+        snapshot = sources["input_interface"]
+        citation = core.citation(core.anchor(snapshot, snapshot.decode(), 0), spec["name"] + ":input_interface", "authoritative")
+        for name, positions in expansions.items():
+            choices = [values if values is not None else [f"$Slot{index}"] for index, values in enumerate(positions)]
+            for args in product(*choices):
+                head = views[name] + "(" + ", ".join(args) + ")"
+                premise = relation({"predicate": name, "args": list(args)}, signatures)
+                add(f"rule {{ head: {head}\n    when: {premise}\n    {citation}\n}}")
     for rule in rules:
         if not isinstance(rule, dict) or set(rule) != {"head", "when", "support"}:
             raise core.Invalid("rule needs head, when and support")
@@ -95,7 +165,7 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
         body = rule["when"]
         if not isinstance(body, list) or len(body) > 8:
             raise core.Invalid("rule body exceeds positive-Datalog interface")
-        terms = [relation(term, signatures, prefix=prefix) for term in body]
+        terms = [relation(term, signatures, prefix=prefix, input_views=views) for term in body]
         if inputs is not None and any(term["predicate"] not in inputs for term in body):
             raise core.Invalid("rule body exceeds its declared input interface")
         if vocabulary is not None:
@@ -115,13 +185,13 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
         span = core.anchor(sources[support["source"]], support["quote"], support["occurrence"])
         citation = core.citation(span, spec["name"] + ":" + support["source"], "authoritative")
         if terms:
-            lines.append(f"rule {{ head: {head}\n    when: {', '.join(terms)}\n    {citation}\n}}")
+            add(f"rule {{ head: {head}\n    when: {', '.join(terms)}\n    {citation}\n}}")
         else:
             if variables(rule["head"]):
                 raise core.Invalid("ground rulebook fact required")
-            lines.append(f"relate {head}\n    {citation}")
+            add(f"relate {head}\n    {citation}")
     for query in queries:
-        lines.append("? " + relation(query, signatures, prefix=prefix))
+        add("? " + relation(query, signatures, prefix=prefix))
     return ("\n".join(lines) + "\n").encode()
 
 

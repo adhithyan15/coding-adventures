@@ -72,6 +72,7 @@ class Store:
 
     def install(self, spec: dict, sources: dict[str, bytes], producer: dict, tests: list | None = None) -> str:
         self.check_binding()
+        sources = rulebook.normalized_sources(spec, sources)
         compiled = rulebook.compile_spec(spec, sources)
         tests = [] if tests is None else tests
         validate_tests(spec, tests)
@@ -104,6 +105,8 @@ def assemble(store: Store, asset_ids: list[str], source: bytes, completion: byte
         raise core.Invalid("need 1..16 distinct rulebook assets")
     interpreted = core.validate(source, json.loads(completion))
     program = core.emit(interpreted)
+    if len(program) > 8 * 1024 * 1024:
+        raise core.Invalid("combined program exceeds its byte budget")
     names = set()
     for identity in asset_ids:
         package, sources = store.load(identity)
@@ -111,7 +114,10 @@ def assemble(store: Store, asset_ids: list[str], source: bytes, completion: byte
         if spec["name"] in names:
             raise core.Invalid("two versions of the same package cannot share a case")
         names.add(spec["name"])
-        program += rulebook.compile_spec(spec, sources)
+        addition = rulebook.compile_spec(spec, sources)
+        if len(program) + len(addition) > 8 * 1024 * 1024:
+            raise core.Invalid("combined program exceeds its byte budget")
+        program += addition
     return program, interpreted
 
 

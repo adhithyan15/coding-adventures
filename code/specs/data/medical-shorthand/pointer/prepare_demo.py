@@ -35,6 +35,7 @@ def prepare(root: Path, existing_asset: Path):
             "vocabulary": vocabulary, "signatures": {"dose_review": 1},
             "relation_domains": {"dose_review": [["ceftriaxone"]]},
             "inputs": ["finding"],
+            "input_constraints": {"finding": [["patient"], None, None, ["affirmed"], ["certain"], ["current"]]},
             "queries": [{"predicate": "dose_review", "args": ["$Drug"]}],
             "applicability": {"population": "restricted adult evidence-screening research interface",
                               "jurisdiction": "inherited US FDA label quotation",
@@ -53,6 +54,7 @@ def prepare(root: Path, existing_asset: Path):
                          ("other_experiencer", {"subject": "mother"}),
                          ("question", {"kind": "query", "polarity": "unknown", "certainty": "unknown"})):
         tests.append({"name": name, "findings": [hepatic, {**renal, **change}], "expected": []})
+        tests.append({"name": "both_" + name, "findings": [{**hepatic, **change}, {**renal, **change}], "expected": []})
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
     provenance = {"existing_asset": "code/specs/data/mycin-2026/treatment/antibiotics/dose_caps.adj",
                   "existing_asset_sha256": core.digest(raw), "locator": locator,

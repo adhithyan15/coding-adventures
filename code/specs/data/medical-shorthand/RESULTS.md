@@ -1,5 +1,10 @@
 # First live local demonstration
 
+The subsequent trainable-reader and shared-rulebook experiments are recorded in
+[pointer-2026/RESULTS.md](evidence/pointer-2026/RESULTS.md), including negative
+generalization results, an observed rulebook scope defect and CPU correction.
+This page preserves the original local-teacher demonstration.
+
 ## Source and extraction
 
 The test-only note was:

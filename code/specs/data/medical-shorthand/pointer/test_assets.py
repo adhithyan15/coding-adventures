@@ -25,6 +25,38 @@ SOURCES = {"policy": b"Fixture flag policy.\n"}
 
 
 class RulebookTests(unittest.TestCase):
+    def test_package_delimiters_and_generated_view_names_are_reserved(self):
+        with self.assertRaises(core.Invalid):
+            r.compile_spec(spec(name="fixture__nested"), SOURCES)
+        altered = spec()
+        altered["signatures"]["input__finding"] = 6
+        with self.assertRaises(core.Invalid):
+            r.compile_spec(altered, SOURCES)
+
+    def test_input_scope_is_a_cpu_view_not_a_model_guess(self):
+        altered = spec()
+        altered["inputs"] = ["finding"]
+        altered["input_constraints"] = {"finding": [["patient"], None, None, ["affirmed"], ["certain"], ["current"]]}
+        compiled = r.compile_spec(altered, SOURCES)
+        self.assertIn(b"fixture__input__finding(patient, $Slot1, $Slot2, affirmed, certain, current)", compiled)
+        self.assertIn(b"when: fixture__input__finding($Subject", compiled)
+        self.assertIn(b"input_interface", compiled)
+        altered["input_constraints"]["finding"][0] = ["bad argument"]
+        with self.assertRaises(core.Invalid):
+            r.compile_spec(altered, SOURCES)
+
+    def test_input_view_expansions_and_undeclared_cross_package_reads_are_bounded(self):
+        altered = spec()
+        altered["inputs"] = ["finding"]
+        choices = sorted(f"value_{i}" for i in range(64))
+        altered["input_constraints"] = {"finding": [choices, choices, None, None, None, None]}
+        with self.assertRaises(core.Invalid):
+            r.compile_spec(altered, SOURCES)
+        altered = spec()
+        altered["inputs"] = ["flag"]
+        with self.assertRaises(core.Invalid):
+            r.compile_spec(altered, SOURCES)
+
     def test_finite_output_domains_are_checked_by_compiler_and_decoder(self):
         from .author import authoring_schema
         altered = spec()
@@ -236,6 +268,24 @@ class NativeAssetsTests(unittest.TestCase):
             self.assertEqual(result["status"], "candidate")
             self.assertFalse(result["validation"]["passed"])
             self.assertEqual([x["passed"] for x in result["validation"]["tests"]], [True, False])
+
+    def test_shared_subject_variable_cannot_cross_a_patient_scope_contract(self):
+        from .contract import ATTRIBUTES
+        from .test_contract import record
+        item = {k: record()["items"][0][k] for k in ATTRIBUTES}
+        controls = [{"name": "patient", "findings": [item], "expected": [{"predicate": "flag", "args": ["patient"]}]},
+                    {"name": "mother", "findings": [{**item, "subject": "mother"}], "expected": []}]
+        # The original variable is perfectly valid Datalog, but too broad for
+        # this output contract. The CPU-filtered view fixes its permitted scope.
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = a.Store(root / "cas")
+            original = store.install(spec(), SOURCES, {"kind": "test_only"}, controls)
+            self.assertFalse(a.run_tests(store, original, root / "unscoped", self.native)["passed"])
+            scoped = {**spec(), "inputs": ["finding"],
+                      "input_constraints": {"finding": [["patient"], None, None, ["affirmed"], ["certain"], ["current"]]}}
+            fixed = store.install(scoped, SOURCES, {"kind": "structural_scope_correction"}, controls)
+            self.assertTrue(a.run_tests(store, fixed, root / "scoped", self.native)["passed"])
 
 
 if __name__ == "__main__":
