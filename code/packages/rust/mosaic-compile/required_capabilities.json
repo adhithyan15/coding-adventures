@@ -1,0 +1,68 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/mosaic-compile",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the CLI spec JSON (code/specs/mosaic-compile.json, located by upward root search) through cli-builder's spec loader and the caller-named .mil/.mll/.msl inputs. Existence and metadata probes are declared as fs/list below."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "Writes emitted backend sources to the caller-named output paths."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "Creates missing output parent directories (create_dir_all) before writing emitted sources."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "MOSAIC_STYLE_FINDINGS",
+      "justification": "When set to \"1\", enables extra style findings output."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Emits compiled JSON, backend listings, and --help/--version text to stdout, diagnostics to stderr (no stderr category exists in schema v1)."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "Probes paths before reading them: exists() in the upward sentinel search (find_root), is_file()/is_dir() in layout resolution, is_dir() on package search paths, and fs::metadata during positional resolution. VER08a classifies these probes as fs:list, not read."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "current_dir",
+      "justification": "find_root reads std::env::current_dir as one upward-search starting point for the repo sentinel."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "current_exe",
+      "justification": "find_root reads std::env::current_exe as the other upward-search starting point for the repo sentinel."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "args",
+      "justification": "Reads only the command-line arguments (std::env::args) carrying the subcommand, flags, and file paths; no other process state is consulted beyond the entries above."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "own-exit-status",
+      "justification": "Error paths terminate the process with std::process::exit(1) (no ExitCode use, no process spawning)."
+    }
+  ],
+  "justification": "CLI compiler driver: no standard-input reads, no network, no process spawning (std::process::exit(1) on error paths only, declared as proc:signal), no clock, randomness, threads, or FFI. Tests-only I/O (temp_dir fixtures, remove_dir_all cleanup) is not declared."
+}

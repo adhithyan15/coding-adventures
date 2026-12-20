@@ -20,7 +20,7 @@
       "mode": "repository_boundary",
       "language": "typescript",
       "package_root": "code/packages/typescript/game-input-frame",
-      "boundary_sha256": "95dfd772f424fd137b225762905f08c450fd6c4be08b2b3c32702fcba6c27dce",
+      "boundary_sha256": "47b28478e9c5d21e9e33591f2753481818aec9318270bcea52d7179c1e7ebeef",
       "candidates": [
         {
           "path": ".cargo/config.toml",

@@ -1,0 +1,6 @@
+{
+  "description": "VER35ct fixed two-member producer source data: separate canonical manifest pin, exact immutable roles/bytes/identities, real per-member/aggregate limits, malformed/provider/alias/backend refusal. No physical-layout/build/source-authority/effect/eligibility claim.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_producer_sources.py"]
+  ]
+}
