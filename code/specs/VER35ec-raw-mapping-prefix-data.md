@@ -1,0 +1,87 @@
+# VER35ec — Virtual-file and symbolic expression prefixes are partial data
+
+Work item #22010 under #22009/#21303/#21161/#21158. Keep existing PR
+babysitting/publication priorities first. Commit this fixed contract before
+implementation; prepare a reviewed local shelf while CI waits.
+
+## Original byte profile and exact partial scope
+
+Add `ver35_mapping_prefixes.decode_mapping_prefixes(payload)`, accepting only
+original immutable ELF bytes. Re-admit unchanged VER35eb reference correspondence
+and all earlier profiles, integer/wire/population bounds and exact-byte groups.
+No DTO, path, parser, backend, version, source provider or limit option.
+
+Pinned public LLVM0a5579eb649d3634a9c30ac873300cc2944fa070
+CoverageMappingReader.cpp191–229/397–438, CoverageMapping.h106–115 and
+CoverageMappingWriter.cpp123–150/187–199 define each raw mapping prefix:
+virtual-file count, that many filename indices, expression count and two
+encoded counter terms per expression. Decode exactly that prefix, preserving
+the COMPLETE remaining region tail as opaque bytes. Accepting a prefix does
+not validate or consume a complete mapping program. Empty/truncated bodies may
+refuse this new profile without changing the earlier raw envelope receiver.
+
+## Bounded two-phase planning without file authority or evaluation
+
+Require canonical unsigned64 varints, at most10bytes, without redundant terminal
+zero groups, overflow, truncation or missing termination. Require virtual-file
+count0..256 and expression count0..4096 per record, and at most16384 of each
+population across all raw records. Check minimum remaining bytes before loops:
+one byte per virtual-file index and two per expression. Earlier64KiB per-body,
+1MiB aggregate body and4096-record bounds remain unchanged.
+
+Use the function link's shared filename group and a representative module's
+identical encoded table. Version7's initial label is CWD, outside the filename
+index space: each virtual-file index must be smaller than labels-minus-one,
+selecting label[index+1]. Preserve duplicate/ordered virtual entries; do not
+join paths, acquire a source, grant a handle or infer file existence. A table
+with only CWD can support zero virtual files, not a positive index.
+
+Each expression has exactly two canonical unsigned32 counter words. Low two
+bits:0 zero,1 direct counter reference,2 subtract-expression reference,3 add-
+expression reference. Zero must use the writer's canonical word0; other
+zero-tag words refuse in this narrow profile. Reference ID is word shifted
+right by2; expression IDs must be below the declared expression count. Preserve
+exact words, kinds, IDs and observed add/subtract reference tags. Direct-counter
+IDs up to2^30-1 remain reported data without a live profile extent binding.
+Preserve forward/self references without recursive traversal/evaluation. An
+observed reference tag is not a final resolved expression-definition operator;
+graph consistency, cycles, operator agreement and evaluation remain unchecked.
+
+First scan all prefixes to validate extents/fields and aggregate populations,
+retaining only bounded offsets/count plans. Materialize virtual-index/token
+tuples only AFTER every prefix plan passes. Rescan immutable bodies linearly;
+do not expand occurrence candidate lists per function or recursively resolve
+expressions. Prefix views retain every original raw record and function index,
+including repeated names/hashes, without semantic/dummy selection.
+
+## Immutable partial identities and meaningful controls
+
+Return frozen reference view plus ordered mapping-prefix records retaining the
+original complete mapping bytes, exact prefix bytes, untouched region tail,
+shared filename-group index, virtual-file indices and immutable paired counter
+terms. Fresh descriptions identify original/prefix/tail scopes, counts, indices
+and exact uint32 words/kinds/references/tags without plaintext labels. Errors
+have fixed text without paths, labels, hashes, input values or sizes.
+
+Independent byte fixtures cover zero/multiple tables, CWD exclusion and last
+valid/first-invalid filename indices, private labels, canonical/truncated/
+overflow integers, true uint32 counter maximum/+1, canonical zero, add/subtract,
+forward/self and out-of-range expression references. Exercise real per-record/
+aggregate and combined maxima with4096 raw records inside unchanged earlier
+caps. Verify original/prefix/tail identity, opaque tail preservation, no graph/
+region/effect evaluation claim, closed APIs, privacy and immutability. No global
+limit changes, imported-state replacement or callback test hooks (CI-S16).
+
+Run meaningful focused coverage, full related tests, registry contract/runner
+tests and the new registered command, Ruff, full docs/lessons/diff and exact-
+head independent review before verified local shelving. Actual retained data
+inspection stays private and bounded without native execution. Return the
+borrowed warehouse after shelving; actual prerequisite main merges and fresh
+integration/checks/review precede a main PR.
+
+Region parsing, expression-graph consistency/evaluation, counter/profile extent,
+expansion/dummy/semantic function selection, exact source spans, complete
+mapping/function/instruction universes, source/native/SDK/tool/evidence binding,
+authenticated origin, complete effects, capability verdict and eligibility
+remain unestablished or unevaluated. No executor/store/provider adoption,
+registry/key/account/enrollment/F13 or package qualification.
