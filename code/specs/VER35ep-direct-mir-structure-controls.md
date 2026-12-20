@@ -16,14 +16,14 @@ In both fixed-fixture and installed-codec profiles, retain the nested original
 inventory, original owner IDs and exact projected/unavailable function partition.
 Build complete DATA positives for:
 
--2048 actual serialized return blocks in one body, marking other functions
+- 2048 actual serialized return blocks in one body, marking other functions
   unavailable;2049 reaches the per-body count refusal within outer limits;
--2048 actual blocks across two bodies; one extra block stays individually
+- 2048 actual blocks across two bodies; one extra block stays individually
   bounded per body but reaches the aggregate budget refusal;
--reported statement_count totals65536, both one block and split across bodies;
+- Reported statement_count totals65536, both one block and split across bodies;
   one additional reported count reaches the fixed integer/aggregate refusal as
   appropriate. Counts are numbers, NOT65536 projected statement/effect records;
--1024 actual external-crate rows and1024 corresponding typed external call
+- 1024 actual external-crate rows and1024 corresponding typed external call
   blocks; complete reference-table correspondence and body/function accounting
   remain admitted.1025 adds a valid reference/block and reaches crate-count
   refusal while remaining inside all earlier byte/block/statement guards.
