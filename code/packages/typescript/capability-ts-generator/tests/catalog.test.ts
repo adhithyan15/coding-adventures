@@ -180,6 +180,10 @@ test("native byte branding and copy do not invoke caller properties or iterators
   }
   const detached = encode(catalog()); structuredClone(detached.buffer, { transfer: [detached.buffer as ArrayBuffer] });
   refuses(() => decodeOperationCatalog(detached), "input");
+  const shared = new SharedArrayBuffer(encode(catalog()).length);
+  const sharedView = new Uint8Array(shared); sharedView.set(encode(catalog()));
+  Object.setPrototypeOf(shared, ArrayBuffer.prototype); // only this test-owned buffer
+  refuses(() => decodeOperationCatalog(sharedView), "input");
   refuses(() => Reflect.apply(decodeOperationCatalog, null, [encode(catalog()), trap]), "input");
   refuses(() => Reflect.apply(admitReadRequirement, null, [encode(manifest()), encode(catalog()), trap]), "input");
   assert.ok(Object.isFrozen(decodeOperationCatalog));

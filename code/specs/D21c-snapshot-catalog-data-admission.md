@@ -23,7 +23,7 @@ array of exactly one profile. Exact profile keys/values:
 | semantics | `snapshot-sequential-reservation-v1` |
 | ceilings | exact keys `read_bytes`, `reserved_bytes`, `read_attempts` |
 
-Ceilings are positive true integers, respectively at most65,536 /8,388,608 /
+Ceilings are positive true integers, respectively at most 65,536 / 8,388,608 /
 4,096; `read_bytes <= reserved_bytes`. The checked-in catalog uses those upper
 bounds. Lower positive ceilings satisfying the relation are admitted DATA;
 changing reviewed catalog bytes still changes the trusted generator input and
@@ -42,9 +42,9 @@ manifest describes the generator package itself as pure computation.
 
 The manifest root requires exactly `version`, `package`, `capabilities` and
 `justification`, with optional `$schema` and `banned_construct_exceptions` only.
-Version is integer1. Package follows the existing shared language/name pattern,
-with at most128 ASCII characters. Justifications are well-formed Unicode strings
-of10..1024 Unicode code points. Optional `$schema` must exactly equal the current
+Version is integer 1. Package follows the existing shared language/name pattern,
+with at most 128 ASCII characters. Justifications are well-formed Unicode strings
+of 10..1024 Unicode code points. Optional `$schema` must exactly equal the current
 shared required_capabilities.schema.json URL; optional exceptions must be an
 empty array. Empty requirements, any exception, extra field or broader action
 are explicitly unsupported by this read-requirement projection; this does not
@@ -70,7 +70,7 @@ catalog or manifest refusal and never includes caller text, paths or errors.
 ## 3. Strict bounded JSON and input ownership
 
 Both documents are nonempty genuine same-realm Uint8Array views over ordinary
-ArrayBuffer, at most16,384 bytes, copied after size admission. Shared buffers,
+ArrayBuffer, at most 16,384 bytes, copied after size admission. Shared buffers,
 views with nonstandard direct prototypes, proxies/foreign objects and detached/empty data refuse. Use native
 view brand/length/buffer observations without caller property/iteration hooks;
 never coerce an arbitrary object. Built-in/intrinsic integrity is a VM assumption,
@@ -81,9 +81,9 @@ UTF-8 strictly with BOM retained (and consequently rejected as non-JSON). Admit
 standard JSON whitespace; reject duplicate keys including escaped equivalents,
 trailing text/commas, invalid/truncated syntax/escapes, raw controls, malformed
 UTF-8, lone surrogates, non-safe integers, negative zero, fractions/exponents,
-NaN/Infinity. Use null-prototype objects. Container nesting is at most8; scalars
+NaN/Infinity. Use null-prototype objects. Container nesting is at most 8; scalars
 do not add container depth. Count every JSON value and every object key against
-a maximum1,024 nodes, before adding the next value/key. All strings/work are
+a maximum 1,024 nodes, before adding the next value/key. All strings/work are
 bounded by input size. Never use JSON.parse as the document trust boundary.
 
 Adapt the established pure recursive Reader approach from warrant-corpus jsonio,
@@ -131,7 +131,7 @@ Tests cover complete/lowered catalog and requirement positives; exact field/
 profile/operation/ceiling/order/type/target refusals; UTF-8, escaped duplicates,
 numeric/prototype/surrogate and complete raw-document controls; actual byte/depth/
 node boundaries; same-realm input callback/mutation isolation and frozen output.
-Measure meaningful focused coverage (at least95% lines/branches/functions), run
+Measure meaningful focused coverage (at least 95% lines/branches/functions), run
 compiler/build/tests, applicable policy/docs/lessons/whitespace and shared-schema
 compatibility checks, and independently review the exact completed head. No test
 patches imports, globals, env, streams, providers or fixed limits. Candidate-only
@@ -147,5 +147,5 @@ The new standalone package also changes the portability auditor's exact project
 inventory controls. Preserve the auditor and invariant zero-problem assertions;
 update only the actual newly classified project/count expectations in its
 repository contract test, with a named explanation. The first complete run
-failed at the old total546 versus actual547; a lesson records this integration
+failed at the old total 546 versus actual 547; a lesson records this integration
 obligation. These counts are test inventories, not security or effect verdicts.
