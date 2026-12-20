@@ -22,7 +22,7 @@ from runtime import read, write_files
 from . import contract as c
 from . import dataset as data
 from .clinical_specs import screen, specification
-from .network import Config, encode, forward, initialize, loss
+from .network import Config, encode, forward, initialize, loss, parameter_count
 
 PINNED_CODE = ("contract.py", "dataset.py", "clinical_specs.py", "network.py", "experiment.py")
 
@@ -69,7 +69,7 @@ def load_bank(root: Path) -> tuple[list[dict], dict]:
 def save_student(root: Path, parameters: dict, config: Config, vocabulary: dict, metadata: dict):
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
     buffer = io.BytesIO()
-    np.savez(buffer, **{k: np.asarray(v, np.float32) for k, v in parameters.items()})
+    np.savez(buffer, **{k: np.ascontiguousarray(v, np.float32) for k, v in parameters.items()})
     weights = buffer.getvalue()
     manifest = {"version": 1, "architecture": "byte-transformer-factorized-bio",
                 "config": asdict(config), "schema": vocabulary, "weights_sha256": core.digest(weights),
@@ -87,14 +87,31 @@ def load_student(root: Path) -> tuple[dict, Config, dict, dict]:
     config.validate()
     vocabulary = manifest["schema"]
     c.check_schema(vocabulary)
+    if parameter_count(config, vocabulary) * 4 > 32 * 1024 * 1024:
+        raise core.Invalid("architecture exceeds the numeric allocation budget")
     raw = read(root / "weights.npz")
     if core.digest(raw) != manifest["weights_sha256"]:
         raise core.Invalid("student weights changed")
     # Inspect archive sizes BEFORE NumPy allocates arrays from untrusted headers.
+    expected = initialize(config, vocabulary, 0)
     with zipfile.ZipFile(io.BytesIO(raw)) as archive:
         if sum(x.file_size for x in archive.infolist()) > 32 * 1024 * 1024:
             raise core.Invalid("expanded numeric archive exceeds limit")
-    expected = initialize(config, vocabulary, 0)
+        names = [entry.filename for entry in archive.infolist()]
+        if len(names) != len(expected) or set(names) != {name + ".npy" for name in expected}:
+            raise core.Invalid("numeric archive entries differ from architecture")
+        for name, template in expected.items():
+            with archive.open(name + ".npy") as stream:
+                version = np.lib.format.read_magic(stream)
+                if version == (1, 0):
+                    shape, fortran, dtype = np.lib.format.read_array_header_1_0(stream)
+                elif version == (2, 0):
+                    shape, fortran, dtype = np.lib.format.read_array_header_2_0(stream)
+                else:
+                    raise core.Invalid("unsupported numeric header version")
+                if (shape != template.shape or dtype != np.float32 or fortran
+                        or archive.getinfo(name + ".npy").file_size != stream.tell() + template.size * 4):
+                    raise core.Invalid("numeric header differs from bounded architecture")
     with np.load(io.BytesIO(raw), allow_pickle=False) as archive:
         if set(archive.files) != set(expected):
             raise core.Invalid("student parameter keys differ")

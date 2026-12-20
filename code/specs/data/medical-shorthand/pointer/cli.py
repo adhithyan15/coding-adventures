@@ -15,7 +15,7 @@ from runtime import Native, read, write_files
 from .assets import Store, create_case, replay_case, revise_case, run_tests
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     install = commands.add_parser("install")
@@ -45,7 +45,7 @@ def main():
             child.add_argument("--asset", action="append")
         elif command == "check":
             child.add_argument("--asset", required=True)
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     store = Store(args.cas)
     if args.command == "install":
         identity = store.install(json.loads(read(args.spec)), {args.source_id: read(args.source)},
@@ -81,8 +81,8 @@ def main():
             write_files(args.root, {"compiler-pair.json": core.canonical({"interpretation": json.loads(completion),
                          "asset_ids": args.asset, "program_adj": read(args.root / "program.adj").decode(),
                          "producer": "deterministic_checked_compiler", "training_eligible": False})})
-    print(json.dumps(result, sort_keys=True, indent=2))
+    return result
 
 
 if __name__ == "__main__":
-    main()
+    print(json.dumps(main(), sort_keys=True, indent=2))

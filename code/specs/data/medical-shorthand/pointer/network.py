@@ -30,9 +30,21 @@ class Config:
             raise core.Invalid("unsupported byte encoder configuration")
 
 
+def parameter_count(config: Config, vocabulary: dict) -> int:
+    """Check an architecture's allocation budget without allocating its arrays."""
+    config.validate()
+    check_schema(vocabulary)
+    d = config.width
+    return (d * (257 + config.context + 7)
+            + config.layers * (4 * d + 4 * d * d + 2 * d * config.feedforward)
+            + (d + 1) * (3 + sum(len(vocabulary[name]) for name in ATTRIBUTES)))
+
+
 def initialize(config: Config, vocabulary: dict, seed: int) -> dict:
     config.validate()
     check_schema(vocabulary)
+    if parameter_count(config, vocabulary) * 4 > 32 * 1024 * 1024:
+        raise core.Invalid("architecture exceeds the numeric allocation budget")
     rng = np.random.default_rng(seed)
     d = config.width
     def normal(shape, scale=0.02):

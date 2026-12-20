@@ -3,6 +3,7 @@ import io
 import json
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 import numpy as np
@@ -29,6 +30,7 @@ class NetworkTests(unittest.TestCase):
         outputs = n.forward(self.parameters, x[None], self.config)
         self.assertEqual(outputs["bio"].shape, (1, 32, 3))
         self.assertTrue(all(np.isfinite(v).all() for v in outputs.values()))
+        self.assertEqual(n.parameter_count(self.config, self.vocabulary), sum(v.size for v in self.parameters.values()))
 
     def test_numpy_deployment_matches_jax_equations_and_gradient_is_nonzero(self):
         import jax
@@ -90,6 +92,25 @@ class NetworkTests(unittest.TestCase):
             e.train(Path("not-read"), Path("not-created"))
         with self.assertRaises(core.Invalid):
             e.extract(self.parameters, self.config, self.vocabulary, b"x" * 33, 0)
+
+    def test_numeric_headers_are_checked_before_array_allocation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "model"
+            e.save_student(root, self.parameters, self.config, self.vocabulary, {})
+            original = (root / "weights.npz").read_bytes()
+            output = io.BytesIO()
+            header = io.BytesIO()
+            np.lib.format.write_array_header_1_0(header, {"descr": "<f4", "fortran_order": False, "shape": (10**12,)})
+            with zipfile.ZipFile(io.BytesIO(original)) as old, zipfile.ZipFile(output, "w") as new:
+                for member in old.infolist():
+                    new.writestr(member.filename, header.getvalue() if member.filename == "token.npy" else old.read(member))
+            raw = output.getvalue()
+            (root / "weights.npz").write_bytes(raw)
+            manifest = json.loads((root / "manifest.json").read_bytes())
+            manifest["weights_sha256"] = core.digest(raw)
+            (root / "manifest.json").write_bytes(core.canonical(manifest))
+            with self.assertRaises(core.Invalid):
+                e.load_student(root)
 
 
 if __name__ == "__main__":
