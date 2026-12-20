@@ -1,0 +1,82 @@
+# Byte-pointer student and MYCIN bridge
+
+## Purpose
+
+Extend the medical-shorthand demonstration with an actually trainable compact
+extractor. Its output vocabulary is a supplied schema, rather than a set of
+hard-coded pharmacovigilance classes. The first schema is medical; schema
+portability is not a claim of zero-shot generalization to arbitrary domains.
+
+## Model contract
+
+The model consumes original UTF-8 bytes. A small bidirectional byte encoder
+predicts BIO evidence boundaries and factorized semantic attributes: kind,
+subject, predicate, value, polarity, certainty and time. Evidence quotes are
+always sliced from the original input. UTF-8-aware constrained decoding forbids
+partial-character boundaries. No generated quotation or character-offset
+conversion is accepted. Invalid semantic combinations are withheld, not repaired
+into a different assertion. Meaningful uncovered bytes remain explicit gaps.
+
+Use an explicit schema, architecture, training seed and data identity. Schema
+vocabularies come from training data only. Inputs exceeding the configured
+context fail explicitly in this first student; no silent truncation. This first
+student handles non-overlapping evidence frames. Overlapping training frames
+are rejected rather than silently dropped; nested-frame support is future work.
+
+Inference is local CPU by default. Training and inference have no endpoint or
+download fallback. Serialization uses numeric NPZ arrays with pickle disabled,
+plus a checked JSON manifest. Replay uses the saved interpretation and existing
+ADJ engine without importing the neural runtime. Byte-valid citations establish
+where the model looked, not whether its interpretation is clinically true.
+
+## Data contract
+
+Preserve the existing reviewed-export path. A separately identified exploratory
+silver tier may use a pinned permissively licensed local teacher to render
+structured specifications. The assistant supplies code and structured concepts,
+not narrative training examples. Record raw completions, model/prompt identities,
+acceptance checks and rejected records. Automatic checks do not constitute human
+review; exploratory training must explicitly opt into silver data.
+
+Assign semantic source families to splits before composition or augmentation.
+Only combine source records from the same split. Retain origin IDs and group
+identities in every augmented record, deduplicate finished texts, and refuse
+cross-split origin/family/text collisions. Report distinct source families as
+well as augmented record counts; combinatorial volume is not independent data.
+
+Provide bounded-memory sharded generation, deterministic seeds and resumable
+source collection. Whitespace, byte-safe character noise and composition can
+augment licensed/model-generated text without introducing authored prose.
+Evaluation reports strict joint semantic/span scores, byte validity, coverage,
+and errors by attribute. Synthetic held-out results are infrastructure evidence,
+not a substitute for independently adjudicated real clinical text.
+
+## MYCIN / reusable rulebook boundary
+
+Reuse the existing antibiotic contraindication and dose-cap assets unchanged.
+Only supported current, certain, affirmed patient findings can become active
+contexts/risks. Family, historical, denied, uncertain and questioned findings
+cannot activate those constraints. Missing or conflicting inputs remain explicit
+review requirements. Return constraint findings, never a claim of prescribing
+safety or an independently validated treatment recommendation.
+
+Store installed rulebooks as immutable content-addressed packages and reference
+their digests from case records. Verify objects on read. A digest proves package
+identity, not medical validity or authorship. Preserve the distinction between
+native execution, literal quotation verification, and clinical source validation.
+Do not claim full clinical provenance when the inherited rulebooks contain
+unquoted definitions or unvalidated assumptions. Native decision replay compares
+recorded output bytes and pins the executable, adapter and rulebook identities.
+
+## Acceptance evidence
+
+1. Train a compact student from real numeric gradient updates; publish its
+   architecture, parameter count, weights/data hashes and unedited evaluation.
+2. Demonstrate UTF-8 / repeated-text boundaries, invalid semantic combinations,
+   incomplete inputs, unknown vocabulary and malformed weight/schema rejection.
+3. Exercise split isolation and deterministic augmentation with negative controls.
+4. Run the trained student through ADJ and replay without loading its weights.
+5. Exercise the MYCIN bridge's negation/time/experiencer/uncertainty exclusions,
+   shared rulebook reuse, tamper detection and byte-identical native replay.
+6. Publish failures and limitations. No frontier accuracy, clinical validity or
+   general-purpose extraction claim follows from a small synthetic pilot.
