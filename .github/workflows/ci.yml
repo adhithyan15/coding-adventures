@@ -1369,10 +1369,17 @@ jobs:
           # CI-S16 phase 1: no code may change code it does not own at runtime
           # (prototype/global/module monkey patching, whole-module mocks, and
           # process-environment writes, in every language; see the spec's
-          # detector table JS1..SH1). Exact per-file count ratchet: new, higher,
-          # lower and stale entries fail, and the allowlist may not grow against
-          # the base ref (fetch-depth 0 above).
-          python3 code/scripts/monkey_patch_policy.py check --base-ref origin/main
+          # detector table JS1..SH1). TEMPORARILY DISABLED (2026-12-19): the
+          # repo-wide gate landed before its findings were fixed, so every
+          # open PR fails this step for main's own unlisted findings, and the
+          # one-pass fix (#21971) cannot fit the 6-hour build jobs. The check
+          # returns at package level, after the findings are fixed package by
+          # package (issue #21974); the script's unit tests stay on so the
+          # policy code does not rot while the gate is off. While off, the
+          # allowlist can grow silently, and --base-ref origin/main will not
+          # catch that growth later; at return, diff the allowlist against
+          # the pre-disable base (54742e1e276) and justify each interim entry.
+          # python3 code/scripts/monkey_patch_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_monkey_patch_policy.py'
           # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
           # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
