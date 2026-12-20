@@ -21,8 +21,20 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use adj_lang::ImportProvider;
+use logic_core::Term;
 
 pub mod formula_audit;
+
+/// A variable-bearing goal is relational recall, not a ground hypothesis for
+/// likelihood-ratio aggregation. Both execution and verification must route
+/// it identically, including a variable nested inside a compound argument.
+pub fn contains_var(term: &Term) -> bool {
+    match term {
+        Term::Var(_) => true,
+        Term::Compound { args, .. } => args.iter().any(contains_var),
+        _ => false,
+    }
+}
 
 /// JSON-escape a string body.
 pub fn esc(s: &str) -> String {

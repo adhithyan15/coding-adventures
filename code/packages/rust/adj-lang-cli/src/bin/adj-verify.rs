@@ -49,7 +49,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use adj_lang::{compile_with_imports, decide, ImportLimits};
-use adj_lang_cli::{esc, payload, query_echo, FsProvider};
+use adj_lang_cli::{contains_var, esc, payload, query_echo, FsProvider};
 use cli_builder::types::ParserOutput;
 use cli_builder::{load_spec_from_str, Parser};
 use logic_engine::{
@@ -452,7 +452,7 @@ fn main() -> ExitCode {
         return ExitCode::from(2);
     };
     let provider = FsProvider { root: root_dir };
-    let lowered = match compile_with_imports(
+    let mut lowered = match compile_with_imports(
         &root_id.to_string_lossy(),
         &provider,
         ImportLimits::default(),
@@ -526,7 +526,20 @@ fn main() -> ExitCode {
         record("sld", &text, &dag.proofs, &mut totals);
     }
 
+    // The CLI routes binding queries to SLD recall, not LR aggregation. They
+    // have already been checked above; including them in `decide` would add
+    // empty LR placeholder proofs and incorrectly defeat `fully_verified`.
+    // Ground hypotheses still take the LR verification path below.
+    let ground_queries = lowered
+        .queries
+        .iter()
+        .filter(|query| !contains_var(query))
+        .cloned()
+        .collect();
+    let all_queries = std::mem::replace(&mut lowered.queries, ground_queries);
     let diff = decide(&lowered);
+    // Later computation verification must still see the original query list.
+    lowered.queries = all_queries;
     for r in &diff.ranked {
         let text = format!("{}", r.hypothesis);
         record("lr", &text, &r.result.dag.proofs, &mut totals);
