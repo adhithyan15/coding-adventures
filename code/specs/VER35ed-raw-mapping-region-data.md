@@ -124,3 +124,20 @@ twice plus both required gates; archive final/original refs with explicit
 fetch/reachability before removing only the clean owned delivery worktree.
 No native parser/program, SDK/pilot/LLVM/container/private actual evidence,
 registry/key/signing/account/enrollment/F13 or qualification operation.
+
+## Fresh-main observations
+
+The original missing ver35_mapping_regions module was observed after the
+spec and original tests/registry commits, before implementation copying. All
+five non-spec blobs/modes and the entire normative prefix remain exact
+c7f187f44fe5d5134884d616c48689f8df36141c. All14 recursively resolved local
+production/test import prerequisites remain exact original/current main.
+
+Fresh13 focused groups pass, with144/144 statements and50/50 branch edges
+covered. Full301 pure tests across31 modules pass with zero skips. Existing
+17 registry contracts pass; all43 entries are structurally valid, and only
+the new region command executed. Two scoped Python files have zero policy
+findings; Ruff, docs/3011 lessons and whitespace pass. No native/pilot/SDK/
+LLVM/container/private actual evidence execution was performed. Byte-framing
+completeness is separate from graph, source, effect, origin, universe and
+eligibility obligations, all retained without promotion.
