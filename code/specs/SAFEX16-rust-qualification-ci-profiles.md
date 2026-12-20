@@ -845,3 +845,18 @@ sets. The helper identity implementation must pin the exact two changed Cargo
 input blobs above and preserve every other current profile/fixed identity. If
 either Cargo input changes, derive a new pin from the final trusted Git tree
 and update this specification before helper changes or qualification.
+
+### Twig Warrant development-dependency input refresh
+
+The bounded Twig return-contract candidate adds the existing local
+`coding_adventures_warrant_grammar` development dependency to `twig-type-checker`.
+Its workspace lock differs from the base only by that dependency edge; package
+versions and all existing dependency edges are preserved. The exact candidate
+`code/packages/rust/Cargo.lock` is Git blob `0993553ffd81e5de7a55f1dde66306d3eee7ab0b`
+with content SHA-256 `aa5087e1e0c8f343ddd856a98067bbbccb8a6c9c33cc4958465bbff667a56aec`.
+
+Refresh only that lock identity in the qualification helper. Keep the profile
+ID, all three commands, target selectors, test-name sets, resource bounds,
+configuration checks, workflow selection and completion verifier unchanged. A
+matching preflight is not qualification: the full three-command profile and
+its result verification must execute again against the combined candidate.
