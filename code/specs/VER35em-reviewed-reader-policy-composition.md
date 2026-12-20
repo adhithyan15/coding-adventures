@@ -23,7 +23,8 @@ Merge each component normally in table order, retaining its commits. No force,
 rebase, cherry-pick rewrite or replacement of unrelated main content. Each
 component's non-allowance file bytes AND modes must remain exactly its reviewed
 head. All production/module/API/profile/limit/enforcement blobs remain exact
-main. Additional files are this spec and its root changelog only.
+main. Additional files are this spec, its root changelog and a scoped lesson
+for an executed composition mistake when required by repository policy.
 
 The sole shared component file is the CI-S16 allowance JSON. Its result is the
 exact base document with the union of eight component rows removed, covering
