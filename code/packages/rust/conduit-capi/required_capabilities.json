@@ -1,3 +1,26 @@
 {
-  "required_capabilities": ["rust", "cargo"]
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/conduit-capi",
+  "capabilities": [
+    {
+      "category": "net",
+      "action": "listen",
+      "target": "*",
+      "justification": "conduit_server_bind/serve bind the caller-named host and port through the conduit server (a hostname bind target is resolved by the server's ToSocketAddrs). No outbound connections."
+    },
+    {
+      "category": "thread",
+      "action": "spawn",
+      "target": "server-workers",
+      "justification": "conduit_server_serve_background spawns one serve-loop thread; further worker threads are spawned inside conduit/web-core when sharded or mailbox serving is requested. Test-only spawns are not declared."
+    },
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "host-callbacks",
+      "justification": "Route handlers, after-hooks and context destructors are host-supplied extern \"C\" function pointers that this crate invokes per request (HandlerCb/AfterCb call and Drop); calling foreign host code is the facade's purpose. No library is loaded by name."
+    }
+  ],
+  "justification": "C ABI facade over the conduit web framework: the conduit_* extern \"C\" exports register routes and serve requests; export-only FFI is not declarable in the closed schema-v1 taxonomy (ffi allows call/load only), so the exports are noted here instead, while the host callbacks this crate calls back into are declared as ffi/call above. Serving requires listening plus worker threads. No filesystem, process, environment, clock, or randomness access."
 }
