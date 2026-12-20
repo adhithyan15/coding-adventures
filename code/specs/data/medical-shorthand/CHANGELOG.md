@@ -1,0 +1,13 @@
+# Changelog
+
+## Unreleased
+
+- Add a local language-to-ADJ contract with byte anchors, explicit uncertainties,
+  questions, denial, subject/time scope and review needs for uninterpreted text.
+- Execute existing ADJ CPU reasoning, verification and explanation, recording
+  private immutable bundles and exact model-free replay.
+- Add the pinned GGUF teacher adapter with constrained decoding and recorded
+  validation retries, distinct from the model-free test fixture.
+- Start a resumable synthetic-candidate pipeline with scenario-family splits
+  and human-reviewed training export into hashed JSONL shards.
+- Add native integration tests, negative controls and Linux offline checks.

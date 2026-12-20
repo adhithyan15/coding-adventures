@@ -1,0 +1,150 @@
+# Medical shorthand → grounded ADJ → CPU reasoning and replay
+
+This experimental application connects a **local language model** to the existing
+ADJ compiler, engine, explanation renderer and byte-citation verifier. Python
+validates and emits data; ADJ evaluates the rules. See the
+[specification](../../ADJ-MEDICAL-SHORTHAND.md).
+
+The first case preserves a complaint, explicit denial, possible condition,
+question and family history. CPU rules derive clarification needs and leave a
+diagnosis query unresolved when only uncertain evidence exists. These are
+workflow rules, not diagnostic/treatment recommendations.
+
+The live producer is the existing pinned **Phi-4-mini 3.8B teacher**. This proves
+local integration, not a newly trained tiny model or broad medical accuracy.
+A future student can implement the same pointer/label contract. Test-only
+fixtures are identified as fixtures and cannot be exported as training data.
+
+## Build and verify
+
+From the repository root:
+
+```sh
+cargo build --locked --manifest-path code/packages/rust/Cargo.toml \
+  -p adj-lang-cli --bin adj-lang-cli --bin adj-verify
+cd code/specs/data/medical-shorthand
+python3 -m unittest -q test_medical_adj
+```
+
+Orchestration and replay use the Python standard library. Native integration
+tests require the built binaries; they never silently skip missing tools.
+`--cli` and `--verify` before the subcommand select other local executables.
+
+```sh
+# Explicit infrastructure fixture: no model loaded or called.
+python3 demo.py fixture --out /path/to/private-output/fixture
+python3 demo.py replay /path/to/private-output/fixture
+```
+
+## Live local extraction
+
+Install `llama-cpp-python==0.3.16` in a separate virtual environment and provide
+the weights from [ADJ105's pinned model manifest](../adj105-chest-pain-head-to-head/training/MODELS.md).
+The adapter reuses [ADJ106's teacher registry](../adj106-pv-causality/training/llm_synth/llm.py)
+and verifies the weight bytes before loading. Teacher B is MIT-licensed
+`Phi-4-mini-instruct-Q4_K_M.gguf`, SHA-256
+`88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a`.
+Teacher A is the existing Apache-2.0 Qwen3-8B pin.
+
+```sh
+/path/to/model-venv/bin/python demo.py extract \
+  --input /path/to/note.txt --teacher B --threads 4 \
+  --weights /path/to/Phi-4-mini-instruct-Q4_K_M.gguf \
+  --out /path/to/private-output/live
+python3 demo.py replay /path/to/private-output/live
+```
+
+Notes are UTF-8 and at most 4,096 bytes in the first local adapter. The versioned
+prompt contains a small explicit abbreviation glossary. Constrained decoding
+binds kind/certainty, and code computes exact byte offsets. Ambiguous repeated
+quotes require an explicit occurrence in the core contract; the first model
+adapter requests unique complete clauses. Up to three attempts may use
+validation feedback, and all attempts are recorded. Outputs are not repaired
+by hand. A `.attempt.json` sidecar preserves unsuccessful raw extractions.
+All files are created exclusively and private; select a new output for retry.
+
+On a runtime built for Apple Metal, `--gpu-layers -1` allows local teacher
+offload. ADJ reasoning remains on CPU. CPU-only model inference is the default.
+Mac performance and training have not been measured here. There is no model
+download, HTTP endpoint or remote fallback in the inference path.
+
+## Replay records
+
+Each bundle holds original `source.bin`, `completion.json`, `producer.json`,
+`interpretation.json`, grounded `program.adj`, `policy.txt`, content-addressed
+`snapshots/`, native `result.json`, `verification.json`, `explanation.txt`, and
+a `manifest.json` pinning content, implementation and executables.
+
+Model interpretations carry inferred trust. Copying bytes does not establish
+semantic correctness. Questions are recorded and queried, never asserted as
+answers. Current questions cannot match historical findings. Missing meaningful
+text remains explicit and drives review. Unspecified-time questions allow any
+time deliberately.
+
+Replay checks pins, rebuilds ADJ from the recorded interpretation, runs the
+selected CPU binaries and compares all three output artifacts byte for byte.
+It never imports the model adapter or calls inference. It needs the recorded
+implementation and executable versions; intentional changes require a new
+bundle or the original versions. Hashes detect drift relative to a manifest;
+unsigned records do not prove authorship or prevent wholesale replacement.
+
+## Synthetic pilot
+
+```sh
+python3 synth.py specs --seed 117 --count 3
+/path/to/model-venv/bin/python synth.py run \
+  --seed 117 --count 3 --teacher B --threads 4 \
+  --weights /path/to/Phi-4-mini-instruct-Q4_K_M.gguf \
+  --out /path/to/private-output/pilot
+# Repeat exactly the same configuration with --resume after interruption.
+```
+
+A local teacher renders the structured specification. A separate extraction
+call sees only the resulting note, without that specification. The pipeline
+checks bytes, compilation, CPU proofs and equality with intended semantic items.
+Raw outputs and rejections are retained. Case directories are atomically
+published; resume checks their integrity and refuses changed configuration.
+An advisory lock prevents simultaneous writers. Count is part of configuration.
+
+The starter catalogue has six symptoms, six conditions, three subjects and
+three styles. It demonstrates the machinery, not all medicine. The same semantic
+scenario always stays in one split, even across seeds. A broader licensed
+catalogue and real-text evaluation are later training milestones. No
+assistant-authored training narrative is generated by these scripts.
+
+Passing records are **candidates needing human review**. A reviewer checks
+semantic entailment, scope, questions, omissions and extra assertions. Review
+entries name the exact SHA-256 of `record.json`:
+
+```json
+[{"candidate_sha256":"<digest>","approved":true,"review_kind":"human","reviewer":"<identity>"}]
+```
+
+```sh
+python3 synth.py export /path/to/private-output/pilot \
+  --reviews /path/to/reviews.json --out /path/to/private-output/training
+```
+
+Export writes hashed JSONL shards. `target` is the student's extraction contract;
+`adj_program` is the CPU validation artifact. A sampled specification or model
+agreement is not human-reviewed gold. Export independently reconstructs the
+scenario/split from the pinned run, refusing dev/test records and fixture
+producers. Review identities are attestations, not authenticated signatures.
+
+## Offline checks and scope
+
+On Linux with libseccomp:
+
+```sh
+python3 offline.py -- python3 demo.py replay /path/to/private-output/live
+```
+
+The harness denies socket syscalls and closes inherited non-stdio descriptors.
+It can also run extraction/generation against installed weights. Socket creation
+must fail in the negative control, while replay succeeds. This is a narrow
+Linux offline test, not a filesystem sandbox or Mac deployment certification.
+
+`core.py` is pure. Host adapters bind selected local executables, weights and
+output directories. Complete transitive native capability analysis, generated
+Python capability interfaces and OS filesystem confinement are not implemented.
+Keep notes, completions, caches and bundles in private local storage.
