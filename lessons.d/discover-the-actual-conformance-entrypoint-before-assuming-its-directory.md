@@ -29,3 +29,9 @@ The D21 current-main review later searched an assumed code/scripts/sync* glob
 after discovery had already returned build_tool_boundary_sync.py. That read-only
 search exited2 without mutation or test execution. Use the discovered exact
 filename for dependent reads; a familiar command name is not its module path.
+
+D21j follow-up research guessed `D21d-snapshot-read-types.md` although the
+tracked specification is `D21d-snapshot-read-type-artifacts.md`. The read-only
+command exited2; no edit or validation depended on that missing read. Discover
+the actual tracked spec path before opening it, even when its identifier is
+known. Repeat the intended contract read using the returned complete name.
