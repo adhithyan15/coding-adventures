@@ -25,6 +25,20 @@ SOURCES = {"policy": b"Fixture flag policy.\n"}
 
 
 class RulebookTests(unittest.TestCase):
+    def test_finite_output_domains_are_checked_by_compiler_and_decoder(self):
+        from .author import authoring_schema
+        altered = spec()
+        altered["relation_domains"] = {"flag": [["patient"]]}
+        with self.assertRaises(core.Invalid):
+            r.compile_spec(altered, SOURCES)
+        altered["rules"][0]["head"]["args"] = ["patient"]
+        r.compile_spec(altered, SOURCES)
+        base = {k: v for k, v in altered.items() if k != "rules"}
+        authoring_schema(base)
+        malformed = {**base, "signatures": {"flag": 10**12}}
+        with self.assertRaises(core.Invalid):
+            authoring_schema(malformed)
+
     def test_shared_reader_vocabulary_prevents_unknown_rule_concepts(self):
         from .contract import schema
         from .test_contract import record

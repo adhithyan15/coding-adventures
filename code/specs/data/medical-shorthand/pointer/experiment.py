@@ -24,7 +24,7 @@ from . import dataset as data
 from .clinical_specs import screen, specification
 from .network import Config, encode, forward, initialize, loss, parameter_count
 
-PINNED_CODE = ("contract.py", "dataset.py", "clinical_specs.py", "network.py", "experiment.py")
+PINNED_CODE = ("contract.py", "dataset.py", "clinical_specs.py", "network.py", "experiment.py", "warmstart.py")
 
 
 def code_identity():
@@ -166,7 +166,7 @@ def evaluate(parameters, config, vocabulary, records, threshold=0.0):
 
 
 def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batch_size=12,
-          seed=117, train_examples=4096, eval_examples=128, config=Config()):
+          seed=117, train_examples=4096, eval_examples=128, config=Config(), adj106_encoder: Path | None = None):
     code = check_loaded_code()
     if not allow_silver:
         raise core.Invalid("exploratory silver requires explicit --allow-silver; this is not reviewed gold")
@@ -185,13 +185,21 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
     import jax
     import jax.numpy as jnp
     import optax
-    parameters = {k: jnp.asarray(v) for k, v in initialize(config, vocabulary, seed).items()}
+    parameters = initialize(config, vocabulary, seed)
+    encoder = None
+    if adj106_encoder is not None:
+        from .warmstart import transfer
+        parameters, encoder = transfer(parameters, config, adj106_encoder)
+    parameters = {k: jnp.asarray(v) for k, v in parameters.items()}
     optimizer = optax.chain(optax.clip_by_global_norm(1.0), optax.adamw(4e-4, weight_decay=0.01))
     state = optimizer.init(parameters)
     @jax.jit
     def update(parameters, state, bx, by):
         value, gradients = jax.value_and_grad(lambda p: loss(p, bx, by, config, jnp))(parameters)
         updates, state = optimizer.update(gradients, state, parameters)
+        if encoder is not None:
+            heads = {name + suffix for name in ("bio", *c.ATTRIBUTES) for suffix in ("_w", "_b")}
+            updates = {k: update * (1.0 if k in heads else 0.1) for k, update in updates.items()}
         return optax.apply_updates(parameters, updates), state, value
     rng = np.random.default_rng(seed + 1000)
     import hashlib
@@ -228,6 +236,7 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
                 "losses": losses, "runtime": {"numpy": np.__version__, "jax": jax.__version__, "optax": optax.__version__},
                 "devices": [str(d) for d in jax.devices()], "dev": dev_results, "test": test_result,
                 "interpretation": "synthetic grouped holdout; not real clinical accuracy"}
+    metadata["encoder_initialization"] = encoder or {"kind": "random"}
     manifest = save_student(output, parameters, config, vocabulary, metadata)
     write_files(output, {"test-predictions.json": core.canonical(examples)})
     print(json.dumps({"parameter_count": manifest["parameter_count"], "test": test_result}), flush=True)
@@ -246,8 +255,10 @@ if __name__ == "__main__":
     parser.add_argument("--seed", type=int, default=117)
     parser.add_argument("--width", type=int, default=96)
     parser.add_argument("--context", type=int, default=256)
+    parser.add_argument("--adj106-encoder", type=Path)
     args = vars(parser.parse_args())
     args["bank_root"] = args.pop("bank")
     width, context = args.pop("width"), args.pop("context")
-    args["config"] = Config(width=width, context=context, feedforward=width * 3)
+    args["config"] = (Config(width=128, layers=3, heads=4, feedforward=512, context=context, feedforward_bias=True)
+                      if args.get("adj106_encoder") else Config(width=width, context=context, feedforward=width * 3))
     train(**args)

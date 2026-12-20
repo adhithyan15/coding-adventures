@@ -34,7 +34,7 @@ def variables(value: dict) -> set[str]:
 
 def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
     expected = {"name", "specialty", "revision", "applicability", "signatures", "rules", "queries"}
-    if not isinstance(spec, dict) or set(spec) not in (expected, expected | {"vocabulary"}):
+    if not isinstance(spec, dict) or set(spec) - {"vocabulary", "relation_domains"} != expected:
         raise core.Invalid("unsupported rulebook specification")
     vocabulary = spec.get("vocabulary")
     if vocabulary is not None:
@@ -55,6 +55,15 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
                 or (name in RESERVED and RESERVED[name] != arity)):
             raise core.Invalid("invalid or conflicting signature")
     signatures = RESERVED | signatures
+    domains = spec.get("relation_domains", {})
+    if not isinstance(domains, dict) or not set(domains) <= set(signatures) - set(RESERVED):
+        raise core.Invalid("invalid finite output domains")
+    for name, positions in domains.items():
+        if (not isinstance(positions, list) or len(positions) != signatures[name]
+                or any(not isinstance(values, list) or not 1 <= len(values) <= 4096
+                       or any(not isinstance(x, str) or not core.ATOM.fullmatch(x) for x in values)
+                       or values != sorted(set(values)) for values in positions)):
+            raise core.Invalid("invalid finite relation argument domain")
     prefix = spec["name"] + "__"
     if any(len(prefix + name) > 80 for name in signatures if name not in RESERVED):
         raise core.Invalid("namespaced relation exceeds atom limit")
@@ -74,6 +83,9 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
         head = relation(rule["head"], signatures, prefix=prefix)
         if rule["head"]["predicate"] in RESERVED:
             raise core.Invalid("assets cannot manufacture case findings or override workflow predicates")
+        if rule["head"]["predicate"] in domains:
+            if any(value not in choices for value, choices in zip(rule["head"]["args"], domains[rule["head"]["predicate"]], strict=True)):
+                raise core.Invalid("finite-domain heads require declared literal outputs")
         body = rule["when"]
         if not isinstance(body, list) or len(body) > 8:
             raise core.Invalid("rule body exceeds positive-Datalog interface")

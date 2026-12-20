@@ -13,6 +13,7 @@ from pathlib import Path
 import core
 from runtime import Native, read, write_files
 from .assets import Store, run_tests
+from .rulebook import RESERVED, compile_spec
 
 PROMPT = """Draft positive-Datalog rules from only the supplied source and interface.
 Return JSON with key rules. Each rule has head (predicate,args), when (an array
@@ -29,20 +30,63 @@ queries or applicability. No arithmetic, quantities, negation-as-failure or code
 LOADED_AUTHOR_SHA256 = core.digest(read(Path(__file__)))
 
 
-def draft(producer, source: bytes, base: dict, record_response=None) -> tuple[dict, str]:
-    schema = {"type": "object", "properties": {"rules": {"type": "array", "minItems": 1, "maxItems": 32,
+def authoring_schema(base: dict):
+    if (not isinstance(base, dict) or "rules" in base or not isinstance(base.get("signatures"), dict)
+            or not 1 <= len(base["signatures"]) <= 128):
+        raise core.Invalid("invalid author interface")
+    name, arity = next(iter(base["signatures"].items()))
+    if type(arity) is not int or not 1 <= arity <= 16:
+        raise core.Invalid("invalid author interface arity")
+    domain_map = base.get("relation_domains", {})
+    if not isinstance(domain_map, dict):
+        raise core.Invalid("invalid author interface domains")
+    domain = domain_map.get(name)
+    literals = ["schema"] * arity
+    if isinstance(domain, list) and len(domain) == arity and all(isinstance(x, list) and x for x in domain):
+        literals = [choices[0] for choices in domain]
+    # Exercise the SAME interface validator before allocating a grammar. This
+    # temporary structural marker is not clinical knowledge or training prose.
+    compile_spec({**base, "rules": [{"head": {"predicate": name, "args": literals}, "when": [],
+                                    "support": {"source": "schema", "quote": "schema", "occurrence": 0}}]},
+                 {"schema": b"schema"})
+    signatures = RESERVED | base["signatures"]
+    vocabulary = base.get("vocabulary", {})
+    domains = base.get("relation_domains", {})
+    def relation_schema(names, head=False):
+        alternatives = []
+        for name in names:
+            fields = (("subject", "predicate", "value", "polarity", "certainty", "time") if name == "finding"
+                      else ("subject", "predicate", "value", "time") if name == "asked" else ())
+            positions = []
+            for index in range(signatures[name]):
+                if head and name in domains:
+                    argument = {"type": "string", "enum": domains[name][index]}
+                elif fields and vocabulary:
+                    field = fields[index]
+                    argument = {"type": "string", "enum": vocabulary[field] + ["$" + field.title()]}
+                else:
+                    argument = {"type": "string", "pattern": r"^(\$[A-Z][A-Za-z0-9_]{0,39}|[a-z][a-z0-9_]{0,79})$"}
+                positions.append(argument)
+            alternatives.append({"type": "object", "properties": {"predicate": {"type": "string", "const": name},
+                                 "args": {"type": "array", "prefixItems": positions, "items": False,
+                                          "minItems": signatures[name], "maxItems": signatures[name]}},
+                                 "required": ["predicate", "args"], "additionalProperties": False})
+        return alternatives[0] if len(alternatives) == 1 else {"oneOf": alternatives}
+    return {"type": "object", "properties": {"rules": {"type": "array", "minItems": 1, "maxItems": 16,
               "items": {"type": "object", "properties": {
-                  "head": {"type": "object", "properties": {"predicate": {"type": "string"},
-                           "args": {"type": "array", "items": {"type": "string"}}},
-                           "required": ["predicate", "args"], "additionalProperties": False},
-                  "when": {"type": "array", "items": {"type": "object", "properties": {
-                           "predicate": {"type": "string"}, "args": {"type": "array", "items": {"type": "string"}}},
-                           "required": ["predicate", "args"], "additionalProperties": False}},
+                  "head": relation_schema(base["signatures"], head=True),
+                  "when": {"type": "array", "maxItems": 8, "items": relation_schema(signatures)},
                   "support": {"type": "object", "properties": {"source": {"type": "string", "const": "guideline"},
-                              "quote": {"type": "string"}, "occurrence": {"type": "integer", "minimum": 0}},
+                              "quote": {"type": "string", "maxLength": 4096}, "occurrence": {"type": "integer", "const": 0}},
                               "required": ["source", "quote", "occurrence"], "additionalProperties": False}},
                   "required": ["head", "when", "support"], "additionalProperties": False}}},
               "required": ["rules"], "additionalProperties": False}
+
+
+def draft(producer, source: bytes, base: dict, record_response=None) -> tuple[dict, str]:
+    if len(source) > 4096 or len(core.canonical(base)) > 16384:
+        raise core.Invalid("authoring request exceeds the local context budget")
+    schema = authoring_schema(base)
     raw = producer.complete(PROMPT, json.dumps({"source": source.decode(), "interface": base}, sort_keys=True), schema, 1200)
     if record_response is not None:
         record_response(raw)
@@ -58,7 +102,8 @@ def author(root: Path, store: Store, model, source: bytes, base: dict, tests: li
     store.check_binding()
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
     producer_identity = {**model.metadata, "prompt_sha256": core.digest(PROMPT.encode()),
-                         "author_sha256": LOADED_AUTHOR_SHA256, "compiler": store.compiler}
+                         "author_sha256": LOADED_AUTHOR_SHA256, "compiler": store.compiler,
+                         "schema_sha256": core.digest(core.canonical(authoring_schema(base)))}
     write_files(root, {"source.txt": source, "interface.json": core.canonical(base),
                        "tests.json": core.canonical(tests), "producer.json": core.canonical(producer_identity)})
     try:

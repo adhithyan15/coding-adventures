@@ -21,9 +21,11 @@ class Config:
     heads: int = 4
     feedforward: int = 288
     context: int = 256
+    feedforward_bias: bool = False
 
     def validate(self):
-        if (any(type(v) is not int for v in asdict(self).values())
+        if (type(self.feedforward_bias) is not bool
+                or any(type(v) is not int for k, v in asdict(self).items() if k != "feedforward_bias")
                 or not 8 <= self.width <= 512 or not 1 <= self.layers <= 8
                 or not 1 <= self.heads <= 16 or self.width % self.heads
                 or not 8 <= self.feedforward <= 2048 or not 8 <= self.context <= 2048):
@@ -37,6 +39,7 @@ def parameter_count(config: Config, vocabulary: dict) -> int:
     d = config.width
     return (d * (257 + config.context + 7)
             + config.layers * (4 * d + 4 * d * d + 2 * d * config.feedforward)
+            + (config.layers * (config.feedforward + d) if config.feedforward_bias else 0)
             + (d + 1) * (3 + sum(len(vocabulary[name]) for name in ATTRIBUTES)))
 
 
@@ -59,6 +62,9 @@ def initialize(config: Config, vocabulary: dict, seed: int) -> dict:
         for name, shape in (("qkv", (d, 3 * d)), ("out", (d, d)),
                             ("f1", (d, config.feedforward)), ("f2", (config.feedforward, d))):
             p[prefix + name] = normal(shape)
+        if config.feedforward_bias:
+            p[prefix + "b1"] = np.zeros(config.feedforward, np.float32)
+            p[prefix + "b2"] = np.zeros(d, np.float32)
     for name, classes in [("bio", 3), *((name, len(vocabulary[name])) for name in ATTRIBUTES)]:
         p[name + "_w"] = normal((d, classes))
         p[name + "_b"] = np.zeros(classes, np.float32)
@@ -91,9 +97,13 @@ def forward(p: dict, x, config: Config, xp=np) -> dict:
         weight = weight / xp.sum(weight, axis=-1, keepdims=True)
         h = h + (weight @ v).transpose(0, 2, 1, 3).reshape(batch, length, d) @ p[pre + "out"]
         a = normalize(h, p[pre + "fg"], p[pre + "fb"], xp) @ p[pre + "f1"]
+        if config.feedforward_bias:
+            a = a + p[pre + "b1"]
         # The explicit tanh GELU approximation is identical in both backends.
         a = 0.5 * a * (1 + xp.tanh((2 / np.pi) ** 0.5 * (a + 0.044715 * a ** 3)))
         h = h + a @ p[pre + "f2"]
+        if config.feedforward_bias:
+            h = h + p[pre + "b2"]
     h = normalize(h, p["final_g"], p["final_b"], xp)
     return {name: h @ p[name + "_w"] + p[name + "_b"] for name in ("bio", *ATTRIBUTES)}
 
