@@ -183,6 +183,21 @@ def test_compare_is_exact_and_refuses_other_units():
         C.compare("not verified")
 
 
+@pytest.mark.parametrize("bad", ["C0", "c0), evil(x", "", "0c"])
+def test_lower_cmp_checks_the_document_atom(bad):
+    with pytest.raises(ValueError):
+        C.lower_cmp(bad, [("n3", "n4", "gt")])
+
+
+@pytest.mark.parametrize("fact", [("n3), evil(x", "n4", "gt"), ("n3", "e4", "gt"), ("n3", "n4", "gt), evil(x")])
+def test_lower_cmp_checks_ids_and_the_relation(fact):
+    """The ids and the relation are checked again before they reach program text (PG-3
+    security review), as the document atom is."""
+    assert C.lower_cmp("c0", [("n3", "n4", "gt")]) == ["relate cmp(c0, n3, n4, gt)"]
+    with pytest.raises(ValueError):
+        C.lower_cmp("c0", [fact])
+
+
 def test_grade_from_a_verified_graph():
     d = R.from_verified(troponin_graph(), "twelve_plus", C.compare(troponin_graph()))
     assert d["myocarditis"] == "subclinical_probable"

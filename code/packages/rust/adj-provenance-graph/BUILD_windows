@@ -1,0 +1,2 @@
+cargo test --locked -q -p adj-provenance-graph
+cargo test --locked -q -p adj-provenance-graph --features control-skip-v5 --test control --target-dir target/pg3-control

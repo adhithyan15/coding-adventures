@@ -358,10 +358,75 @@ def test_every_failure_is_reported_at_once():
     {"types": {}, "rels": {"same_as": frozenset()}},                                          # collides with SameAs
     {"types": {}, "rels": {"Has-Dash": frozenset()}},
     {"types": {}, "rels": {}, "functional": (frozenset({"nope"}),)},
+    # functional groups: empty, repeated, overlapping (PG-3 security review)
+    {"types": {}, "rels": {"r": frozenset()}, "functional": (frozenset(),)},
+    {"types": {}, "rels": {"r": frozenset()}, "functional": (frozenset({"r"}), frozenset({"r"}))},
+    {"types": {}, "rels": {"r": frozenset(), "s": frozenset()}, "functional": (frozenset({"r", "s"}), frozenset({"s"}))},
 ])
 def test_schema_rejects_bad_vocabularies(kw):
     with pytest.raises(ValueError):
         P.Schema(name="bad", **kw)
+
+
+def _sized_schema(words: int = 1, rels: int = 1, pairs: int = 1, groups: int = 0) -> P.Schema:
+    return P.Schema(name="t", types={"Fact": frozenset(f"w{i}" for i in range(words))},
+                    rels={f"r{i}": frozenset((f"a{j}", f"b{i}") for j in range(pairs)) for i in range(rels)},
+                    functional=tuple(frozenset({f"r{i}"}) for i in range(groups)))
+
+
+@pytest.mark.parametrize("field,cap", [("words", P.SCHEMA_MAX_TYPE_WORDS), ("rels", P.SCHEMA_MAX_RELATIONS),
+                                       ("pairs", P.SCHEMA_MAX_RELATION_PAIRS // 64),
+                                       ("groups", P.SCHEMA_MAX_FUNCTIONAL_GROUPS)])
+def test_schema_sizes_are_capped(field, cap):
+    """Each cap admits its limit and refuses one more (the same caps as the Rust crate)."""
+    def make(n):
+        kw = {field: n}
+        if field == "pairs":
+            kw["rels"] = 64
+        if field == "groups":
+            kw["rels"] = n
+        return _sized_schema(**kw)
+    make(cap)
+    with pytest.raises(ValueError, match="at most"):
+        make(cap + 1)
+
+
+def test_schema_group_of_maps_each_functional_relation_to_its_group():
+    s = P.Schema(name="t", types={}, rels={"r": frozenset(), "Before": frozenset(), "After": frozenset()},
+                 functional=(frozenset({"r"}), frozenset({"Before", "After"})))
+    assert s.group_of == {"r": 0, "Before": 1, "After": 1}
+    assert s == P.Schema.from_json(s.to_json())                  # derived, so not compared
+
+
+def test_functional_failures_come_by_group_then_node():
+    s = P.Schema(name="t", types=dict(SCHEMA.types), rels=dict(SCHEMA.rels),
+                 functional=(frozenset({"result_of"}), frozenset({"at_time", "about_subject"})))
+    n = len(base_edges())
+    extra = [P.Edge(f"e{n}", "result_of", "n2", "n3", (sp(b"was"),)),
+             P.Edge(f"e{n + 1}", "about_subject", "n2", "n8", origin="inferred")]
+    r = run(graph(edges=base_edges() + extra), schema=s)
+    assert [f.message for f in r.failures if f.check == "V5"] == [
+        "node n2: 2 edges from single-valued group 0 (result_of, ...)",
+        "node n2: 2 edges from single-valued group 1 (about_subject, ...)",
+    ]
+
+
+def test_failure_messages_are_capped_per_check():
+    """200 V1 failures keep 64 messages and one summary, the same text as Rust's; the code
+    set and the V9 measure stay exact."""
+    far = len(DOC) + 10
+    def with_bad(k):
+        nodes = base_nodes() + [P.Node(f"n{1000 + i}", "Discarded", "boilerplate", ((far, far + 1),), origin="structural")
+                                for i in range(k)]
+        edges = base_edges() + [P.Edge(f"e{1000 + i}", "Contains", "n0", f"n{1000 + i}", origin="structural")
+                                for i in range(k)]
+        return run(graph(nodes, edges))
+    r = with_bad(200)
+    assert r.checks_failed() == {"V1"}
+    assert len(r.failures) == V.MAX_MESSAGES_PER_CHECK + 1
+    assert r.failures[-1].message == "... and 136 more V1 failures (64 messages are kept per check)"
+    assert r.unaccounted_bytes == run(graph()).unaccounted_bytes
+    assert len(with_bad(64).failures) == 64                        # at the cap: no summary
 
 
 def test_schema_kind_of():
@@ -425,6 +490,35 @@ def test_lowering_refuses_unverified_graphs_and_bad_atoms():
     for bad in ("C0", "c0) relate x(", "", "0c"):
         with pytest.raises(ValueError):
             L.lower(v, bad)
+
+
+@pytest.mark.parametrize("change,slot", [
+    ({"node": {"type": "x), evil(y"}}, "node type"),
+    ({"node": {"polarity": "Affirmed), evil(y"}}, "polarity"),
+    ({"node": {"polarity": "Inherit"}}, "polarity"),
+    ({"node": {"modality": "present"}}, "modality"),
+    ({"node": {"origin": "guessed"}}, "origin"),
+    ({"node": {"id": "n2), evil(y"}}, "node id"),
+    ({"node": {"value": {"t": "quantity", "mag": "1), evil(y", "unit": "ng_per_ml"}}}, "magnitude"),
+    ({"node": {"value": {"t": "duration", "n": "1e5", "unit": "days"}}}, "magnitude"),
+    ({"edge": {"rel": "r), evil(y"}}, "relation"),
+    ({"edge": {"dst": "n3), evil(y"}}, "edge endpoint"),
+    ({"edge": {"id": "e1x"}}, "edge id"),
+    ({"edge": {"id": "e011"}}, "edge id"),
+    ({"node": {"id": "n03"}}, "node id"),
+])
+def test_lowering_checks_every_token_without_trusting_the_verifier(change, slot):
+    """Defence in depth (PG-3 security review): a ``Verified`` made without ``verify``
+    (Python cannot stop that; Rust's control build can, by skipping V5) still cannot get a
+    token past its slot's whitelist into program text."""
+    g = graph()
+    nodes = [dataclasses.replace(n, **change["node"]) if n.id == "n3" else n for n in g.nodes] \
+        if "node" in change else list(g.nodes)
+    edges = [dataclasses.replace(e, **change["edge"]) if e.rel == "result_of" else e for e in g.edges] \
+        if "edge" in change else list(g.edges)
+    forged = V.Verified(dataclasses.replace(g, nodes=tuple(nodes), edges=tuple(edges)), "0" * 64, 0, "test")
+    with pytest.raises(ValueError, match=f"^{slot} "):
+        L.lower(forged, "c0")
 
 
 def test_ir_names_lower_to_snake_case():
@@ -631,3 +725,99 @@ def test_an_exception_in_a_check_is_a_failure_not_a_crash():
 
     r = V.verify(P.dumps(graph()), DOC, SCHEMA, read_value=boom)
     assert not r.ok and r.checks_failed() == {"V8"}
+
+
+# ---------------------------------------------------------------------------------------
+# PG-3: rules pinned down so the Rust implementation can match Python on every input
+# ---------------------------------------------------------------------------------------
+
+@pytest.mark.parametrize("big", [1 << 63, -(1 << 63) - 1, 10 ** 30])
+def test_v8_integers_outside_64_bits(big):
+    o = json.loads(P.dumps(graph()))
+    o["nodes"][2]["spans"][0][1] = big
+    assert_only(V.verify(json.dumps(o, sort_keys=True, separators=(",", ":")).encode(), DOC, SCHEMA), "V8")
+
+
+def test_the_64_bit_extremes_still_parse_and_fail_v1():
+    for edge in ((1 << 63) - 1, -(1 << 63)):
+        o = json.loads(P.dumps(graph()))
+        o["edges"][0]["cue_spans"] = [[0, edge]] if edge > 0 else [[edge, 1]]
+        o["edges"][0]["origin"] = "structural"
+        r = V.verify(json.dumps(o, sort_keys=True, separators=(",", ":")).encode(), DOC, SCHEMA)
+        assert r.checks_failed() == {"V1"}
+
+
+@pytest.mark.parametrize("field", ["type", "kind", "id", "polarity"])
+def test_v8_a_lone_surrogate_is_not_text(field):
+    raw = P.dumps(graph()).replace(f'"{field}":"'.encode(), f'"{field}":"\\ud800'.encode(), 1)
+    assert_only(V.verify(raw, DOC, SCHEMA), "V8")
+
+
+def test_a_surrogate_pair_is_one_character():
+    raw = P.dumps(graph()).replace(b'"type":"troponin_test"', b'"type":"\\ud83d\\ude00"')
+    assert V.verify(raw, DOC, SCHEMA).checks_failed() == {"V5"}      # written back as the same escapes
+
+
+@pytest.mark.parametrize("ident, number", [("n12", 12), ("e0", 0), ("n05", 5), ("x7", 7), ("n" + "9" * 40, int("9" * 40))])
+def test_id_number(ident, number):
+    assert P.id_number(ident) == number
+
+
+@pytest.mark.parametrize("ident", ["n", "", "n-1", "n+1", "n 1", "n1_0", "n\u0665", "n1.0"])
+def test_id_number_refuses_anything_but_ascii_digits(ident):
+    with pytest.raises(ValueError):
+        P.id_number(ident)
+
+
+def test_an_id_without_a_number_has_no_canonical_form():
+    nodes = swap_node("n10", id="n-1")
+    edges = swap_edge("e9", dst="n-1")
+    with pytest.raises(ValueError):
+        P.dumps(graph(nodes, edges))
+    raw = P.dumps(graph(nodes[:-1], edges))            # without the node, an edge may still name it
+    assert V.verify(raw, DOC, SCHEMA).checks_failed() == {"V3"}
+
+
+def test_schema_json_round_trip():
+    text = SCHEMA.to_json()
+    assert P.Schema.from_json(text) == SCHEMA
+    assert P.Schema.from_json(text).to_json() == text
+    assert text.endswith("}\n") and '"functional": [["result_of"]]' in text
+
+
+@pytest.mark.parametrize("text", [
+    "[]", '{"name":"x"}', '{"name":"x","types":{},"rels":{},"functional":[],"extra":1}',
+    '{"name":"x","name":"y","types":{},"rels":{},"functional":[]}',
+    '{"name":1,"types":{},"rels":{},"functional":[]}',
+    '{"name":"x","types":[],"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a","a"]},"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":[1]},"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":{}},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a"]]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a","a"],["a","a"]]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a",1]]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":["ab"]},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{},"functional":[["r"]]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{},"functional":[["r","r"]]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"Contains":[]},"functional":[]}',
+    '{"name":"x","types":{"Phrase":["a"]},"rels":{},"functional":[]}',
+    '{"name":"X-1","types":{},"rels":{},"functional":[]}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[]},"functional":[]}',
+])
+def test_schema_from_json_is_strict(text):
+    if text.endswith('"rels":{"r":[]},"functional":[]}'):
+        assert P.Schema.from_json(text).rels == {"r": frozenset()}         # an empty relation is allowed
+        return
+    with pytest.raises(ValueError):
+        P.Schema.from_json(text)
+
+
+@pytest.mark.parametrize("text", [
+    "[" * 200000 + "]" * 200000,                                         # a RecursionError before the cap
+    '{"name":"x","types":{},"rels":{},"functional":[],"pad":"' + "a" * (1 << 20) + '"}',
+    '{"name":"x","types":{"Fact":["a"]},"rels":{"r":[["a","\\ud800"]]},"functional":[]}',
+    '{"name":"x\ud800","types":{},"rels":{},"functional":[]}',          # a str that is not UTF-8
+])
+def test_schema_from_json_caps_and_unicode_raise_value_error(text):
+    with pytest.raises(ValueError):
+        P.Schema.from_json(text)
