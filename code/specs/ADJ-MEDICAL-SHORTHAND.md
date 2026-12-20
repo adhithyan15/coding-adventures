@@ -62,6 +62,13 @@ directory and does not mutate the bundle. A reviewed extraction correction is a
 new bundle. Offline capability is tested where network isolation is available;
 absence of remote calls alone is not a sandbox claim.
 
+The native verifier must partition variable-binding recall queries exactly as
+the execution CLI does: verify their SLD proofs, but do not feed them into the
+ground-hypothesis likelihood-ratio differential. Otherwise fully anchored recall
+proofs are accompanied by empty LR placeholder proofs and incorrectly lose the
+`fully_verified` verdict. Ground hypotheses must continue through both relevant
+verification paths. Share the variable-detection helper between the binaries.
+
 ## Synthetic pipeline
 
 Generate structured case specifications deterministically from seed and index,
