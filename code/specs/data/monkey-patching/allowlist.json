@@ -5181,13 +5181,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/scripts/tests/test_ver35_json.py::PY2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/scripts/tests/test_ver35_loader_journal.py::PY2",
       "count": 2,
       "category": "tracked-follow-up",
@@ -5223,13 +5216,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/scripts/tests/test_ver35_module_projection.py::PY2",
-      "count": 1,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/scripts/tests/test_ver35_pinned_inputs.py::PY2",
       "count": 10,
       "category": "tracked-follow-up",
@@ -5253,13 +5239,6 @@
     {
       "key": "code/scripts/tests/test_ver35_source_map.py::PY2",
       "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_use_projection.py::PY2",
-      "count": 1,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
