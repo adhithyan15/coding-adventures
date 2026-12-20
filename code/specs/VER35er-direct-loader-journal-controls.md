@@ -13,18 +13,18 @@ unknown assurance assertions. These direct results do not establish cold-import,
 ambient-host or kernel confinement, complete effects, or authenticated origin.
 
 Replace the lowered MAX_SOURCE control with complete DATA journals using both
-source roles at exactly8MiB in each supported profile. Derive metadata and served
+source roles at exactly 8 MiB in each supported profile. Derive metadata and served
 request identities from the supplied original bytes; retain complete root/module
-and cwd requirements. For each source position,8MiB+1 must produce the unchanged
+and cwd requirements. For each source position, 8 MiB+1 must produce the unchanged
 source-budget refusal with both valid and malformed journal bytes. This pins
 error precedence before JSON admission, not hash call counts or universal traces.
 No compiler syntax, source-loader execution or producer provenance is implied.
 
-Keep the existing1024-request budget-prefix tests unchanged. Add a complete
+Keep the existing 1,024-request budget-prefix tests unchanged. Add a complete
 1024-request journal satisfying required reads with budget false, then show the
 same full prefix with budget true is DATA-only and fails the stricter predicate.
-A1025-request journal refuses at the count guard. Exercise actual JSON depth8,
-node100000 and byte256KiB boundaries: at-limit arrays reach the field guard;
+A 1,025-request journal refuses at the count guard. Exercise actual JSON depth 8,
+node 100,000 and byte 256 KiB boundaries: at-limit arrays reach the field guard;
 limit+1 reaches JSON refusal; padded complete bytes at the byte cap are
 noncanonical and one extra byte reaches JSON refusal. Neither arrays nor padded
 bytes are complete canonical maximum journals.
@@ -37,7 +37,7 @@ fixture helpers and unrelated test methods structurally identical.
 
 ## Exact ratchet shrink and verification
 
-Remove only loader-journal test PY2 count2 from the allowance list; all other
+Remove only loader-journal test PY2 count 2 from the allowance list; all other
 ordered metadata, schemas, category caps and enforcement remain identical.
 Candidate-only zero findings is not a global policy pass; existing unlisted
 base problems and enforcement-restoration issues remain separate.
