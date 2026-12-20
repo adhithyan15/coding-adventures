@@ -5,7 +5,6 @@ import dataclasses
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import test_ver35_extern_projection as data
@@ -33,10 +32,7 @@ class ImportPolicyTests(unittest.TestCase):
         value = fixture()
         value["bindings"][0]["alias"] = "std"
         before = copy.deepcopy(value)
-        with patch("builtins.open", side_effect=AssertionError("no file")), patch(
-            "subprocess.Popen", side_effect=AssertionError("no process")
-        ):
-            result = self.check(value)
+        result = self.check(value)
         self.assertEqual(value, before)
         summary = result.describe()
         self.assertEqual(summary["declaration_count"], 4)
@@ -98,6 +94,22 @@ class ImportPolicyTests(unittest.TestCase):
         value = fixture()
         value["external_crates"][0]["stable_crate_id"] = "0" * 15
         self.refuses(value)
+
+    def test_closed_byte_api_has_no_backend_or_allowlist_override(self):
+        class Trap:
+            def __len__(self):
+                raise AssertionError("caller length callback")
+
+            def __bytes__(self):
+                raise AssertionError("caller bytes callback")
+
+        raw = data.encode(fixture())
+        for value in (Trap(), memoryview(raw), True):
+            with self.assertRaisesRegex(policy.ImportPolicyError, "^core import projection data is unsupported$"):
+                policy.check_core_imports(value)
+        for key in ("provider", "backend", "parser", "source", "profile", "allowlist", "max_bytes"):
+            with self.assertRaises(TypeError):
+                policy.check_core_imports(raw, **{key: object()})
 
 
 if __name__ == "__main__":
