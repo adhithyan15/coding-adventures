@@ -550,6 +550,7 @@ jobs:
           NEEDS_ELIXIR: ${{ steps.toolchains.outputs.needs_elixir }}
           NEEDS_RUST: ${{ steps.toolchains.outputs.needs_rust }}
           NEEDS_OCAML: ${{ steps.toolchains.outputs.needs_ocaml }}
+          NEEDS_DOTNET: ${{ steps.toolchains.outputs.needs_dotnet }}
           NEEDS_LANG_WINDOWS: ${{ steps.lang-windows.outputs.required }}
           NEEDS_VENTURE_WINDOWS: ${{ steps.venture-windows.outputs.required }}
           NEEDS_MOSAIC_XAML_WINDOWS: ${{ steps.mosaic-xaml-windows.outputs.required }}
@@ -5777,6 +5778,25 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: build-plan
+
+      - name: Detect Board VM C# package SDK requirement
+        id: board-vm-csharp-sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux) goos=linux ;;
+            macOS) goos=darwin ;;
+            Windows) goos=windows ;;
+            *) echo "unsupported runner OS: $RUNNER_OS" >&2; exit 2 ;;
+          esac
+          python3 code/scripts/board_vm_csharp_sdk_selector.py build-plan.json --goos "$goos" >> "$GITHUB_OUTPUT"
+
+      - name: Set up .NET 10 for the Board VM C# package
+        if: steps.board-vm-csharp-sdk.outputs.required == 'true'
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.404"
 
       # The reader observer is a default-off, development-only lean-kernel
       # feature. Windows Rust-only PR builds are intentionally skipped, so run
