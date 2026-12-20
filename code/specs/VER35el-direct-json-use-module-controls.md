@@ -7,7 +7,7 @@ production blobs/modes/APIs/profiles/limits and unrelated test assertions.
 Replace only the imported host-function spies in the strict JSON, use and
 module projection tests. Keep the same original byte fixtures and outcomes,
 all precision/grammar/budget/type checks, namespaces/aliases/reexports/ambiguity
-roles, immutable results, private metadata and explicit unknown/unevaluated
+roles, projection immutability, private metadata and explicit unknown/unevaluated
 states. Direct outcomes do not prove cold-import, ambient-host or kernel
 isolation, execution chronology, complete effects or producer authenticity.
 
