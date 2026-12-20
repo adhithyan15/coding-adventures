@@ -20,3 +20,6 @@ For coverage.py, `--source` accepts an importable module name or a directory,
 not a Python filename. A focused installed-context run passed its tests but
 collected no data when given the `.py` path. Rerun with the imported module
 name and inspect the coverage report before claiming measured coverage.
+This also applies to a single new byte reader: a passing fixture suite plus a
+no-data warning is not a coverage result. Correct the selector and retain the
+failed invocation separately from the measured rerun.
