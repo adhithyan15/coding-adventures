@@ -34,34 +34,6 @@ use coding_adventures_warrant_grammar::vectors::{
 /// component, a regular file.
 const MAX_DRIVER_READ: u64 = 4 * MAX_TABLE_FILE_BYTES;
 
-/// The one prelude line CI-S16 is removing package by package (issue #21974).
-/// `--check` ignores this exact line on both sides, so a package may drop it
-/// from its checked-in harness in its own PR, before or after the prelude
-/// itself drops it, without every other adopter failing drift at once.
-/// Remove this tolerance once the prelude and every harness agree again.
-const PANIC_HOOK_LINE: &[u8] = b"std::panic::set_hook(Box::new(|_| ()));";
-
-/// Remove every whole-line occurrence of the panic-hook line (any indent).
-pub(crate) fn strip_panic_hook_lines(bytes: &[u8]) -> Vec<u8> {
-    let mut out = Vec::with_capacity(bytes.len());
-    for line in bytes.split(|b| *b == b'\n') {
-        let trimmed = line.strip_suffix(b"\r").unwrap_or(line);
-        let content = trimmed
-            .iter()
-            .skip_while(|b| b.is_ascii_whitespace())
-            .copied()
-            .collect::<Vec<_>>();
-        // Rebuild without the hook line; every other byte is preserved in
-        // order, and the join below re-adds exactly one `\n` per kept line.
-        if content == PANIC_HOOK_LINE {
-            continue;
-        }
-        out.extend_from_slice(line);
-        out.push(b'\n');
-    }
-    out
-}
-
 /// Generate (or, with `check`, compare) the harness of one package under the
 /// repository root `root`.  `pub(crate)` only so that
 /// `tests/gen_evidence_driver.rs` can drive this exact function on a scratch
@@ -161,11 +133,8 @@ pub(crate) fn generate_one(
     }
     let target = root.join(&b.output);
     if check {
-        // CI-S16 transition tolerance: the panic-hook line may be present on
-        // either side (see PANIC_HOOK_LINE). Everything else must match
-        // byte for byte, exactly as before.
         let checked_in = read_fixture(root, &b.output, MAX_DRIVER_READ)?;
-        if strip_panic_hook_lines(&checked_in) != strip_panic_hook_lines(text.as_bytes()) {
+        if checked_in != text.as_bytes() {
             return Err(format!(
                 "generated evidence drift: {} is stale; run gen_evidence {package}",
                 b.output

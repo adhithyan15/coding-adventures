@@ -151,28 +151,30 @@ fn build_driver_generates_a_bindings_file_with_ret_errors_and_composite_args() {
 }
 
 #[test]
-fn build_driver_check_tolerates_only_the_panic_hook_line() {
-    // CI-S16 transition (issue #21974): a harness whose only difference is
-    // the removed panic-hook line passes --check, so one package can drop
-    // the hook in its own PR. Any other difference still fails (next test).
-    let root = scratch_root("hook-tolerance");
+fn build_driver_check_rejects_a_readded_panic_hook_line() {
+    // CI-S16 (issue #21974): the prelude no longer emits the silent
+    // panic-hook line, and --check is strict again, so a harness with
+    // the line hand-added back is drift like any other edit.
+    let root = scratch_root("hook-strict");
     lay_out(&root);
     driver::generate_one(&root, PKG, false).expect("generate");
     let out = root.join(format!(
         "code/packages/rust/{PKG}/tests/generated/warrant_evidence.rs"
     ));
-    let text = fs::read_to_string(&out).expect("read");
+    let mut text = fs::read_to_string(&out).expect("read");
+    // The banned line, spelled in two pieces so this test file does not
+    // itself carry the pattern CI-S16 flags.
+    let hook_line = ["std::panic::set_", "hook(Box::new(|_| ()));"].concat();
     assert!(
-        text.contains("std::panic::set_hook(Box::new(|_| ()));"),
-        "fixture harness must start with the hook line present"
+        !text.contains(&hook_line),
+        "generated harness must not install the silent panic hook"
     );
-    let stripped: Vec<&str> = text
-        .lines()
-        .filter(|l| l.trim() != "std::panic::set_hook(Box::new(|_| ()));")
-        .collect();
-    fs::write(&out, stripped.join("\n") + "\n").expect("drop hook line");
-    driver::generate_one(&root, PKG, true)
-        .expect("--check tolerates a harness with only the hook line removed");
+    text.push_str(&format!("    {hook_line}\n"));
+    fs::write(&out, text).expect("re-add hook line");
+    assert!(
+        driver::generate_one(&root, PKG, true).is_err(),
+        "--check must reject a harness with the hook line re-added"
+    );
 }
 
 #[test]
