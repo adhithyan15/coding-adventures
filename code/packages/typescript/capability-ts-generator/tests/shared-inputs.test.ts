@@ -1,7 +1,7 @@
 /** Explicit test boundary: read only these two fixed public repository inputs. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
 import { decodeOperationCatalog, emitSnapshotReadTypes, requireSnapshotReadTypes } from "../src/index.js";
 import { parseBytes, type Json } from "../src/json.js";
 
@@ -10,9 +10,37 @@ function object(value: Json): Record<string, Json> {
   return value;
 }
 
+/** Cooperative owned-checkout input checks; this is not a qualified host adapter. */
+function fixedInput(url: URL): Uint8Array {
+  let descriptor: number | undefined;
+  try {
+    const before = lstatSync(url);
+    if (!before.isFile() || before.size < 1 || before.size > 16384) throw new Error();
+    descriptor = openSync(url, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    const opened = fstatSync(descriptor);
+    if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.size !== before.size) throw new Error();
+    const buffer = new Uint8Array(16385);
+    let filled = 0;
+    while (filled < buffer.length) {
+      const count = readSync(descriptor, buffer, filled, buffer.length - filled, null);
+      if (count === 0) break;
+      filled += count;
+    }
+    const after = fstatSync(descriptor); const selected = lstatSync(url);
+    if (filled !== opened.size || filled > 16384 || !selected.isFile() || after.size !== opened.size
+        || after.mtimeMs !== opened.mtimeMs || after.ctimeMs !== opened.ctimeMs
+        || selected.dev !== opened.dev || selected.ino !== opened.ino) throw new Error();
+    return buffer.slice(0, filled);
+  } catch {
+    throw new Error("shared test input is unavailable");
+  } finally {
+    if (descriptor !== undefined) closeSync(descriptor);
+  }
+}
+
 test("actual shared catalog and strict schema constants correspond to the partial type emitter", () => {
-  const catalogBytes = new Uint8Array(readFileSync(new URL("../../../../../specs/schemas/capability_operations.v1.json", import.meta.url)));
-  const schemaBytes = new Uint8Array(readFileSync(new URL("../../../../../specs/schemas/capability_operations.schema.json", import.meta.url)));
+  const catalogBytes = fixedInput(new URL("../../../../../specs/schemas/capability_operations.v1.json", import.meta.url));
+  const schemaBytes = fixedInput(new URL("../../../../../specs/schemas/capability_operations.schema.json", import.meta.url));
   const catalog = decodeOperationCatalog(catalogBytes);
   const schema = object(parseBytes(schemaBytes));
   assert.equal(schema.$schema, "https://json-schema.org/draft/2020-12/schema");
