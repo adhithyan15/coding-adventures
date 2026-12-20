@@ -19,6 +19,30 @@ var snapshotCatalogExpectedInputs = []string{
 	"code/specs/schemas/capability_operations.v1.json",
 }
 
+func TestSnapshotCatalogConsumerUsesActualDiscoveredIdentity(t *testing.T) {
+	root := findRepoRoot("")
+	packages, err := discovery.DiscoverPackages(filepath.Join(root, "code/packages/typescript"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := 0
+	for _, pkg := range packages {
+		if pkg.Name == "typescript/capability-ts-generator" {
+			found++
+			if pkg.Language != "typescript" || pkg.Path != filepath.Join(root, "code/packages/typescript/capability-ts-generator") {
+				t.Fatalf("unexpected discovered identity: %+v", pkg)
+			}
+		}
+	}
+	if found != 1 {
+		t.Fatalf("discovered consumer count %d, want one", found)
+	}
+	selected, err := repositoryInputConsumersForChange(snapshotCatalogExpectedInputs, packages, "typescript")
+	if err != nil || !reflect.DeepEqual(selected, map[string]bool{"typescript/capability-ts-generator": true}) {
+		t.Fatalf("actual discovery selected %v, error %v", selected, err)
+	}
+}
+
 func TestSnapshotCatalogExactSelectionAndOwnedPaths(t *testing.T) {
 	packages := []discovery.Package{{Name: "typescript/capability-ts-generator", Language: "typescript"},
 		{Name: "typescript/unrelated", Language: "typescript"}}

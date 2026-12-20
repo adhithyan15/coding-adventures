@@ -72,3 +72,14 @@ No generated JavaScript is executed. The output-size guard is defensive under
 the admitted v1 fields; actual 64 KiB/+1 supplied-artifact tests do not claim a
 complete valid maximum generated source. See [D21d](../../../specs/D21d-snapshot-read-type-artifacts.md)
 and #22036. This partial formatter does not close #22032 or qualify a package.
+
+## Actual shared inputs in the build
+
+D21e adds a trusted test boundary for the two fixed shared catalog/schema files,
+with bounded regular-file reads and strict syntax/constant correspondence
+checks. This is not a general JSON Schema executor or a qualified native file
+provider; concurrent ancestor/source mutation remains outside its cooperative
+test-checkout checks. The Go build tool selects this package for those exact
+raw paths and records them in existing cache/graph/plan metadata. Only owned
+temporary files are mutated by the controls. Runtime guards, actual source/CI
+identity qualification and F13 remain separate.

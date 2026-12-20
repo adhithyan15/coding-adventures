@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased - source-input boundary sync (D21e snapshot catalog)
+
+- Regenerate the exact generator catalog/schema source boundary and digest pins
+  through the existing sync tool: 515 scopes, 537 build-source authorizations, digest `1e0f6e79...`. No runtime capability grant or native qualification.
+
 ## Unreleased - raw change paths from git
 
 - The revisions are closed with `--`, so files committed under the same names as the revisions can no longer make `git diff` refuse to answer.

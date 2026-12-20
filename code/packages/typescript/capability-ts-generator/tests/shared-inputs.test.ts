@@ -1,7 +1,8 @@
 /** Explicit test boundary: read only these two fixed public repository inputs. */
 import test from "node:test";
 import assert from "node:assert/strict";
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync } from "node:fs";
+import { closeSync, constants, fstatSync, lstatSync, mkdirSync, mkdtempSync, openSync, readSync, rmSync, writeFileSync } from "node:fs";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { decodeOperationCatalog, emitSnapshotReadTypes, requireSnapshotReadTypes } from "../src/index.js";
 import { parseBytes, type Json } from "../src/json.js";
 
@@ -16,7 +17,7 @@ function fixedInput(url: URL): Uint8Array {
   try {
     const before = lstatSync(url);
     if (!before.isFile() || before.size < 1 || before.size > 16384) throw new Error();
-    descriptor = openSync(url, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0));
+    descriptor = openSync(url, constants.O_RDONLY | (constants.O_NOFOLLOW ?? 0) | (constants.O_NONBLOCK ?? 0));
     const opened = fstatSync(descriptor);
     if (!opened.isFile() || opened.dev !== before.dev || opened.ino !== before.ino || opened.size !== before.size) throw new Error();
     const buffer = new Uint8Array(16385);
@@ -34,9 +35,27 @@ function fixedInput(url: URL): Uint8Array {
   } catch {
     throw new Error("shared test input is unavailable");
   } finally {
-    if (descriptor !== undefined) closeSync(descriptor);
+    if (descriptor !== undefined) {
+      try { closeSync(descriptor); } catch { throw new Error("shared test input is unavailable"); }
+    }
   }
 }
+
+test("owned test-input controls enforce the real byte bound and refuse missing/non-file data", () => {
+  const root = mkdtempSync(fileURLToPath(new URL("../../.shared-input-control-", import.meta.url)));
+  try {
+    writeFileSync(root + "/at-cap", new Uint8Array(16384));
+    assert.equal(fixedInput(pathToFileURL(root + "/at-cap")).length, 16384);
+    writeFileSync(root + "/over-cap", new Uint8Array(16385));
+    writeFileSync(root + "/empty", new Uint8Array());
+    mkdirSync(root + "/directory");
+    for (const name of ["over-cap", "empty", "directory", "absent"]) {
+      assert.throws(() => fixedInput(pathToFileURL(root + "/" + name)), { message: "shared test input is unavailable" });
+    }
+  } finally {
+    rmSync(root, { recursive: true });
+  }
+});
 
 test("actual shared catalog and strict schema constants correspond to the partial type emitter", () => {
   const catalogBytes = fixedInput(new URL("../../../../../specs/schemas/capability_operations.v1.json", import.meta.url));
