@@ -81,6 +81,26 @@ manifest schema check, 26 lightweight CI contract/adapter tests and 17
 portfolio-registry tests. Security review passed after private-file, split
 identity, question representation and startup software-pin fixes.
 
-The v2 synthetic pilot uses the same validation/replay boundary and starts from
-locally rendered prose. Candidate status is distinct from human-reviewed gold;
-no training export is authorized merely by a successful compiler or model run.
+## Completed synthetic pilot
+
+The separate local-model-rendered pilot completed: **one attempted case, zero
+review candidates, one rejection, zero training exports**. Its
+[record](evidence/synthetic-pilot-v2/cases/000000/s117-000000000/record.json),
+[source](evidence/synthetic-pilot-v2/cases/000000/s117-000000000/source.bin),
+render/extraction metadata, specification and native bundle are retained.
+
+The model labelled the possible asthma finding as `symptom` rather than
+`condition`. It also omitted four parenthesized time qualifiers from its cited
+spans after three attempts. The qualifiers remained explicit uninterpreted
+fragments, causing completeness to fail. The CPU proof and literal byte checks
+still verified: that confirms the narrow nature of those checks, not semantic
+extraction correctness. The comparison/completeness gates rejected the case.
+
+The renderer's "Asthma status unknown" also warrants human review of whether
+the intended question was actually expressed. No label was corrected by hand
+or promoted into gold. One rejected case is a pipeline smoke test, not an
+acceptance-rate estimate or a model-quality benchmark.
+
+The [paper protocol](PAPER_PROTOCOL.md) defines the medical screening study,
+frontier comparisons, shared rulebook CAS and correction-locality experiments
+still needed to support the intended research claims.

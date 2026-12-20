@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Retain the completed rejected synthetic pilot and its raw evidence: one
+  attempted case, wrong predicate and incomplete time coverage, zero gold or
+  training exports. Add a clinical screening study protocol covering frontier
+  comparisons, shared rulebook CAS reuse and correction-locality measurements.
+
 - Version 2 separates question status from assertion polarity after live v1
   runs exposed that ambiguity. Questions have unknown polarity; ADJ returns a
   supported finding's polarity. Old records require the matching v1 code.

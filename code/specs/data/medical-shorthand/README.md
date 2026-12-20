@@ -11,6 +11,9 @@ diagnosis query unresolved when only uncertain evidence exists. These are
 workflow rules, not diagnostic/treatment recommendations.
 The first measured local run and its actual ADJ/proof artifacts are in
 [RESULTS.md](RESULTS.md).
+The [paper protocol](PAPER_PROTOCOL.md) specifies the proposed bounded medical
+screening study, frontier comparisons, shared rulebook CAS and measured
+correction locality, explicitly separating them from the current demo.
 
 The live producer is the existing pinned **Phi-4-mini 3.8B teacher**. This proves
 local integration, not a newly trained tiny model or broad medical accuracy.
