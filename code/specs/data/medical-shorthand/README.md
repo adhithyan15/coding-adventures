@@ -9,6 +9,8 @@ The first case preserves a complaint, explicit denial, possible condition,
 question and family history. CPU rules derive clarification needs and leave a
 diagnosis query unresolved when only uncertain evidence exists. These are
 workflow rules, not diagnostic/treatment recommendations.
+The first measured local run and its actual ADJ/proof artifacts are in
+[RESULTS.md](RESULTS.md).
 
 The live producer is the existing pinned **Phi-4-mini 3.8B teacher**. This proves
 local integration, not a newly trained tiny model or broad medical accuracy.

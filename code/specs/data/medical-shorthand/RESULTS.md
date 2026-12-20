@@ -1,0 +1,86 @@
+# First live local demonstration
+
+## Source and extraction
+
+The test-only note was:
+
+```text
+c/o CP; no SOB; poss PNA; PNA?
+```
+
+The pinned local Phi-4-mini Q4_K_M teacher produced **all four expected items in
+one v2 extraction attempt**, without editing its completion. The expected
+semantics were checked against the separately authored test fixture. This is
+one demonstration, not a generalization benchmark or a trained tiny student.
+
+| Exact source bytes | Kind | Interpretation |
+|---|---|---|
+| `[0,6)` `c/o CP` | fact | patient, chest pain, affirmed, current |
+| `[8,14)` `no SOB` | fact | patient, shortness of breath, denied, current |
+| `[16,24)` `poss PNA` | uncertainty | patient, pneumonia, possible, current |
+| `[26,30)` `PNA?` | query | pneumonia status, unknown polarity/certainty |
+
+The original LF and separators remain in [source.bin](evidence/live-v2/source.bin).
+Quotes and offsets are computed against those bytes, not normalized prose.
+The source is an assistant-authored infrastructure test note, explicitly marked
+**ineligible for training**; it is separate from the local-model-rendered
+synthetic pipeline.
+
+## Native CPU result
+
+The [emitted ADJ program](evidence/live-v2/program.adj) was executed by the existing
+Rust ADJ engine. It derived the clarification need and open question through
+the pinned workflow rules. The query for a certain pneumonia finding abstained:
+the only available disease evidence was explicitly possible.
+
+[Native verification](evidence/live-v2/verification.json) reports:
+
+- `fully_verified: true`;
+- six fully verified proofs;
+- ten rechecked steps and ten successful quote checks, including repeated use
+  of the same source/policy spans in different proof chains;
+- no truncated queries.
+
+The [explanation](evidence/live-v2/explanation.txt) is the engine's proof rendering,
+not a second model's rationale. Its policy rules concern clarification only;
+no medical diagnosis or treatment rule was invented for this demonstration.
+
+## Replay and offline execution
+
+The recorded, unchanged model completion was compiled into the final CPU bundle
+in a fresh invocation of the current implementation. The bundle contains
+[producer metadata](evidence/live-v2/producer.json) and a
+[content/software/executable manifest](evidence/live-v2/manifest.json).
+
+Fresh replay reproduced `result.json`, `verification.json` and
+`explanation.txt` **byte for byte with zero model calls**. Replay also passed
+under the Linux socket-denial harness. Socket creation was independently
+observed to fail with `PermissionError`. The local v2 model extraction itself
+was launched under that same harness with already-installed local weights.
+These are Linux offline checks, not Mac deployment certification.
+
+## What the experiments changed
+
+Initial v1 local runs demonstrated that exact byte anchors can coexist with a
+wrong interpretation: the model gave a question the `denied` polarity. Those
+outputs were not repaired or used as training data. The v2 contract gives
+questions unknown polarity and lets ADJ retrieve the polarity of grounded
+findings. Explicit-negative, positive and historical/current regression tests
+cover this distinction. An obsolete v1 synthetic pilot was stopped when its
+contract changed; its run configuration/interruption record remain local.
+
+The native integration also exposed and fixed `adj-verify` sending binding
+recall queries through the likelihood-ratio differential, which added empty
+placeholder proofs and prevented an honest full-verification verdict.
+
+## Checks
+
+The final implementation passed 51 Python tests with 84% combined coverage
+(pure core: 98%), 25 targeted Rust regression tests, Ruff, the capability
+manifest schema check, 26 lightweight CI contract/adapter tests and 17
+portfolio-registry tests. Security review passed after private-file, split
+identity, question representation and startup software-pin fixes.
+
+The v2 synthetic pilot uses the same validation/replay boundary and starts from
+locally rendered prose. Candidate status is distinct from human-reviewed gold;
+no training export is authorized merely by a successful compiler or model run.

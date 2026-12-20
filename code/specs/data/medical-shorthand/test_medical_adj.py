@@ -273,6 +273,16 @@ class NativeTests(NativeCase):
             with self.subTest(key=key), self.assertRaises(core.Invalid):
                 runtime.replay(bundle, self.native)
 
+    def test_long_running_producer_cannot_pin_different_application_code(self):
+        native = runtime.Native(*runtime.default_binaries())
+        # Simulate an invocation that started under another implementation.
+        # This modifies only this test's private binding, never module globals
+        # or the actual source files shared with other running jobs.
+        native.software = dict(native.software, **{"core.py": "different-startup-pin"})
+        with self.assertRaisesRegex(core.Invalid, "implementation changed"):
+            runtime.create(self.root / "refused", self.source, core.canonical(self.obj), {}, native)
+        self.assertFalse((self.root / "refused").exists())
+
     def test_missing_source_text_becomes_review_rule(self):
         del self.obj["items"][1]
         bundle = self.bundle()

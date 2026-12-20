@@ -84,10 +84,11 @@ def generate_case(root: Path, spec: dict, model, native: runtime.Native) -> dict
 
 
 def run(root: Path, seed: int, count: int, model, native: runtime.Native, resume: bool = False) -> dict:
+    native.check_software()
     if type(count) is not int or not 1 <= count <= 10_000_000:
         raise core.Invalid("count must be in 1..10000000")
     config = {"version": core.VERSION, "seed": seed, "count": count, "producer": model.metadata,
-              "software": runtime.software_identity(), "binaries": native.identity}
+              "software": native.software, "binaries": native.identity}
     config_bytes = core.canonical(config)
     if root.exists():
         if not resume or runtime.read(root / "run.json") != config_bytes:

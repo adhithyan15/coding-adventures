@@ -49,6 +49,11 @@ class Native:
     def __init__(self, cli: Path, verify: Path):
         self.paths = {"cli": cli.resolve(strict=True), "verify": verify.resolve(strict=True)}
         self.identity = {name: file_digest(path) for name, path in self.paths.items()}
+        self.software = software_identity()
+
+    def check_software(self) -> None:
+        if software_identity() != self.software:
+            raise core.Invalid("application implementation changed during run")
 
     def call(self, name: str, *arguments: str) -> bytes:
         path = self.paths[name]
@@ -65,6 +70,7 @@ class Native:
         return completed.stdout
 
     def evaluate(self, root: Path) -> dict[str, bytes]:
+        self.check_software()
         program = str(root / "program.adj")
         verified = self.call("verify", "--snapshots", str(root / "snapshots"), program)
         report = json.loads(verified)
@@ -97,12 +103,14 @@ def write_files(root: Path, files: dict[str, bytes]) -> None:
 
 
 def create(root: Path, source: bytes, completion: bytes, producer: dict, native: Native) -> dict:
+    native.check_software()
     files, interpreted = inputs(source, completion, producer)
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
     write_files(root, files)
     outputs = native.evaluate(root)
     write_files(root, outputs)
-    manifest = {"version": core.VERSION, "software": software_identity(), "binaries": native.identity,
+    native.check_software()
+    manifest = {"version": core.VERSION, "software": native.software, "binaries": native.identity,
                 "files": {name: core.digest(data) for name, data in (files | outputs).items()}}
     write_files(root, {"manifest.json": core.canonical(manifest)})
     return {"bundle": str(root), "items": len(interpreted["items"]), "complete": interpreted["complete"],
