@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — panic hook removed from the evidence harness (CI-S16)
+
+- `tests/generated/warrant_evidence.rs` no longer installs the silent
+  `std::panic::set_hook` from the shared evidence prelude (issue
+  #21974). Both BUILD fronts now run the monkey-patch policy scoped
+  to this package, and its CI-S16 allowlist entry is deleted.
+  Verdicts and TAP output are unchanged.
+
 ## 0.1.0
 
 - Round-1 audit fixes (#652): per-call `MAX_RENDER_WORK_FRAMES` render work budget (crossfade-tree amplification DoS), channel-0-only render in `snap_to_zero_crossing`, `pcm-audio` export limits validated before rendering; `MAX_XFADE_DEPTH` now enforced by `AudioPiece::slice`/`reversed`/`inverted` (the latter two return `Result`); `snap_to_zero_crossing` renders one lookbehind frame so a sign change at `f == lo > 0` is found; `AudioSource::new` rejects `|sample| > MAX_SAMPLE_AMPLITUDE` (`1.0e6`).
