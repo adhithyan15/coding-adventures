@@ -58,7 +58,7 @@ bytes or accept an eligible/certified/waiver field through this interface.
 ## Controls and remaining producer work
 
 Use inert complete/partial/zero-hit data, exact integer arithmetic, frozen
-results, pure import/computation mocks, original BOM/CRLF/Unicode identities,
+results, direct closed-input/fresh-diagnostic controls, original BOM/CRLF/Unicode identities,
 non-terminated source bounds, both byte caps, exact types/UTF8/NUL checks,
 wrong/extra/missing/reordered tags/files, leading zeros/signs/whitespace/
 float/exponent/nonfinite/overflow counts, invalid totals and unsupported branch
@@ -93,6 +93,8 @@ the separate VER35bu follow-up rather than a relative link to its currently
 undelivered spec. No native measurement, production coverage receipt, source/
 effect/origin certification or eligibility follows from fabricated matching data.
 
-Validate and independently review the local shelf while #21986/#21990 wait;
-#21993 has first publication priority when a slot frees. Preserve/return the
-borrowed warehouse checkout after shelving; no registry/key/account/F13 action.
+Validate and independently review the delivery against fresh main; scheduling
+and dependency priority live in #21158. Preserve/return a borrowed warehouse
+checkout after shelving. A dedicated main-delivery checkout belongs to its PR:
+preserve the final published head remotely and clean only that owned checkout
+after verified merge under AGENTS.md. No registry/key/account/F13 action.
