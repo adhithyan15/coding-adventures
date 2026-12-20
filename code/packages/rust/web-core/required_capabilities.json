@@ -7,7 +7,13 @@
       "category": "net",
       "action": "listen",
       "target": "*",
-      "justification": "WebServer::bind binds the caller-named host and port through embeddable-http-server's HttpServer::bind. No outbound connections, no DNS."
+      "justification": "WebServer::bind binds the caller-named host and port through embeddable-http-server's HttpServer::bind. No outbound connections."
+    },
+    {
+      "category": "net",
+      "action": "dns",
+      "target": "*",
+      "justification": "resolve_addr resolves the caller-named bind host with ToSocketAddrs before binding (also on the sharded/mailbox bind paths), so a hostname bind target triggers name resolution."
     },
     {
       "category": "time",
