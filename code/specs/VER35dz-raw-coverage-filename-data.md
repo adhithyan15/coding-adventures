@@ -99,3 +99,16 @@ precedes a normal push and protected auto-merge. Observe both named native
 GitHub Actions gates and actual expected-head merge twice before archiving
 the original and final heads and cleaning only this owned delivery checkout.
 Filename data still grants no path authority and qualifies no package.
+
+## Delivery observations
+
+The six transitive local production/test prerequisite blobs exactly match
+main. Tests/registry committed before implementation and the missing decoder
+negative was observed. All six original non-spec blobs and modes remain exact;
+one additional workflow lesson records a failed assertion-script field guess.
+Fresh checks: 255 related pure tests across 27 modules, zero skips; eleven
+focused groups cover all 104 statements and 38 branches. All 39 portfolio
+entries are structurally valid; only the new filename command was executed.
+The 17 registry contracts pass; both new Python files have zero scoped policy
+findings and pass Ruff. Docs/lessons and whitespace pass. No actual native
+evidence, candidate, SDK or registry operation was performed.
