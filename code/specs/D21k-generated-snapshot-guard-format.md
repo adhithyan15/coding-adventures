@@ -200,7 +200,8 @@ browser acquisition, Warrant context and hardware-approved F13 remain separate.
 No signature/token/receipt system or package qualification is introduced.
 
 Design acceptance is only this spec plus a D21i module-split clarification and
-a root changelog; code/config/schema/catalog/manifest/dependency/build/CI bytes
+a root changelog (plus a scoped lesson for an executed mistake if required);
+code/config/schema/catalog/manifest/dependency/build/CI bytes
 must remain exact. Run docs/lessons/whitespace and an independent exact-head
 design review, verify a private bundle and restore borrowed checkout. Reprioritize
 active #22047/#22048 failures/conflicts/actual merges first; #22029 gets next
