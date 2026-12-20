@@ -171,7 +171,7 @@ test("native byte branding and copy do not invoke caller properties or iterators
   const bytes = encode(catalog());
   const trap = () => { throw new Error("caller callback executed"); };
   Object.defineProperties(bytes, { length: { get: trap }, byteLength: { get: trap }, buffer: { get: trap },
-    [Symbol.iterator]: { value: trap } });
+    [Symbol.iterator]: { value: trap }, [Symbol.toStringTag]: { get: trap } });
   assert.equal(decodeOperationCatalog(bytes).profile, "single-snapshot-read-v1");
   class Subclass extends Uint8Array {}
   for (const value of [null, undefined, [], {}, "text", new DataView(new ArrayBuffer(8)),
@@ -184,6 +184,15 @@ test("native byte branding and copy do not invoke caller properties or iterators
   const sharedView = new Uint8Array(shared); sharedView.set(encode(catalog()));
   Object.setPrototypeOf(shared, ArrayBuffer.prototype); // only this test-owned buffer
   refuses(() => decodeOperationCatalog(sharedView), "input");
+  const original = encode(catalog());
+  const otherViews = [new Uint16Array(original), new Int16Array(original), new Int8Array(original),
+    new Uint8ClampedArray(original), new Float32Array(original),
+    new BigInt64Array(Array.from(original, value => BigInt(value))),
+    new BigUint64Array(Array.from(original, value => BigInt(value))), new DataView(original.buffer)];
+  for (const view of otherViews) {
+    Object.setPrototypeOf(view, Uint8Array.prototype); // only this test-owned view
+    refuses(() => Reflect.apply(decodeOperationCatalog, null, [view]), "input");
+  }
   refuses(() => Reflect.apply(decodeOperationCatalog, null, [encode(catalog()), trap]), "input");
   refuses(() => Reflect.apply(admitReadRequirement, null, [encode(manifest()), encode(catalog()), trap]), "input");
   assert.ok(Object.isFrozen(decodeOperationCatalog));

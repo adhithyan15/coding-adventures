@@ -71,8 +71,8 @@ catalog or manifest refusal and never includes caller text, paths or errors.
 
 Both documents are nonempty genuine same-realm Uint8Array views over ordinary
 ArrayBuffer, at most 16,384 bytes, copied after size admission. Shared buffers,
-views with nonstandard direct prototypes, proxies/foreign objects and detached/empty data refuse. Use native
-view brand/length/buffer observations without caller property/iteration hooks;
+views with nonstandard direct prototypes, proxies/foreign objects and detached/empty data refuse. Use the native typed-array element-kind getter (exactly Uint8Array) before
+view length/buffer observations without caller property/iteration hooks;
 never coerce an arbitrary object. Built-in/intrinsic integrity is a VM assumption,
 not established cold-import or kernel isolation evidence.
 

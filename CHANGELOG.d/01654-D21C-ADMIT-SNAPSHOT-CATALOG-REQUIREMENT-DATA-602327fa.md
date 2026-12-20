@@ -13,3 +13,9 @@ project/lock, preserving the auditor and zero-issue invariants. The touched
 legacy test retains its exact baseline policy finding; four new TS files have
 zero findings. Record the inventory assertion failure, corrected ordinary-buffer
 brand check and scope/search validation lessons without a global policy claim.
+
+Fix the independent review's medium native-view-brand finding before push: require
+the internal Uint8Array element kind before slot getters/copying, with inert
+post-fix cross-brand and caller-tag controls. The first regression test cast was
+rejected by strict compilation; use an explicit dynamic test call without
+weakening the public signature, then rerun the full test/coverage command.

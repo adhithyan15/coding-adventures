@@ -10,3 +10,8 @@
 - Add complete serialized positives/refusals, actual resource boundaries and
   mutation/branding controls, strict compilation and focused coverage gates.
 - No executable generation, authority sealing, provider or qualified release.
+
+- Fix the independent security-review finding by checking the internal native
+  Uint8Array element brand before typed-array getters or copying. Owned
+  cross-brand regression views refuse through the fixed error contract;
+  caller-owned tag getters are not consulted. No unfixed payload was run.
