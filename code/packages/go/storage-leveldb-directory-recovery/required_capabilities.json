@@ -13,7 +13,7 @@
       "category": "fs",
       "action": "read",
       "target": "caller-held root directory listing",
-      "justification": "Recovery obtains one ReadDir(\".\") listing to bind live table names and select WAL names."
+      "justification": "Legacy recovery reads one ReadDir(\".\") listing; bounded discovery consumes and closes one caller-owned directory stream to bind live table names and select WAL names. Neither path closes the caller's filesystem view."
     }
   ],
   "justification": "The package performs only bounded reads from one caller-owned directory and never writes or closes the directory."
