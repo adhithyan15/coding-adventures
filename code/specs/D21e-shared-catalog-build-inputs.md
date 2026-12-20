@@ -128,3 +128,38 @@ correspondence is not authenticated or qualified toolchain provenance. This
 development prerequisite does not adopt a KILN/Rust SDK/native producer or
 qualify any package. C#/Swift remain unexercised locally while their runtimes
 are absent; do not substitute a different generator or weaken/skip the test.
+
+## 5. Fresh-main integration before further D21 runtime work
+
+Under #22037, refresh the reviewed combined D21 stack against observed main
+9365204b01ab68477e658b707b796381f1b770de. Its Python bootstrap migration
+removes code/packages/python/device-simulator from the established Python
+repository-input boundary. Preserve that removal and every other upstream
+scope, source/test/config/workflow change. The D21 catalog contributes only
+its already specified exact2-file consumer row; no new authorization is added.
+
+Commit this integration contract before merging/regenerating. Normal merge,
+never history rewrite. Resolve generated digest/count/projection conflicts
+from the combined boundary through the unchanged established sync-boundary
+tool, using current upstream derivative source as the baseline when necessary.
+Keep the authored TypeScript row/case and actual210-case inventory; preserve
+upstream unrelated test bodies. Inspect and prove every changed non-derived
+blob/mode and every exact regeneration rather than choosing a whole stale side
+or guessing the resulting digest/counts. Verify idempotent sync --check.
+
+Reuse existing source/CAS/selector machinery. Run relevant full Python model/
+corpus checks, Go exact-selector/fallback/graph/plan/hasher checks and fresh
+metadata-only CLI export, both existing Node packages' strict builds/tests/
+coverage, inventory/schema/policy/lint/docs/lessons/owned-delta controls. Reuse
+only the verified private development Go/PowerShell and pinned Node tools;
+select toolchain PATH/telemetry only in the explicit child environment. Do not
+install C#/Swift merely to claim a native result; unavailable native lanes and
+corpus not-run/zero-execution remain explicit. No Rust/native candidate/LLVM/
+Docker, signing/key/account or registry action. No source-origin/qualified-TCB
+premise or current issuer/context/guard behavior changes in this integration.
+
+Obtain independent exact-head review and verify a new private bundle before
+continuing #22043. Earlier reviewed bundles remain historical evidence of their
+own heads, not current-main integration approval. Keep two main PR slots and
+active actual-merge/failure/conflict priorities under #21158. Restore the
+borrowed physical checkout after shelving; never delete it.
