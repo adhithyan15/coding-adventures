@@ -82,7 +82,7 @@ narrative digests the sync tool deliberately excludes.
 The short /usr/bin/go name was not the language compiler: its failed version
 probe is recorded in a lesson. Select the existing verified development compiler
 `/workspace/.tools/go/bin/go` (go1.26.1), without replacing the shared command or
-installing an SDK. Go tests use -count=1 because outside-package input changes
+installing another Go toolchain. Go tests use -count=1 because outside-package input changes
 are not reliably tracked by Go's test-result cache. Run production go build as
 well as focused tests so test-only helpers cannot mask source errors. A dry-run
 or metadata-only CLI smoke must not execute any package BUILD.
@@ -112,3 +112,19 @@ These are cooperative test-checkout checks, not atomic ancestor resolution or
 immutable-source/native confinement proof. Do not silently promote them to a
 qualified snapshot provider; source freezing/origin and hostile adapters remain
 separate blockers. Go mutation/cache tests use only their owned temporary root.
+
+The full existing Go hasher suite requires a genuine PowerShell runtime for its
+registry-generator round trip. Its absence on PATH caused a prerequisite
+failure, not a hasher pass. For development testing only, acquire official
+PowerShell7.7.1 linux-x64 from the observed PowerShell/PowerShell v7.7.1 release
+asset into a private task tools directory. Verify the bounded76,891,659-byte
+archive against the release asset SHA-256
+`a65a8c81e51dbc4d4f492c737b0a0c635444107748bfb470b04819932dde79eb`,
+reject unsafe/link/special archive entries and excessive expanded sizes before
+extraction, select the existing Go/private PowerShell tools only in the child
+build environment, disable SDK telemetry and use NoProfile. Replace no system
+command or global setting. Record the observed runtime identity; download
+correspondence is not authenticated or qualified toolchain provenance. This
+development prerequisite does not adopt a KILN/Rust SDK/native producer or
+qualify any package. C#/Swift remain unexercised locally while their runtimes
+are absent; do not substitute a different generator or weaken/skip the test.
