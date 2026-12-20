@@ -75,9 +75,9 @@ placeholder proofs and prevented an honest full-verification verdict.
 
 ## Checks
 
-The final implementation passed 51 Python tests with 84% combined coverage
+The final implementation passed 52 Python tests with 84% combined coverage
 (pure core: 98%), 25 targeted Rust regression tests, Ruff, the capability
-manifest schema check, 26 lightweight CI contract/adapter tests and 17
+manifest schema check, 27 lightweight CI contract/adapter tests and 17
 portfolio-registry tests. Security review passed after private-file, split
 identity, question representation and startup software-pin fixes.
 
@@ -88,6 +88,10 @@ review candidates, one rejection, zero training exports**. Its
 [record](evidence/synthetic-pilot-v2/cases/000000/s117-000000000/record.json),
 [source](evidence/synthetic-pilot-v2/cases/000000/s117-000000000/source.bin),
 render/extraction metadata, specification and native bundle are retained.
+The original software pins are preserved; the
+[historical replay instructions](evidence/synthetic-pilot-v2/REPLAY.md) identify
+the exact implementation tree rather than rewriting the recorded experiment
+to match a newer adapter.
 
 The model labelled the possible asthma finding as `symptom` rather than
 `condition`. It also omitted four parenthesized time qualifiers from its cited
@@ -104,3 +108,12 @@ acceptance-rate estimate or a model-quality benchmark.
 The [paper protocol](PAPER_PROTOCOL.md) defines the medical screening study,
 frontier comparisons, shared rulebook CAS and correction-locality experiments
 still needed to support the intended research claims.
+
+## Declarative model registry
+
+A pre-publication policy check found the dynamic teacher-loader registration
+in `sys.modules`. The adapter now reads the same model identities from a
+versioned JSON registry and includes those bytes in its software fingerprint.
+The unchanged live completion was compiled and replayed with the new current
+CPU implementation. The rejected experiment retains its original run and
+bundle manifests and was replayed separately with its original source tree.

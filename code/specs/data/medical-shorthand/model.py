@@ -7,22 +7,39 @@ or remote fallback exists in this adapter.
 
 from __future__ import annotations
 
-import importlib.util
 import json
-import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 import core
 from runtime import file_digest, read
 
 
-def teachers():
-    path = Path(__file__).resolve().parent.parent / "adj106-pv-causality/training/llm_synth/llm.py"
-    spec = importlib.util.spec_from_file_location("medical_adj_pinned_teachers", path)
-    module = importlib.util.module_from_spec(spec)
-    sys.modules[spec.name] = module
-    spec.loader.exec_module(module)
-    return module.TEACHERS
+@dataclass(frozen=True)
+class Teacher:
+    tag: str
+    family: str
+    repo: str
+    revision: str
+    filename: str
+    licence: str
+    sha256: str
+    chat_suffix: str = ""
+
+    @property
+    def renderer_id(self) -> str:
+        return f"{self.repo}@{self.revision}:{self.filename}"
+
+
+def teachers() -> dict[str, Teacher]:
+    # Declarative pins mirror ADJ106's exact model identities without loading
+    # another script or mutating the interpreter's module registry. Native's
+    # software snapshot includes these bytes, so pin changes cannot silently
+    # enter a running generation/export invocation.
+    pins = json.loads(read(Path(__file__).with_name("teacher_pins.json")))
+    if pins["version"] != 1 or set(pins["teachers"]) != {"A", "B"}:
+        raise core.Invalid("unsupported teacher registry")
+    return {tag: Teacher(**fields) for tag, fields in pins["teachers"].items()}
 
 
 def extraction_schema() -> dict:

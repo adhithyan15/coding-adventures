@@ -7,6 +7,7 @@ the actual compiler, resolver, proof checker and explanation renderer.
 
 from __future__ import annotations
 
+import ast
 import copy
 import json
 import subprocess
@@ -488,6 +489,20 @@ class ScriptedModel(local_model.LocalModel):
 
 
 class ModelAdapterTests(unittest.TestCase):
+    def test_declarative_teacher_pins_match_the_existing_registry(self):
+        pins = json.loads(runtime.read(HERE / "teacher_pins.json"))
+        repo = HERE.parents[3]
+        source = runtime.read(repo / pins["source"])
+        self.assertEqual(core.digest(source), pins["source_sha256"])
+        tree = ast.parse(source)
+        assignment = next(n for n in tree.body if isinstance(n, ast.Assign)
+                          and any(isinstance(t, ast.Name) and t.id == "TEACHERS" for t in n.targets))
+        fields = ("tag", "family", "repo", "revision", "filename", "licence", "sha256", "chat_suffix")
+        for key, call in zip(assignment.value.keys, assignment.value.values, strict=True):
+            record = dict(zip(fields, [ast.literal_eval(v) for v in call.args], strict=False))
+            record.setdefault("chat_suffix", "")
+            self.assertEqual(pins["teachers"][ast.literal_eval(key)], record)
+
     def test_schema_binds_kind_to_certainty_and_does_not_ask_for_offsets(self):
         schema = local_model.extraction_schema()
         alternatives = schema["properties"]["items"]["items"]["oneOf"]

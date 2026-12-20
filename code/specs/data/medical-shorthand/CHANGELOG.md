@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Replace dynamic registry loading with immutable teacher records read from a
+  versioned JSON pin file, included in the software fingerprint. Preserve the
+  original synthetic experiment's implementation tree for historical replay.
+
 - Retain the completed rejected synthetic pilot and its raw evidence: one
   attempted case, wrong predicate and incomplete time coverage, zero gold or
   training exports. Add a clinical screening study protocol covering frontier

@@ -48,8 +48,9 @@ python3 demo.py replay /path/to/private-output/fixture
 
 Install `llama-cpp-python==0.3.16` in a separate virtual environment and provide
 the weights from [ADJ105's pinned model manifest](../adj105-chest-pain-head-to-head/training/MODELS.md).
-The adapter reuses [ADJ106's teacher registry](../adj106-pv-causality/training/llm_synth/llm.py)
-and verifies the weight bytes before loading. Teacher B is MIT-licensed
+The adapter's [declarative pins](teacher_pins.json) reproduce
+[ADJ106's exact teacher identities](../adj106-pv-causality/training/llm_synth/llm.py)
+without importing that script. It verifies the weight bytes before loading. Teacher B is MIT-licensed
 `Phi-4-mini-instruct-Q4_K_M.gguf`, SHA-256
 `88c00229914083cd112853aab84ed51b87bdf6b9ce42f532d8c85c7c63b1730a`.
 Teacher A is the existing Apache-2.0 Qwen3-8B pin.

@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 import core
 
 MAX_FILE = 32 * 1024 * 1024
-CODE_FILES = ("core.py", "runtime.py", "model.py", "demo.py", "synth.py", "extract.prompt.md", "render.prompt.md")
+CODE_FILES = ("core.py", "runtime.py", "model.py", "demo.py", "synth.py", "extract.prompt.md", "render.prompt.md", "teacher_pins.json")
 
 
 def read(path: Path) -> bytes:
