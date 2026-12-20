@@ -79,56 +79,144 @@ Its display uses fixed text. It is distinct from `InvalidPattern`,
 exhaustive matches to handle the new category. The public error need not expose
 which individual private check failed.
 
-Within rejected forms, an ASCII digit escape is `SFX-REJ-001`; lookaround
-prefixes are `SFX-REJ-002`; recursion, subroutine, conditional, embedded-code,
-atomic, and possessive forms are `SFX-REJ-003`; unsupported escapes/classes,
-flags, and lazy suffixes are `SFX-REJ-004`. The parser reports the first
-grammar failure reached left to right. Resource preflight may fail before
-parsing and therefore may precede source diagnostics.
+Within rejected forms, every ASCII digit escape `\0` through `\9` is
+`SFX-REJ-001`. This includes `\0`, which is not a numeric backreference but
+is still rejected by the ASCII-digit escape rule and SAFEX00's closed escape
+grammar. A literal U+0000 source scalar is distinct from the two-scalar escape
+spelling backslash-plus-zero. Lookaround prefixes are `SFX-REJ-002`; recursion,
+subroutine, conditional, embedded-code, atomic, and possessive forms are
+`SFX-REJ-003`; unsupported escapes/classes, flags, and lazy suffixes are
+`SFX-REJ-004`.
 
-## Span rules
+## Deterministic recognition and precedence
 
-Spans are UTF-8 byte offsets, never scalar indexes. For a token-triggered
-error, the span covers the offending token (for example, the full escape or
-unsupported group prefix). For an unclosed group or class, it covers the
-opening delimiter. For a descending range, it covers the range expression,
-including both endpoints and `-`. For a malformed repetition, it covers the
-brace expression from `{` through the last source byte consumed by that
-construct, or the opening `{` when parsing cannot safely identify a wider
-construct. A source-wide error discovered only after the configured limit is
-exceeded may use the triggering prefix `[0, max_source_bytes)` or no span if no
-precise trigger is available. Spans must be ordered, within source bounds, and
-on UTF-8 boundaries.
+The following clauses are normative expected-answer rules. They resolve cases
+not uniquely determined by the older wording; they are not claims about what
+the current parser returns. After the admission phases below, syntax and
+unsupported constructs report the earliest grammar failure reached left to
+right. Unsupported forms span the complete recognized discriminator, not later
+body text. A bare `(` is an ordinary group opener; `(?` enters group-extension
+classification.
 
-Required pinned examples (source strings are exact):
-
-| Source / limit | Error ID | Span |
+| Prefix or form | Result | Scalar span |
 |---|---|---|
-| `)(?=a` | `SFX-SRC-001` | `0..1` |
-| `(?=a)` | `SFX-REJ-002` | `0..3` |
-| `\q` | `SFX-REJ-004` | `0..2` |
-| `é\q` | `SFX-REJ-004` | `2..4` UTF-8 bytes |
-| `a{}` | `SFX-REJ-005` | `1..3` |
-| `[z-a]` | `SFX-REJ-005` | `1..4` |
-| `(a` | `SFX-SRC-001` | `0..1` |
-| `(a)(b)` with `max_capture_groups = 1` | `SFX-LIM-002` | `3..4` |
-| `é(a)(b)` with `max_capture_groups = 1` | `SFX-LIM-002` | `5..6` UTF-8 bytes |
-| `a{3}` with `max_repeat = 2` | `SFX-LIM-003` | `1..4` |
-| `abc` with `max_parse_steps = 0` | `SFX-LIM-002` | no span (global ceiling) |
+| `(?:` | accepted noncapturing group | none |
+| `(?=` or `(?!` | Unsupported / REJ-002 | 3 scalars |
+| `(?<=` or `(?<!` | Unsupported / REJ-002 | 4 scalars |
+| `(?P=` | Unsupported / REJ-001 | 4 scalars |
+| `(?R`, `(?0` through `(?9`, `(?>`, `(?(`, `(?{`, `(?&` | Unsupported / REJ-003 | shortest listed discriminator |
+| `(?P>` | Unsupported / REJ-003 | 4 scalars |
+| any other `(?` extension | Unsupported / REJ-004 | `(?` and first following scalar, if present; otherwise available prefix |
 
-The existing `start`/`end` byte fields agree with `SourceSpan` when present.
-Global resource errors may expose no span; source-derived errors with a
-triggering token carry that token's span.
+Specific prefixes take priority as soon as their discriminator is present:
+`(?<` is REJ-004 until extended to `(?<=` or `(?<!`; `(?P=` is REJ-001;
+`(?P>` is REJ-003; `(?R` and `(?1` are REJ-003. `(?P` at EOF is REJ-004.
+Unknown/partial prefixes use the available discriminator extent. Outside group
+prefixes, `\0` through `\9` span slash plus one digit and map to REJ-001;
+`\k<` spans those three scalars even when its name or closing `>` is absent.
+`\p`/`\P`, shorthand classes, word boundaries, and other excluded escapes
+map to REJ-004 over slash plus following escape letter. Lazy `?` suffix after
+a valid greedy quantifier maps to REJ-004 at that suffix; possessive `+` maps
+to REJ-003 there. A repeated quantifier not recognized as one of these suffixes
+is SRC-001 at the second quantifier.
+
+For malformed spans, an unmatched closing `)` is that scalar. At EOF, an
+unmatched group reports the innermost still-open `(` scalar: `((` and `((a`
+report the second opener. An unclosed class reports its opening `[`. Empty `[]`
+and `[^]` report the closing `]`. A leading unescaped class hyphen reports that
+hyphen. A hyphen immediately before class `]` or EOF is a trailing hyphen and
+reports that scalar as REJ-005, taking priority over a missing endpoint and an
+unclosed-class fallback. Class range validation follows lexical classification
+of the right endpoint. A supported class escape that cannot be a range endpoint
+(e.g. `\-`, `\]`) makes the full attempted range REJ-005. An unsupported
+class escape at the endpoint (e.g. `\q`) is REJ-004 over its two escape
+scalars and takes priority over the enclosing range. A trailing escape at EOF
+is SRC-001 at its slash. A descending raw range spans both endpoints and `-`.
+Other invalid/missing range endpoints span left endpoint through the last
+consumed range scalar, excluding a closing `]`.
+
+A repetition attempt starts at `{` and ends at the first subsequent raw U+007D
+`}` inclusive, or at EOF if absent. `{}` and all malformed/overflowing or
+reversed bounds span that entire token. A valid configured max-repeat overrun
+is LIM-003 over the same full brace token. For boundary identification, each
+scalar inspected after `{`, including the first `}`, is charged one unit from
+the existing parser-work budget before inspection. Any extra inspection or
+rescan needed to establish this boundary must be charged against that same
+existing budget; no unmetered diagnostic-only traversal or new algorithm is
+introduced. If work cannot be paid, LIM-002/None wins before the malformed-bound
+answer. Examples: `{3x}b` spans `{3x}`; `{3x` spans through EOF.
+
+## Admission and simultaneous-failure order
+
+1. Reject caller limits above hard caps before source inspection: LIM-004,
+   no span.
+2. Check original UTF-8 byte length: over-limit is LIM-001, no span.
+3. Reserve the fixed preprocessing-work charge from source bytes: overflow or
+   insufficient work is LIM-002, no span.
+4. Admit bounded scalar/offset workspace and preprocessing storage; global
+   arithmetic/storage refusal is LIM-004, no span.
+5. Check AST upper-bound arithmetic (overflow is LIM-002, no span), then source
+   preflights in order: nesting, then capture groups. Each reports its first
+   excess opener as LIM-002. If both exceed, nesting wins. These source-local
+   errors precede later static-storage admission.
+6. Admit class-range/static program storage before parser or AST growth;
+   arithmetic/ceiling refusal is LIM-004, no span.
+7. Parse left-to-right, paying required parser-work charge before inspecting
+   each next source unit and AST-node charge before growth. Global exhaustion is
+   LIM-002/None and precedes the syntax outcome requiring the unpaid operation.
+   The first reached syntax/unsupported error wins otherwise. Parser nesting is
+   LIM-002 at its excess `(`; valid over-limit repetition is LIM-003 over its
+   brace token.
+8. After parse, enforce weighted/static emitted-program storage; refusal is
+   LIM-004/None.
+9. Before emission, calculate instruction requirement, compiler-work
+   requirement, and range-summary charge. Arithmetic, visit-budget, or
+   configured excess is LIM-004/None; checks precede emitter traversal.
+10. Unexpected emitter rejection or checked-program validation failure is
+    internal CompilerInvariant/SFX-INT-001/None, not a source diagnostic.
+
+Global resource/admission errors have no span. Source-local ceilings report
+ their triggering source scalar/token as specified. The source-byte ceiling is
+always LIM-001/None, including when its byte limit falls inside a UTF-8 scalar.
+If later exact controls show the implementation differs from this ordering,
+stop exact-diagnostic work and report the mismatch; do not change expected
+answers to fit production. No allocator failure, RSS, or OS memory claim is
+made here.
+
+## Examples and coverage boundary
+
+| Source / configuration | Expected category / ID | Span |
+|---|---|---|
+| `\0` | Unsupported / REJ-001 | scalar `[0,2)` |
+| `(?P=name)` | Unsupported / REJ-001 | scalar `[0,4)` |
+| `\k<name>` | Unsupported / REJ-001 | scalar `[0,3)` |
+| `((a` | InvalidPattern / SRC-001 | scalar `[1,2)` |
+| `[a-]` | InvalidPattern / REJ-005 | scalar `[2,3)` |
+| `[a-\q]` | Unsupported / REJ-004 | scalar `[3,5)` |
+| `a{3x}b` | InvalidPattern / REJ-005 | scalar `[1,5)` |
+| `é\q` | Unsupported / REJ-004 | UTF-8 bytes `[2,4)` |
+| `abc`, max source bytes 2 | ResourceLimitExceeded / LIM-001 | none |
+
+These are normative examples, not observations of current production behavior.
+The all-identity diagnostic corpus is not established by this contract. Any
+future exact fixture must report its actual finite count, skips and eligibility
+rules, and be labelled partial/open unless an independently derived ledger
+classifies every selected identity. Preserve the existing fixed source/test
+pins and metrics unless a reviewed CI recipe amendment changes them. The
+existing pinned examples remain representative checks; they do not establish
+all-input conformance or source-to-WIR semantic equivalence. SFX-INT-001 stays
+internal-only and has no source positive case. Known compatibility deviations,
+including the current named-backreference scan potentially spanning through
+`>` rather than the normative minimal `\k<` discriminator, are stop/report
+gates for later exact tests and separate production review, not reasons to
+rewrite expected answers.
 
 ## Required tests and evidence boundary
 
-Tests pin IDs and byte spans for representative valid input (successful
-construction), unsupported and malformed forms, overflow, class/range and
-repetition locations, and a multibyte scalar before an error. They also prove
-that configured work exhaustion remains a resource error with its LIM ID and
-is not recast as syntax. The capture-group source preflight retains the byte
-offset of the first excess capturing `(` during its existing bounded scan;
-noncapturing groups, escaped parentheses, and parentheses inside classes do
-not count. Exact-limit groups remain accepted and the first group above the
-limit reports its opening delimiter. These are source-level diagnostic checks;
-they are not exhaustive language or all-input proof.
+Future tests pin IDs and byte spans for the cases above, multibyte input,
+malformed bounds/classes, work exhaustion, and source-local resource errors.
+They must check typed category, ID and optional span without parsing display
+text; a finite curated fixture must disclose its scope and zero-skip/count
+invariants. These tests are source-level diagnostic checks, not exhaustive
+language or all-input proof. This document change alone adds no tests and
+claims no test/build result.
