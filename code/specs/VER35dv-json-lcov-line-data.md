@@ -161,3 +161,14 @@ independent mapping completeness #21303, source/effect/origin/runtime/CI evidenc
 SDK qualification, native/browser confinement and F13 remain unresolved.
 No candidate/nativeSDK/LLVM/container/private actual evidence/registry/signing/
 key/account/enrollment or package qualification operation.
+
+Fresh delivery observations:233related tests across25pure-data modules pass
+with zero skips, excluding candidate/artifact-entry/release-floor execution.
+All13focus groups pass with113/113statements and46/46branches covered.27registry/
+metadata contract tests pass;37entries are structurally valid and only this
+new thirteen-test registered command was executed. Two scoped Python files
+have zero policy findings, Ruff passes, and docs/2996lessons/whitespace pass.
+All six non-spec blobs and canonical Git modes exactly match the original
+reviewed shelf; all nine transitive production/test-fixture prerequisites stay
+byte-exact. Origin/main still resolves to the stated766907baseline. These are
+bounded development checks, not authenticated release or native evidence.
