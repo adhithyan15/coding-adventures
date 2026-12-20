@@ -44,7 +44,13 @@
       "action": "write",
       "target": "*",
       "justification": "Emits replay results and the benchmark report to stdout, failures to stderr (no stderr category exists in schema v1)."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "args",
+      "justification": "The bin reads only the command-line arguments (env::args) carrying the subcommand and paths."
     }
   ],
-  "justification": "Benchmark CLI (lib + bin): argv carries the subcommand and paths (no argv category exists); no network, process spawning (ExitCode only), randomness, threads, or FFI. Tests-only temp-dir fixtures are not declared."
+  "justification": "Benchmark CLI (lib + bin): argv is declared as env:read/args above; no network, process spawning (ExitCode only), randomness, threads, or FFI. Tests-only temp-dir fixtures are not declared."
 }
