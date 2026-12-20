@@ -61,14 +61,14 @@ def valid_source_log() -> str:
         "invalid=18874, valid_but_resource_limited=0, recognizer_limits=0, "
         "compiler_comparisons=65641, semantic_comparisons=479256"
     )
-    return target_log("safex_source_language", profile.SOURCE_TESTS, 11) + (
+    return target_log("safex_source_language", profile.SOURCE_TESTS, 13) + (
         f"SafeX source domain: {values}, "
         "rejection_counts={UnsupportedConstruct: 42563, InvalidSyntax: 18874}\n"
     )
 
 
 def valid_api_log() -> str:
-    return target_log("safex_language_conformance", profile.API_TESTS, 10)
+    return target_log("safex_language_conformance", profile.API_TESTS, 13)
 
 
 def valid_ordinary_unicode_log() -> str:
@@ -160,6 +160,34 @@ def write_valid_run(root: Path, env: dict[str, str]) -> Path:
 
 
 class SafeXProfileTests(unittest.TestCase):
+    def test_receipt_inputs_and_complete_test_inventories_are_closed(self) -> None:
+        receipt_inputs = {
+            "code/packages/rust/regex-engine/tests/support/safex_receipt.rs",
+            "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
+        }
+        self.assertEqual(len(profile.PROFILE_INPUTS), 45)
+        self.assertTrue(receipt_inputs.issubset(profile.PROFILE_INPUTS))
+        self.assertEqual(len(profile.SOURCE_TESTS), 13)
+        self.assertEqual(len(profile.API_TESTS), 13)
+        self.assertEqual(len(profile.EXPECTED_INPUT_IDENTITIES), 14)
+        helper_tests = {
+            "safex_receipt::tests::bounded_json_rejects_duplicate_keys_and_limits",
+            "safex_receipt::tests::row_identity_and_outcome_digests_are_separate_domains",
+        }
+        self.assertTrue(helper_tests.issubset(profile.SOURCE_TESTS))
+        self.assertTrue(helper_tests.issubset(profile.API_TESTS))
+        self.assertIn(
+            "fixed_semantic_mutants_have_public_api_discriminators", profile.API_TESTS
+        )
+        self.assertTrue(
+            (
+                REPO / "code/packages/rust/regex-engine/tests/support/safex_receipt.rs"
+            ).is_file()
+        )
+        self.assertTrue(
+            (REPO / "code/specs/SAFEX12-bounded-conformance-run-receipts.md").is_file()
+        )
+
     def test_all_tracked_engine_rust_sources_are_profile_inputs(self) -> None:
         tracked, errors = profile.tracked_regex_engine_sources(REPO)
         self.assertEqual(errors, [])
@@ -715,6 +743,7 @@ class SafeXProfileTests(unittest.TestCase):
             "code/specs/SAFEX04-rust-boolean-execution.md",
             "code/specs/SAFEX05-rust-language-evidence.md",
             "code/specs/SAFEX10-independent-source-language-oracle.md",
+            "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
             "code/specs/SAFEX13-rust-compile-diagnostics.md",
             "code/specs/SAFEX14-rust-unicode-scalar-qualification.md",
             "code/specs/SAFEX15-rust-bounded-vm-model-checks.md",
@@ -722,6 +751,7 @@ class SafeXProfileTests(unittest.TestCase):
             "code/specs/SAFEX16-rust-qualification-ci-profiles.md",
             "code/packages/rust/regex-engine/tests/support/safex_source.rs",
             "code/packages/rust/regex-engine/tests/support/safex_model.rs",
+            "code/packages/rust/regex-engine/tests/support/safex_receipt.rs",
             "code/packages/rust/regex-engine/tests/safex_source_language.rs",
             "code/packages/rust/regex-engine/tests/safex_language_conformance.rs",
             "code/packages/rust/regex-engine/tests/safex_unicode_qualification.rs",

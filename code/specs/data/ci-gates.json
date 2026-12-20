@@ -43,8 +43,10 @@
         "code/specs/SAFEX15-rust-bounded-vm-model-checks.md",
         "code/specs/SAFEX18-rust-emitted-program-validation.md",
         "code/specs/SAFEX16-rust-qualification-ci-profiles.md",
+        "code/specs/SAFEX12-bounded-conformance-run-receipts.md",
         "code/packages/rust/regex-engine/tests/support/safex_source.rs",
         "code/packages/rust/regex-engine/tests/support/safex_model.rs",
+        "code/packages/rust/regex-engine/tests/support/safex_receipt.rs",
         "code/packages/rust/regex-engine/tests/safex_source_language.rs",
         "code/packages/rust/regex-engine/tests/safex_language_conformance.rs",
         "code/packages/rust/regex-engine/tests/safex_unicode_qualification.rs"
