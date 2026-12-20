@@ -7269,6 +7269,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-asset-pack"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-breakout"
 version = "0.1.0"
 dependencies = [
