@@ -57,7 +57,7 @@ one terminal LF and deterministic key/order/escaping behavior.
 
 ## 3. Drift bytes and fixed budgets
 
-Generated ASCII content is nonempty and at most65,536 bytes. Reject a larger
+Generated ASCII content is nonempty and at most 65,536 bytes. Reject a larger
 output with fixed `generated` data error; no truncation. The exact emitted source
 is the sole expected artifact for this profile; another/orphaned path cannot be
 selected through this API. The drift API accepts only nonempty genuine native
@@ -69,7 +69,7 @@ approval. Existing input/catalog/manifest codes/messages are unchanged; only the
 new APIs use generated/drift codes.
 
 Refactor private byte ownership into one small module with two fixed exported
-internal entry functions (document cap16,384; generated cap65,536), sharing the
+internal entry functions (document cap 16,384; generated cap 65,536), sharing the
 captured native slot checks. No public adjustable limit or hostile test seam.
 Keep the strict JSON reader/field policy unchanged; verify structural provenance
 apart from moving that byte helper. Canonical-equivalent formatting preserves
@@ -80,8 +80,8 @@ the existing source-input infrastructure before any qualifying activation.
 ## 4. Compiler and rejection controls
 
 Test real emitted declarations with pinned TypeScript using owned temporary
-inert source files. Test-only fixed compiler subprocesses have no shell, a10s
-timeout and64KiB output cap; cleanup only the owned temporary directory. Compile
+inert source files. Test-only fixed compiler subprocesses have no shell, a 10s
+timeout and 64 KiB output cap; cleanup only the owned temporary directory. Compile
 positive read/close/data narrowing, and meaningful expect-error controls for
 write/open/list/parent/mint/value construction/unknown resource and readonly
 bag changes. Check missing private brand using a methods-only Pick, not an
@@ -100,10 +100,18 @@ or replace globals/host/compile functions to create evidence. No generated JS
 is executed and no native Rust/candidate/compiler/container is invoked.
 
 Keep runtime dependency tables empty and dev tool lock identities unchanged;
-bump the local unreleased package version to0.2.0, add build/test script coverage
+bump the local unreleased package version to 0.2.0, add build/test script coverage
 for both explicit test files, update README/changelog. No new package, shared
 configuration dependency, auditor counts or manifest grants. Run meaningful
 coverage>=95%, strict build/compiler tests, old data regressions, candidate
 policy scope, relevant unchanged metadata/provenance and docs/lessons/whitespace;
 then independent exact-head review and verified local shelf. Preserve the
 borrowed checkout and two-PR queue/free-slot/fresh-main delivery obligations.
+
+The emitter size guard is defensive: the admitted v1 fields/justification bounds
+keep complete outputs below that ceiling. Exercise the real65,536/+1 boundary
+on supplied drift bytes and label padded-at-cap mismatch data accurately; do
+not claim a complete valid maximum output or patch limits to hit the guard.
+Move the prior catalog implementation verbatim to catalog.ts behind an index
+barrel so the type emitter can import it without a circular dependency; prove
+that module text and original test file remain exact.
