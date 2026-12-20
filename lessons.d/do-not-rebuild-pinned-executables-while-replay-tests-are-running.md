@@ -11,4 +11,3 @@ builds before dependent integration runs. Parallelize independent checks, not
 a binary mutation with a test that explicitly requires those bytes to stay
 fixed. Keep the pin check; the failure is useful evidence that it works.
 
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.

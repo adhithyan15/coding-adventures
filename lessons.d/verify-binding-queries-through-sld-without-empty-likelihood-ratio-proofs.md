@@ -12,4 +12,3 @@ Partition binding queries after their SLD verification, sharing the CLI's
 variable detector. Keep ground hypotheses in the LR path, and add mixed-query
 regressions so removing the LR pass cannot masquerade as the fix.
 
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.

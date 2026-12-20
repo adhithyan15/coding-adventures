@@ -10,4 +10,3 @@ configuration before compiling any code. Inspect the configured compiler and
 available executables first; bind `CC=/usr/bin/cc` and `CXX=/usr/bin/c++` for
 this build rather than installing an unrelated compiler or changing the shell.
 
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
