@@ -15,3 +15,8 @@ python3 ../../../scripts/bootstrap_harness_conformance.py
 # metadata CI step no longer runs them on every PR (issue #21974).
 python3 ../../../scripts/pbt_conformance.py
 python3 -m unittest discover -s ../../../scripts/tests -p 'test_pbt_conformance.py'
+# The fuzz-v1 corpus is validated the same way by its own independent
+# reference (code/scripts/fuzz_conformance.py), selected on the same
+# terms (issue #21974).
+python3 ../../../scripts/fuzz_conformance.py
+python3 -m unittest discover -s ../../../scripts/tests -p 'test_fuzz_conformance.py'

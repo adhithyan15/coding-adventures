@@ -10,3 +10,6 @@ python ../../../scripts/bootstrap_harness_conformance.py
 REM pbt-v1 conformance at package level (issue #21974): see BUILD.
 python ../../../scripts/pbt_conformance.py
 python -m unittest discover -s ../../../scripts/tests -p test_pbt_conformance.py
+REM fuzz-v1 conformance at package level (issue #21974): see BUILD.
+python ../../../scripts/fuzz_conformance.py
+python -m unittest discover -s ../../../scripts/tests -p test_fuzz_conformance.py

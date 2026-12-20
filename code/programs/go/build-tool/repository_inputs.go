@@ -446,6 +446,17 @@ var (
 	// (test_fuzz_corpus.lua, VER06p) and perl/test-bootstrap (t/12-fuzz-corpus.t,
 	// VER06q).
 	fuzzV1CorpusPaths = []string{"code/specs/fixtures/fuzz-v1"}
+	// fuzzInputPaths adds what validates the corpus, mirroring pbtInputPaths:
+	// the python/test-bootstrap BUILD runs the independent validator and its
+	// falsification tests (issue #21974), so an edit to any of these files
+	// must select it, or the validator could change without anything running
+	// it. tfv.py is the validator's only import beyond the standard library.
+	fuzzInputPaths = []string{
+		"code/specs/fixtures/fuzz-v1",
+		"code/scripts/fuzz_conformance.py",
+		"code/scripts/tests/test_fuzz_conformance.py",
+		"code/scripts/tfv.py",
+	}
 	// trigReferenceCorpusPaths is the bit-exact TRIG-REF-1 conformance corpus
 	// (PHY00a section 6). Every converged trig port's tests decode it, so an
 	// edit to any of its files selects each converted port. Python, Rust and
@@ -2751,9 +2762,9 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 	{
 		name:     "python/test-bootstrap",
 		language: "python",
-		inputs:   "the shared fuzz-v1 fuzz-engine conformance corpus",
-		matches:  isFuzzV1Corpus,
-		paths:    fuzzV1CorpusPaths,
+		inputs:   "the shared fuzz-v1 fuzz-engine conformance corpus and the independent validator its BUILD runs",
+		matches:  isFuzzInput,
+		paths:    fuzzInputPaths,
 	},
 	{
 		name:     "python/test-bootstrap",
@@ -4603,6 +4614,23 @@ func isPbtInput(changed string) bool {
 //	code/specs/fixtures/pbt-v1/cases.json    → false
 func isFuzzV1Corpus(changed string) bool {
 	return strings.HasPrefix(changed, "code/specs/fixtures/fuzz-v1/")
+}
+
+// isFuzzInput reports whether a changed path is the fuzz corpus or one of
+// the files that validates it, mirroring isPbtInput. The
+// python/test-bootstrap BUILD runs the validator and its falsification
+// tests, so each of these must select that package:
+//
+//	code/specs/fixtures/fuzz-v1/cases.json           → true
+//	code/scripts/fuzz_conformance.py                 → true
+//	code/scripts/tests/test_fuzz_conformance.py      → true
+//	code/scripts/tfv.py                              → true
+//	code/scripts/fuzz_conformance.py.bak             → false (exact filenames)
+func isFuzzInput(changed string) bool {
+	return isFuzzV1Corpus(changed) ||
+		changed == "code/scripts/fuzz_conformance.py" ||
+		changed == "code/scripts/tests/test_fuzz_conformance.py" ||
+		changed == "code/scripts/tfv.py"
 }
 
 // Dart's package-local tests decode cases.json directly. Keep these readers

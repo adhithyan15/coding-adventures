@@ -169,6 +169,44 @@ func TestPbtValidatorSelectsOnlyPythonTestBootstrap(t *testing.T) {
 	}
 }
 
+func TestFuzzValidatorSelectsOnlyPythonTestBootstrap(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "python/test-bootstrap", Language: "python"},
+		{Name: "go/test-bootstrap", Language: "go"},
+		{Name: "swift/test-bootstrap", Language: "swift"},
+		{Name: "rust/rng", Language: "rust"},
+	}
+	// Mirror of the pbt case: the script is also an exact-path input of
+	// swift/test-bootstrap; the test file selects only
+	// python/test-bootstrap, whose BUILD runs both (issue #21974).
+	for path, want := range map[string]map[string]bool{
+		"code/scripts/fuzz_conformance.py":            {"python/test-bootstrap": true, "swift/test-bootstrap": true},
+		"code/scripts/tests/test_fuzz_conformance.py": {"python/test-bootstrap": true},
+	} {
+		got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s selected %v, err %v, want %v", path, got, err, want)
+		}
+		if isFuzzV1Corpus(path) {
+			t.Errorf("isFuzzV1Corpus(%q) must stay corpus-only", path)
+		}
+	}
+	for path, want := range map[string]bool{
+		"code/specs/fixtures/fuzz-v1/cases.json":       true,
+		"code/scripts/fuzz_conformance.py":             true,
+		"code/scripts/tests/test_fuzz_conformance.py":  true,
+		"code/scripts/tfv.py":                          true,
+		"code/scripts/fuzz_conformance.py.bak":         false,
+		"code/scripts/tests/test_fuzz_conformance.pyc": false,
+		"code/specs/fixtures/fuzz-v10/cases.json":      false,
+		"code/scripts/pbt_conformance.py":              false,
+	} {
+		if isFuzzInput(path) != want {
+			t.Errorf("isFuzzInput(%q) != %v", path, want)
+		}
+	}
+}
+
 func TestMicrobenchmarkPairsFixtureSelectsThirtyNineConsumers(t *testing.T) {
 	packages := []discovery.Package{
 		{Name: "rust/twig-guest-microbenchmark", Language: "rust"},
