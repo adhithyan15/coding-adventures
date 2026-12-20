@@ -159,7 +159,7 @@ make the original warehouse53177253d4daf4e82dd165cc025f622ec7b437aa an
 ancestor. Preserve and remotely archive both histories after actual merge.
 Commit this complete normative spec before tests, source, schema or metadata.
 
-Preserve the reviewed package's fifteen files, catalog/schema and own changelog
+Preserve the reviewed package's fourteen files, catalog/schema and own changelog
 byte-for-byte, including the actual native Uint8Array element-kind fix. Keep
 version0.1.0, exact dev lock records, empty runtime dependency tables/capabilities,
 self-contained compiler configs and portable recipes. Do not include later
