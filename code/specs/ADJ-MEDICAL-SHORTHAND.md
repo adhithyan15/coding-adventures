@@ -22,6 +22,12 @@ Model output is one JSON object with `items` and `discards` arrays. Each item ha
 lowercase ADJ atoms; fixed structural labels constrain kind, polarity, certainty
 and time. No raw ADJ, rules, imports or arbitrary executable strings are accepted
 from a producer. A query is recorded as a question, never asserted as its answer.
+Questions have `polarity: unknown`: they do not assert presence or absence.
+The pilot queries the recorded status of a named concept and returns any
+supported finding's explicit polarity. It does not yet represent arbitrary
+why/how or compound medical questions. Assertions still require affirmed or
+denied polarity. This v2 contract replaces the ambiguous v1 query-polarity slot
+after live local runs exposed that confusion; v1 bundles require v1 software.
 An uncertainty cannot be upgraded to a certain observation. Explicitly denied
 and family-subject assertions remain distinct from positive patient assertions.
 
@@ -38,7 +44,7 @@ Discard entries require a nonempty reason; they remain in the record for review.
 Byte validity does not establish semantic entailment.
 
 The ADJ surface uses `finding(subject,predicate,value,polarity,certainty,time)`
-and `asked(subject,predicate,value,polarity,time)` relations. Uncertainty is a finding with
+and `asked(subject,predicate,value,time)` relations. Uncertainty is a finding with
 `possible` certainty, not the language's likelihood-ratio `uncertain` marker:
 that marker has different semantics. Model interpretations have `inferred`
 trust. Each emitted input assertion carries quote, byte offset and snapshot.
