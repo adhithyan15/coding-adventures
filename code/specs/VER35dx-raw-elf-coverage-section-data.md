@@ -91,6 +91,14 @@ retained original producer artifacts are admitted afterward, do so only as
 bounded data through this pure reader, keep detailed identities/inventory
 private and make no new native-execution or reproducibility claim.
 
+Resume compatibility clarification (#21985): current main's CI-S16 forbids
+runtime replacement of imported functions and host APIs. Use direct complete
+byte fixtures and fixed diagnostic assertions, including independently invalid
+later premises for ordering controls. Review allocation ordering directly;
+do not add parser/backend or limit knobs for test instrumentation. A closed
+byte API and source review do not demonstrate denial of ambient host services
+at runtime. Confinement and independent observation remain separate obligations.
+
 This inventories what the ELF section table declares; it cannot establish
 complete file/instruction/function mapping, compiler/source honesty, runtime
 registration, raw coverage-record semantics or absence of hidden data. Later
