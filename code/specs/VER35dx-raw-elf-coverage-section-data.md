@@ -112,8 +112,11 @@ provider adoption, registry/key/account/enrollment/F13 or release qualification.
 This main-based shelf for #21405 delivers only the independent bounded
 section-table inventory. The five implementation/test/README/registry/root
 blobs preserve their reviewed warehouse bytes, including CI-S16-compatible
-direct fixture controls. The passive ELF loader and existing fixture helper
-are unchanged dependencies already on main. Keep raw version/record decoding,
+direct fixture controls. Dependency correction (#21993): the passive ELF byte
+projection and its fixture helper are still warehouse-only; merged #21344
+delivered a distinct loader-request journal. This shelf is blocked until that
+separate prerequisite is delivered. Its attempted current-main tests stop at
+the missing import and must not be reported as a passing delivery. Keep raw version/record decoding,
 independent mapping completeness, source/effect/origin and qualification open.
 Run current-main related checks and exact-head independent review before
 publication of the PR. No native/parser/backend execution or new authority.
