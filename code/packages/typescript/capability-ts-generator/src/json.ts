@@ -11,37 +11,9 @@
  * cold-import, compiler origin or capability qualification evidence.
  */
 import { refuse } from "./errors.js";
+import { copyDocumentBytes } from "./bytes.js";
 
 export type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
-
-// Read native slots, never caller-defined .length/.buffer/iteration properties.
-// isView rejects Proxy wrappers before getPrototypeOf is reached. The byte cap
-// is checked before the owned copy is allocated; shared buffers are refused.
-const nativeArray = Object.getPrototypeOf(Uint8Array.prototype);
-const nativeElementKind = Object.getOwnPropertyDescriptor(nativeArray, Symbol.toStringTag)!.get!;
-const nativeLength = Object.getOwnPropertyDescriptor(nativeArray, "byteLength")!.get!;
-const nativeBuffer = Object.getOwnPropertyDescriptor(nativeArray, "buffer")!.get!;
-const ordinaryBufferLength = Object.getOwnPropertyDescriptor(ArrayBuffer.prototype, "byteLength")!.get!;
-
-function ownBytes(input: Uint8Array): Uint8Array {
-  if (!ArrayBuffer.isView(input) || Object.getPrototypeOf(input) !== Uint8Array.prototype) refuse("input");
-  // A different view can adopt this prototype. The native tag getter reads
-  // internal element kind without invoking a caller-owned Symbol.toStringTag.
-  // Check it BEFORE any getter that rejects DataView, or conversion that would
-  // reinterpret Number elements / throw on BigInt-content views.
-  if (Reflect.apply(nativeElementKind, input, []) !== "Uint8Array") refuse("input");
-  const size: number = Reflect.apply(nativeLength, input, []);
-  if (size < 1 || size > 16384) refuse("input");
-  const buffer: unknown = Reflect.apply(nativeBuffer, input, []);
-  // instanceof follows a mutable prototype chain. The ordinary-buffer getter
-  // checks the internal brand even if a caller has changed its own buffer's
-  // prototype; a SharedArrayBuffer must remain unsupported.
-  try { Reflect.apply(ordinaryBufferLength, buffer, []); }
-  catch { refuse("input"); }
-  // The typed-array constructor's typed-array branch copies internal slots,
-  // including when the input owns deceptive property/iterator callbacks.
-  return new Uint8Array(input);
-}
 
 const UNPAIRED = /[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/;
 const ESCAPES: Readonly<Record<string, string>> = Object.freeze({
@@ -169,7 +141,7 @@ class Reader {
 }
 
 export function parseBytes(input: Uint8Array): Json {
-  const bytes = ownBytes(input);
+  const bytes = copyDocumentBytes(input);
   let text: string;
   try { text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes); }
   catch { refuse("input"); }
