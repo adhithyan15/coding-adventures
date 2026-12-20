@@ -91,7 +91,9 @@ knob or policy allowance is added. Unit tests do not demonstrate runtime
 denial of ambient services. This remains passive metadata correspondence;
 all dependency authentication, instruction/relocation/startup observation,
 source/effect/origin/capability/eligibility obligations remain separate.
-Prepare and review a local shelf while existing PRs wait for CI. The physical
-checkout belongs to the active warehouse and must be returned afterward;
-do not remove it on eventual delivery merge. No native execution, registry,
-key/account/enrollment/F13 or qualification operation.
+The reviewed local shelf was prepared in a borrowed active warehouse checkout,
+which must be returned afterward and preserved on any delivery merge. A separate
+dedicated main-delivery checkout belongs to its PR: preserve its final published
+head remotely, then clean that owned checkout after verified merge under
+AGENTS.md. This cleanup rule never transfers ownership of the borrowed warehouse.
+No native execution, registry, key/account/enrollment/F13 or qualification operation.
