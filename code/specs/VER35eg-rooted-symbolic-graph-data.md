@@ -73,8 +73,9 @@ API refusal, retaining unknown definitions/words/IDs. Pin literal reference-
 target operator semantics. Cover observed unreachable definitions, no roots,
 inactive-origin conflicts, inactive/reachable cycles, defensive unknown-reachable
 refusal, duplicate edges, full/rooted orders without ID rebasing, repeated raw
-contexts and virtual labels, sparse maximum IDs, true deep4096-node/256-file
-controls and combined existing record/expression/region/virtual maxima. Preserve
+contexts and virtual labels, sparse maximum IDs, a real4096-definition case with
+a4095-node rooted chain and one unresolved definition, a256-file chain and
+combined existing record/expression/region/virtual maxima. Preserve
 strict data-admitted versus refused structural dispositions without calling
 either qualification. Test original identities, immutable private/fresh models,
 all unknown/no-evaluation fields and closed APIs. No imported-state/limit hooks.
