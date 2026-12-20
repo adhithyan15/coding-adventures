@@ -60,9 +60,10 @@ an `adjudication-ir` document. This spec fixes how a small extractor fills it.
 ### 3.1 Two layers
 
 1. **The containment tree.** `Document → Sentence → Mention` through `Contains` edges,
-   as in ADJ25. Each child's span lies inside its parent's. This layer is
-   deterministic: a segmenter produces the sentences, and the extractor produces the
-   mentions.
+   as in ADJ25, or `Document → Section → Sentence → Mention` for a document made of
+   several fields (PG-1.1). Each child's span lies inside its parent's. This layer is
+   deterministic: the document layout gives the sections, a segmenter produces the
+   sentences, and the extractor produces the mentions.
 2. **The semantic layer.** Typed edges between mentions, such as "result of", "measured
    on", "about subject" or "after event". This is where relations live.
 
@@ -80,7 +81,7 @@ Specialised text adds mention types, value nodes and edges. The format does not 
 | Field | Meaning |
 |---|---|
 | `id` | unique within the document; `n<k>` for nodes, `e<k>` for edges (`k` a decimal number, no leading zeros), so ids are safe Adj-Lang atoms and sort numerically |
-| `kind` | an `adjudication-ir` `NodeKind`: `Document`, `Sentence`, `Fact` for a typed mention, `Quantity`, `TimeRef`, `Entity`, `Uncertainty` for an untyped mention (3.5), or `Discarded` |
+| `kind` | an `adjudication-ir` `NodeKind`: `Document`, `Section` (a field of a multi-field document, PG-1.1), `Sentence`, `Fact` for a typed mention, `Quantity`, `TimeRef`, `Entity`, `Uncertainty` for an untyped mention (3.5), or `Discarded` |
 | `type` | the task's closed vocabulary, for example `troponin_test`, `chest_pain` or `hospitalised`; recorded in `metadata["adj.type"]` |
 | `spans` | byte spans `[start, end)` into `D`; non-empty for every node except `Document` and synthesized `Entity` nodes |
 | `polarity` | `Affirmed`, `Denied` or `Uncertain` (IR `Polarity`) |
@@ -88,6 +89,16 @@ Specialised text adds mention types, value nodes and edges. The format does not 
 | `value` | for `Quantity` and `TimeRef` nodes, a dimensioned value (3.4) |
 | `origin` | `extracted`, `structural` or `inferred` (3.3) |
 | `score` | the extractor's mean probability over the span; informational, read only by thresholds that are fixed in advance. A decimal string in [0, 1] with no trailing zeros (`"0.91"`, never `"0.910"`), so one score has one spelling |
+
+A `Section` is structural, like a `Sentence`. Its span is the field's bytes, never the
+field's header line, and its type is the field's name from the task schema (ADJ110:
+`symptom_text`, `lab_data`, `history`, `cur_ill`). It is not a mention: V2 does not test
+its ends for word boundaries (a field cut at a byte cap may end inside a word), and V9
+does not count its bytes as accounted for, so header lines stay in the V9 measure.
+(`adjudication-ir` documents its own `Section` spans as covering meta-text such as a
+heading. A PG `Section` covers the content instead, so that "this mention is in
+`LAB_DATA`" is exactly the containment V4 already checks.) Builders give it origin
+`structural`; as for every kind, the verifier does not check a node's origin.
 
 The subject (patient, another person, unknown) is an edge to an `Entity` node, not an
 attribute. "His father had an MI" makes an `about_subject` edge from the MI mention to
@@ -144,7 +155,7 @@ A graph is rejected, and nothing downstream runs on it, unless every check passe
 | V1 | Every span is inside `D`, has `start < end` and sits on UTF-8 boundaries. |
 | V2 | Every `Fact`, `Quantity` and `TimeRef` span starts and ends on a word boundary. This is the ADJ109 2c–2e lesson: fragments are errors, not mentions. |
 | V3 | Ids are unique, and every edge endpoint exists. |
-| V4 | `Contains` forms one tree rooted at the `Document` node, and each child span lies inside its parent's. `Contains` edges are `structural`. A `Document` contains `Sentence`, `Entity` and `Discarded` nodes; a `Sentence` contains mentions. Only the `Document` and synthesized `Entity` nodes have no spans, and a span-less `Entity` hangs directly off the `Document`. |
+| V4 | `Contains` forms one tree rooted at the `Document` node, and each child span lies inside its parent's. `Contains` edges are `structural`. A `Document` contains `Section`, `Sentence`, `Entity` and `Discarded` nodes; a `Section` contains `Sentence` nodes; a `Sentence` contains mentions. A document uses sections throughout or not at all: if it has a `Section`, every `Sentence` sits in one (PG-1.1). No two `Section` nodes overlap: no byte is in two fields (one sweep over the sorted Section spans; touching spans do not overlap). Every one of these rules reports V4. Only the `Document` and synthesized `Entity` nodes have no spans, and a span-less `Entity` hangs directly off the `Document`. |
 | V5 | Every `type` is in the task vocabulary, every enum value is in its enum, and every `rel` is allowed between its endpoint types by the task schema. A schema may also name **single-valued groups** of relations (timing: `Before` or `After`): a node has at most one outgoing edge from each group, so a view reading that attribute is a function, not a guess. Type words are distinct across kinds, so a type alone tells its kind. |
 | V6 | `extracted` edges have non-empty `cue_spans`; `inferred` edges have none. |
 | V7 | Re-parsing a value node's span gives the recorded value. |
@@ -294,6 +305,8 @@ Each stage is its own PR: spec sync, tests, code, security review.
 | PG-1 | A Python reference: PG-JSON reader and writer, the V0–V10 verifier with a negative control per check, lowering to adj-lang facts (6.1), and the `fact/7` view (6.3). It lives in ADJ110's directory (`pgraph/`) and becomes a package once it has a second user outside ADJ109 and ADJ110. **Done:** 102 tests, 99% line coverage; the Adj-Lang view is also run through the real engine when `ADJRUN` is set. | no |
 | PG-2 | The equivalence proof: ADJ109's flat facts for all 5,209 dev reports go through the graph path (to PG-JSON, verify, lower, view, the unchanged rulebook), and every decision, criterion and rejection reason must match the flat path. A negative control (a view rule broken on purpose) must fail. **Done** (`pgraph/pg2_equivalence.py`, `results/pg2_equivalence.json`): 5,209 of 5,209 dev graphs pass V0–V10. Python view and Adj-Lang view (real `adjrun`) agree with the flat path on 5,209 of 5,209. Each broken-view control finds 38 mismatches. | no (2019 dev, already local) |
 | PG-3 | **The Rust implementation becomes the primary one** (10.1): a zero-dependency crate with the reader, writer, verifier, lowering and comparison stage, plus a `pgraph` executable for every platform CI builds. Python stays as the independent second implementation; a cross-check on a generated corpus of valid and invalid graphs must agree byte for byte. **Done** (`code/packages/rust/adj-provenance-graph`, `pgraph/pg3_crosscheck.py`, `results/pg3_crosscheck.json`): on 24,012 synthetic graphs (12,000 valid, 12,012 single mutations in 98 classes over V0–V10 and both schemas), Rust agrees with Python on all 24,012, including 496,987 lowered lines and 2,806 `cmp` lines. The V5-skipping control disagrees on 1,246. The crate has 98.5% line coverage. Divergences from this plan are listed at the end of 10.1. | no |
+| PG-1.1 | **Sections** (ADJ110 5.3): the `Section` kind and the V4 rule above, in the Rust crate and the Python reference together. The PG-3 cross-check gains mutation classes for sections (a section outside its document, a sentence crossing two sections, a mix of sectioned and unsectioned sentences, a section type outside the schema) and must still agree on every graph. Documents without sections, such as ADJ109's, are unchanged, so PG-2 reruns byte-identical. **Done:** the ADJ110 schema gained the four Section types (62 type words); ADJ109's is unchanged. Half the cross-check's ADJ110 documents are now sectioned, in the 5.3 header layout, and seven Section classes were added (105 in all; listed in 10.2). On the default corpus of 24,012 graphs Rust agrees with Python on all 24,012, including 697,105 lowered lines and 4,696 `cmp` lines; every aimed-at check fired on every case; the V5-skipping control disagrees on 1,242. PG-2 is rerun by the owner on the private dev graphs. | no |
+| PG-1.2 | **The Section layout check** (10.2). It is driven by the schema, which gives each Section type its header text. A Section must start right after its header and end at the next separator; each type occurs once, in order; and in a sectioned graph every document-level node with spans lies inside a Section. It goes into Rust, Python and the cross-check, with negative controls. It must land before any rule reads Section membership. | no |
 | PG-4 | The relation head in the extractor, trained in ADJ110 phase 2. | yes (ADJ110) |
 
 ### 10.1 PG-3: Rust is the primary implementation
@@ -470,7 +483,7 @@ made in both implementations in the same PR, with the cross-check rerun.
 
     | cap | value | adj109 | adj110 |
     |---|---|---|---|
-    | type words (all kinds) | 4,096 | 16 | 58 |
+    | type words (all kinds) | 4,096 | 16 | 58 (62 since PG-1.1) |
     | relations | 1,024 | 4 | 8 |
     | `(from, to)` pairs (all relations) | 65,536 | 54 | 381 |
     | functional groups | 64 | 3 | 3 |
@@ -492,3 +505,83 @@ made in both implementations in the same PR, with the cross-check rerun.
     * The fs read target `*` in `required_capabilities.json` is for paths named by
       the operator on the command line. The reason is in the crate README (CLAUDE.md
       rule 18).
+
+### 10.2 PG-1.1: Sections, as built
+
+Sections were added to both implementations in one change, with the cross-check rerun.
+Where the build goes beyond the PG-1.1 row, and why:
+
+* **Overlapping Sections are refused (V4).** The row named no overlap rule. Fields are
+  disjoint byte ranges, so a byte in two Sections can only be a builder bug, and
+  "which field is this mention in?" must have one answer. The check sorts every
+  non-empty Section span by `(start, end, node index)` and sweeps once, keeping the
+  furthest end seen and its node. It is O(S log S) and exact on whether an overlap
+  exists. Nodes are told apart by index, so a duplicated id (V3) cannot hide an
+  overlap. Two spans of one Section may overlap each other. Touching spans
+  (`[a, b)` and `[b, c)`) do not overlap.
+* **The containment table** is `Document → {Section, Sentence, Entity, Discarded}`,
+  `Section → {Sentence}`, `Sentence → mentions`. So a Section under a Section, a
+  Section under a Sentence, and a Section holding a mention or a `Discarded` node
+  are all V4. An empty Section (no Sentence) is allowed. A document-level `Discarded`
+  node may lie inside a Section's bytes.
+* **"A section outside its document"** is read two ways, and both are tested: a Section
+  that is not in the Document's `Contains` tree (V4), and a Section whose span runs past
+  the end of `D` (V1).
+* **Lowering is unchanged.** A Section lowers as `node/6` with its type (for example
+  `node(c0, n4, lab_data, affirmed, present, structural)`), and its `Contains` edges as
+  `edge/6`, exactly as a Sentence and its edges do. A mention's field is then a path of
+  `contains` edges in the facts.
+* **The cross-check.** Under a schema with the four Section types (ADJ110's), half the
+  synthetic documents are sectioned: the four headers of ADJ110 5.3 in order, each field
+  holding zero to three synthetic sentences, an empty field kept as its header and given
+  no Section. Seven classes were added, three more than the row named:
+
+  | class | aimed at | what it breaks |
+  |---|---|---|
+  | `section_outside_document` | V4 | the Section's `Contains` edge dropped, or coming from a Sentence or a mention |
+  | `section_past_end` | V1 | the Section's span runs past the end of `D` |
+  | `sentence_across_sections` | V4 | a Sentence runs into the next Section, or back into the previous one |
+  | `mixed_sections` | V4 | a sectioned Sentence moved up to the Document, or one Section added to a flat graph of two or more Sentences |
+  | `overlapping_sections` | V4 | a Section stretched over its neighbour, a neighbour starting where it starts, or a second Section over a field's bytes |
+  | `section_type` | V5 | a type outside the schema's Section vocabulary |
+  | `section_under_section` | V4 | a neighbour moved under a Section, or a new Section nested over one of its Sentences |
+
+  On the default corpus (seed 20261218, 12,000 graphs per schema), against the PG-3 run:
+
+  | | PG-3 | PG-1.1 |
+  |---|---|---|
+  | graphs (valid) | 24,012 (12,000) | 24,012 (12,000) |
+  | mutation classes | 98 | 105 |
+  | Rust agrees | 24,012 | 24,012 |
+  | graphs that verify | 13,039 | 13,047 |
+  | lowered lines compared | 496,987 | 697,105 |
+  | `cmp` lines compared | 2,806 | 4,696 |
+  | control disagrees | 1,246 | 1,242 |
+
+  Sectioned documents are longer, hence the extra lines. The Section classes drew 17 to
+  45 cases each, and every one failed its aimed-at check in both implementations.
+  `results/pg3_crosscheck.json` now holds this run; the PG-3 figures in the table above
+  and in 10.1 are from the earlier run.
+
+
+* **Not checked yet: that a Section is the field it names (security review, LOW).**
+  * **What passes today.** V5 checks only that a Section's type is in the schema's
+    Section vocabulary. So all of these verify:
+    * a `lab_data` Section over the narrative's bytes;
+    * a Section spanning the whole document;
+    * two Sections of one type;
+    * a Section covering a header line.
+  * **Why nothing breaks today.** No rule reads Section membership: the ADJ110 rulebook
+    grades a sectioned graph exactly as its flat graph.
+  * **The gate.** **PG-1.2** must add a layout check in both implementations and the
+    cross-check before any rule reads Sections ("troponin only in `LAB_DATA`").
+    * **Source.** The check is driven by the task schema, which gives each Section type
+      its header text.
+    * **What it requires:**
+      * exactly that header right before each Section span;
+      * the span ends at the next field's separator;
+      * each type occurs at most once, with one span, in header order.
+    * **Negative controls:** swapped types, a whole-document Section, a duplicate type,
+      and header bytes inside a Section.
+  * **The same rule for other nodes.** In a sectioned graph, document-level `Entity`
+    nodes with spans and `Discarded` nodes must also lie inside some Section.
