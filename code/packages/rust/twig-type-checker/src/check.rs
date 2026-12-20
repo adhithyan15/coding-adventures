@@ -447,12 +447,7 @@ fn check_return_obligation(
         return;
     }
     if unsafe_result && matches!(mode, TypedMode::Lenient) {
-        let (line, column) = match expr {
-            Expr::IntLit(x) => (x.line, x.column),
-            Expr::BoolLit(x) => (x.line, x.column),
-            Expr::VarRef(x) => (x.line, x.column),
-            _ => (0, 0),
-        };
+        let (line, column) = expr.pos();
         push_bounded(
             errors,
             TypeErrorDiagnostic {
@@ -464,12 +459,7 @@ fn check_return_obligation(
         return;
     }
     if unsafe_result || matches!(mode, TypedMode::Strict) {
-        let (line, column) = match expr {
-            Expr::IntLit(x) => (x.line, x.column),
-            Expr::BoolLit(x) => (x.line, x.column),
-            Expr::VarRef(x) => (x.line, x.column),
-            _ => (0, 0),
-        };
+        let (line, column) = expr.pos();
         push_bounded(
             errors,
             TypeErrorDiagnostic {

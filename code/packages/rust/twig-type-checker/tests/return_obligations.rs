@@ -1,5 +1,5 @@
-//! TW06b return-obligation contract tests. Reconstructed from the recovered fixture;
-//! kept as an integration target so each expectation has an independent source case.
+//! TW06b return-obligation contract tests. Each expectation has an independent
+//! parsed source case in this integration target.
 use twig_parser::{parse, Expr, Form, TypeAnnotation, TypedMode};
 use twig_type_checker::check_program;
 
@@ -32,6 +32,44 @@ fn assert_return_error(messages: &[String]) {
         messages.iter().all(|m| m.to_lowercase().contains("return")),
         "unrelated diagnostic: {messages:?}"
     );
+}
+
+#[test]
+fn strict_compound_return_diagnostics_keep_the_final_expression_location() {
+    for body in [
+        "(+ 1 2)",
+        "(if #t 1 2)",
+        "(let ((x 1)) x)",
+        "(let* ((x 1)) x)",
+        "(begin 1 2)",
+        "(match 1 (_ 2))",
+    ] {
+        let source =
+            format!("(module m (typed strict))\n(define (f -> (Int 0 128))\n    {body})\n");
+        let program = parse(&source).expect("compound return fixture parses");
+        let result = check_program(&program, Some(TypedMode::Strict));
+        assert!(
+            !result.ok,
+            "unsupported return evidence remains Unknown: {body}"
+        );
+        assert_eq!(result.errors.len(), 1, "unrelated diagnostic: {body}");
+        let diagnostic = &result.errors[0];
+        assert!(diagnostic.message.contains("return"), "{body}");
+        // The final expression starts after four spaces on the third source line.
+        assert_eq!((diagnostic.line, diagnostic.column), (3, 5), "{body}");
+    }
+}
+
+#[test]
+fn lenient_wrong_kind_return_diagnostics_keep_the_literal_location() {
+    let source = "(module m (typed lenient))\n(define (f -> (Int 0 128))\n    \"wrong kind\")\n";
+    let program = parse(source).expect("string return fixture parses");
+    let result = check_program(&program, Some(TypedMode::Lenient));
+    assert!(result.ok, "lenient unsafe return still preserves admission");
+    assert_eq!(result.errors.len(), 1);
+    let diagnostic = &result.errors[0];
+    assert!(diagnostic.message.contains("return"));
+    assert_eq!((diagnostic.line, diagnostic.column), (3, 5));
 }
 
 #[test]

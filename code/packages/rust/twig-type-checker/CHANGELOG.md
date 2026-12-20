@@ -10,6 +10,8 @@
   preserving acceptance. Lowercase `any` opts out.
 - Known non-integer results under integer range or membership annotations are
   classified as unsafe; unknown integer range facts remain unknown.
+- Return diagnostics retain parser-provided final-expression positions, including
+  compound expressions and string literals.
 
 ### Tests
 
