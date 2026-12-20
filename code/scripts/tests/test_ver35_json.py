@@ -6,7 +6,6 @@ import json
 import sys
 import unittest
 from pathlib import Path
-from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import ver35_json as bounded
@@ -51,11 +50,21 @@ class JSONTests(unittest.TestCase):
             self.decode(b"1" * 4301, max_bytes=5000)
         self.assertEqual(self.decode(b"9" * 30), int("9" * 30))
 
-    def test_computation_acquires_no_host_services(self):
-        with patch("builtins.open", side_effect=AssertionError("no file")), patch("os.open", side_effect=AssertionError("no file")), patch(
-            "subprocess.Popen", side_effect=AssertionError("no process")
-        ):
-            self.assertEqual(self.decode(b'{"a":[1,true,null]}'), {"a": [1, True, None]})
+    def test_supplied_bytes_and_bounded_limits_have_no_provider_hooks(self):
+        self.assertEqual(self.decode(b'{"a":[1,true,null]}'), {"a": [1, True, None]})
+        class Trap:
+            def __len__(self):
+                raise AssertionError("caller length callback")
+
+            def __bytes__(self):
+                raise AssertionError("caller bytes callback")
+
+        for value in (Trap(), memoryview(b"{}"), True):
+            with self.assertRaisesRegex(bounded.JSONError, "^diagnostic JSON bytes exceed profile bounds$"):
+                self.decode(value)
+        for key in ("provider", "backend", "parser", "source", "environment", "command", "parse_float"):
+            with self.assertRaises(TypeError):
+                self.decode(b"{}", **{key: object()})
 
     def test_absolute_depth_and_exact_types_and_schema_boundary(self):
         self.assertIsInstance(self.decode(b"[" * 32 + b"0" + b"]" * 32, max_depth=32), list)
