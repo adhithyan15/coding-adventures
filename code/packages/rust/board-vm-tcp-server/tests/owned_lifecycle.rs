@@ -316,7 +316,7 @@ fn eof_resets_before_fresh_factory_accept() {
     ));
     first.shutdown(Shutdown::Both).unwrap();
     assert!(matches!(
-        server.poll().unwrap().connection,
+        poll_until_non_idle(&mut server).connection,
         ConnectionEvent::Closed {
             reason: PeerCloseReason::CleanEof,
             ..
