@@ -15,15 +15,16 @@ from pathlib import Path
 import core
 from runtime import Native, read, write_files
 from . import rulebook
+from .runner import Budget, Runner
 
 HEX = re.compile(r"[0-9a-f]{64}\Z")
 OUTPUTS = ("verification.json", "result.json", "explanation.txt")
-CASE_INPUTS = ("source.bin", "completion.json", "interpretation.json", "program.adj", "review.json")
+CASE_INPUTS = ("source.bin", "completion.json", "interpretation.json", "program.adj", "review.json", "compiler-pair.json")
 
 
 def implementation():
     here = Path(__file__).parent
-    return {name: core.digest(read(here / name)) for name in ("assets.py", "rulebook.py")}
+    return {name: core.digest(read(here / name)) for name in ("assets.py", "rulebook.py", "runner.py", "limits.py", "contract.py")}
 
 
 class Store:
@@ -33,11 +34,21 @@ class Store:
             raise core.Invalid("CAS root must not be a symlink")
         root.mkdir(parents=True, exist_ok=True, mode=0o700)
         self.root = root.resolve()
+        if self.root.stat().st_mode & 0o077:
+            raise core.Invalid("CAS root must be private (0700)")
         self.objects = self.root / "objects"
         if self.objects.is_symlink():
             raise core.Invalid("CAS objects must not be a symlink")
         self.objects.mkdir(exist_ok=True, mode=0o700)
+        if self.objects.stat().st_mode & 0o077:
+            raise core.Invalid("CAS object directory must be private (0700)")
         self.written, self.reused = 0, 0
+        # Capture BEFORE a caller can spend minutes in a reader/author model.
+        self.compiler = implementation()
+
+    def check_binding(self):
+        if implementation() != self.compiler:
+            raise core.Invalid("loaded asset compiler changed during drafting or inference")
 
     def get(self, digest: str) -> bytes:
         if not isinstance(digest, str) or not HEX.fullmatch(digest):
@@ -60,20 +71,23 @@ class Store:
         return digest
 
     def install(self, spec: dict, sources: dict[str, bytes], producer: dict, tests: list | None = None) -> str:
+        self.check_binding()
         compiled = rulebook.compile_spec(spec, sources)
         tests = [] if tests is None else tests
         validate_tests(spec, tests)
         package = {"format": 1, "status": "candidate", "spec": spec, "producer": producer,
                    "sources": {name: self.put(raw) for name, raw in sources.items()},
                    "compiled_adj": self.put(compiled), "tests": self.put(core.canonical(tests)),
-                   "compiler": implementation()}
+                   "compiler": self.compiler}
+        self.check_binding()
         return self.put(core.canonical(package))
 
     def load(self, digest: str) -> tuple[dict, dict[str, bytes]]:
+        self.check_binding()
         package = json.loads(self.get(digest))
         if (not isinstance(package, dict) or set(package) != {"format", "status", "spec", "producer", "sources", "compiled_adj", "tests", "compiler"}
                 or package["format"] != 1 or package["status"] != "candidate"
-                or package["compiler"] != implementation()
+                or package["compiler"] != self.compiler
                 or not isinstance(package["sources"], dict) or len(package["sources"]) > 32):
             raise core.Invalid("unsupported package or compiler identity")
         sources = {name: self.get(value) for name, value in package["sources"].items()}
@@ -103,26 +117,32 @@ def assemble(store: Store, asset_ids: list[str], source: bytes, completion: byte
 
 def execute(native: Native, path: Path, store: Store) -> dict[str, bytes]:
     native.check_software()
-    verification = native.call("verify", "--snapshots", str(store.objects), str(path))
+    store.check_binding()
+    runner = Runner(native)
+    verification = runner.call("verify", "--snapshots", str(store.objects), str(path))
     report = json.loads(verification)
     if (report.get("verified") is not True or report.get("fully_verified") is not True
             or report.get("truncated_queries")):
         raise core.Invalid("CPU derivation or literal provenance verification incomplete")
-    return {"verification.json": verification, "result.json": native.call("cli", str(path)),
-            "explanation.txt": native.call("cli", "--explain", str(path))}
+    outputs = {"verification.json": verification, "result.json": runner.call("cli", str(path)),
+               "explanation.txt": runner.call("cli", "--explain", str(path))}
+    store.check_binding()
+    return outputs
 
 
 def create_case(root: Path, store: Store, asset_ids: list[str], source: bytes, completion: bytes,
                 native: Native, producer: dict, *, allow_candidate=False, parent=None) -> dict:
     if not allow_candidate:
         raise core.Invalid("candidate rulebooks require explicit research override")
-    code = implementation()
+    store.check_binding()
+    code = store.compiler
     program, interpreted = assemble(store, asset_ids, source, completion)
     store.put(source)
     store.put(core.POLICY)
     review = review_requirements(interpreted, [store.load(x)[0]["spec"] for x in asset_ids])
     files = {"source.bin": source, "completion.json": completion, "interpretation.json": core.canonical(interpreted),
-             "program.adj": program, "review.json": core.canonical(review)}
+             "program.adj": program, "review.json": core.canonical(review),
+             "compiler-pair.json": core.canonical(compiler_pair(interpreted, asset_ids, program))}
     root.mkdir(parents=True, exist_ok=False, mode=0o700)
     write_files(root, files)
     outputs = execute(native, root / "program.adj", store)
@@ -133,6 +153,7 @@ def create_case(root: Path, store: Store, asset_ids: list[str], source: bytes, c
     write_files(root, outputs)
     record = {"format": 1, "assets": asset_ids, "producer": producer, "parent": parent,
               "status": "research_candidate_rules", "binaries": native.identity,
+              "resource_budget": Budget().__dict__,
               "software": {"asset_adapter": code, "native_adapter": native.software},
               "files": {name: core.digest(raw) for name, raw in (files | outputs).items()}}
     write_files(root, {"record.json": core.canonical(record)})
@@ -146,9 +167,10 @@ def inspect_case(root: Path, store: Store, native: Native):
         raise core.Invalid("case root must not be a symlink")
     raw = read(root / "record.json")
     record = json.loads(raw)
-    required = {"format", "assets", "producer", "parent", "status", "binaries", "software", "files"}
+    required = {"format", "assets", "producer", "parent", "status", "binaries", "software", "files", "resource_budget"}
     if (not isinstance(record, dict) or set(record) != required or record["format"] != 1
             or record["status"] != "research_candidate_rules" or record["binaries"] != native.identity
+            or record["resource_budget"] != Budget().__dict__
             or record["software"] != {"asset_adapter": implementation(), "native_adapter": native.software}
             or set(record["files"]) != {*CASE_INPUTS, *OUTPUTS}):
         raise core.Invalid("case schema or executable/software pins differ")
@@ -159,6 +181,8 @@ def inspect_case(root: Path, store: Store, native: Native):
     if (program != files["program.adj"] or core.canonical(interpreted) != files["interpretation.json"]
             or core.canonical(review_requirements(interpreted, [store.load(x)[0]["spec"] for x in record["assets"]])) != files["review.json"]):
         raise core.Invalid("case differs from original inputs")
+    if core.canonical(compiler_pair(interpreted, record["assets"], program)) != files["compiler-pair.json"]:
+        raise core.Invalid("compiler pair differs from the executed interpretation")
     # Missing shared snapshots fail closed rather than being recreated in replay.
     for snapshot in (files["source.bin"], core.POLICY):
         if store.get(core.digest(snapshot)) != snapshot:
@@ -216,6 +240,11 @@ def review_requirements(interpreted: dict, specifications=()) -> dict:
             "unanswered_queries": unanswered, "contradictory_scopes": conflicts, "outside_package_vocabulary": unrouted,
             "requires_review": bool(interpreted["uninterpreted"] or uncertain or unanswered or conflicts or unrouted),
             "clinical_applicability": "package metadata recorded; not automatically established"}
+
+
+def compiler_pair(interpreted: dict, asset_ids: list[str], program: bytes) -> dict:
+    return {"interpretation": interpreted, "asset_ids": asset_ids, "program_adj": program.decode(),
+            "producer": "deterministic_checked_compiler", "training_eligible": False}
 
 
 def validate_tests(spec: dict, tests: list) -> None:

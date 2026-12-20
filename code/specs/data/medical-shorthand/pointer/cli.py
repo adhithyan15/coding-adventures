@@ -11,7 +11,7 @@ import sys
 from pathlib import Path
 
 import core
-from runtime import Native, read, write_files
+from runtime import Native, read
 from .assets import Store, create_case, replay_case, revise_case, run_tests
 
 
@@ -66,21 +66,21 @@ def main(argv=None):
             source = read(args.note)
             withheld = []
             if args.student:
-                from .experiment import extract, load_student
+                from .experiment import check_loaded_code, extract, load_student
+                reader_binding = check_loaded_code()
                 parameters, config, vocabulary, manifest = load_student(args.student)
                 completion, withheld = extract(parameters, config, vocabulary, source, args.threshold)
                 completion = core.canonical(completion)
+                if check_loaded_code() != reader_binding:
+                    raise core.Invalid("reader implementation changed during inference")
                 producer = {"kind": "local_byte_pointer_student", "weights_sha256": manifest["weights_sha256"],
                             "manifest_sha256": core.digest(read(args.student / "manifest.json")),
-                            "threshold": args.threshold, "withheld": withheld}
+                            "threshold": args.threshold, "withheld": withheld, "inference_software": reader_binding}
             else:
                 completion = read(args.completion)
                 producer = {"kind": "explicit_supplied_interpretation"}
             result = create_case(args.root, store, args.asset, source, completion, native, producer,
                                  allow_candidate=args.allow_candidate)
-            write_files(args.root, {"compiler-pair.json": core.canonical({"interpretation": json.loads(completion),
-                         "asset_ids": args.asset, "program_adj": read(args.root / "program.adj").decode(),
-                         "producer": "deterministic_checked_compiler", "training_eligible": False})})
     return result
 
 

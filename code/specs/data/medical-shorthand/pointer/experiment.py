@@ -32,6 +32,15 @@ def code_identity():
     return {name: core.digest(read(here / name)) for name in PINNED_CODE}
 
 
+LOADED_CODE = code_identity()
+
+
+def check_loaded_code():
+    if code_identity() != LOADED_CODE:
+        raise core.Invalid("loaded reader/training implementation changed")
+    return dict(LOADED_CODE)
+
+
 def load_bank(root: Path) -> tuple[list[dict], dict]:
     header = json.loads(read(root / "collection.json"))
     if header["producer"]["weights_sha256"] != teachers()["B"].sha256:
@@ -79,6 +88,7 @@ def save_student(root: Path, parameters: dict, config: Config, vocabulary: dict,
 
 
 def load_student(root: Path) -> tuple[dict, Config, dict, dict]:
+    check_loaded_code()
     manifest = json.loads(read(root / "manifest.json"))
     if (manifest.get("version") != 1 or manifest.get("architecture") != "byte-transformer-factorized-bio"
             or set(manifest) != {"version", "architecture", "config", "schema", "weights_sha256", "parameter_count", "training"}):
@@ -127,6 +137,7 @@ def load_student(root: Path) -> tuple[dict, Config, dict, dict]:
 
 
 def extract(parameters: dict, config: Config, vocabulary: dict, source: bytes, threshold: float):
+    check_loaded_code()
     if not 1 <= len(source) <= config.context:
         raise core.Invalid("source exceeds student context; no silent truncation")
     source.decode()
@@ -156,6 +167,7 @@ def evaluate(parameters, config, vocabulary, records, threshold=0.0):
 
 def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batch_size=12,
           seed=117, train_examples=4096, eval_examples=128, config=Config()):
+    code = check_loaded_code()
     if not allow_silver:
         raise core.Invalid("exploratory silver requires explicit --allow-silver; this is not reviewed gold")
     if (not 1 <= steps <= 1000000 or not 1 <= batch_size <= 256 or not 1 <= train_examples <= 100000000
@@ -163,7 +175,6 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
         raise core.Invalid("training settings exceed limits")
     config.validate()
     rows, bank_identity = load_bank(bank_root)
-    code = code_identity()
     vocabulary = c.schema([r for r in rows if r["split"] == "train"])
     # A virtual composition pool can contain millions of records while only one
     # batch is materialized. Its size is not a count of independent sources.
