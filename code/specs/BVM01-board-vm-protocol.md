@@ -299,11 +299,13 @@ accepts only the empty PONG. A strict-four host rejects a wrong-length,
 wrong-nonce, or empty downgrade as a response-contract error and does not retry
 with empty PING.
 
-The byte-level payload codec vectors remain in BVM09's existing frame corpus.
-Complete request/response session exchanges, including endpoint dual support,
-legacy-empty hosts, strict-four hosts, malformed lengths, and loaded-program
-sentinel checks, require a separate BVM09 corpus addendum at `ping-session.tsv`;
-that corpus is proposed separately and is not delivered by this BVM01 patch.
+The byte-level payload codec vectors remain in BVM09's existing `frames.tsv`
+corpus. Complete endpoint session exchanges use the separate
+`ping-session.tsv` corpus now specified in BVM09. It is separate from the
+codec-only frame corpus: `frames.tsv` remains closed and unchanged. The session
+corpus contains thirteen literal cases; Rust Device and Loopback endpoint tests
+consume the nine endpoint cases. Four host-only response expectations document
+the profiles without claiming runtime qualification for a host SDK.
 
 ### `CapsReport`
 
@@ -579,3 +581,21 @@ ambiguous. Transport, malformed-response, identity, cancellation, and
 deadline failures after dispatch are fatal under the host session contract.
 This mapping does not define a compiler, software-blink module, transport,
 hardware behavior, or provider qualification.
+
+### Endpoint PING session corpus
+
+The endpoint session corpus is separate from codec-only frames.tsv at
+code/fixtures/board-vm/protocol/v1/ping-session.tsv. Device and Loopback may
+opt into this profile. An opted-in endpoint accepts legacy empty PING/empty
+PONG and exactly four nonce bytes echoed unchanged. This does not imply support
+on other hardware. Fixture response IDs use explicit little-endian hex column
+response_request_id_le_hex. Host results use closed values: accept_empty,
+accept_matching_nonce, reject_error, reject_wrong_payload_no_retry, no_request,
+or not_applicable. Invalid admitted lengths return InvalidFrame; structural,
+version, CRC, envelope and size admission precedence stays unchanged. Strict
+four-byte hosts reject wrong-shape or wrong-nonce PONG without retry; legacy
+empty hosts accept only empty PONG.
+
+The fixture includes both profile mismatches: a legacy-empty request followed
+by an unsupported nonempty PONG, and strict-four wrong-length/wrong-nonce PONG
+responses. Each rejection has no fallback retry.
