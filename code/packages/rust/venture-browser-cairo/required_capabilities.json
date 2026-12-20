@@ -24,31 +24,49 @@
     {
       "category": "env",
       "action": "read",
-      "target": "VENTURE_BOOKMARKS_PATH, HOME, XDG_DATA_HOME, LOCALAPPDATA",
-      "justification": "browser-bookmarks-file's default_bookmark_path reads these to locate the bookmarks profile file when this shell builds its default host."
+      "target": "VENTURE_BOOKMARKS_PATH",
+      "justification": "browser-bookmarks-file's default_bookmark_path reads this variable to locate the bookmarks profile file when this shell builds its default host."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "HOME",
+      "justification": "browser-bookmarks-file's default_bookmark_path reads this variable to locate the bookmarks profile file when this shell builds its default host."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "XDG_DATA_HOME",
+      "justification": "browser-bookmarks-file's default_bookmark_path reads this variable to locate the bookmarks profile file when this shell builds its default host."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "LOCALAPPDATA",
+      "justification": "browser-bookmarks-file's default_bookmark_path reads this variable to locate the bookmarks profile file when this shell builds its default host."
     },
     {
       "category": "fs",
       "action": "read",
-      "target": "bookmarks profile file (default_bookmark_path)",
+      "target": "bookmarks-file",
       "justification": "The default host loads bookmarks from the profile file through FileBookmarkRepository."
     },
     {
       "category": "fs",
       "action": "write",
-      "target": "bookmarks profile file (default_bookmark_path)",
+      "target": "bookmarks-file",
       "justification": "Bookmark add/remove events save through FileBookmarkRepository (atomic replace of the profile file)."
     },
     {
       "category": "fs",
       "action": "create",
-      "target": "bookmarks profile file (default_bookmark_path)",
+      "target": "bookmarks-file",
       "justification": "FileBookmarkRepository creates the profile file (and its temp sibling) on first save."
     },
     {
       "category": "fs",
       "action": "delete",
-      "target": "bookmarks profile file (default_bookmark_path)",
+      "target": "bookmarks-file",
       "justification": "FileBookmarkRepository's atomic save renames over and removes its temp file."
     }
   ],
