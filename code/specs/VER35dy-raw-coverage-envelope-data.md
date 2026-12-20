@@ -75,7 +75,10 @@ Return frozen original section inventory, module-envelope tuple, raw function-
 envelope tuple and profile-name bytes. A fresh JSON-ready description reports
 original ELF/section/envelope identities, offsets, declared fields and raw
 record counts with fixed framing/data-only scope. Distinguish stored raw
-records from resolved functions. No plaintext filename/function interpretation
+records from resolved functions. Render opaque64-bit reference/hash bits as
+fixed16-character lowercase hexadecimal strings in descriptions; model fields
+retain unsigned integers and original header bytes. JSON number consumers must
+not silently round those opaque identifiers. No plaintext filename/function interpretation
 or caller-provided authenticity/eligibility field is admitted. Errors use
 fixed text without input bytes, names, reference values, hashes or paths.
 
