@@ -14,7 +14,19 @@
       "action": "write",
       "target": "*",
       "justification": "Emits the descriptor/part-map/lattice JSON plus the summary object to stdout, diagnostics to stderr (no stderr category exists in schema v1)."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "args",
+      "justification": "Reads only the command-line arguments (env::args) carrying the component name or file flags; no environment variable is read."
+    },
+    {
+      "category": "proc",
+      "action": "signal",
+      "target": "own-exit-status",
+      "justification": "Error paths terminate the process with std::process::exit(1) (no ExitCode use, no process spawning)."
     }
   ],
-  "justification": "CLI driver over pure compiler libraries (mosmodel/moslayout/mosstyle compilers verified pure by reading — their only thread spawns are tests-only depth-guard proofs; serde_json is used for in-memory string-to-Value shaping only): argv carries the component name or file flags (no argv category exists); no standard-input reads, no network, no process spawning (ExitCode only), no clock, randomness, environment reads, or FFI."
+  "justification": "CLI driver over pure compiler libraries (mosmodel/moslayout/mosstyle compilers verified pure by reading \u2014 their only thread spawns are tests-only depth-guard proofs; serde_json is used for in-memory string-to-Value shaping only): no standard-input reads, no network, no process spawning (std::process::exit(1) on error paths only, declared as proc:signal), no clock, randomness, or FFI. Command-line arguments are declared as env:read/args above."
 }
