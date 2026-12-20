@@ -4,6 +4,8 @@
 # as the other Warrant adopters' BUILD_windows).  KEEP IN SYNC WITH BUILD.
 cargo test --locked --manifest-path=Cargo.toml -v
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check x25519
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/x25519
 cargo test --locked -q -p coding_adventures_x25519 --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=flip-result-bit&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p coding_adventures_x25519 --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=missing-error&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p coding_adventures_x25519 --test warrant_evidence
