@@ -348,6 +348,7 @@ struct HasherTests {
         "source-collection-repository-typescript-program-shared.json",
         "source-collection-repository-typescript-shared.json",
         "source-collection-repository-typescript-game-input-frame-proof-inputs.json",
+        "source-collection-repository-typescript-snapshot-catalog-inputs.json",
         "source-collection-repository-visicalc-deno-cross-package.json",
     ])
     func consumesNeutralRepositoryBoundaryFixture(_ name: String) throws {

@@ -206,3 +206,13 @@ platform CI. Batch the complete test fix and changelogs, repeat independent
 exact-head review, re-read PR head/state and push normally once. Never cancel
 unrelated/pending native runs or bypass protections. #22074 tracks an earlier
 metadata drift detector; do not expand this repair into a new analyzer.
+
+Repair observations: fresh main5d2f8fe3cae322830182f488b9ea2dd828356443
+merged normally at a1eb36b730ad1f106412318ac2a2c77461a984b2; all40 incoming
+blobs/modes/deletion retained exactly. Corpus/sync remain210valid/not-run,
+48boundaries64inputs and the same derived digest.107Python runner tests and
+uncached focused Go catalog/source-fixture controls pass. Structural checks
+confirm C#/F#26 and Swift's complete15-case repository set. The three native
+files retain exactly two unchanged legacyCS1 environment-mutation findings,
+with zero new findings and no allowance changes. Docs/3021lessons/whitespace
+pass; actual new-head .NET/Swift execution remains pending native CI.
