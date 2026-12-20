@@ -7429,6 +7429,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-rollback-net"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-input-frame",
+ "game-replay-checkpoint",
+]
+
+[[package]]
 name = "garbage-collector"
 version = "0.1.0"
 
