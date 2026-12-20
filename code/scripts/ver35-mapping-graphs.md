@@ -14,6 +14,12 @@ terms. It refuses missing/conflicting operators, unreachable definitions and
 cycles instead of inventing a default subtract operator. Duplicate operand
 edges remain correctly accounted for.
 
+The writer minimizes from in-memory Count/FalseCount fields; some region kinds
+do not serialize both fields. That is distinct from this stricter profile's
+serialized-root requirement. Missing observations cause an explicit refusal;
+writer minimization alone does not establish compatibility, and a retained
+refusal requires raw/selected-record/producer-context reconciliation.
+
 Reachability and dependency-first ordering use bounded iterative traversal and
 Kahn processing, without recursion, path enumeration, arithmetic or evaluation.
 Reported direct-counter IDs use sparse storage bounded by actual terms. ID

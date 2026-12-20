@@ -16,11 +16,16 @@ Pinned LLVM0a5579eb649d3634a9c30ac873300cc2944fa070 Reader.cpp191–219 sets the
 operator of the REFERENCED expression from the term's add/subtract tag.
 Definitions contain only two operands: their own operator is learned from
 uses, not from the first operand's tag. Writer.cpp69–118 minimizes definitions
-to those reachable from serialized region Count/FalseCount terms. This named
-strict profile requires one consistent observed operator for EVERY definition,
+from IN-MEMORY region Count/FalseCount fields. The serializers for some kinds
+omit one or both fields; minimization alone does not prove that every emitted
+definition's operator is observable from serialized counter terms. This named
+strict profile SEPARATELY requires one consistent observed operator for EVERY definition,
 all definitions reachable from region counter terms and an acyclic dependency
 graph. Refuse conflicting/missing operators, unreachable definitions or cycles;
-never invent the native preallocation's default subtract operator.
+never invent the native preallocation's default subtract operator. This is a
+stronger admission requirement, not an established invariant of all writer
+outputs. A retained-data refusal stays an explicit compatibility/qualification
+unknown until its exact raw/selected-record and producer context is reconciled.
 
 Collect operator observations from all definition operands and all serialized
 region counter terms. Root reachability only in region expression references;
