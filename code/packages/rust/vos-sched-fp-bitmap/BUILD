@@ -35,3 +35,6 @@ if [ "$(uname)" = "Darwin" ]; then WARRANT_EVIDENCE_FAULT=field-zero WARRANT_EVI
 # The component kit's check, last: it reads the manifest the run above rewrote.
 if [ "$(uname)" = "Darwin" ]; then cargo run -q --manifest-path ../../../programs/rust/vos-link/Cargo.toml -- check-component .; fi
 # --- crate-specific (run, but never counted as evidence) ---
+# CI-S16 at package level (issue #21974): no allowlisted monkey patches
+# remain in this package, and this scoped run keeps it that way.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/vos-sched-fp-bitmap

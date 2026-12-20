@@ -17,3 +17,5 @@ python -E -s -S ../../../scripts/warrant_prebuilt.py
 # The component kit's check, last: it reads the manifest the run above rewrote.
 # D174 runs the component-kit check last inside its single-owner lifecycle.
 # --- crate-specific (run, but never counted as evidence) ---
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/vos-sched-fp-bitmap
