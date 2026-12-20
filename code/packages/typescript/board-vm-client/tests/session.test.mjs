@@ -719,3 +719,53 @@ test("TCP transport resolves a pending read with null on clean EOF", { timeout: 
   await transport.close();
   await peerClosed;
 });
+test("TCP transport rejects a pending read when peer resets", { timeout: 5000 }, async (t) => {
+  let transport;
+  let resolveAcceptedPeer;
+  const acceptedPeer = new Promise((resolve) => { resolveAcceptedPeer = resolve; });
+  const peers = new Set();
+  const fixtureErrors = [];
+  const server = createServer((socket) => {
+    peers.add(socket);
+    socket.on("error", (error) => fixtureErrors.push(error));
+    resolveAcceptedPeer(socket);
+  });
+  t.after(async () => {
+    for (const peer of peers) peer.destroy();
+    const serverClosing = server.listening
+      ? new Promise((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      })
+      : Promise.resolve();
+    const transportClosing = transport ? transport.close() : Promise.resolve();
+    await Promise.all([serverClosing, transportClosing]);
+    assert.deepEqual(fixtureErrors, []);
+  }, { timeout: 5000 });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  transport = await connectTcp({ host: "127.0.0.1", port: address.port });
+  const peer = await acceptedPeer;
+  const peerClosed = new Promise((resolve) => peer.once("close", resolve));
+  const pendingReadFailure = assert.rejects(transport.read(), (error) => {
+    assert.ok(error instanceof BoardVmError);
+    assert.equal(error.code, "TransportFailure");
+    assert.equal(error.message, "TCP transport failed");
+    return true;
+  });
+  peer.resetAndDestroy();
+  await Promise.all([pendingReadFailure, peerClosed]);
+  assert.deepEqual(fixtureErrors, []);
+  await assert.rejects(transport.read(), (error) => {
+    assert.ok(error instanceof BoardVmError);
+    assert.equal(error.code, "TransportFailure");
+    assert.equal(error.message, "TCP transport failed");
+    return true;
+  });
+});
