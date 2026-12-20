@@ -155,3 +155,21 @@ make the original shelf an ancestor; preserve both histories. Max two own PRs;
 active failures/conflicts/actual merges interrupt lower-priority warehouse work.
 No nativeSDK/candidate/LLVM/container/private actual evidence/registry/publication/
 key/account/enrollment/signing/F13 or package qualification operation.
+
+Fresh observations: ten Node groups pass with zero skips; library coverage is
+100%lines/functions and99.05%branches. The emitter's defensive size refusal
+remains unreachable under admitted v1 fields; supplied-artifact65,536/+1 controls
+do not claim a complete maximum output.28targeted taxonomy/TypeScript metadata
+tests pass;8scoped TS files have zero policy findings; docs/3003lessons/whitespace
+pass. All13non-spec blobs/modes match the reviewed original. The catalog source
+and its original test are exact531772; JSON is byte-exact after only the native
+helper removal/import/call, and the moved native logic differs only by a private
+fixed-role cap parameter. Lock data changes only two owned version fields.
+
+The fresh existing Go main-source binary ran only a metadata dry-run at
+9c3b2fbd5d0c05da97cdfd134ebc03caf150be94: exit0/stderr0,6458discovered packages,
+exactly typescript/capability-ts-generator affected, no BUILD execution. This
+validation appendix changes no source/test/config/tool input from that checked
+head. All unrelated upstream Rust, shared schema, auditor, Go/model, allowance
+and CI bytes remain exact the stated actual main. No runtime/qualification pass
+is inferred from these bounded development checks.
