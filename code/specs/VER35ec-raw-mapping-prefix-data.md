@@ -117,3 +117,20 @@ with explicit fetch/reachability before clean owned delivery-worktree removal.
 This remains partial prefix DATA, with region/graph/source/effects/universes/
 origin/eligibility obligations unchanged. No registry, key, signing, account,
 enrollment, F13, provider adoption or qualification operation.
+
+## Fresh-main observations
+
+The actual missing ver35_mapping_prefixes module was observed after the spec
+and original tests/registry commits and before implementation copying. All six
+non-spec blobs/modes and the complete original normative prefix remain exact
+996cb09a8497d5515070d743002f7bb0e11933fc. All12 recursively resolved local
+production/test import prerequisites remain exact original/current main.
+
+Fresh12 focused groups pass, with112/112 statements and42/42 branch edges
+covered. Full288 pure tests across30 modules pass with zero skips. Existing
+17 registry contracts pass; all42 entries are structurally valid, and only
+the new mapping-prefix registered command was executed. Two scoped Python
+files have zero policy findings; Ruff, docs/3010 lessons and whitespace pass.
+No native/SDK/candidate or private actual evidence execution was performed.
+Partial prefixes and opaque region tails remain data, with no promotion of
+region/graph/effect/source/origin/eligibility obligations.
