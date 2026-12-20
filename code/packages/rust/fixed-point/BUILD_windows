@@ -1,4 +1,5 @@
-# needs-toolchain: rust python
+# needs-toolchain: rust
+# needs-toolchain: python
 # build-tool: deps=rust/warrant-grammar rust/test-bootstrap rust/sha256 rust/cdcl-sat rust/drat-check rust/ca-capability-analyzer rust/warrant-ir rust/ca-assurance-report
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check fixed-point
 REM CI-S16 at package level (issue #21974): see BUILD for why this scoped
