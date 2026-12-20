@@ -5174,20 +5174,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/scripts/tests/test_ver35_definitions.py::PY2",
-      "count": 6,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_definitions.py::PY3",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/scripts/tests/test_ver35_export.py::PY2",
       "count": 3,
       "category": "tracked-follow-up",
@@ -5223,41 +5209,6 @@
       "reference": "unfiled"
     },
     {
-      "key": "code/scripts/tests/test_ver35_loader_journal.py::PY2",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_mir_callees.py::PY2",
-      "count": 5,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_mir_callees.py::PY3",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_mir_projection.py::PY2",
-      "count": 3,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_mir_projection.py::PY3",
-      "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "PY3 seed (CI-S16 phase 1): process-wide state (sys.modules, os.environ, builtins, std streams); pass an environment or stream in (R4).",
-      "reference": "unfiled"
-    },
-    {
       "key": "code/scripts/tests/test_ver35_module_projection.py::PY2",
       "count": 1,
       "category": "tracked-follow-up",
@@ -5281,13 +5232,6 @@
     {
       "key": "code/scripts/tests/test_ver35_source.py::PY2",
       "count": 8,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/scripts/tests/test_ver35_source_map.py::PY2",
-      "count": 2,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
