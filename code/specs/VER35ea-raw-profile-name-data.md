@@ -111,3 +111,20 @@ Do not remove the separate borrowed warehouse checkout.
 No actual private artifact/native/candidate/SDK/registry/key/account/signing/
 F13 operation. This bounded opaque data neither certifies effect honesty nor
 establishes a function universe, authenticated source/origin or eligibility.
+
+## Delivery observations
+
+The complete recursive local production/test import closure has six exact
+original/main prerequisite blobs. Tests/registry committed first and the
+missing-module refusal was observed before preserving the implementation.
+All six original non-spec blobs/modes and the entire normative prefix remain
+exact; only standalone delivery/observation appendices extend the specification.
+
+Fresh checks pass: twelve focused groups cover all110statements and38branches;
+267related pure tests across28modules have zero skips (candidate/artifact-entry/
+release-floor execution excluded).17registry contracts pass;40entries validate
+structurally and ONLY the new profile-name command was executed. Two scoped
+Python files have zero policy findings and pass Ruff. Docs/3007lessons and
+whitespace pass. These are development data checks, not semantic function
+resolution, complete universe/effects/origin/SDK/CI or eligibility evidence.
+No actual private artifact inspection or native/registry/signing action ran.
