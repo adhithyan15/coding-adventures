@@ -24,7 +24,7 @@ from . import dataset as data
 from .clinical_specs import screen, specification
 from .network import Config, encode, forward, initialize, loss, parameter_count
 
-PINNED_CODE = ("contract.py", "dataset.py", "clinical_specs.py", "network.py", "experiment.py", "warmstart.py")
+PINNED_CODE = ("contract.py", "dataset.py", "clinical_specs.py", "network.py", "experiment.py", "warmstart.py", "repair.py")
 
 
 def code_identity():
@@ -43,8 +43,13 @@ def check_loaded_code():
 
 def load_bank(root: Path) -> tuple[list[dict], dict]:
     header = json.loads(read(root / "collection.json"))
-    if header["producer"]["weights_sha256"] != teachers()["B"].sha256:
+    teacher = teachers()["B"]
+    if (header["producer"]["weights_sha256"] != teacher.sha256 or header["producer"].get("kind") != "local_open_weights"
+            or header["producer"].get("licence") != teacher.licence or header["producer"].get("model") != teacher.renderer_id):
         raise core.Invalid("unrecognized source teacher")
+    repair = header.get("repair")
+    if repair is not None and core.digest(read(root / "parent/collection.json")) != repair["parent_collection_sha256"]:
+        raise core.Invalid("repair parent collection differs")
     rows, pins, rejected = [], {}, 0
     for path in sorted(root.glob("case-*.json")):
         raw = read(path)
@@ -55,6 +60,21 @@ def load_bank(root: Path) -> tuple[list[dict], dict]:
             raise core.Invalid("source specification mismatch")
         text = json.loads(saved["raw_completion"])["text"]
         reasons = screen(text, spec["items"][0])
+        if repair is not None:
+            parent_raw = read(root / "parent" / path.name)
+            original = json.loads(parent_raw)
+            attempts = saved.get("attempts")
+            if (core.digest(parent_raw) != repair["parent_cases"][path.name]
+                    or saved.get("parent_sha256") != core.digest(parent_raw)
+                    or not isinstance(attempts, list) or not 1 <= len(attempts) <= 3
+                    or attempts[0]["raw_completion"] != original["raw_completion"]
+                    or attempts[-1]["raw_completion"] != saved["raw_completion"]):
+                raise core.Invalid("repair lineage differs")
+            for number, attempt in enumerate(attempts):
+                expected_collection = repair["parent_collection_sha256"] if number == 0 else core.digest(read(root / "collection.json"))
+                if (attempt["rejection_reasons"] != screen(json.loads(attempt["raw_completion"])["text"], spec["items"][0])
+                        or attempt["producer_collection"] != expected_collection):
+                    raise core.Invalid("repair attempt validation differs")
         row = {"id": spec["id"], "text": text,
                "items": [{**spec["items"][0], "start": 0, "end": len(text.encode())}],
                "split": spec["split"], "tier": "exploratory_silver",

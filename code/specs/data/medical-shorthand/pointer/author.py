@@ -59,13 +59,16 @@ def authoring_schema(base: dict):
                       else ("subject", "predicate", "value", "time") if name == "asked" else ())
             positions = []
             for index in range(signatures[name]):
-                if head and name in domains:
-                    argument = {"type": "string", "enum": domains[name][index]}
+                if name in domains:
+                    choices = domains[name][index] + ([] if head else [f"$Arg{index}"])
+                    argument = {"type": "string", "enum": choices}
                 elif fields and vocabulary:
                     field = fields[index]
                     argument = {"type": "string", "enum": vocabulary[field] + ["$" + field.title()]}
                 else:
-                    argument = {"type": "string", "pattern": r"^(\$[A-Z][A-Za-z0-9_]{0,39}|[a-z][a-z0-9_]{0,79})$"}
+                    # The compiler enforces atom/variable syntax. Avoid vendor
+                    # regex-to-GBNF escapes at this native decoding boundary.
+                    argument = {"type": "string"}
                 positions.append(argument)
             alternatives.append({"type": "object", "properties": {"predicate": {"type": "string", "const": name},
                                  "args": {"type": "array", "prefixItems": positions, "items": False,
@@ -75,9 +78,11 @@ def authoring_schema(base: dict):
     return {"type": "object", "properties": {"rules": {"type": "array", "minItems": 1, "maxItems": 16,
               "items": {"type": "object", "properties": {
                   "head": relation_schema(base["signatures"], head=True),
-                  "when": {"type": "array", "maxItems": 8, "items": relation_schema(signatures)},
+                  "when": {"type": "array", "maxItems": 8,
+                           "items": relation_schema({name: arity for name, arity in signatures.items()
+                                                     if name in base["signatures"] or name in ("finding", "asked")})},
                   "support": {"type": "object", "properties": {"source": {"type": "string", "const": "guideline"},
-                              "quote": {"type": "string", "maxLength": 4096}, "occurrence": {"type": "integer", "const": 0}},
+                              "quote": {"type": "string"}, "occurrence": {"type": "integer", "const": 0}},
                               "required": ["source", "quote", "occurrence"], "additionalProperties": False}},
                   "required": ["head", "when", "support"], "additionalProperties": False}}},
               "required": ["rules"], "additionalProperties": False}
@@ -122,6 +127,8 @@ def author(root: Path, store: Store, model, source: bytes, base: dict, tests: li
 
 
 if __name__ == "__main__":
+    import resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("output", "cas", "source", "interface", "tests", "weights", "cli", "verify"):
         parser.add_argument(name, type=Path)
