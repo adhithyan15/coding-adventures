@@ -1862,15 +1862,21 @@ where
         let result = self.dispatch(prepared, payload_out, frame_out);
         match result {
             Ok(len) => Ok(len),
-            Err(error) => self
-                .write_error_response(
+            Err(error) => {
+                let error_program_id = if request.message_type == MessageType::PING {
+                    NO_PROGRAM_ID
+                } else {
+                    self.program_id
+                };
+                self.write_error_response(
                     request.request_id,
-                    self.program_id,
+                    error_program_id,
                     error,
                     payload_out,
                     frame_out,
                 )
-                .map_err(DeviceAdmissionError::Device),
+                .map_err(DeviceAdmissionError::Device)
+            }
         }
     }
 
@@ -2167,10 +2173,15 @@ where
         request: Frame<'_>,
         frame_out: &mut [u8],
     ) -> Result<usize, BoardFault> {
-        if !request.payload.is_empty() {
+        if !matches!(request.payload.len(), 0 | 4) {
             return Err(BoardFault::InvalidFrame);
         }
-        write_response(MessageType::PONG, request.request_id, &[], frame_out)
+        write_response(
+            MessageType::PONG,
+            request.request_id,
+            request.payload,
+            frame_out,
+        )
     }
 
     fn handle_bootloader_reboot(
@@ -2871,6 +2882,7 @@ mod tests {
         },
     }
 
+    #[derive(Clone, Debug, PartialEq, Eq)]
     struct FakeHal {
         now_ms: u32,
         next_token: u32,
@@ -5681,5 +5693,217 @@ mod tests {
         let error = decode_error_payload(frame.payload).unwrap();
         assert_eq!(error.code, ERROR_INVALID_BYTECODE);
         assert_eq!(error.message, "invalid bytecode");
+    }
+
+    fn ping_fixture_row(case: &str) -> Vec<&'static str> {
+        const TSV: &str =
+            include_str!("../../../../fixtures/board-vm/protocol/v1/ping-session.tsv");
+        TSV.lines()
+            .skip(1)
+            .map(|line| line.split('\t').collect::<Vec<_>>())
+            .find(|columns| columns[0] == case)
+            .expect("fixture case exists")
+    }
+
+    fn ping_hex(value: &str) -> Vec<u8> {
+        if value == "-" || value.is_empty() {
+            return Vec::new();
+        }
+        let (pairs, remainder) = value.as_bytes().as_chunks::<2>();
+        assert!(remainder.is_empty(), "odd-length fixture hex");
+        pairs
+            .iter()
+            .map(|pair| {
+                let digit = |b: u8| match b {
+                    b'0'..=b'9' => b - b'0',
+                    b'a'..=b'f' => b - b'a' + 10,
+                    b'A'..=b'F' => b - b'A' + 10,
+                    _ => panic!("non-hex fixture byte"),
+                };
+                digit(pair[0]) << 4 | digit(pair[1])
+            })
+            .collect()
+    }
+
+    fn ping_load_idle_program(device: &mut Device) {
+        const HALT: &[u8] = b"BVM1\x01\0\x01\0\x01\0\0";
+        device.program[..HALT.len()].copy_from_slice(HALT);
+        device.program_len = HALT.len();
+        device.program_id = 0x1234;
+    }
+
+    fn ping_hal_snapshot(hal: &FakeHal) -> FakeHal {
+        hal.clone()
+    }
+
+    #[test]
+    fn ping_session_fixture_drives_device_wire_endpoint_and_state_controls() {
+        for case in [
+            "legacy_empty",
+            "nonce_nonzero",
+            "nonce_zero",
+            "invalid_len_1",
+            "invalid_len_2",
+            "invalid_len_3",
+            "invalid_len_5",
+            "zero_id_invalid_payload",
+            "response_flag_invalid_payload",
+        ] {
+            let row = ping_fixture_row(case);
+            assert_eq!(row.len(), 16, "{case}: fixture column count");
+            assert_eq!(row[1], "device+loopback", "{case}: endpoint");
+            let request = ping_hex(row[3]);
+            let mut device = new_device();
+            ping_load_idle_program(&mut device);
+            let program_before = device.program;
+            let program_len_before = device.program_len;
+            let program_id_before = device.program_id;
+            let hal_before = ping_hal_snapshot(device.hal());
+            let stream = ScriptedByteStream::<1024, 512>::with_read(&request);
+            let mut endpoint: DeviceStreamEndpoint<_, 1024, 512, 256> =
+                DeviceStreamEndpoint::new(stream);
+            let served = endpoint.serve_one(&mut device);
+            if row[4].is_empty() {
+                assert!(
+                    served.is_err(),
+                    "{case}: envelope rejection must not respond"
+                );
+                assert!(
+                    endpoint.inner().written().is_empty(),
+                    "{case}: no response bytes"
+                );
+            } else {
+                served.expect("admitted PING response");
+                assert_eq!(
+                    endpoint.inner().written(),
+                    ping_hex(row[8]).as_slice(),
+                    "{case}: literal response wire"
+                );
+                let mut raw = [0u8; 512];
+                let raw_len = decode_wire_frame(endpoint.inner().written(), &mut raw).unwrap();
+                let response = decode_frame(&raw[..raw_len]).unwrap();
+                assert_eq!(response.request_id, 0x2140, "{case}: response id");
+                if row[4] == "PONG" {
+                    assert_eq!(response.flags, 0x02, "{case}: PONG flags");
+                    assert_eq!(response.message_type, MessageType::PONG, "{case}: type");
+                    assert_eq!(
+                        response.payload,
+                        ping_hex(row[7]).as_slice(),
+                        "{case}: PONG payload"
+                    );
+                } else {
+                    assert_eq!(response.flags, 0x06, "{case}: ERROR flags");
+                    assert_eq!(response.message_type, MessageType::ERROR, "{case}: type");
+                    let error = decode_error_payload(response.payload).unwrap();
+                    assert_eq!(error.request_id, 0x2140, "{case}: inner id");
+                    assert_eq!(error.code, ERROR_INVALID_FRAME, "{case}: code");
+                    assert_eq!(error.program_id, NO_PROGRAM_ID, "{case}: program sentinel");
+                    assert_eq!(
+                        error.bytecode_offset, NO_BYTECODE_OFFSET,
+                        "{case}: offset sentinel"
+                    );
+                    assert_eq!(error.message, "invalid frame", "{case}: error text");
+                }
+            }
+            assert_eq!(
+                device.program, program_before,
+                "{case}: complete program buffer"
+            );
+            assert_eq!(
+                device.program_len, program_len_before,
+                "{case}: program length"
+            );
+            assert_eq!(device.program_id, program_id_before, "{case}: program id");
+            assert_eq!(
+                ping_hal_snapshot(device.hal()),
+                hal_before,
+                "{case}: full test HAL state"
+            );
+        }
+    }
+
+    #[test]
+    fn device_ping_admitted_lengths_are_exactly_empty_or_four() {
+        let mut device = new_device();
+        ping_load_idle_program(&mut device);
+        let program_before = device.program;
+        let program_len_before = device.program_len;
+        let hal_before = ping_hal_snapshot(device.hal());
+        for len in 0..=256 {
+            let payload: Vec<u8> = (0..len).map(|i| 0xA0u8.wrapping_add(i as u8)).collect();
+            let mut request = [0u8; 512];
+            let request_len = encode_frame(
+                &Frame {
+                    flags: 0x01,
+                    message_type: MessageType::PING,
+                    request_id: 0x2140,
+                    payload: &payload,
+                },
+                &mut request,
+            )
+            .unwrap();
+            let mut payload_out = [0u8; 512];
+            let mut response = [0u8; 768];
+            let response_len = device
+                .handle_raw_frame(&request[..request_len], &mut payload_out, &mut response)
+                .unwrap();
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            if len == 0 || len == 4 {
+                assert_eq!(
+                    frame.message_type,
+                    MessageType::PONG,
+                    "payload length {len}: expected PONG"
+                );
+                assert_eq!(frame.flags, 0x02);
+                assert_eq!(frame.payload, payload.as_slice());
+            } else {
+                assert_eq!(
+                    frame.message_type,
+                    MessageType::ERROR,
+                    "payload length {len}: expected ERROR"
+                );
+                assert_eq!(frame.flags, 0x06);
+                let error = decode_error_payload(frame.payload).unwrap();
+                assert_eq!(error.code, ERROR_INVALID_FRAME);
+                assert_eq!(error.program_id, NO_PROGRAM_ID);
+                assert_eq!(error.bytecode_offset, NO_BYTECODE_OFFSET);
+                assert_eq!(error.message, "invalid frame");
+            }
+            assert_eq!(device.program, program_before);
+            assert_eq!(device.program_len, program_len_before);
+            assert_eq!(device.program_id, 0x1234);
+            assert_eq!(ping_hal_snapshot(device.hal()), hal_before);
+        }
+        let mut nonce = [0x12, 0x34, 0x56, 0x78];
+        for position in 0..4 {
+            for value in u8::MIN..=u8::MAX {
+                nonce[position] = value;
+                let mut request = [0u8; 128];
+                let request_len = encode_frame(
+                    &Frame {
+                        flags: 0x01,
+                        message_type: MessageType::PING,
+                        request_id: 0x2140,
+                        payload: &nonce,
+                    },
+                    &mut request,
+                )
+                .unwrap();
+                let mut payload_out = [0u8; 128];
+                let mut response = [0u8; 192];
+                let response_len = device
+                    .handle_raw_frame(&request[..request_len], &mut payload_out, &mut response)
+                    .unwrap();
+                let frame = decode_frame(&response[..response_len]).unwrap();
+                assert_eq!(frame.message_type, MessageType::PONG);
+                assert_eq!(frame.flags, 0x02);
+                assert_eq!(frame.payload, nonce.as_slice());
+                assert_eq!(device.program, program_before);
+                assert_eq!(device.program_len, program_len_before);
+                assert_eq!(device.program_id, 0x1234);
+                assert_eq!(ping_hal_snapshot(device.hal()), hal_before);
+            }
+            nonce[position] = [0x12, 0x34, 0x56, 0x78][position];
+        }
     }
 }
