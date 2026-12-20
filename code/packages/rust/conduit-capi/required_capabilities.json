@@ -18,7 +18,7 @@
     {
       "category": "ffi",
       "action": "call",
-      "target": "host-registered extern \"C\" handler, after-hook and ctx-destructor callbacks",
+      "target": "host-callbacks",
       "justification": "Route handlers, after-hooks and context destructors are host-supplied extern \"C\" function pointers that this crate invokes per request (HandlerCb/AfterCb call and Drop); calling foreign host code is the facade's purpose. No library is loaded by name."
     }
   ],
