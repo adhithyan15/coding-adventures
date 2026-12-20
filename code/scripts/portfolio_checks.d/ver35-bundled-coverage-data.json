@@ -1,0 +1,6 @@
+{
+  "description": "VER35da pure two-source LLVM summary/detail data: externally pinned closed source bytes, exact roles/order/counters/real row limits, distinct function-sum and unique-file units, weighted aggregates and retained unknowns; no native measurement or authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_bundled_coverage_data.py"]
+  ]
+}
