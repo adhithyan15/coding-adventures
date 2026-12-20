@@ -115,10 +115,22 @@ blobs preserve their reviewed warehouse bytes, including CI-S16-compatible
 direct fixture controls. Dependency correction (#21993): the passive ELF byte
 projection and its fixture helper are still warehouse-only; merged #21344
 delivered a distinct loader-request journal. This shelf is blocked until that
-separate prerequisite is delivered. Its attempted current-main tests stop at
+separate prerequisite is delivered. Its initial current-main tests stopped at
 the missing import and must not be reported as a passing delivery. Keep raw version/record decoding,
 independent mapping completeness, source/effect/origin and qualification open.
 Run current-main related checks and exact-head independent review before
 publication of the PR. No native/parser/backend execution or new authority.
 The physical checkout is borrowed from the active warehouse and must be
 returned to that branch after shelving; do not remove it after this PR merges.
+
+## Local prerequisite composition
+
+The blocked shelf may integrate the independently reviewed passive-reader
+delivery by an ordinary local merge, preserving both histories and every
+production/test blob. Validate that composed candidate with the full related
+suite and exact-head review. This does not retroactively pass the initial
+missing-import attempt or establish that the dependency has reached main.
+Keep the separate raw inventory PR queued locally until the prerequisite
+actually merges; then refresh main, review the resulting dependency closure
+and rerun affected checks before publishing that PR. No added executor,
+native parsing, runtime observation or qualification authority follows.
