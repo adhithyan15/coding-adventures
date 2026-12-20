@@ -90,7 +90,7 @@ public free-string lookup or method for recovering a parent grant.
 Minting a child allocates its full reserved_bytes and read_attempts out of
 the root's remaining pool before returning the handle. Each sum uses checked
 subtraction from the existing balance; allocation failure changes no balance.
-Never refund allocation on short read, EOF, I/O error, cancellation or close.
+Never refund allocation on short read, EOF, I/O error, interruption or close.
 This conservative rule prevents repeated child creation from refreshing root
 authority. Maximum64 successful child handles per issuer lifetime; closing
 one does not replenish that issuance count. Each child has its own cursor,
@@ -154,14 +154,14 @@ not throw caller values. The following order is normative:
 
 1. Invalid sealed receiver/foreign binding: Denied, no argument introspection.
 2. Closed or closing handle: Closed.
-3. Existing in-flight read: Busy.
-4. Wrong arity, non-number, non-safe/non-positive integer, negative zero or
+3. Wrong arity, non-number, non-safe/non-positive integer, negative zero or
    requested_bytes greater than the grant's read_bytes: InvalidRequest.
+4. Existing in-flight read: Busy.
 5. Remaining attempts less than1 or reserved bytes less than requested_bytes:
    BudgetExceeded. Failed validation does not spend budgets or call the source.
 6. Atomically debit one attempt and requested_bytes, set one pending operation
    before invoking the explicitly installed source. No refund, hidden retry or
-   fallback even for EOF/error/cancellation. JavaScript run-to-completion makes
+   fallback even for EOF/error/interruption. JavaScript run-to-completion makes
    this local transition indivisible; it is not cross-thread synchronization.
 
 Sticky EOF still goes through steps1..6 and returns owned empty bytes/eof true
@@ -188,31 +188,50 @@ snapshot cannot change after EOF. Returned byte mutation cannot change the
 source or another future result. Budget reservation bounds requested work,
 not a promise of universal host CPU/time/memory confinement.
 
-## 6. Close, cancellation and eventual source cleanup
+## 6. Preserve v1 close, cleanup and interruption semantics
+
+[D21c §4](D21c-snapshot-catalog-data-admission.md#4-semantics-reserved-for-the-later-binding-implementation)
+is normative for the existing snapshot-sequential-reservation-v1 tag. This
+contract preserves its ordering: request validation precedes Busy, concurrent
+read/close refuses Busy, and failed cleanup reports Io while remaining closed.
+It adds private protocol detail without amending that catalog semantics tag.
 
 close takes no arguments. Invalid identity yields Denied; wrong arity on a
-valid handle yields InvalidRequest without changing state. First valid close
-sets closing synchronously, signals cancellation of the pending operation and
-prevents any new read/provider delegation. Idempotent valid close returns the
-same successful closed outcome. A successful source result committed before
-close remains successful; if close happens before commit, discard any result
-and resolve that read Interrupted. No cursor advance or byte exposure follows
-that cancellation. No budget refund. Read after close returns Closed.
+valid handle yields InvalidRequest without state change. If a read is in
+flight, close returns Busy with no logical closure, cancellation, debit or
+provider work. After that read settles, the caller can invoke close again.
+Read/close operations are ordered by their synchronous entry transitions;
+no close-versus-pending-read cancellation race is supported by v1.
 
-Close itself is prompt and resolves closed after logical invalidation; it does
-not wait forever for an uncooperative provider. A pending public read is settled
-Interrupted through the registry's own cancellation channel without depending
-on provider cooperation. Late provider fulfilments/rejections are consumed and
-discarded, never unhandled, never resurrect authority or double-settle. Do not
-introduce timers, clocks, environment flags or a hidden scheduler in core.
+The first valid idle close marks the handle logically closed synchronously,
+before exactly one cleanup delegation. All subsequent reads return Closed
+without provider work, even while cleanup is pending. A successful cleanup
+resolves closed; thrown/rejected/malformed cleanup resolves fixed Io and the
+handle remains closed. No provider exception text is exposed. Retain the
+terminal close Promise/outcome: repeated valid close joins the same pending
+cleanup or returns that same closed/Io result, never delegates twice or turns
+a known cleanup failure into a successful-cleanup report. Wrong arity still
+refuses without affecting that stored result. No budget/allocation refund.
 
-Logical closure cannot force arbitrary native work to stop, free borrowed host
-resources or bound a malicious provider's execution. The memory simulator's
-controlled pending work can be released/cancelled deterministically. Any native
-adapter must separately prove real cancellation, eventual exact cleanup and
-byte stability before its origin is accepted. No native origin is admitted now.
-An aborted/terminal read leaves the handle closed to subsequent reads; close
-remains successful/idempotent and owns cleanup exactly once.
+A terminal read error disables further reads, but does not itself establish
+successful cleanup. The first valid idle close still owns its one cleanup
+attempt; closed state and cleanup outcome are distinct private fields. A
+source may report Interrupted only through its explicitly authorized trusted
+composition; the consumer receives no public cancel/abort/backdoor method.
+An Interrupted read is terminal and then requires the same close/cleanup path.
+
+Core has no hidden timers, clocks, scheduler, default deadline or force-kill.
+An uncooperative never-resolving source/cleanup may leave its Promise pending;
+program orchestration and independently observed deadlines/cancellation remain
+separate obligations, as D21c already states. The simulator's explicit deferred
+test controls settle the actual read or cleanup deterministically, without a
+sleep or ambient host replacement. They cannot authorize a runtime native lane.
+
+A future cancel-capable semantic profile would require a separately reviewed
+catalog/version amendment and controls for late completion, cancellation and
+exact cleanup before activation. This v1 contract promises none of those.
+Native resource lifetime, cancellation, eventual cleanup and byte stability
+remain unqualified; memory-origin tests cannot discharge those obligations.
 
 ## 7. Explicit bounded memory/fault controls
 
@@ -225,8 +244,10 @@ unsupported. No authored assertion/receipt can authorize a runtime origin.
 Required direct controls include partial reads, empty/EOF, error/no-progress,
 input/output mutation, independent cursors, all per-read/attempt/byte ceilings,
 root allocation replay, maximum handle count, rejected widening, copied/forged/
-proxy/foreign handles, wrong binding, overlapping Busy, close-before-commit,
-commit-before-close, close idempotence and late success/rejection discard.
+proxy/foreign handles, wrong binding, invalid-request-before-Busy precedence,
+concurrent-close Busy with no state change, close after read completion, exactly
+one cleanup, cleanup failure remaining closed/Io and repeated-close outcome
+preservation. Explicit Interrupted source results remain terminal.
 Use explicit deferred test composition for ordering; no sleep/timer assumptions
 or global imported-function/host/state replacements. Exercise raw malformed
 inputs and unchanged real limits rather than reducing constants to hit guards.
