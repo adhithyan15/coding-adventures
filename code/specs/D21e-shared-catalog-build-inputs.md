@@ -171,3 +171,17 @@ pass. Corpus 210 is structurally valid/not-run, with zero execution cases,
 zero conformance runs and zero ready adapters. Actual catalog/schema Draft2020-12
 validation and nine-file scoped TypeScript policy pass. C#/Swift executables
 are absent, so no native-lane execution is claimed.
+
+The normal main refresh at b0392c5e0d4ec59c641cb1c31a133db46fcc4771 includes
+main9a6a8dad022f681645534129be1f7e1741be5058, including the existing Git
+invocation hardening. All 13 incoming paths remain exact. Fresh uncached main,
+graphdiff, hasher, plan, discovery, gitdiff and gitexec suites, vet and production
+build pass. Three changed Go files also have zero scoped policy findings.
+
+The current production metadata-only CLI exits zero with empty stderr. Its
+plan contains 6,458 packages and 47 affected entries including the generator:
+the whole PR also changes the shared model/corpus, so existing independent
+native-reader selection and prerequisites intentionally join that set. This
+is distinct from the focused catalog-only fixture, which proves prerequisites
+without dependents. No package build commands ran. The three development SDK
+package versions match the existing lock; their presence is not qualification.
