@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "verified_on": "2026-12-02",
+  "verified_on": "2026-12-19",
   "actions": [
     {
       "action": "actions/checkout",
@@ -67,13 +67,13 @@
     },
     {
       "action": "softprops/action-gh-release",
-      "sha": "8a0cd651e5b2365bd640854a3fa5dfc70e4875f3",
-      "ref": "v3.0.4",
+      "sha": "88b783939ccdbabad21b9a37510aed7fad5f2e60",
+      "ref": "v3.0.5",
       "runtime": "node24",
       "occurrences": 1,
-      "ref_url": "https://api.github.com/repos/softprops/action-gh-release/git/ref/tags/v3.0.4",
-      "action_url": "https://github.com/softprops/action-gh-release/blob/8a0cd651e5b2365bd640854a3fa5dfc70e4875f3/action.yml",
-      "annotated_tag_sha": "28ab305d0ffa26d60ec4bd614126329e26c7a0ec"
+      "ref_url": "https://api.github.com/repos/softprops/action-gh-release/git/ref/tags/v3.0.5",
+      "action_url": "https://github.com/softprops/action-gh-release/blob/88b783939ccdbabad21b9a37510aed7fad5f2e60/action.yml",
+      "annotated_tag_sha": "bf086daee56da7ada83549cda7cd1bdfa0780815"
     },
     {
       "action": "peaceiris/actions-gh-pages",
