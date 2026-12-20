@@ -1,3 +1,2 @@
-uv venv --quiet --clear
-uv pip install -e ../document-ast -e ".[dev]" --quiet
-.venv/bin/python -m pytest tests/ -v
+# build-tool: deps=python/test-bootstrap,python/document-ast
+PYTHONPATH="src:../test-bootstrap/src:../document-ast/src" python3 tests/test_sanitizer.py
