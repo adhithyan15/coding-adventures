@@ -7,7 +7,7 @@
       "category": "net",
       "action": "listen",
       "target": "*",
-      "justification": "Drives ConduitServer::bind on the caller-named host and port. No outbound connections, no DNS."
+      "justification": "Drives ConduitServer::bind on the caller-named host and port. (a hostname bind target is resolved by the server's ToSocketAddrs). No outbound connections."
     },
     {
       "category": "thread",

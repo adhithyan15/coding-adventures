@@ -7,7 +7,7 @@
       "category": "net",
       "action": "listen",
       "target": "*",
-      "justification": "Server/ShardedServer/MailboxServer bind the caller-named host and port through web-core/tcp-runtime. No outbound connections, no DNS."
+      "justification": "Server/ShardedServer/MailboxServer bind the caller-named host and port through web-core/tcp-runtime. (a hostname bind target is resolved by the server's ToSocketAddrs). No outbound connections."
     },
     {
       "category": "thread",
