@@ -103,3 +103,12 @@ queued main PRs, dependency-ready delivery priorities, fresh-main checks/review
 and a free slot still precede pushing. Full source/origin/static effects/live
 runtime/guard/issuer/adapter/artifact/CI freshness and F13 remain separate open
 obligations; these source-input/cache controls qualify no package for release.
+
+The trusted Node test-input helper checks regular-file identity/size before
+reading, caps acquisition at16KiB+1 into an owned buffer, checks the same file
+identity/size/time afterward, and uses final-component no-follow where the
+platform exposes it. It closes its own descriptor and reports fixed failures.
+These are cooperative test-checkout checks, not atomic ancestor resolution or
+immutable-source/native confinement proof. Do not silently promote them to a
+qualified snapshot provider; source freezing/origin and hostile adapters remain
+separate blockers. Go mutation/cache tests use only their owned temporary root.
