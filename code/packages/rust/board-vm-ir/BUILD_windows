@@ -2,6 +2,8 @@
 # build-tool: deps=rust/warrant-grammar
 python ../../../specs/fixtures/board-vm-ir-v1/generate.py --check
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check board-vm-ir
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/board-vm-ir
 cargo test --locked -p board-vm-ir -- --nocapture
 python ../../../scripts/run_board_vm_ir_evidence.py
 set WARRANT_EVIDENCE_FAULT=flip-result-bit&& set WARRANT_EVIDENCE_FILTER=/example/narrow_call&& python ../../../scripts/warrant_negctl.py --expect-failure-id warrant/board_vm_ir/example/narrow_call -- cargo test --locked -q -p board-vm-ir --test warrant_evidence -- --nocapture

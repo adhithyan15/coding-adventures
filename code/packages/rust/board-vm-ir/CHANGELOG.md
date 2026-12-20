@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — panic hook removed from the evidence harness (CI-S16)
+
+- `tests/generated/warrant_evidence.rs` no longer installs the silent
+  `std::panic::set_hook` from the shared evidence prelude (issue
+  #21974). Both BUILD fronts now run the monkey-patch policy scoped
+  to this package, and its CI-S16 allowlist entry is deleted.
+  Verdicts and TAP output are unchanged.
+
 ## Unreleased
 
 - Generated Warrant harnesses now fail with status 1 when a requested manifest cannot be written, after the complete TAP report is flushed.
