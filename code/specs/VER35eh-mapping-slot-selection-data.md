@@ -21,10 +21,10 @@ limit option. Every existing cap and refusal remains unchanged.
 Public LLVM0a5579eb649d3634a9c30ac873300cc2944fa070
 `llvm/lib/ProfileData/Coverage/CoverageMappingReader.cpp` defines:
 
--539–544: nonzero FunctionHash is never dummy; hash0 delegates to the checker.
--472–500: exactly one virtual mapping, zero expressions, exactly one region,
+- Lines539–544: nonzero FunctionHash is never dummy; hash0 delegates to the checker.
+- Lines472–500: exactly one virtual mapping, zero expressions, exactly one region,
   and low two bits of the first encoded region word equal zero.
--623–664: first NameRef creates a stable slot; old real wins, old dummy wins
+- Lines623–664: first NameRef creates a stable slot; old real wins, old dummy wins
   over new dummy, new real replaces old dummy in its existing slot.
 
 The low-two-bit condition is deliberately NOT code-kind or effective-count
