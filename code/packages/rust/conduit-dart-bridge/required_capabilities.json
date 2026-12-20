@@ -1,0 +1,20 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/conduit-dart-bridge",
+  "capabilities": [
+    {
+      "category": "ffi",
+      "action": "call",
+      "target": "dart_api_dl",
+      "justification": "Initializes the Dart embedding API (Dart_InitializeApiDL) and posts responses to the Dart SendPort (Dart_PostCObject_DL via the conduit_dart_post_cobject C shim); both C files are compiled by build.rs. Marshal-only: no sockets or threads of its own, runs on conduit-capi server threads."
+    },
+    {
+      "category": "time",
+      "action": "sleep",
+      "target": "*",
+      "justification": "dispatch blocks the calling thread on a Condvar with a 30-second wait_timeout deadline while it awaits conduit_dart_complete from Dart."
+    }
+  ],
+  "justification": "Dart FFI marshal between conduit-capi handlers and Dart closures. No filesystem, network, process, environment, or randomness access."
+}
