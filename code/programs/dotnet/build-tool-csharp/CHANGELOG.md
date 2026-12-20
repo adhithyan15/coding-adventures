@@ -225,3 +225,7 @@
   language-neutral conformance fixtures.
 - Fixed trailing slash and backslash paths to report redacted `EMPTY_SEGMENT`
   diagnostics after separator normalization.
+
+## Unreleased - source-input boundary sync (D21e snapshot catalog)
+
+- Regenerate the repository-source projection and digest pins for the exact two catalog inputs: 514 scopes, 536 build-source authorizations, digest `dcb3f872...`. No runtime capability grant or native qualification.

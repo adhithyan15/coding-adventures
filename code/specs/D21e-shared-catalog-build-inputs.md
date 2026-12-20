@@ -151,3 +151,23 @@ policy, Ruff, docs and lessons. Report C#/Swift lanes as unexercised when their
 runtimes are absent. Independent exact-head security review precedes a normal
 push and protected squash auto-merge; actual expected-head merge and native
 gates must be observed before archiving and cleaning the owned checkout.
+
+## Delivery observations before main refresh
+
+On the initial delivery base the existing generator core, configs, lock,
+manifest and original two tests are byte-exact. Exactly one boundary was added;
+all other model rows and the language registry remain exact. The existing sync
+tool and native PowerShell generators derived 48 boundaries, 64 inputs, 514
+scopes and 536 source authorizations, digest dcb3f872... . Native changelog
+prefixes remain exact; no history exception or synchronizer change was needed.
+
+Fresh checks passed: all five new Go test groups after their observed failing
+pre-implementation controls; full uncached Go main/graphdiff/hasher/plan/
+discovery suites, vet and production build. A stale current-main native-reader
+case inventory was corrected from 14 to 15; reader policy stayed unchanged.
+All twelve Node groups pass with zero skips and 100% line/function and 99.06%
+branch coverage. Python runner 107, sync 45, schema 29 and taxonomy 12 tests
+pass. Corpus 210 is structurally valid/not-run, with zero execution cases,
+zero conformance runs and zero ready adapters. Actual catalog/schema Draft2020-12
+validation and nine-file scoped TypeScript policy pass. C#/Swift executables
+are absent, so no native-lane execution is claimed.
