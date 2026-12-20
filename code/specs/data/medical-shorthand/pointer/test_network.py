@@ -57,6 +57,8 @@ class NetworkTests(unittest.TestCase):
         for config in (n.Config(width=15), n.Config(layers=0), n.Config(context=2), n.Config(width=True)):
             with self.assertRaises(core.Invalid):
                 config.validate()
+        with self.assertRaises(core.Invalid):
+            n.initialize(n.Config(width=16, heads=16, context=2048), self.vocabulary, 117)
 
     def test_numeric_checkpoint_roundtrip_and_tamper_refusal(self):
         with tempfile.TemporaryDirectory() as directory:

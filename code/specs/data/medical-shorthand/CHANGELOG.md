@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+- Add the schema-driven byte-pointer student, local CPU training/inference,
+  exploratory silver-data feedback and sharding, specialty reader assets and
+  LLM-authored typed rulebook candidates under `pointer/`.
+- Add shared knowledge CAS execution, resource-bounded native reasoning,
+  model-free replay and immutable interpretation/rulebook revisions. Keep
+  extraction correctness, literal proof verification and clinical validation
+  distinct in records and metrics.
+- Expand lightweight CI with pointer, typed compiler, asset integrity, source
+  binding, subprocess budget and split/resume controls.
+
 - Replace dynamic registry loading with immutable teacher records read from a
   versioned JSON pin file, included in the software fingerprint. Preserve the
   original synthetic experiment's implementation tree for historical replay.

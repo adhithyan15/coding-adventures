@@ -36,6 +36,10 @@ def parameter_count(config: Config, vocabulary: dict) -> int:
     """Check an architecture's allocation budget without allocating its arrays."""
     config.validate()
     check_schema(vocabulary)
+    if config.heads * config.context * config.context > 8 * 1024 * 1024:
+        raise core.Invalid("attention allocation exceeds the deployment budget")
+    if config.context * (3 + sum(len(vocabulary[name]) for name in ATTRIBUTES)) > 2 * 1024 * 1024:
+        raise core.Invalid("output allocation exceeds the deployment budget")
     d = config.width
     return (d * (257 + config.context + 7)
             + config.layers * (4 * d + 4 * d * d + 2 * d * config.feedforward)

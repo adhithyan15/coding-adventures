@@ -15,11 +15,17 @@ from pathlib import Path
 
 def main() -> int:
     root = Path(__file__).resolve().parents[2]
-    tests = root / "code/specs/data/medical-shorthand/test_medical_adj.py"
-    return subprocess.run(
-        [sys.executable, str(tests), "CoreTests", "ModelAdapterTests"],
-        cwd=root, check=False,
-    ).returncode
+    base = root / "code/specs/data/medical-shorthand"
+    commands = [
+        [sys.executable, str(base / "test_medical_adj.py"), "CoreTests", "ModelAdapterTests"],
+        [sys.executable, "-m", "unittest", "pointer.test_contract", "pointer.test_assets.RulebookTests",
+         "pointer.test_assets.StoreTests", "pointer.test_shards", "pointer.test_binding", "pointer.test_runner",
+         "pointer.test_prepare", "pointer.test_collect"],
+    ]
+    failed = False
+    for command in commands:
+        failed |= subprocess.run(command, cwd=base, check=False).returncode != 0
+    return int(failed)
 
 
 if __name__ == "__main__":

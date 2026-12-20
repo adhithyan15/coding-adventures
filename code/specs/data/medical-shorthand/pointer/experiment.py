@@ -280,6 +280,12 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
                 "interpretation": "synthetic grouped holdout; not real clinical accuracy"}
     metadata["encoder_initialization"] = encoder or {"kind": "random"}
     metadata["selected_threshold"] = chosen
+    import resource
+    import sys
+    usage = resource.getrusage(resource.RUSAGE_SELF)
+    metadata["resources"] = {"peak_rss_bytes": usage.ru_maxrss * (1 if sys.platform == "darwin" else 1024),
+                             "process_cpu_seconds": usage.ru_utime + usage.ru_stime,
+                             "platform": sys.platform, "python": sys.version.split()[0]}
     manifest = save_student(output, parameters, config, vocabulary, metadata)
     write_files(output, {"test-predictions.json": core.canonical(examples)})
     print(json.dumps({"parameter_count": manifest["parameter_count"], "test": test_result}), flush=True)
