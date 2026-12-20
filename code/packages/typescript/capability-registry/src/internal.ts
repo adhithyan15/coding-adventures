@@ -32,6 +32,7 @@ export interface TrustedSnapshotReader {
 export interface TrustedSnapshotSource { newReader(): TrustedSnapshotReader; }
 type SourceFactory = (ownedSnapshot: Uint8Array) => TrustedSnapshotSource;
 interface ReaderRecord {
+  issuer: IssuerRecord; context?: object;
   metadata: SnapshotGrantRecord; snapshot: Uint8Array; cursor: number; eof: boolean;
   remainingBytes: number; remainingAttempts: number; pending: boolean; terminal: boolean; closed: boolean;
   provider: object; sourceRead: Function; sourceClose: Function; closePromise?: Promise<CloseOutcome>;
@@ -43,6 +44,7 @@ interface IssuerRecord {
 const issuers = new WeakMap<object, IssuerRecord>();
 const handles = new WeakMap<object, ReaderRecord>();
 const bindings = new WeakMap<object, ReaderRecord>();
+const contexts = new WeakMap<object, ReaderRecord>();
 
 function frozenRecord<T extends object>(value: T): Readonly<T> {
   return Object.freeze(Object.assign(Object.create(null), value)) as Readonly<T>;
@@ -80,6 +82,36 @@ export function verifySnapshotReadHandle(handle: unknown, expectedBinding: unkno
   if (arguments.length !== 2 || !object(handle) || !object(expectedBinding)) return undefined;
   const record = handles.get(handle);
   if (!record || bindings.get(expectedBinding) !== record || record.closed || record.terminal) return undefined;
+  return record.metadata;
+}
+
+/**
+ * A context is only an opaque identity, intentionally constructible by anyone.
+ * Trusted issuer possession plus a fresh private pair authorizes registration;
+ * no shape, property access or proxy inspection participates in this decision.
+ * Checks precede both writes, with no callback/reentrancy point between them.
+ */
+export function registerSnapshotContext(issuer: unknown, context: unknown, handle: unknown, binding: unknown): void {
+  if (arguments.length !== 4) refuse("InvalidRequest");
+  const root = object(issuer) ? issuers.get(issuer) : undefined;
+  if (!root) refuse("Denied");
+  if (!object(context)) refuse("InvalidRequest");
+  if (!object(handle) || !object(binding)) refuse("Denied");
+  const record = handles.get(handle);
+  if (!record || record.issuer !== root || bindings.get(binding) !== record) refuse("Denied");
+  if (contexts.has(context) || record.context !== undefined || record.pending || record.terminal || record.closed
+      || record.closePromise !== undefined || record.eof || record.cursor !== 0
+      || record.remainingBytes !== record.metadata.limits.reservedBytes
+      || record.remainingAttempts !== record.metadata.limits.readAttempts) refuse("Denied");
+  contexts.set(context, record);
+  record.context = context;
+}
+
+/** Read-only lookup never delegates to a caller-selected expected binding. */
+export function verifySnapshotReadContext(handle: unknown, context: unknown): SnapshotGrantRecord | undefined {
+  if (arguments.length !== 2 || !object(handle) || !object(context)) return undefined;
+  const record = handles.get(handle);
+  if (!record || contexts.get(context) !== record || record.context !== context || record.closed || record.terminal) return undefined;
   return record.metadata;
 }
 
@@ -190,7 +222,7 @@ export function createTrustedSnapshotIssuer(snapshotBytes: Uint8Array, resourceL
       actions: Object.freeze(["read"] as const), resourceLabel: root.label, origin: "sim",
       limits: frozenRecord({ readBytes: childRead, reservedBytes: childBytes, readAttempts: childAttempts }),
     });
-    const record: ReaderRecord = { metadata, snapshot: root.snapshot, cursor: 0, eof: false,
+    const record: ReaderRecord = { issuer: root, metadata, snapshot: root.snapshot, cursor: 0, eof: false,
       remainingBytes: childBytes, remainingAttempts: childAttempts, pending: false, terminal: false, closed: false,
       provider, sourceRead, sourceClose };
     const handle = makeHandle(record);
@@ -204,4 +236,6 @@ export function createTrustedSnapshotIssuer(snapshotBytes: Uint8Array, resourceL
   return authority;
 }
 Object.freeze(verifySnapshotReadHandle);
+Object.freeze(verifySnapshotReadContext);
+Object.freeze(registerSnapshotContext);
 Object.freeze(createTrustedSnapshotIssuer);
