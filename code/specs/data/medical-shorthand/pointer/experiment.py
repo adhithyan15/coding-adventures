@@ -1,0 +1,225 @@
+"""Explicit file/training adapter for the byte-pointer student.
+
+The pure network takes arrays and a schema. This boundary alone loads numeric
+weights, reads the local silver ledger, trains, and writes a versioned model.
+Training is opt-in for silver; no code labels it reviewed clinical gold.
+"""
+from __future__ import annotations
+
+import argparse
+import io
+import json
+import time
+import zipfile
+from dataclasses import asdict
+from pathlib import Path
+
+import numpy as np
+
+import core
+from model import teachers
+from runtime import read, write_files
+from . import contract as c
+from . import dataset as data
+from .clinical_specs import screen, specification
+from .network import Config, encode, forward, initialize, loss
+
+PINNED_CODE = ("contract.py", "dataset.py", "clinical_specs.py", "network.py", "experiment.py")
+
+
+def code_identity():
+    here = Path(__file__).parent
+    return {name: core.digest(read(here / name)) for name in PINNED_CODE}
+
+
+def load_bank(root: Path) -> tuple[list[dict], dict]:
+    header = json.loads(read(root / "collection.json"))
+    if header["producer"]["weights_sha256"] != teachers()["B"].sha256:
+        raise core.Invalid("unrecognized source teacher")
+    rows, pins, rejected = [], {}, 0
+    for path in sorted(root.glob("case-*.json")):
+        raw = read(path)
+        saved = json.loads(raw)
+        index = int(path.stem.removeprefix("case-"))
+        spec = specification(index, header["seed"])
+        if saved["specification"] != spec:
+            raise core.Invalid("source specification mismatch")
+        text = json.loads(saved["raw_completion"])["text"]
+        reasons = screen(text, spec["items"][0])
+        row = {"id": spec["id"], "text": text,
+               "items": [{**spec["items"][0], "start": 0, "end": len(text.encode())}],
+               "split": spec["split"], "tier": "exploratory_silver",
+               "origins": [{"id": spec["id"], "family": spec["family"]}]}
+        if (row != saved["record"] or reasons != saved["rejection_reasons"]
+                or saved["status"] != ("rejected" if reasons else "accepted_silver")):
+            raise core.Invalid("source ledger labels or acceptance status changed")
+        c.checked_record(row)
+        if reasons:
+            rejected += 1
+        else:
+            rows.append(row)
+        pins[path.name] = core.digest(raw)
+    data.check_isolation(rows)
+    return rows, {"collection_sha256": core.digest(read(root / "collection.json")), "files": pins,
+                  "accepted_silver": len(rows), "rejected": rejected,
+                  "families": {s: len({o["family"] for r in rows if r["split"] == s for o in r["origins"]})
+                               for s in ("train", "dev", "test")}}
+
+
+def save_student(root: Path, parameters: dict, config: Config, vocabulary: dict, metadata: dict):
+    root.mkdir(parents=True, exist_ok=False, mode=0o700)
+    buffer = io.BytesIO()
+    np.savez(buffer, **{k: np.asarray(v, np.float32) for k, v in parameters.items()})
+    weights = buffer.getvalue()
+    manifest = {"version": 1, "architecture": "byte-transformer-factorized-bio",
+                "config": asdict(config), "schema": vocabulary, "weights_sha256": core.digest(weights),
+                "parameter_count": sum(v.size for v in parameters.values()), "training": metadata}
+    write_files(root, {"weights.npz": weights, "manifest.json": core.canonical(manifest)})
+    return manifest
+
+
+def load_student(root: Path) -> tuple[dict, Config, dict, dict]:
+    manifest = json.loads(read(root / "manifest.json"))
+    if (manifest.get("version") != 1 or manifest.get("architecture") != "byte-transformer-factorized-bio"
+            or set(manifest) != {"version", "architecture", "config", "schema", "weights_sha256", "parameter_count", "training"}):
+        raise core.Invalid("unsupported student manifest")
+    config = Config(**manifest["config"])
+    config.validate()
+    vocabulary = manifest["schema"]
+    c.check_schema(vocabulary)
+    raw = read(root / "weights.npz")
+    if core.digest(raw) != manifest["weights_sha256"]:
+        raise core.Invalid("student weights changed")
+    # Inspect archive sizes BEFORE NumPy allocates arrays from untrusted headers.
+    with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+        if sum(x.file_size for x in archive.infolist()) > 32 * 1024 * 1024:
+            raise core.Invalid("expanded numeric archive exceeds limit")
+    expected = initialize(config, vocabulary, 0)
+    with np.load(io.BytesIO(raw), allow_pickle=False) as archive:
+        if set(archive.files) != set(expected):
+            raise core.Invalid("student parameter keys differ")
+        result = {}
+        for name, template in expected.items():
+            value = archive[name]
+            if value.shape != template.shape or value.dtype != np.float32 or not np.isfinite(value).all():
+                raise core.Invalid("student parameter shape/type/value differs")
+            result[name] = value
+    if sum(v.size for v in result.values()) != manifest["parameter_count"]:
+        raise core.Invalid("student parameter count differs")
+    return result, config, vocabulary, manifest
+
+
+def extract(parameters: dict, config: Config, vocabulary: dict, source: bytes, threshold: float):
+    if not 1 <= len(source) <= config.context:
+        raise core.Invalid("source exceeds student context; no silent truncation")
+    source.decode()
+    x = np.full((1, config.context), 256, np.int32)
+    x[0, :len(source)] = np.frombuffer(source, np.uint8)
+    logits = {k: v[0, :len(source)].tolist() for k, v in forward(parameters, x, config).items()}
+    return c.decode(source, logits, vocabulary, threshold)
+
+
+def evaluate(parameters, config, vocabulary, records, threshold=0.0):
+    totals = {"gold": 0, "predicted": 0, "correct": 0, "exact": 0, "complete": 0, "byte_valid": 0}
+    examples = []
+    started = time.perf_counter()
+    for row in records:
+        prediction, withheld = extract(parameters, config, vocabulary, row["text"].encode(), threshold)
+        score = c.scores(row["text"].encode(), row["items"], prediction)
+        for key in totals:
+            totals[key] += score[key]
+        examples.append({"record": row, "prediction": prediction, "withheld": withheld, "score": score})
+    precision = totals["correct"] / max(1, totals["predicted"])
+    recall = totals["correct"] / max(1, totals["gold"])
+    return {**totals, "records": len(records), "precision": precision, "recall": recall,
+            "f1": 2 * precision * recall / max(1e-12, precision + recall),
+            "exact_record_accuracy": totals["exact"] / max(1, len(records)), "threshold": threshold,
+            "seconds": time.perf_counter() - started}, examples
+
+
+def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batch_size=12,
+          seed=117, train_examples=4096, eval_examples=128, config=Config()):
+    if not allow_silver:
+        raise core.Invalid("exploratory silver requires explicit --allow-silver; this is not reviewed gold")
+    if (not 1 <= steps <= 1000000 or not 1 <= batch_size <= 256 or not 1 <= train_examples <= 100000000
+            or not 1 <= eval_examples <= 2048):
+        raise core.Invalid("training settings exceed limits")
+    config.validate()
+    rows, bank_identity = load_bank(bank_root)
+    code = code_identity()
+    vocabulary = c.schema([r for r in rows if r["split"] == "train"])
+    # A virtual composition pool can contain millions of records while only one
+    # batch is materialized. Its size is not a count of independent sources.
+    dev = [data.compose(rows, "dev", i, seed, config.context) for i in range(eval_examples)]
+    test = [data.compose(rows, "test", i, seed, config.context) for i in range(eval_examples)]
+    data.check_isolation(dev + test)
+    heldout_texts = {" ".join(r["text"].casefold().split()) for r in dev + test}
+    import jax
+    import jax.numpy as jnp
+    import optax
+    parameters = {k: jnp.asarray(v) for k, v in initialize(config, vocabulary, seed).items()}
+    optimizer = optax.chain(optax.clip_by_global_norm(1.0), optax.adamw(4e-4, weight_decay=0.01))
+    state = optimizer.init(parameters)
+    @jax.jit
+    def update(parameters, state, bx, by):
+        value, gradients = jax.value_and_grad(lambda p: loss(p, bx, by, config, jnp))(parameters)
+        updates, state = optimizer.update(gradients, state, parameters)
+        return optax.apply_updates(parameters, updates), state, value
+    rng = np.random.default_rng(seed + 1000)
+    import hashlib
+    batch_hash = hashlib.sha256()
+    started = time.perf_counter()
+    losses = []
+    for index in range(steps):
+        selection = rng.integers(train_examples, size=batch_size)
+        batch = [data.compose(rows, "train", int(i), seed, config.context) for i in selection]
+        if any(" ".join(r["text"].casefold().split()) in heldout_texts for r in batch):
+            raise core.Invalid("composition text overlaps a held-out record")
+        encoded = [encode(r, vocabulary, config) for r in batch]
+        bx = np.stack([r[0] for r in encoded])
+        by = {k: np.stack([r[1][k] for r in encoded]) for k in ("bio", *c.ATTRIBUTES)}
+        batch_hash.update(bx.tobytes())
+        for key in sorted(by):
+            batch_hash.update(key.encode() + by[key].tobytes())
+        parameters, state, value = update(parameters, state, bx, by)
+        if (index + 1) % 100 == 0 or index + 1 == steps:
+            log = {"step": index + 1, "loss": float(value), "seconds": time.perf_counter() - started}
+            losses.append(log)
+            print(json.dumps(log), flush=True)
+    parameters = {k: np.asarray(v) for k, v in parameters.items()}
+    # Pick abstention on dev only, then evaluate the test set once at that choice.
+    dev_results = [evaluate(parameters, config, vocabulary, dev, t)[0] for t in (0.0, 0.5, 0.7)]
+    chosen = max(dev_results, key=lambda r: (r["f1"], r["precision"], r["threshold"]))["threshold"]
+    test_result, examples = evaluate(parameters, config, vocabulary, test, chosen)
+    if code_identity() != code or load_bank(bank_root)[1] != bank_identity:
+        raise core.Invalid("training software or source ledger changed during run")
+    metadata = {"tier": "exploratory_silver", "seed": seed, "steps": steps, "batch_size": batch_size,
+                "virtual_train_compositions": train_examples, "batch_records_seen": steps * batch_size,
+                "distinct_training_texts": "not measured; compositions are not independent sources",
+                "bank": bank_identity, "code": code, "batches_sha256": batch_hash.hexdigest(),
+                "losses": losses, "runtime": {"numpy": np.__version__, "jax": jax.__version__, "optax": optax.__version__},
+                "devices": [str(d) for d in jax.devices()], "dev": dev_results, "test": test_result,
+                "interpretation": "synthetic grouped holdout; not real clinical accuracy"}
+    manifest = save_student(output, parameters, config, vocabulary, metadata)
+    write_files(output, {"test-predictions.json": core.canonical(examples)})
+    print(json.dumps({"parameter_count": manifest["parameter_count"], "test": test_result}), flush=True)
+    return manifest
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("bank", type=Path)
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--allow-silver", action="store_true")
+    parser.add_argument("--steps", type=int, default=1000)
+    parser.add_argument("--train-examples", type=int, default=4096)
+    parser.add_argument("--eval-examples", type=int, default=128)
+    parser.add_argument("--batch-size", type=int, default=12)
+    parser.add_argument("--seed", type=int, default=117)
+    parser.add_argument("--width", type=int, default=96)
+    parser.add_argument("--context", type=int, default=256)
+    args = vars(parser.parse_args())
+    args["bank_root"] = args.pop("bank")
+    width, context = args.pop("width"), args.pop("context")
+    args["config"] = Config(width=width, context=context, feedforward=width * 3)
+    train(**args)

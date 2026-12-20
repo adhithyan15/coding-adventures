@@ -1,0 +1,118 @@
+"""A bounded typed rulebook IR, with byte-grounded deterministic ADJ lowering.
+
+This compiler knows nothing about antibiotics or medicine. The assets declare
+their predicates. Positive Datalog over atoms is this version's deliberately
+small executable interface; quantities, arithmetic and default negation require
+a future typed extension, not arbitrary strings smuggled into a program.
+"""
+from __future__ import annotations
+
+import re
+
+import core
+
+VARIABLE = re.compile(r"\$[A-Z][A-Za-z0-9_]{0,39}\Z")
+RESERVED = {"finding": 6, "asked": 4, "uninterpreted": 1, "needs_clarification": 5,
+            "open_question": 4, "needs_review": 1}
+
+
+def relation(value: object, signatures: dict, *, ground=False, prefix="") -> str:
+    if not isinstance(value, dict) or set(value) != {"predicate", "args"}:
+        raise core.Invalid("relation must contain predicate and args")
+    name, args = value["predicate"], value["args"]
+    if not isinstance(name, str) or name not in signatures or not isinstance(args, list) or len(args) != signatures[name]:
+        raise core.Invalid("relation differs from declared signature")
+    for term in args:
+        if not isinstance(term, str) or not (core.ATOM.fullmatch(term) or (not ground and VARIABLE.fullmatch(term))):
+            raise core.Invalid("only typed atoms and safe variables are supported")
+    return (name if name in RESERVED else prefix + name) + "(" + ", ".join(args) + ")"
+
+
+def variables(value: dict) -> set[str]:
+    return {x for x in value["args"] if VARIABLE.fullmatch(x)}
+
+
+def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
+    expected = {"name", "specialty", "revision", "applicability", "signatures", "rules", "queries"}
+    if not isinstance(spec, dict) or set(spec) not in (expected, expected | {"vocabulary"}):
+        raise core.Invalid("unsupported rulebook specification")
+    vocabulary = spec.get("vocabulary")
+    if vocabulary is not None:
+        from .contract import check_schema
+        check_schema(vocabulary)
+    for key in ("name", "specialty", "revision"):
+        if not isinstance(spec[key], str) or not core.ATOM.fullmatch(spec[key]):
+            raise core.Invalid(f"invalid rulebook {key}")
+    applicability = spec["applicability"]
+    if (not isinstance(applicability, dict) or set(applicability) != {"population", "jurisdiction", "source_date", "limitations"}
+            or any(not isinstance(v, str) or not 1 <= len(v.encode()) <= 4096 for v in applicability.values())):
+        raise core.Invalid("explicit applicability metadata is required")
+    signatures = spec["signatures"]
+    if not isinstance(signatures, dict) or not 1 <= len(signatures) <= 128:
+        raise core.Invalid("invalid relation signatures")
+    for name, arity in signatures.items():
+        if (not isinstance(name, str) or not core.ATOM.fullmatch(name) or type(arity) is not int or not 1 <= arity <= 16
+                or (name in RESERVED and RESERVED[name] != arity)):
+            raise core.Invalid("invalid or conflicting signature")
+    signatures = RESERVED | signatures
+    prefix = spec["name"] + "__"
+    if any(len(prefix + name) > 80 for name in signatures if name not in RESERVED):
+        raise core.Invalid("namespaced relation exceeds atom limit")
+    if (not isinstance(sources, dict) or not 1 <= len(sources) <= 32
+            or any(not core.ATOM.fullmatch(name) or not isinstance(raw, bytes) or not 1 <= len(raw) <= core.MAX_NOTE
+                   for name, raw in sources.items())):
+        raise core.Invalid("invalid source asset")
+    for raw in sources.values():
+        raw.decode()
+    rules, queries = spec["rules"], spec["queries"]
+    if not isinstance(rules, list) or not 1 <= len(rules) <= 256 or not isinstance(queries, list) or not 1 <= len(queries) <= 32:
+        raise core.Invalid("bounded rules and queries are required")
+    lines = []
+    for rule in rules:
+        if not isinstance(rule, dict) or set(rule) != {"head", "when", "support"}:
+            raise core.Invalid("rule needs head, when and support")
+        head = relation(rule["head"], signatures, prefix=prefix)
+        if rule["head"]["predicate"] in RESERVED:
+            raise core.Invalid("assets cannot manufacture case findings or override workflow predicates")
+        body = rule["when"]
+        if not isinstance(body, list) or len(body) > 8:
+            raise core.Invalid("rule body exceeds positive-Datalog interface")
+        terms = [relation(term, signatures, prefix=prefix) for term in body]
+        if vocabulary is not None:
+            for term in body:
+                fields = (("subject", "predicate", "value", "polarity", "certainty", "time") if term["predicate"] == "finding"
+                          else ("subject", "predicate", "value", "time") if term["predicate"] == "asked" else ())
+                for field, value in zip(fields, term["args"]):
+                    if not VARIABLE.fullmatch(value) and value not in vocabulary[field]:
+                        raise core.Invalid("rule finding term is outside the shared reader vocabulary")
+        bound = set().union(*(variables(term) for term in body))
+        if not variables(rule["head"]) <= bound:
+            raise core.Invalid("unbound rule head variable")
+        support = rule["support"]
+        if (not isinstance(support, dict) or set(support) != {"source", "quote", "occurrence"}
+                or support["source"] not in sources):
+            raise core.Invalid("rule source is absent")
+        span = core.anchor(sources[support["source"]], support["quote"], support["occurrence"])
+        citation = core.citation(span, spec["name"] + ":" + support["source"], "authoritative")
+        if terms:
+            lines.append(f"rule {{ head: {head}\n    when: {', '.join(terms)}\n    {citation}\n}}")
+        else:
+            if variables(rule["head"]):
+                raise core.Invalid("ground rulebook fact required")
+            lines.append(f"relate {head}\n    {citation}")
+    for query in queries:
+        lines.append("? " + relation(query, signatures, prefix=prefix))
+    return ("\n".join(lines) + "\n").encode()
+
+
+def program(spec: dict, sources: dict[str, bytes], interpreted: dict) -> bytes:
+    # Case interpretation is always validated by the caller against its source.
+    # The core adds both explicit gaps and questions with no inferred polarity.
+    return core.emit(interpreted) + compile_spec(spec, sources)
+
+
+def compiler_pair(source: bytes, completion: dict, spec: dict, sources: dict[str, bytes]) -> dict:
+    interpreted = core.validate(source, completion)
+    return {"input": interpreted, "rulebook_spec_sha256": core.digest(core.canonical(spec)),
+            "output_adj": program(spec, sources, interpreted).decode(),
+            "producer": "deterministic_typed_compiler", "clinical_validation": "not_established"}
