@@ -208,7 +208,9 @@ def evaluate(parameters, config, vocabulary, records, threshold=0.0):
 
 
 def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batch_size=12,
-          seed=117, train_examples=4096, eval_examples=128, config=Config(), adj106_encoder: Path | None = None):
+          seed=117, train_examples=4096, eval_examples=128, config=Config(), adj106_encoder: Path | None = None,
+          initial_student: Path | None = None, encoder_update_scale: float | None = None,
+          checkpoint_dir: Path | None = None, checkpoint_every=500):
     code = check_loaded_code()
     if not allow_silver:
         raise core.Invalid("exploratory silver requires explicit --allow-silver; this is not reviewed gold")
@@ -216,8 +218,22 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
             or not 1 <= eval_examples <= 2048):
         raise core.Invalid("training settings exceed limits")
     config.validate()
+    if adj106_encoder is not None and initial_student is not None:
+        raise core.Invalid("choose either a legacy encoder or an existing student")
+    if encoder_update_scale is not None and not 0 <= encoder_update_scale <= 1:
+        raise core.Invalid("encoder update scale must be in [0,1]")
+    if not 1 <= checkpoint_every <= 1000000:
+        raise core.Invalid("invalid checkpoint cadence")
+    if checkpoint_dir is not None and (checkpoint_dir.resolve().is_relative_to(output.resolve())
+                                       or output.resolve().is_relative_to(checkpoint_dir.resolve())):
+        raise core.Invalid("checkpoint directory and final model must be separate")
     rows, bank_identity = load_bank(bank_root)
     vocabulary = c.schema([r for r in rows if r["split"] == "train"])
+    previous = None
+    if initial_student is not None:
+        previous = load_student(initial_student)
+        vocabulary = {name: sorted(set(vocabulary[name]) | set(previous[2][name])) for name in c.ATTRIBUTES}
+        c.check_schema(vocabulary)
     # A virtual composition pool can contain millions of records while only one
     # batch is materialized. Its size is not a count of independent sources.
     dev = [data.compose(rows, "dev", i, seed, config.context) for i in range(eval_examples)]
@@ -232,6 +248,14 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
     if adj106_encoder is not None:
         from .warmstart import transfer
         parameters, encoder = transfer(parameters, config, adj106_encoder)
+    if previous is not None:
+        from .warmstart import carry_forward
+        parameters = carry_forward(parameters, config, vocabulary, previous[0], previous[1], previous[2])
+        encoder = {"kind": "student_update", "parent_weights_sha256": previous[3]["weights_sha256"],
+                   "parent_manifest_sha256": core.digest(read(initial_student / "manifest.json")),
+                   "optimizer_state": "new AdamW state; not an exact interrupted-run resume", "encoder_update_scale": 1.0}
+    if encoder is not None and encoder_update_scale is not None:
+        encoder["encoder_update_scale"] = encoder_update_scale
     parameters = {k: jnp.asarray(v) for k, v in parameters.items()}
     optimizer = optax.chain(optax.clip_by_global_norm(1.0), optax.adamw(4e-4, weight_decay=0.01))
     state = optimizer.init(parameters)
@@ -241,7 +265,7 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
         updates, state = optimizer.update(gradients, state, parameters)
         if encoder is not None:
             heads = {name + suffix for name in ("bio", *c.ATTRIBUTES) for suffix in ("_w", "_b")}
-            updates = {k: update * (1.0 if k in heads else 0.1) for k, update in updates.items()}
+            updates = {k: update * (1.0 if k in heads else encoder["encoder_update_scale"]) for k, update in updates.items()}
         return optax.apply_updates(parameters, updates), state, value
     rng = np.random.default_rng(seed + 1000)
     import hashlib
@@ -264,6 +288,13 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
             log = {"step": index + 1, "loss": float(value), "seconds": time.perf_counter() - started}
             losses.append(log)
             print(json.dumps(log), flush=True)
+        if checkpoint_dir is not None and (index + 1) % checkpoint_every == 0:
+            if code_identity() != code or load_bank(bank_root)[1] != bank_identity:
+                raise core.Invalid("training source changed before checkpoint publication")
+            save_student(checkpoint_dir / f"step-{index + 1:09d}", parameters, config, vocabulary,
+                         {"tier": "exploratory_silver", "seed": seed, "steps": index + 1, "bank": bank_identity,
+                          "code": code, "batches_sha256": batch_hash.hexdigest(), "initialization": encoder,
+                          "optimizer_state": "not saved; --initial-student starts a new optimizer", "evaluation": "not yet evaluated"})
     parameters = {k: np.asarray(v) for k, v in parameters.items()}
     # Pick abstention on dev only, then evaluate the test set once at that choice.
     dev_results = [evaluate(parameters, config, vocabulary, dev, t)[0] for t in (0.0, 0.5, 0.7)]
@@ -304,12 +335,27 @@ if __name__ == "__main__":
     parser.add_argument("--eval-examples", type=int, default=128)
     parser.add_argument("--batch-size", type=int, default=12)
     parser.add_argument("--seed", type=int, default=117)
-    parser.add_argument("--width", type=int, default=96)
-    parser.add_argument("--context", type=int, default=256)
-    parser.add_argument("--adj106-encoder", type=Path)
+    parser.add_argument("--width", type=int)
+    parser.add_argument("--context", type=int)
+    initialization = parser.add_mutually_exclusive_group()
+    initialization.add_argument("--adj106-encoder", type=Path)
+    initialization.add_argument("--initial-student", type=Path)
+    parser.add_argument("--encoder-update-scale", type=float)
+    parser.add_argument("--checkpoint-dir", type=Path)
+    parser.add_argument("--checkpoint-every", type=int, default=500)
     args = vars(parser.parse_args())
     args["bank_root"] = args.pop("bank")
     width, context = args.pop("width"), args.pop("context")
-    args["config"] = (Config(width=128, layers=3, heads=4, feedforward=512, context=context, feedforward_bias=True)
-                      if args.get("adj106_encoder") else Config(width=width, context=context, feedforward=width * 3))
+    if args.get("initial_student"):
+        existing = load_student(args["initial_student"])[1]
+        if (width is not None and width != existing.width) or (context is not None and context != existing.context):
+            raise core.Invalid("requested dimensions differ from the initial student")
+        args["config"] = existing
+    elif args.get("adj106_encoder"):
+        if width is not None and width != 128:
+            raise core.Invalid("ADJ106 encoder width must be 128")
+        args["config"] = Config(width=128, layers=3, heads=4, feedforward=512, context=context or 256, feedforward_bias=True)
+    else:
+        width = width or 96
+        args["config"] = Config(width=width, context=context or 256, feedforward=width * 3)
     train(**args)

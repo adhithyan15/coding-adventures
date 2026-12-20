@@ -13,6 +13,7 @@ import numpy as np
 import core
 from runtime import read
 from .network import Config
+from .contract import ATTRIBUTES, check_schema
 
 SHA256 = "f46bfc3c97c0f32d0df4c47a37a76f4721310f8c1686b14222a3604c8de6470d"
 
@@ -45,3 +46,27 @@ def transfer(parameters: dict, config: Config, checkpoint: Path) -> tuple[dict, 
                     "copied_parameters": sum(result[k].size for k in mapping),
                     "label_heads": "new randomly initialized factorized heads", "encoder_update_scale": 0.1,
                     "source_data_lineage": "existing ADJ106 training metadata; not new medical pretraining"}
+
+
+def carry_forward(parameters: dict, config: Config, vocabulary: dict,
+                  old: dict, old_config: Config, old_vocabulary: dict) -> dict:
+    """Preserve existing parameters/label columns when a local schema grows."""
+    if config != old_config:
+        raise core.Invalid("student update requires a compatible encoder architecture")
+    check_schema(vocabulary)
+    check_schema(old_vocabulary)
+    heads = {name + suffix for name in ("bio", *ATTRIBUTES) for suffix in ("_w", "_b")}
+    result = {key: value.copy() for key, value in parameters.items()}
+    for key in result:
+        if key not in heads or key.startswith("bio_"):
+            if result[key].shape != old[key].shape:
+                raise core.Invalid("student update tensor shape differs")
+            result[key] = old[key].copy()
+    for name in ATTRIBUTES:
+        if not set(old_vocabulary[name]) <= set(vocabulary[name]):
+            raise core.Invalid("student update would silently remove old labels")
+        for previous, label in enumerate(old_vocabulary[name]):
+            current = vocabulary[name].index(label)
+            result[name + "_w"][:, current] = old[name + "_w"][:, previous]
+            result[name + "_b"][current] = old[name + "_b"][previous]
+    return result

@@ -144,6 +144,17 @@ class NetworkTests(unittest.TestCase):
         with self.assertRaises(core.Invalid):
             transfer(self.parameters, self.config, checkpoint)
 
+    def test_local_update_preserves_encoder_and_remaps_existing_label_columns(self):
+        from .warmstart import carry_forward
+        vocabulary = {**self.vocabulary, "value": ["anemia", "chest_pain"]}
+        fresh = n.initialize(self.config, vocabulary, 118)
+        updated = carry_forward(fresh, self.config, vocabulary, self.parameters, self.config, self.vocabulary)
+        np.testing.assert_array_equal(updated["token"], self.parameters["token"])
+        np.testing.assert_array_equal(updated["value_w"][:, 1], self.parameters["value_w"][:, 0])
+        np.testing.assert_array_equal(updated["value_w"][:, 0], fresh["value_w"][:, 0])
+        with self.assertRaises(core.Invalid):
+            carry_forward(fresh, n.Config(), vocabulary, self.parameters, self.config, self.vocabulary)
+
 
 if __name__ == "__main__":
     unittest.main()
