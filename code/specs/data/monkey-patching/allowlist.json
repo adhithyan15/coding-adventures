@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "category_caps": {
-    "tracked-follow-up": 710,
+    "tracked-follow-up": 709,
     "negative-control": 8,
     "pattern-data": 56,
     "host-boundary": 2
@@ -1823,13 +1823,6 @@
     {
       "key": "code/packages/rust/logic-gates/tests/decoder_width.rs::RS1",
       "count": 2,
-      "category": "tracked-follow-up",
-      "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/rust/logic-gates/tests/generated/warrant_evidence.rs::RS1",
-      "count": 1,
       "category": "tracked-follow-up",
       "reason": "RS1 seed (CI-S16 phase 1): mutates the process environment or hooks the panic/C library; pass an environment map in (R4).",
       "reference": "unfiled"
