@@ -79,3 +79,10 @@ Twig expressions or all i64 values.
 No syntax is added. The domain is deliberately finite and does not establish a
 general all-i64 proof. Existing checker APIs remain the source of actual
 program observations; the Warrant model does not replace the checker.
+
+## Diagnostic locations
+
+A return-obligation diagnostic uses the original final expression position supplied
+by the parser, including compound expressions and non-integer literals. Unsupported
+return evidence remains Unknown; retaining its location does not admit new proof
+cases, propagate call results or insert runtime guards.
