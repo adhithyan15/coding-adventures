@@ -29,6 +29,9 @@ python3 -m unittest -q test_medical_adj
 Orchestration and replay use the Python standard library. Native integration
 tests require the built binaries; they never silently skip missing tools.
 `--cli` and `--verify` before the subcommand select other local executables.
+The pure contract/model-adapter tests are also registered in portfolio CI via
+`code/scripts/check_medical_shorthand.py`; that lightweight selection does not
+claim to run the separate native integration suite.
 
 ```sh
 # Explicit infrastructure fixture: no model loaded or called.

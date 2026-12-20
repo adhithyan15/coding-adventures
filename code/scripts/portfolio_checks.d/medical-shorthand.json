@@ -1,0 +1,4 @@
+{
+  "description": "Medical shorthand pure extraction contract: exact UTF-8 anchors, uncertainty/question separation, scenario-family splits and bounded local model validation feedback; full CPU integration is checked separately with built ADJ binaries.",
+  "commands": [["code/scripts/check_medical_shorthand.py"]]
+}
