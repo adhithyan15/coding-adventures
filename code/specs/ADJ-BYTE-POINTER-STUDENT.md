@@ -53,6 +53,30 @@ not a substitute for independently adjudicated real clinical text.
 
 ## MYCIN / reusable rulebook boundary
 
+The runtime is domain-neutral: medical specialties are installed asset packages,
+not branches in its evaluator. LLM-authored candidate rulebooks are first-class
+assets. A bounded typed-rule intermediate representation supplies relation
+signatures, safe variables, rule bodies and exact source warrants. Deterministic
+lowering produces ADJ; a model cannot inject executable host commands or arbitrary
+ADJ strings. Package applicability and validation status are explicit. Candidate
+packages require an explicit research override for execution; they do not
+silently become reviewed clinical knowledge.
+
+This first asset language is positive Datalog over atoms, with explicit finding
+polarity/time/certainty. It does not yet model medical quantities, unit arithmetic,
+default negation, guideline precedence or arbitrary ADJ computations. Unsupported
+programs fail rather than pretending these features were checked. A future second
+small model can propose typed computation plans; direct fact/query lowering is
+deterministic and already supplies correct training pairs for that narrower task.
+Do not imply that a second neural model was trained in this implementation.
+
+Case records reference immutable package versions and retain the original reader
+interpretation. A case-scoped interpretation correction can be replayed immediately;
+an immutable correction record can later supply a regression example. Retraining
+can affect other cases and therefore requires full evaluation. Do not claim that
+successful-proof leaves capture negative dependencies or establish complete
+cross-case invalidation; that experiment remains separately specified.
+
 Reuse the existing antibiotic contraindication and dose-cap assets unchanged.
 Only supported current, certain, affirmed patient findings can become active
 contexts/risks. Family, historical, denied, uncertain and questioned findings
