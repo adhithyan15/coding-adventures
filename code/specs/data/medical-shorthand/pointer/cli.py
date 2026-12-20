@@ -107,4 +107,6 @@ def main(argv=None):
 
 
 if __name__ == "__main__":
+    from .limits import disable_core_dumps
+    disable_core_dumps()
     print(json.dumps(main(), sort_keys=True, indent=2))

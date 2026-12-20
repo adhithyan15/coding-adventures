@@ -13,11 +13,16 @@ import os
 import sys
 
 
+def disable_core_dumps():
+    import resource
+    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+
+
 def apply_limits(memory_mib: int, cpu_seconds: int):
     import resource
     resource.setrlimit(resource.RLIMIT_AS, (memory_mib * 1024 * 1024,) * 2)
     resource.setrlimit(resource.RLIMIT_CPU, (cpu_seconds,) * 2)
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    disable_core_dumps()
     resource.setrlimit(resource.RLIMIT_NOFILE, (64, 64))
 
 

@@ -18,17 +18,25 @@ from .collect import PROMPT
 from .contract import checked_record
 from .experiment import load_bank
 
-FILES = ("repair.py", "clinical_specs.py", "contract.py", "experiment.py", "network.py", "dataset.py", "warmstart.py")
+FILES = ("repair.py", "collect.py", "clinical_specs.py", "contract.py", "experiment.py", "network.py", "dataset.py", "warmstart.py", "model_assets.py")
+
+
+def source_paths():
+    here = Path(__file__).parent
+    return ({name: here / name for name in FILES}
+            | {"parent_" + name: here.parent / name for name in ("core.py", "runtime.py", "model.py", "teacher_pins.json")})
 
 
 def implementation():
-    return {name: core.digest(read(Path(__file__).with_name(name))) for name in FILES}
+    return {name: core.digest(read(path)) for name, path in source_paths().items()}
 
 
 LOADED_CODE = implementation()
 
 
 def repair(parent: Path, output: Path, weights: Path, threads=4, producer_factory=LocalModel):
+    if output.resolve().is_relative_to(parent.resolve()) or parent.resolve().is_relative_to(output.resolve()):
+        raise core.Invalid("repair output must be separate from the parent ledger")
     if implementation() != LOADED_CODE:
         raise core.Invalid("repair implementation changed")
     _, original_identity = load_bank(parent)
@@ -45,14 +53,32 @@ def repair(parent: Path, output: Path, weights: Path, threads=4, producer_factor
             raise core.Invalid("repair resume identity differs")
     else:
         output.mkdir(parents=True, mode=0o700)
-        copies = {"collection.json": core.canonical(header), "parent/collection.json": header_raw}
-        for name, digest in original_identity["files"].items():
-            raw = read(parent / name)
-            if core.digest(raw) != digest:
-                raise core.Invalid("parent ledger changed")
-            copies["parent/" + name] = raw
-        copies.update({"software/" + name: read(Path(__file__).with_name(name)) for name in FILES})
-        write_files(output, copies)
+        write_files(output, {"collection.json": core.canonical(header)})
+    def preserve(source, prefix, depth=0):
+        if depth > 8 or source.is_symlink():
+            raise core.Invalid("invalid parent archive")
+        paths = [source / "collection.json", *sorted(source.glob("case-*.json"))]
+        paths += sorted((source / "software").glob("*.py"))
+        for path in paths:
+            name = prefix + path.relative_to(source).as_posix()
+            raw = read(path)
+            destination = output / name
+            if destination.exists():
+                if read(destination) != raw:
+                    raise core.Invalid("preserved parent archive changed")
+            else:
+                write_files(output, {name: raw})
+        if (source / "parent").exists():
+            preserve(source / "parent", prefix + "parent/", depth + 1)
+    preserve(parent, "parent/")
+    for name, path in source_paths().items():
+        destination = output / "software" / name
+        raw = read(path)
+        if destination.exists():
+            if read(destination) != raw:
+                raise core.Invalid("repair software snapshot changed")
+        else:
+            write_files(output, {"software/" + name: raw})
     current_collection = core.digest(core.canonical(header))
     counts = {"accepted_silver": 0, "rejected": 0, "new_calls": 0}
     for name in sorted(original_identity["files"]):
@@ -76,10 +102,10 @@ def repair(parent: Path, output: Path, weights: Path, threads=4, producer_factor
                 payload = {**spec, "previous_rendering": text, "validation_errors": reasons,
                            "request": "Return a new clause that explicitly preserves every requested qualifier."}
                 try:
+                    counts["new_calls"] += 1
                     response = model.complete(PROMPT, json.dumps(payload, sort_keys=True),
                                                {"type": "object", "properties": {"text": {"type": "string"}},
                                                 "required": ["text"], "additionalProperties": False}, 180)
-                    counts["new_calls"] += 1
                 except (core.Invalid, ValueError) as error:
                     request_errors.append({"reason": str(error), "raw_completion_returned": False})
                     break
@@ -112,6 +138,8 @@ def repair(parent: Path, output: Path, weights: Path, threads=4, producer_factor
 
 
 if __name__ == "__main__":
+    from .limits import disable_core_dumps
+    disable_core_dumps()
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("parent", "output", "weights"):
         parser.add_argument(name, type=Path)

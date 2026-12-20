@@ -23,20 +23,38 @@ make possibility explicit. Do not add findings. Return only JSON with key text.
 """
 
 
-def collect(root: Path, weights: Path, count: int, seed: int, threads: int):
+def source_paths():
+    here = Path(__file__).parent
+    return ({name: here / name for name in ("collect.py", "clinical_specs.py", "contract.py", "dataset.py")}
+            | {"parent_" + name: here.parent / name for name in ("core.py", "runtime.py", "model.py", "teacher_pins.json")})
+
+
+def implementation():
+    return {name: core.digest(read(path)) for name, path in source_paths().items()}
+
+
+LOADED_CODE = implementation()
+
+
+def collect(root: Path, weights: Path, count: int, seed: int, threads: int, producer_factory=LocalModel, report=print):
+    if implementation() != LOADED_CODE:
+        raise core.Invalid("loaded collector changed")
     if not 1 <= count <= 100000:
         raise core.Invalid("collection count must be 1..100000")
     root.mkdir(parents=True, exist_ok=True, mode=0o700)
-    producer = LocalModel(weights, "B", threads)
+    producer = producer_factory(weights, "B", threads)
+    if implementation() != LOADED_CODE:
+        raise core.Invalid("collector changed during model loading")
     identity = {"producer": producer.metadata, "seed": seed, "prompt_sha256": core.digest(PROMPT.encode()),
-                "collector_sha256": core.digest(read(Path(__file__))),
-                "specification_sha256": core.digest(read(Path(__file__).with_name("clinical_specs.py")))}
+                "collector_sha256": LOADED_CODE["collect.py"], "implementation": LOADED_CODE,
+                "specification_sha256": LOADED_CODE["clinical_specs.py"]}
     header = root / "collection.json"
     if header.exists():
         if read(header) != core.canonical(identity):
             raise core.Invalid("collection identity changed; use a new directory")
     else:
-        write_files(root, {"collection.json": core.canonical(identity)})
+        write_files(root, {"collection.json": core.canonical(identity),
+                           **{"software/" + name: read(path) for name, path in source_paths().items()}})
     counts = {"accepted_silver": 0, "rejected": 0}
     for index in range(count):
         spec = specification(index, seed)
@@ -47,9 +65,18 @@ def collect(root: Path, weights: Path, count: int, seed: int, threads: int):
             if saved["specification"] != spec:
                 raise core.Invalid("resume specification mismatch")
         else:
-            raw = producer.complete(PROMPT, json.dumps(spec, sort_keys=True),
-                                    {"type": "object", "properties": {"text": {"type": "string"}},
-                                     "required": ["text"], "additionalProperties": False}, 180)
+            request_path = root / "requests" / name
+            if request_path.exists():
+                request = json.loads(read(request_path))
+                if request["specification"] != spec or request["collection_sha256"] != core.digest(core.canonical(identity)):
+                    raise core.Invalid("cached rendering request differs")
+                raw = request["raw_completion"]
+            else:
+                raw = producer.complete(PROMPT, json.dumps(spec, sort_keys=True),
+                                        {"type": "object", "properties": {"text": {"type": "string"}},
+                                         "required": ["text"], "additionalProperties": False}, 180)
+                write_files(root, {"requests/" + name: core.canonical({"specification": spec, "raw_completion": raw,
+                                  "collection_sha256": core.digest(core.canonical(identity))})})
             obj = json.loads(raw)
             text = core.text(obj["text"], "rendered clause", 1024)
             reasons = screen(text, spec["items"][0])
@@ -59,14 +86,18 @@ def collect(root: Path, weights: Path, count: int, seed: int, threads: int):
             checked_record(row)
             saved = {"specification": spec, "raw_completion": raw, "rejection_reasons": reasons,
                      "status": "rejected" if reasons else "accepted_silver", "record": row}
+            if implementation() != LOADED_CODE:
+                raise core.Invalid("collector implementation changed during rendering")
             write_files(root, {name: core.canonical(saved)})
         counts[saved["status"]] += 1
         if (index + 1) % 16 == 0 or index + 1 == count:
-            print(json.dumps({"completed": index + 1, **counts}), flush=True)
+            report(json.dumps({"completed": index + 1, **counts}))
     return counts
 
 
 if __name__ == "__main__":
+    from .limits import disable_core_dumps
+    disable_core_dumps()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
     parser.add_argument("weights", type=Path)

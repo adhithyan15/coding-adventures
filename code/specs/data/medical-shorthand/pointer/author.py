@@ -128,8 +128,8 @@ def author(root: Path, store: Store, model, source: bytes, base: dict, tests: li
 
 
 if __name__ == "__main__":
-    import resource
-    resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
+    from .limits import disable_core_dumps
+    disable_core_dumps()
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("output", "cas", "source", "interface", "tests", "weights", "cli", "verify"):
         parser.add_argument(name, type=Path)

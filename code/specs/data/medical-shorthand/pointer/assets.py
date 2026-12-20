@@ -234,11 +234,13 @@ def review_requirements(interpreted: dict, specifications=()) -> dict:
         scope = tuple(item[k] for k in ("subject", "predicate", "value"))
         answers = [polarities for key, polarities in groups.items()
                    if key[:3] == scope and (item["time"] == "unspecified" or key[3] == item["time"])]
-        if not answers or any(len(p) != 1 for p in answers):
+        if not answers or len(set().union(*answers)) != 1:
             unanswered.append(index)
+    extraction_review = bool(interpreted["uninterpreted"] or uncertain or unanswered or conflicts or unrouted)
     return {"uninterpreted": interpreted["uninterpreted"], "uncertain_items": uncertain,
             "unanswered_queries": unanswered, "contradictory_scopes": conflicts, "outside_package_vocabulary": unrouted,
-            "requires_review": bool(interpreted["uninterpreted"] or uncertain or unanswered or conflicts or unrouted),
+            "extraction_requires_review": extraction_review, "rulebook_requires_review": True,
+            "requires_review": True,
             "clinical_applicability": "package metadata recorded; not automatically established"}
 
 

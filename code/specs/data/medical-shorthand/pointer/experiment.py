@@ -41,7 +41,9 @@ def check_loaded_code():
     return dict(LOADED_CODE)
 
 
-def load_bank(root: Path) -> tuple[list[dict], dict]:
+def load_bank(root: Path, _depth=0) -> tuple[list[dict], dict]:
+    if type(_depth) is not int or not 0 <= _depth <= 8:
+        raise core.Invalid("source repair lineage exceeds the supported depth")
     header = json.loads(read(root / "collection.json"))
     teacher = teachers()["B"]
     if (header["producer"]["weights_sha256"] != teacher.sha256 or header["producer"].get("kind") != "local_open_weights"
@@ -50,15 +52,21 @@ def load_bank(root: Path) -> tuple[list[dict], dict]:
     repair = header.get("repair")
     if repair is not None and core.digest(read(root / "parent/collection.json")) != repair["parent_collection_sha256"]:
         raise core.Invalid("repair parent collection differs")
+    if repair is not None:
+        _, parent_identity = load_bank(root / "parent", _depth + 1)
+        if parent_identity["files"] != repair["parent_cases"]:
+            raise core.Invalid("repair parent case set differs")
     rows, pins, rejected = [], {}, 0
     for path in sorted(root.glob("case-*.json")):
         raw = read(path)
+        if len(raw) > 65536:
+            raise core.Invalid("source clause ledger exceeds the bounded record size")
         saved = json.loads(raw)
         index = int(path.stem.removeprefix("case-"))
         spec = specification(index, header["seed"])
         if saved["specification"] != spec:
             raise core.Invalid("source specification mismatch")
-        text = json.loads(saved["raw_completion"])["text"]
+        text = core.text(json.loads(saved["raw_completion"])["text"], "source clause", 1024)
         reasons = screen(text, spec["items"][0])
         if repair is not None:
             parent_raw = read(root / "parent" / path.name)
@@ -173,10 +181,20 @@ def extract(parameters: dict, config: Config, vocabulary: dict, source: bytes, t
 def evaluate(parameters, config, vocabulary, records, threshold=0.0):
     totals = {"gold": 0, "predicted": 0, "correct": 0, "exact": 0, "complete": 0, "byte_valid": 0}
     examples = []
+    span_correct = 0
+    attribute_correct = {name: 0 for name in c.ATTRIBUTES}
     started = time.perf_counter()
     for row in records:
         prediction, withheld = extract(parameters, config, vocabulary, row["text"].encode(), threshold)
         score = c.scores(row["text"].encode(), row["items"], prediction)
+        interpreted = core.validate(row["text"].encode(), prediction)
+        expected_spans = {(item["start"], item["end"]): item for item in row["items"]}
+        for item in interpreted["items"]:
+            matched = expected_spans.get((item["span"]["start"], item["span"]["end"]))
+            if matched is not None:
+                span_correct += 1
+                for name in c.ATTRIBUTES:
+                    attribute_correct[name] += item[name] == matched[name]
         for key in totals:
             totals[key] += score[key]
         examples.append({"record": row, "prediction": prediction, "withheld": withheld, "score": score})
@@ -185,6 +203,7 @@ def evaluate(parameters, config, vocabulary, records, threshold=0.0):
     return {**totals, "records": len(records), "precision": precision, "recall": recall,
             "f1": 2 * precision * recall / max(1e-12, precision + recall),
             "exact_record_accuracy": totals["exact"] / max(1, len(records)), "threshold": threshold,
+            "exact_spans": span_correct, "attribute_correct_at_exact_spans": attribute_correct,
             "seconds": time.perf_counter() - started}, examples
 
 
@@ -248,7 +267,7 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
     parameters = {k: np.asarray(v) for k, v in parameters.items()}
     # Pick abstention on dev only, then evaluate the test set once at that choice.
     dev_results = [evaluate(parameters, config, vocabulary, dev, t)[0] for t in (0.0, 0.5, 0.7)]
-    chosen = max(dev_results, key=lambda r: (r["f1"], r["precision"], r["threshold"]))["threshold"]
+    chosen = max(dev_results, key=lambda r: (r["f1"], r["precision"], r["recall"], -r["threshold"]))["threshold"]
     test_result, examples = evaluate(parameters, config, vocabulary, test, chosen)
     if code_identity() != code or load_bank(bank_root)[1] != bank_identity:
         raise core.Invalid("training software or source ledger changed during run")
@@ -268,6 +287,8 @@ def train(bank_root: Path, output: Path, *, allow_silver=False, steps=1000, batc
 
 
 if __name__ == "__main__":
+    from .limits import disable_core_dumps
+    disable_core_dumps()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("bank", type=Path)
     parser.add_argument("output", type=Path)
