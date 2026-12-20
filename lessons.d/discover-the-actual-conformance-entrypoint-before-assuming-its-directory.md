@@ -24,3 +24,8 @@ mistaken for the full lesson path. Its missing-file read prevented the chained
 remaining contract reads from running. Discover exact changed names with
 `git diff --name-only` before opening them, and rerun every skipped inspection;
 a failed first read is not evidence that later chained reads completed.
+
+The D21 current-main review later searched an assumed code/scripts/sync* glob
+after discovery had already returned build_tool_boundary_sync.py. That read-only
+search exited2 without mutation or test execution. Use the discovered exact
+filename for dependent reads; a familiar command name is not its module path.
