@@ -8,6 +8,8 @@ cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --check-module
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir . --verify-cert effect_certificate.json
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check note-frequency
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/note-frequency
 set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --locked -q -p coding-adventures-note-frequency --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=field-flip&& set WARRANT_EVIDENCE_FILTER=/exhaustive/parse_note_parts_valid_two_bytes_matches_model&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p coding-adventures-note-frequency --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=field-flip-last&& set WARRANT_EVIDENCE_FILTER=/exhaustive/parse_note_parts_valid_two_bytes_matches_model&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p coding-adventures-note-frequency --test warrant_evidence
