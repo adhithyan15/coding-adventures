@@ -108,7 +108,13 @@ pub fn accept_model(cnf: &Cnf, model: &[bool]) -> Result<Ours, Failed> {
 }
 
 /// Replay the encoder (each root asserted true, in order) and solve within `max_conflicts`.
-pub fn decide_within(aig: &Aig, roots: &[Edge], max_conflicts: u64) -> Result<(Cnf, Ours), Failed> {
+/// `Ok(None)` is the one soft outcome: the solver gave no verdict in budget. A wrong model is an
+/// error.
+pub fn try_decide(
+    aig: &Aig,
+    roots: &[Edge],
+    max_conflicts: u64,
+) -> Result<Option<(Cnf, Ours)>, Failed> {
     let mut cnf = Cnf::new(0);
     let mut t = Tseitin::new();
     for &r in roots {
@@ -117,13 +123,44 @@ pub fn decide_within(aig: &Aig, roots: &[Edge], max_conflicts: u64) -> Result<(C
     let ours = match solve_cnf(&cnf, max_conflicts, false).verdict {
         Verdict::Unsat => Ours::Unsat,
         Verdict::Sat(m) => accept_model(&cnf, &m)?,
-        Verdict::Unknown => {
-            return Err(Failed(format!(
-                "no verdict within {max_conflicts} conflicts"
-            )))
-        }
+        Verdict::Unknown => return Ok(None),
     };
-    Ok((cnf, ours))
+    Ok(Some((cnf, ours)))
+}
+
+/// [`try_decide`], with "no verdict in budget" an error.
+pub fn decide_within(aig: &Aig, roots: &[Edge], max_conflicts: u64) -> Result<(Cnf, Ours), Failed> {
+    try_decide(aig, roots, max_conflicts)?
+        .ok_or_else(|| Failed(format!("no verdict within {max_conflicts} conflicts")))
+}
+
+/// Build the [`Vote`] of one obligation; `Ok(None)` when the solver has no verdict in budget. An
+/// export that does not round-trip is an error, never a skip.
+pub fn try_vote(
+    job: usize,
+    id: &str,
+    kind: Kind,
+    aig: &Aig,
+    roots: &[Edge],
+) -> Result<Option<Vote>, Failed> {
+    let (aiger, ands) = aiger::export_checked(aig, roots)
+        .map_err(|e| Failed(format!("{id}: the AIGER export does not round-trip: {e}")))?;
+    let Some((cnf, ours)) =
+        try_decide(aig, roots, MAX_CONFLICTS).map_err(|e| Failed(format!("{id}: {e}")))?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(Vote {
+        job,
+        id: id.to_string(),
+        kind,
+        aiger_sha: sha256_hex(&aiger),
+        aiger,
+        inputs: aig.num_inputs(),
+        ands,
+        cnf_sha: sha256_hex(write_dimacs(&cnf).as_bytes()),
+        ours,
+    }))
 }
 
 /// Build the [`Vote`] of one obligation.
@@ -134,21 +171,8 @@ pub fn vote_of(
     aig: &Aig,
     roots: &[Edge],
 ) -> Result<Vote, Failed> {
-    let (aiger, ands) = aiger::export_checked(aig, roots)
-        .map_err(|e| Failed(format!("{id}: the AIGER export does not round-trip: {e}")))?;
-    let (cnf, ours) =
-        decide_within(aig, roots, MAX_CONFLICTS).map_err(|e| Failed(format!("{id}: {e}")))?;
-    Ok(Vote {
-        job,
-        id: id.to_string(),
-        kind,
-        aiger_sha: sha256_hex(&aiger),
-        aiger,
-        inputs: aig.num_inputs(),
-        ands,
-        cnf_sha: sha256_hex(write_dimacs(&cnf).as_bytes()),
-        ours,
-    })
+    try_vote(job, id, kind, aig, roots)?
+        .ok_or_else(|| Failed(format!("{id}: no verdict within {MAX_CONFLICTS} conflicts")))
 }
 
 /// Every obligation of the committed receipt, with `ours` computed, no control yet.
@@ -203,13 +227,22 @@ fn control_vote(
     id: &str,
     mutant_id: &str,
 ) -> Result<Option<Vote>, Failed> {
-    // A mutant may break the claim's shape (`HW10`), the import, or leave the solver without a
-    // verdict in budget: then it is no control, and the search goes on.
-    let ob = obligation_aigs(&job.claim, net, &limits())
-        .ok()
-        .and_then(|obs| obs.into_iter().find(|o| o.id == id));
-    let kind = Kind::Control(mutant_id.to_string());
-    Ok(ob.and_then(|o| vote_of(jx, id, kind, &o.aig, &o.roots).ok()))
+    // A mutant may break the claim's shape (`HW10`) or the import (`obligation_aigs` refuses),
+    // or leave the solver without a verdict in budget: then it is no control, and the search goes
+    // on. Anything else (an export that does not round-trip, a wrong model) is an error.
+    let Ok(obs) = obligation_aigs(&job.claim, net, &limits()) else {
+        return Ok(None);
+    };
+    let Some(ob) = obs.into_iter().find(|o| o.id == id) else {
+        return Ok(None);
+    };
+    try_vote(
+        jx,
+        id,
+        Kind::Control(mutant_id.to_string()),
+        &ob.aig,
+        &ob.roots,
+    )
 }
 
 /// The first mutant whose obligation `id` is SAT: in `hw_proof::mutants` order for a miter row;

@@ -118,7 +118,7 @@ fn a_stale_or_damaged_receipt_fails_check() {
     assert!(check_text(&spaced).is_err());
     // A control whose mutant no longer exists.
     let gone = COMMITTED.replacen("control c0/kind-or4", "control c999999/kind-or4", 1);
-    assert!(err_of(check_text(&gone)).contains("no longer exists"));
+    assert!(err_of(check_text(&gone)).contains("first sabotage"));
     // A miter row not followed by a control row.
     let first_control = lines.iter().position(|l| l.contains(" control ")).unwrap();
     let mut no_control = lines.clone();
@@ -146,7 +146,8 @@ fn the_receipt_reader_is_strict() {
         assert!(receipt::parse(bad).is_err(), "{bad:?}");
     }
     let row = COMMITTED.lines().nth(3).unwrap();
-    let with = |r: String| format!("ingot4-abc-votes 1\ntool x\nrows 1\n{r}\nend\n");
+    let with =
+        |r: String| format!("ingot4-abc-votes 1\ntool UC Berkeley, ABC 1\nrows 1\n{r}\nend\n");
     assert!(receipt::parse(&with(row.to_string())).is_ok());
     for damaged in [
         row.replacen("aiger", "aigr", 1),
@@ -188,17 +189,15 @@ fn abc_logs_and_banners_are_read_strictly() {
 
 // ---------------------------------------------------------------- gen and record
 
-/// ABC's output for a verdict, in the shape it prints.
-fn abc_text(v: Abc, engine: &str) -> String {
-    match (engine, v) {
-        ("iprove", Abc::Sat) => {
-            "ABC command line: \"...\"\n\nSATISFIABLE (output = 0) Time =     0.01 sec\n".into()
-        }
-        (_, Abc::Sat) => "ABC command line: \"...\"\n\nSATISFIABLE    Time =     0.01 sec\n".into(),
-        (_, Abc::Unsat) => {
-            "ABC command line: \"...\"\n\nUNSATISFIABLE  Time =     0.01 sec\n".into()
-        }
-    }
+/// ABC's output for a verdict on `file`, in the shape it prints (with its echo of the command).
+fn abc_text(v: Abc, engine: &str, file: &str) -> String {
+    let echo = format!("ABC command line: \"read_aiger /work/dir/{file}; strash; {engine}\".");
+    let tail = match (engine, v) {
+        ("iprove", Abc::Sat) => "SATISFIABLE (output = 0) Time =     0.01 sec",
+        (_, Abc::Sat) => "SATISFIABLE    Time =     0.01 sec",
+        (_, Abc::Unsat) => "UNSATISFIABLE  Time =     0.01 sec",
+    };
+    format!("{echo}\n\n{tail}\n")
 }
 
 /// A work directory as `votes.sh` leaves it, for the verdicts of the committed receipt, except
@@ -217,7 +216,7 @@ fn fake_work(name: &str, mutate: impl Fn(&str, &str, Abc) -> Abc) -> PathBuf {
         for (engine, v) in [("iprove", r.abc.iprove), ("dsat", r.abc.dsat)] {
             fs::write(
                 work.join(format!("{n}.{engine}.log")),
-                abc_text(mutate(n, engine, v), engine),
+                abc_text(mutate(n, engine, v), engine, n),
             )
             .unwrap();
         }
@@ -318,10 +317,21 @@ fn record_refuses_a_disagreement_a_stale_file_and_a_missing_log() {
     let work = fake_work("record-garbage", |_, _, v| v);
     fs::write(
         work.join("gate__ingot4__alu__miter.aig.iprove.log"),
-        "Error: Empty network.\n",
+        "ABC command line: \"read_aiger /w/gate__ingot4__alu__miter.aig; strash; iprove\".\n\nError: Empty network.\n",
     )
     .unwrap();
     assert!(err_of(run(&args(&work))).contains("no verdict"));
+    // A log that echoes another file's name, or the other engine, is not this file's log.
+    let work = fake_work("record-echo", |_, _, v| v);
+    let log = work.join("gate__ingot4__alu__miter.aig.dsat.log");
+    let text = fs::read_to_string(&log).unwrap();
+    fs::write(&log, text.replace("alu__miter.aig;", "decoder__miter.aig;")).unwrap();
+    let e = err_of(run(&args(&work)));
+    assert!(e.contains("does not echo"), "{e}");
+    fs::write(&log, text.replace("strash; dsat", "strash; iprove")).unwrap();
+    assert!(err_of(run(&args(&work))).contains("does not echo"));
+    fs::write(&log, "SATISFIABLE\n").unwrap();
+    assert!(err_of(run(&args(&work))).contains("does not echo"));
     let work = fake_work("record-nover", |_, _, v| v);
     fs::remove_file(work.join("abc-version.txt")).unwrap();
     assert!(err_of(run(&args(&work))).contains("reading"));
@@ -612,7 +622,7 @@ fn the_export_guard_refuses_a_file_for_another_circuit() {
     assert_eq!(verify(&g, &[f], &bytes), Ok(1));
     assert!(verify(&g, &[h], &bytes)
         .unwrap_err()
-        .contains("another function"));
+        .contains("not written as"));
     let mut three = Aig::new();
     let (x, _, _) = (three.input(), three.input(), three.input());
     assert!(verify(&three, &[x], &bytes)
@@ -623,4 +633,155 @@ fn the_export_guard_refuses_a_file_for_another_circuit() {
     assert!(parse(b"aig 3 2 0 1 1\n6\n\x80\x80\x80\x80\x80\x80")
         .unwrap_err()
         .contains("too long"));
+}
+
+// ---------------------------------------------------------------- review round 2
+
+/// The exact bytes of `aiger` with gate `k` replaced by `(r0, r1)`.
+fn with_gate(aiger: &ingot4_abc_votes::aiger::Aiger, k: usize, g: (u32, u32)) -> Vec<u8> {
+    let mut edited = aiger.clone();
+    edited.gates[k] = g;
+    edited.encode()
+}
+
+#[test]
+fn an_internal_export_slip_that_keeps_a_miter_output_at_zero_is_refused() {
+    // The real miter of the decoder: its output is 0 on every input, by design, so a guard that
+    // compares only the output compares 0 with 0.
+    let blocks = ingot4_proofs::Blocks::build().unwrap();
+    let specs = ingot4_proofs::Specs::default();
+    let all = ingot4_proofs::jobs(&blocks, &specs);
+    let ob = hw_proof::obligation_aigs(&all[1].claim, all[1].net, &ingot4_proofs::limits())
+        .unwrap()
+        .remove(0);
+    let (bytes, gates) = export_checked(&ob.aig, &ob.roots).unwrap();
+    assert!(gates > 10);
+    let good = parse(&bytes).unwrap();
+    let words: Vec<u64> = (0..good.inputs as u64)
+        .map(|j| 0x9E37_79B9_7F4A_7C15u64.wrapping_mul(j + 1))
+        .collect();
+    assert_eq!(good.simulate(&words), 0, "a miter is 0 on every lane");
+
+    // Complement one operand of one internal gate; keep only the slips that leave the output at
+    // 0 on those lanes (so the old output-only comparison accepts them) and that are still a
+    // legal file. Every such slip must be refused.
+    let mut planted = 0;
+    for k in 0..gates - 1 {
+        let (r0, r1) = good.gates[k];
+        for cand in [(r0 ^ 1, r1), (r0, r1 ^ 1)] {
+            if cand.0 < cand.1 || cand.0 == cand.1 {
+                continue;
+            }
+            let slipped = with_gate(&good, k, cand);
+            let back = parse(&slipped).unwrap();
+            if back.simulate(&words) != 0 {
+                continue;
+            }
+            planted += 1;
+            let e = verify(&ob.aig, &ob.roots, &slipped).unwrap_err();
+            assert!(e.contains("not written as"), "gate {k}: {e}");
+        }
+    }
+    assert!(
+        planted > 20,
+        "only {planted} output-preserving slips planted"
+    );
+    // The unslipped bytes are still accepted, and re-encoding the decoded file is the identity.
+    assert_eq!(good.encode(), bytes);
+    assert_eq!(verify(&ob.aig, &ob.roots, &bytes), Ok(gates));
+}
+
+#[test]
+fn a_file_with_the_right_structure_but_a_wrong_node_meaning_is_refused() {
+    // Same gate pairs, different input numbering: structure is compared first, so build the
+    // circuit whose structure matches but whose inputs are permuted by exporting another AIG.
+    let mut g = Aig::new();
+    let (a, b, c) = (g.input(), g.input(), g.input());
+    let x = g.and(a, !b);
+    let y = g.and(x, c);
+    let mut h = Aig::new();
+    let (a2, b2, c2) = (h.input(), h.input(), h.input());
+    let x2 = h.and(a2, b2);
+    let y2 = h.and(x2, !c2);
+    let (wrong, _) = export_checked(&h, &[y2]).unwrap();
+    assert!(verify(&g, &[y], &wrong).is_err());
+}
+
+#[test]
+fn the_aiger_reader_refuses_hostile_headers() {
+    for header in [
+        // capacity overflow
+        "aig 2305843009213693952 0 0 1 2305843009213693952\n0\n",
+        // M = I + A overflows
+        "aig 0 18446744073709551615 0 1 1\n0\n",
+        // more gates than bytes
+        "aig 100000 0 0 1 100000\n0\n",
+        // literals past 32 bits
+        "aig 4294967296 0 0 1 4294967296\n0\n",
+        // a sign is not a digit
+        "aig +3 2 0 1 1\n6\n\x01\x03",
+        "aig 3 +2 0 1 1\n6\n\x01\x03",
+        "aig 3 2 0 1 +1\n6\n\x01\x03",
+        "aig 3 2 0 1 1\n+6\n\x01\x03",
+        "aig  3 2 0 1 1\n6\n\x01\x03",
+        "aig 3 2 0 1 1\n\n\x01\x03",
+    ] {
+        assert!(parse(header.as_bytes()).is_err(), "{header:?}");
+    }
+    assert!(parse(b"aig 3 2 0 1 1\n6\n\x01\x03").is_ok());
+}
+
+#[test]
+fn the_tool_line_of_a_receipt_must_be_an_abc_banner() {
+    for tool in [
+        "no tool was ever run",
+        "",
+        "UC Berkeley, ABC",
+        "uc berkeley, abc 1.01",
+    ] {
+        let line = COMMITTED.lines().nth(1).unwrap();
+        let forged = COMMITTED.replacen(line, &format!("tool {tool}"), 1);
+        let e = err_of(check_text(&forged));
+        assert!(e.contains("not an ABC banner"), "{tool:?}: {e}");
+    }
+    let tabbed = COMMITTED.replacen("ABC 1.01", "ABC 1.01\tx", 1);
+    assert!(check_text(&tabbed).is_err());
+    let line = COMMITTED.lines().nth(1).unwrap();
+    let long = COMMITTED.replacen(line, &format!("{line} {}", "x".repeat(200)), 1);
+    assert!(check_text(&long).is_err());
+    // The success line says what was checked.
+    let ok = check_text(COMMITTED).unwrap().remove(0);
+    assert!(ok.contains("the committed receipt records"), "{ok}");
+}
+
+#[test]
+fn a_control_that_is_not_the_first_sabotage_is_refused() {
+    // The reset-network edit also makes a miter row SAT, but it is not the first sabotage the
+    // search finds for a miter row.
+    let row = COMMITTED
+        .lines()
+        .find(|l| l.contains("/alu/miter control "))
+        .unwrap();
+    let swapped = row.replacen("control c0/kind-or4", "control reset-network", 1);
+    assert_ne!(row, swapped);
+    let e = err_of(check_text(&COMMITTED.replacen(row, &swapped, 1)));
+    assert!(e.contains("not the first sabotage"), "{e}");
+    // Neither is a later flip-flop-free mutant of the same kind.
+    let later = row.replacen("c0/kind-or4", "c0/kind-or3", 1);
+    let e = err_of(check_text(&COMMITTED.replacen(row, &later, 1)));
+    assert!(e.contains("not the first sabotage"), "{e}");
+}
+
+#[test]
+fn try_decide_reports_an_exhausted_budget_as_no_verdict_not_an_error() {
+    let blocks = ingot4_proofs::Blocks::build().unwrap();
+    let specs = ingot4_proofs::Specs::default();
+    let regs = ingot4_proofs::jobs(&blocks, &specs);
+    let ob =
+        hw_proof::obligation_aigs(&regs[9].claim, regs[9].net, &ingot4_proofs::limits()).unwrap();
+    assert!(
+        ingot4_abc_votes::plan::try_decide(&ob[0].aig, &ob[0].roots, 0)
+            .unwrap()
+            .is_none()
+    );
 }

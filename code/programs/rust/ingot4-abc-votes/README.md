@@ -31,8 +31,10 @@ needed; the AIGs are built by `hw_proof::obligation_aigs`, the same builder the 
 (`receipts/cpu.txt`, `cpu-frame.txt`) are **not** exported: their obligation is built from several graphs and
 `obligation_aigs` refuses them.
 
-Each AIGER file is decoded again and simulated against the AIG it was written from before it is trusted
-(`aiger::export_checked`), because the exporter is new code.
+Each AIGER file is decoded again and compared with the AIG it was written from before it is trusted
+(`aiger::export_checked`), because the exporter is new code: every decoded gate must be the operand pair of the AIG
+node it was written from, and its value must equal that node's value on sampled vectors. The comparison is per gate
+because a miter's output is 0 on every input, so an output-only comparison would compare 0 with 0.
 
 ## The two ABC engines and the controls
 
@@ -72,9 +74,8 @@ recorded by `record`.
 The CI image has no ABC (nor Yosys). The vote is run locally and its receipt committed; CI runs `check`, which
 regenerates the AIGER files and fails if they no longer hash to the committed receipt. A change to a netlist, a
 specification, the engine or the exporter makes `check` fail until `votes.sh` is rerun where `yosys-abc` exists and
-the new receipt is committed. `check` cannot tell whether the recorded ABC verdicts were produced honestly; it
-guarantees only that they were produced for exactly these bytes, and that nothing recorded disagrees with the
-in-repository solver.
+the new receipt is committed. `check` cannot tell whether ABC was ever run; it shows only that the recorded rows
+are for exactly these bytes and match the in-repository verdict. `votes.sh` must be rerun locally.
 
 ## Dependencies
 

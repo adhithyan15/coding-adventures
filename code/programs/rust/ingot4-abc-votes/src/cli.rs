@@ -10,11 +10,12 @@
 //!                                      committed receipt byte for byte, fail on any disagreement
 //! ```
 //!
-//! `check` is what CI runs. It cannot tell whether the ABC verdicts in the receipt were produced
-//! honestly; it guarantees that they were produced for exactly the files this repository generates
-//! today, and that nothing in the receipt disagrees with the in-repository solver.
+//! `check` is what CI runs. It cannot tell whether ABC was ever run; it shows only that the
+//! recorded rows are for exactly these bytes (the files this repository generates today, each
+//! control the first sabotage the search finds) and match the in-repository verdict. `votes.sh`
+//! must be rerun locally.
 
-use crate::plan::{control_of, find_control, miter_votes, Kind, Vote};
+use crate::plan::{find_control, miter_votes, Kind, Vote};
 use crate::receipt::{self, Abc, Row, Verdicts};
 use crate::Failed;
 use ingot4_proofs::{jobs, Blocks, Specs};
@@ -40,7 +41,8 @@ const NOT_GENERATED: &str =
 const NOT_SOLVED: &str = "the CNF analysed here is not the one the block receipt was solved on";
 const NO_ROW: &str = "no row of that id with a cnf digest in the committed block receipt";
 const NO_CONTROL: &str = "the receipt has no control row after the miter row";
-const GONE: &str = "the control's mutant no longer exists or no longer decides";
+const NOT_FIRST: &str =
+    "the control is not the first sabotage the search finds for this obligation";
 const STALE: &str =
     "the AIGER file generated now is not the one ABC voted on (rerun gen, votes.sh, record)";
 const USAGE: &str = "usage: ingot4-abc-votes gen --out DIR | record --work DIR [--receipt FILE] | check [--receipt FILE]";
@@ -118,7 +120,9 @@ pub fn record(work: &Path, receipt_path: &Path) -> Result<Vec<String>, Failed> {
         }
         let engine = |suffix: &str| -> Result<Abc, Failed> {
             let log = work.join(format!("{name}.{suffix}.log"));
-            receipt::parse_log(&read_text(&log)?)
+            let text = read_text(&log)?;
+            receipt::check_echo(&text, &name, suffix)
+                .and_then(|()| receipt::parse_log(&text))
                 .map_err(|e| Failed(format!("{}: {e}", log.display())))
         };
         let abc = Verdicts {
@@ -197,7 +201,12 @@ pub fn check_text(committed: &str) -> Result<Vec<String>, Failed> {
         if *id != m.id {
             return Err(about(&m.id, NO_CONTROL));
         }
-        let c = control_of(&all, m.job, &m.id, mutant)?.ok_or_else(|| about(&m.id, GONE))?;
+        // The control is the first sabotage the search finds, nothing else (a later SAT mutant, or
+        // the reset-network edit on a miter row, would also decide SAT and prove nothing).
+        let c = find_control(&all, m.job, &m.id)?;
+        if c.kind != Kind::Control(mutant.clone()) {
+            return Err(about(&m.id, NOT_FIRST));
+        }
         votes.push(m);
         votes.push(c);
         rest.next(); // the next miter row
@@ -228,7 +237,7 @@ pub fn check_text(committed: &str) -> Result<Vec<String>, Failed> {
     }
     let miters = rows.iter().filter(|r| r.kind == Kind::Miter).count();
     Ok(vec![format!(
-        "{} votes agree: ABC iprove and dsat and the in-repository solver say the same on every AIGER file ({miters} miters unsat, {} controls sat); tool: {tool}",
+        "{} votes agree: the committed receipt records ABC iprove and dsat saying the same as the in-repository solver on every AIGER file ({miters} miters unsat, {} controls sat); tool line: {tool}",
         rows.len(),
         rows.len() - miters
     )])

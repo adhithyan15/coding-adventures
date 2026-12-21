@@ -90,16 +90,45 @@ pub fn parse_log(text: &str) -> Result<Abc, Failed> {
     found.ok_or_else(|| Failed("the log holds no verdict line".into()))
 }
 
+/// ABC echoes the command it ran, `ABC command line: "read_aiger <dir>/<file>; strash; <engine>".`
+/// Require that echo to name this very file and engine, so a log cannot be paired with the wrong
+/// file by a slip in the shell loop.
+pub fn check_echo(text: &str, file: &str, engine: &str) -> Result<(), Failed> {
+    let tail = format!("/{file}; strash; {engine}\".");
+    let ok = text.lines().any(|l| {
+        l.strip_prefix("ABC command line: \"read_aiger ")
+            .is_some_and(|rest| rest.ends_with(&tail))
+    });
+    if ok {
+        Ok(())
+    } else {
+        Err(Failed(format!(
+            "the log does not echo `read_aiger .../{file}; strash; {engine}`"
+        )))
+    }
+}
+
 /// The tool line: ABC's own banner, `UC Berkeley, ABC <version> (compiled <date>)`.
 pub fn parse_tool(text: &str) -> Result<String, Failed> {
     let line = text
         .lines()
         .find(|l| l.starts_with("UC Berkeley, ABC "))
         .ok_or_else(|| Failed("the version log has no `UC Berkeley, ABC` line".into()))?;
-    if !line.is_ascii() || line.len() > 120 || line.contains('\t') {
-        return Err(Failed("the ABC banner is not a short ASCII line".into()));
-    }
+    check_tool_line(line)?;
     Ok(line.to_string())
+}
+
+/// The one grammar of the tool line, used when it is read from ABC's log and again when it is
+/// read back from the committed receipt: `UC Berkeley, ABC ...`, short printable ASCII.
+fn check_tool_line(line: &str) -> Result<(), Failed> {
+    let printable = line.bytes().all(|b| (0x20..0x7f).contains(&b));
+    if !line.starts_with("UC Berkeley, ABC ") || !printable || line.len() > 120 {
+        return Err(Failed(
+            "the tool line is not an ABC banner (`UC Berkeley, ABC ...`, short printable ASCII)"
+                .into(),
+        ));
+    }
+    Ok(())
 }
 
 /// One committed row.
@@ -224,6 +253,7 @@ pub fn parse(text: &str) -> Result<(String, Vec<Row>), Failed> {
         .strip_prefix("tool ")
         .ok_or_else(|| bad(n, "expected `tool ...`"))?
         .to_string();
+    check_tool_line(&tool).map_err(|e| bad(n, &e.0))?;
     let (n, l) = lines.next().ok_or_else(|| bad(3, "missing rows line"))?;
     let count: usize = l
         .strip_prefix("rows ")
