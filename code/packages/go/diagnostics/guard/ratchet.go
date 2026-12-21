@@ -111,9 +111,9 @@ func (c RefCount) Total() int {
 // package declares, which is the local name an import without a rename
 // gets: "fmt" for "fmt", "rand" for "math/rand/v2". The caller states it
 // rather than the guard guessing it from the path, because a wrong guess
-// would undercount. Any symlink, unlistable directory, unreadable or
-// unparsable file, dot import of importPath, or //go:linkname is an error,
-// and then the counts are not returned.
+// would undercount. Any symlink or other irregular entry, unlistable
+// directory, unreadable or unparsable file, dot import of importPath, or
+// //go:linkname is an error, and then the counts are not returned.
 func CountImportRefs(fsys fs.FS, importPath, pkgName string) (RefCount, error) {
 	c := RefCount{Refs: map[string]int{}, Seen: map[string]bool{}}
 	err := fs.WalkDir(fsys, currentDir, func(name string, d fs.DirEntry, err error) error {
