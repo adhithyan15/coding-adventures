@@ -75,3 +75,28 @@ Active #22301/#22308 failures/conflicts/actual merges retain priority; max two
 main PRs. This repair may be prepared locally while CI queues, with fresh-main
 integration/checks/review before delivery. No registry publication, device/key,
 signing, native SDK/candidate, Q factory/capture or package qualification action.
+
+## Fresh main delivery context
+
+This delivery normally integrates reviewed repair
+0dac65237044e4b11277031e306d581173dce214 with actual main
+431480563f154f0488e8ea9a707e2dd13132a57d at
+1921238b37490dc9bc31a88c12c4587c819fe304. Archive-budget PR #22301 actually
+merged as 9d951f65437b545dacb890acb03e4cd35016414a and guard-format PR #22308
+actually merged as 431480563f154f0488e8ea9a707e2dd13132a57d, with both required
+native exact-head gates independently verified twice. Their old priority clauses
+above describe the earlier preparation; the complete original77-line contract
+remains this document's exact prefix. No API or direct-child guarantee changed.
+
+All five original non-spec own identities remain exact. Preserve every other
+newer-main mode/blob, including both actual merges, all registry JSON commands
+and the entire shrink-only policy ledger with its archive-seven to archive-three
+update. The preexisting three findings in the portfolio test source remain
+separate retained legacy debt and are not exercised by the focused local lane.
+
+Before push, rerun the ten safe controls, measure actual run-function statement/
+branch coverage, validate scoped policy without allowance changes, Ruff and full
+docs/lessons/quirks/shards/whitespace, then independent exact-head security review.
+The production delta remains only explicit -B plus its explanatory comments.
+No existing pyc-read, explicit-write, descendant, sandbox, capability, source/
+origin/effect/consumer/native/F8/F13 or release qualification follows.
