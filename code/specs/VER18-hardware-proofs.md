@@ -1043,7 +1043,7 @@ visible and `ingot4-proofs/tests/cnf_composition.rs` checks on the real Ingot-4 
 
 **What the composition test checks, and what it does not.** On each of the 28 SAT obligations of the committed
 Ingot-4 block receipt (`comb-equiv` and `step-equiv` miters, reset claims, invariant base and step rows, and the
-step claims stated under an invariant, so that `Env`/`Inv` roots exist), it (a) re-encodes the obligation's AIG
+step claims stated under an invariant, so that `Inv` or reset-constraint roots exist), it (a) re-encodes the obligation's AIG
 (`hw_proof::obligation_aigs`) through `Tseitin` and requires the SHA-256 of the DIMACS of that CNF to equal the
 `cnf` field of the committed row of the same id (and `hw-proof/tests/obligation_aigs.rs` requires the same of the row
 `prove` writes), so the CNF analysed is the CNF that was solved; (b) derives `N` by its own depth-first walk and
@@ -1053,7 +1053,7 @@ gate from the node table above, in the test, and requires it to equal the encode
 gate's variable and no variable outside the gate's two operands, and the unit clauses to be exactly the constant pin
 and the roots; and (e) checks, on 256 random input vectors per obligation, that the circuit's own node values
 (`Aig::simulate`) satisfy every gate clause. It also refuses a missing, a duplicate, a cross-gate and a
-polarity-flipped clause, and fails when a clause of the real encoder is mutated. It is a structural check on the
+polarity-flipped clause (a manual one-clause mutation of the real encoder failed it when it was written; no committed test does that). It is a structural check on the
 obligations listed, rung `tested`; it is not a statement about every AIG, and it does not look at the solver, the
 DIMACS writer or the DRAT checker.
 
@@ -1062,7 +1062,9 @@ hashing and the simplifications) builds the function it is asked for (`bit-blast
 differential of section 4 for the netlist side); that the AIG lowering of each cell is its table
 (`hnl-aig/tests/cell_conformance.rs`, section 4.3: that is the AIG-level twin of the per-cell statement
 above, and the per-cell statement here is the CNF-level one); the DIMACS writer; the proof-carrying
-solver path. The word for the per-cell statement is `exhaustive`, for the composition test `tested`;
+solver path. Neither the composition test nor the ABC vote touches the whole-CPU `refine` obligations
+(`receipts/cpu.txt`, `cpu-frame.txt`): `obligation_aigs` refuses them, so their encoding is covered by the per-cell
+statement alone. The word for the per-cell statement is `exhaustive`, for the composition test `tested`;
 neither raises a row's rung.
 
 ### 6.8 An independent vote on the miters: ABC (amendment, slice A3 #22226)
@@ -1087,16 +1089,19 @@ separate ABC engines; the vote needs both to say the same thing as our solver. E
 flip-flop edits first and then the whole reset network at once, as the prover offers it) that our own pipeline
 reports SAT, exported the same way, which ABC must also report SAT. A vote that cannot say "no" is not a vote.
 
-The file is decoded again and simulated against the AIG it was written from before it is hashed (the exporter is
-new code). The receipt `receipts/abc-votes.txt` (56 rows: a `miter` row and a `control` row per obligation, each
+The file is decoded again and compared with the AIG it was written from before it is hashed (the exporter is
+new code): every decoded gate must be the operand pair of the AIG node it was written from, and its value must equal
+that node's value on 64 x 6 input vectors. The comparison is per gate because a miter's output is 0 on every input
+by design, so an output-only comparison would compare 0 with 0 and let a slip inside the circuit through. The receipt `receipts/abc-votes.txt` (56 rows: a `miter` row and a `control` row per obligation, each
 with the SHA-256 of the AIGER file, the SHA-256 of the DIMACS of the CNF, our verdict and ABC's two) is committed and
 **byte-checked** by `check`, which needs no ABC (CI does not have it): it regenerates every AIGER file in memory,
 hashes it, re-solves it with the in-repository solver, requires a `miter` row's `cnf` to equal the committed block
 receipt's, and fails when any hash, count or verdict differs, when a row is missing, extra or reordered, or when any
 committed ABC verdict differs from ours. `gen` writes the files; `votes.sh` runs ABC locally; `record` reads ABC's
 logs and refuses to write if anything disagrees. The words for the receipt are *agree* and *disagree*; an ABC vote is
-an **external vote** and does not raise any row's rung (section 2.4). `check` cannot tell whether the recorded ABC
-verdicts were produced honestly, only that they were produced for exactly these bytes.
+an **external vote** and does not raise any row's rung (section 2.4). `check` cannot tell whether ABC was ever run; it shows only that
+the recorded rows are for exactly these bytes (each control being the first sabotage the search finds, and the tool
+line an ABC banner) and match the in-repository verdict. `votes.sh` must be rerun locally.
 
 ---
 
