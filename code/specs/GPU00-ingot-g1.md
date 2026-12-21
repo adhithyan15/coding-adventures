@@ -746,6 +746,19 @@ chip-local glue, `ig1_lead`, in `ingotg1-netlist`:
   `hold` synchroniser; the brick is 139 cells and 20 flops; and the whole chip is
   **1,846 cells and 229 flops**, a little under the estimate. Section 6.4's table is the
   stored-coordinate estimate; Yosys (G1-07) replaces both.
+* **G1-09 note (divergence, `ingotg1-proofs`).** The formulas above for `g` and
+  `y_comp` are stated on the *reachable* counters (`h' < 800`, `v' < 525`). The
+  netlist is a total function: above those bounds it computes `g = (h'[9:4] + 1)
+  mod 64`, takes the pre-roll branch only for `h'` in 784..799, and increments
+  `v'` without the `mod 525` wrap. P6b is an enumeration over **all** 2^20
+  `(h', v')` (`domain: full`), so its specification (`lead_spec.rs`) states that
+  total function; it equals the formulas above on every reachable pair
+  (`tests/specs.rs` checks all 800 x 525). The brick's next-state sends any
+  unreachable counter to the legal orbit in one clock (7.5), so no behaviour of
+  the chip depends on the extension. The flattened netlists measure **114 cells**
+  for `ig1_lead` and **1,607 cells** for the whole chip (flop count 12 and 229 as
+  stated); the 128 and 1,846 above were counted before flattening and are not
+  re-derived here.
 * The brick has no knowledge of shaders: the constants 16, 784, 783 and 524 are
   glue parameters. The `grp` and `frm` strobes and the `hs`/`vs` active-high
   storage of section 3.5 apply to the pins after the brick.
@@ -1130,6 +1143,22 @@ The deliberate choices that `moff`, `done`, `ir` and the **active-high** `hs`/
 **sync inactive (high)**, colour 0.
 
 ### 7.8 Evidence ids (proposals, following ING00 section 6.3)
+
+**As implemented in G1-09** (`ingotg1-proofs`, receipts `receipts/blocks.txt` and
+`receipts/top.txt`, one `/miter` row and, where the block is small enough, one
+`/exhaustive` row (`domain: full`) per claim): `gate/ingotg1/lane-alu` (P1),
+`gate/ingotg1/decoder` (P2), `gate/ingotg1/lane-step` (P3),
+`gate/ingotg1/lane-mask` (P4), `gate/ingotg1/lead/decode`,
+`gate/ingotg1/lead/f-counter`, `gate/ingotg1/lead/strobes` (P6b, three cuts of
+`ig1_lead`), `gate/ingotg1/top/reset` and `gate/ingotg1/top/reset-pins` (P8). P3
+and P4 are checked on a harness (`ig1_front` + `ig1_lane`, wired as `build_top`
+wires them), because `ig1_lane` is undefined for control-line combinations the
+decoder cannot produce. The timing brick's rows are not cited yet: no `bricks.lock`
+exists in the repository, so the evidence rows carry no `brick_cites`. P10 is a
+test (`tested`), not a row. The `lt` flag of the lane ALU is the comparison only
+in subtract mode (`op[1] = 1`); outside it P1 states the adder's own carry
+complement, which the lane never reads (P3/P4 check that). The names below are
+the earlier proposals.
 
 `gate/ingotg1/truth-table/lane-alu`, `.../decoder`; `gate/ingotg1/drat/lane`,
 `.../mask`, `.../noninterference`; `gate/ingotg1/structural/noninterference` (P5s); `gate/ingotg1/step-equivalence/array` (P9);
