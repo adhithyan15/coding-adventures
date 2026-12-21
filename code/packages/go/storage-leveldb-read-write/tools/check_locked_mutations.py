@@ -41,8 +41,8 @@ mutations = [
     },
     {
         "name": "create-rejects-orphan-files",
-        "old": "return &ExistingDirectoryEntryError{Name: entry.Name()}",
-        "new": "continue",
+        "old": "return &ExistingDirectoryEntryError{Name: name}",
+        "new": "return nil",
         "test": "^TestCreateLockedRootRefusesValidOrphanWALWithoutEffects$",
         "witness": "orphan refusal returned state/receipt:",
     },

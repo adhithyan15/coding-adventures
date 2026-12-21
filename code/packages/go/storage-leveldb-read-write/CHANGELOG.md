@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add `CreateLockedRootWithDirectoryBudgetReceipt` to bound the locked-create
+  freshness inventory before any bootstrap publication; the cap includes
+  LOCK and preserves legacy unbounded create APIs.
 - Add `CreateLockedRootWithReceipt` to expose lower directory-lock acquisition,
   bootstrap publication, failed OpenRoot recovery, and helper-owned resource
   Close/transfer observations while preserving legacy error and receipt
