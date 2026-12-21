@@ -24,9 +24,9 @@
 //! the open `${` began, it forces the `template`/`template_div` pattern group
 //! whatever the current mode is. Brace depth saturates at zero, so in
 //! `` `${ }}}…`` every `}` arrives at depth 0 and still gets the forward scans:
-//! that input stays quadratic in this port even with the grammar rules, and
-//! the test for it is `#[ignore]`d below until the shared lexer pops the
-//! stack at a failed close.
+//! that input stays quadratic in this port even with the grammar rules. That
+//! is issue #22200 (F13's lexer budget bounds it; F10 regions remove the
+//! special case), and its test lands with that fix.
 //!
 //! The grammar rules do decide every case where the depth no longer matches.
 //! `` {`${ }}}…`` opens the substitution at depth 1: the first `}` is tried as
@@ -158,26 +158,6 @@ fn an_unterminated_substitution_past_its_depth_lexes_in_linear_time() {
         assert!(
             full < Duration::from_secs(30),
             "{version}: 100,000 braces took {full:?}; want under 30s (quadratic template retry?)"
-        );
-    }
-}
-
-/// `` `${ `` + 100,000 braces at depth 0. Still quadratic in this port: the
-/// lexer's template-depth stack, not the grammar, forces the forward scans
-/// here (see the module docs).
-#[test]
-#[ignore = "quadratic until the shared Rust lexer's template-depth stack stops forcing the template group after a failed close at depth 0 (#21923 follow-up)"]
-fn an_unterminated_substitution_at_depth_zero_lexes_in_linear_time() {
-    for version in ["es2015", "es2025"] {
-        let probe = lex_unterminated(version, "", 40_000);
-        assert!(
-            probe < Duration::from_secs(5),
-            "{version}: 40,000 braces took {probe:?}"
-        );
-        let full = lex_unterminated(version, "", 100_000);
-        assert!(
-            full < Duration::from_secs(30),
-            "{version}: 100,000 braces took {full:?}"
         );
     }
 }

@@ -24,16 +24,15 @@ All notable changes to the `coding-adventures-javascript-lexer` crate will be do
   `template`/`template_div` group whenever a `}` arrives at the depth where
   the open `${` began, whatever the mode, and depth saturates at 0, so every
   `}` still gets both forward scans (16,000 braces: 470 ms in release, before
-  and after). That needs a change to the shared lexer, not the grammar; the
-  test for it is `#[ignore]`d.
+  and after). That needs a change to the shared lexer, not the grammar: issue
+  #22200, whose fix adds the depth-0 test.
 
 ### Added
 
 - `tests/template_rbrace_linear.rs`: the mode after a bare RBRACE (`/x/` must
   lex as SLASH NAME SLASH, not REGEX) in all 11 editions, a positive control
   of valid templates (nested templates, object literals and arrow bodies in
-  substitutions included), a linear-time test for `` {`${ `` + 100,000 braces,
-  and the ignored depth-0 test.
+  substitutions included), and a linear-time test for `` {`${ `` + 100,000 braces.
 
 ## 0.10.1 — Unreleased — LANG84 phase 6d: pair headers cite their releases
 
