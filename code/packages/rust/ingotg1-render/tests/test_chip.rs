@@ -25,12 +25,12 @@ fn expected_row(g: Golden, py: usize, f: u8) -> Vec<u8> {
     frame.colours[py * WIDTH..(py + 1) * WIDTH].to_vec()
 }
 
-/// Recover the line whose samples start at `line_start` in each lane of `pins`.
-fn lines_of(pins: &[Vec<u8>], line_start: usize) -> Vec<Vec<u8>> {
+/// Recover screen line `line` (whose samples start at `line_start`) in each lane of `pins`.
+fn lines_of(pins: &[Vec<u8>], line_start: usize, line: usize) -> Vec<Vec<u8>> {
     pins.iter()
         .map(|lane| {
             let mut out = Vec::with_capacity(WIDTH);
-            recover_line(lane, line_start, &mut out).expect("a legal line");
+            recover_line(lane, line_start, line, &mut out).expect("a legal line");
             out
         })
         .collect()
@@ -42,13 +42,13 @@ fn lines_of(pins: &[Vec<u8>], line_start: usize) -> Vec<Vec<u8>> {
 fn seeked_line(gpu: &mut TopGpu, py: usize, f: u8) -> Vec<Vec<u8>> {
     if py == 0 {
         let pins = capture_seeked(gpu, f, SEEK_LEAD + LINE_CLOCKS).expect("capture");
-        lines_of(&pins, SEEK_LEAD)
+        lines_of(&pins, SEEK_LEAD, 0)
     } else {
         gpu.release().expect("release");
         gpu.seek(SEEK_H, (py - 1) as u64, u64::from(f))
             .expect("seek");
         let pins = capture(gpu, SEEK_LEAD + LINE_CLOCKS).expect("capture");
-        lines_of(&pins, SEEK_LEAD)
+        lines_of(&pins, SEEK_LEAD, py)
     }
 }
 
@@ -62,7 +62,7 @@ fn the_goldens_from_reset_match_the_closed_form_after_the_start_up_exception() {
     let mut checked = 0;
     for (lane, g) in Golden::ALL.iter().enumerate() {
         for py in 0..3 {
-            let got = lines_of(&pins, py * LINE_CLOCKS)[lane].clone();
+            let got = lines_of(&pins, py * LINE_CLOCKS, py)[lane].clone();
             let want = expected_row(*g, py, 0);
             let first = if py == 0 { 32 } else { 0 };
             for px in first..WIDTH {
@@ -81,7 +81,7 @@ fn the_start_up_exception_is_the_first_two_groups_and_nothing_more() {
     let netlist = chip().unwrap();
     let mut harness = gpu(&netlist, &all_goldens()).unwrap();
     let pins = capture_from_reset(&mut harness, LINE_CLOCKS).unwrap();
-    let line0 = lines_of(&pins, 0);
+    let line0 = lines_of(&pins, 0, 0);
     let s1 = &line0[Golden::ALL.iter().position(|g| *g == Golden::S1).unwrap()];
     let s2 = &line0[Golden::ALL.iter().position(|g| *g == Golden::S2).unwrap()];
     assert!(
@@ -166,4 +166,37 @@ fn a_one_byte_change_in_the_shader_is_visible_on_the_chip() {
     let rows = seeked_line(&mut harness, 3, 0);
     assert_eq!(rows[0][100], 16, "LDI r0,1 then SWP gives colour 16");
     assert_ne!(rows[0], expected_row(Golden::S1, 3, 0));
+}
+
+/// The scratch shader that makes the high bits of `y` visible: `RDS r0,Y ; SHR ; SHR ; OUT ; END`
+/// shows `y >> 2` as the colour. No golden has an output that depends on bits 6 and 7 of `y`
+/// (the goldens use `y` only through its low bits), so without this test a chip that dropped
+/// those bits would pass every golden. `y` runs to 239, so rows 128..479 have bit 6 or 7 set.
+fn y_shift_shader() -> [u8; 16] {
+    let image = ingotg1_isa::assembler::assemble("RDS r0,Y ; SHR r0 ; SHR r0 ; OUT r0 ; END")
+        .expect("the scratch shader assembles");
+    assert_eq!(
+        image.written(),
+        &[0xD1, 0xC1, 0xC1, 0xE0, 0xFF],
+        "RDS r0,Y is D1, SHR r0 is C1, OUT r0 is E0, END is FF"
+    );
+    image.rom_image()
+}
+
+/// Rows around the changes of bits 6 and 7 of `y` (rows 128, 256 and 384 are `y` = 64, 128,
+/// 192), and the last rows (`y` = 239), each recovered from the pins and compared with `y >> 2`
+/// computed here from the reference's pixel mapping (two screen rows per shader line).
+#[test]
+fn the_high_bits_of_y_reach_the_pins() {
+    let netlist = chip().unwrap();
+    let mut harness = gpu(&netlist, &[y_shift_shader()]).unwrap();
+    let rows = [
+        126usize, 127, 128, 129, 254, 255, 256, 257, 300, 382, 383, 384, 385, 440, 478, 479,
+    ];
+    for py in rows {
+        let got = &seeked_line(&mut harness, py, 1)[0];
+        let y = py / ingotg1_render::reference::ROWS_PER_SHADER_LINE;
+        let want = vec![(y >> 2) as u8 & 63; WIDTH];
+        assert_eq!(got, &want, "row {py} (y = {y})");
+    }
 }

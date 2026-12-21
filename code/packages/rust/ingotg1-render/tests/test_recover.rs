@@ -132,7 +132,7 @@ fn a_truncated_capture_is_refused_with_the_clocks_needed() {
     );
     let mut out = Vec::new();
     assert_eq!(
-        recover_line(&pins[..100], 0, &mut out),
+        recover_line(&pins[..100], 0, 0, &mut out),
         Err(RecoverError::Short {
             need: LINE_CLOCKS,
             have: 100
@@ -202,6 +202,95 @@ fn colour_in_the_blanking_is_refused_at_its_clock() {
     );
 }
 
+// ---- the vertical blanking and the whole of every line are examined -------------------------
+//
+// Each test plants one fault where the old sweep of the 480 visible lines did not look, and
+// checks that the recovery names it.
+
+/// Colour pins high in the vertical blanking (line 500) are refused at that line.
+#[test]
+fn colour_in_the_vertical_blanking_is_refused() {
+    let mut pins = synthetic(0, pattern);
+    let line = 500 * LINE_CLOCKS;
+    pins[line + 100] = pins_of(21);
+    assert_eq!(
+        recover_frame(&pins),
+        Err(RecoverError::BlankingColour {
+            line_start: line,
+            offset: 100
+        })
+    );
+}
+
+/// Hsync missing on the lines `480..525` is refused at line 480 (the first line without it).
+#[test]
+fn hsync_missing_in_the_vertical_blanking_is_refused() {
+    let mut pins = synthetic(0, pattern);
+    for p in &mut pins[480 * LINE_CLOCKS..525 * LINE_CLOCKS] {
+        *p |= 0x80;
+    }
+    assert_eq!(
+        recover_frame(&pins),
+        Err(RecoverError::HsyncOffset {
+            line_start: 480 * LINE_CLOCKS,
+            found: None
+        })
+    );
+}
+
+/// An extra two-clock hsync glitch at offset 780 of every visible line is refused at line 0.
+#[test]
+fn an_extra_hsync_glitch_is_refused() {
+    let mut pins = synthetic(0, pattern);
+    for line in 0..480 {
+        for o in [780, 781] {
+            pins[line * LINE_CLOCKS + o] &= !0x80;
+        }
+    }
+    assert_eq!(
+        recover_frame(&pins),
+        Err(RecoverError::HsyncGlitch {
+            line_start: 0,
+            offset: 780
+        })
+    );
+}
+
+/// A second two-line vsync pulse at line 510 is refused at its first clock.
+#[test]
+fn a_second_vsync_pulse_is_refused() {
+    let mut pins = synthetic(0, pattern);
+    for p in &mut pins[510 * LINE_CLOCKS..512 * LINE_CLOCKS] {
+        *p &= !0x08;
+    }
+    assert_eq!(
+        recover_frame(&pins),
+        Err(RecoverError::VsyncMisplaced {
+            line_start: 510 * LINE_CLOCKS,
+            line: 510,
+            offset: 0,
+            low: true
+        })
+    );
+}
+
+/// A single stray vsync clock inside a visible line is refused too (the pulse that
+/// `find_frame_start` uses is the first one, so the stray one is placed after it).
+#[test]
+fn a_one_clock_vsync_glitch_is_refused() {
+    let mut pins = synthetic(0, pattern);
+    pins[520 * LINE_CLOCKS + 3] &= !0x08;
+    assert_eq!(
+        recover_frame(&pins),
+        Err(RecoverError::VsyncMisplaced {
+            line_start: 520 * LINE_CLOCKS,
+            line: 520,
+            offset: 3,
+            low: true
+        })
+    );
+}
+
 /// Every error prints the number that makes it a fault, so a log line names the clock.
 #[test]
 fn every_error_message_names_its_numbers() {
@@ -230,6 +319,31 @@ fn every_error_message_names_its_numbers() {
                 offset: 650,
             },
             "650",
+        ),
+        (
+            RecoverError::HsyncGlitch {
+                line_start: 0,
+                offset: 780,
+            },
+            "780",
+        ),
+        (
+            RecoverError::VsyncMisplaced {
+                line_start: 0,
+                line: 510,
+                offset: 0,
+                low: true,
+            },
+            "line 510",
+        ),
+        (
+            RecoverError::VsyncMisplaced {
+                line_start: 0,
+                line: 490,
+                offset: 5,
+                low: false,
+            },
+            "high at offset 5",
         ),
     ];
     for (err, needle) in cases {

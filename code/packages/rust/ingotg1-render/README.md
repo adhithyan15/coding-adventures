@@ -16,7 +16,7 @@ one group and of the hsync pulse, through [`vcd-writer`](../vcd-writer).
         |                 |
         |                 v   uo_out sampled on every clock (420,000 or 420,030 clocks)
         v
-   recover::recover_frame   vsync, then each hsync at its porch offset, then the active window
+   recover::recover_frame   vsync, then every clock of all 525 lines (sync, blanking, active window)
         |
         +--> reference::compare   pixel by pixel with ingotg1_isa::reference::closed_form
         +--> ppm::encode          P6 file, 8-bit channels = level x 85
@@ -49,13 +49,19 @@ I/O error. A missing output directory is refused before the render starts.
 The chip has one clock, the pixel clock (spec 4.1). One line is 800 clocks, one frame 525 lines,
 so 420,000 clocks. The renderer reads the **pins** only:
 
-| what | where in the clock | how the renderer finds it |
+| what | where in the clock | how the renderer checks it |
 |---|---|---|
-| vsync pulse | line 490, two lines long | the first `vsync_n` low; the pulse must be 1,600 clocks |
+| vsync pulse | lines 490 and 491, 1,600 clocks | the first `vsync_n` low must run 1,600 clocks; on every other clock of all 525 lines `vsync_n` must be high (`VsyncMisplaced`) |
 | line 0 of the frame | 490 x 800 clocks before the vsync pulse | `find_frame_start` |
-| hsync pulse | offset 656 in each line, 96 clocks wide | the first `hsync_n` low in the line; a shifted or short pulse is an error |
-| active pixel `p` | offset `p` (0..640) of its line | the colour pins at that clock |
-| blanking | offsets 640..800 | the colour pins must be black, else the window is wrong |
+| hsync pulse | offsets 656..752 of **every one of the 525 lines** | the first `hsync_n` low is at 656 and runs 96 clocks; any other low clock is `HsyncGlitch` |
+| active pixel `p` | offset `p` (0..640) of lines 0..480 | the colour pins at that clock |
+| blanking | offsets 640..800 of every line, and all of lines 480..525 | the colour pins are 0 on every such clock (`BlankingColour`) |
+
+So the sync checks and "blanking must be black" cover every clock of the 525 x 800 frame, not
+only the visible lines. The planted-fault tests (`tests/test_recover.rs`, and
+`full_frame_planted_faults_on_the_real_pins_are_refused` on the real chip's pins) plant colour on
+line 500, hsync removed on lines 480..525, a two-clock hsync glitch at offset 780, and a second
+vsync pulse at line 510; each is refused by name.
 
 Every pin is a registered output, so the colour and the sync pins share the same one-clock delay
 and their relative timing is the canonical VGA timing.
@@ -118,7 +124,7 @@ spec's sense, and nothing here claims the chip is correct for frames or inputs n
 |---|---|
 | `src/timing.rs` | the VGA clocks, the start-up exception count, the seek point |
 | `src/colour.rs` | the pin order and the channel levels |
-| `src/recover.rs` | `Frame`, `find_frame_start`, `recover_line`, `recover_frame` and the `RecoverError` faults |
+| `src/recover.rs` | `Frame`, `find_frame_start`, `recover_line` (all 800 clocks of one line), `recover_frame` (all 525 lines) and the `RecoverError` faults |
 | `src/chip.rs` | `chip`, `gpu`, `capture`, `seek_before_frame`, `render`, `render_consecutive`, the register reads |
 | `src/reference.rs` | `expected` (the closed form per frame), `compare` |
 | `src/ppm.rs` | the P6 encoder and decoder |

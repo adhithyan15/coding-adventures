@@ -39,6 +39,20 @@
   generated `capabilities.rs` and a committed `effect_certificate.json`; BUILD and BUILD_windows.
 - README.md.
 
+### Fixed
+
+- `recover_frame` now walks all 525 lines of 800 clocks, not only the 480 visible lines: hsync
+  must be low exactly on offsets 656..752 of every line (`HsyncOffset`, `HsyncWidth`, and the new
+  `HsyncGlitch` for a stray low clock), vsync low exactly on lines 490..492 (`VsyncMisplaced`, new,
+  in addition to the width of the first pulse), and the colour pins 0 on every clock outside the
+  640 x 480 window (`BlankingColour`, now also for lines 480..525). `recover_line` takes the line
+  index. Planted faults that used to pass (colour on line 500, hsync removed on lines 480..525, a
+  hsync glitch at offset 780, a second vsync pulse at line 510) are now refused, in synthetic
+  streams and on the real chip's pins.
+- New test of the high bits of `y`: the scratch shader `RDS r0,Y ; SHR ; SHR ; OUT ; END` (`D1 C1
+  C1 E0 FF`) shows `y >> 2`, checked on sample rows (`test_chip`) and on the whole frame
+  (`full_frame_the_high_bits_of_y_reach_the_pins`), so bits 6 and 7 of `y` are observed.
+
 ### Divergences from the spec
 
 - The spec's section 9 names `code/programs/rust/ingotg1-render`. The crate is in

@@ -5,19 +5,33 @@
 //! what it returns is what a monitor would see on the cable, and a timing fault on the chip
 //! shows up as an error here rather than as a silently shifted picture.
 //!
-//! The method is the one spec section 9 names, in three steps:
+//! The method is the one spec section 9 names, in three steps, and then a full sweep:
 //!
 //! 1. **Find the vsync pulse.** The first clock where `vsync_n` is low starts the pulse at line
 //!    490. The pulse must last exactly two lines (1,600 clocks). Line 0 of the frame therefore
 //!    starts 490 lines (`490 x 800` clocks) before it: that is [`find_frame_start`].
-//! 2. **Find each hsync pulse.** For every visible line, the **first** clock where `hsync_n` is
-//!    low inside the line must be at offset 656, and the low run must be exactly 96 clocks.
-//!    If it is not, the chip's timing is wrong and the error says where
-//!    ([`RecoverError::HsyncOffset`], [`RecoverError::HsyncWidth`]).
-//! 3. **Take the active window by the porches.** The 640 active clocks are the 640 clocks
-//!    *before* the 16-clock front porch that precedes the pulse, that is, offsets `0..640` of
-//!    the line. The colour pins in the blanking (`640..800`) must be black, otherwise the
-//!    window is wrong ([`RecoverError::BlankingColour`]).
+//! 2. **Find each hsync pulse.** On every one of the 525 lines (visible lines **and** the
+//!    vertical blanking), the **first** clock where `hsync_n` is low must be at offset 656, and
+//!    the low run must be exactly 96 clocks. If it is not, the chip's timing is wrong and the
+//!    error says where ([`RecoverError::HsyncOffset`], [`RecoverError::HsyncWidth`]).
+//! 3. **Take the active window by the porches.** The 640 active clocks of a visible line are the
+//!    640 clocks *before* the 16-clock front porch that precedes the pulse, that is, offsets
+//!    `0..640` of the line.
+//!
+//! ## The sweep: every clock of all 525 lines is examined
+//!
+//! A monitor sees all `525 x 800` clocks, not only the visible ones, so [`recover_frame`] checks
+//! every one of them against the mode of spec 4.1 (VESA 640 / 16 / 96 / 48 by 480 / 10 / 2 / 33):
+//!
+//! | pin | must be | otherwise |
+//! |---|---|---|
+//! | `hsync_n` | low on offsets `656..752` of every line, high on every other clock | [`RecoverError::HsyncOffset`], [`RecoverError::HsyncWidth`], [`RecoverError::HsyncGlitch`] |
+//! | `vsync_n` | low on lines `490..492`, high on every other line | [`RecoverError::VsyncWidth`] (first pulse), [`RecoverError::VsyncMisplaced`] |
+//! | the six colour pins | 0 on every clock outside the 640 x 480 active window (offsets `640..800`, and all of lines `480..525`) | [`RecoverError::BlankingColour`] |
+//!
+//! Inside the active window the colour is whatever the shader made it, so a colour clock there is
+//! compared by `crate::reference`, not here. (The 32 start-up clocks of frame 0 are inside the
+//! window, so they are colour clocks and are only excluded from that comparison.)
 //!
 //! ## Truth table of the two sync pins
 //!
@@ -106,7 +120,28 @@ pub enum RecoverError {
         /// The number of low clocks from the pulse start.
         width: usize,
     },
-    /// A colour pin is non-zero in the blanking part of a line (`640..800`).
+    /// `hsync_n` is low at a clock outside the pulse (an extra pulse or a glitch), after the
+    /// pulse itself was found correct.
+    HsyncGlitch {
+        /// The sample index at which the line starts.
+        line_start: usize,
+        /// The offset in the line of the first stray low clock.
+        offset: usize,
+    },
+    /// `vsync_n` has the wrong level at a clock: low on a line outside `490..492`, or high on a
+    /// line inside it.
+    VsyncMisplaced {
+        /// The sample index at which the line starts.
+        line_start: usize,
+        /// The line of the frame (`0..525`).
+        line: usize,
+        /// The offset in the line of the first wrong clock.
+        offset: usize,
+        /// The level found: true when `vsync_n` was low.
+        low: bool,
+    },
+    /// A colour pin is non-zero outside the 640 x 480 active window: in the blanking of a
+    /// visible line (`640..800`), or anywhere on a line of the vertical blanking (`480..525`).
     BlankingColour {
         /// The sample index at which the line starts.
         line_start: usize,
@@ -143,6 +178,21 @@ impl std::fmt::Display for RecoverError {
                 f,
                 "line at sample {line_start}: hsync low for {width} clocks, expected {H_SYNC}"
             ),
+            RecoverError::HsyncGlitch { line_start, offset } => write!(
+                f,
+                "line at sample {line_start}: hsync low outside the pulse at offset {offset}"
+            ),
+            RecoverError::VsyncMisplaced {
+                line_start,
+                line,
+                offset,
+                low,
+            } => write!(
+                f,
+                "line {line} (sample {line_start}): vsync is {} at offset {offset}, expected {}",
+                if *low { "low" } else { "high" },
+                if *low { "high" } else { "low" }
+            ),
             RecoverError::BlankingColour { line_start, offset } => write!(
                 f,
                 "line at sample {line_start}: colour is not black in blanking at offset {offset}"
@@ -174,11 +224,18 @@ pub fn find_frame_start(pins: &[u8]) -> Result<usize, RecoverError> {
         .ok_or(RecoverError::NoFrameStart { vsync_at })
 }
 
-/// Recover one line whose first clock is `line_start`, appending its 640 colours to `out`.
+/// Check line `line` of the frame (its first clock is sample `line_start`) and, when it is a
+/// visible line, append its 640 colours to `out`.
 ///
-/// The hsync check looks at the whole line, so a pulse shifted by one clock is an error and
-/// not a one-pixel slide of the picture.
-pub fn recover_line(pins: &[u8], line_start: usize, out: &mut Vec<u8>) -> Result<(), RecoverError> {
+/// Every one of the 800 clocks is examined: hsync low exactly on `656..752`, vsync low exactly
+/// when `line` is in `490..492`, and colour black outside the active window. A pulse shifted by
+/// one clock is an error and not a one-pixel slide of the picture.
+pub fn recover_line(
+    pins: &[u8],
+    line_start: usize,
+    line: usize,
+    out: &mut Vec<u8>,
+) -> Result<(), RecoverError> {
     let end = line_start + LINE_CLOCKS;
     if end > pins.len() {
         return Err(RecoverError::Short {
@@ -186,35 +243,60 @@ pub fn recover_line(pins: &[u8], line_start: usize, out: &mut Vec<u8>) -> Result
             have: pins.len(),
         });
     }
-    let line = &pins[line_start..end];
-    let first = line.iter().position(|&p| hsync_low(p));
+    let samples = &pins[line_start..end];
+    let first = samples.iter().position(|&p| hsync_low(p));
     if first != Some(HSYNC_OFFSET) {
         return Err(RecoverError::HsyncOffset {
             line_start,
             found: first,
         });
     }
-    let width = line[HSYNC_OFFSET..]
+    let width = samples[HSYNC_OFFSET..]
         .iter()
         .take_while(|&&p| hsync_low(p))
         .count();
     if width != H_SYNC {
         return Err(RecoverError::HsyncWidth { line_start, width });
     }
-    if let Some(offset) = line[H_ACTIVE..]
+    // The pulse is right; any other low clock is a stray one (only offsets after the pulse are
+    // left, because the first low clock was the pulse start).
+    if let Some(offset) = samples
+        .iter()
+        .enumerate()
+        .position(|(o, &p)| hsync_low(p) && !(HSYNC_OFFSET..HSYNC_OFFSET + H_SYNC).contains(&o))
+    {
+        return Err(RecoverError::HsyncGlitch { line_start, offset });
+    }
+    // Vsync: low on every clock of lines 490..492 and on no other clock.
+    let want_low = (VSYNC_LINE..VSYNC_LINE + V_SYNC).contains(&line);
+    if let Some(offset) = samples.iter().position(|&p| vsync_low(p) != want_low) {
+        return Err(RecoverError::VsyncMisplaced {
+            line_start,
+            line,
+            offset,
+            low: !want_low,
+        });
+    }
+    // Colour: black outside the active window.
+    let visible = line < V_ACTIVE;
+    let blank_from = if visible { H_ACTIVE } else { 0 };
+    if let Some(offset) = samples[blank_from..]
         .iter()
         .position(|&p| colour_of_pins(p) != 0)
     {
         return Err(RecoverError::BlankingColour {
             line_start,
-            offset: H_ACTIVE + offset,
+            offset: blank_from + offset,
         });
     }
-    out.extend(line[..H_ACTIVE].iter().map(|&p| colour_of_pins(p)));
+    if visible {
+        out.extend(samples[..H_ACTIVE].iter().map(|&p| colour_of_pins(p)));
+    }
     Ok(())
 }
 
-/// Recover a whole frame from a capture that starts at or before the frame's line 0.
+/// Recover a whole frame from a capture that starts at or before the frame's line 0, checking
+/// all 525 lines of 800 clocks (see the module doc for what each must show).
 ///
 /// The capture must hold the frame from line 0 to the last line of the vertical blanking
 /// (`FRAME_LINES x 800` clocks from line 0). Its own start may be earlier (the pre-roll of a
@@ -229,8 +311,8 @@ pub fn recover_frame(pins: &[u8]) -> Result<Frame, RecoverError> {
         });
     }
     let mut colours = Vec::with_capacity(WIDTH * HEIGHT);
-    for line in 0..HEIGHT {
-        recover_line(pins, start + line * LINE_CLOCKS, &mut colours)?;
+    for line in 0..FRAME_LINES {
+        recover_line(pins, start + line * LINE_CLOCKS, line, &mut colours)?;
     }
     Ok(Frame { colours })
 }

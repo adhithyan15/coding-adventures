@@ -168,3 +168,76 @@ fn full_frame_cli_writes_checked_ppm_and_vcd_files() {
 
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+/// The whole frame of the `y >> 2` scratch shader (`RDS r0,Y ; SHR ; SHR ; OUT ; END`, bytes
+/// `D1 C1 C1 E0 FF`) at frame 1: every row of every column is `y >> 2`, with `y` the shader line
+/// (two screen rows each) up to 239, so bits 6 and 7 of `y` are observed on rows 128..479.
+#[test]
+#[ignore]
+fn full_frame_the_high_bits_of_y_reach_the_pins() {
+    let image =
+        ingotg1_isa::assembler::assemble("RDS r0,Y ; SHR r0 ; SHR r0 ; OUT r0 ; END").unwrap();
+    assert_eq!(image.written(), &[0xD1, 0xC1, 0xC1, 0xE0, 0xFF]);
+    let netlist = chip().unwrap();
+    let mut harness = gpu(&netlist, &[image.rom_image()]).unwrap();
+    let frame = render(&mut harness, 1).unwrap().remove(0);
+    for py in 0..HEIGHT {
+        let y = py / ingotg1_render::reference::ROWS_PER_SHADER_LINE;
+        for px in 0..WIDTH {
+            assert_eq!(frame.at(px, py), (y >> 2) as u8 & 63, "x {px} row {py}");
+        }
+    }
+}
+
+/// The vertical-blanking and sync faults, planted on the pins of the **real chip** (S1, frame 1,
+/// from the seek point): the clean capture recovers, and each planted fault is refused by name.
+#[test]
+#[ignore]
+fn full_frame_planted_faults_on_the_real_pins_are_refused() {
+    use ingotg1_render::chip::capture_seeked;
+    use ingotg1_render::recover::{recover_frame, RecoverError};
+    use ingotg1_render::timing::{LINE_CLOCKS, SEEK_CAPTURE, SEEK_LEAD};
+
+    let netlist = chip().unwrap();
+    let mut harness = gpu(&netlist, &[Golden::S1.image().rom_image()]).unwrap();
+    let clean = capture_seeked(&mut harness, 1, SEEK_CAPTURE)
+        .unwrap()
+        .remove(0);
+    assert!(recover_frame(&clean).is_ok(), "the unplanted capture");
+    let line = |l: usize| SEEK_LEAD + l * LINE_CLOCKS;
+
+    let mut pins = clean.clone();
+    pins[line(500) + 100] |= 0x01;
+    assert!(matches!(
+        recover_frame(&pins),
+        Err(RecoverError::BlankingColour { offset: 100, .. })
+    ));
+
+    let mut pins = clean.clone();
+    for p in &mut pins[line(480)..line(525)] {
+        *p |= 0x80;
+    }
+    assert!(matches!(
+        recover_frame(&pins),
+        Err(RecoverError::HsyncOffset { found: None, .. })
+    ));
+
+    let mut pins = clean.clone();
+    for l in 0..480 {
+        pins[line(l) + 780] &= !0x80;
+        pins[line(l) + 781] &= !0x80;
+    }
+    assert!(matches!(
+        recover_frame(&pins),
+        Err(RecoverError::HsyncGlitch { offset: 780, .. })
+    ));
+
+    let mut pins = clean;
+    for p in &mut pins[line(510)..line(512)] {
+        *p &= !0x08;
+    }
+    assert!(matches!(
+        recover_frame(&pins),
+        Err(RecoverError::VsyncMisplaced { line: 510, .. })
+    ));
+}
