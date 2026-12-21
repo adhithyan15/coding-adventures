@@ -90,7 +90,7 @@ def require_step_profile(ci: str) -> None:
         "Set up Python for model CI binding": (
             "        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0",
             "        with:",
-            "          python-version: '3.12.16'",
+            "          python-version: '3.13.17'",
         ),
     }
     allowed_commands = {
@@ -156,7 +156,7 @@ def require_python_bootstrap(ci: str) -> None:
     action = "uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0"
     assert caller.count(marker) == 1, "bootstrap named step must be unique"
     payload = caller.split(marker, 1)[1].split("\n      - name:", 1)[0]
-    expected = action + "\n        with:\n          python-version: '3.12.16'"
+    expected = action + "\n        with:\n          python-version: '3.13.17'"
     assert payload.strip() == expected, "bootstrap known profile differs or is suppressed"
     actions = [line.strip() for line in caller.splitlines()
                if line.strip().startswith("uses: actions/setup-python@")]
@@ -294,7 +294,7 @@ class KerasWarrantCIGateTests(unittest.TestCase):
         self.assertEqual(source.count("run: npm test"), 1)
         self.assertIn("node code/scripts/validate_torch_embedding_warrant.mjs", source)
         self.assertIn("uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97", source)
-        self.assertIn("python-version: '3.12.16'", source)
+        self.assertIn("python-version: '3.13.17'", source)
         self.assertNotIn("continue-on-error:", source)
 
     def test_required_metadata_and_catalogue_binding(self) -> None:
@@ -339,19 +339,19 @@ class KerasWarrantCIGateTests(unittest.TestCase):
         body = (
             setup
             + "        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0\n"
-            + "        with:\n          python-version: '3.12.16'\n"
+            + "        with:\n          python-version: '3.13.17'\n"
         )
         self.assertEqual(self.ci.count(body), 1)
         preflight = f"      - name: {PREFLIGHT}\n        working-directory: .\n        run: {PREFLIGHT_RUN}\n"
         variants = (
             self.ci.replace(setup, setup + "        if: false\n"),
             self.ci.replace(setup, setup + "        continue-on-error: true\n"),
-            self.ci.replace(body, body.replace("3.12.16", "3.12.15")),
+            self.ci.replace(body, body.replace("3.13.17", "3.13.16")),
             self.ci.replace(body, body.replace("@5fda3b95a4ea91299a34e894583c3862153e4b97", "@v7")),
             self.ci.replace(body, ""),
             self.ci.replace(body, body + body),
             self.ci.replace(body, "").replace(preflight, preflight + body),
-            self.ci.replace(body, body.replace("        with:\n          python-version: '3.12.16'", "        with: {python-version: '3.12.16'}")),
+            self.ci.replace(body, body.replace("        with:\n          python-version: '3.13.17'", "        with: {python-version: '3.13.17'}")),
             self.ci.replace(setup, setup + '        "if": false\n'),
             self.ci.replace(preflight, preflight + body.replace("Set up Python for model CI binding", "Override Python")),
         )

@@ -172,7 +172,7 @@ existing required model job with one locked compiler build and preserved Torch
 validation. Exact consumed inputs select the model-only job, and the new
 workflow guard runs through the required metadata portfolio catalogue. Local
 qualification and protected CI outcomes remain separate evidence. The independent
-model-job preflight uses an explicitly pinned Python3.12.16 setup; the guard
+model-job preflight uses an explicitly pinned Python3.13.17 setup; the guard
 checks the named unconditional setup and its ordering, not just version text.
 The admitted shared-job profile uses known plain action declarations and plain
 Node model steps, bounded independent Python binding preflights, and the exact

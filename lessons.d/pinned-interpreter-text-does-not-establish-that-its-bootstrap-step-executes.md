@@ -32,3 +32,11 @@ first failed the Keras grammar composition test. Admit only that exact named
 helper, plain single key/current-job path and command; test extra keys, wrong
 paths and encoded mappings as semantic failures. Grammar compatibility does
 not execute the other helper or establish its model assurances.
+
+When the shared pin advances, mutate the exact named setup block. Replacing the
+first Python version in the whole workflow can hit an unrelated earlier job;
+the real model setup then remains incompatible and a negative test passes for
+the wrong reason. Retain that observation without calling it RED, bind the
+owned fixture to the unique model-bootstrap body, and require its intended
+stale-version refusal before changing the checker. Keep the current composed
+profile as an explicit positive beside the stale negative.

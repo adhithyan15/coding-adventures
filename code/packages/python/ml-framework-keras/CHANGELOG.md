@@ -4,6 +4,9 @@ All notable changes to `ml-framework-keras` will be documented in this file.
 
 ## [Unreleased]
 
+- Align the exact shared model-job bootstrap with merged Python 3.13.17; reject
+  the former 3.12.16 bootstrap through named-profile regression controls.
+
 - Compose the two exact NN58 model compiler environments with the reviewed
   shared TF/Norm/NN59 pipeline; reject wrong commands, paths, extra environment
   entries and suppression without admitting generic environment authority.
