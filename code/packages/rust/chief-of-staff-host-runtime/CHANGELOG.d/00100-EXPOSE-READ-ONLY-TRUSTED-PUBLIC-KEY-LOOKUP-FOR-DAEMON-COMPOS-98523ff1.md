@@ -1,0 +1,1 @@
+- Expose read-only trusted public-key lookup for daemon composition and audits.

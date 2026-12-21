@@ -143,7 +143,10 @@ const HardMaxDepth = 50000
 // matcher can have live. Measured on arm64/go1.26 with a 50-deep nested-group
 // rule: the worst case at this budget fits a 64 MB stack (about 250 bytes per
 // frame, and it overflowed a 32 MB cap), an eighth of the 512 MB usable stack
-// (see DefaultMaxDepth).
+// (see DefaultMaxDepth). A lazy parse (F12, NewGrammarParserWithLexer) is
+// charged 2 x weight + 1 per rule level, for its extra frames per element,
+// and fits the same 64 MB at the budget (relex_stack_test.go checks both in a
+// child process on every run).
 const HardMaxFrames = 200000
 
 // ErrMaxDepth is the cause (see errors.Is) of the *GrammarParseError returned
@@ -305,6 +308,13 @@ type Compiled struct {
 	// "Expected A or B" de-duplication behaves exactly as it did with strings.
 	expNames []string
 	expIDs   map[string]int32
+
+	// F12 (relex.go): relexAlts[exp] lists the ways to re-read a token as
+	// the token whose expected-id is exp (nil when the grammar has no relex
+	// rules); relexable is the union of the rules' `from` kinds. Used only
+	// by a parse fed by a lexer (NewGrammarParserWithLexer).
+	relexAlts [][]relexAlt
+	relexable []relexKind
 }
 
 // CompileGrammar resolves rule names to ids and pre-computes everything the
@@ -355,6 +365,9 @@ func compileGrammar(grammar *grammartools.ParserGrammar, forceLeftRec bool) (*Co
 		c.rules[i] = compiledRule{name: names[i], body: body, weight: nodeHeight(body) + 2, exp: c.expID(names[i])}
 	}
 	c.markLeftRecursive(forceLeftRec)
+	if err := c.compileRelex(grammar.Relex); err != nil {
+		return nil, err
+	}
 	c.expIDs = nil // only needed while compiling; Compiled is immutable from here
 
 	// The start rule is the first rule *as named*, resolved after dedup.
@@ -698,6 +711,17 @@ type parseState struct {
 	trace            bool
 
 	eof lexer.Token // returned by tok() for an empty token list
+
+	// lz is the F12 state of a parse fed by a lexer (relex.go); nil for a
+	// token slice, which is every hot-path branch's fast case. lzDirect is
+	// set by matchLazy for the one match call it wraps.
+	lz       *lazyState
+	lzDirect bool
+
+	// slow is exceeded || lz != nil, so match tests one flag for both: the
+	// token-slice hot path pays nothing for F12 there. Set by fail and by
+	// a lazy parse's setup; cleared by reset.
+	slow bool
 }
 
 // maxPooledSlots bounds how much memo storage (slots and head, about 24 bytes
@@ -722,9 +746,11 @@ func (s *parseState) reset(tokens []lexer.Token, opts Options) {
 	s.maxSlots = opts.MaxMemoSlots
 	s.limit = flatIndexLimit
 	s.exceeded, s.limitErr, s.limitDetail, s.exceededPos = false, nil, "", 0
+	s.slow = false
 	s.curMax = 0
 	s.furthestPos, s.furthestExpected = 0, s.furthestExpected[:0]
 	s.trace = opts.Trace
+	s.lz = nil
 	s.eof = lexer.Token{Type: lexer.TokenEOF, TypeName: "EOF"}
 	if n := len(tokens); n > 0 {
 		s.eof.Line, s.eof.Column = tokens[n-1].Line, tokens[n-1].Column
@@ -751,6 +777,7 @@ func (s *parseState) reset(tokens []lexer.Token, opts Options) {
 // simply dropped, never reused.
 func (s *parseState) release() {
 	s.tokens = nil
+	s.lz = nil
 	s.astScratch.release()
 
 	s.slots = s.slots[:0]
@@ -779,10 +806,42 @@ func (s *parseState) release() {
 // behaviour of repeating it let a token list with no trailing EOF recurse
 // forever on a grammar like `atom = LPAREN expr RPAREN`.
 func (s *parseState) tok() *lexer.Token {
+	// Small enough to inline: the token-slice hot path is one comparison
+	// more than it was before F12. Everything else is tokSlow.
+	if s.pos < len(s.tokens) && s.lz == nil {
+		return &s.tokens[s.pos]
+	}
+	return s.tokSlow()
+}
+
+// tokSlow is tok past the end of the list, or for a lazy parse (F12), which
+// lexes up to the cursor first and notes the look.
+func (s *parseState) tokSlow() *lexer.Token {
+	if s.lz != nil {
+		s.need(s.pos)
+	}
+	return s.tokLexed()
+}
+
+// tokLexed is tok for a cursor already lexed up to (always, for a token
+// slice; after need or skipNewlinesLazy, for a lazy parse).
+func (s *parseState) tokLexed() *lexer.Token {
 	if s.pos < len(s.tokens) {
 		return &s.tokens[s.pos]
 	}
 	return &s.eof
+}
+
+// lexPrelude is, for a lazy parse (F12), the prelude of matching a token or
+// a literal: skip insignificant newlines when skipNL, and make sure the token
+// at the cursor is lexed, so tokLexed can read it. (Callers test lz once and
+// otherwise call skipNewlines, so the token-slice path stays as it was.)
+func (s *parseState) lexPrelude(skipNL bool) {
+	if skipNL {
+		s.skipNewlinesLazy() // (ends having lexed the cursor's token)
+	} else {
+		s.need(s.pos)
+	}
 }
 
 // advance consumes the current token. It never moves past the end of the
@@ -803,6 +862,9 @@ func isNewline(t *lexer.Token) bool {
 
 // skipNewlines advances over NEWLINE tokens. Bounded by the token list so a
 // trailing NEWLINE with no EOF cannot spin forever.
+//
+// A lazy parse (F12) uses skipNewlinesLazy instead; callers choose, so that
+// this stays small enough to inline.
 func (s *parseState) skipNewlines() {
 	for s.pos < len(s.tokens) && isNewline(&s.tokens[s.pos]) {
 		s.pos++
@@ -828,6 +890,12 @@ func (s *parseState) recordFailure(expected int32) {
 }
 
 func (s *parseState) tokenAt(i int) lexer.Token {
+	if s.lz != nil && i >= len(s.tokens) {
+		s.lz.src.fill(&s.tokens, i) // for an error message: no look recorded
+		if i >= len(s.tokens) {
+			s.setPastEnd()
+		}
+	}
 	if i < len(s.tokens) {
 		return s.tokens[i]
 	}
@@ -877,19 +945,8 @@ func (s *parseState) runFlat(start int32) (int32, error) {
 
 	// A depth refusal always wins, even if the top rule "succeeded" by
 	// backtracking past it. Fail closed.
-	if s.exceeded {
-		limit := fmt.Sprint(s.maxDepth)
-		if s.limitErr == ErrMaxMemoSlots {
-			limit = fmt.Sprint(s.maxSlots)
-		}
-		if s.limitDetail != "" {
-			limit = s.limitDetail
-		}
-		return -1, &GrammarParseError{
-			Message: fmt.Sprintf("%s (%s)", s.limitErr.Error(), limit),
-			Tok:     s.tokenAt(s.exceededPos),
-			Err:     s.limitErr,
-		}
+	if err := s.limitError(); err != nil {
+		return -1, err
 	}
 
 	if result < 0 {
@@ -905,10 +962,23 @@ func (s *parseState) runFlat(start int32) (int32, error) {
 	}
 
 	// Skip trailing newlines.
-	s.skipNewlines()
+	if s.lz == nil {
+		s.skipNewlines()
+	} else {
+		s.skipNewlinesLazy()
+	}
 
-	if s.pos < len(s.tokens) && tokenTypeName(*s.tok()) != "EOF" {
-		tok := *s.tok()
+	// tok() first: a lazy parse's token list holds only what was lexed.
+	if t := s.tok(); s.pos < len(s.tokens) && tokenTypeName(*t) != "EOF" {
+		tok := *t
+		if s.lz != nil {
+			// F12: reading on may have gone over a limit, which wins; and
+			// the furthest token must be lexed to be quoted.
+			if err := s.limitError(); err != nil {
+				return -1, err
+			}
+			s.lz.src.fill(&s.tokens, s.furthestPos)
+		}
 		if len(s.furthestExpected) > 0 && s.furthestPos > s.pos {
 			expected := s.expectedText()
 			furthestTok := tok
@@ -925,7 +995,39 @@ func (s *parseState) runFlat(start int32) (int32, error) {
 			Tok:     tok,
 		}
 	}
+	if s.lz != nil {
+		if err := s.lazyEnd(); err != nil {
+			return -1, err
+		}
+	}
 	return result, nil
+}
+
+// limitError is the error for a raised sticky limit flag, or nil.
+func (s *parseState) limitError() error {
+	if !s.exceeded {
+		return nil
+	}
+	limit := fmt.Sprint(s.maxDepth)
+	if s.limitErr == ErrMaxMemoSlots {
+		limit = fmt.Sprint(s.maxSlots)
+	}
+	if s.limitDetail != "" {
+		limit = s.limitDetail
+	}
+	if s.limitErr == ErrLexerFailed {
+		// The lexer's own message, not a limit, follows the cause.
+		return &GrammarParseError{
+			Message: fmt.Sprintf("%s: %s", s.limitErr.Error(), limit),
+			Tok:     s.tokenAt(s.exceededPos),
+			Err:     s.limitErr,
+		}
+	}
+	return &GrammarParseError{
+		Message: fmt.Sprintf("%s (%s)", s.limitErr.Error(), limit),
+		Tok:     s.tokenAt(s.exceededPos),
+		Err:     s.limitErr,
+	}
 }
 
 // ---------------------------------------------------------------------------
@@ -1230,6 +1332,15 @@ func (s *parseState) parseRule(id int32) int32 {
 	if si := s.memoFind(s.pos, id); si >= 0 {
 		m := &s.slots[si]
 		s.pos = int(m.endPos)
+		if s.lz != nil {
+			// F12: the hit looked as far as the entry did, and is charged;
+			// a growing seed whose tokens were re-read since is not used.
+			s.lz.noteHit(si)
+			s.charge(1)
+			if s.staleSeed(si) {
+				return -1
+			}
+		}
 		if m.res < 0 {
 			return -1
 		}
@@ -1254,16 +1365,28 @@ func (s *parseState) parseRule(id int32) int32 {
 		s.fail(ErrMaxDepth)
 		return -1
 	}
-	if s.frames+rule.weight > HardMaxFrames {
+	weight := rule.weight
+	if s.lz != nil {
+		// F12: a lazy parse goes through match -> matchLazy -> match at
+		// every element and adds parseRuleBodyLazy to every rule, so one
+		// level costs about twice the frames (see relex_stack_test.go).
+		weight = 2*weight + 1
+	}
+	if s.frames+weight > HardMaxFrames {
 		s.limitDetail = fmt.Sprintf("stack-frame budget %d exceeded, %d frames in use at rule depth %d",
 			HardMaxFrames, s.frames, s.depth)
 		s.fail(ErrMaxDepth)
 		return -1
 	}
 	s.depth++
-	s.frames += rule.weight
-	node := s.parseRuleBody(id, rule)
-	s.frames -= rule.weight
+	s.frames += weight
+	var node int32
+	if s.lz == nil {
+		node = s.parseRuleBody(id, rule)
+	} else {
+		node = s.parseRuleBodyLazy(id, rule) // F12: plus how far it looked
+	}
+	s.frames -= weight
 	s.depth--
 	return node
 }
@@ -1272,7 +1395,7 @@ func (s *parseState) parseRule(id int32) int32 {
 // up, parseRule and match fail immediately and run reports the error.
 func (s *parseState) fail(cause error) {
 	if !s.exceeded {
-		s.exceeded = true
+		s.exceeded, s.slow = true, true
 		s.limitErr = cause
 		s.exceededPos = s.pos
 	}
@@ -1338,8 +1461,15 @@ func (s *parseState) parseRuleBody(id int32, rule *compiledRule) int32 {
 			s.slots[si].res, s.slots[si].endPos = res, int32(prevEnd)
 			s.slots[si].height = height
 			s.curMax = 0
-			newOk := s.match(rule.body)
-			if !newOk || s.pos <= prevEnd {
+			var grew bool
+			if s.lz == nil {
+				grew = s.match(rule.body) && s.pos > prevEnd
+			} else {
+				// F12: a hit on the seed depends on what the seed looked at.
+				s.lz.markSeed(si, max(s.lz.cur, prevEnd-1))
+				grew = s.growLazy(rule.body, prevEnd)
+			}
+			if !grew {
 				// Could not grow the match: restore the best result.
 				s.stack = s.stack[:base]
 				s.pos = prevEnd
@@ -1403,8 +1533,19 @@ func (s *parseState) parseRuleBody(id int32, rule *compiledRule) int32 {
 // continues after a failure is one of those places, and a rule that fails
 // outright restores its caller's value.
 func (s *parseState) match(n *node) bool {
-	if s.exceeded {
-		return false
+	if s.slow {
+		if s.exceeded {
+			return false
+		}
+		// F12: a lazy parse goes through matchLazy, which charges the
+		// element and undoes its re-reads if it fails, then calls back here
+		// with lzDirect set for exactly this one call. (A flag rather than a
+		// separate function keeps the token-slice path to the one test it
+		// always had, and no extra call per element.)
+		if !s.lzDirect {
+			return s.matchLazy(n)
+		}
+		s.lzDirect = false
 	}
 	save := s.pos
 	start := len(s.stack)
@@ -1424,7 +1565,9 @@ func (s *parseState) match(n *node) bool {
 		cm := s.curMax
 		choices := n.subs
 		next := 0
-		if runEnd := int(n.leadingTokens); runEnd >= 2 {
+		// (The leading-token-run shortcut does not try relex rules, so a lazy
+		// parse takes the ordinary path, which gives the same results.)
+		if runEnd := int(n.leadingTokens); runEnd >= 2 && s.lz == nil {
 			if s.matchLeadingTokenRun(choices[:runEnd], save) {
 				return true
 			}
@@ -1484,11 +1627,16 @@ func (s *parseState) match(n *node) bool {
 		return s.matchToken(n)
 
 	case kLit:
-		if n.skipNL {
+		if s.lz != nil {
+			s.lexPrelude(n.skipNL)
+		} else if n.skipNL {
 			s.skipNewlines()
 		}
-		t := s.tok()
-		if t.Value == n.value {
+		t := s.tokLexed()
+		// F12: a LEX_ERROR token's Value is raw text the lexer could not
+		// lex, so with `enum` reserved, `x.enum` would otherwise satisfy a
+		// "enum" literal. It must never be consumed (see isLexError).
+		if t.Value == n.value && !isLexError(t) {
 			s.stack = append(s.stack, int32(s.pos))
 			s.advance()
 			return true
@@ -1499,7 +1647,9 @@ func (s *parseState) match(n *node) bool {
 	// Syntactic predicates: look without consuming.
 	case kPosLook:
 		cm := s.curMax
+		mark := s.relexMark()
 		ok := s.match(n.sub)
+		s.undoRelexTo(mark) // F12: a lookahead's re-reads go with it
 		s.pos = save
 		s.curMax = cm // matched children are discarded
 		s.stack = s.stack[:start]
@@ -1507,7 +1657,9 @@ func (s *parseState) match(n *node) bool {
 
 	case kNegLook:
 		cm := s.curMax
+		mark := s.relexMark()
 		ok := s.match(n.sub)
+		s.undoRelexTo(mark)
 		s.pos = save
 		s.curMax = cm
 		s.stack = s.stack[:start]
@@ -1549,6 +1701,7 @@ func (s *parseState) match(n *node) bool {
 			saveSep := s.pos
 			mark := len(s.stack)
 			cm := s.curMax
+			relexMark := s.relexMark()
 			if !s.match(n.sep) {
 				s.pos = saveSep
 				s.stack = s.stack[:mark]
@@ -1556,6 +1709,7 @@ func (s *parseState) match(n *node) bool {
 				break
 			}
 			if !s.match(n.sub) {
+				s.undoRelexTo(relexMark) // F12: and the separator's re-reads
 				s.pos = saveSep
 				s.stack = s.stack[:mark]
 				s.curMax = cm // the separator's children were dropped too
@@ -1607,6 +1761,9 @@ func (s *parseState) matchLeadingTokenRun(choices []*node, save int) bool {
 	if tn == "" {
 		tn = tokenTypeName(*t)
 	}
+	// F12: no choice matches a LEX_ERROR (see isLexError); each still
+	// records its failure, in order, as below.
+	lexErr := isLexError(t)
 
 	for _, choice := range choices {
 		// The run contains only kTok nodes and cannot itself set a resource
@@ -1615,7 +1772,7 @@ func (s *parseState) matchLeadingTokenRun(choices []*node, save int) bool {
 			s.pos = save
 			return false
 		}
-		if tn == choice.name || (t.Type == choice.tokType && choice.tokType != lexer.TokenName) {
+		if !lexErr && (tn == choice.name || (t.Type == choice.tokType && choice.tokType != lexer.TokenName)) {
 			s.pos = tokenPos
 			s.stack = append(s.stack, int32(tokenPos))
 			s.advance()
@@ -1630,10 +1787,19 @@ func (s *parseState) matchLeadingTokenRun(choices []*node, save int) bool {
 
 func (s *parseState) matchToken(n *node) bool {
 	// Skip newlines when matching non-NEWLINE tokens.
-	if n.skipNL {
+	if s.lz != nil {
+		s.lexPrelude(n.skipNL)
+	} else if n.skipNL {
 		s.skipNewlines()
 	}
-	t := s.tok()
+	t := s.tokLexed()
+
+	// F12: a LEX_ERROR matches no token reference, not even one named
+	// LEX_ERROR: the parse fails on it if it needs it.
+	if isLexError(t) {
+		s.recordFailure(n.exp)
+		return false
+	}
 
 	// Direct string comparison (works for both enum and string types).
 	tn := t.TypeName
@@ -1654,5 +1820,25 @@ func (s *parseState) matchToken(n *node) bool {
 	}
 
 	s.recordFailure(n.exp)
+	if s.lz != nil && s.c.relexAlts != nil && len(s.c.relexAlts[n.exp]) > 0 {
+		return s.tryRelex(n) // F12: maybe the lexer guessed wrong
+	}
 	return false
+}
+
+// isLexError reports whether t is an F12 LEX_ERROR token: text the lexer's
+// one-token-at-a-time API (lexer.GrammarLexer.NextTokenInMode) could not
+// lex, deferred so that a parse fails only if it actually needs that text.
+// It is recognised by either mark, the TokenLexError type or the
+// lexer.LexErrorTypeName type name, so a grammar that happens to declare a
+// token called LEX_ERROR cannot smuggle one in either.
+//
+// No grammar element ever consumes one: not a token reference (even one
+// spelled LEX_ERROR), not a literal (which compares values only), not a
+// leading-token alternative. Because nothing can step over it, the EOF the
+// lexer returns after a LEX_ERROR is never reached, so it can never count as
+// a successful end of input: runFlat sees the LEX_ERROR, which is not EOF,
+// and fails.
+func isLexError(t *lexer.Token) bool {
+	return t.Type == lexer.TokenLexError || t.TypeName == lexer.LexErrorTypeName
 }
