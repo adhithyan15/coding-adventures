@@ -96,6 +96,7 @@ fn a_step_claim_under_an_invariant_has_its_constraints_as_roots() {
         "gate/t/reset",
         &NotThreeMux,
     );
+    agree(&claim, &net);
     let obs = obligation_aigs(&claim, &net, &Limits::default()).unwrap();
     assert_eq!(obs.len(), 1);
     assert_eq!(obs[0].id, "gate/t/counter/miter");

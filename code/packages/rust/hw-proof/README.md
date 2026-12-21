@@ -473,7 +473,8 @@ constant and input nodes, and, by unit propagation where the circuit is too wide
 operations `and or xor add sub eq ult ite` at widths 1 to 4. The satisfying assignments, projected onto the ports,
 are exactly the truth table, one per row (so the aux variables are defined, not merely allowed). The truth tables
 are written in the test from VER18 3.3 and 3.5. The word is `exhaustive`; the judge is tested against a missing, a
-wrong, an extra and an OR-for-AND clause, and fails when three clauses of the real encoder are mutated.
+wrong, an extra and an OR-for-AND clause. (Mutating three clauses of the real encoder, one at a time, and seeing the
+suite fail was a manual check made when the test was written; no committed test does that.)
 
 ```rust
 // the AIG an obligation's CNF is the Tseitin encoding of (and the edges it asserts, in order)

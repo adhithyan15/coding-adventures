@@ -19,3 +19,5 @@
     step-under-invariant claim, the SHA-256 of the DIMACS of the replayed CNF equals the `cnf` field of the row
     `prove` writes, id for id; `refine` and second-form `reset` claims, unimportable netlists and bad limits are
     refused.
+- Review round 2: `tests/obligation_aigs.rs` also compares the step-under-invariant digest with the row `prove` writes; README
+  no longer says a committed test mutates the real encoder (that was a manual check).
