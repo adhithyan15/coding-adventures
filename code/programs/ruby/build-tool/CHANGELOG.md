@@ -10,6 +10,17 @@ All notable changes to the Ruby build tool are documented in this file.
   repository). Before, a git there that was itself a symlink back out
   passed every check, because neither the found spelling nor the resolved
   file was inside. The Perl port's security review found this (#22401).
+- `walks_outside?` also walks the found path the way the kernel resolves
+  it, one name and one symlink hop at a time. Every directory a name is
+  read from must be outside the root by spelling and by identity. Two cases
+  passed before, though in both the repository chose the program:
+  - a chain that passes through the repository part-way and ends outside
+    it (`/opt/bin/git` → `repo/tools/git` → `/tmp/x`);
+  - a `PATH` directory under an alias that the repository turns into a
+    symlink out (`/x/link/out`, with `repo/out` → `/tmp`).
+
+  A loop, a failed `lstat` or `readlink`, or a drive-relative target
+  refuses. Drive prefixes are parsed only on Windows.
 - `GitExec` now finds git itself, and only in absolute `PATH` entries. Before,
   it started a bare `"git"`. A relative `PATH` entry, or Windows' implicit
   current directory, would find a git checked into the repository. On

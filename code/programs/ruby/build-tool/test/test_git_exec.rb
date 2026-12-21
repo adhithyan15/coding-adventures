@@ -960,6 +960,57 @@ class TestGitExec < Minitest::Test
     end
   end
 
+  def test_resolve_git_refuses_a_symlinked_directory_under_an_alias
+    # /x/link -> repo, PATH /x/link/out, repo/out -> an outside directory
+    # holding git: the name "out" is read from the repository.
+    layout do |dir, repo, outside|
+      real = fake_git(outside)
+      symlink_or_skip(outside, File.join(repo, "out"))
+      symlink_or_skip(repo, File.join(dir, "link"))
+      symlink_or_skip(File.join(dir, "link"), File.join(dir, "link2"))
+      assert_nil GitExec.resolve_git(repo, File.join(dir, "link", "out"))
+      assert_nil GitExec.resolve_git(repo, File.join(dir, "link2", "out"))
+      assert_equal File.realpath(real), GitExec.resolve_git(repo, outside), "control"
+    end
+  end
+
+  def test_resolve_git_refuses_a_chain_through_the_repository
+    # /opt/bin/git -> repo/tools/git -> an outside program.
+    layout do |dir, repo, outside|
+      real = fake_git(File.join(dir, "elsewhere"))
+      tools = File.join(repo, "tools")
+      FileUtils.mkdir_p(tools)
+      symlink_or_skip(real, File.join(tools, File.basename(real)))
+      symlink_or_skip(File.join(tools, File.basename(real)), File.join(outside, File.basename(real)))
+      assert_nil GitExec.resolve_git(repo, outside)
+    end
+  end
+
+  def test_walks_outside
+    layout do |dir, repo, _outside|
+      FileUtils.mkdir_p(File.join(repo, "sub"))
+      real = fake_git(File.join(dir, "opt2"))
+      inside = ->(d) { GitExec.inside?(d, repo) }
+      assert GitExec.walks_outside?(real, inside)
+      # ".." after a hop climbs from the link's target: dir/up -> repo/sub.
+      symlink_or_skip(File.join(repo, "sub"), File.join(dir, "up"))
+      refute GitExec.walks_outside?(File.join(dir, "up", "..", "..", "opt2", File.basename(real)), inside)
+      # A loop is refused at the hop limit.
+      symlink_or_skip(File.join(dir, "b"), File.join(dir, "a"))
+      symlink_or_skip(File.join(dir, "a"), File.join(dir, "b"))
+      refute GitExec.walks_outside?(File.join(dir, "a", "git"), inside)
+      # A missing name raises, and the caller refuses.
+      assert_raises(SystemCallError) { GitExec.walks_outside?(File.join(dir, "missing", "git"), inside) }
+      # Off Windows "c:x" is an ordinary relative name.
+      unless Gem.win_platform?
+        FileUtils.mkdir_p(File.join(dir, "c:x"))
+        FileUtils.cp(real, File.join(dir, "c:x", "git"))
+        symlink_or_skip("c:x/git", File.join(dir, "rel"))
+        assert GitExec.walks_outside?(File.join(dir, "rel"), inside)
+      end
+    end
+  end
+
   def test_resolve_git_runs_the_resolved_file
     layout do |dir, repo, outside|
       real = fake_git(File.join(dir, "real", "bin"))

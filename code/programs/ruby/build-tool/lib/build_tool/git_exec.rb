@@ -304,6 +304,70 @@ module BuildTool
     #   PATH has /usr/bin/git, repo is /work/repo        => "/usr/bin/git"
     #   PATH has /work/repo/tools (holds git)            => nil
     #   /opt/bin/git is a symlink to /work/repo/git      => nil
+    # MAX_SYMLINK_HOPS bounds walks_outside?, as the kernel bounds a lookup
+    # (Linux allows 40).
+    MAX_SYMLINK_HOPS = 40
+
+    # walks_outside? -- whether resolving path reads every name from outside
+    # the root. The path is resolved as the kernel resolves it, one name and
+    # one symlink hop at a time; inside.call(dir) must be false for every
+    # directory a name is read from and for the file reached. A symlink is a
+    # name read from its directory, so a hop through the repository is seen
+    # even when the chain ends outside it:
+    #
+    #   /x/link -> /work/repo, PATH /x/link/out, /work/repo/out -> /tmp
+    #     reads "out" from /work/repo                         -> false
+    #   /opt/bin/git -> /work/repo/tools/git -> /tmp/x
+    #     reads "git" from /work/repo/tools                   -> false
+    #
+    # Anything it cannot follow refuses: too many hops or a drive-relative
+    # target (C:foo). A failed lstat or readlink raises SystemCallError, and
+    # the caller refuses.
+    def walks_outside?(path, inside)
+      drive = drive_of(path)
+      resolved = drive + "/"
+      pending = split_path(path[drive.length..])
+      hops = 0
+      until pending.empty?
+        name = pending.shift
+        next if name == "."
+        if name == ".."
+          # resolved holds no symlinks, so its parent is the real one.
+          resolved = File.dirname(resolved)
+          next
+        end
+        return false if inside.call(resolved)
+        candidate = File.join(resolved, name)
+        if File.lstat(candidate).symlink?
+          hops += 1
+          return false if hops > MAX_SYMLINK_HOPS
+          target = File.readlink(candidate)
+          target_drive = drive_of(target)
+          if !target_drive.empty?
+            return false unless target[2] == "/" || target[2] == "\\"
+            resolved = target_drive + "/"
+            target = target[2..]
+          elsif target.start_with?("/", "\\")
+            resolved = drive_of(resolved) + "/"
+          end
+          pending.unshift(*split_path(target))
+        else
+          resolved = candidate
+        end
+      end
+      !inside.call(resolved)
+    end
+
+    def split_path(path)
+      path.split(%r{[\\/]}).reject(&:empty?)
+    end
+
+    # drive_of -- a Windows drive prefix ("C:"), or "" (always "" off
+    # Windows, where "c:x" is an ordinary name).
+    def drive_of(path)
+      windows? ? (path[/\A[A-Za-z]:/] || "") : ""
+    end
+
     def resolve_git(repo_root, path_value = nil)
       found = look_path(path_value)
       return nil if found.nil?
@@ -319,6 +383,13 @@ module BuildTool
         [given_root, root].each { |d| return nil if inside?(p, d) }
       end
       return nil if shares_dir_with?(program, root) || shares_dir_with?(home, root)
+      # Every directory the lookup reads a name from, one hop at a time: a
+      # chain through the repository that ends outside was still chosen by
+      # the repository.
+      inside_root = lambda do |dir|
+        inside?(dir, given_root) || inside?(dir, root) || shares_dir_with?(dir, root)
+      end
+      return nil unless walks_outside?(spelled, inside_root)
       # A git.exe symlink can resolve to a file of another name; Windows
       # would run a .cmd through cmd.exe.
       return nil if windows? && !program.downcase.end_with?(".exe")
