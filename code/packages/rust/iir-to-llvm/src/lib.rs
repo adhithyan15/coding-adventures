@@ -1792,9 +1792,9 @@ fn is_c_entry(module: &IIRModule, name: &str) -> bool {
 ///
 /// ```text
 /// define i32 @main() {
-///   %r = call i1 @__iir_c_entry_main()
-///   %w = zext i1 %r to i32
-///   ret i32 %w
+///   %.cmain.r = call i1 @__iir_c_entry_main()
+///   %.cmain.w = zext i1 %.cmain.r to i32
+///   ret i32 %.cmain.w
 /// }
 /// ```
 ///
@@ -1942,7 +1942,9 @@ fn lower_function(
 
     // ── The `i32 @main` wrapper of a narrow C entry (see
     // `c_main_return_extension`): call the body, widen its result in IR so
-    // every bit of the exit status is defined, and return that.
+    // every bit of the exit status is defined, and return that. Its locals
+    // are `%.cmain.*`: a `.` cannot appear in a source identifier, so they
+    // never clash with a parameter's name.
     if let Some(ext) = widen {
         let mut params = Vec::with_capacity(func.params.len());
         let mut args = Vec::with_capacity(func.params.len());
@@ -1952,7 +1954,7 @@ fn lower_function(
             args.push(format!("{llvm_pty} %{pname}"));
         }
         out.push_str(&format!(
-            "\ndefine i32 @{}({}) {{\n  %r = call {ret_ty} @{C_ENTRY_BODY}({})\n  %w = {ext} {ret_ty} %r to i32\n  ret i32 %w\n}}\n",
+            "\ndefine i32 @{}({}) {{\n  %.cmain.r = call {ret_ty} @{C_ENTRY_BODY}({})\n  %.cmain.w = {ext} {ret_ty} %.cmain.r to i32\n  ret i32 %.cmain.w\n}}\n",
             llvm_fn_ident(&func.name),
             params.join(", "),
             args.join(", "),

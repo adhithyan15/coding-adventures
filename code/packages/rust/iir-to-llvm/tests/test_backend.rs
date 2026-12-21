@@ -4425,7 +4425,7 @@ fn narrow_main(name: &str, ret_type: &str, value: Operand) -> IIRFunction {
 /// The wrapper `define i32 @main()` that calls the body and widens with `ext`.
 fn wrapper(ret_ty: &str, ext: &str) -> String {
     format!(
-        "define i32 @main() {{\n  %r = call {ret_ty} @__iir_c_entry_main()\n  %w = {ext} {ret_ty} %r to i32\n  ret i32 %w\n}}\n"
+        "define i32 @main() {{\n  %.cmain.r = call {ret_ty} @__iir_c_entry_main()\n  %.cmain.w = {ext} {ret_ty} %.cmain.r to i32\n  ret i32 %.cmain.w\n}}\n"
     )
 }
 
@@ -4502,8 +4502,22 @@ fn wrapped_main_widens_eax_in_windows_machine_code() {
         eprintln!("llc not available — skipping wrapped_main_widens_eax_in_windows_machine_code");
         return;
     }
-    let dir = std::env::temp_dir().join(format!("iir-llvm-cmain-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).expect("mkdir");
+    // A fresh directory of our own: `create_dir` refuses one that already
+    // exists (or a planted symlink), and the guard removes it even if an
+    // assertion below fails.
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+    let nanos = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_nanos())
+        .unwrap_or(0);
+    let dir = std::env::temp_dir().join(format!("iir-llvm-cmain-{}-{nanos}", std::process::id()));
+    std::fs::create_dir(&dir).expect("create a fresh temp dir");
+    let _cleanup = Cleanup(dir.clone());
     for (ty, value, want) in [
         ("bool", Operand::Bool(true), "movzbl"),
         ("u16", Operand::Int(60000), "movzwl"),
@@ -4520,7 +4534,6 @@ fn wrapped_main_widens_eax_in_windows_machine_code() {
         let main_asm = main_asm.split("retq").next().unwrap_or("");
         assert!(main_asm.contains(want), "{ty}: expected `{want}` in exported main:\n{main_asm}");
     }
-    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// Only the C entry is wrapped: an entry under another name is not what the
