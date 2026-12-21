@@ -1,0 +1,1 @@
+- Level 2 `defineAgent` registration for one-file TypeScript agents.

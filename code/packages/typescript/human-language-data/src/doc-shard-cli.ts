@@ -608,6 +608,10 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
       ["code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md", true],
       ["code/packages/rust/vault-leases/CHANGELOG.md", true],
       ["code/packages/rust/vault-sealed-store/CHANGELOG.md", true],
+      ["code/packages/typescript/chief-of-staff-channel-crypto/CHANGELOG.md", true],
+      ["code/packages/typescript/chief-of-staff-channel-epoch-activation/CHANGELOG.md", true],
+      ["code/packages/typescript/chief-of-staff-channel-store/CHANGELOG.md", true],
+      ["code/packages/typescript/chief-of-staff-sdk/CHANGELOG.md", true],
     ] as const
   ).map(
     ([path, newestFirst]): DocShardPlan => ({
