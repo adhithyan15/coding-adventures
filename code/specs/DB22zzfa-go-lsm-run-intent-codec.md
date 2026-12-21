@@ -111,9 +111,9 @@
 
 8. **Validation and dependency closure.** Tests use independent fixed byte
    vectors and a standard-library Castagnoli CRC oracle, round-trip valid
-   events, check every truncation prefix, reject a valid same-width DBRF payload
-   from another typed consumer (such as `DBWF`), and mutate `DBRI` to a same-
-   length wrong tag while recomputing the outer CRC. Tests also mutate
+   events, check every truncation prefix, reject a valid DBRF payload from
+   another typed consumer (such as `DBWF`), and mutate `DBRI` to a same-length
+   wrong tag while recomputing the outer CRC. Tests also mutate
    version/count/reserved/identity and outcome fields, verify exact consumption
    and whole-call atomic refusal, and fuzz within bounded byte/event limits.
    Mutation controls must kill
