@@ -10,10 +10,10 @@ on:
 
 jobs:
   test:
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     steps:
       - name: Checkout repo
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -40,14 +40,14 @@ jobs:
           fi
 
       - name: Test Summary
-        uses: test-summary/action@v2.3
+        uses: test-summary/action@v2.6
         with:
           paths: "test/results.xml"
           show: "fail, skip"
         if: always()
 
       - name: Upload results
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         if: always()
         with:
           name: test-results
