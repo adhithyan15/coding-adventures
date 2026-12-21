@@ -1,6 +1,7 @@
+REM # build-tool: deps=python/test-bootstrap
 uv venv .venv --quiet --no-project --clear
 uv pip install --python .venv -e ../warrant-corpus -e .[dev] --quiet
-.venv\Scripts\python tests\warrant_evidence.py exec -m pytest tests/ -v --tb=short
+set PYTHONPATH=src;..\test-bootstrap\src&& .venv\Scripts\python tests\warrant_evidence.py exec tests\run_tests.py
 .venv\Scripts\python tests\warrant_evidence.py check evidence/test-manifest.json
 .venv\Scripts\python tests\warrant_evidence.py sabotage
 .venv\Scripts\python tests\warrant_evidence.py validate-manifest evidence/test-manifest.json --registry ../../../specs/fixtures/ct-compare-warrant-v1/consumers.json

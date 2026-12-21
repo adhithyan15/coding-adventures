@@ -31,7 +31,7 @@
 #
 # Then `pip install -e .` for this package, and
 # `import coding_adventures_matrix_rust_python` will work.  The
-# pytest smoke test in tests/test_smoke.py skips cleanly if the C
+# smoke test in tests/test_smoke.py skips cleanly if the C
 # extension isn't installed (so this package is import-safe even
 # without the extension built).
 
@@ -72,7 +72,7 @@ classifiers = [
 # ImportError if it's missing.
 
 [project.optional-dependencies]
-dev = ["pytest>=8.0", "ruff>=0.4", "mypy>=1.10"]
+dev = ["ruff>=0.4", "mypy>=1.10"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/coding_adventures_matrix_rust_python"]
@@ -84,11 +84,3 @@ line-length = 88
 [tool.ruff.lint]
 # Keep this conservative — the wrapper is ~50 LOC of re-exports.
 select = ["E", "W", "F", "I", "UP"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-# No coverage gate in Phase 4 — the wrapper is a thin re-export
-# layer; coverage would be misleading (every line is "covered" if
-# the extension imports at all, regardless of whether the smoke
-# test actually exercises every export).
-addopts = "-v"

@@ -4,6 +4,14 @@ All notable changes to this package will be documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
 
+## [Unreleased]
+
+### Changed
+- Ported the test suite (85 tests, unchanged) off `pytest` / `pytest-cov` onto the
+  zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner
+  (`tests/test_b_plus_tree.py`, using the shared `raises` and `register_namespace`
+  helpers from `coding_adventures_test_bootstrap`). Dropped pytest dev dependencies and config.
+
 ## [0.1.0] — 2026-04-11
 
 ### Added

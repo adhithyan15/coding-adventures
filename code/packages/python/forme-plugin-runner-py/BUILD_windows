@@ -1,4 +1,4 @@
-# build-tool: deps=typescript/forme-plugin-runner-conformance
+# build-tool: deps=python/test-bootstrap,typescript/forme-plugin-runner-conformance
 (cd ../../typescript/document-ast && npm ci --quiet)
 (cd ../../typescript/forme-types && npm ci --quiet && npm run build)
 (cd ../../typescript/forme-errors && npm ci --quiet && npm run build)
@@ -12,7 +12,7 @@ uv pip install --python .venv -e .[dev] --quiet
 .venv\Scripts\python.exe -m ruff format --check src tests
 .venv\Scripts\python.exe -m mypy src
 .venv\Scripts\python.exe -m coverage erase
-.venv\Scripts\python.exe -m coverage run --parallel-mode -m pytest tests -v
+set PYTHONPATH=src;..\test-bootstrap\src&& .venv\Scripts\python.exe -m coverage run --parallel-mode tests\run_tests.py
 node tests/conformance.mjs .venv\Scripts\python.exe
 .venv\Scripts\python.exe -m coverage combine
 .venv\Scripts\python.exe -m coverage report --fail-under=85
