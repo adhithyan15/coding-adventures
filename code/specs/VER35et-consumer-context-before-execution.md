@@ -217,3 +217,39 @@ not implementations. VER00 deferred approval/enrollment restrictions remain
 in force. Validate source-reference preservation, docs/shards/whitespace and
 independent exact-head review; no runtime test or candidate/native/SDK/tool,
 private-artifact, device, key, registry or account action is involved.
+
+
+## Actual SDK-design and role-DATA main delivery
+
+This design-only delivery is child #22214 of the still-open #21286. Its normal
+integration base includes actual role-DATA main
+`699914957bf00f97a5296a2a5f706653e3f5297d`. SDK boundary DESIGN PR22116 merged
+reviewed head `524450519cd89a58733025ed7d7fe70561c2969f` as main
+`033dfe31d22600a878b57523696473eabf2020af`; role-DATA PR22199 merged reviewed
+head `381c061a1f8f1e5f945f92960e3e1c6857ede3e2` as that current base. Both actual
+merges have independently checked expected-head GitHub gates and custody.
+
+Earlier pending/warehouse status paragraphs are historical preparation records.
+The SDK contract and bounded role-DATA implementation are now on main. The
+former remains a design, with no dynamic SDK producer/adoption; the latter
+establishes bounded byte/data consistency, not authenticated origin, a capability
+grant, release eligibility, consumer-context admission or confinement. Neither
+starts a candidate, installs a consumer verifier or supplies an actual managed
+compiler/loader/installation boundary.
+
+The complete reviewed consumer design remains the prefix of this file. Its
+original pilot append and changelog stay exact. All nine original VER00/KILN/
+CAS inputs remain unchanged; the actual merged SDK document retains its full
+original normative prefix plus its reviewed delivery appendix. Keep every other
+current-main path unchanged. Current D21i PR22213 checks/conflicts/actual merge
+retain priority, with at most two main PRs.
+
+Closing this documentation child does not close #21286. Actual context-mismatch
+controls, trust bootstrap/update policy, enforced pre-build/pre-install/pre-import/
+loader entry and supported consumer lanes still need implementation and evidence.
+The qualified consumer-context set remains EMPTY. Universal shipped-scope
+analysis and all source/trait/callback/cfg/module/import/native/dependency/universe/
+origin obligations, VER00 deferred approval/enrollment restrictions and F8/F13
+blockers remain unchanged. Validate these three Markdown paths by source/Git
+preservation, docs/shards/whitespace and independent exact-head design review;
+no runtime test, provider/installer/loader activation or publication occurs.
