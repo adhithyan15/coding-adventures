@@ -71,6 +71,22 @@ MUTATIONS = [
         "test": "TestAbortWritesNoFooterKeepsIDUnsealedAndAllowsCleanup",
         "witness": "Open aborted ID=",
     },
+    {
+        "name": "begin-does-not-fork-shared-owner-scalars",
+        "file": "store.go",
+        "old": "if state == nil {\n\t\treturn nil, Attempt{}, ErrAttemptLimit\n\t}\n\tif state.closed {",
+        "new": "if state == nil {\n\t\treturn nil, Attempt{}, ErrAttemptLimit\n\t}\n\tstateCopy := *state\n\tstate = &stateCopy\n\tif state.closed {",
+        "test": "TestCopiedStoreSharesRunQuotaAndIdentifierHighWater",
+        "witness": "Begin",
+    },
+    {
+        "name": "close-does-not-detach-shared-owner-state",
+        "file": "store.go",
+        "old": "if state.closed {\n\t\treturn state.closeErr\n\t}\n\tstate.closed = true",
+        "new": "stateCopy := *state\n\tstate = &stateCopy\n\tif state.closed {\n\t\treturn state.closeErr\n\t}\n\tstate.closed = true",
+        "test": "TestCopiedStoreCloseIsSharedExactlyOnce",
+        "witness": "Begin after alias Close()",
+    },
 ]
 
 selected = set(sys.argv[1:])
