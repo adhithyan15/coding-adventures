@@ -699,3 +699,69 @@ fn an_environment_shapes_the_walk_and_a_long_witness_is_clipped() {
         "{why}"
     );
 }
+
+#[test]
+fn a_netlist_that_cannot_be_imported_is_a_failure_to_run_never_a_kill_or_a_pass() {
+    let mut bad = adder(2);
+    bad.cells[0].ins[0] = u32::MAX;
+    let spec = AdderSpec { w: 2, bug: false };
+    let det = ClaimDetector::new(
+        Claim::comb("gate/t/add2", "adder spec", &spec),
+        Limits::default(),
+    );
+    assert!(matches!(det.quick(&bad), hw_proof::Quick::Failed(_)));
+    assert!(matches!(det.full(&bad), hw_proof::Full::Unknown(_)));
+    let rst = RstInput;
+    let claim: Claim<'_> = Claim::invariant("gate/t/inv", "s", &rst)
+        .with_predicate(&NotThree)
+        .into();
+    let e = invariant_vacuity(&claim, &bad, &Limits::default(), 1, 1).unwrap_err();
+    assert!(e.to_string().contains("imported"), "{e}");
+    let cfg = LockstepCfg {
+        rst: &claim,
+        dont_care: &[],
+        clocks: 1,
+        seed: 1,
+    };
+    assert!(lockstep(&bad, &bad, &cfg, &Limits::default()).is_err());
+}
+
+#[test]
+fn a_budget_of_nothing_makes_the_solver_check_unknown_and_the_mutant_unknown() {
+    let net = adder(16);
+    let spec = AdderSpec { w: 16, bug: false };
+    let det = ClaimDetector::new(
+        Claim::comb("gate/t/add16", "adder spec", &spec),
+        Limits {
+            max_conflicts: 0,
+            ..Limits::default()
+        },
+    )
+    .with_sample_words(0);
+    let list = sample(&mutants(&net), 40, 3);
+    let res = judge_all(&net, &[&det], &JustifyCtx::default(), &list);
+    assert!(
+        res.iter()
+            .any(|r| matches!(&r.outcome, Outcome::Unknown(w) if w.contains("budget"))),
+        "{:?}",
+        res.iter().map(|r| &r.outcome).collect::<Vec<_>>()
+    );
+    assert!(!res
+        .iter()
+        .any(|r| matches!(r.outcome, Outcome::Killed { .. })));
+}
+
+#[test]
+fn an_environment_that_a_walk_can_satisfy_constrains_the_walk() {
+    // `counter_spare` has a pin nothing reads; the environment holds it low.
+    let net = counter_spare(false);
+    let rst = RstInput;
+    let low = InputLow(2);
+    let claim: Claim<'_> = Claim::invariant("gate/t/inv", "s", &rst)
+        .with_predicate(&NotThree)
+        .with_env("gate/t/env", &low)
+        .into();
+    let v = invariant_vacuity(&claim, &net, &Limits::default(), 200, 5).unwrap();
+    assert!(v.passes(), "{v:?}");
+    assert_eq!(v.walk_distinct, 3);
+}
