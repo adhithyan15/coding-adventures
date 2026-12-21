@@ -1,5 +1,11 @@
 """Tests for HaltException — short-circuit signal for response helpers."""
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from coding_adventures.conduit.halt_exception import HaltException, _normalize_headers
 
 # ── Construction ─────────────────────────────────────────────────────────────
@@ -109,3 +115,14 @@ class TestNormalizeHeaders:
     def test_coerces_to_str(self) -> None:
         result = _normalize_headers({"x-count": 42})  # type: ignore[dict-item]
         assert result == [["x-count", "42"]]
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test of this module into ``suite``."""
+    register_namespace(suite, "conduit/test_halt_exception", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
