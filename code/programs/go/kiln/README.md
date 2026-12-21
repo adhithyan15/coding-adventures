@@ -721,6 +721,14 @@ if res.Emitted { /* res.Manifests and res.Passes go to the ledger */ }
 with an independent brute-force oracle; its seed corpus runs in a normal
 `go test`.
 
+`internal/recmerge` does not use `fmt` (KILN18 §3.5.1). The words of every void
+cause are constants in its `messages.go`, and `causes.go` joins them with the
+values using `strconv`. The causes are part of the verdict (`Result.RunVoid` is
+sorted, capped and counted by their bytes), so they are exactly the bytes the
+old `fmt` format strings gave, and `TestCauseBytesMatchFmt` holds every builder
+to its old format string. The worded manifest reasons are tokens in
+`tokens.go`.
+
 ## The shard recorder, first part (`internal/record`, KILN04 stage 4a)
 
 The checks the recorder runs on the checkout before any BUILD does (KILN04
