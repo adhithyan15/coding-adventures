@@ -27,7 +27,7 @@ realization-family holdouts and native execution/replay of actual predictions.
 It requires no physician labeling. Its unreviewed synthetic tier is separate
 from historical test-only sources and human-adjudicated clinical exports.
 
-The live producer is the existing pinned **Phi-4-mini 3.8B teacher**. This proves
+The original live producer is the pinned **Phi-4-mini 3.8B teacher**. That run proves
 local integration, not a newly trained tiny model or broad medical accuracy.
 The [pointer extension](pointer/README.md) supplies actual compact-reader training,
 shared CAS rulebooks and negative generalization results. The
@@ -35,6 +35,12 @@ shared CAS rulebooks and negative generalization results. The
 exposed public train articles for independent real-text annotation; it supplies
 no model labels and preserves original holdouts. Test-only fixtures cannot be
 exported as training data.
+
+The [trained synthetic bootstrap and replay packet](evidence/synthetic-bootstrap-v1/HANDOFF.md)
+now supplies 100,000 actual synthetic training notes, a 228,152-parameter CPU
+reader, optional CPU alias grounding, measured raw/hybrid results and a working
+six-case medication-review demonstrator. Its labels are assistant-authored;
+no physician labeling was required. Synthetic evaluation is not clinical accuracy.
 
 ## Build and verify
 

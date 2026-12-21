@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+- Complete actual synthetic CPU training and a 228,152-parameter reader; add
+  separately auditable CPU alias grounding and CAS reader identity binding.
+  Preserve the raw neural failures, checkpoint-selection tradeoffs, prospective
+  synthetic evaluations, six fixed development controls and native CPU replays.
+
 - Add an explicitly authorized assistant-synthetic reader bootstrap: structured
   interpretations rendered into messy notes with exact byte spans, distinct
   JSONL corpora, family/text isolation, source guards and positive training opt-in.

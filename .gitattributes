@@ -93,3 +93,4 @@ code/specs/fixtures/warrant-layout-v1/inputs/** binary
 # Saved draft-rulebook evidence is byte-addressed; label excerpt whitespace is retained.
 code/specs/data/medical-shorthand/evidence/model-knowledge-v1/** -text
 code/specs/data/medical-shorthand/evidence/model-knowledge-v1/corroboration/*-excerpt.txt whitespace=-trailing-space
+code/specs/data/medical-shorthand/evidence/synthetic-bootstrap-v1/** -text

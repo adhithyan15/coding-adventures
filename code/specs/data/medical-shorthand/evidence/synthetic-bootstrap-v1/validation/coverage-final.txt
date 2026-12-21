@@ -1,0 +1,11 @@
+Name                                Stmts   Miss  Cover   Missing
+-----------------------------------------------------------------
+synthetic_reader/__init__.py            0      0   100%
+synthetic_reader/app.py               129      8    94%   35, 54, 75, 90, 100, 103, 117, 128
+synthetic_reader/data.py              150     12    92%   27, 29, 33, 42, 52, 59, 70, 72, 144, 172, 175, 187
+synthetic_reader/demo.py               75     13    83%   29, 43, 46, 72, 83, 94-101
+synthetic_reader/evaluate.py           49      1    98%   32
+synthetic_reader/normalization.py      82      4    95%   39, 42, 48, 80
+synthetic_reader/train.py             121     16    87%   51, 76, 107, 128, 150, 160-170
+-----------------------------------------------------------------
+TOTAL                                 606     54    91%
