@@ -71,9 +71,10 @@
    native services, or widen public capabilities. Injected lease acquisition
    mirrors the production postcondition: it returns a usable nonnil closer
    only with nil error. Nil lease plus nil error is an invalid private-seam
-   result; refuse with the private `errLockedOpenLeaseMissing` invariant
-   error before rotation adapter Open or the discovery callback, so the
-   helper cannot publish an unlocked DB. Rotation adapter absence remains optional because production
+   result. A nil interface, typed-nil closer, or zero-value
+   `directorylock.Lease` is invalid; refuse with the private
+   `errLockedOpenLeaseMissing` invariant error before rotation adapter Open
+   or the discovery callback, so the helper cannot publish an unlocked DB. Rotation adapter absence remains optional because production
    `Open` can refuse and the existing callback still runs. The callback
    remains the existing seam for discovery and WAL-recovery refusal.
 
@@ -82,8 +83,8 @@
    close error independently, and simultaneous adapter-plus-lease close
    errors. Assert the exact primary error identity, exact returned WAL
    receipt, exact cleanup error identities, and adapter-before-lease order.
-   Cover a nil adapter, acquisition refusal, nil-lease-plus-nil-error invariant
-   refusal before adapter/callback, successful ownership transfer, nil-root
+   Cover a nil adapter, acquisition refusal, nil, typed-nil, and zero-value lease
+   invariant refusals before adapter/callback, successful ownership transfer, nil-root
    precedence, and unsupported-platform refusal. A failed close
    remains a recorded refusal only; the helper never retries it, removes a
    file, or fabricates proof of release. Existing success behavior, legacy
