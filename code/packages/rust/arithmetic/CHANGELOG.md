@@ -2,6 +2,15 @@
 
 All notable changes to this project will be documented in this file.
 
+## Unreleased — panic hook removed from the evidence harness (CI-S16)
+
+- `tests/generated/warrant_evidence.rs` no longer installs the silent
+  `std::panic::set_hook` from the shared evidence prelude (issue
+  #21974). Every BUILD front now runs the monkey-patch policy
+  scoped to this package, and the harness CI-S16 allowlist entry
+  is deleted. One hand-written test entry (`tests/bit_domain.rs`)
+  remains tracked. Verdicts and TAP output are unchanged.
+
 ## Unreleased - the 9-binder claim is split in two (VER04r 16.22 D76, R109)
 - Regenerate the source-bound Warrant evidence harness for the shared manifest writer contract: requested manifest write failures now produce exit status 1 after complete TAP output.
 

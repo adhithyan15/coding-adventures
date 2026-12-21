@@ -9,6 +9,8 @@ cargo test --locked -q -p arithmetic --release --test bit_domain
 cargo test --locked -q -p arithmetic --release --test warrant_evidence
 cargo run --locked -q -p coding_adventures_ca_capability_analyzer -- --dir .
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check arithmetic
+REM CI-S16 at package level (issue #21974): see BUILD.
+python ..\..\..\scripts\monkey_patch_policy.py check --only code/packages/rust/arithmetic
 set WARRANT_EVIDENCE_OUT=evidence/test-manifest.json&& cargo test --locked -q -p arithmetic --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=missing-error&& set WARRANT_EVIDENCE_FILTER=/exhaustive/half_adder_rejects_non_bit&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p arithmetic --test warrant_evidence
 set WARRANT_EVIDENCE_FAULT=drop-consumed&& set WARRANT_EVIDENCE_FILTER=/exhaustive/half_adder_truth_table&& python ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p arithmetic --test warrant_evidence
