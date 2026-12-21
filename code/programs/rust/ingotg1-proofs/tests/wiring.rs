@@ -40,8 +40,9 @@ fn cut_of(fault: Option<(WiringFault, usize)>, k: usize) -> LaneCut {
 fn the_unfaulted_wiring_rebuild_is_the_real_chip() {
     assert_eq!(top_wiring_with(None).unwrap(), blocks().top);
     let real = &blocks().lanes;
-    for k in 0..LANES {
-        assert_eq!(cut_of(None, k).cut.net, real[k].cut.net, "lane {k}");
+    assert_eq!(real.len(), LANES);
+    for (k, lane) in real.iter().enumerate() {
+        assert_eq!(cut_of(None, k).cut.net, lane.cut.net, "lane {k}");
     }
 }
 
