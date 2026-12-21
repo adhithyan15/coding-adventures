@@ -637,9 +637,20 @@ reads real modules. One PR each:
     already claimed by another source (`LexerInUseError` at construction).
     The claim is kept in a weak, identity-keyed table, not written onto
     the lexer. Without it, a lexer left part-way by a failed parse let a
-    second parse succeed on a suffix of the input. Go's
-    `NewGrammarParserWithLexer` documents the same precondition but does
-    not check it yet.
+    second parse succeed on a suffix of the input. Since the caller still
+    holds the lexer, the source also keeps an expected offset (0, then
+    each token's end, and the saved offset on every restore; each saved
+    state and cached reading carries its offset) and checks it before
+    lexing from the current state, before snapshotting, and before a
+    peek. A lexer moved by anything else, before `parse()` or during it,
+    is a `TokenSourceError`, reported as `LexerFailedError`. The check is
+    by offset, so a move undone exactly is not seen (and changes nothing).
+    Go's `NewGrammarParserWithLexer` documents the same precondition but
+    does not check it yet.
+  - The reading cache at each token index is keyed by mode (one hashed
+    probe), not a list searched by mode: every mode tried at a token
+    leaves a reading there, and a grammar may declare thousands of
+    groups, so the search was uncharged work growing with the grammar.
 - Grammar-only changes do not trigger consumer package builds in CI
   (build-tool maps `code/grammars/**` to no package), so each T3 step runs
   the consumers' tests explicitly and lists them in its PR.
