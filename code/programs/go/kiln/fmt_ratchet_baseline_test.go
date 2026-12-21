@@ -25,7 +25,6 @@ var fmtBaseline = map[string]int{
 	"internal/legacy":                        167,
 	"internal/legacy/testdata/verify_export": 4,
 	"internal/nativeaction":                  45,
-	"internal/policyfix":                     1,
 	"internal/recfmt":                        89,
 	"internal/recmerge":                      6,
 	"internal/record":                        529,

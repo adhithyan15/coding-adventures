@@ -13,6 +13,7 @@ if str(_TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(_TESTS_DIR))
 
 import test_grammar_parser  # noqa: E402
+import test_lex_error  # noqa: E402
 import test_parser  # noqa: E402
 from _harness import register_module  # noqa: E402
 
@@ -31,6 +32,7 @@ def build_suite() -> Suite:
     }
     register_module(suite, test_grammar_parser, fixtures=fixtures)
     register_module(suite, test_parser)
+    register_module(suite, test_lex_error)
     return suite
 
 
