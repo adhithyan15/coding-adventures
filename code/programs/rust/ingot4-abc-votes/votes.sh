@@ -23,10 +23,22 @@ ABC=${ABC:-yosys-abc}
 if [ $# -ge 1 ]; then
   W=$1
   mkdir -p -- "$W" || exit 1
-  if [ -L "$W" ] || [ ! -d "$W" ] || [ ! -O "$W" ] || [ -n "$(find "$W" -maxdepth 0 -perm /022 2>/dev/null)" ]; then
-    echo "votes.sh: refusing $W: it must be a directory we own, not a symlink, and not group/other-writable" >&2
+  # A directory we own that nobody else can write to.  POSIX tools only: `ls -ldn` prints
+  # `drwx------ N UID GID ...`; the mode string's 6th and 9th characters are the group and other
+  # write bits.  If `ls` or `id` do not give that shape, the answer is "refuse", never "allow".
+  me=$(id -u) || exit 1
+  # shellcheck disable=SC2046
+  set -- $(ls -ldn -- "$W" 2>/dev/null)
+  mode=${1:-}
+  owner=${3:-}
+  if [ -L "$W" ] || [ ! -d "$W" ] || [ "$owner" != "$me" ]; then
+    echo "votes.sh: refusing $W: it must be a directory we own and not a symlink" >&2
     exit 2
   fi
+  case $mode in
+    ?????-??-*) ;;
+    *) echo "votes.sh: refusing $W: it must not be group/other-writable (mode $mode)" >&2; exit 2 ;;
+  esac
 else
   W=$(mktemp -d "${TMPDIR:-/tmp}/ingot4-abc-votes.XXXXXX") || exit 1
 fi
@@ -48,8 +60,14 @@ LC_ALL=C safe_path "$W" || { echo "votes.sh: unsafe characters in $W" >&2; exit 
 
 command -v "$ABC" >/dev/null 2>&1 || { echo "votes.sh: $ABC not found (set ABC=...)" >&2; exit 2; }
 
-cd "$HERE" || exit 1
-cargo run --locked --release -q -- gen --out "$W" || exit 1
+(cd "$HERE" && cargo run --locked --release -q -- gen --out "$W") || exit 1
+
+# ABC reads `abc.rc` from its current directory (and the home directory) when it starts: run it
+# from a fresh empty directory so a stray file of that name in the package or the work directory
+# is never sourced.  Every path it is given is absolute.
+EMPTY=$(mktemp -d "${TMPDIR:-/tmp}/ingot4-abc-votes-cwd.XXXXXX") || exit 1
+trap 'rmdir "$EMPTY" 2>/dev/null' EXIT
+cd "$EMPTY" || exit 1
 
 "$ABC" -c "version" > "$W/abc-version.txt" 2>&1 || exit 1
 
@@ -62,7 +80,7 @@ while IFS= read -r f; do
   "$ABC" -c "read_aiger $W/$f; strash; dsat" > "$W/$f.dsat.log" 2>&1
 done < "$W/files.txt"
 
-cargo run --locked --release -q -- record --work "$W"
+(cd "$HERE" && cargo run --locked --release -q -- record --work "$W")
 status=$?
 echo "work directory: $W"
 exit $status
