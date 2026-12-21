@@ -65,6 +65,13 @@ pub const RECEIPT_SAMPLE: &str = "receipts/mutation-sample.txt";
 pub const SAMPLE_STRIDE: usize = 16;
 /// Clocks of the random walk behind the `inv-walk` vacuity check.
 pub const WALK_CLOCKS: usize = 4_096;
+/// The fewest distinct states the invariant walk of a netlist of this chip must visit: an eighth
+/// of the clocks walked. Chosen from the observed values of the run with the deliberate resets
+/// (4038 of 4096 clocks for the CPUs, 2921 and 2891 for the W = 8 and 12 stacks, 1248 for the
+/// smallest, the depth-3 stack model): the floor is under half of the smallest, so a netlist that
+/// halts or sticks (the CPU visited 247 before the walk reset an idle machine) fails it, and a
+/// different seed does not.
+pub const WALK_FLOOR: usize = WALK_CLOCKS / 8;
 
 /// Which mutants a receipt covers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -388,6 +395,14 @@ pub fn run_audit_totals(blocks: &Blocks, cpus: &Cpus, mode: Mode) -> Result<Audi
                 cells: target.net.cells.len(),
                 flops: target.net.flops.len(),
                 claims: target.dets.iter().map(|d| d.id().to_string()).collect(),
+                specs: target
+                    .dets
+                    .iter()
+                    .map(|d| {
+                        d.spec_digest(target.net)
+                            .map_err(|e| format!("{}: spec digest: {e}", d.id()))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?,
                 results,
             });
         }
@@ -528,19 +543,20 @@ fn vacuity_rows(
             let v =
                 hw_proof::invariant_vacuity(&j.claim, net, &block_limits(), WALK_CLOCKS, 0xC0DE)
                     .map_err(|e| format!("{id}: {e}"))?;
-            *ok &= v.passes();
+            *ok &= v.passes_with_floor(WALK_FLOOR);
             let _ = writeln!(
                 out,
-                "vacuity inv {id} satisfiable {} falsifiable {} rst {} reset-image {} walk {} distinct {} skipped {} violations {} verdict {} label {label}",
+                "vacuity inv {id} satisfiable {} falsifiable {} rst {} reset-image {} walk {} distinct {} resets {} skipped {} violations {} verdict {} label {label}",
                 yes(v.satisfiable),
                 yes(v.falsifiable),
                 yes(v.rst_satisfiable),
                 yes(v.reset_image_holds),
                 v.walk_clocks,
                 v.walk_distinct,
+                v.walk_resets,
                 v.walk_skipped,
                 v.walk_violations,
-                if v.passes() { "pass" } else { "FAIL" },
+                if v.passes_with_floor(WALK_FLOOR) { "pass" } else { "FAIL" },
             );
         } else if matches!(kind, hw_proof::Kind::Reset) {
             let v = hw_proof::invariant_vacuity(&j.claim, net, &block_limits(), 0, 1)
@@ -596,19 +612,20 @@ fn vacuity_rows(
                         0xC0DE,
                     )
                     .map_err(|e| format!("{id}: {e}"))?;
-                    *ok &= v.passes();
+                    *ok &= v.passes_with_floor(WALK_FLOOR);
                     let _ = writeln!(
                         out,
-                        "vacuity inv {id} satisfiable {} falsifiable {} rst {} reset-image {} walk {} distinct {} skipped {} violations {} verdict {} label {label}",
+                        "vacuity inv {id} satisfiable {} falsifiable {} rst {} reset-image {} walk {} distinct {} resets {} skipped {} violations {} verdict {} label {label}",
                         yes(v.satisfiable),
                         yes(v.falsifiable),
                         yes(v.rst_satisfiable),
                         yes(v.reset_image_holds),
                         v.walk_clocks,
                         v.walk_distinct,
+                        v.walk_resets,
                         v.walk_skipped,
                         v.walk_violations,
-                        if v.passes() { "pass" } else { "FAIL" },
+                        if v.passes_with_floor(WALK_FLOOR) { "pass" } else { "FAIL" },
                     );
                 }
                 hw_proof::Kind::Refine | hw_proof::Kind::ResetSecondForm => {

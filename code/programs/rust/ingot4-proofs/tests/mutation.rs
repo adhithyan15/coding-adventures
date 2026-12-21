@@ -149,9 +149,10 @@ fn every_equivalent_names_its_rung_and_the_labels_say_what_was_covered() {
             assert_eq!(rung, want, "{name}: {l}");
             if form == "inv-equal" {
                 let d = l.split(" detail ").nth(1).unwrap();
-                let (under, digest) = d.split_once(",inv-digest=").expect(l);
+                let (under, rest) = d.split_once(",inv=").expect(l);
+                let (inv, rst) = rest.split_once(",rst=").expect(l);
                 assert!(under.starts_with("under=gate/ingot4/"), "{l}");
-                assert_eq!(digest.len(), 64, "{l}");
+                assert_eq!((inv.len(), rst.len()), (64, 64), "{l}");
             }
         }
     }
@@ -162,7 +163,7 @@ fn every_equivalent_names_its_rung_and_the_labels_say_what_was_covered() {
     assert!(!FULL.contains(" form abs-equal "));
     assert!(!FULL.contains("some_equivalents_are_tested"));
     // The first-byte frame invariant is among the invariants the CPU equivalences lean on.
-    assert!(FULL.contains("under=gate/ingot4/cpu-w8/frame/inv,inv-digest="));
+    assert!(FULL.contains("under=gate/ingot4/cpu-w8/frame/inv,inv="));
 }
 
 #[test]
@@ -306,7 +307,7 @@ fn the_sample_is_cross_checked_against_the_full_receipt() {
     assert!(cross_check(SAMPLE, &missing, &totals)
         .unwrap_err()
         .contains("not in the full receipt"));
-    let other = FULL.replacen(first, &first.replacen("inv-digest=", "inv-digest=0", 1), 1);
+    let other = FULL.replacen(first, &first.replacen("inv=", "inv=0", 1), 1);
     assert!(cross_check(SAMPLE, &other, &totals).is_err());
     // One whose vacuity section differs by a byte.
     let vac = FULL.replacen("vacuity inv ", "vacuity  inv ", 1);
@@ -393,4 +394,96 @@ fn a_stale_receipt_is_a_finding_and_names_the_first_differing_line() {
     let e = hw_proof::compare(SAMPLE, &edited).unwrap_err().to_string();
     assert!(e.contains("line"), "{e}");
     assert!(hw_proof::compare(SAMPLE, SAMPLE).is_ok());
+}
+
+const ROWS: [&str; 3] = [
+    include_str!("../receipts/blocks.txt"),
+    include_str!("../receipts/cpu.txt"),
+    include_str!("../receipts/cpu-frame.txt"),
+];
+
+/// The rows of the claim `id` (the claim's own row, or its `/base` and `/step` rows).
+fn rows_of(id: &str) -> Vec<&'static str> {
+    ROWS.iter()
+        .flat_map(|t| t.lines())
+        .filter(|l| {
+            l.strip_prefix("claim ")
+                .and_then(|r| r.split(' ').next())
+                .is_some_and(|r| r == id || r.starts_with(&format!("{id}/")))
+        })
+        .collect()
+}
+
+/// A reader can match the audit's claim list with the receipts of the claims themselves: every
+/// `id@digest` of a `mutation` line is the `spec` column of that claim's rows.
+#[test]
+fn every_claim_of_the_audit_is_named_with_the_spec_digest_its_rows_print() {
+    let mut seen = 0;
+    for l in FULL.lines().filter(|l| l.starts_with("mutation ")) {
+        let claims = l
+            .split(" claims ")
+            .nth(1)
+            .unwrap()
+            .split(' ')
+            .next()
+            .unwrap();
+        for c in claims.split(',') {
+            let (id, digest) = c.split_once('@').unwrap_or_else(|| panic!("{c}"));
+            assert_eq!(digest.len(), 64, "{c}");
+            let rows = rows_of(id);
+            assert!(!rows.is_empty(), "no row of {id}");
+            assert!(
+                rows.iter().any(|r| r.contains(&format!(" spec {digest} "))),
+                "{id}: no row prints spec {digest}"
+            );
+            seen += 1;
+        }
+    }
+    assert!(seen > 40, "{seen}");
+}
+
+/// The digests an `inv-equal` equivalent prints are the `inv=` and `rst=` of the iface of the
+/// invariant claim's own rows.
+#[test]
+fn an_inv_equal_names_the_digests_of_the_row_it_cites() {
+    let mut seen = 0;
+    for l in FULL.lines().filter(|l| l.contains(" form inv-equal ")) {
+        let d = l.split(" detail ").nth(1).unwrap();
+        let (id, rest) = d
+            .strip_prefix("under=")
+            .unwrap()
+            .split_once(",inv=")
+            .unwrap();
+        let (inv, rst) = rest.split_once(",rst=").unwrap();
+        let want = format!("K=1,inv={inv},rst={rst}");
+        assert!(
+            rows_of(id)
+                .iter()
+                .any(|r| r.contains(&format!(" iface {want} "))
+                    || r.ends_with(&format!(" iface {want}"))),
+            "{l}: no row of {id} has iface {want}"
+        );
+        seen += 1;
+    }
+    assert_eq!(seen, 16);
+}
+
+#[test]
+fn a_weakened_specification_under_an_unchanged_id_is_not_the_same_receipt() {
+    let totals = totals_of(FULL);
+    // The full receipt names a different spec digest for one claim (the id is unchanged).
+    let i = FULL.find('@').unwrap() + 1;
+    let mut weakened = FULL.to_string();
+    let flipped = if &FULL[i..=i] == "0" { "1" } else { "0" };
+    weakened.replace_range(i..=i, flipped);
+    let e = cross_check(SAMPLE, &weakened, &totals).unwrap_err();
+    assert!(e.contains("claims"), "{e}");
+    // And so does a sample that names a different one.
+    let mut other = SAMPLE.to_string();
+    let j = SAMPLE.find('@').unwrap() + 1;
+    let flipped = if &SAMPLE[j..=j] == "0" { "1" } else { "0" };
+    other.replace_range(j..=j, flipped);
+    assert!(cross_check(&other, FULL, &totals)
+        .unwrap_err()
+        .contains("claims"));
 }

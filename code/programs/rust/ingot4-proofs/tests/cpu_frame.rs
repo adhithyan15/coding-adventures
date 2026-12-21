@@ -8,13 +8,13 @@
 use hnl_flat::FlatNetlist;
 use hw_proof::labels::forbidden_word_in;
 use hw_proof::{
-    apply_mutant, mutants, prove, Claim, ClaimDetector, Counterexample, Detector, Failure, Full,
-    Generated, Refinement, Report,
+    apply_mutant, mutants, prove, BvDomain, Claim, ClaimDetector, Counterexample, Detector,
+    Failure, Full, Generated, Pred, Refinement, Report, SpecIo,
 };
 use ingot4_proofs::cpu::{self, CpuSpecs, Cpus};
 use ingot4_proofs::cpu_frame::{
-    check_bytes, frame_id, frame_inv_id, frame_reset_id, generate, FrameFault, FrameMachine,
-    FrameSpecs, FrameWidth,
+    check_bytes, frame_id, frame_inv_id, frame_reset_id, generate, refinement_under, FrameFault,
+    FrameInv, FrameMachine, FrameSpecs, FrameWidth,
 };
 use ingot4_proofs::cpu_spec::LengthRule;
 use std::sync::OnceLock;
@@ -204,14 +204,19 @@ fn a_phase_one_specification_fault_is_found_in_phase_one() {
 /// stated under it fails. The real invariant is what makes the claim true.
 #[test]
 fn the_weak_invariant_breaks_the_frame_claim() {
+    /// Test only: the stack pointer is not 3, and nothing about `phase` or `IR`.
+    struct WeakInv(FrameInv);
+    impl Pred for WeakInv {
+        fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> D::V {
+            let p0 = d.bit(&io.state, self.0.ptr[0]);
+            let p1 = d.bit(&io.state, self.0.ptr[1]);
+            let both = d.and(&p1, &p0);
+            d.not(&both)
+        }
+    }
     let (parts, fw) = (&specs().w8, &frame().w8);
-    let mut inv = fw.inv;
-    inv.weak = true;
-    let weak = FrameWidth {
-        machine: fw.machine,
-        inv,
-    };
-    let r = ingot4_proofs::cpu_frame::refinement(parts, &weak);
+    let weak = WeakInv(fw.inv);
+    let r = refinement_under(parts, &fw.machine, &weak);
     let c = counterexample(run(&r));
     assert!(!c.groups.is_empty(), "{c:?}");
     // And the healthy one holds (the receipt above).
@@ -260,6 +265,12 @@ fn the_local_length_table_agrees_with_the_isa_over_every_byte() {
         let isa_two = !step.done_1[0] & 1;
         let local_two = is_two_byte(&mut d, LengthRule::Correct, &byte)[0] & 1;
         assert_eq!(isa_two, local_two, "byte {b:#04x}");
+        let table = ingot4_proofs::cpu_frame::two_byte_table(8).unwrap();
+        assert_eq!(
+            u64::from((table[(b >> 6) as usize] >> (b & 63)) & 1 == 1),
+            local_two,
+            "the invariant's table, byte {b:#04x}"
+        );
     }
 }
 

@@ -339,11 +339,9 @@ impl Pred for AnyPhase {
 /// becomes 1 only on a live first byte of `JCN FIM JUN JMS`, which is the byte loaded into `IR`.
 #[derive(Clone, Copy, Debug)]
 pub struct FrameInv {
-    /// The ISA model whose instruction length says what a two-byte first byte is.
-    pub isa: Isa,
-    /// Test only: use the weak invariant (`stack pointer != 3` alone), which lets `phase = 1`
-    /// with a one-byte opcode in `IR` through.
-    pub weak: bool,
+    /// The first bytes of two-byte instructions, one bit per byte value, **read from the ISA
+    /// step** (`done_1` of the step of a live state on that byte) by [`two_byte_table`].
+    pub two_byte: [u64; 4],
     /// The two stack-pointer flops.
     pub ptr: [usize; 2],
     /// The phase flop.
@@ -367,25 +365,42 @@ impl Pred for FrameInv {
             let b = d.bit(&io.state, flop);
             ir = d.concat(&b, &ir);
         }
-        if self.weak {
-            return ptr_ok;
+        // `IR` is the first byte of a two-byte instruction: one of the bytes of the table.
+        let mut two = d.constant(1, 0);
+        for b in 0u128..256 {
+            if (self.two_byte[(b >> 6) as usize] >> (b & 63)) & 1 == 1 {
+                let k = d.constant(8, b);
+                let is = d.eq(&ir, &k);
+                two = d.or(&two, &is);
+            }
         }
-        // `IR` is the first byte of a live two-byte instruction exactly when the ISA step of
-        // (a live state, `IR`) does not retire on clock 1.
-        let live_state = State::<D::V>::reset(d, self.isa.width());
-        let zero = d.constant(8, 0);
-        let no_test = d.constant(1, 0);
-        let step = self
-            .isa
-            .step_with(d, &live_state, &ir, &zero, &no_test, None)
-            .expect("the ISA step of the reset state is total");
-        let two = d.not(&step.done_1);
         let live = d.not(&halted);
         let ok = d.and(&two, &live);
         let no_phase = d.not(&phase);
         let phase_ok = d.or(&no_phase, &ok);
         d.and(&ptr_ok, &phase_ok)
     }
+}
+
+/// The first bytes of two-byte instructions, read from the ISA: byte `b` is one when the ISA
+/// step of a live state on `b` does not retire on clock 1 (`done_1` is false). Computed once, in
+/// the concrete domain, so the predicate that uses it has nothing left that can fail.
+pub fn two_byte_table(w: usize) -> Result<[u64; 4], String> {
+    use hw_proof::Concrete;
+    let isa = Isa::new(w).map_err(|e| e.to_string())?;
+    let mut table = [0u64; 4];
+    for b in 0u128..256 {
+        let mut d = Concrete::new();
+        let live = State::reset(&mut d, w);
+        let (byte, zero, no_test) = (d.constant(8, b), d.constant(8, 0), d.constant(1, 0));
+        let step = isa
+            .step_with(&mut d, &live, &byte, &zero, &no_test, None)
+            .map_err(|e| e.to_string())?;
+        if step.done_1[0] & 1 == 0 {
+            table[(b >> 6) as usize] |= 1 << (b & 63);
+        }
+    }
+    Ok(table)
 }
 
 /// Everything the frame claims of one width borrow besides [`CpuParts`].
@@ -398,11 +413,21 @@ pub struct FrameWidth {
 
 /// The refinement of the frame claim at one width.
 pub fn refinement<'a>(parts: &'a CpuParts, fw: &'a FrameWidth) -> Refinement<'a> {
-    Refinement::new(&fw.machine, FRAME_SRC, 1)
+    refinement_under(parts, &fw.machine, &fw.inv)
+}
+
+/// The same claim over any machine and any invariant (the tests of the test use it with a weaker
+/// invariant; the audit and the receipt use [`refinement`]).
+pub fn refinement_under<'a, P: Pred>(
+    parts: &'a CpuParts,
+    machine: &'a FrameMachine,
+    inv: &'a P,
+) -> Refinement<'a> {
+    Refinement::new(machine, FRAME_SRC, 1)
         .abs(frame_abs(&parts.layout, ORACLE_FROM_KIT))
         .wrapped()
         .boundary("any-phase", &AnyPhase)
-        .inv(&fw.inv)
+        .inv(inv)
         .rst(&CPU_RST)
         .observe_memory("rom_addr")
         .observe("cy")
@@ -431,8 +456,7 @@ impl FrameSpecs {
             Ok(FrameWidth {
                 machine: FrameMachine::new(l.w)?,
                 inv: FrameInv {
-                    isa: Isa::new(l.w).map_err(|e| e.to_string())?,
-                    weak: false,
+                    two_byte: two_byte_table(l.w)?,
                     ptr: l.ptr,
                     phase: l.phase,
                     halted: l.halted,
