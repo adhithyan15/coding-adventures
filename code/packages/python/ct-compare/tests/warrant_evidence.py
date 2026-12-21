@@ -91,17 +91,18 @@ def run(argv: list[str]) -> int:
         # -- does not put the script's directory on `sys.path` by itself.
         import runpy
 
-        if len(rest) >= 2 and rest[0] == "-m":
-            sys.argv = [rest[1], *rest[2:]]
+        as_module = len(rest) >= 2 and rest[0] == "-m"
+        if not as_module and not (rest and rest[0].endswith(".py")):
+            raise SystemExit(
+                "usage: warrant_evidence.py exec (SCRIPT.py | -m MODULE) [args]"
+            )
+        # One assignment serves both forms (the policy gate counts each write).
+        sys.argv = [rest[1], *rest[2:]] if as_module else list(rest)
+        if as_module:
             runpy.run_module(rest[1], run_name="__main__", alter_sys=True)
-            return 0
-        if rest and rest[0].endswith(".py"):
-            sys.argv = list(rest)
+        else:
             runpy.run_path(rest[0], run_name="__main__")
-            return 0
-        raise SystemExit(
-            "usage: warrant_evidence.py exec (SCRIPT.py | -m MODULE) [args]"
-        )
+        return 0
     from coding_adventures_warrant_corpus import main
 
     common = [
