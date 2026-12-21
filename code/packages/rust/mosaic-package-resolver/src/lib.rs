@@ -1306,6 +1306,10 @@ pub struct LayoutPackageResolver {
     /// once per mount. Failures are kept too, so a broken manifest on the
     /// search path is read once however many lookups pass it.
     manifests: Mutex<HashMap<PathBuf, Result<Arc<MosaicPackage>, ManifestFailure>>>,
+    /// Each package's exports as a set, built once per resolver. Every
+    /// mount asks whether a tag is one; a list copied and scanned per mount
+    /// and per node made 20,000 exports cost 176× an empty list (#22353).
+    exports: Mutex<HashMap<String, Exports>>,
     /// Packages whose own `[dependencies]` have already been checked, so a
     /// package inlined from many times is checked once.
     checked: Mutex<HashSet<String>>,
@@ -1381,6 +1385,9 @@ struct ResolveState {
     renames: Vec<PartRename>,
 }
 
+/// A package's `[components].exports`, as a set shared by every lookup.
+type Exports = Arc<HashSet<String>>;
+
 /// Where a substitution lands, for its budget check: the depth of the
 /// node it replaces, what has been spent, and the mount chain to report.
 struct Fit<'a> {
@@ -1417,6 +1424,7 @@ impl LayoutPackageResolver {
             interfaces: Mutex::new(HashMap::new()),
             located: Mutex::new(HashMap::new()),
             manifests: Mutex::new(HashMap::new()),
+            exports: Mutex::new(HashMap::new()),
             checked: Mutex::new(HashSet::new()),
             consumer: None,
             budget: ResolveBudget::DEFAULT,
@@ -1799,7 +1807,7 @@ impl LayoutPackageResolver {
         // inlines from, so its requirements must hold too (§7.4).
         self.check_dependencies_once(pkg, &pkg_root, &manifest)?;
 
-        if !manifest.components.exports.iter().any(|e| e == comp) {
+        if !self.package_exports(pkg)?.contains(comp) {
             return Err(LayoutResolveError::ComponentNotExported {
                 package: pkg.to_string(),
                 component: comp.to_string(),
@@ -2273,10 +2281,13 @@ impl LayoutPackageResolver {
     /// package's manifest cannot be read.
     #[inline(never)]
     fn component_scope(&self, pkg: &str, comp: &str, walk: &mut BindingCheck) -> Option<CallScope> {
-        let (manifest, pkg_root) = match self
-            .locate_package(pkg)
-            .and_then(|root| Ok((self.read_manifest(pkg, &root)?, root)))
-        {
+        let (manifest, pkg_root, exports) = match self.locate_package(pkg).and_then(|root| {
+            Ok((
+                self.read_manifest(pkg, &root)?,
+                root,
+                self.package_exports(pkg)?,
+            ))
+        }) {
             Ok(found) => found,
             Err(error) => {
                 walk.push_load(error, pkg, comp);
@@ -2287,15 +2298,25 @@ impl LayoutPackageResolver {
             DeclaredDependencies::from_manifest(&manifest, &pkg_root.join("mosaic-package.toml"));
         Some(CallScope {
             consumer: format!("pkg::{pkg}::{comp}"),
-            local_package: Some((pkg.to_string(), manifest.components.exports.clone())),
+            local_package: Some((pkg.to_string(), exports)),
             declared: Some(declared),
         })
     }
 
-    fn package_exports(&self, pkg: &str) -> Result<Vec<String>, LayoutResolveError> {
+    /// `pkg`'s exports, shared: built from its manifest the first time and
+    /// handed out by reference after that.
+    fn package_exports(&self, pkg: &str) -> Result<Exports, LayoutResolveError> {
+        if let Some(exports) = self.exports.lock().unwrap().get(pkg) {
+            return Ok(Arc::clone(exports));
+        }
         let pkg_root = self.locate_package(pkg)?;
         let manifest = self.read_manifest(pkg, &pkg_root)?;
-        Ok(manifest.components.exports.clone())
+        let exports: Exports = Arc::new(manifest.components.exports.iter().cloned().collect());
+        self.exports
+            .lock()
+            .unwrap()
+            .insert(pkg.to_string(), Arc::clone(&exports));
+        Ok(exports)
     }
 
     fn locate_package(&self, pkg: &str) -> Result<PathBuf, LayoutResolveError> {
@@ -2752,7 +2773,7 @@ struct CallScope {
     /// `JournalApp`, or `pkg::P::C` inside a package component.
     consumer: String,
     /// Inside a package component, that package and its exports.
-    local_package: Option<(String, Vec<String>)>,
+    local_package: Option<(String, Exports)>,
     /// What this layout's manifest lets it reference. `None` for a
     /// consumer resolved without [`LayoutPackageResolver::with_consumer`].
     declared: Option<DeclaredDependencies>,
@@ -2773,8 +2794,7 @@ impl CallScope {
         }
         let (pkg, exports) = self.local_package.as_ref()?;
         exports
-            .iter()
-            .any(|export| export == &node.tag)
+            .contains(&node.tag)
             .then(|| (pkg.clone(), node.tag.clone()))
     }
 }
@@ -4173,7 +4193,7 @@ fn find_child_mount(root: &LayoutNode) -> Option<String> {
 /// as in `CallScope::call_target`) and the slots of each component mounted.
 struct NestedInterfaces {
     pkg: String,
-    exports: Vec<String>,
+    exports: Exports,
     slots: HashMap<(String, String), Vec<mosmodel_compiler::SlotDecl>>,
     /// Every distinct component the layout mounts, in pre-order, whether
     /// or not its interface loaded.
@@ -4187,8 +4207,7 @@ impl NestedInterfaces {
             return Some((pkg.to_string(), comp.to_string()));
         }
         self.exports
-            .iter()
-            .any(|export| export == &node.tag)
+            .contains(&node.tag)
             .then(|| (self.pkg.clone(), node.tag.clone()))
     }
 
@@ -4468,8 +4487,8 @@ fn to_camel_case_first_lower(s: &str) -> String {
     out
 }
 
-fn qualify_local_refs(node: &mut LayoutNode, pkg: &str, pkg_exports: &[String]) {
-    if node.package_ref().is_none() && pkg_exports.iter().any(|e| e == &node.tag) {
+fn qualify_local_refs(node: &mut LayoutNode, pkg: &str, pkg_exports: &HashSet<String>) {
+    if node.package_ref().is_none() && pkg_exports.contains(&node.tag) {
         node.tag = format!("pkg::{}::{}", pkg, node.tag);
     }
     for child in &mut node.children {

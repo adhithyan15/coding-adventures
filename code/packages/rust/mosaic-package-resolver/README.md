@@ -284,6 +284,11 @@ their slot ten times in one expression built 152 MB in a seven-node tree
   wrote it. Backends parse expressions recursively; the XAML one
   overflowed 1 MB between 800 and 1,600 levels.
 
+Bookkeeping is bounded as well: each package's exports are read into a
+shared set once per resolver, so a manifest listing 20,000 names costs
+a lookup per check, not a copy and a scan per mount (#22353,
+`tests/exports.rs`).
+
 The files a package supplies are bounded too: each manifest is parsed
 once per resolver (not once per mount), and a manifest over
 `MAX_MANIFEST_BYTES` (256 KiB), a component source over `MAX_SOURCE_BYTES`
