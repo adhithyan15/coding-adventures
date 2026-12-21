@@ -13,10 +13,13 @@ from pathlib import Path
 # Explicit test/application composition; the receiver never discovers a path.
 ROOT = Path(__file__).resolve().parents[2]
 sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "packages/python/content_addressable_storage/src")]
-from coding_adventures_content_addressable_storage.core import Digest, HashAlgorithm, VerifiedCAS
-from coding_adventures_content_addressable_storage.memory import MemoryBackend
-
 import ver35_context_roles as context
+from coding_adventures_content_addressable_storage.core import (
+    Digest,
+    HashAlgorithm,
+    VerifiedCAS,
+)
+from coding_adventures_content_addressable_storage.memory import MemoryBackend
 
 ROLES = ("source-archive", "source-members", "capability-declaration", "generated-interfaces",
          "sdk-archive", "sdk-distribution", "sdk-launcher", "production-context", "production-product",
@@ -184,6 +187,8 @@ class ContextRolesTests(unittest.TestCase):
         too_total = at_total[:7] + (b"x" * 65529,) + at_total[8:]
         value, payloads = fixture(too_total)
         self.refuse(value, payloads, no_hash=True)
+        value["total_length"] = 524288
+        self.refuse(value, payloads, no_hash=True)
         too_role = (b"x" * 65537,) + (b"x",) * 15
         value, payloads = fixture(too_role)
         self.refuse(value, payloads, no_hash=True)
@@ -212,6 +217,11 @@ class ContextRolesTests(unittest.TestCase):
         self.assertEqual(len(self.hasher.calls), 17)
         swapped = list(self.payloads); swapped[8], swapped[10] = swapped[10], swapped[8]
         self.refuse(payloads=tuple(swapped), no_hash=True)
+        same_size = list(self.payloads); same_size[8], same_size[10] = b"prod", b"inst"
+        value, payloads = fixture(tuple(same_size))
+        changed = list(payloads); changed[8], changed[10] = changed[10], changed[8]
+        self.refuse(value, tuple(changed))
+        self.assertEqual(len(self.hasher.calls), 10)
         self.refuse(expected_manifest=digest(b"stale independent expected bytes"))
         self.assertEqual(len(self.hasher.calls), 1)
 

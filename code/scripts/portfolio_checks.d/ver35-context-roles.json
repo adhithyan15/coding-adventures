@@ -1,0 +1,14 @@
+{
+  "description": "VER35eu bounded original context-role DATA: sixteen full immutable preimages, independent CAS02 manifest identity, actual caps, no provider work for malformed input and fixed refusal. No SDK/origin/effect/consumer/eligibility qualification.",
+  "commands": [
+    [
+      "-m",
+      "unittest",
+      "discover",
+      "-s",
+      "code/scripts/tests",
+      "-p",
+      "test_ver35_context_roles.py"
+    ]
+  ]
+}
