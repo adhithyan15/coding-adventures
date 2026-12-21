@@ -39,7 +39,9 @@ print(ast.ruleName);
   levels and 93 chain terms, against 47 and 94). The Dart engine's
   depth refusal is fatal (#22210), and it refuses a probe at the cap
   that the Rust engine proves would fail and answers exactly. See
-  `maxRuleDepth`.
+  `maxRuleDepth`. The follow-up to #22210
+  that ports Rust's `provable_answer_at_cap` to the Dart engine is
+  expected to restore the reference's numbers.
 
 ## Validation
 
