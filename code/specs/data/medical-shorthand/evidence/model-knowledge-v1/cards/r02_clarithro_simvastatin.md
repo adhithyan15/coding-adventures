@@ -42,14 +42,10 @@ Clinical decision: accept this bounded review flag / revise / reject / needs evi
 
 A DailyMed product-label passage was located AFTER the model draft was frozen. It is not independent clinical adjudication or automatic trust promotion.
 
-Lomitapide, Lovastatin, Simvastatin: Clarithromycin may increase the exposure of these drugs by inhibition of CYP3A metabolism, thereby increasing the risk of toxicities from these drugs 
-     
-      [See
-      
-       Contraindications (4.5)and
-      
-       Warnings and Precautions (5.4)]
+Lomitapide, Lovastatin, Simvastatin: Clarithromycin may increase the exposure of these drugs by inhibition of CYP3A metabolism, thereby increasing the risk of toxicities from these drugs [See Contraindications (4.5)and Warnings and Precautions (5.4)]
 
 Label: https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=dea5bd78-7f93-4bc4-a2e4-1b021f5fe098
 
 [Saved source metadata](../corroboration/corroboration.json). Byte offsets in the saved excerpt do not index raw XML. Full raw XML is retained locally, not redistributed in this packet.
+
+The displayed label paragraph normalizes whitespace for readability; the saved excerpt file preserves the recorded source bytes.

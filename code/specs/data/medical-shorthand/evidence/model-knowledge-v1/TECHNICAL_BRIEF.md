@@ -38,3 +38,19 @@ Useful feedback would address:
 
 This is a draft for technical and clinical criticism, not a validated clinical
 product. [The handoff](HANDOFF.md) links executable rule cards and retained evidence.
+
+## Goal-directed questions: proposed next capability
+
+For a requested conclusion, the CPU layer should return typed unresolved
+obligations, with rule/fact dependencies and states such as not reported,
+explicitly uncertain, contradictory, stale or outside scope. A local language
+model can verbalize a question while preserving its requested fact, subject,
+time and allowed answer type. Ground the returned answer in its original bytes,
+then re-evaluate the goal and save the question policy/utterance/answer in the
+replay record.
+
+Question selection should consider alternative proof paths and avoid asking
+about every missing premise, especially when a branch is already ruled out.
+Missing information is not a negative finding. This general backward-planning
+and prioritization mechanism is **not implemented in the current draft**;
+existing clarification/unanswered-query reporting supplies only part of it.

@@ -42,12 +42,10 @@ Clinical decision: accept this bounded review flag / revise / reject / needs evi
 
 A DailyMed product-label passage was located AFTER the model draft was frozen. It is not independent clinical adjudication or automatic trust promotion.
 
-Concomitant administration with tizanidine is contraindicated
- 
-  [see Drug Interactions (
-  
-   7)].
+Concomitant administration with tizanidine is contraindicated [see Drug Interactions ( 7)].
 
 Label: https://dailymed.nlm.nih.gov/dailymed/drugInfo.cfm?setid=acb03e72-ce94-58c5-e053-2a95a90a683a
 
 [Saved source metadata](../corroboration/corroboration.json). Byte offsets in the saved excerpt do not index raw XML. Full raw XML is retained locally, not redistributed in this packet.
+
+The displayed label paragraph normalizes whitespace for readability; the saved excerpt file preserves the recorded source bytes.

@@ -17,8 +17,8 @@
       "sha256": "34bf3c0feb50f40abf8a8456c28307e713039c064f720f20a6c4510ea1ecbbd5"
     },
     "TECHNICAL_BRIEF.md": {
-      "bytes": 2577,
-      "sha256": "a4875a15892afa67948d53565d4952634c6d3e80b653985e39a430820377f107"
+      "bytes": 3489,
+      "sha256": "70b43e3392d6df1c8eedf69525538c79657255a1825ca60a379295bdce84d046"
     },
     "after-correction/compiler-pair.json": {
       "bytes": 57205,
@@ -109,12 +109,12 @@
       "sha256": "e8ebf3fbb52590f9692bd6013a2ba410de8f0ad8b5b2aebed0208605e6169771"
     },
     "cards/r02_clarithro_simvastatin.md": {
-      "bytes": 3099,
-      "sha256": "7db2724b11f390f1f9a6c6dc3ede76637d879156f54813fdac13c5c5a78500f6"
+      "bytes": 3187,
+      "sha256": "6a7d8f2dbd619d1dd4c856e0e6b40fa7ec4af90a15a1b4cb1375f08e685ecb20"
     },
     "cards/r03_cipro_tizanidine.md": {
-      "bytes": 2890,
-      "sha256": "c74e6a857190923b008a2a69112a651fee6950b8152e7f609f3e4b50c3f4f355"
+      "bytes": 3010,
+      "sha256": "86db7ab11eaa2aa914311f804a56be1ac5d435dfd1630408e70c72bf21ecc0a6"
     },
     "cards/r04_linezolid_sertraline.md": {
       "bytes": 2358,
@@ -2413,5 +2413,5 @@
       "sha256": "be1e8cec0a5e8c476d3e93a94848f90276e9cd196022b10fca076b83156c1868"
     }
   },
-  "scope": "Unconfirmed model-authored rulebook draft; actual CPU controls, retained reader failures and explicitly separate reference interpretation"
+  "scope": "Unconfirmed model-authored rulebooks; derived clinical-card displays; exact original source/proof bytes retained"
 }
