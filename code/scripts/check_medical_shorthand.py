@@ -22,6 +22,7 @@ def main() -> int:
          "pointer.test_assets.StoreTests", "pointer.test_shards", "pointer.test_binding", "pointer.test_runner",
          "pointer.test_prepare", "pointer.test_collect"],
         [sys.executable, "-m", "unittest", "clinical_review.test_review"],
+        [sys.executable, "-m", "unittest", "model_knowledge.test_knowledge.KnowledgeTests"],
     ]
     failed = False
     for command in commands:

@@ -53,7 +53,7 @@ def variables(value: dict) -> set[str]:
 
 def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
     expected = {"name", "specialty", "revision", "applicability", "signatures", "rules", "queries"}
-    if not isinstance(spec, dict) or set(spec) - {"vocabulary", "relation_domains", "inputs", "input_constraints"} != expected:
+    if not isinstance(spec, dict) or set(spec) - {"vocabulary", "relation_domains", "inputs", "input_constraints", "source_trust"} != expected:
         raise core.Invalid("unsupported rulebook specification")
     vocabulary = spec.get("vocabulary")
     if vocabulary is not None:
@@ -131,6 +131,13 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
         raise core.Invalid("invalid source asset")
     for raw in sources.values():
         raw.decode()
+    # A quote can be exact while its author is an unverified model. Preserve
+    # legacy specifications, but let model-authored assets explicitly retain
+    # inferred provenance instead of dressing generated claims as guidelines.
+    source_trust = spec.get("source_trust", {})
+    if (not isinstance(source_trust, dict) or not set(source_trust) <= set(sources)
+            or any(value not in ("inferred", "authoritative") for value in source_trust.values())):
+        raise core.Invalid("invalid per-source provenance trust")
     rules, queries = spec["rules"], spec["queries"]
     if not isinstance(rules, list) or not 1 <= len(rules) <= 256 or not isinstance(queries, list) or not 1 <= len(queries) <= 32:
         raise core.Invalid("bounded rules and queries are required")
@@ -183,7 +190,7 @@ def compile_spec(spec: object, sources: dict[str, bytes]) -> bytes:
                 or support["source"] not in sources):
             raise core.Invalid("rule source is absent")
         span = core.anchor(sources[support["source"]], support["quote"], support["occurrence"])
-        citation = core.citation(span, spec["name"] + ":" + support["source"], "authoritative")
+        citation = core.citation(span, spec["name"] + ":" + support["source"], source_trust.get(support["source"], "authoritative"))
         if terms:
             add(f"rule {{ head: {head}\n    when: {', '.join(terms)}\n    {citation}\n}}")
         else:

@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add actual pretrained-model-authored antibiotic review assets, inferred
+  provenance, executable controls, hypothetical questions and doctor rule cards.
+  Keep this knowledge-authoring path separate from extractor-training text.
 - Add a licensed real-text clinical annotation packet: twelve previously exposed
   train articles, 31 exact paragraphs, source authority/attribution checks, blank
   independent worksheets and reviewed-label export with adjudication. Preserve

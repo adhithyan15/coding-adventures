@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Add explicit optional per-source trust to typed rulebooks. Model-knowledge
+  supports lower as inferred; legacy omitted-field output bytes stay unchanged.
+  New compiler pins require historical software for earlier asset records.
 - Add local student updates with schema-column transfer, fresh optimizer state
   and separate immutable periodic checkpoints.
 - Retain the original rulebook's shared-experiencer scope failure. Add thirteen
