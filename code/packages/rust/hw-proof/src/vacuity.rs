@@ -77,13 +77,16 @@ impl Xs {
     }
 }
 
+/// A model: the input bits and the state bits.
+type Point = (Vec<bool>, Vec<bool>);
+
 /// SAT of `edges` all asserted: the model as `(i, s)`, or `None` for UNSAT.
 fn sat_point(
     aig: &bit_blaster::aig::Aig,
     edges: &[Edge],
     (n_i, n_s): (usize, usize),
     limits: &Limits,
-) -> Result<Option<(Vec<bool>, Vec<bool>)>, Failure> {
+) -> Result<Option<Point>, Failure> {
     let mut cnf = Cnf::new(0);
     let mut t = Tseitin::new();
     for &e in edges {
@@ -116,12 +119,7 @@ fn sat_point(
     }
 }
 
-fn holds_all(
-    claim: &Claim<'_>,
-    cut: &CutAig,
-    i: &[bool],
-    s: &[bool],
-) -> Result<bool, Failure> {
+fn holds_all(claim: &Claim<'_>, cut: &CutAig, i: &[bool], s: &[bool]) -> Result<bool, Failure> {
     for c in &claim.invs {
         if !eval_pred(c, cut, i, s, "invariant")? {
             return Ok(false);
@@ -290,8 +288,9 @@ pub fn lockstep(
     limits: &Limits,
 ) -> Result<LockstepResult, Failure> {
     use hnl_flat::Machine;
-    let cut = import(orig)
-        .map_err(|e| Failure::finding(Code::Hw01, format!("the netlist cannot be imported: {e}")))?;
+    let cut = import(orig).map_err(|e| {
+        Failure::finding(Code::Hw01, format!("the netlist cannot be imported: {e}"))
+    })?;
     let (n_i, n_s) = (cut.i.len(), cut.s.len());
     let mut sym = Symbolic::new(cut.aig.clone(), limits.max_ands);
     let sym_id = sym.id();
@@ -326,8 +325,9 @@ pub fn lockstep(
             .flat_map(|row| row.iter().map(|b| b.is_some_and(|k| i[k])))
             .collect()
     };
-    let refused =
-        |e: hnl_flat::HnlfError| Failure::Internal(format!("the cycle model refused a netlist: {e}"));
+    let refused = |e: hnl_flat::HnlfError| {
+        Failure::Internal(format!("the cycle model refused a netlist: {e}"))
+    };
     let (mut a, mut b) = (
         Machine::new(orig).map_err(refused)?,
         Machine::new(mutant).map_err(refused)?,

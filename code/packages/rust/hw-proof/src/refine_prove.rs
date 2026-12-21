@@ -3193,8 +3193,8 @@ pub(crate) fn start_set(
             Verdict::Sat(model) => {
                 let pt = rb.decode(&enc, &model);
                 let all = rb.assignment(&pt);
-                let holds =
-                    model_satisfies(&enc.cnf, &model) && edges.iter().all(|&e| rb.aig.eval(e, &all));
+                let holds = model_satisfies(&enc.cnf, &model)
+                    && edges.iter().all(|&e| rb.aig.eval(e, &all));
                 if !holds {
                     return Err(Failure::Internal(
                         "a start-set witness model does not satisfy its constraints when replayed"

@@ -255,7 +255,11 @@ fn shifted(old: u32, at: u32) -> u32 {
 /// Insert a `NOT` cell at cell index `j` (so it takes the output id `C0 + j`), renumbering every
 /// reference at or after it. Returns the id the `NOT` drives. `None` if the id space would
 /// overflow `u32`.
-fn insert_not_at(net: &mut FlatNetlist, j: usize, source_of_not: impl Fn(&FlatNetlist) -> u32) -> Option<u32> {
+fn insert_not_at(
+    net: &mut FlatNetlist,
+    j: usize,
+    source_of_not: impl Fn(&FlatNetlist) -> u32,
+) -> Option<u32> {
     let at = u32::try_from(net.first_cell_id().checked_add(j as u64)?).ok()?;
     if net.id_count().checked_add(1)? > u64::from(u32::MAX) {
         return None;

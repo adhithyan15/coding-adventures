@@ -237,7 +237,13 @@ impl<'a> ClaimDetector<'a> {
         for w in 0..self.sample_words {
             // Word 0 is the corner pair (half the lanes all-zero, half all-one); the rest are
             // random.
-            let draw = |rng: &mut XorShift| if w == 0 { 0xFFFF_FFFF_0000_0000 } else { rng.next() };
+            let draw = |rng: &mut XorShift| {
+                if w == 0 {
+                    0xFFFF_FFFF_0000_0000
+                } else {
+                    rng.next()
+                }
+            };
             let i: Vec<u64> = (0..n_i).map(|_| draw(&mut rng)).collect();
             let s: Vec<u64> = (0..n_s).map(|_| draw(&mut rng)).collect();
             let e = lanes_eval(&self.claim, cut, &i, &s, None)?;
@@ -454,7 +460,12 @@ fn product_check(
     let ma = embed(&mut dst, &orig.aig, &ins);
     let mb = embed(&mut dst, &mutant.aig, &ins);
     let mut diffs = Vec::new();
-    for (&a, &b) in orig.o.iter().zip(&mutant.o).chain(orig.d.iter().zip(&mutant.d)) {
+    for (&a, &b) in orig
+        .o
+        .iter()
+        .zip(&mutant.o)
+        .chain(orig.d.iter().zip(&mutant.d))
+    {
         let (x, y) = (lift(&ma, a), lift(&mb, b));
         diffs.push(dst.xor(x, y));
     }
@@ -556,12 +567,11 @@ fn exhaustive_check(orig: &CutAig, mutant: &CutAig) -> Result<Option<u64>, Failu
         let b = mutant
             .step64(iw, sw)
             .map_err(|e| Failure::Internal(format!("step64: {e}")))?;
-        let diff = a
-            .o
-            .iter()
-            .zip(&b.o)
-            .chain(a.d.iter().zip(&b.d))
-            .fold(0u64, |acc, (x, y)| acc | (x ^ y));
+        let diff =
+            a.o.iter()
+                .zip(&b.o)
+                .chain(a.d.iter().zip(&b.d))
+                .fold(0u64, |acc, (x, y)| acc | (x ^ y));
         if diff & valid != 0 {
             return Ok(Some(base + u64::from((diff & valid).trailing_zeros())));
         }
@@ -607,15 +617,19 @@ pub fn justify(
     let oc = import(orig).map_err(|e| Failure::Internal(format!("original: {e}")))?;
     let mc = import(mutant).map_err(|e| Failure::Internal(format!("mutant: {e}")))?;
     let n = oc.i.len() + oc.s.len();
-    if n <= limits.enum_bits as usize && n <= 26 {
-        return Ok(match exhaustive_check(&oc, &mc)? {
-            None => Ok(Justification::Exhaustive(1u64 << n)),
-            Some(p) => Err(format!("differs at pattern {p}")),
-        });
-    }
-    let mut why = match product_check(&oc, &mc, None, limits)? {
-        None => return Ok(Ok(Justification::SatEqual)),
-        Some(w) => w,
+    // The unrestricted comparison: exhaustive when small, else the product miter. A difference
+    // is not yet a gap: it may be confined to states the invariant excludes or the run never
+    // reaches, so the restricted forms below still get their turn.
+    let mut why = if n <= limits.enum_bits as usize && n <= 26 {
+        match exhaustive_check(&oc, &mc)? {
+            None => return Ok(Ok(Justification::Exhaustive(1u64 << n))),
+            Some(p) => format!("differs at pattern {p}"),
+        }
+    } else {
+        match product_check(&oc, &mc, None, limits)? {
+            None => return Ok(Ok(Justification::SatEqual)),
+            Some(w) => w,
+        }
     };
     if let Some((claim, id)) = ctx.inv {
         if product_check(&oc, &mc, Some(claim), limits)?.is_none() {

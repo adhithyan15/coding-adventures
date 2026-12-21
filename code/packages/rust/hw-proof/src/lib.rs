@@ -109,8 +109,8 @@ pub mod system;
 pub mod vacuity;
 
 pub use adequacy::{
-    judge_mutant, justify, sample, ClaimDetector, Counts, Detector, Full, Justification, JustifyCtx,
-    KillMethod, LockstepCfg, MutantResult, Outcome, Quick, TargetReport,
+    judge_mutant, justify, sample, ClaimDetector, Counts, Detector, Full, Justification,
+    JustifyCtx, KillMethod, LockstepCfg, MutantResult, Outcome, Quick, TargetReport,
 };
 pub use brick::{BrickError, BrickKind, BrickSpec, BrickTag, CiteLine, ClaimLine};
 pub use capabilities::PureCapabilities;
@@ -127,9 +127,9 @@ pub use receipt::{
     check, closure, compare, gen, rung_of, rungs, Closure, Generated, Job, Refusal, Row, RowKind,
     Rung,
 };
-pub use vacuity::{invariant_vacuity, lockstep, start_set, InvariantVacuity, LockstepResult};
 pub use refine::{AbsMap, FieldDef, Machine, Refinement};
 pub use system::{
     ClockRun, Control, ControlScope, Form, NetlistSystem, Replay, SystemIdentity, SystemRules,
     Transition, TransitionParts, TransitionSystem,
 };
+pub use vacuity::{invariant_vacuity, lockstep, start_set, InvariantVacuity, LockstepResult};
