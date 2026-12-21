@@ -38,6 +38,101 @@ def shell_block(step_source: str) -> str:
     return textwrap.dedent(step_source.split(marker, 1)[1])
 
 
+def require_model_step_profile(model: str) -> None:
+    """Admit this job's small text dialect; this is not a YAML interpreter.
+
+    Enumerate every step so quoted keys or aliases cannot silently introduce
+    another action. Model payloads and reciprocal routes are checked first by
+    their owning assertions; this shared profile adds a bounded syntax fence.
+    """
+    assert model.count("    steps:\n") == 1, "step profile needs one plain steps list"
+    blocks: list[tuple[str, list[str]]] = []
+    for line in model.split("    steps:\n", 1)[1].splitlines():
+        if not line.strip() or line.lstrip().startswith("#"):
+            continue
+        if line.startswith("      - "):
+            match = re.fullmatch(r"      - name: ([A-Za-z0-9][A-Za-z0-9 ._()/+-]*)", line)
+            assert match, "step profile rejects encoded or unnamed steps"
+            blocks.append((match[1], []))
+        else:
+            assert blocks, "step profile content before named step"
+            blocks[-1][1].append(line)
+    actions = {
+        "Check out source": (
+            "        uses: actions/checkout@v7", "        with:",
+            "          persist-credentials: false",
+        ),
+        "Set up Node 22.23.5": (
+            "        uses: actions/setup-node@v7", "        with:",
+            "          node-version: '22.23.5'", "          cache: npm",
+            "          cache-dependency-path: code/packages/typescript/warrant-compiler/package-lock.json",
+        ),
+        "Set up Python for model CI binding": (
+            "        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0",
+            "        with:", "          python-version: '3.13.17'",
+        ),
+    }
+    seen: list[str] = []
+    names: set[str] = set()
+    for name, lines in blocks:
+        assert name not in names, "step profile rejects duplicate step names"
+        names.add(name)
+        if name in actions:
+            assert tuple(lines) == actions[name], "step profile changed known action"
+            seen.append(name)
+            continue
+        fields: dict[str, str] = {}
+        index = 0
+        while index < len(lines):
+            line = lines[index]
+            if line == "        env:":
+                assert "env" not in fields, "step profile rejects duplicate env"
+                index += 1
+                assert index < len(lines), "step profile needs exact compiler env"
+                compiler_path = "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+                allowed_env = {
+                    "          WARRANT_COMPILER_ENTRY: " + compiler_path: "WARRANT_COMPILER_ENTRY",
+                    "          NN60_WARRANT_COMPILER: " + compiler_path: "NN60_WARRANT_COMPILER",
+                }
+                assert lines[index] in allowed_env, "step profile rejects unknown compiler env"
+                fields["env"] = allowed_env[lines[index]]
+            else:
+                match = re.fullmatch(r"        (working-directory|run): (.+)", line)
+                assert match, "step profile rejects unknown or encoded action fields"
+                assert match[1] not in fields, "step profile rejects duplicate fields"
+                fields[match[1]] = match[2]
+            index += 1
+        assert "run" in fields, "step profile needs a plain scalar run"
+        command = fields["run"]
+        assert (command.startswith("node ")
+                or command in {"npm ci --ignore-scripts", "npm run build", "npm test"}
+                or re.fullmatch(r"python3 -S code/scripts/tests/test_[a-z0-9_]+_warrant_ci_gate\.py", command)), "step profile rejects unknown non-model run"
+        if "env" in fields:
+            assert command.startswith("node "), "step profile compiler env is model-only"
+            if fields["env"] == "NN60_WARRANT_COMPILER":
+                assert name == "Test normalization model helper admission", "step profile NN60 helper name differs"
+                assert command == (
+                    "node --test --experimental-test-coverage "
+                    "--test-coverage-include='**/normalization_model_contract.mjs' "
+                    "code/packages/python/ml-framework-torch/tools/test_normalization_contract.mjs"
+                ), "step profile NN60 helper command differs"
+                assert set(fields) == {"env", "run"}, "step profile NN60 helper fields differ"
+        if "working-directory" in fields:
+            assert re.fullmatch(r"[A-Za-z0-9_./-]+", fields["working-directory"]), "step profile rejects encoded cwd"
+    assert seen == list(actions), "step profile requires ordered unique known actions"
+
+
+ENCODED_MODEL_OVERRIDE_STEPS = (
+    '      - name: Override Python\n        "uses": actions/setup-python@v7\n        with:\n          python-version: "3.11"\n',
+    '      - name: Override Python\n        uses: "actions/setup-python@v7"\n        with:\n          python-version: "3.11"\n',
+    '      - name: Override Python\n        "\\u0075ses": actions/setup-python@v7\n        with:\n          python-version: "3.11"\n',
+    '      - {name: Override Python, uses: "actions/setup-python@v7", with: {python-version: "3.11"}}\n',
+    '      - name: Override Python\n        <<: {uses: "actions/setup-python@v7", with: {python-version: "3.11"}}\n',
+    '      - &override\n        name: Override Python\n        uses: "actions/setup-python@v7"\n        with: {python-version: "3.11"}\n      - *override\n',
+    '      - name: Unknown action\n        uses: arbitrary/action@v1\n',
+)
+
+
 class MetadataConsumerSplitTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -173,6 +268,125 @@ class MetadataConsumerSplitTests(unittest.TestCase):
                         self.test_original_metadata_job_keeps_its_full_tree_and_other_checks()
                 finally:
                     self.contracts = original
+
+    def assert_tf_guard_routes(self, source: str) -> None:
+        """Independent literal binding: TF cannot certify its own registration."""
+        contracts = job(source, "contracts")
+        metadata_name = "Verify repo-wide metadata contracts"
+        self.assertEqual(contracts.count(f"      - name: {metadata_name}\n"), 1)
+        metadata = step(contracts, metadata_name)
+        header, commands = metadata.split("        run: |\n", 1)
+        self.assertEqual(header, f"      - name: {metadata_name}\n")
+        for filename in ("test_tf_warrant_ci_gate.py", "test_ci_metadata_consumer_split.py"):
+            invocation = f"          python3 -m unittest discover -s code/scripts/tests -p '{filename}'"
+            self.assertEqual(commands.splitlines().count(invocation), 1)
+        self.assertNotRegex(commands, r"(?m)^\s*(?:if|case|while|until)\b")
+        model = job(source, "torch-embedding-warrant-model")
+        self.assertEqual(model.count("uses: actions/setup-python@"), 1)
+        bootstrap = "Set up Python for model CI binding"
+        preflight = "Verify TensorFlow model CI binding"
+        for name in (bootstrap, preflight):
+            self.assertEqual(model.count(f"      - name: {name}\n"), 1)
+        self.assertEqual(step(model, bootstrap).rstrip(),
+                         "      - name: Set up Python for model CI binding\n"
+                         "        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0\n"
+                         "        with:\n          python-version: '3.13.17'")
+        self.assertEqual(step(model, preflight).rstrip(),
+                         "      - name: Verify TensorFlow model CI binding\n"
+                         "        working-directory: .\n"
+                         "        run: python3 -S code/scripts/tests/test_tf_warrant_ci_gate.py")
+        self.assertLess(model.index(f"      - name: {bootstrap}\n"),
+                        model.index(f"      - name: {preflight}\n"))
+        self.assertLess(model.index(f"      - name: {preflight}\n"),
+                        model.index("      - name: Install Warrant compiler dependencies\n"))
+        require_model_step_profile(model)
+
+    def test_tf_guard_has_independent_metadata_and_model_preflight_bindings(self) -> None:
+        self.assert_tf_guard_routes(self.ci)
+
+    def test_tf_binding_allows_other_independent_model_steps(self) -> None:
+        marker = "      - name: Install Warrant compiler dependencies\n"
+        extra = "      - name: Another independent model\n        run: node another_model.mjs\n"
+        self.assert_tf_guard_routes(self.ci.replace(marker, extra + marker))
+        keras = ("      - name: Profile test Keras preflight\n"
+                 "        working-directory: .\n"
+                 "        run: python3 -S code/scripts/tests/test_keras_warrant_ci_gate.py\n")
+        bounded_env = ("      - name: Profile test bounded model\n"
+                       "        env:\n"
+                       "          WARRANT_COMPILER_ENTRY: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js\n"
+                       "        run: node another_model.mjs\n")
+        self.assert_tf_guard_routes(self.ci.replace(marker, keras + bounded_env + marker))
+
+    def test_tf_binding_admits_canonical_normalization_helper(self) -> None:
+        marker = "      - name: Verify TensorFlow model CI binding\n"
+        helper = "      - name: Test normalization model helper admission\n        env:\n          NN60_WARRANT_COMPILER: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js\n        run: node --test --experimental-test-coverage --test-coverage-include='**/normalization_model_contract.mjs' code/packages/python/ml-framework-torch/tools/test_normalization_contract.mjs\n"
+        # The actual composed workflow may already contain this exact helper.
+        candidate = self.ci if "      - name: Test normalization model helper admission\n" in self.ci else self.ci.replace(marker, helper + marker)
+        self.assert_tf_guard_routes(candidate)
+
+    def test_tf_profile_rejects_unbounded_model_environments(self) -> None:
+        marker = "      - name: Verify TensorFlow model CI binding\n"
+        compiler = "${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js"
+        helper = "      - name: Test normalization model helper admission\n        env:\n          NN60_WARRANT_COMPILER: ${{ github.workspace }}/code/packages/typescript/warrant-compiler/dist/index.js\n        run: node --test --experimental-test-coverage --test-coverage-include='**/normalization_model_contract.mjs' code/packages/python/ml-framework-torch/tools/test_normalization_contract.mjs\n"
+        model = job(self.ci, "torch-embedding-warrant-model")
+        helper_name = "Test normalization model helper admission"
+        if f"      - name: {helper_name}\n" in model:
+            model = model.replace(step(model, helper_name), "")
+        preflight = ("      - name: Profile environment preflight\n"
+                     "        env:\n          WARRANT_COMPILER_ENTRY: " + compiler + "\n"
+                     "        run: python3 -S code/scripts/tests/test_keras_warrant_ci_gate.py\n")
+        for label, extra, reason in (
+            ("preflight existing key", preflight, "model-only"),
+            ("preflight NN60 key", preflight.replace("WARRANT_COMPILER_ENTRY", "NN60_WARRANT_COMPILER"), "model-only"),
+            ("wrong path", helper.replace(compiler, "/tmp/compiler.js"), "unknown compiler env"),
+            ("unknown key", helper.replace("NN60_WARRANT_COMPILER", "PATH"), "unknown compiler env"),
+            ("extra entry", helper.replace("        run:", "          PATH: /tmp/bin\n        run:"), "unknown or encoded action fields"),
+            ("quoted key", helper.replace("NN60_WARRANT_COMPILER:", '"NN60_WARRANT_COMPILER":'), "unknown compiler env"),
+            ("quoted value", helper.replace(compiler, '"' + compiler + '"'), "unknown compiler env"),
+            ("flow env", helper.replace("        env:\n          NN60_WARRANT_COMPILER: " + compiler, "        env: {NN60_WARRANT_COMPILER: compiler}"), "unknown or encoded action fields"),
+            ("wrong name", helper.replace(helper_name, "Other helper"), "NN60 helper name differs"),
+            ("wrong command", helper.replace("node --test --experimental-test-coverage", "node --test"), "NN60 helper command differs"),
+            ("npm env", helper.split("        run:", 1)[0] + "        run: npm test\n", "model-only"),
+        ):
+            with self.subTest(case=label), self.assertRaisesRegex(AssertionError, reason):
+                require_model_step_profile(model.replace(marker, extra + marker))
+
+    def test_tf_binding_rejects_encoded_action_overrides(self) -> None:
+        marker = "      - name: Verify TensorFlow model CI binding\n"
+        for extra in ENCODED_MODEL_OVERRIDE_STEPS:
+            with self.subTest(override=extra), self.assertRaises(AssertionError):
+                self.assert_tf_guard_routes(self.ci.replace(marker, extra + marker))
+
+    def test_tf_bootstrap_rejects_another_python_setup(self) -> None:
+        marker = "      - name: Install Warrant compiler dependencies\n"
+        extra = "      - name: Another Python setup\n        uses: actions/setup-python@v7\n        with:\n          python-version: '3.11'\n"
+        with self.assertRaises(AssertionError):
+            self.assert_tf_guard_routes(self.ci.replace(marker, extra + marker))
+
+    def test_tf_routing_oracle_rejects_bounded_suppression_profiles(self) -> None:
+        invocation = "          python3 -m unittest discover -s code/scripts/tests -p 'test_tf_warrant_ci_gate.py'\n"
+        bootstrap = "      - name: Set up Python for model CI binding\n"
+        preflight = "      - name: Verify TensorFlow model CI binding\n"
+        metadata = "      - name: Verify repo-wide metadata contracts\n"
+        for label, altered in (
+            ("missing", self.ci.replace(invocation, "")),
+            ("redirected", self.ci.replace("-p 'test_tf_warrant_ci_gate.py'", "-p 'test_neural_framework_ci_gate.py'")),
+            ("masked", self.ci.replace(invocation, invocation.rstrip() + " || true\n")),
+            ("conditional metadata", self.ci.replace(metadata, metadata + "        if: false\n")),
+            ("ignored metadata failure", self.ci.replace(metadata, metadata + "        continue-on-error: true\n")),
+            ("conditional bootstrap", self.ci.replace(bootstrap, bootstrap + "        if: false\n")),
+            ("ignored bootstrap failure", self.ci.replace(bootstrap, bootstrap + "        continue-on-error: true\n")),
+            ("conditional preflight", self.ci.replace(preflight, preflight + "        if: false\n")),
+            ("ignored preflight failure", self.ci.replace(preflight, preflight + "        continue-on-error: true\n")),
+            ("masked preflight", self.ci.replace("run: python3 -S code/scripts/tests/test_tf_warrant_ci_gate.py", "run: python3 -S code/scripts/tests/test_tf_warrant_ci_gate.py || true")),
+            ("wrong version", self.ci.replace("python-version: '3.13.17'", "python-version: '3.11.0'")),
+            ("duplicate bootstrap", self.ci.replace(bootstrap, bootstrap + bootstrap)),
+            ("missing preflight", self.ci.replace(step(job(self.ci, "torch-embedding-warrant-model"), "Verify TensorFlow model CI binding"), "")),
+            ("wrong bootstrap action", self.ci.replace("setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97", "setup-python@v7")),
+            ("wrong bootstrap order", self.ci.replace(step(job(self.ci, "torch-embedding-warrant-model"), "Set up Python for model CI binding"), "").replace("      - name: Install Warrant compiler dependencies\n", step(job(self.ci, "torch-embedding-warrant-model"), "Set up Python for model CI binding") + "      - name: Install Warrant compiler dependencies\n")),
+        ):
+            with self.subTest(case=label), self.assertRaises(AssertionError):
+                self.assert_tf_guard_routes(altered)
 
     def test_moved_step_commands_and_cgroup_lifecycle_remain_intact(self) -> None:
         adj = step(self.consumer, "Verify ADJ stdlib contracts")

@@ -102,7 +102,7 @@
     },
     "torch-embedding-warrant-model": {
       "scope": "job",
-      "description": "Bounded Torch embedding, normalization, scalar VM and separate NN59 lifecycle/release Warrant models.",
+      "description": "Bounded Torch embedding, normalization, scalar VM, NN59 lifecycle/release and TensorFlow embedding Warrant models.",
       "packages": [
         "typescript/warrant-compiler"
       ],
@@ -152,7 +152,15 @@
         "code/specs/NN59-scalar-affine-vm-experiment.md",
         "code/scripts/tests/test_nn59_warrant_ci_gate.py",
         "code/scripts/portfolio_checks.d/nn59-warrant-ci-guard.json",
-        "code/programs/go/build-tool/internal/cigates/nn59_warrant_test.go"
+        "code/programs/go/build-tool/internal/cigates/nn59_warrant_test.go",
+        "code/packages/python/ml-framework-tf/ml_framework_tf.warrant",
+        "code/packages/python/ml-framework-tf/tools/validate_warrant.mjs",
+        "code/packages/python/ml-framework-tf/tools/tf_model_contract.mjs",
+        "code/packages/python/ml-framework-tf/tests/test_warrant_model.mjs",
+        "code/specs/NN55-tensorflow-embedding-autograd.md",
+        "code/specs/NN63-tensorflow-warrant-model-ci.md",
+        "code/scripts/tests/test_tf_warrant_ci_gate.py",
+        "code/programs/go/build-tool/internal/cigates/tf_warrant_ci_test.go"
       ]
     },
     "phy00-phy01-fixture-consumers": {

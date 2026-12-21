@@ -4276,3 +4276,122 @@ fn a_rewritten_string_variable_never_reads_its_stale_literal() {
         assert!(!ll.contains("ret i64 1\n") && !ll.contains("ret i64 16\n"), "{hint}: a folded length:\n{ll}");
     }
 }
+
+// ===========================================================================
+// bool values at function / global boundaries (#21478)
+// ===========================================================================
+//
+// A comparison keeps two shapes in this backend: a word-width `i64` 0/1 (the
+// `zext`) and its `i1` twin.  A `bool` return, `bool` parameter or `bool`
+// global is an `i1`, so each boundary must be handed the twin, never the
+// `i64` — clang says "value doesn't match function result type 'i1'" otherwise.
+
+fn two_fn_module(callee: IIRFunction, main: IIRFunction) -> IIRModule {
+    IIRModule {
+        name: "test".into(),
+        functions: vec![callee, main],
+        entry_point: Some("main".into()),
+        language: "test".into(),
+        exports: vec![],
+        imports: vec![],
+        release: None,
+        str_max_bytes: None,
+    }
+}
+
+fn gt_returning_bool() -> IIRFunction {
+    IIRFunction::new(
+        "gt",
+        vec![("a".into(), "i64".into()), ("b".into(), "i64".into())],
+        "bool",
+        vec![
+            // `type_hint` of a comparison names its operands (i64), as Nib emits it.
+            IIRInstr::new("cmp_gt", Some("c".into()),
+                vec![Operand::Var("a".into()), Operand::Var("b".into())], "i64"),
+            IIRInstr::new("ret", None, vec![Operand::Var("c".into())], "bool"),
+        ],
+    )
+}
+
+#[test]
+fn bool_return_of_a_comparison_returns_the_i1_form() {
+    let ll = lower(&module_with(gt_returning_bool()));
+    assert!(ll.contains("define i1 @gt(i64 %a, i64 %b)"), "{ll}");
+    assert!(ll.contains("ret i1 %c.i1"), "ret must use the i1 twin:\n{ll}");
+    assert!(!ll.contains("ret i1 %c\n"), "ret i1 of the i64 zext is invalid IR:\n{ll}");
+}
+
+#[test]
+fn bool_return_of_a_plain_i64_value_is_compared_against_zero() {
+    let f = IIRFunction::new("f", vec![("x".into(), "i64".into())], "bool", vec![
+        IIRInstr::new("ret", None, vec![Operand::Var("x".into())], "bool"),
+    ]);
+    let ll = lower(&module_with(f));
+    assert!(ll.contains("icmp ne i64 %x, 0"), "{ll}");
+    assert!(ll.contains("ret i1 %__tobool"), "{ll}");
+}
+
+#[test]
+fn bool_parameter_receives_the_i1_form_of_a_comparison_argument() {
+    let callee = IIRFunction::new("pick", vec![("b".into(), "bool".into())], "i64", vec![
+        IIRInstr::new("jmp_if_false", None,
+            vec![Operand::Var("b".into()), Operand::Var("no".into())], "bool"),
+        IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("one".into())], "i64"),
+        IIRInstr::new("label", None, vec![Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("zero".into()), vec![Operand::Int(0)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("zero".into())], "i64"),
+    ]);
+    let main = IIRFunction::new("main", vec![], "i64", vec![
+        IIRInstr::new("const", Some("x".into()), vec![Operand::Int(200)], "i64"),
+        IIRInstr::new("const", Some("y".into()), vec![Operand::Int(100)], "i64"),
+        IIRInstr::new("cmp_gt", Some("c".into()),
+            vec![Operand::Var("x".into()), Operand::Var("y".into())], "i64"),
+        IIRInstr::new("call", Some("r".into()),
+            vec![Operand::Var("pick".into()), Operand::Var("c".into())], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+    ]);
+    let ll = lower(&two_fn_module(callee, main));
+    assert!(ll.contains("define internal i64 @pick(i1 %b)"), "{ll}");
+    assert!(ll.contains("call i64 @pick(i1 %c.i1)"), "argument must be the i1 twin:\n{ll}");
+}
+
+#[test]
+fn bool_global_is_loaded_and_stored_as_i1() {
+    let main = IIRFunction::new("main", vec![], "i64", vec![
+        IIRInstr::new("const", Some("x".into()), vec![Operand::Int(1)], "i64"),
+        IIRInstr::new("const", Some("y".into()), vec![Operand::Int(2)], "i64"),
+        IIRInstr::new("cmp_lt", Some("c".into()),
+            vec![Operand::Var("x".into()), Operand::Var("y".into())], "i64"),
+        IIRInstr::new("global_store", None,
+            vec![Operand::Str("f".into()), Operand::Var("c".into())], "bool"),
+        IIRInstr::new("global_load", Some("g".into()), vec![Operand::Str("f".into())], "bool"),
+        IIRInstr::new("jmp_if_false", None,
+            vec![Operand::Var("g".into()), Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("one".into()), vec![Operand::Int(1)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("one".into())], "i64"),
+        IIRInstr::new("label", None, vec![Operand::Var("no".into())], "void"),
+        IIRInstr::new("const", Some("zero".into()), vec![Operand::Int(0)], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("zero".into())], "i64"),
+    ]);
+    let ll = lower(&module_with(main));
+    assert!(ll.contains("store i1 %c.i1, ptr @__twig_global_0"), "store the i1 twin:\n{ll}");
+    assert!(ll.contains("%g = load i1, ptr @__twig_global_0"), "{ll}");
+    assert!(ll.contains("br i1 %g,"), "branch on the loaded bit directly:\n{ll}");
+    assert!(!ll.contains("icmp ne i64 %g"), "an i1 must not be compared as i64:\n{ll}");
+}
+
+#[test]
+fn word_width_mov_of_a_bool_call_result_widens_the_i1() {
+    // `r = mov big(x)` as a short-circuit `&&` emits it: the destination is
+    // word-width, the source a bare `i1` call result.
+    let main = IIRFunction::new("main", vec![], "i64", vec![
+        IIRInstr::new("const", Some("x".into()), vec![Operand::Int(200)], "i64"),
+        IIRInstr::new("call", Some("b".into()), vec![Operand::Var("gt".into()), Operand::Var("x".into()), Operand::Var("x".into())], "bool"),
+        IIRInstr::new("mov", Some("r".into()), vec![Operand::Var("b".into())], "i64"),
+        IIRInstr::new("ret", None, vec![Operand::Var("r".into())], "i64"),
+    ]);
+    let ll = lower(&two_fn_module(gt_returning_bool(), main));
+    assert!(ll.contains("zext i1 %b to i64"), "{ll}");
+    assert!(ll.contains("ret i64 %__bwide"), "{ll}");
+}

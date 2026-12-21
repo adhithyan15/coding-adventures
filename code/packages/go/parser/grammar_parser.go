@@ -363,6 +363,8 @@ func tokenTypeName(tok lexer.Token) string {
 		return "DOT"
 	case lexer.TokenBang:
 		return "BANG"
+	case lexer.TokenLexError:
+		return lexer.LexErrorTypeName
 	default:
 		return "UNKNOWN"
 	}
