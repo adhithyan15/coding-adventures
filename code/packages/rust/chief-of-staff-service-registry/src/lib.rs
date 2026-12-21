@@ -651,6 +651,41 @@ impl From<StorageError> for RegistryError {
     }
 }
 
+/// Upper bound on a corrupt-record diagnostic, so a report stays small
+/// whatever the record contained.
+pub const MAX_DIAGNOSTIC_BYTES: usize = 120;
+
+/// One record from [`ServiceRegistry::list_entries`].
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum RegistryListEntry {
+    /// The record decoded.
+    Loaded(Box<LoadedHost>),
+    /// The record could not be decoded.
+    Corrupt(CorruptHostRecord),
+}
+
+/// A stored record that could not be decoded.
+///
+/// Carries only the host name (when the key is a valid one) and a bounded,
+/// fixed-vocabulary diagnostic. Never the record body, never the raw key.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct CorruptHostRecord {
+    host_name: Option<HostName>,
+    diagnostic: String,
+}
+
+impl CorruptHostRecord {
+    /// The host the record belongs to, when its key names a valid host.
+    pub fn host_name(&self) -> Option<&HostName> {
+        self.host_name.as_ref()
+    }
+
+    /// Why the record is unusable, at most [`MAX_DIAGNOSTIC_BYTES`] long.
+    pub fn diagnostic(&self) -> &str {
+        &self.diagnostic
+    }
+}
+
 /// CAS-backed service registry over an injected repository storage backend.
 pub struct ServiceRegistry<'a> {
     backend: &'a dyn StorageBackend,
@@ -692,7 +727,64 @@ impl<'a> ServiceRegistry<'a> {
     }
 
     /// List every entry in stable host-name order.
+    ///
+    /// Strict: one undecodable record fails the whole call. That is the right
+    /// contract for callers that need a complete, trustworthy picture. The
+    /// reconciler is not one of them -- it uses [`Self::list_entries`].
     pub fn list(&self) -> Result<Vec<LoadedHost>, RegistryError> {
+        self.fetch_listing()?
+            .into_iter()
+            .map(|record| {
+                let suffix = record.key.strip_prefix(HOST_PREFIX).ok_or_else(|| {
+                    RegistryError::CorruptRecord("host key has the wrong prefix".to_string())
+                })?;
+                let name = HostName::new(suffix.to_string()).map_err(as_corrupt)?;
+                decode_storage_record(record, &name)
+            })
+            .collect()
+    }
+
+    /// List every record in stable key order, one outcome per record.
+    ///
+    /// The daemon reconciles once before it serves, so if a single rotten
+    /// record failed the listing the daemon would never start and nothing would
+    /// be left to repair the record with (D18R R2a). Here a record that does not
+    /// decode is data, not an error: it becomes [`RegistryListEntry::Corrupt`]
+    /// and the other records still load.
+    ///
+    /// Store-wide failures (backend error, more than the host bound) have no
+    /// per-record attribution and still fail the call.
+    pub fn list_entries(&self) -> Result<Vec<RegistryListEntry>, RegistryError> {
+        Ok(self
+            .fetch_listing()?
+            .into_iter()
+            .map(|record| {
+                let name = record
+                    .key
+                    .strip_prefix(HOST_PREFIX)
+                    .and_then(|suffix| HostName::new(suffix.to_string()).ok());
+                match name {
+                    // The key is unusable, so the record cannot be attributed
+                    // to a host. The key itself is deliberately not echoed.
+                    None => RegistryListEntry::Corrupt(CorruptHostRecord {
+                        host_name: None,
+                        diagnostic: "host key is not a valid host record key".to_string(),
+                    }),
+                    Some(name) => match decode_storage_record(record, &name) {
+                        Ok(loaded) => RegistryListEntry::Loaded(Box::new(loaded)),
+                        Err(error) => RegistryListEntry::Corrupt(CorruptHostRecord {
+                            diagnostic: bounded_diagnostic(&error),
+                            host_name: Some(name),
+                        }),
+                    },
+                }
+            })
+            .collect())
+    }
+
+    /// Fetch the bounded host listing shared by [`Self::list`] and
+    /// [`Self::list_entries`].
+    fn fetch_listing(&self) -> Result<Vec<StorageRecord>, RegistryError> {
         self.backend.initialize()?;
         let page = self.backend.list(
             REGISTRY_NAMESPACE,
@@ -706,16 +798,7 @@ impl<'a> ServiceRegistry<'a> {
         if page.next_cursor.is_some() || page.records.len() > MAX_HOSTS {
             return Err(RegistryError::TooManyHosts);
         }
-        page.records
-            .into_iter()
-            .map(|record| {
-                let suffix = record.key.strip_prefix(HOST_PREFIX).ok_or_else(|| {
-                    RegistryError::CorruptRecord("host key has the wrong prefix".to_string())
-                })?;
-                let name = HostName::new(suffix.to_string()).map_err(as_corrupt)?;
-                decode_storage_record(record, &name)
-            })
-            .collect()
+        Ok(page.records)
     }
 
     /// Replace one entry if it still has the caller's loaded revision.
@@ -1025,6 +1108,19 @@ fn validate_reason(reason: &str) -> Result<(), RegistryError> {
         ));
     }
     Ok(())
+}
+
+/// Render a decode failure for a report: truncated on a character boundary.
+fn bounded_diagnostic(error: &RegistryError) -> String {
+    let mut text = error.to_string();
+    if text.len() > MAX_DIAGNOSTIC_BYTES {
+        let mut end = MAX_DIAGNOSTIC_BYTES;
+        while !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+    }
+    text
 }
 
 fn as_corrupt(error: RegistryError) -> RegistryError {
@@ -1461,6 +1557,102 @@ mod tests {
             .collect();
         assert_eq!(names, vec!["alpha-host", "zeta-host"]);
         assert!(registry.load(&name("missing-host")).unwrap().is_none());
+    }
+
+    /// Write raw bytes under a host key, bypassing the codec, the way bit rot
+    /// or a restored backup would leave them.
+    fn put_raw(backend: &InMemoryStorageBackend, key: &str, body: &[u8]) {
+        backend.initialize().unwrap();
+        backend
+            .put(host_put(key, body.to_vec()).unwrap())
+            .expect("raw record is storable");
+    }
+
+    #[test]
+    fn list_entries_reports_a_corrupt_record_beside_good_ones() {
+        let backend = InMemoryStorageBackend::new();
+        let registry = ServiceRegistry::new(&backend);
+        for host in ["alpha-host", "zeta-host"] {
+            registry
+                .register(&HostEntry::registered(
+                    registration(host, 1),
+                    DesiredState::Running,
+                ))
+                .unwrap();
+        }
+        put_raw(&backend, "hosts/middle-host", b"SECRET-not-a-record");
+
+        // The strict listing keeps its all-or-nothing meaning.
+        assert!(matches!(
+            registry.list(),
+            Err(RegistryError::CorruptRecord(_))
+        ));
+
+        let entries = registry.list_entries().unwrap();
+        assert_eq!(entries.len(), 3);
+        assert!(matches!(&entries[0], RegistryListEntry::Loaded(host)
+            if host.entry().registration().host_name().as_str() == "alpha-host"));
+        let RegistryListEntry::Corrupt(corrupt) = &entries[1] else {
+            panic!("middle record must be corrupt");
+        };
+        assert_eq!(corrupt.host_name().unwrap().as_str(), "middle-host");
+        assert!(!corrupt.diagnostic().is_empty());
+        assert!(corrupt.diagnostic().len() <= MAX_DIAGNOSTIC_BYTES);
+        assert!(!corrupt.diagnostic().contains("SECRET"));
+        assert!(matches!(&entries[2], RegistryListEntry::Loaded(host)
+            if host.entry().registration().host_name().as_str() == "zeta-host"));
+    }
+
+    #[test]
+    fn list_entries_reports_an_unusable_key_without_echoing_it() {
+        let backend = InMemoryStorageBackend::new();
+        let registry = ServiceRegistry::new(&backend);
+        registry
+            .register(&HostEntry::registered(
+                registration("alpha-host", 1),
+                DesiredState::Running,
+            ))
+            .unwrap();
+        put_raw(&backend, "hosts/Bad_KEY-leak", b"x");
+        let entries = registry.list_entries().unwrap();
+        assert_eq!(entries.len(), 2);
+        let corrupt = entries
+            .iter()
+            .find_map(|entry| match entry {
+                RegistryListEntry::Corrupt(corrupt) => Some(corrupt),
+                RegistryListEntry::Loaded(_) => None,
+            })
+            .expect("the unusable key is reported");
+        assert!(corrupt.host_name().is_none());
+        assert!(!corrupt.diagnostic().contains("leak"));
+        assert!(!corrupt.diagnostic().is_empty());
+    }
+
+    #[test]
+    fn list_entries_matches_list_when_every_record_decodes() {
+        let backend = InMemoryStorageBackend::new();
+        let registry = ServiceRegistry::new(&backend);
+        for host in ["zeta-host", "alpha-host"] {
+            registry
+                .register(&HostEntry::registered(
+                    registration(host, 2),
+                    DesiredState::Stopped,
+                ))
+                .unwrap();
+        }
+        let strict = registry.list().unwrap();
+        let entries = registry.list_entries().unwrap();
+        assert_eq!(strict.len(), entries.len());
+        for (strict, entry) in strict.iter().zip(&entries) {
+            match entry {
+                RegistryListEntry::Loaded(loaded) => assert_eq!(&**loaded, strict),
+                RegistryListEntry::Corrupt(_) => panic!("nothing is corrupt"),
+            }
+        }
+        assert!(ServiceRegistry::new(&InMemoryStorageBackend::new())
+            .list_entries()
+            .unwrap()
+            .is_empty());
     }
 
     #[test]
