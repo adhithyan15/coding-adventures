@@ -2,6 +2,12 @@
 
 from __future__ import annotations
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from coding_adventures_ca_capability_analyzer.scanner import scan_source
 from coding_adventures_ca_capability_analyzer.types import CAP_DYNAMIC_EVAL, CAP_FS_READ
 
@@ -90,3 +96,14 @@ def test_pbt_hostile_source_snippets_never_crash() -> None:
             assert isinstance(res.capabilities, frozenset)
         except SyntaxError:
             pass
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "ca-capability-analyzer/test_pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

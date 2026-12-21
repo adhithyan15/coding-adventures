@@ -2,6 +2,12 @@
 
 from pathlib import Path
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from coding_adventures_ca_capability_analyzer.analyzer import analyze_package
 from coding_adventures_ca_capability_analyzer.types import CAP_FS_READ
 
@@ -32,3 +38,18 @@ def test_analyze_self_passes_check() -> None:
     assert report.passed, f"Self-analysis audit failed: {report.render_text()}"
     assert CAP_FS_READ in report.capabilities_detected
     assert len(report.undeclared_capabilities) == 0
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(
+        suite,
+        "ca-capability-analyzer/test_self_and_bootstrap_analysis",
+        globals(),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
