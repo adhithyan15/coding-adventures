@@ -727,6 +727,9 @@ chip-local glue, `ig1_lead`, in `ingotg1-netlist`:
    y_comp   = ((h' >= 784) ? (v' + 1) mod 525 : v') >> 1       (the next line's y during the pre-roll)
    f        increments 16 clocks before frame_end (decode of (h' = 783, v' = 524)), unless hold_s
    colour   = d[h'[3:2]] gated by the brick's `active`;  hs, vs from the brick's hsync, vsync
+   grp      = registered (t == 15)                   high during slot 0
+   frm      = registered (h' = 783 AND v' = 524)     high at (h', v') = (784, 524) = stored h = v = 0
+              (the same decode as the f increment, but without the hold term)
 ```
 
 * The display side is the brick's canonical `active`, `hsync`, `vsync`: **the
@@ -740,6 +743,11 @@ chip-local glue, `ig1_lead`, in `ingotg1-netlist`:
 * The brick has no knowledge of shaders: the constants 16, 784, 783 and 524 are
   glue parameters. The `grp` and `frm` strobes and the `hs`/`vs` active-high
   storage of section 3.5 apply to the pins after the brick.
+
+On the brick path (4.6) the very first line has no pre-roll, so after reset group 0 of line 0
+shows its reset display value (black) and group 1 runs slot 0 as the reset no-op `ir = 0x00`
+(3.3): the left 32 screen pixels of line 0 of the first frame are not the shader's colour. Every
+later line and frame is complete (G1-06 measured this).
 
 ---
 
