@@ -26,6 +26,16 @@ All notable changes to the `@coding-adventures/parser` package will be documente
     checks before the lexer is touched and throws `GrammarParseError`.
   - The relex lookups and the reading cache were already hashed in this
     port.
+  - The security review's first round found two more things, both fixed:
+    - **A source that threw is unusable.** A `LexerTokenSource` whose
+      lexer threw in the middle of a peek used to leave the lexer behind
+      token `i`, so the next reads duplicated part of the input. A peek now
+      always puts the lexer back. Any error also breaks the source for
+      good: every later call rethrows the first error.
+    - **Every way of building a parser follows the same rules.** The
+      constructor now applies the relex caps itself, so passing `_source`
+      no longer skips them. A token source can drive only one parser (a
+      module-private `WeakSet`).
   - New tests in `tests/relex-hardening.test.ts`. Seven negative-control
     mutations were each caught.
 

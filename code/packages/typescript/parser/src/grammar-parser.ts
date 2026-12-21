@@ -74,6 +74,14 @@ export const RELEX_MAX_RULES = 4096;
 export const RELEX_MAX_FROM = 64;
 export const RELEX_MAX_PAIRS = 4096;
 
+/**
+ * Token sources already driving a parser. A source holds one parse's
+ * overrides, buffer and lexer position, so a second parser on it would
+ * start from wherever the first one stopped (#22384). Held weakly: an
+ * entry goes when its source does.
+ */
+const attachedSources = new WeakSet<TokenSource>();
+
 function checkRelexSize(grammar: ParserGrammar): void {
   const rules = grammar.relex ?? [];
   if (rules.length > RELEX_MAX_RULES) {
@@ -541,6 +549,15 @@ export class GrammarParser {
     this.maxFrameDepth = this.maxRuleDepth * FRAMES_PER_RULE;
     this.tokens = tokens;
     this.source = options?._source ?? null;
+    if (this.source !== null) {
+      if (attachedSources.has(this.source)) {
+        throw new GrammarParseError("This token source already drives a parser; build a new one withLexer");
+      }
+      attachedSources.add(this.source);
+    }
+    // Every way of building a parser is held to the caps, not only
+    // withLexer (which also checks before it claims the lexer).
+    checkRelexSize(grammar);
     const relexModes = new Map<string, string>();
     for (const rule of grammar.relex ?? []) {
       for (const from of rule.from) {

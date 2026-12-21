@@ -202,6 +202,14 @@ export class LexerTokenSource<S> implements TokenSource {
   private readonly readings: Array<Map<string | null, { token: Token; after: Saved<S> }> | undefined> = [];
   /** The offset the lexer must be at: where this source left it. */
   private expected = 0;
+  /**
+   * The first error any call threw, kept: the source is then unusable. An
+   * error can leave the lexer, the buffer and the overrides out of step
+   * (say, a lexer that throws in the middle of a peek), and a caller that
+   * caught it must not go on reading a stream that no longer matches the
+   * input.
+   */
+  private broken: unknown = null;
   /** Index of the EOF token in the buffer, or -1 if not reached. */
   private eofIndex = -1;
   /** One past the highest index ever lexed; refills below it are not new. */
@@ -226,11 +234,17 @@ export class LexerTokenSource<S> implements TokenSource {
   }
 
   tokenAt(index: number): Token {
-    this.fill(index);
-    return this.buffer[Math.min(index, this.buffer.length - 1)];
+    return this.guard(() => {
+      this.fill(index);
+      return this.buffer[Math.min(index, this.buffer.length - 1)];
+    });
   }
 
   relexAt(index: number, mode: string): { token: Token; undo: RelexUndo } {
+    return this.guard(() => this.relexAtUnguarded(index, mode));
+  }
+
+  private relexAtUnguarded(index: number, mode: string): { token: Token; undo: RelexUndo } {
     this.fill(index);
     if (index >= this.buffer.length || this.snapshots[index] === undefined) {
       throw new Error(`relexAt: token ${index} cannot be re-read`);
@@ -243,6 +257,10 @@ export class LexerTokenSource<S> implements TokenSource {
   }
 
   peekAt(index: number, mode: string): Token {
+    return this.guard(() => this.peekAtUnguarded(index, mode));
+  }
+
+  private peekAtUnguarded(index: number, mode: string): Token {
     this.fill(index);
     const before = this.snapshots[index];
     if (index >= this.buffer.length || before === undefined) {
@@ -253,12 +271,18 @@ export class LexerTokenSource<S> implements TokenSource {
     // nothing the next fill depends on.
     const resume = this.save();
     this.restore(before);
-    const token = this.lex(index, mode, true);
-    this.restore(resume);
-    return token;
+    try {
+      return this.lex(index, mode, true);
+    } finally {
+      this.restore(resume);
+    }
   }
 
   undo(record: RelexUndo): void {
+    this.guard(() => this.undoUnguarded(record));
+  }
+
+  private undoUnguarded(record: RelexUndo): void {
     this.cutOverridesFrom(record.index);
     this.work += record.saved.length;
     for (const [k, mode] of record.saved) {
@@ -324,6 +348,20 @@ export class LexerTokenSource<S> implements TokenSource {
       throw new Error(`ResumableLexer.offset() returned ${String(at)}`);
     }
     return at;
+  }
+
+  /**
+   * Run one public operation. After any error the source is broken for
+   * good: every later call throws that first error again.
+   */
+  private guard<T>(operation: () => T): T {
+    if (this.broken !== null) throw this.broken;
+    try {
+      return operation();
+    } catch (error) {
+      this.broken = error;
+      throw error;
+    }
   }
 
   /** The lexer's offset, which must be where this source left it. */

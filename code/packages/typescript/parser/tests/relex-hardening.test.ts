@@ -176,3 +176,50 @@ describe("a lexer moved behind the parser's back fails the parse", () => {
     expect(() => s.peekAt(0, "div")).toThrow(LexerMovedError);
   });
 });
+
+describe("a token source that threw is unusable (security review, round 1)", () => {
+  it("a failed peek does not leave a duplicated stream behind", () => {
+    // The reviewer's repro: peeking in an unknown mode threw before the
+    // lexer moved, the lexer was left before token 1, and the next tokens
+    // repeated /b/. Now the lexer is put back, and the source refuses to go
+    // on after the error anyway.
+    const lexer = lexerFor("a /b/ c;");
+    const s = new LexerTokenSource(lexer, ["REGEX"]);
+    s.tokenAt(1);
+    const at = lexer.offset();
+    let first: unknown = null;
+    try {
+      s.peekAt(1, "bogus");
+    } catch (error) {
+      first = error;
+    }
+    expect(first).toBeInstanceOf(Error);
+    expect(lexer.offset()).toBe(at); // put back where filling left it
+    expect(() => s.tokenAt(5)).toThrow((first as Error).message);
+    expect(() => s.peekAt(1, "div")).toThrow((first as Error).message);
+    expect(() => s.relexAt(1, "div")).toThrow((first as Error).message);
+  });
+
+  it("control: a good peek leaves the stream as it was", () => {
+    const s = new LexerTokenSource(lexerFor("a /b/ c;"), ["REGEX"]);
+    s.tokenAt(1);
+    expect(s.peekAt(1, "div").type).toBe("SLASH");
+    expect([2, 3, 4].map((i) => s.tokenAt(i).type)).toEqual(["NAME", "SEMI", "EOF"]);
+  });
+});
+
+describe("every way of building a parser is held to the same rules", () => {
+  it("refuses a token source that already drives a parser", () => {
+    const source = new LexerTokenSource(lexerFor("a;"), ["REGEX"]);
+    const first = new GrammarParser([], GRAMMAR, { _source: source });
+    expect(() => new GrammarParser([], GRAMMAR, { _source: source })).toThrow("already drives a parser");
+    expect(collectTokens(first.parse()).map((t) => t.value)).toEqual(["a", ";"]);
+  });
+
+  it("holds the constructor to the relex caps, with or without a source", () => {
+    const over = withRelex(rules(1, MAX_RELEX_FROM + 1));
+    expect(() => new GrammarParser([], over)).toThrow("has 65 sources (max 64)");
+    const source = new LexerTokenSource(lexerFor("a;"), []);
+    expect(() => new GrammarParser([], over, { _source: source })).toThrow("has 65 sources (max 64)");
+  });
+});
