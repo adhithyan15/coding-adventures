@@ -249,3 +249,39 @@ the independent root changelog rank at actual push time. Preserve all owned
 outputs and all 354 observed shared ignored entries, then restore the borrowed
 checkout clean without removing it. No actual source/capture factory, native
 SDK/candidate/container, registry/key/signing, F8/F13 or release qualification.
+
+
+## Main delivery after the direct-child bytecode fix merges
+
+This delivery normally merges actual main
+751b979db8ab44a118a1b061b8a9b38a89926aca into reviewed archive seam shelf
+a214ac016acf757dc4ebb6d6383c181171eab6f2. The direct-child bytecode fix
+PR #22331 is actually merged at that main revision; both required native gates
+were successful on its exact reviewed head. Its final/original shelves are
+archived with explicit fetched reachability and its clean owned worktree was
+removed after full output custody. Keep this document's full 251-line reviewed
+prefix as historical context rather than rewriting earlier open-PR observations.
+
+Budget #22301 remains actually merged. All four reviewed own paths are exact at
+integration, including the complete current budget guide plus original698-byte
+design tail. Preserve all newer TypeScript parser changes, the main child-runner
+fix, every other incoming path and the entire current shrink-only policy ledger.
+All five original production/CAS/pin contract inputs and thirteen other budget
+blobs remain exact; no runtime, test, provider, native operation or policy code
+changes belong to this design delivery.
+
+Commit this context before selecting the root changelog rank at actual push
+time. Rename only this unpublished independent shard to max-rank-plus-one,
+retain its entire mode/blob content and heading digest, check its new rank is
+unique, and keep every existing main shard unchanged. No shared history rewrite
+or invented semantic red is needed for documentation-only delivery.
+
+Fresh complete current documentation, lessons/shards, whitespace and explicit
+source/mode/blob/prefix/path preservation precede independent final exact-head
+review and a verified named bundle. Prior27 fixture and18 pure-policy evidence
+carries only through exact protected source/test/input identities; three legacy
+host-patched fault methods remain excluded. Open the prepared PR, attach it
+immediately and enable protected squash auto-merge while #22344 continues CI.
+Keep at most two main PRs and interrupt for failures/conflicts/actual merges.
+Native/provider/procfs/staging/failed-close/ABA/source/effects/origin/consumer/
+F8/F13 and release qualification remain unavailable; no signing/registry action.
