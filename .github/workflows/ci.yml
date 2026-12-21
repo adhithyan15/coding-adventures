@@ -1387,6 +1387,12 @@ jobs:
           # findings fail, stale entries fail, growth against the base ref fails.
           python3 code/scripts/silent_skip_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_silent_skip_policy.py'
+          # CI-S17 phase 1: a Rust crate with tests must have a BUILD file that
+          # runs them (mosaic-compile's said only `cargo build`, #22275). Exact
+          # monotone allowlist keyed by crate directory: new findings fail,
+          # stale entries fail, growth against the base ref fails.
+          python3 code/scripts/rust_build_test_policy.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_rust_build_test_policy.py'
           # CI-S16 phase 1: no code may change code it does not own at runtime
           # (prototype/global/module monkey patching, whole-module mocks, and
           # process-environment writes, in every language; see the spec's
