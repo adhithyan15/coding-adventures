@@ -361,3 +361,10 @@ metadata and compiler/memory tests remain distinct from authenticated origin,
 closed source/compiled/dispatch/effect binding, confinement, Warrant, F8/F13 or
 package qualification. No Q factory/capture, private actual evidence, native
 SDK, container, candidate, registry, device, key, signing or approval action.
+
+The fresh unchanged synchronization plan derives49boundaries,73inputs,516scopes
+and546build-source authorizations, with the language registry digest unchanged.
+Thirty existing projection/pin/fixture outputs are regenerated, including the
+current source-collection fixture after its fourteen owned candidate additions
+and nine expected registry files. These current measurements supersede the
+historical515/545 counts while retaining every current upstream scope.

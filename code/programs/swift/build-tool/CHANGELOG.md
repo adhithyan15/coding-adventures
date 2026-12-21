@@ -251,3 +251,19 @@
 - Regenerate the repository-source projection and digest pins for the exact two catalog inputs: 514 scopes, 536 build-source authorizations, digest `dcb3f872...`. No runtime capability grant or native qualification.
 
 - Repair the D21e native source-collection fixture inventory after CI exposed the stale count; retain all cases and include the new catalog boundary in the native fixture controls.
+
+
+## Unreleased - D21l exact registry fixture source inputs
+
+- Regenerate the separate TypeScript-origin registry fixture boundary while
+  retaining all existing catalog and upstream scopes:49boundaries,73inputs,
+  515scopes and545build-source authorizations. Historical narratives stay exact.
+- This is shared source metadata only; native conformance remains unexercised
+  locally and grants no runtime capability or release qualification.
+
+## Current-main D21l scope refresh
+
+- Preserve the newer exact brick-proofs cross-consumer scope in the existing
+  boundary row. Fresh projections contain49boundaries,73inputs,516scopes and
+  546build-source authorizations. The preceding D21l counts are historical.
+- Native conformance remains unexercised; these are shared metadata changes.
