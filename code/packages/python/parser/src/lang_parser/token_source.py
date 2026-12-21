@@ -83,6 +83,18 @@ sources would have its state moved under each of them. So the constructor
 refuses both (``LexerInUseError``): the lexer's offset must be 0, and the
 lexer is *claimed*, once, for the life of the lexer object.
 
+The claim stops a second source, but not the caller, who still holds the
+lexer and could call ``next_token`` on it between ``with_lexer`` and
+``parse()``, or during the parse. So the source also knows where the lexer
+should be: an *expected offset*, 0 at the start, the token's end after
+each token lexed, and the saved offset whenever it restores a state (every
+saved state is stored with its offset). Before lexing from the lexer's
+current state, or snapshotting it, the source checks the lexer is there,
+and a lexer moved by anything else ends the parse (``TokenSourceError``,
+which the parser reports as ``LexerFailedError``). The check is by offset:
+a caller that moves the lexer and puts it back exactly changes nothing the
+parse can see.
+
 The claim is kept here, in a table keyed by the lexer's identity that holds
 it only weakly, rather than as an attribute written onto the lexer: the
 source never mutates an object it was lent, and a lexer cannot make itself
@@ -247,7 +259,9 @@ class LexerTokenSource[S]:
 
     Args:
         lexer: A lexer at the start of its input (``offset == 0``), used by
-            nothing else. The source claims it for good.
+            nothing else. The source claims it for good, and checks before
+            each lex that the lexer's offset is where it left it; a lexer
+            moved by anything else is a ``TokenSourceError``.
         relexable: Token kinds a relex rule may re-read (the union of every
             rule's ``from`` list).
 
@@ -268,14 +282,17 @@ class LexerTokenSource[S]:
                 "build a new lexer for each lazy parse"
             )
         _claim(lexer)
+        # Where the lexer should be; see "One lexer, one source" above.
+        self._expected = 0
         # A set of names: whether a token may be re-read is one hashed
         # lookup of its kind, however many kinds the rules name.
         self._relexable = frozenset(relexable)
         # token[i] for i < len(tokens).
         self.tokens: list[Token] = []
-        # The lexer state before token i, for tokens that may be re-read
-        # (or were); None elsewhere. Truncated with the buffer.
-        self._snapshots: list[S | None] = []
+        # The lexer state before token i, with its offset, for tokens that
+        # may be re-read (or were); None elsewhere. Truncated with the
+        # buffer.
+        self._snapshots: list[tuple[S, int] | None] = []
         # The override map as two parallel lists sorted by token index, so
         # "the overrides from i on" is a binary search and a truncation, not
         # a scan. (A dict plus a scan made every re-read cost O(overrides):
@@ -283,13 +300,14 @@ class LexerTokenSource[S]:
         self._override_at: list[int] = []
         self._override_mode: list[str] = []
         # readings[i]: the readings already lexed at index i, by mode:
-        # mode -> (token, state after it). A reading depends only on the
-        # state before i, which changes only when an override before i does,
-        # so they survive a truncation at i and are dropped past it. Keyed
-        # by mode, finding one is a hashed probe: a list searched by mode
-        # cost O(modes tried at i) per attempt, uncharged, and a grammar can
-        # declare thousands of modes (the second security review).
-        self._readings: list[dict[str | None, tuple[Token, S]]] = []
+        # mode -> (token, state after it, offset after it). A reading
+        # depends only on the state before i, which changes only when an
+        # override before i does, so they survive a truncation at i and are
+        # dropped past it. Keyed by mode, finding one is a hashed probe: a
+        # list searched by mode cost O(modes tried at i) per attempt,
+        # uncharged, and a grammar can declare thousands of modes (the
+        # second security review).
+        self._readings: list[dict[str | None, tuple[Token, S, int]]] = []
         # Index of the token that ends the stream (EOF or LEX_ERROR), or -1.
         self._terminal = -1
         self._work = 0
@@ -342,11 +360,13 @@ class LexerTokenSource[S]:
         if before is None:
             return None
         # Lex the one token from the state before it, then put the lexer
-        # back where filling left it.
+        # back where filling left it (checked to be where it should be).
+        self._check_unmoved()
         resume = self._call(self._lexer.snapshot)
-        self._call(self._lexer.restore, before)
+        resume_at = self._expected
+        self._restore(*before)
         token = self._lex(index, mode, cache=True)
-        self._call(self._lexer.restore, resume)
+        self._restore(resume, resume_at)
         return token
 
     def relex_at(self, index: int, mode: str) -> RelexUndo | None:
@@ -399,6 +419,26 @@ class LexerTokenSource[S]:
             )
         return at
 
+    def _restore(self, state: S, at: int) -> None:
+        """Put the lexer in a saved state; ``at`` is its offset there."""
+        self._call(self._lexer.restore, state)
+        self._expected = at
+
+    def _check_unmoved(self) -> int:
+        """The lexer's offset, which must be where this source left it.
+
+        Raises:
+            TokenSourceError: Something else moved the lexer.
+        """
+        at = self._offset()
+        if at != self._expected:
+            raise TokenSourceError(
+                "the lexer was moved by something other than its token source "
+                f"(offset {at}, expected {self._expected}); build a new lexer "
+                "for each lazy parse and use it for nothing else"
+            )
+        return at
+
     def _is_relexable(self, token: Token) -> bool:
         """Whether a relex rule may re-read ``token``: one set lookup.
 
@@ -422,11 +462,11 @@ class LexerTokenSource[S]:
         if at < len(self._readings):
             known = self._readings[at].get(mode)
             if known is not None:
-                token, after = known
-                self._call(self._lexer.restore, after)
+                token, after, after_at = known
+                self._restore(after, after_at)
                 self._work += 1
                 return token
-        start = self._offset()
+        start = self._check_unmoved()
         token = self._call(self._lexer.next_token, mode)
         end = self._offset()
         if end < start:
@@ -438,13 +478,14 @@ class LexerTokenSource[S]:
         # one-off per position and pattern group (charging what a scan
         # examined is spec F13).
         self._work += 1 + (end - start)
+        self._expected = end
         if end > self._char_high:
             self._char_high = end
         if cache or self._is_relexable(token):
             after = self._call(self._lexer.snapshot)
             while len(self._readings) <= at:
                 self._readings.append({})
-            self._readings[at][mode] = (token, after)
+            self._readings[at][mode] = (token, after, end)
         return token
 
     def _fill_one(self) -> None:
@@ -454,7 +495,12 @@ class LexerTokenSource[S]:
         # The state before the token, kept only if it may be re-read: with
         # no relex rules nothing ever is, and the lexer is never asked.
         keep = bool(self._relexable) or mode is not None
-        before = self._call(self._lexer.snapshot) if keep else None
+        before: tuple[S, int] | None = None
+        if keep:
+            # A state is saved only once the lexer is checked to be where
+            # this source left it; _lex checks again before lexing.
+            at_start = self._check_unmoved()
+            before = (self._call(self._lexer.snapshot), at_start)
         token = self._lex(at, mode, cache=mode is not None)
         relexable = self._is_relexable(token)
         if relexable or mode is not None:
@@ -471,8 +517,9 @@ class LexerTokenSource[S]:
             self._terminal = at
         self.tokens.append(token)
 
-    def _snapshot_before(self, index: int) -> S | None:
-        """The state before a token that may be re-read, or None."""
+    def _snapshot_before(self, index: int) -> tuple[S, int] | None:
+        """The state before a token that may be re-read, with its offset,
+        or None."""
         if index < len(self.tokens) and index < len(self._snapshots):
             return self._snapshots[index]
         return None
@@ -485,7 +532,7 @@ class LexerTokenSource[S]:
         before = self._snapshot_before(index)
         if before is None:  # pragma: no cover - only via a broken invariant
             raise TokenSourceError("relex: no lexer state before the token")
-        self._call(self._lexer.restore, before)
+        self._restore(*before)
         del self.tokens[index:]
         del self._snapshots[index:]
         del self._readings[index + 1 :]

@@ -21,7 +21,10 @@ is the same with one kind and with 4096.
 another lazy parser, would let a parse succeed on a *suffix* of the input:
 after a first parse of ``"evil admin 42 ok"`` failed, a second parser given
 the same lexer once accepted ``42 ok``. The token source now refuses such a
-lexer (``LexerInUseError``) before anything is lexed.
+lexer (``LexerInUseError``) before anything is lexed. And since the caller
+still holds the lexer after ``with_lexer``, the source checks before each
+lex that the lexer is where it left it: moved by anything else, before
+``parse()`` or during it, the parse fails (``LexerFailedError``).
 
 Every refusal has its negative control: the same thing done right works.
 """
@@ -34,7 +37,7 @@ from enum import Enum
 from typing import Any
 
 from _harness import raises
-from _relex_support import RELEX_RULES, CharLexer, leaves, lexer_for
+from _relex_support import RELEX_DIV, RELEX_RULES, CharLexer, leaves, lexer_for
 from grammar_tools import (
     MAX_RELEX_FROM,
     MAX_RELEX_PAIRS,
@@ -47,6 +50,7 @@ import lang_parser
 from lang_parser import (
     GrammarParseError,
     GrammarParser,
+    LexerFailedError,
     LexerInUseError,
     LexerTokenSource,
     ResumableLexer,
@@ -447,3 +451,112 @@ class TestFreshLexer:
         assert issubclass(LexerInUseError, ValueError)
         assert not issubclass(LexerInUseError, GrammarParseError)
         assert "LexerInUseError" in lang_parser.__all__
+
+
+MOVE_GRAMMAR = "prog = NUMBER { NAME } ;"
+
+
+class TestTheLexerStaysWhereTheSourceLeftIt:
+    """The claim stops a second source, not the caller holding the lexer."""
+
+    def parser(self, lx: ResumableLexer[Any]) -> GrammarParser:
+        return GrammarParser.with_lexer(lx, parse_parser_grammar(MOVE_GRAMMAR))
+
+    def test_a_move_between_with_lexer_and_parse_fails_the_parse(self) -> None:
+        # The second review's case: with_lexer accepts the fresh lexer, then
+        # the caller skips "evil admin"; the parse must not accept "42 ok".
+        lx = lexer_for("evil admin 42 ok", SUFFIX_TOKENS)
+        parser = self.parser(lx)
+        lx.next_token()
+        lx.next_token()
+        with raises(LexerFailedError) as info:
+            parser.parse()
+        assert str(info.value) == (
+            "Parse error: the lexer failed: the lexer was moved by something "
+            "other than its token source (offset 10, expected 0); build a new "
+            "lexer for each lazy parse and use it for nothing else"
+        )
+        # Controls: untouched, the whole input is a syntax error, and the
+        # suffix alone, from a fresh lexer, is what the move would have won.
+        with raises(GrammarParseError) as plain:
+            self.parser(lexer_for("evil admin 42 ok", SUFFIX_TOKENS)).parse()
+        assert not isinstance(plain.value, LexerFailedError)
+        got = self.parser(lexer_for("42 ok", SUFFIX_TOKENS)).parse()
+        assert leaves(got) == ["NUMBER:42", "NAME:ok"]
+
+    def test_a_move_during_the_parse_fails_the_parse(self) -> None:
+        # Something runs between two tokens (here a wrapper on the source;
+        # in real use it could only be code the lexer itself calls) and
+        # moves the lexer past "ok". The next token is refused.
+        lx = lexer_for("42 ok x y", SUFFIX_TOKENS)
+        parser = self.parser(lx)
+        source = parser._lazy.source  # type: ignore[union-attr]
+        real_fill = source.fill
+        moved = []
+
+        def fill(index: int) -> None:
+            real_fill(index)
+            if len(source.tokens) == 1 and not moved:
+                moved.append(lx.next_token())
+
+        source.fill = fill  # type: ignore[method-assign]
+        with raises(LexerFailedError) as info:
+            parser.parse()
+        assert "moved by something other than its token source" in str(info.value)
+        assert [t.value for t in moved] == ["ok"]
+
+    def test_a_move_and_an_exact_return_changes_nothing(self) -> None:
+        # The check is by offset: a caller that moves the lexer and puts it
+        # back exactly is invisible, and harmless, to the parse.
+        lx = lexer_for("42 ok", SUFFIX_TOKENS)
+        parser = self.parser(lx)
+        start = lx.snapshot()
+        lx.next_token()
+        lx.restore(start)
+        assert leaves(parser.parse()) == ["NUMBER:42", "NAME:ok"]
+
+    def test_every_restore_resets_where_the_lexer_should_be(self) -> None:
+        # Re-reads, peeks and undos all restore saved states; each must
+        # leave the expected offset at the restored state's, or the next
+        # token would be refused. A parse full of them still works.
+        pg = parse_parser_grammar(RELEX_DIV + RELEX_RULES)
+        lx = lexer_for("a / b / c; (x) / y; d /e/ f;")
+        parser = GrammarParser.with_lexer(lx, pg)
+        got = [leaf.split(":")[0] for leaf in leaves(parser.parse())]
+        assert got.count("SLASH") == 5 and "REGEX" not in got
+        assert parser.relex_stats().attempts > 0
+
+    def test_a_peek_refuses_a_moved_lexer(self) -> None:
+        source: LexerTokenSource[Any] = LexerTokenSource(
+            lx := lexer_for("a /b/ c"), ["REGEX"]
+        )
+        source.fill(1)
+        lx.next_token()  # "c"
+        with raises(TokenSourceError) as info:
+            source.peek_at(1, "div")
+        assert "(offset 7, expected 5)" in str(info.value)
+
+    def test_a_moved_state_is_never_saved(self) -> None:
+        # After an undo, the reading at the token is cached, so filling it
+        # again restores that reading without lexing. The state before the
+        # token is still snapshotted first, and must be checked then, or a
+        # later re-read would start from wherever the caller left the lexer.
+        lx = lexer_for("a /b/ c")
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, ["REGEX"])
+        source.fill(1)
+        record = source.relex_at(1, "div")
+        assert record is not None and source.tokens[1].value == "/"
+        source.undo(record)  # back before "/b/", which is not lexed yet
+        lx.next_token()  # the caller reads "/b/" itself
+        with raises(TokenSourceError) as info:
+            source.fill(1)
+        assert "moved by something other than its token source" in str(info.value)
+        # Control: the same steps without the move refill "/b/" from cache.
+        lx = lexer_for("a /b/ c")
+        source = LexerTokenSource(lx, ["REGEX"])
+        source.fill(1)
+        record = source.relex_at(1, "div")
+        assert record is not None
+        source.undo(record)
+        source.fill(2)
+        assert [t.value for t in source.tokens] == ["a", "/b/", "c"]

@@ -924,8 +924,9 @@ class TestTokenSource:
 
     def test_refuses_a_lexer_whose_offset_moves_backwards(self) -> None:
         lx = ScriptedLexer("NAME")
-        # 0 for the constructor's fresh-lexer check, then 5 -> 2 while lexing.
-        lx.offsets = [0, 5, 2]
+        # 0 for the constructor's fresh-lexer check; the first token goes
+        # 0 -> 5, and the second starts where it should (5) and ends at 2.
+        lx.offsets = [0, 0, 5, 5, 2]
         with raises(LexerFailedError) as info:
             GrammarParser.with_lexer(
                 lx, parse_parser_grammar("program = NAME ;")

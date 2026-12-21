@@ -1092,9 +1092,14 @@ class GrammarParser:
             ast = parser.parse()   # the guess REGEX "/ b /" is read as SLASH
 
         ``lexer`` must be at the start of its input and used by nothing
-        else; both are checked here, and the lexer is claimed for good, so
-        a lexer left part-way by an earlier parse can never make this one
-        succeed on the rest of its input. With no relex rules the parse
+        else. Here it must be at offset 0 and not claimed by another lazy
+        parser, and it is claimed for good. Then, since the caller still
+        holds it, every token is lexed only from where this parser left
+        the lexer: moved by anything else, before ``parse()`` or during it,
+        the parse fails with ``LexerFailedError``. So no lexer left
+        part-way can make a parse succeed on the rest of its input. (The
+        check is by offset; a move undone exactly is not seen, and changes
+        nothing.) With no relex rules the parse
         gives exactly what ``GrammarParser(lexer.tokenize(), grammar)``
         gives, tree and errors alike, wherever the input lexes. Where the
         lexer finds text it cannot lex, the parse fails only if it needs

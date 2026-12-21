@@ -117,6 +117,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   after 1 and after 512 modes were tried at the token, and a cached
   reading is reused only for its own mode. Negative control: a linear
   search of the dict fails the test (file restored by sha256).
+- **The lexer must stay where the source left it.** The fresh-lexer check
+  ran only in the constructor, and the caller still holds the lexer:
+  `p = GrammarParser.with_lexer(lx, g); lx.next_token(); lx.next_token();
+  p.parse()` accepted `42 ok` out of `"evil admin 42 ok"`. The source now
+  keeps an expected offset: 0 at the start, the token's end after each
+  lex, and the saved offset on every restore (each saved state and each
+  cached reading is stored with its offset). Before lexing from the
+  lexer's current state, before snapshotting the state before a token,
+  and before a peek, it checks the lexer is there; otherwise
+  `TokenSourceError` ("the lexer was moved by something other than its
+  token source (offset X, expected Y) ..."), which the parser reports as
+  `LexerFailedError`. The check is by offset: a move undone exactly is not
+  seen and changes nothing. Tests: a move before `parse()`, a move during
+  it, a move undone exactly (control), a relex-heavy parse whose restores
+  must all reset the expected offset (control), a peek after a move, and a
+  move after an undo that a cached refill would otherwise hide. The
+  backwards-offset test's scripted offsets now start each token where the
+  last ended. 7 negative controls (each check removed, each reset of the
+  expected offset removed) each fail at least one test.
 
 ### Notes
 - Unlike the Go port, this engine runs a growth attempt after every
