@@ -405,3 +405,37 @@ only the clean owned worktree. No Q execution/capture, native SDK, candidate,
 container, registry, signing, key or approval action is authorized. Source and
 fixture evidence still does not qualify origin, effects, confinement, consumers,
 Warrant, F8/F13 or any package release.
+
+
+## Changelog sharding after the current repository standard changes
+
+Actual main advanced to 948d2e4422e55f2766a9c70e3162ac3eefa94157 in #22271,
+introducing the required sharded package-changelog standard. Normally merge
+that main into the reviewed f55ae7a3f32b1e68b68cf785b947e188e56f1b04 delivery,
+preserving this entire 407-line specification prefix and every newer main path.
+The original runtime, fixtures, test inputs, projections and policy ledger remain
+exact; this is a documentation-format integration, not a new API or semantic red.
+
+Migrate the three changelogs touched by D21l through the existing repository
+sharder in their own byte-preserving commit. The TypeScript generator remains
+newest-first at level two; the C# and Swift program histories retain their
+existing append order at level two. Rejoining shards must reproduce the entire
+pre-migration committed file byte for byte, including original D21l payloads and
+current count appendices. Do not edit or normalize historical prose or assert
+that partition correctness alone proves meaningful section ownership.
+
+Register only these three fixed document plans in the existing CLI data table,
+without changing the splitter, paths, writers, readers or bounds. Ignore the
+three optional local rendered views and stop tracking them; maintain the
+existing generated-view attributes. The human-language-data package already has
+shards: add one independent existing-format changelog shard for its new plan
+records after the migration commit. No bulk reshard or rendered-view commit.
+
+Verify the existing CLI on these exact paths, meaningful original-byte round
+trips, unique ranks/filenames and the full current documentation context. Carry
+runtime checks only by exact source/test/input identity, retaining all failures,
+exclusions and legacy debt. Run scoped policy and independent review on the
+new final head before updating the existing PR normally. Rebuild the final Go
+metadata tool with exact full source identity and unmodified status before its
+metadata-only exports. All earlier source/origin/effect/consumer/F8/F13 and
+release-qualification limitations remain open; no registry or signing action.
