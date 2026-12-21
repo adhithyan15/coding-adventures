@@ -1048,6 +1048,8 @@ earlier receipts do not qualify the changed source or test.
 
 ### Scalar source-frame receipt input closure
 
+The 46-input count and 46th-input wording in the preceding diagnostic-only
+extension describe the prior profile revision and are superseded here.
 The current profile input closure additionally includes
 `code/specs/SAFEX09-source-bound-helper-receipts.md` and
 `code/packages/rust/regex-engine/tests/safex_scalar_receipt.rs`, bringing the
