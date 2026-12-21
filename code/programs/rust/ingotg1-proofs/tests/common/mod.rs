@@ -49,5 +49,8 @@ pub fn replays(faulty: &FlatNetlist, good: &FlatNetlist, c: &Counterexample) {
     assert_eq!(faulty.flops.len(), good.flops.len());
     let f = step_at(faulty, &c.i, &c.s);
     let g = step_at(good, &c.i, &c.s);
-    assert_ne!(f, g, "the counterexample does not replay: the netlists agree there");
+    assert_ne!(
+        f, g,
+        "the counterexample does not replay: the netlists agree there"
+    );
 }

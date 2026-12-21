@@ -87,7 +87,13 @@ pub fn decoder_with(fault: DecoderFault) -> Result<FlatNetlist, String> {
         let nb: Bus = byte.iter().map(|&s| b.not(s)).collect();
         // 0xE6 = 1110 0110: bits 7,6,5,2,1 high, bits 4,3,0 low.
         let lits: Vec<Sig> = (0..8)
-            .map(|k| if (0xE6u8 >> k) & 1 == 1 { byte[k] } else { nb[k] })
+            .map(|k| {
+                if (0xE6u8 >> k) & 1 == 1 {
+                    byte[k]
+                } else {
+                    nb[k]
+                }
+            })
             .collect();
         let hit = b.and_n(&lits);
         let gated = b.and(hit, used_go);
@@ -137,7 +143,9 @@ pub fn pipe_with(fault: Option<PipeFault>) -> Result<FlatNetlist, String> {
                 _ => None,
             },
         ),
-        Some(PipeFault::OutNotFrozen) => (Some(LaneFault::Mask(MaskFault::WriteIgnoresFreeze)), None),
+        Some(PipeFault::OutNotFrozen) => {
+            (Some(LaneFault::Mask(MaskFault::WriteIgnoresFreeze)), None)
+        }
         _ => (None, None),
     };
     // ---- the front end (ig1_front, inline)
@@ -356,7 +364,8 @@ pub fn top_with(fault: TopFault) -> Result<FlatNetlist, String> {
             f.r = None;
         }
     }
-    net.validate().map_err(|e| format!("sabotaged top: {e:?}"))?;
+    net.validate()
+        .map_err(|e| format!("sabotaged top: {e:?}"))?;
     Ok(net)
 }
 

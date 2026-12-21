@@ -123,11 +123,21 @@ fn the_second_go_of_the_lane_is_redundant_in_the_decoded_pipeline() {
 fn the_lead_rebuild_without_a_fault_matches_the_chip_modules_cuts() {
     let cuts = LeadCuts::of(&lead_with(None).unwrap()).unwrap();
     let s = specs();
-    prove(&Claim::comb(LEAD_DECODE_ID, "t", &s.lead_decode), &cuts.decode.net, &limits()).unwrap();
+    prove(
+        &Claim::comb(LEAD_DECODE_ID, "t", &s.lead_decode),
+        &cuts.decode.net,
+        &limits(),
+    )
+    .unwrap();
     let f = lead_spec::FcntSpec::new(&cuts.fcnt.net).unwrap();
     prove(&Claim::step(LEAD_F_ID, "t", &f), &cuts.fcnt.net, &limits()).unwrap();
     let st = lead_spec::StrobeSpec::new(&cuts).unwrap();
-    prove(&Claim::step(LEAD_STROBES_ID, "t", &st), &cuts.strobes.net, &limits()).unwrap();
+    prove(
+        &Claim::step(LEAD_STROBES_ID, "t", &st),
+        &cuts.strobes.net,
+        &limits(),
+    )
+    .unwrap();
 }
 
 #[test]
@@ -156,17 +166,29 @@ fn the_reset_sabotages_are_rejected_and_replay() {
         // Replay: with rst_n low the faulty chip's next state is not the all-zero image.
         assert!(!c.i[3], "the counterexample has reset asserted");
         let (_, d) = common::step_at(&bad, &c.i, &c.s);
-        assert!(d.iter().any(|&x| x), "{f:?}: the next state under reset is not all zero");
+        assert!(
+            d.iter().any(|&x| x),
+            "{f:?}: the next state under reset is not all zero"
+        );
     }
 }
 
 #[test]
 fn the_sync_pin_sabotage_is_rejected_by_the_pins_claim_and_replays() {
-    let bad = ingotg1_proofs::blocks::tied_top(&top_with(TopFault::SyncPinReadsFlop).unwrap())
-        .unwrap();
+    let bad =
+        ingotg1_proofs::blocks::tied_top(&top_with(TopFault::SyncPinReadsFlop).unwrap()).unwrap();
     let claim = Claim::comb(TOP_PINS_ID, "t", &specs().pins);
     let c = rejected(&claim, &bad);
     let (o, _) = common::step_at(&bad, &c.i, &c.s);
-    let pins: u64 = o.iter().take(8).enumerate().map(|(k, &b)| u64::from(b) << k).sum();
-    assert_ne!(pins, reset_spec::RESET_PINS.0, "uo_out differs from the reset image");
+    let pins: u64 = o
+        .iter()
+        .take(8)
+        .enumerate()
+        .map(|(k, &b)| u64::from(b) << k)
+        .sum();
+    assert_ne!(
+        pins,
+        reset_spec::RESET_PINS.0,
+        "uo_out differs from the reset image"
+    );
 }

@@ -165,8 +165,10 @@ impl Spec for LaneStepSpec {
         };
         // An `Err` here is a shape bug in this file (a width), not a property of the chip: it
         // leaves the state unchanged, so the miter is then SAT and the run fails loudly.
-        let lane_next = lane_step(d, &cur.lane, &cur.done, &inp).unwrap_or_else(|_| cur.lane.clone());
-        let done_next = done_step(d, &cur.done, &inp.t, &cur.ir).unwrap_or_else(|_| cur.done.clone());
+        let lane_next =
+            lane_step(d, &cur.lane, &cur.done, &inp).unwrap_or_else(|_| cur.lane.clone());
+        let done_next =
+            done_step(d, &cur.done, &inp.t, &cur.ir).unwrap_or_else(|_| cur.done.clone());
         let next_fields = Fields {
             done: done_next,
             ir: io.inputs[port::ROM].clone(),

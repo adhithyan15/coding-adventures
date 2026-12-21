@@ -143,7 +143,11 @@ impl Spec for DecoderSpec {
 pub fn decoder_model(byte: u64, go: u64) -> [u64; 16] {
     let (hi, lo) = (byte >> 4, byte & 15);
     let b = |c: bool| u64::from(c);
-    let rd = if hi >> 2 == 2 { (byte >> 4) & 3 } else { (byte >> 2) & 3 };
+    let rd = if hi >> 2 == 2 {
+        (byte >> 4) & 3
+    } else {
+        (byte >> 2) & 3
+    };
     let two_reg_write = hi < 6;
     let ldi = hi >> 2 == 2;
     let unary = hi == 12;

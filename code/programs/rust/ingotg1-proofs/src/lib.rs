@@ -165,8 +165,12 @@ pub fn block_jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
             net: &blocks.lead.fcnt.net,
         },
         Job {
-            claim: Claim::step(LEAD_STROBES_ID, include_str!("lead_spec.rs"), &specs.strobes)
-                .with_native(lead_spec::strobe_native(specs.strobes)),
+            claim: Claim::step(
+                LEAD_STROBES_ID,
+                include_str!("lead_spec.rs"),
+                &specs.strobes,
+            )
+            .with_native(lead_spec::strobe_native(specs.strobes)),
             net: &blocks.lead.strobes.net,
         },
     ]

@@ -173,7 +173,11 @@ impl FcntSpec {
 
 impl Spec for FcntSpec {
     fn eval<D: BvDomain>(&self, d: &mut D, io: &SpecIo<D::V>) -> SpecOut<D::V> {
-        let (rst, tick, hold_s) = (&io.inputs[self.rst], &io.inputs[self.tick], &io.inputs[self.hold_s]);
+        let (rst, tick, hold_s) = (
+            &io.inputs[self.rst],
+            &io.inputs[self.tick],
+            &io.inputs[self.hold_s],
+        );
         let zero8 = d.constant(8, 0);
         let f = d.mux(rst, &zero8, &io.state);
         let go = d.not(hold_s);

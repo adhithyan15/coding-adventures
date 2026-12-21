@@ -43,9 +43,9 @@ use ingotg1_netlist::{
     LeadCfg, DECODER_SINGLE_PORTS,
 };
 
-/// The chip configuration proved: four lanes of eight bits (GPU00 O1 default, section 11).
+/// The chip configuration checked: four lanes of eight bits (GPU00 O1 default, section 11).
 pub const LANES: usize = 4;
-/// The datapath width proved.
+/// The datapath width checked.
 pub const WIDTH: usize = 8;
 
 /// A `String` error from a builder or a converter, with what was being built.
@@ -409,7 +409,9 @@ impl LeadCuts {
             (b, a)
         };
         if lead.flops[hold_a].d != hold_id || lead.flops[hold_s].d != q0 + hold_a as u32 {
-            return Err("the two synchroniser flops do not form hold pin -> hold_a -> hold_s".into());
+            return Err(
+                "the two synchroniser flops do not form hold pin -> hold_a -> hold_s".into(),
+            );
         }
         let tick_raw = lead.flops[frm].d;
         let dload = lead.flops[grp].d;
@@ -436,10 +438,7 @@ impl LeadCuts {
             &CutSpec {
                 top: "ig1_lead_fcnt".into(),
                 keep_flops: f.clone(),
-                free_nets: vec![
-                    (tick_raw, "tick_raw".into()),
-                    (hold_s_q, "hold_s".into()),
-                ],
+                free_nets: vec![(tick_raw, "tick_raw".into()), (hold_s_q, "hold_s".into())],
                 outputs: vec![("f".into(), output_bits(lead, "f")?)],
                 ..CutSpec::default()
             },

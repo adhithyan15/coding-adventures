@@ -23,7 +23,7 @@
 //! ## Why a cut is sound for the claim made about it
 //!
 //! A net replaced by a free input is quantified over **every** value, including the one the
-//! driver would have produced. So a fact proved of the cut for all values of the free input is
+//! driver would have produced. So a fact checked of the cut for all values of the free input is
 //! true for the original wherever the original's driver is connected to it: the composition
 //! `driver -> consumer` is the substitution of one value for the variable. The three pieces of
 //! `ig1_lead` are cut at the same nets (`tick_raw`, `dload`, `hold_s`), taken from the same
@@ -150,6 +150,18 @@ pub fn cut(net: &FlatNetlist, spec: &CutSpec) -> Result<Cut, String> {
         keep[k] = true;
     }
 
+    for (id, name) in &spec.free_nets {
+        let idl = u64::from(*id);
+        if idl >= q0
+            && idl < c0
+            && (keep[(idl - q0) as usize] || tied[(idl - q0) as usize].is_some())
+        {
+            return Err(format!(
+                "free net {name} (id {id}) is the output of a flop that is also kept or tied"
+            ));
+        }
+    }
+
     // ---- the walk (an explicit stack: no recursion)
     let mut stack: Vec<u32> = Vec::new();
     for (_, ids) in &spec.outputs {
@@ -199,8 +211,6 @@ pub fn cut(net: &FlatNetlist, spec: &CutSpec) -> Result<Cut, String> {
     let mut old_to_new = vec![0u32; total as usize];
     let mut next_id: u32 = 2;
     let mut first = 2u32;
-    let mut clock_new: Option<u32> = None;
-    let clock_old = net.clock_id();
     for p in &net.inputs {
         let range = first..first + p.width;
         first += p.width;
@@ -211,21 +221,17 @@ pub fn cut(net: &FlatNetlist, spec: &CutSpec) -> Result<Cut, String> {
         new_inputs.push(p.clone());
         for b in range {
             old_to_new[b as usize] = next_id;
-            if Some(b) == clock_old {
-                clock_new = Some(next_id);
-            }
             next_id += 1;
         }
     }
     // The free inputs follow, one port each.
-    for (k, (id, name)) in spec.free_nets.iter().enumerate() {
-        let _ = id;
+    for (id, name) in &spec.free_nets {
         new_inputs.push(InputPort {
             name: name.clone(),
             width: 1,
         });
         // Remember the id of free input k through `fate`'s index.
-        old_to_new[spec.free_nets[k].0 as usize] = next_id;
+        old_to_new[*id as usize] = next_id;
         next_id += 1;
     }
     // ---- flops and cells keep their order
@@ -279,11 +285,8 @@ pub fn cut(net: &FlatNetlist, spec: &CutSpec) -> Result<Cut, String> {
     let mut symbols: Vec<Symbol> = Vec::new();
     for s in &net.symbols {
         let idl = u64::from(s.id);
-        let alive = idl >= q0
-            && matches!(
-                fate.get(s.id as usize),
-                Some(Fate::Flop) | Some(Fate::Cell)
-            );
+        let alive =
+            idl >= q0 && matches!(fate.get(s.id as usize), Some(Fate::Flop) | Some(Fate::Cell));
         if alive {
             symbols.push(Symbol {
                 id: old_to_new[s.id as usize],
@@ -292,7 +295,6 @@ pub fn cut(net: &FlatNetlist, spec: &CutSpec) -> Result<Cut, String> {
             });
         }
     }
-    let _ = clock_new;
     let out = FlatNetlist {
         top: spec.top.clone(),
         inputs: new_inputs,
