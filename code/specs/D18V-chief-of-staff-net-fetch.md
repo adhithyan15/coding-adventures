@@ -134,7 +134,8 @@ contain CR, LF or NUL, so headers cannot be smuggled in.
 | Handshake timeout | 10 s |
 | Read and write timeouts | 15 s each |
 | Response head | 32 KiB |
-| Response body | 256 KiB; beyond that, `truncated: true` |
+| Response body read | 256 KiB; beyond that, `truncated: true` |
+| Response body returned | What fits V-R5a, never more than the 256 KiB read; beyond that, `truncated: true` |
 
 The body is decoded from `Content-Length`, chunked, or read until EOF. A chunk
 size is the server's word and the server is not trusted. Every size is checked
@@ -143,6 +144,39 @@ body budget before any slice is taken, and a chunk-size line longer than 128
 bytes is a protocol error. Without this, a size near `usize::MAX` would wrap
 `size + 2` and panic the daemon. A
 compressed body cannot occur, because `accept-encoding: identity` is forced.
+
+**V-R5a — the returned body is bounded by the tool-result codec.** The whole
+tool output object is one JSON value on the host data plane, and the codec
+caps one such value at `MAX_MODEL_TOOL_JSON_BYTES` (64 KiB; host-control-protocol).
+A body that the fetch accepts but the codec then refuses would spend the
+lease and the request and still hand the model nothing, so `net.fetch` bounds
+the *encoded* output itself:
+
+```text
+body_budget = MAX_MODEL_TOOL_JSON_BYTES
+              - RESULT_ENVELOPE_RESERVE_BYTES     (128: keys, status, flag, braces)
+              - encoded_len(headers)
+
+returned body = the longest UTF-8 prefix whose JSON-escaped length
+                (serde_json escaping: `"` and `\` and \b \f \n \r \t cost 2,
+                 any other control character costs 6, everything else its
+                 UTF-8 length) is at most body_budget
+```
+
+The budget is measured on the escaped body, not the raw bytes, because
+escaping expands a control character six-fold; a raw 256 KiB bound, or a raw
+bound divided by six, would be respectively unsafe or needlessly small. When
+the body is cut, `truncated` is `true`. Headers are bounded so the budget can
+never reach zero: only the first occurrence of each allowlisted name is kept,
+a value longer than 1 KiB or containing a control character other than tab is
+dropped, and the remaining headers therefore cost at most about 49 KiB
+encoded in the worst case. A test pins `MODEL_TOOL_RESULT_JSON_BYTES` to the
+codec constant so the two cannot drift apart.
+
+Any other tool whose result still exceeds the codec bound is answered by the
+host data-plane service with a structured, bounded `is_error` result of kind
+`result_too_large` (`details.reason` is `result_too_large`), never with a
+data-plane failure; see the Level 1 host spec.
 
 **V-R6 — response headers are allowlisted.** `content-type`, `content-length`,
 `location`, `retry-after`, `date`, `etag`, `last-modified`, `cache-control`.
