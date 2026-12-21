@@ -2147,6 +2147,26 @@ fn lower_instr(
             let dest = require_dest(instr, "mov", fn_name)?;
             let src_operand =
                 resolve_operand(instr.srcs.first(), &state.env, &instr.type_hint, fn_name)?;
+            // A word-width `mov` of a *bare* `i1` — a `bool` call result or a
+            // `bool` global/parameter, whose `env` operand IS its `env_i1` form,
+            // unlike a comparison whose `env` operand is the `i64` zext — must
+            // widen it first.  Otherwise the destination (typically a promoted
+            // short-circuit slot, `r = mov big(x)` in `a() && b()`) would store
+            // `i1` into an `i64` slot: "defined with type 'i1' but expected 'i64'".
+            let bare_i1_src = match instr.srcs.first() {
+                Some(Operand::Var(src)) => {
+                    state.env_i1.get(src).is_some_and(|i1| *i1 == src_operand)
+                        && src_operand.starts_with('%')
+                }
+                _ => false,
+            };
+            if bare_i1_src && !matches!(instr.type_hint.as_str(), "bool" | "i1") {
+                let wide = state.fresh("bwide");
+                out.push_str(&format!("  {wide} = zext i1 {src_operand} to i64\n"));
+                state.env.insert(dest.to_string(), wide);
+                state.env_i1.insert(dest.to_string(), src_operand);
+                return Ok(());
+            }
             state.env.insert(dest.to_string(), src_operand);
             if matches!(instr.type_hint.as_str(), "bool" | "i1") {
                 if let Some(Operand::Var(src)) = instr.srcs.first() {
@@ -2197,6 +2217,14 @@ fn lower_instr(
                 let h = state.fresh("reth");
                 out.push_str(&format!("  {h} = ptrtoint ptr {operand} to i64\n"));
                 operand = h;
+            }
+            // A `bool` return type is an LLVM `i1`, but the value being returned
+            // may be an `i64` 0/1 (a comparison materialised at word width — see
+            // `bool_operand_as_i1`). Hand `ret i1` the i1 form.
+            if ty == "i1" {
+                if let Some(Operand::Var(name)) = instr.srcs.first() {
+                    operand = bool_operand_as_i1(name, state, out)?;
+                }
             }
             out.push_str(&format!("  ret {ty} {operand}\n"));
             state.block_open = false; // `ret` terminates the block.
@@ -3748,6 +3776,46 @@ fn global_type(
         })
 }
 
+/// The `i1` form of a boolean-valued variable.
+///
+/// ## Why a boolean has two shapes
+///
+/// This backend represents a boolean as an LLVM `i1` at every *boundary* —
+/// a `bool` function return, a `bool` parameter, a `bool` module global —
+/// but a comparison result is *also* kept as a word-width `i64` 0/1 (the
+/// `zext` of its `icmp`), because a frontend may type that value `i64` or
+/// `u8` and use it in arithmetic.  The i1 twin of such a value lives in
+/// `env_i1`.
+///
+/// Anything that needs a real `i1` — `ret i1`, an `i1` call argument, a store
+/// to an `i1` global — must therefore ask for the i1 form rather than use the
+/// plain `env` operand:
+///
+/// | the variable is...                    | the i1 operand is...            |
+/// |---------------------------------------|---------------------------------|
+/// | in `env_i1` (cmp result, bool param)  | that i1 value                   |
+/// | a `0`/`1`/`true`/`false` literal      | the literal itself              |
+/// | any other `i64` value                 | `icmp ne i64 <v>, 0` (fresh)    |
+fn bool_operand_as_i1(
+    name: &str,
+    state: &mut FnState,
+    out: &mut String,
+) -> Result<String, IIRLlvmError> {
+    if let Some(i1) = state.env_i1.get(name) {
+        return Ok(i1.clone());
+    }
+    let op = state.env.get(name).cloned().ok_or_else(|| IIRLlvmError::UndefinedVariable {
+        function: state.fn_name.into(),
+        name: name.into(),
+    })?;
+    if matches!(op.as_str(), "0" | "1" | "true" | "false") {
+        return Ok(op);
+    }
+    let i1 = state.fresh("tobool");
+    out.push_str(&format!("  {i1} = icmp ne i64 {op}, 0\n"));
+    Ok(i1)
+}
+
 /// Lower `global_load dest <- "g"` — read a typed module global `g`.
 ///
 /// ```llvm
@@ -3766,6 +3834,14 @@ fn lower_global_load(
     let ty = global_type(instr, state, "global_load")?;
     out.push_str(&format!("  %{dest} = load {ty}, ptr {sym}\n"));
     state.env.insert(dest.clone(), format!("%{dest}"));
+    // A `bool` global is an `i1` slot: record the i1 form so a branch or a
+    // `ret i1` consumes the loaded bit directly (an `icmp ne i64` / `trunc`
+    // of an `i1` is invalid IR).
+    if ty == "i1" {
+        state.env_i1.insert(dest.clone(), format!("%{dest}"));
+    } else {
+        state.env_i1.remove(&dest);
+    }
     Ok(())
 }
 
@@ -3788,6 +3864,12 @@ fn lower_global_store(
     let sym = global_symbol(instr, state, "global_store")?.to_string();
     let ty = global_type(instr, state, "global_store")?;
     let mut val = resolve_operand(instr.srcs.get(1), &state.env, ty, state.fn_name)?;
+    // A `bool` global is an `i1`; the stored value may be an `i64` 0/1.
+    if ty == "i1" {
+        if let Some(Operand::Var(name)) = instr.srcs.get(1) {
+            val = bool_operand_as_i1(name, state, out)?;
+        }
+    }
     // `str_const` records a literal as an LLVM global pointer. A string global
     // is an i64 handle, so materialize that pointer explicitly before storing;
     // runtime strings already arrive as i64 registers and pass through intact.
@@ -4785,6 +4867,13 @@ fn lower_call(
             })?,
             other => render_literal(Some(other), pty, state.fn_name)?,
         };
+        // A `bool` parameter is an LLVM `i1`; the argument may be an `i64` 0/1
+        // (a comparison result at word width), so pass the i1 form.
+        if *pty == "i1" {
+            if let Operand::Var(name) = src {
+                op = bool_operand_as_i1(name, state, out)?;
+            }
+        }
         // E4-dyn: a `str` argument is passed as an i64 handle. A single-assignment
         // string literal is tracked as its `{i64 len,[N×i8]}` GLOBAL POINTER
         // (`@__twig_str_N`), so passing it directly would emit `call ...(i64
