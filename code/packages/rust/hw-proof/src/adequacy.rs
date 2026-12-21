@@ -55,7 +55,7 @@ use crate::miter::{cone_digest, predicate_edge, set_digest, Miter};
 use crate::mutant::{apply, Mutant, Site};
 use crate::mutate::cone_cells;
 use crate::prove::{check_checker_size, replayed_counterexample};
-use crate::solve::{judge, solve_cnf, Judged, Verdict};
+use crate::solve::{judge, model_satisfies, solve_cnf, Judged, Verdict};
 use bit_blaster::aig::{Aig, Edge, Node};
 use bit_blaster::bv::BitVec;
 use bit_blaster::tseitin::Tseitin;
@@ -175,6 +175,24 @@ impl<'a> ClaimDetector<'a> {
     pub fn with_sample_words(mut self, words: usize) -> ClaimDetector<'a> {
         self.sample_words = words;
         self
+    }
+
+    /// The digest the rows of this claim print in their `spec` column, derived without proving
+    /// (VER18 7.6.5: the audit names the specification of every claim it ran, so a weakened
+    /// specification under an unchanged id changes the receipt). `net` is the netlist the claim
+    /// runs on.
+    pub fn spec_digest(&self, net: &FlatNetlist) -> Result<String, String> {
+        match self.claim.kind {
+            Kind::Comb | Kind::Step => Ok(sha256_hex(&self.claim.spec_source)),
+            Kind::Reset | Kind::Invariant | Kind::Bmc => {
+                Ok(crate::induct::spec_digest(&self.claim))
+            }
+            Kind::Refine | Kind::ResetSecondForm => {
+                let net = self.netlist(net)?;
+                crate::refine_prove::claim_spec_digest(&self.claim, &net, &self.limits)
+                    .map_err(|e| e.to_string())
+            }
+        }
     }
 
     fn netlist(&self, mutant: &FlatNetlist) -> Result<FlatNetlist, String> {
@@ -338,14 +356,16 @@ pub enum Justification {
     /// The same, as a DRAT-checked SAT miter of the original against the mutant.
     SatEqual,
     /// The same on every state and input where the invariant claim of this id holds or its
-    /// reset predicate is asserted (`Inv(s) OR Rst(i)`), DRAT-checked. `digest` is the
-    /// structural digest of the predicate that was asserted (its conjuncts and its `Rst`), so
-    /// the receipt names exactly what the equivalence leaned on.
+    /// reset predicate is asserted (`Inv(s) OR Rst(i)`), DRAT-checked. `inv` and `rst` are the
+    /// per-predicate digests **the invariant claim's own rows print** in their `iface` field
+    /// (`inv=<hex>`, `rst=<hex>`), so a reader matches the two receipts by eye.
     InvEqual {
         /// The invariant claim's id, as the receipt cites it.
         id: String,
-        /// The digest of the asserted predicate.
-        digest: String,
+        /// The digest of the invariant's conjunct set (`iface inv=`).
+        inv: String,
+        /// The digest of the reset predicate (`iface rst=`), or `none`.
+        rst: String,
     },
     /// The mutant satisfies every claim of the set (so it refines the specification exactly as
     /// the original does) and a seeded lockstep run of original and mutant from the reset image
@@ -382,7 +402,7 @@ impl Justification {
             Justification::Dead => "no-path-to-output-or-flop".to_string(),
             Justification::Exhaustive(n) => format!("patterns={n}"),
             Justification::SatEqual => "drat-checked".to_string(),
-            Justification::InvEqual { id, digest } => format!("under={id},inv-digest={digest}"),
+            Justification::InvEqual { id, inv, rst } => format!("under={id},inv={inv},rst={rst}"),
             Justification::AbsEqual {
                 clocks,
                 ignored,
@@ -475,8 +495,6 @@ fn lift(map: &[Edge], e: Edge) -> Edge {
 struct Product {
     /// A difference (`Some`), or `None` for "equal on everything asserted".
     witness: Option<String>,
-    /// With an invariant: the structural digest of the predicate asserted.
-    inv_digest: Option<String>,
     /// With an invariant: why it cannot be leaned on (it has no model), if so.
     unusable: Option<String>,
 }
@@ -564,35 +582,36 @@ fn product_check(
     } else {
         None
     };
-    let (inv_digest, mut unusable) = match (inv, guard) {
-        (Some(_), Some(_)) => {
-            let mut parts: Vec<String> = inv_edges.iter().map(|&e| cone_digest(&aig, e)).collect();
-            parts.push(match rst_edge {
-                Some(r) => format!("rst:{}", cone_digest(&aig, r)),
-                None => "rst:none".to_string(),
-            });
-            // The invariant must have a model, or the comparison below is vacuously equal.
-            let mut c0 = Cnf::new(0);
-            let mut t0 = Tseitin::new();
-            // The invariant itself (not `Inv OR Rst`: a satisfiable `Rst` would excuse an empty one).
-            let only_inv = aig.and_all(&inv_edges);
-            t0.assert_true(&aig, only_inv, &mut c0);
-            check_checker_size(&c0)?;
-            let usable = match solve_cnf(&c0, limits.max_conflicts, false).verdict {
-                Verdict::Sat(_) => None,
-                Verdict::Unsat => Some("the invariant has no model".to_string()),
-                Verdict::Unknown => {
-                    Some("no verdict on whether the invariant has a model".to_string())
+    let mut unusable: Option<String> = None;
+    if inv.is_some() && guard.is_some() {
+        // The invariant must have a model, or the comparison below is vacuously equal. It is
+        // the invariant itself, not `Inv OR Rst`: a satisfiable `Rst` would excuse an empty one.
+        let mut c0 = Cnf::new(0);
+        let mut t0 = Tseitin::new();
+        let only_inv = aig.and_all(&inv_edges);
+        t0.assert_true(&aig, only_inv, &mut c0);
+        check_checker_size(&c0)?;
+        unusable = match solve_cnf(&c0, limits.max_conflicts, false).verdict {
+            Verdict::Sat(model) => {
+                // The model is replayed, as every other model here is: the formula agrees and
+                // so does the graph evaluated on the decoded point.
+                let point: Vec<bool> = (0..aig.num_inputs())
+                    .map(|k| t0.input_value(&aig, k, &model).unwrap_or(false))
+                    .collect();
+                if !model_satisfies(&c0, &model) || !aig.eval(only_inv, &point) {
+                    return Err(Failure::Internal(
+                        "the model of the invariant does not replay".to_string(),
+                    ));
                 }
-            };
-            (Some(set_digest(&parts)), usable)
-        }
-        _ => (None, None),
-    };
+                None
+            }
+            Verdict::Unsat => Some("the invariant has no model".to_string()),
+            Verdict::Unknown => Some("no verdict on whether the invariant has a model".to_string()),
+        };
+    }
     if unusable.is_some() {
         return Ok(Product {
             witness: None,
-            inv_digest,
             unusable: unusable.take(),
         });
     }
@@ -606,7 +625,6 @@ fn product_check(
     let out = solve_cnf(&cnf, limits.max_conflicts, true);
     let done = |witness| Product {
         witness,
-        inv_digest: inv_digest.clone(),
         unusable: None,
     };
     match judge(&cnf, &out, limits)? {
@@ -626,6 +644,51 @@ fn product_check(
             ))))
         }
     }
+}
+
+/// The digests an invariant claim's own rows print in their `iface` field: `inv=` is
+/// [`set_digest`] of the structural digest of each conjunct built over `cut`, `rst=` the digest
+/// of the reset predicate (`none` when the claim has none). Same functions, same graph, so the
+/// values equal the ones in the committed receipt of the claim.
+fn invariant_digests(
+    claim: &Claim<'_>,
+    cut: &CutAig,
+    limits: &Limits,
+) -> Result<(String, String), Failure> {
+    let mut sym = Symbolic::new(cut.aig.clone(), limits.max_ands);
+    let sym_id = sym.id();
+    let io = SpecIo {
+        inputs: cut
+            .input_ports
+            .iter()
+            .map(|p| p.bits.clone())
+            .collect::<Vec<BitVec>>(),
+        state: BitVec {
+            bits: cut.s.clone(),
+        },
+    };
+    let mut parts = Vec::new();
+    let mut edges = Vec::new();
+    for k in &claim.invs {
+        if let Some(e) = predicate_edge(&mut sym, sym_id, Some(&k.sym), &io, "invariant")? {
+            edges.push(e);
+        }
+    }
+    let rst = predicate_edge(
+        &mut sym,
+        sym_id,
+        claim.rst.as_ref().map(|k| &k.sym),
+        &io,
+        "reset",
+    )?;
+    let aig = sym.into_aig();
+    for e in edges {
+        parts.push(cone_digest(&aig, e));
+    }
+    Ok((
+        set_digest(&parts),
+        rst.map_or_else(|| "none".to_string(), |e| cone_digest(&aig, e)),
+    ))
 }
 
 fn clip(s: &str) -> String {
@@ -746,9 +809,11 @@ pub fn justify(
         if let Some(u) = p.unusable {
             why.push_str(&format!("; invariant {id} is unusable: {u}"));
         } else if p.witness.is_none() {
+            let (inv, rst) = invariant_digests(claim, &oc, limits)?;
             return Ok(Ok(Justification::InvEqual {
                 id: (*id).to_string(),
-                digest: p.inv_digest.unwrap_or_default(),
+                inv,
+                rst,
             }));
         } else {
             why.push_str(&format!("; also under the invariant {id}"));
@@ -872,6 +937,10 @@ pub struct TargetReport {
     pub flops: usize,
     /// The claim ids of the set, in receipt order.
     pub claims: Vec<String>,
+    /// The `spec` digest of each claim, parallel to `claims` (what the rows of the claim print
+    /// in their `spec` column); empty when the caller gives none. The receipt prints
+    /// `id@digest`, so a weakened specification under an unchanged id changes the receipt.
+    pub specs: Vec<String>,
     /// One result per mutant of the run, in mutant-list order.
     pub results: Vec<MutantResult>,
 }
@@ -892,6 +961,20 @@ impl TargetReport {
             }
         }
         c
+    }
+
+    /// The `claims` field of the `mutation` line: ids, each followed by `@<spec digest>` when
+    /// the report has the digests.
+    pub fn claims_field(&self) -> String {
+        self.claims
+            .iter()
+            .enumerate()
+            .map(|(k, c)| match self.specs.get(k) {
+                Some(d) => format!("{c}@{d}"),
+                None => c.clone(),
+            })
+            .collect::<Vec<_>>()
+            .join(",")
     }
 
     /// One tab-separated line per mutant.
@@ -959,7 +1042,7 @@ impl TargetReport {
             self.netlist,
             self.cells,
             self.flops,
-            self.claims.join(","),
+            self.claims_field(),
             c.mutants,
             c.killed,
             c.equivalent,
@@ -1074,9 +1157,10 @@ mod tests {
         assert_eq!(Justification::SatEqual.form(), "sat-equal");
         let inv = Justification::InvEqual {
             id: "x".into(),
-            digest: "d".into(),
+            inv: "d".into(),
+            rst: "r".into(),
         };
-        assert_eq!(inv.detail(), "under=x,inv-digest=d");
+        assert_eq!(inv.detail(), "under=x,inv=d,rst=r");
         assert_eq!(inv.rung(), "checked");
         assert_eq!(Justification::Exhaustive(1).rung(), "exhaustive");
         assert_eq!(
@@ -1103,6 +1187,7 @@ mod tests {
             cells: 1,
             flops: 0,
             claims: vec!["a".into(), "b".into()],
+            specs: Vec::new(),
             results,
         }
     }

@@ -3170,6 +3170,26 @@ pub(crate) fn light_refine(
     run().unwrap_or_else(|e| Full::Unknown(e.to_string()))
 }
 
+/// The `spec` digest the rows of a `refine` claim (or the second form of `reset`) print, derived
+/// without proving: the same plan, the same function, so a reader can match it with the row.
+pub(crate) fn claim_spec_digest(
+    claim: &Claim<'_>,
+    net: &hnl_flat::FlatNetlist,
+    limits: &Limits,
+) -> Result<String, Failure> {
+    let rf = claim_refinement(claim)?;
+    let sys = NetlistSystem::new(net)?;
+    let rules = sys.rules();
+    let cut = sys.transition();
+    let form = if claim.kind == Kind::Refine {
+        Form::Refine
+    } else {
+        Form::ResetSecondForm
+    };
+    let plan = plan(rf, cut, rules.requires_reset, limits, form)?;
+    Ok(spec_digest(rf, &plan, claim.kind == Kind::Refine))
+}
+
 /// The non-vacuity witnesses of a `refine` claim (or second-form `reset`), by name: for each,
 /// whether it is satisfiable, with the model replayed on the graph (VER18 7.6.4 `start-set`).
 /// The engine already requires every witness before it writes a refine row; this reports them.

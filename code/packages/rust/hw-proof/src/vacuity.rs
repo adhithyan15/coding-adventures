@@ -60,7 +60,18 @@ pub struct InvariantVacuity {
     /// with `Rst` false and the environment true: the walk stays inside the environment, so
     /// such a clock is skipped and counted, never run on a violating input.
     pub walk_skipped: usize,
+    /// Deliberate resets the walk applied (an input satisfying `Rst` and the environment): after
+    /// [`WALK_STALL`] clocks in which the state did not change (a machine that halted and sits
+    /// idle), and every [`WALK_RESET_EVERY`] clocks. They keep the walk exploring; the invariant
+    /// is checked after each of them like after any other clock.
+    pub walk_resets: usize,
 }
+
+/// Consecutive clocks with an unchanged state after which the walk resets the machine.
+pub const WALK_STALL: usize = 4;
+
+/// The walk also resets the machine every this many clocks.
+pub const WALK_RESET_EVERY: usize = 512;
 
 /// Draws of the walk's and the lockstep run's input tried before giving up on a clock.
 pub const WALK_TRIES: usize = 64;
@@ -73,13 +84,19 @@ pub const MIN_WALK_DISTINCT: usize = 2;
 impl InvariantVacuity {
     /// Whether every check that ran passed.
     pub fn passes(&self) -> bool {
+        self.passes_with_floor(MIN_WALK_DISTINCT)
+    }
+
+    /// [`InvariantVacuity::passes`] with the walk's floor of distinct states chosen by the
+    /// caller (capped at one more than the clocks walked), for a design whose walk is known to
+    /// visit many more states than [`MIN_WALK_DISTINCT`].
+    pub fn passes_with_floor(&self, floor: usize) -> bool {
         self.satisfiable != Some(false)
             && self.falsifiable != Some(false)
             && self.rst_satisfiable != Some(false)
             && self.reset_image_holds != Some(false)
             && self.walk_violations == 0
-            && (self.walk_clocks == 0
-                || self.walk_distinct >= MIN_WALK_DISTINCT.min(self.walk_clocks + 1))
+            && (self.walk_clocks == 0 || self.walk_distinct >= floor.min(self.walk_clocks + 1))
     }
 }
 
@@ -205,6 +222,7 @@ pub fn invariant_vacuity(
         walk_distinct: 0,
         walk_violations: 0,
         walk_skipped: 0,
+        walk_resets: 0,
     };
     let dims = (n_i, n_s);
     if let Some(inv) = inv {
@@ -239,9 +257,20 @@ pub fn invariant_vacuity(
     let mut s = image;
     let mut seen: HashSet<Vec<bool>> = HashSet::new();
     seen.insert(s.clone());
-    for _ in 0..walk_clocks {
+    let mut stall = 0usize;
+    for tick in 0..walk_clocks {
         let mut chosen: Option<Vec<bool>> = None;
+        let deliberate = stall >= WALK_STALL || (tick > 0 && tick % WALK_RESET_EVERY == 0);
+        if deliberate {
+            // `i0` satisfies `Rst` and the environment (it was found for the reset image).
+            chosen = Some(i0.clone());
+            out.walk_resets += 1;
+            stall = 0;
+        }
         for _try in 0..WALK_TRIES {
+            if chosen.is_some() {
+                break;
+            }
             let i: Vec<bool> = (0..n_i).map(|_| rng.next() >> 33 & 1 == 1).collect();
             let rst_on = match &claim.rst {
                 Some(c) => eval_pred(c, &cut, &i, &s, "reset")?,
@@ -260,9 +289,11 @@ pub fn invariant_vacuity(
             out.walk_skipped += 1;
             continue;
         };
-        s = run_clocks(net, &cut, &s, std::slice::from_ref(&i))?
+        let next = run_clocks(net, &cut, &s, std::slice::from_ref(&i))?
             .pop()
             .ok_or_else(|| Failure::Internal("a clock produced no state".to_string()))?;
+        stall = if next == s { stall + 1 } else { 0 };
+        s = next;
         out.walk_clocks += 1;
         if !holds_all(claim, &cut, &i, &s)? {
             out.walk_violations += 1;

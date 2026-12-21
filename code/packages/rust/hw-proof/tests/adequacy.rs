@@ -37,6 +37,7 @@ fn report(
         cells: net.cells.len(),
         flops: net.flops.len(),
         claims: claims.iter().map(|s| s.to_string()).collect(),
+        specs: Vec::new(),
         results,
     }
 }
@@ -144,7 +145,7 @@ fn the_invariant_kills_the_edits_that_break_it_and_justifies_the_rest_under_it()
     // `x' = 0` differs from the original only when y = 1, a state the invariant excludes.
     let e = by_id("f0/const0");
     assert!(
-        matches!(&e.outcome, Outcome::Equivalent(Justification::InvEqual { id, digest }) if id == "gate/t/inv" && digest.len() == 64),
+        matches!(&e.outcome, Outcome::Equivalent(Justification::InvEqual { id, inv, rst }) if id == "gate/t/inv" && inv.len() == 64 && rst.len() == 64),
         "{e:?}"
     );
     // Nothing is left over.
@@ -740,7 +741,8 @@ fn an_environment_shapes_the_walk_and_a_long_witness_is_clipped() {
     assert_eq!(
         Justification::InvEqual {
             id: "i".into(),
-            digest: "d".into()
+            inv: "d".into(),
+            rst: "r".into()
         }
         .form(),
         "inv-equal"
@@ -953,7 +955,66 @@ fn the_receipt_prints_the_rung_of_every_equivalent() {
     let text = rep.render("l");
     assert!(
         text.lines().any(|l| l.starts_with("equivalent ")
-            && l.contains(" form inv-equal rung checked detail under=gate/t/inv,inv-digest=")),
+            && l.contains(" form inv-equal rung checked detail under=gate/t/inv,inv=")),
         "{text}"
     );
+}
+
+#[test]
+fn a_walk_that_sits_idle_is_reset_and_says_so() {
+    // `shift_zero` never leaves the reset image: after four unchanged clocks the walk resets it.
+    let net = shift_zero();
+    let (rst, x, y) = (RstInput, StateLow(0), StateLow(1));
+    let inv = low_claim(&rst, &x, &y);
+    let v = invariant_vacuity(&inv, &net, &Limits::default(), 200, 5).unwrap();
+    assert!(v.walk_resets >= 30, "{v:?}");
+    // A moving machine is still reset every `WALK_RESET_EVERY` clocks.
+    let c = counter();
+    let live: Claim<'_> = Claim::invariant("gate/t/inv", "s", &RstInput)
+        .with_predicate(&NotThree)
+        .into();
+    let v = invariant_vacuity(&live, &c, &Limits::default(), 2_000, 3).unwrap();
+    assert!(v.walk_resets >= 3, "{v:?}");
+    assert_eq!(v.walk_violations, 0);
+    // The floor of distinct states is the caller's to raise.
+    assert!(v.passes_with_floor(3));
+    assert!(!v.passes_with_floor(50), "{v:?}");
+}
+
+#[test]
+fn the_spec_digest_of_a_claim_is_the_one_its_rows_print_and_follows_the_source() {
+    use coding_adventures_sha256::sha256_hex;
+    let net = adder(2);
+    let spec = AdderSpec { w: 2, bug: false };
+    let one = ClaimDetector::new(
+        Claim::comb("gate/t/a", "source one", &spec),
+        Limits::default(),
+    );
+    let two = ClaimDetector::new(
+        Claim::comb("gate/t/a", "source two", &spec),
+        Limits::default(),
+    );
+    assert_eq!(one.spec_digest(&net).unwrap(), sha256_hex(b"source one"));
+    assert_ne!(one.spec_digest(&net), two.spec_digest(&net));
+    // An invariant, a reset and a refine claim have digests too, and the refine one follows the
+    // refinement's source text.
+    let (rst, x, y) = (RstInput, StateLow(0), StateLow(1));
+    let inv = ClaimDetector::new(low_claim(&rst, &x, &y), Limits::default());
+    assert_eq!(inv.spec_digest(&shift_zero()).unwrap().len(), 64);
+    let toy = toy_cpu(ToyNet::Good);
+    let parts = ToyParts::good();
+    let r = parts.refinement();
+    let c = ClaimDetector::new(
+        Claim::refine("gate/toy/refine", &r, "gate/toy/inv", "gate/toy/reset2"),
+        Limits::default(),
+    );
+    let d = c.spec_digest(&toy).unwrap();
+    assert_eq!(d.len(), 64);
+    let second = ClaimDetector::new(
+        Claim::reset_second_form_of("gate/toy/reset2", &r),
+        Limits::default(),
+    );
+    assert_eq!(second.spec_digest(&toy).unwrap().len(), 64);
+    // A refine claim over a netlist the plan cannot be made for is an error, not a digest.
+    assert!(c.spec_digest(&adder(2)).is_err());
 }

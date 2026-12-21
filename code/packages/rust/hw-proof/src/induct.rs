@@ -1475,7 +1475,7 @@ pub(crate) fn invariant_row_ids(claim: &Claim<'_>, j: usize) -> [String; 2] {
 
 /// The `spec` digest of a transition claim: the source text, and for `reset` the intended
 /// initial values (so editing `init` alone regenerates the row).
-fn spec_digest(claim: &Claim<'_>) -> String {
+pub(crate) fn spec_digest(claim: &Claim<'_>) -> String {
     let mut bytes = claim.spec_source.clone();
     if claim.kind == Kind::Reset {
         bytes.push(0xff);

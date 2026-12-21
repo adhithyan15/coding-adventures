@@ -46,3 +46,17 @@
   wrapper around a model; accepted by the receipt reader, not a basis for `gate.isa-equivalence`.
 - Tests: a constant-true conjunct, a stuck walk, an invariant with no model, mismatched interfaces, the
   rung on the receipt, the sample label, the wrapped label, the clock witnesses.
+### Changed (round three of A1, review findings)
+- `Justification::InvEqual` is `{ id, inv, rst }` and prints `under=<id>,inv=<hex>,rst=<hex>`: the same
+  per-predicate digests the invariant claim's own rows print in their `iface` field, so the two receipts
+  match by eye (the digest of the miter that asserted the predicate is no longer printed).
+- `product_check` replays the model of its "the invariant has a model" guard (formula and graph), like
+  every other model in the crate.
+- `TargetReport::specs` / `claims_field`: the `claims` field of the `mutation` line is `id@<spec digest>`
+  for each claim when the report has the digests, so a weakened specification under an unchanged id changes
+  the receipt. `ClaimDetector::spec_digest(net)` derives the digest the claim's rows print in `spec`
+  (no proving).
+- `invariant_vacuity`'s walk resets the machine after `WALK_STALL` (4) unchanged clocks and every
+  `WALK_RESET_EVERY` (512) clocks (an input satisfying `Rst` and the environment) and counts them in
+  `walk_resets`; `InvariantVacuity::passes_with_floor(floor)` lets a caller raise the floor of distinct
+  states above `MIN_WALK_DISTINCT`.
