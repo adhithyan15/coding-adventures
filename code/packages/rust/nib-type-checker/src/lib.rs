@@ -2025,6 +2025,47 @@ mod tests {
         assert_accepted("fn t() -> bool { return 1 < 2; } fn main() -> u8 { return 0; }");
     }
 
+    /// #21479 (NIB00 N5): a comparison is a `bool` whatever its operand type, so
+    /// storing one in a `bool` binding is accepted for `u4` and `u8` operands
+    /// alike, and storing it in the operand type is refused.
+    #[test]
+    fn a_comparison_of_u4_or_u8_operands_is_typed_bool() {
+        for ty in ["u4", "u8"] {
+            for op in ["==", "!=", "<", ">", "<=", ">="] {
+                assert_accepted(&format!(
+                    "fn main() -> u8 {{ let x: {ty} = 3; let y: {ty} = 5; \
+                     let b: bool = x {op} y; if b {{ return 1; }} return 0; }}"
+                ));
+                assert_refused(
+                    &format!(
+                        "fn main() {{ let x: {ty} = 3; let y: {ty} = 5; let r: {ty} = x {op} y; }}"
+                    ),
+                    "nib.E02-type-mismatch",
+                );
+            }
+        }
+    }
+
+    /// #21479 (NIB00 N1): `true` and `false` are `bool` primaries in every
+    /// expression position.
+    #[test]
+    fn true_and_false_are_bool_primaries_everywhere() {
+        for src in [
+            "fn main() -> u8 { if true { return 1; } return 0; }",
+            "fn main() { let b: bool = true; }",
+            "fn f(b: bool) -> u8 { if b { return 1; } return 0; } fn main() -> u8 { return f(false); }",
+            "fn main() -> bool { return true; }",
+            "fn main() -> u8 { if !!true { return 1; } return 0; }",
+            "const T: bool = true; fn main() -> u8 { if T { return 1; } return 0; }",
+        ] {
+            assert_accepted(src);
+        }
+        assert_refused(
+            "fn main() { let b: u8 = true; }",
+            "nib.E02-type-mismatch",
+        );
+    }
+
     #[test]
     fn a_comparison_has_type_bool() {
         assert_accepted("fn main() { let a: u8 = 1; let b: bool = a == 1; }");

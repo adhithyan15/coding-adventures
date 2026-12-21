@@ -49,8 +49,6 @@ const RULES: &[Rule] = &[
     Rule { issue: 21475, backends: &["llvm", "jvm", "clr", "beam"], classes: &[CompileError, Crash], features: &["else-branch"], detail: None },
     // #21476: a void function called as a statement is invalid code.
     Rule { issue: 21476, backends: &["llvm", "wasm", "clr"], classes: &[CompileError, Crash], features: &["void-call"], detail: None },
-    // #21479: `true`/`false` and a comparison stored in a bool are refused by the frontend.
-    Rule { issue: 21479, backends: ANY, classes: &[CompileError], features: &["bool-literal", "bool-let"], detail: Some("frontend") },
     // #21480: void `main` gives garbage on native, LLVM, WASM and JVM; no `main` dies at run time.
     Rule { issue: 21480, backends: &["native", "llvm", "wasm", "jvm"], classes: &[WrongResult, Crash, CompileError], features: &["void-main"], detail: None },
     // #21482: a JIT cell that ran in the interpreter is not evidence of compiled code.
