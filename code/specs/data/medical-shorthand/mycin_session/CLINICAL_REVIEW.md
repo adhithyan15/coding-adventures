@@ -1,9 +1,20 @@
 # A focused review packet for the MYCIN research demonstrator
 
-Start with `evidence/mycin-session-v1/README.md`, its measured results, and the
-saved meningitis/bacteremia consultation reports. These are synthetic controls,
-not patient cases. The prototype is executable before clinical labeling work;
-reviewers need not label the synthetic training corpus.
+Start with the [completed CPU experiment](../evidence/source-million-v1/README.md)
+and its saved [meningitis](../evidence/source-million-v1/native/meningitis/report.json)
+and [bacteremia](../evidence/source-million-v1/native/bacteremia/report.json)
+reports. The selected 233,875-parameter reader was adapted on 384,000 distinct
+examples drawn from a million-note corpus. Its grounded synthetic joint F1 was
+91.42%; that is not measured clinical accuracy. These are synthetic development
+controls, not patient cases. The earlier `evidence/mycin-session-v1` remains the
+parent baseline. Reviewers need not label the synthetic training corpus.
+
+The [error analysis](../evidence/source-million-v1/validation/error-analysis.json)
+contains fifteen actual remaining failures with intended and predicted frames.
+A focused review can flag ambiguity in those intended labels separately from
+reader errors, then assess the draft knowledge below. Byte-valid evidence can
+still have an incorrect kind, polarity, subject or time. Optional clause rereading
+also regressed thirty otherwise exact held-out notes and stays off by default.
 
 The review should assess the **draft knowledge separately from the reader**:
 
