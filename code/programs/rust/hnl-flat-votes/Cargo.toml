@@ -2,7 +2,7 @@
 name = "hnl-flat-votes"
 version = "0.1.0"
 edition = "2021"
-description = "The external Yosys vote on the HNL flattener (assumption tcb.hnl.from-netlist-correct): gen writes, for the Ingot-4 blocks and tops and a reference design, the hierarchical Verilog of the HNL source and the flat Verilog of the flattened netlist; votes.sh runs Yosys equiv_make, equiv_simple and equiv_induct on them; record stores the outcomes with the SHA-256 of every file; check (no external tool) fails when the committed record no longer matches byte for byte"
+description = "The external Yosys vote on the HNL flattener (assumption tcb.hnl.from-netlist-correct): gen writes, for the Ingot-4 blocks and tops and a reference design, the hierarchical Verilog of the HNL source and the flat Verilog of the flattened netlist; votes.sh runs Yosys equiv_make, equiv_simple and equiv_induct on them; record stores the outcomes with the SHA-256 of every file; check (no external tool) fails when the committed record's binding fields and vote outcomes no longer match"
 license = "MIT"
 # An evidence-only host program, not a published package.
 publish = false

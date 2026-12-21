@@ -14,6 +14,8 @@
   `hnl-flat-check`, `gate-netlist-format`.
 - Evidence rung: tested. It narrows `tcb.hnl.from-netlist-correct` and does not discharge it.
 
+A4 round 3: no change of behaviour; `hnl-flat-check` now ends `check` with `validate` and bounds elaboration work.
+
 A4 round 2 (review fixes):
 
 - The two `*_dbg_cut` netlists are no longer excused by their name. They are items of their own

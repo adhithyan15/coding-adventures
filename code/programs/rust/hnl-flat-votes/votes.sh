@@ -18,22 +18,25 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 # Is $1 a directory that belongs to us and that nobody else can write?  Portable (no GNU find
 # `-perm /mode`): the owner and the mode come from `ls -ldn`, and anything that cannot be parsed
 # is a refusal, never an acceptance.
-private_dir() {
-  line=$(ls -ldn -- "$1" 2>/dev/null) || return 1
+private_dir() (
+  # A subshell, so that `set -f` (no globbing of the unquoted `set -- $line`) does not leak.
+  set -f
+  line=$(ls -ldn -- "$1" 2>/dev/null) || exit 1
   # shellcheck disable=SC2086
   set -- $line
-  [ $# -ge 4 ] || return 1
+  [ $# -ge 4 ] || exit 1
   mode=$1
   uid=$3
-  printf '%s\n' "$mode" | grep -Eq '^d[-rwxsStT]{9}[.+@]?$' || return 1
-  printf '%s\n' "$uid" | grep -Eq '^[0-9]+$' || return 1
-  me=$(id -u 2>/dev/null) || return 1
-  printf '%s\n' "$me" | grep -Eq '^[0-9]+$' || return 1
-  [ "$uid" = "$me" ] || return 1
-  [ "$(printf '%s' "$mode" | cut -c6)" = - ] || return 1
-  [ "$(printf '%s' "$mode" | cut -c9)" = - ] || return 1
-  return 0
-}
+  # No trailing `+` (a POSIX ACL can grant others write): only a plain mode, or the SELinux `.` / `@`.
+  printf '%s\n' "$mode" | grep -Eq '^d[-rwxsStT]{9}[.@]?$' || exit 1
+  printf '%s\n' "$uid" | grep -Eq '^[0-9]+$' || exit 1
+  me=$(id -u 2>/dev/null) || exit 1
+  printf '%s\n' "$me" | grep -Eq '^[0-9]+$' || exit 1
+  [ "$uid" = "$me" ] || exit 1
+  [ "$(printf '%s' "$mode" | cut -c6)" = - ] || exit 1
+  [ "$(printf '%s' "$mode" | cut -c9)" = - ] || exit 1
+  exit 0
+)
 
 # The work directory: a fresh private mktemp -d by default.  A directory passed in is refused
 # unless it is ours, not a symlink and not group/other-writable.

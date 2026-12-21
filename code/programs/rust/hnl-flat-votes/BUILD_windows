@@ -2,7 +2,7 @@
 # CI has no Yosys.  The tool is run LOCALLY by votes.sh; this BUILD runs the part that needs none: `check`
 # regenerates, in memory, the hierarchical Verilog, the flat Verilog (hnl_flat::from_netlist then hnl-verilog), the
 # Yosys scripts and the mutants of every corpus design, hashes them, runs hnl-flat-check on every pair, and fails when a
-# committed results/*.json no longer matches byte for byte or records a vote that did not pass (the converter, the
+# committed results/*.json no longer matches in its binding fields (identity and file hashes) or records a vote that did not pass (the converter, the
 # writers, the Ingot-4 netlists or the corpus changed -> rerun votes.sh where yosys is installed).  The vote is an
 # external witness and raises no rung.
 cargo fmt -- --check

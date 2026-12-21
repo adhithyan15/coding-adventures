@@ -61,8 +61,9 @@ primitive: `crossed_net` (an input of a cell that drives an output bit or a flip
 from another net), `swapped_binding` (the A and B pins of a multiplexer exchanged), `dropped_cell` (such
 a cell replaced by a constant), `wrong_kind` (such a cell becomes its negation), `crossed_flop_d` (a
 flip-flop's D reads another net) and `flop_kind` (a flip-flop gains or loses its asynchronous reset).
-A design gets each class that applies to it (72 mutants over the 15 designs; the accumulator, which has
-no multiplexer, gets five). Yosys must reject every mutant, or the vote says nothing. Each record binds
+A design gets each class that applies to it (72 mutants over the 15 designs; the accumulator has a
+multiplexer, so it gets `swapped_binding`, but none of its cells has a negated counterpart, so it has no
+`wrong_kind` and gets five). Yosys must reject every mutant, or the vote says nothing. Each record binds
 the Verilog and script hashes of every mutant, so changing how mutants are made forces a new vote.
 
 ## What is independent, and what is not

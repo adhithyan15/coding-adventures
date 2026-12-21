@@ -733,3 +733,45 @@ fn an_output_connection_with_no_bit_is_an_error_not_a_panic() {
         assert!(e.contains("names no bit"), "{ty}: {e}");
     }
 }
+
+#[cfg(unix)]
+#[test]
+fn votes_sh_private_dir_refuses_an_acl_mark_and_unparsable_listings() {
+    let script = fs::read_to_string("votes.sh").unwrap();
+    let a = script.find("private_dir() (").unwrap();
+    let b = script[a..].find("\n)\n").unwrap() + a + 3;
+    let func = &script[a..b];
+    let uid = String::from_utf8(
+        std::process::Command::new("id")
+            .arg("-u")
+            .output()
+            .unwrap()
+            .stdout,
+    )
+    .unwrap();
+    let uid = uid.trim();
+    // `ls` is replaced by a function that prints a chosen listing.
+    let run = |listing: &str| -> bool {
+        let prog = format!("{func}\nls() {{ printf '%s\\n' '{listing}'; }}\nprivate_dir /x");
+        std::process::Command::new("sh")
+            .args(["-c", &prog])
+            .status()
+            .unwrap()
+            .success()
+    };
+    let tail = format!("2 {uid} 0 4096 Jan 1 00:00 x");
+    assert!(run(&format!("drwx------ {tail}")));
+    assert!(run(&format!("drwx------. {tail}")));
+    assert!(!run(&format!("drwx------+ {tail}"),), "a POSIX ACL mark");
+    assert!(!run(&format!("drwx-w---- {tail}")));
+    assert!(!run(&format!("drwx----w- {tail}")));
+    assert!(!run(&format!(
+        "drwx------ 2 {} 0 4096 Jan 1 00:00 x",
+        uid.parse::<u64>().unwrap() + 1
+    )));
+    assert!(!run("garbage"));
+    assert!(!run(""));
+    // A glob in the listing is not expanded.
+    assert!(!run("drwx------ 2 * 0 4096 Jan 1 00:00 x"));
+    assert!(script.contains("set -f"));
+}

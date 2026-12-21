@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.0, round 3 (polish)
+
+- `votes.sh`: `private_dir` runs in a subshell with `set -f` and refuses a trailing `+` (POSIX ACL) in
+  the mode; tested with a stubbed `ls`. The Yosys inputs did not change (no change to `hier.rs`,
+  `plan.rs` or the corpus), so the committed records are still the ones the Yosys 0.33 run produced.
+- BUILD, BUILD_windows and Cargo.toml say "binding fields and vote outcomes", not "byte for byte". README: the
+  accumulator has a multiplexer and lacks `wrong_kind`.
+
 ## 0.1.0, round 2 (review fixes for A4)
 
 - Three more mutant classes (`wrong_kind`, `crossed_flop_d`, `flop_kind`), two of them on flip-flops;
