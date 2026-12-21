@@ -1,0 +1,10 @@
+{
+  "status": "assistant-authored development controls; not clinical validation or independent test data",
+  "cases": [
+    {"id": "meningitis", "domain": "meningitis", "text": "adult; CSF GS pos; CSF gluc low; CSF GPC pairs", "expected": {"age_band":"adult", "csf_gram_stain":"positive", "csf_glucose":"low", "csf_gram_morphology":"gram_positive_diplococci"}},
+    {"id": "bacteremia", "domain": "bacteremia", "text": "adult; urinary source; no neutropenia", "expected": {"age_band":"adult", "infection_source":"urinary", "neutropenia":"absent"}},
+    {"id": "scope", "domain": "meningitis", "text": "mother: fever; prior CSF GS neg; ?CSF culture", "expected": {}},
+    {"id": "conflict", "domain": "meningitis", "text": "CSF GS pos; CSF GS neg", "expected": {}},
+    {"id": "dependency", "domain": "meningitis", "text": "adult; CSF PMN pleocytosis high; CSF gluc low; CSF prot high; CSF lact high; CSF GPC pairs", "expected": {"age_band":"adult", "csf_neutrophilic_pleocytosis":"high", "csf_glucose":"low", "csf_protein":"high", "csf_lactate":"high", "csf_gram_morphology":"gram_positive_diplococci"}}
+  ]
+}

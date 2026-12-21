@@ -1,0 +1,957 @@
+{
+  "version": 1,
+  "tier": "assistant_synthetic_unreviewed",
+  "default_subject": "patient",
+  "subjects": {
+    "patient": [
+      "pt",
+      "patient",
+      ""
+    ],
+    "mother": [
+      "mom",
+      "mother",
+      "pt's mother"
+    ],
+    "father": [
+      "dad",
+      "father",
+      "pt's father"
+    ]
+  },
+  "times": {
+    "current": [
+      "now",
+      "current",
+      "today",
+      "currently"
+    ],
+    "historical": [
+      "prior",
+      "previously",
+      "hx",
+      "h/o"
+    ],
+    "planned": [
+      "planned",
+      "intended",
+      "to start"
+    ],
+    "unspecified": [
+      ""
+    ]
+  },
+  "families": [
+    {
+      "id": "subject_time",
+      "split": "train",
+      "template": "{subject} {time} {phrase}"
+    },
+    {
+      "id": "subject_colon",
+      "split": "train",
+      "template": "{subject}: {time} {phrase}"
+    },
+    {
+      "id": "time_subject",
+      "split": "train",
+      "template": "{time} {subject}: {phrase}"
+    },
+    {
+      "id": "phrase_parenthetical",
+      "split": "train",
+      "template": "{phrase} ({subject}, {time})"
+    },
+    {
+      "id": "pipe_fields",
+      "split": "train",
+      "template": "{subject} | {time} | {phrase}"
+    },
+    {
+      "id": "bracket_time",
+      "split": "train",
+      "template": "{subject} [{time}] {phrase}"
+    },
+    {
+      "id": "unicode_dash",
+      "split": "train",
+      "template": "{subject} \u2014 {time} {phrase}"
+    },
+    {
+      "id": "time_colon",
+      "split": "train",
+      "template": "{time}: {subject} {phrase}"
+    },
+    {
+      "id": "slash_fields",
+      "split": "train",
+      "template": "{subject} / {time} / {phrase}"
+    },
+    {
+      "id": "subject_paren_time",
+      "split": "train",
+      "template": "{subject} ({time}): {phrase}"
+    },
+    {
+      "id": "postfix_time",
+      "split": "train",
+      "template": "{subject} {phrase} ({time})"
+    },
+    {
+      "id": "phrase_bracket",
+      "split": "train",
+      "template": "{phrase} [{subject} {time}]"
+    },
+    {
+      "id": "dev_postfix_slash",
+      "split": "dev",
+      "template": "{subject}: {phrase} / {time}"
+    },
+    {
+      "id": "dev_time_dash",
+      "split": "dev",
+      "template": "{time} \u2014 {phrase} ({subject})"
+    },
+    {
+      "id": "test_phrase_dash",
+      "split": "test",
+      "template": "{phrase} \u2014 {subject} ({time})"
+    },
+    {
+      "id": "test_arrow",
+      "split": "test",
+      "template": "{subject} {time} -> {phrase}"
+    }
+  ],
+  "author": "Codex assistant; explicit MYCIN finding aliases and intended states",
+  "authorization": "User requested finishing MYCIN first and authorized synthetic inputs with intended interpretations.",
+  "concepts": [
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_gram_stain_positive",
+      "aliases": [
+        "CSF Gram stain positive",
+        "CSF GS pos",
+        "CSF GS+"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_gram_stain_negative",
+      "aliases": [
+        "CSF Gram stain negative",
+        "CSF GS neg",
+        "CSF GS-"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_culture_positive",
+      "aliases": [
+        "CSF culture positive",
+        "CSF cx pos",
+        "CSF cx+"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_culture_negative",
+      "aliases": [
+        "CSF culture negative",
+        "CSF cx neg",
+        "CSF cx-"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_enteroviral_pcr_positive",
+      "aliases": [
+        "enterovirus PCR positive",
+        "EV PCR pos",
+        "EV PCR+"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_enteroviral_pcr_negative",
+      "aliases": [
+        "enterovirus PCR negative",
+        "EV PCR neg",
+        "EV PCR-"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_glucose_low",
+      "aliases": [
+        "CSF glucose low",
+        "low CSF glucose",
+        "CSF gluc low"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_glucose_normal",
+      "aliases": [
+        "CSF glucose normal",
+        "normal CSF glucose",
+        "CSF gluc nl"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_protein_high",
+      "aliases": [
+        "CSF protein high",
+        "high CSF protein",
+        "CSF prot high"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_protein_normal",
+      "aliases": [
+        "CSF protein normal",
+        "normal CSF protein",
+        "CSF prot nl"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_lactate_high",
+      "aliases": [
+        "CSF lactate high",
+        "high CSF lactate",
+        "CSF lact high"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_lactate_normal",
+      "aliases": [
+        "CSF lactate normal",
+        "normal CSF lactate",
+        "CSF lact nl"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_serum_procalcitonin_high",
+      "aliases": [
+        "serum procalcitonin high",
+        "high serum procalcitonin",
+        "PCT high"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_serum_procalcitonin_normal",
+      "aliases": [
+        "serum procalcitonin normal",
+        "normal serum procalcitonin",
+        "PCT nl"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_neutrophilic_pleocytosis_high",
+      "aliases": [
+        "CSF neutrophilic pleocytosis high",
+        "high CSF neutrophilic pleocytosis",
+        "CSF PMN pleocytosis high"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_neutrophilic_pleocytosis_normal",
+      "aliases": [
+        "CSF neutrophilic pleocytosis normal",
+        "normal CSF neutrophilic pleocytosis",
+        "CSF PMN pleocytosis nl"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_lymphocytic_pleocytosis_high",
+      "aliases": [
+        "CSF lymphocytic pleocytosis high",
+        "high CSF lymphocytic pleocytosis",
+        "CSF lymph pleocytosis high"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_lymphocytic_pleocytosis_normal",
+      "aliases": [
+        "CSF lymphocytic pleocytosis normal",
+        "normal CSF lymphocytic pleocytosis",
+        "CSF lymph pleocytosis nl"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_fever_present",
+      "aliases": [
+        "fever",
+        "febrile"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_meningismus_present",
+      "aliases": [
+        "stiff neck",
+        "neck stiffness",
+        "meningismus"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_seizure_present",
+      "aliases": [
+        "seizure",
+        "convulsion"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_immunocompromised_present",
+      "aliases": [
+        "immunocompromised",
+        "immunosuppressed"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_listeria_exposure_present",
+      "aliases": [
+        "listeria exposure",
+        "unpasteurized dairy exposure"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_recent_neurosurgery_or_shunt_present",
+      "aliases": [
+        "recent neurosurgery",
+        "CSF shunt"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_crowding_exposure_present",
+      "aliases": [
+        "crowding exposure",
+        "dormitory exposure"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_petechial_rash_present",
+      "aliases": [
+        "petechial rash",
+        "petechiae"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_neutropenia_present",
+      "aliases": [
+        "neutropenia",
+        "neutropenic"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_injection_drug_use_present",
+      "aliases": [
+        "injection drug use",
+        "IV drug use"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_prosthetic_material_present",
+      "aliases": [
+        "prosthetic material",
+        "prosthetic valve"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_healthcare_associated_present",
+      "aliases": [
+        "healthcare associated",
+        "hospital acquired"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_fever_absent",
+      "aliases": [
+        "afebrile",
+        "fever absent"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_immunocompromised_absent",
+      "aliases": [
+        "immunocompetent"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_age_band_adult",
+      "aliases": [
+        "adult"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_age_band_older_adult",
+      "aliases": [
+        "older adult",
+        "elderly"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_age_band_neonate",
+      "aliases": [
+        "neonate",
+        "newborn"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_age_band_infant_child",
+      "aliases": [
+        "infant",
+        "young child"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_gram_morphology_gram_positive_diplococci",
+      "aliases": [
+        "CSF gram-positive diplococci",
+        "CSF GPC pairs"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_gram_morphology_gram_negative_diplococci",
+      "aliases": [
+        "CSF gram-negative diplococci",
+        "CSF GNC pairs"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_gram_morphology_gram_positive_bacilli",
+      "aliases": [
+        "CSF gram-positive rods",
+        "CSF GP bacilli"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_gram_morphology_gram_negative_coccobacilli",
+      "aliases": [
+        "CSF gram-negative coccobacilli"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_gram_morphology_gram_negative_bacilli",
+      "aliases": [
+        "CSF gram-negative rods",
+        "CSF GN bacilli"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_gram_morphology_gram_positive_cocci_clusters",
+      "aliases": [
+        "CSF gram-positive cocci in clusters",
+        "CSF GPC clusters"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_gram_morphology_none_seen",
+      "aliases": [
+        "CSF morphology none seen"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_infection_source_urinary",
+      "aliases": [
+        "urinary source",
+        "UTI source"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_infection_source_intravascular_line",
+      "aliases": [
+        "central-line source",
+        "intravascular line source"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_infection_source_intraabdominal",
+      "aliases": [
+        "intra-abdominal source",
+        "abdominal source"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_infection_source_skin_soft_tissue",
+      "aliases": [
+        "skin source",
+        "soft-tissue source"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_infection_source_respiratory",
+      "aliases": [
+        "respiratory source",
+        "lung source"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_infection_source_unknown",
+      "aliases": [
+        "source unknown",
+        "no clear source"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_gram_stain_requested",
+      "aliases": [
+        "CSF Gram stain",
+        "CSF GS"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_culture_requested",
+      "aliases": [
+        "CSF culture",
+        "CSF cx"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_enteroviral_pcr_requested",
+      "aliases": [
+        "enterovirus PCR",
+        "EV PCR"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_glucose_requested",
+      "aliases": [
+        "CSF glucose",
+        "CSF gluc"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_protein_requested",
+      "aliases": [
+        "CSF protein",
+        "CSF prot"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_lactate_requested",
+      "aliases": [
+        "CSF lactate",
+        "CSF lact"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_age_band_requested",
+      "aliases": [
+        "age band"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_infection_source_requested",
+      "aliases": [
+        "infection source"
+      ]
+    },
+    {
+      "predicate": "mycin_observation",
+      "value": "obs_csf_culture_unavailable",
+      "aliases": [
+        "CSF culture pending",
+        "CSF cx pending"
+      ]
+    }
+  ],
+  "mycin_bindings": {
+    "obs_csf_gram_stain_positive": {
+      "field": "csf_gram_stain",
+      "value": "positive",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_gram_stain_negative": {
+      "field": "csf_gram_stain",
+      "value": "negative",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_culture_positive": {
+      "field": "csf_culture",
+      "value": "positive",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_culture_negative": {
+      "field": "csf_culture",
+      "value": "negative",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_enteroviral_pcr_positive": {
+      "field": "enteroviral_pcr",
+      "value": "positive",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_enteroviral_pcr_negative": {
+      "field": "enteroviral_pcr",
+      "value": "negative",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_glucose_low": {
+      "field": "csf_glucose",
+      "value": "low",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_glucose_normal": {
+      "field": "csf_glucose",
+      "value": "normal",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_protein_high": {
+      "field": "csf_protein",
+      "value": "high",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_protein_normal": {
+      "field": "csf_protein",
+      "value": "normal",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_lactate_high": {
+      "field": "csf_lactate",
+      "value": "high",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_lactate_normal": {
+      "field": "csf_lactate",
+      "value": "normal",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_serum_procalcitonin_high": {
+      "field": "serum_procalcitonin",
+      "value": "high",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_serum_procalcitonin_normal": {
+      "field": "serum_procalcitonin",
+      "value": "normal",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_neutrophilic_pleocytosis_high": {
+      "field": "csf_neutrophilic_pleocytosis",
+      "value": "high",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_neutrophilic_pleocytosis_normal": {
+      "field": "csf_neutrophilic_pleocytosis",
+      "value": "normal",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_lymphocytic_pleocytosis_high": {
+      "field": "csf_lymphocytic_pleocytosis",
+      "value": "high",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_lymphocytic_pleocytosis_normal": {
+      "field": "csf_lymphocytic_pleocytosis",
+      "value": "normal",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_fever_present": {
+      "field": "fever",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_meningismus_present": {
+      "field": "meningismus",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_seizure_present": {
+      "field": "seizure",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_immunocompromised_present": {
+      "field": "immunocompromised",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_listeria_exposure_present": {
+      "field": "listeria_exposure",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_recent_neurosurgery_or_shunt_present": {
+      "field": "recent_neurosurgery_or_shunt",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_crowding_exposure_present": {
+      "field": "crowding_exposure",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_petechial_rash_present": {
+      "field": "petechial_rash",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_neutropenia_present": {
+      "field": "neutropenia",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_injection_drug_use_present": {
+      "field": "injection_drug_use",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_prosthetic_material_present": {
+      "field": "prosthetic_material",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_healthcare_associated_present": {
+      "field": "healthcare_associated",
+      "value": "present",
+      "mode": "boolean",
+      "negative_value": "absent"
+    },
+    "obs_fever_absent": {
+      "field": "fever",
+      "value": "absent",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_immunocompromised_absent": {
+      "field": "immunocompromised",
+      "value": "absent",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_age_band_adult": {
+      "field": "age_band",
+      "value": "adult",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_age_band_older_adult": {
+      "field": "age_band",
+      "value": "older_adult",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_age_band_neonate": {
+      "field": "age_band",
+      "value": "neonate",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_age_band_infant_child": {
+      "field": "age_band",
+      "value": "infant_child",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_gram_morphology_gram_positive_diplococci": {
+      "field": "csf_gram_morphology",
+      "value": "gram_positive_diplococci",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_gram_morphology_gram_negative_diplococci": {
+      "field": "csf_gram_morphology",
+      "value": "gram_negative_diplococci",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_gram_morphology_gram_positive_bacilli": {
+      "field": "csf_gram_morphology",
+      "value": "gram_positive_bacilli",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_gram_morphology_gram_negative_coccobacilli": {
+      "field": "csf_gram_morphology",
+      "value": "gram_negative_coccobacilli",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_gram_morphology_gram_negative_bacilli": {
+      "field": "csf_gram_morphology",
+      "value": "gram_negative_bacilli",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_gram_morphology_gram_positive_cocci_clusters": {
+      "field": "csf_gram_morphology",
+      "value": "gram_positive_cocci_clusters",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_gram_morphology_none_seen": {
+      "field": "csf_gram_morphology",
+      "value": "none_seen",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_infection_source_urinary": {
+      "field": "infection_source",
+      "value": "urinary",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_infection_source_intravascular_line": {
+      "field": "infection_source",
+      "value": "intravascular_line",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_infection_source_intraabdominal": {
+      "field": "infection_source",
+      "value": "intraabdominal",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_infection_source_skin_soft_tissue": {
+      "field": "infection_source",
+      "value": "skin_soft_tissue",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_infection_source_respiratory": {
+      "field": "infection_source",
+      "value": "respiratory",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_infection_source_unknown": {
+      "field": "infection_source",
+      "value": "unknown",
+      "mode": "categorical",
+      "negative_value": null
+    },
+    "obs_csf_gram_stain_requested": {
+      "field": "csf_gram_stain",
+      "value": "requested",
+      "mode": "request",
+      "negative_value": null
+    },
+    "obs_csf_culture_requested": {
+      "field": "csf_culture",
+      "value": "requested",
+      "mode": "request",
+      "negative_value": null
+    },
+    "obs_enteroviral_pcr_requested": {
+      "field": "enteroviral_pcr",
+      "value": "requested",
+      "mode": "request",
+      "negative_value": null
+    },
+    "obs_csf_glucose_requested": {
+      "field": "csf_glucose",
+      "value": "requested",
+      "mode": "request",
+      "negative_value": null
+    },
+    "obs_csf_protein_requested": {
+      "field": "csf_protein",
+      "value": "requested",
+      "mode": "request",
+      "negative_value": null
+    },
+    "obs_csf_lactate_requested": {
+      "field": "csf_lactate",
+      "value": "requested",
+      "mode": "request",
+      "negative_value": null
+    },
+    "obs_age_band_requested": {
+      "field": "age_band",
+      "value": "requested",
+      "mode": "request",
+      "negative_value": null
+    },
+    "obs_infection_source_requested": {
+      "field": "infection_source",
+      "value": "requested",
+      "mode": "request",
+      "negative_value": null
+    },
+    "obs_csf_culture_unavailable": {
+      "field": "csf_culture",
+      "value": "unavailable",
+      "mode": "unavailable",
+      "negative_value": null
+    }
+  }
+}

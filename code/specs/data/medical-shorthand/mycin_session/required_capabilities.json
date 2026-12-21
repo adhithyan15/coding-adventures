@@ -1,0 +1,21 @@
+{
+  "version": 1,
+  "package": "python/medical-shorthand/mycin-session",
+  "capabilities": [
+    {"category":"fs","action":"read","target":"*","justification":"Application binds explicit argv note, profile, source root, reader, bundle and executable paths; code identity reads its fixed implementation files. Pure domain/knowledge/therapy/engine receive injected inputs only."},
+    {"category":"fs","action":"list","target":"selected-session-cas","justification":"Inspect the selected private CAS inventory with fixed count/byte limits."},
+    {"category":"fs","action":"create","target":"*","justification":"Fresh argv-selected private session/corpus/showcase roots and owned replay scratch; existing outputs are not overwritten."},
+    {"category":"fs","action":"write","target":"*","justification":"Exclusive 0600 artifacts under selected 0700 output roots; no remote persistence."},
+    {"category":"fs","action":"delete","target":"owned-replay-scratch","justification":"TemporaryDirectory removes only invocation-owned scratch."},
+    {"category":"proc","action":"exec","target":"adj-lang-cli,adj-verify,python-supervisor,python-offline-replay","justification":"Hash-bound native CPU programs via bounded Runner and fixed showcase offline replay; no shell."},
+    {"category":"proc","action":"signal","target":"owned-native-child","justification":"Runner terminates only its owned child on bounded execution failure."},
+    {"category":"ffi","action":"load","target":"numpy,resource,mmap,selectors,seccomp","justification":"Optional local reader/checkpoint loading and existing native/offline supervision; replay imports no neural runtime."},
+    {"category":"ffi","action":"call","target":"numpy,resource,mmap,selectors,seccomp","justification":"Explicit local numerical inference, resource limits and Linux socket denial."},
+    {"category":"thread","action":"spawn","target":"local-numeric-workers","justification":"Optional local numeric inference workers."},
+    {"category":"env","action":"read","target":"*","justification":"Python/numeric runtime initialization; fixed child environments exclude model endpoints and credentials."},
+    {"category":"time","action":"read","target":"*","justification":"Native subprocess deadlines; clocks do not enter deterministic output."},
+    {"category":"rand","action":"read","target":"owned-scratch-names","justification":"Host temporary allocation only; synthetic composition selection uses explicit deterministic seeds."},
+    {"category":"stdout","action":"write","target":"*","justification":"CLI progress, questions and summaries for the local caller."}
+  ],
+  "justification":"Research application boundary, not an OS grant. Broad static targets reflect explicit dynamic argv selection; reusable pure layers accept narrow read/put/run callbacks. Generated scoped host interfaces and complete transitive/native effects analysis remain gaps. Training is delegated to the existing synthetic_reader application with its separate JAX capability declaration. No network/model download or hosted inference fallback."
+}

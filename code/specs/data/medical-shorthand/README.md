@@ -5,6 +5,11 @@ ADJ compiler, engine, explanation renderer and byte-citation verifier. Python
 validates and emits data; ADJ evaluates the rules. See the
 [specification](../../ADJ-MEDICAL-SHORTHAND.md).
 
+The bounded [MYCIN consultation](mycin_session/README.md) connects the compact
+reader to existing meningitis and bloodstream-infection rulebooks, grouped CPU
+follow-up questions, candidate coverage constraints and immutable offline replay.
+It is an unconfirmed research workflow; its clinical rules need review.
+
 The first case preserves a complaint, explicit denial, possible condition,
 question and family history. CPU rules derive clarification needs and leave a
 diagnosis query unresolved when only uncertain evidence exists. These are
