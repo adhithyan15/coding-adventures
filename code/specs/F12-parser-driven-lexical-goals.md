@@ -572,12 +572,27 @@ reads real modules. One PR each:
     lazy parse.
   - `compile-grammar-twig` refuses a grammar with the section: a Twig
     parser reads a pre-lexed token list.
-  - Seen in Go's random tests: with indirect left recursion, a memo entry
-    built inside a growing rule saw that rule's in-progress seed, so it
-    depends on when it was computed, not only on the tokens. Which entries
-    a re-read invalidates can then change the tree, whatever the
-    invalidation policy; every tree still derives from the grammar and
-    spells the source.
+  - Seeds of growing left-recursive rules (the Go engine grows seeds,
+    Warth-style; in Rust's a left-recursive call just fails). A hit on a
+    seed depends on the tokens the seed looked at, as TypeScript records:
+    Go marks each seed before every growth attempt and raises the caller's
+    mark to it. A growth attempt can also re-read a token inside its own
+    seed before something hits that seed; the seed cannot be recomputed in
+    place, so such a hit fails. (The first gap was found by the Go
+    security review, the second by the random test written for it. Each
+    let a stale tree through, such as `a(Y, Q)` for `a = … | Y Z`.)
+  - What a lazy parse now guarantees: a successful parse's leaves spell the
+    source, in order, and every node's children derive from its rule.
+    Random tests check both over indirect left recursion with gated first
+    calls. It does not guarantee the tree a token-slice parse of the final
+    tokens would give: with indirect left recursion, an entry built inside
+    a growing rule depends on when it was computed (in the token-slice
+    engine too), so which entries a re-read invalidates, or a stale seed
+    hit failing, can change the outcome. Without re-reads the result is
+    byte-identical to the token-slice parse.
+  - The frame budget charges a lazy rule level `2 × weight + 1` (lazy
+    matching has about twice the frames per element), so a lazy parse at
+    `HardMaxFrames` fits the same 64 MB stack as a token-slice parse.
 - Grammar-only changes do not trigger consumer package builds in CI
   (build-tool maps `code/grammars/**` to no package), so each T3 step runs
   the consumers' tests explicitly and lists them in its PR.

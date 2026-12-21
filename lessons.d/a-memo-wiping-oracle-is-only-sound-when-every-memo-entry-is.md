@@ -14,7 +14,15 @@ depends on when it was computed, not only on the tokens; dropping it changes
 the result even in a correct engine.
 
 Before trusting a mismatch against such an oracle, re-run the same input on
-the unmutated code. Restrict random grammars to ones without indirect left
-recursion, or record that the oracle does not cover them, and write a
-hand-designed witness for the guard instead (the Go `noteHit` control is
-caught by `TestRelexAMemoHitRaisesTheCallersExaminedMark`).
+the unmutated code, and write a hand-designed witness for the guard (the Go
+`noteHit` control is caught by `TestRelexAMemoHitRaisesTheCallersExaminedMark`).
+
+But do not drop those grammars from random testing: that is where the real
+bug was. Having excused indirect left recursion from the memo oracle, the
+port ran no oracle on it at all, and the security review then found the
+precise memo accepting non-derivable trees there (a stale entry built on a
+growing seed). The oracles that do not depend on memo semantics (the tree
+spells the source; every node derives from its rule) stay sound for every
+grammar. Run them on exactly the grammars the other oracle cannot cover:
+`TestRelexIndirectLeftRecursionKeepsEveryTreeDerivable` found a second
+stale-seed path within seconds of being written.
