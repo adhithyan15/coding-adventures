@@ -82,6 +82,43 @@ term       = NUMBER | NAME | LPAREN expression RPAREN ;
 - lowercase names reference other grammar rules (can be recursive)
 - `|` for alternation, `{ }` for repetition, `[ ]` for optional, `( )` for grouping
 
+### The `relex:` section (F12)
+
+Some tokens cannot be read without knowing where the parser is: in
+ECMAScript, `/` starts a regular expression where an expression may begin
+and is division everywhere else. The lexer guesses; a `relex:` section tells
+the parser how to correct a wrong guess
+([F12](../../../specs/F12-parser-driven-lexical-goals.md)):
+
+```
+relex:
+  SLASH  from REGEX                 in mode div
+  REGEX  from SLASH | SLASH_EQUALS  in mode default
+
+expr = term { SLASH term } ;
+```
+
+"When the grammar expects `SLASH` and finds a `REGEX`, lex that token again
+in lexer mode `div`." Modes are the `.tokens` file's pattern groups (or
+`default`). The section starts at a line that is exactly `relex:` and runs
+over the indented, blank and comment lines after it; its lines are blanked
+before the rules are read, so line numbers stay right.
+
+- `parse_parser_grammar` puts the rules in `ParserGrammar.relex` (a list of
+  `RelexRule(target, sources, mode, line_number)`); it is `None` when the
+  file has no section, so every other grammar is unchanged.
+- Refused, with the same messages as the TypeScript, Rust and Go ports:
+  malformed lines, a second section, a target among its sources, `EOF` or
+  `LEX_ERROR` in a rule, a `(target, source)` pair declared twice, more than
+  4096 rules, 64 sources or 4096 characters per line.
+- `validate_parser_grammar(g, token_names)` reports relex terminals missing
+  from `token_names`; `cross_validate` also reports modes that are neither
+  `default` nor a group of the `.tokens` file.
+- `compile_parser_grammar` emits `relex=[...]` only for a grammar that has
+  the section, so compiled copies of every other grammar are byte-identical.
+- Only a parser that pulls tokens lazily (`GrammarParser.with_lexer` in the
+  `parser` package) applies the rules.
+
 ## Installation
 
 ```bash

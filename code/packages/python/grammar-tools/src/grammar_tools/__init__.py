@@ -34,6 +34,13 @@ from grammar_tools.parser_grammar import (
     parse_parser_grammar,
     validate_parser_grammar,
 )
+from grammar_tools.relex import (
+    MAX_RELEX_FROM,
+    MAX_RELEX_LINE,
+    MAX_RELEX_RULES,
+    RelexRule,
+    extract_relex_section,
+)
 from grammar_tools.token_grammar import (
     ModeTransition,
     PatternGroup,
@@ -76,6 +83,12 @@ __all__ = [
     "ParserGrammarError",
     "parse_parser_grammar",
     "validate_parser_grammar",
+    # F12 relex rules
+    "MAX_RELEX_FROM",
+    "MAX_RELEX_LINE",
+    "MAX_RELEX_RULES",
+    "RelexRule",
+    "extract_relex_section",
     # Cross-validation
     "cross_validate",
 ]

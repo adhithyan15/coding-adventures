@@ -81,6 +81,7 @@ from grammar_tools.parser_grammar import (
     SeparatedRepetition,
     Sequence,
 )
+from grammar_tools.relex import RelexRule
 from grammar_tools.token_grammar import PatternGroup, TokenDefinition, TokenGrammar
 
 # ---------------------------------------------------------------------------
@@ -379,6 +380,38 @@ def _compile_grammar_rule(rule: GrammarRule, indent: str) -> str:
     ])
 
 
+def _repr_str_tuple(values: tuple[str, ...]) -> str:
+    """Render a tuple of strings: ``('A',)`` or ``('A', 'B')``."""
+    return repr(tuple(_ensure_str(v) for v in values))
+
+
+def _ensure_str(value: str) -> str:
+    """Refuse anything but a plain ``str`` in generated source (a subclass
+    could override ``__repr__``)."""
+    if type(value) is not str:
+        raise TypeError(f"expected a str, got {type(value).__name__}")
+    return value
+
+
+def _compile_relex(rules: list[RelexRule], indent: str) -> str:
+    """Render F12 relex rules as a list literal of ``RelexRule`` calls.
+
+    The names were checked against strict patterns when the section was
+    parsed, but every string still goes through ``_repr_str``, so the
+    generated file never depends on that.
+    """
+    if not rules:
+        return "[]"
+    i1 = indent + _I
+    items = "\n".join(
+        f"{i1}RelexRule(target={_repr_str(r.target)}, "
+        f"sources={_repr_str_tuple(r.sources)}, "
+        f"mode={_repr_str(r.mode)}, line_number={r.line_number!r}),"
+        for r in rules
+    )
+    return f"[\n{items}\n{indent}]"
+
+
 def compile_parser_grammar(grammar: ParserGrammar, source_file: str = "") -> str:
     """Generate Python source code that embeds *grammar* as a ``ParserGrammar``.
 
@@ -408,12 +441,20 @@ def compile_parser_grammar(grammar: ParserGrammar, source_file: str = "") -> str
     else:
         rules_src = "[]"
 
-    body = "\n".join([
+    # F12: the relex rules, only for a grammar that has the section, so the
+    # output for every other grammar is unchanged byte for byte (no extra
+    # field, no extra import). An empty section stays an empty list.
+    body_lines = [
         "PARSER_GRAMMAR = ParserGrammar(",
         f"{i1}version={grammar.version!r},",
         f"{i1}rules={rules_src},",
-        ")",
-    ])
+    ]
+    relex_import = ""
+    if grammar.relex is not None:
+        body_lines.append(f"{i1}relex={_compile_relex(grammar.relex, i1)},")
+        relex_import = "from grammar_tools.relex import RelexRule\n"
+    body_lines.append(")")
+    body = "\n".join(body_lines)
 
     return (
         "# AUTO-GENERATED FILE — DO NOT EDIT\n"
@@ -440,6 +481,7 @@ def compile_parser_grammar(grammar: ParserGrammar, source_file: str = "") -> str
         "    SeparatedRepetition,\n"
         "    Sequence,\n"
         ")\n"
+        f"{relex_import}"
         "\n"
         "# fmt: off  # noqa: E501 — generated code may have long lines\n"
         "\n"
