@@ -13,15 +13,16 @@ import (
 )
 
 var (
-	ErrNilStore        = errors.New("LSM merge passes: nil store")
-	ErrInvalidLimits   = errors.New("LSM merge passes: invalid limits")
-	ErrInvalidID       = errors.New("LSM merge passes: zero or duplicate original run ID")
-	ErrBatchBudget     = errors.New("LSM merge passes: scheduled batch count exceeds budget")
-	ErrEntryBudget     = errors.New("LSM merge passes: aggregate entry budget exceeded")
-	ErrOutputBudget    = errors.New("LSM merge passes: aggregate output byte budget exceeded")
-	ErrTemporaryRuns   = errors.New("LSM merge passes: live temporary run budget exceeded")
-	ErrTemporaryBytes  = errors.New("LSM merge passes: live temporary byte budget exceeded")
-	ErrCounterOverflow = errors.New("LSM merge passes: aggregate counter overflow")
+	ErrNilStore         = errors.New("LSM merge passes: nil store")
+	ErrNilBatchExecutor = errors.New("LSM merge passes: nil batch executor")
+	ErrInvalidLimits    = errors.New("LSM merge passes: invalid limits")
+	ErrInvalidID        = errors.New("LSM merge passes: zero or duplicate original run ID")
+	ErrBatchBudget      = errors.New("LSM merge passes: scheduled batch count exceeds budget")
+	ErrEntryBudget      = errors.New("LSM merge passes: aggregate entry budget exceeded")
+	ErrOutputBudget     = errors.New("LSM merge passes: aggregate output byte budget exceeded")
+	ErrTemporaryRuns    = errors.New("LSM merge passes: live temporary run budget exceeded")
+	ErrTemporaryBytes   = errors.New("LSM merge passes: live temporary byte budget exceeded")
+	ErrCounterOverflow  = errors.New("LSM merge passes: aggregate counter overflow")
 )
 
 // Limits separate cumulative merge work from concurrent temporary space.
@@ -38,7 +39,7 @@ type Limits struct {
 	MaxLiveTemporaryBytes uint64
 }
 
-// CleanupFailure records one exact-ID removal refusal.
+// CleanupFailure records an attempted reader/writer close or exact-ID removal refusal.
 type CleanupFailure struct {
 	Kind batch.CleanupKind
 	ID   runstore.ID
@@ -73,13 +74,23 @@ type Result struct {
 
 type ownedRun struct{ bytes uint64 }
 
-// Execute composes the complete stable schedule. It validates caller IDs and
-// preflights the exact number of scheduled batches against both this call's
-// budget and Store's remaining Begin quota before allocating pass outputs or
-// invoking a backend. Only sealed outputs created during this call are owned.
+// Execute composes the complete stable schedule with the qualified one-batch
+// executor. It validates caller IDs and preflights the exact number of batches
+// before allocating pass outputs or invoking a backend.
 func Execute(store *runstore.Store, originalIDs []runstore.ID, limits Limits) (Result, error) {
+	return executeWithBatch(store, originalIDs, limits, batch.Execute)
+}
+
+type batchExecutor func(*runstore.Store, []runstore.ID, batch.Limits) (batch.Receipt, error)
+
+// executeWithBatch keeps batch execution explicit and replaceable in contract
+// tests so inconsistent lower receipts cannot silently widen cleanup authority.
+func executeWithBatch(store *runstore.Store, originalIDs []runstore.ID, limits Limits, runBatch batchExecutor) (Result, error) {
 	if store == nil {
 		return Result{}, ErrNilStore
+	}
+	if runBatch == nil {
+		return Result{}, ErrNilBatchExecutor
 	}
 	if err := validateLimits(limits); err != nil || limits.FanIn > uint64(maxInt()) {
 		return Result{}, ErrInvalidLimits
@@ -151,7 +162,7 @@ func Execute(store *runstore.Store, originalIDs []runstore.ID, limits Limits) (R
 			if liveTemporaryBytes > limits.MaxLiveTemporaryBytes || maxRun > limits.MaxLiveTemporaryBytes-liveTemporaryBytes {
 				return fail(ErrTemporaryBytes)
 			}
-			receipt, batchErr := batch.Execute(store, group, batch.Limits{
+			receipt, batchErr := runBatch(store, group, batch.Limits{
 				MaxFanIn: int(limits.FanIn), MaxRetainedHeadBytes: limits.MaxRetainedHeadBytes,
 			})
 			result.Batches = append(result.Batches, BatchRecord{PassIndex: passIndex, BatchIndex: batchIndex,
@@ -172,12 +183,15 @@ func Execute(store *runstore.Store, originalIDs []runstore.ID, limits Limits) (R
 				}
 				return fail(batchErr)
 			}
-			if receipt.Phase != batch.PhaseOutputSealed || !receipt.OutputRun.Sealed {
+			outputID, outputBytes, sealed := sealedOutput(receipt)
+			if !sealed {
+				if cleanupID, confirmed := confirmedCreatedID(receipt, issued, ids); confirmed {
+					owned[cleanupID] = ownedRun{}
+				} else if isUnresolvedAttempt(receipt.OutputAttempt) {
+					result.Unresolved = append(result.Unresolved, receipt.OutputAttempt)
+				}
 				return fail(runstore.ErrRunUnsealed)
 			}
-			// Batch's sealed receipt ties this exact ID to its CreateCreated attempt.
-			outputID := receipt.OutputRun.ID
-			outputBytes := receipt.OutputRun.Run.FileBytes
 			nextEntries, nextBytes, countersOK := addCounters(result.Entries, receipt.EntryCount, result.OutputBytes, outputBytes)
 			owned[outputID] = ownedRun{bytes: outputBytes}
 			if !countersOK {
@@ -207,7 +221,7 @@ func Execute(store *runstore.Store, originalIDs []runstore.ID, limits Limits) (R
 				triedRemove[inputID] = struct{}{}
 				if removeErr := store.Remove(inputID); removeErr != nil {
 					failedRemove[inputID] = struct{}{}
-					result.Cleanup = append(result.Cleanup, CleanupFailure{ID: inputID, Err: removeErr})
+					result.Cleanup = append(result.Cleanup, CleanupFailure{Kind: batch.CleanupRemoveOutput, ID: inputID, Err: removeErr})
 				} else {
 					liveTemporaryBytes -= owned[inputID].bytes
 					delete(owned, inputID)
@@ -231,9 +245,40 @@ func validateLimits(limits Limits) error {
 	return nil
 }
 
-// scheduledBatchCount cannot overflow: each successive pass has at most half
-// as many outputs as the preceding one, so the total is strictly below twice
-// the original input count. Execute bounds that count by maxInt before calling.
+// sealedOutput admits only a sealed ID that matches its CreateCreated attempt.
+// A run receipt ID on its own never grants pass ownership or removal authority.
+func sealedOutput(receipt batch.Receipt) (runstore.ID, uint64, bool) {
+	attempt := receipt.OutputAttempt
+	if receipt.Phase != batch.PhaseOutputSealed || !receipt.OutputRun.Sealed ||
+		attempt.ID == 0 || attempt.Outcome != runstore.CreateCreated || receipt.OutputRun.ID != attempt.ID {
+		return 0, 0, false
+	}
+	return attempt.ID, receipt.OutputRun.Run.FileBytes, true
+}
+
+// confirmedCreatedID grants cleanup only to a newly issued CreateCreated ID.
+// The pre-operation high-water mark excludes every original caller identity.
+func confirmedCreatedID(receipt batch.Receipt, issued uint64, originalIDs []runstore.ID) (runstore.ID, bool) {
+	attempt := receipt.OutputAttempt
+	if attempt.ID == 0 || attempt.Outcome != runstore.CreateCreated || uint64(attempt.ID) <= issued {
+		return 0, false
+	}
+	for _, original := range originalIDs {
+		if original == attempt.ID {
+			return 0, false
+		}
+	}
+	return attempt.ID, true
+}
+
+func isUnresolvedAttempt(attempt runstore.Attempt) bool {
+	return attempt.ID != 0 && attempt.Outcome != runstore.CreateCreated && attempt.Outcome != runstore.CreateNoEffect
+}
+
+// scheduledBatchCount cannot overflow: each pass uses ceil(input/fanIn), so
+// with fanIn >= 2, pass outputs form a geometric series with a rounding term
+// bounded by the number of passes. The total stays below twice the input count.
+// Execute first bounds input count by platform MaxInt, making that sum fit uint64.
 func scheduledBatchCount(plan schedule.Schedule) uint64 {
 	var total uint64
 	for index := uint64(0); index < plan.PassCount(); index++ {

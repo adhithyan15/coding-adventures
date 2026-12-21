@@ -355,7 +355,7 @@ func TestExecuteIntermediateCleanupFailureIsRetained(t *testing.T) {
 	ids := []runstore.ID{makeRun(t, store, nil), makeRun(t, store, nil), makeRun(t, store, nil)}
 	backend.removeErrors[4] = []error{errRemove}
 	result, err := Execute(store, ids, mergeLimits(2))
-	if err != nil || !reflect.DeepEqual(result.RetryIDs, []runstore.ID{4}) {
+	if err != nil || !reflect.DeepEqual(result.RetryIDs, []runstore.ID{4}) || len(result.Cleanup) != 1 || result.Cleanup[0].Kind != batch.CleanupRemoveOutput {
 		t.Fatalf("result=%+v err=%v", result, err)
 	}
 	if backend.files[4] == nil {
@@ -643,5 +643,76 @@ func TestExecuteCarriesBatchHandleCleanupEvidence(t *testing.T) {
 		if backend.files[id] == nil {
 			t.Fatalf("original %d removed", id)
 		}
+	}
+}
+
+func TestOutputReceiptAdmissionUsesOnlyNewCreatedAttemptID(t *testing.T) {
+	valid := batch.Receipt{Phase: batch.PhaseOutputSealed, OutputAttempt: runstore.Attempt{ID: 3, Outcome: runstore.CreateCreated}, OutputRun: runstore.RunReceipt{ID: 3, Sealed: true}}
+	if id, _, ok := sealedOutput(valid); !ok || id != 3 {
+		t.Fatalf("valid output id=%d ok=%v", id, ok)
+	}
+	bad := valid
+	bad.OutputRun.ID = 4
+	if id, _, ok := sealedOutput(bad); ok {
+		t.Fatalf("mismatched output id %d admitted", id)
+	}
+	bad = valid
+	bad.OutputAttempt.Outcome = runstore.CreateUnknown
+	if id, _, ok := sealedOutput(bad); ok {
+		t.Fatalf("uncertain output id %d admitted", id)
+	}
+	if id, ok := confirmedCreatedID(valid, 2, []runstore.ID{1, 2}); !ok || id != 3 {
+		t.Fatalf("cleanup ID=%d ok=%v", id, ok)
+	}
+	for _, receipt := range []batch.Receipt{
+		{OutputAttempt: runstore.Attempt{ID: 0, Outcome: runstore.CreateCreated}},
+		{OutputAttempt: runstore.Attempt{ID: 3, Outcome: runstore.CreateUnknown}},
+		{OutputAttempt: runstore.Attempt{ID: 3, Outcome: runstore.CreateNoEffect}},
+	} {
+		if id, ok := confirmedCreatedID(receipt, 2, []runstore.ID{1, 2}); ok {
+			t.Fatalf("unconfirmed cleanup ID %d", id)
+		}
+	}
+	if id, ok := confirmedCreatedID(valid, 2, []runstore.ID{1, 3}); ok {
+		t.Fatalf("original ID %d authorized cleanup", id)
+	}
+	if !isUnresolvedAttempt(runstore.Attempt{ID: 9, Outcome: runstore.CreateOutcome(91)}) || isUnresolvedAttempt(runstore.Attempt{ID: 9, Outcome: runstore.CreateNoEffect}) || isUnresolvedAttempt(runstore.Attempt{ID: 9, Outcome: runstore.CreateCreated}) {
+		t.Fatal("attempt classification mismatch")
+	}
+}
+
+func TestExecuteMalformedBatchReceiptsCannotWidenCleanupAuthority(t *testing.T) {
+	backend := newMemoryBackend()
+	store := makeStore(t, backend)
+	ids := []runstore.ID{makeRun(t, store, nil), makeRun(t, store, nil)}
+	fake := func(_ *runstore.Store, _ []runstore.ID, _ batch.Limits) (batch.Receipt, error) {
+		return batch.Receipt{Phase: batch.PhaseOutputSealed,
+			OutputAttempt: runstore.Attempt{ID: 3, Outcome: runstore.CreateCreated},
+			OutputRun:     runstore.RunReceipt{ID: ids[0], Sealed: true}}, nil
+	}
+	result, err := executeWithBatch(store, ids, mergeLimits(2), fake)
+	if !errors.Is(err, runstore.ErrRunUnsealed) || !reflect.DeepEqual(result.RetryIDs, []runstore.ID{3}) {
+		t.Fatalf("mismatch result=%+v err=%v", result, err)
+	}
+	if len(backend.removeCalls) != 0 {
+		t.Fatalf("executor used run receipt ID for cleanup: %v", backend.removeCalls)
+	}
+	for _, id := range ids {
+		if backend.files[id] == nil {
+			t.Fatalf("original %d removed", id)
+		}
+	}
+
+	unknown := func(_ *runstore.Store, _ []runstore.ID, _ batch.Limits) (batch.Receipt, error) {
+		return batch.Receipt{Phase: batch.PhaseOutputSealed,
+			OutputAttempt: runstore.Attempt{ID: 3, Outcome: runstore.CreateUnknown},
+			OutputRun:     runstore.RunReceipt{ID: 3, Sealed: true}}, nil
+	}
+	result, err = executeWithBatch(store, ids, mergeLimits(2), unknown)
+	if !errors.Is(err, runstore.ErrRunUnsealed) || len(result.Unresolved) != 1 || len(backend.removeCalls) != 0 {
+		t.Fatalf("unknown result=%+v err=%v removes=%v", result, err, backend.removeCalls)
+	}
+	if _, err := executeWithBatch(store, ids, mergeLimits(2), nil); !errors.Is(err, ErrNilBatchExecutor) {
+		t.Fatalf("nil batch executor: %v", err)
 	}
 }
