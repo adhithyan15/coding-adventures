@@ -106,13 +106,20 @@ class R1R2WhatIsACrateWithTests(TreeTest):
                 tree.write(f"{crate}/src/lib.rs", f"{attribute}\nasync fn t() {{}}\n")
                 self.assertIn(crate, {f.crate_dir for f in policy.scan(tree.root)})
 
-    def test_cfg_test_and_test_case_alone_are_not_tests(self) -> None:
+    def test_cfg_test_alone_is_not_tests(self) -> None:
         crate = self.tree.crate()
-        self.tree.write(
-            f"{crate}/src/lib.rs",
-            "#[cfg(test)]\nmod t {}\n#[test_case(1)]\nfn tc(_: u8) {}\n#[rstest]\nfn r() {}\n",
-        )
+        self.tree.write(f"{crate}/src/lib.rs", "#[cfg(test)]\nmod t {}\n#[testing]\nfn x() {}\n")
         self.assertClean(crate)
+
+    def test_test_generating_macros_count_as_tests(self) -> None:
+        # rstest and test-case generate the `#[test]` fn themselves.
+        for attribute in ("#[rstest]", "#[test_case(1)]", "#[wasm_bindgen_test]"):
+            with self.subTest(attribute=attribute):
+                tree = Tree()
+                self.addCleanup(tree.close)
+                crate = tree.crate()
+                tree.write(f"{crate}/src/lib.rs", f"{attribute}\nfn t() {{}}\n")
+                self.assertIn(crate, {f.crate_dir for f in policy.scan(tree.root)})
 
     def test_build_output_is_not_searched(self) -> None:
         crate = self.tree.crate()
@@ -195,13 +202,95 @@ class R3R4DoesABuildRunTheseTests(TreeTest):
         self.assertFalse(self.runs("cargo test -p fo\n"))
 
     def test_starlark_rust_rules_count(self) -> None:
-        for rule in ("library-rules/rust_library.star", "program-rules/rust_binary.star"):
+        for rule, call in (
+            ("library-rules/rust_library.star", "rust_library"),
+            ("program-rules/rust_binary.star", "rust_binary"),
+        ):
             with self.subTest(rule=rule):
-                build = f'load("code/packages/starlark/{rule}", "r")\n'
+                build = (
+                    f'# comment\n\nload("code/packages/starlark/{rule}", "{call}")\n'
+                    f'_targets = [\n    {call}(\n        name = "foo",\n    ),\n]\n'
+                )
                 self.assertTrue(self.runs(build))
 
-    def test_other_starlark_rules_do_not_count(self) -> None:
+    def test_starlark_without_a_rust_rule_call_does_not_count(self) -> None:
+        # Loading the rule is not calling it.
+        rust = 'load("code/packages/starlark/library-rules/rust_library.star", "rust_library")\n'
+        self.assertFalse(self.runs(rust + 'go_library(name = "foo")\n'))
         self.assertFalse(self.runs('load("code/packages/starlark/library-rules/go_library.star", "g")\n'))
+
+    def test_starlark_is_never_also_read_as_shell(self) -> None:
+        # The build tool evaluates this as Starlark; a `cargo test` string in
+        # it never runs.
+        self.assertFalse(self.runs('load("x.star", "go_library")\ncmd = "cargo test"\n'))
+
+    def test_a_shell_build_with_a_stray_load_line_is_shell(self) -> None:
+        # The first real line decides, as in the build tool's IsStarlarkBuild.
+        self.assertFalse(self.runs("cargo build\nload(rust_library(\n"))
+
+    def test_review_bypasses_do_not_count(self) -> None:
+        # Each passed the first version of the gate (security review).
+        for build in (
+            "cargo build -p foo && cargo test -p bar\n",
+            "mkdir -p foo && cargo test -p bar\n",
+            "cargo test -p \"$PKG\"\n",
+            "cargo test -p=bar\n",
+            "cargo test \\\n  -p bar\n",
+            "cargo test -p bar -- -p foo\n",
+            "cargo test --no-run -p foo\n",
+            "cargo test --doc -p foo\n",
+            "cargo test --workspace --exclude foo\n",
+            "cargo test --manifest-path ../bar/Cargo.toml\n",
+            "cargo test --manifest-path=$M\n",
+            "cargo nextest list\n",
+            "cargo nextest archive --archive-file a.tar.zst\n",
+            "cargo llvm-cov report\n",
+            "echo cargo test\n",
+            "printf 'cargo test'\n",
+            "cargo test 'unclosed\n",
+        ):
+            with self.subTest(build=build):
+                self.assertFalse(self.runs(build))
+
+    def test_statement_forms_that_count(self) -> None:
+        for build in (
+            "set -e; cargo test -p foo\n",
+            "cargo build -p foo && cargo test -p foo\n",
+            "RUST_BACKTRACE=1 cargo test\n",
+            "if cargo test; then echo ok; fi\n",
+            "cargo test \\\n  -p foo\n",
+            "cargo test -p foo -- --nocapture\n",
+            "cargo test --manifest-path Cargo.toml\n",
+            "cargo test --manifest-path=./Cargo.toml -p foo\n",
+            "cargo test --locked --manifest-path ../Cargo.toml -p foo\n",
+            "cargo llvm-cov nextest -p foo\n",
+        ):
+            with self.subTest(build=build):
+                self.assertTrue(self.runs(build))
+
+    def test_arguments_after_double_dash_are_not_cargos(self) -> None:
+        self.assertEqual(
+            policy.statement_runs_tests_of(["cargo", "test", "-p", "bar", "--", "-p", "foo"], "foo"),
+            "bar",
+        )
+
+    def test_only_build_files_the_build_tool_runs_count(self) -> None:
+        crate = self.tree.crate(integration_test=True)
+        for ignored in ("BUILD_disabled", "BUILD.bak", "BUILD_old"):
+            self.tree.write(f"{crate}/{ignored}", "cargo test -p foo\n")
+        self.assertCaught(crate)
+        for name in ("BUILD_linux", "BUILD_mac", "BUILD_mac_and_linux"):
+            with self.subTest(name=name):
+                tree = Tree()
+                self.addCleanup(tree.close)
+                other = tree.crate(integration_test=True)
+                tree.write(f"{other}/{name}", "cargo test -p foo\n")
+                self.assertNotIn(other, {f.crate_dir for f in policy.scan(tree.root)})
+
+    def test_echoed_script_name_is_not_followed(self) -> None:
+        crate = self.tree.crate(build="echo tools/t.sh\n", integration_test=True)
+        self.tree.write(f"{crate}/tools/t.sh", "cargo test\n")
+        self.assertCaught(crate)
 
     def test_a_platform_build_file_is_enough(self) -> None:
         crate = self.tree.crate(build='echo "SKIP: Windows only"\n', integration_test=True)
@@ -240,6 +329,68 @@ class R3R4DoesABuildRunTheseTests(TreeTest):
         self.assertCaught(self.tree.crate(build="sh tools/absent.sh\n", integration_test=True))
 
 
+class Robustness(TreeTest):
+    """Hostile repository content: symlinks, devices, huge or odd files."""
+
+    def test_symlinked_build_outside_the_crate_is_not_read(self) -> None:
+        crate = self.tree.crate(build=None, integration_test=True)
+        outside = self.tree.write("elsewhere/BUILD", "cargo test -p foo\n")
+        (self.tree.root / crate / "BUILD").symlink_to(outside)
+        self.assertClean(crate)  # no BUILD the gate will read: out of scope
+        self.tree.write(f"{crate}/BUILD_windows", "cargo build\n")
+        self.assertCaught(crate)
+
+    def test_symlinked_source_to_a_device_is_not_read(self) -> None:
+        crate = self.tree.crate()
+        (self.tree.root / crate / "src" / "zero.rs").symlink_to("/dev/zero")
+        self.assertClean(crate)  # finishes, and the device is never read
+
+    def test_symlinked_tests_and_src_dirs_are_not_walked(self) -> None:
+        crate = self.tree.crate()
+        outside = self.tree.root / "elsewhere"
+        self.tree.write("elsewhere/t.rs", "#[test]\nfn t() {}\n")
+        (self.tree.root / crate / "tests").symlink_to(outside, target_is_directory=True)
+        self.assertClean(crate)
+
+    def test_symlinked_scan_root_is_not_walked(self) -> None:
+        self.tree.crate(base="real/rust", integration_test=True)
+        (self.tree.root / "code").mkdir()
+        (self.tree.root / "code/programs").symlink_to(
+            self.tree.root / "real", target_is_directory=True
+        )
+        self.assertEqual(policy.scan(self.tree.root), [])
+
+    def test_oversized_file_is_an_error_not_a_skip(self) -> None:
+        crate = self.tree.crate()
+        path = self.tree.root / crate / "src" / "big.rs"
+        with path.open("wb") as handle:
+            handle.truncate(policy.MAX_FILE_BYTES + 1)
+        with self.assertRaises(policy.PolicyError):
+            policy.scan(self.tree.root)
+
+    def test_non_utf8_cargo_toml_is_a_policy_error(self) -> None:
+        crate = self.tree.crate(integration_test=True)
+        (self.tree.root / crate / "Cargo.toml").write_bytes(b'[package]\nname = "\xff"\n')
+        with self.assertRaises(policy.PolicyError):
+            policy.scan(self.tree.root)
+
+    def test_dangling_symlink_is_ignored(self) -> None:
+        crate = self.tree.crate(integration_test=True)
+        (self.tree.root / crate / "src" / "gone.rs").symlink_to(self.tree.root / "nope.rs")
+        self.assertCaught(crate)
+
+    def test_blank_line_flood_is_linear(self) -> None:
+        import time
+
+        crate = self.tree.crate(build="\n" * 200_000 + "cargo build\n", integration_test=True)
+        started = time.monotonic()
+        self.assertCaught(crate)
+        self.assertLess(time.monotonic() - started, 5.0)
+
+    def test_missing_allowlist_is_a_policy_error(self) -> None:
+        self.assertEqual(policy.main(["check", "--root", str(self.tree.root)]), 2)
+
+
 ENTRY: dict[str, str] = {"crate": "code/packages/rust/foo", "reason": "r", "reference": "#1"}
 
 
@@ -272,6 +423,8 @@ class Ratchet(unittest.TestCase):
             "not json",
             "[]",
             '{"schema": 2, "entries": []}',
+            '{"schema": true, "entries": []}',
+            '{"schema": 1.0, "entries": []}',
             '{"schema": 1}',
             '{"schema": 1, "entries": ["x"]}',
             '{"schema": 1, "entries": [{"crate": "a", "reason": "r"}]}',
@@ -309,6 +462,33 @@ class BaseRef(unittest.TestCase):
         self.git("commit", "-q", "-m", "allowlist")
         base = policy.load_base_allowlist(self.tree.root, "HEAD")
         self.assertEqual(set(base), {ENTRY["crate"]})
+
+    def test_unreadable_base_blob_is_an_error_not_absence(self) -> None:
+        # A blobless CI checkout whose lazy fetch fails looks like this: the
+        # tree lists the allowlist, but its blob cannot be read.  That must
+        # not switch the growth check off (security review, CWE-636).
+        text = json.dumps({"schema": 1, "entries": [ENTRY]})
+        self.tree.write(policy.ALLOWLIST.as_posix(), text)
+        self.git("add", ".")
+        self.git("commit", "-q", "-m", "allowlist")
+        blob = subprocess.run(
+            ["git", "rev-parse", f"HEAD:{policy.ALLOWLIST.as_posix()}"],
+            cwd=self.tree.root, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        (self.tree.root / ".git" / "objects" / blob[:2] / blob[2:]).unlink()
+        with self.assertRaises(policy.PolicyError):
+            policy.load_base_allowlist(self.tree.root, "HEAD")
+
+    def test_unreadable_base_tree_is_an_error_not_absence(self) -> None:
+        # The commit resolves but its tree cannot be listed: "git failed" must
+        # not be mistaken for "the allowlist did not exist".
+        tree = subprocess.run(
+            ["git", "rev-parse", "HEAD^{tree}"],
+            cwd=self.tree.root, check=True, capture_output=True, text=True,
+        ).stdout.strip()
+        (self.tree.root / ".git" / "objects" / tree[:2] / tree[2:]).unlink()
+        with self.assertRaises(policy.PolicyError):
+            policy.load_base_allowlist(self.tree.root, "HEAD")
 
     def test_unknown_or_option_like_refs_are_errors(self) -> None:
         for ref in ("no-such-ref", "", "--output=/tmp/x", "-p", "HEAD main"):
