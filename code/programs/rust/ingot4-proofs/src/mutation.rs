@@ -39,6 +39,7 @@
 
 use crate::cpu::{self, inv_id, CpuSpecs, Cpus};
 use crate::cpu_dbg::{dbg_claim, dbg_cut};
+use crate::cpu_frame::{self, FrameSpecs};
 use crate::cpu_spec::{CpuParts, CPU_RST, MACHINE_SRC};
 use crate::{jobs, limits as block_limits, Blocks, Specs, CHIP};
 use coding_adventures_sha256::sha256_hex;
@@ -128,6 +129,29 @@ struct Target<'a> {
     deps: Vec<Dep>,
 }
 
+/// The CPU specifications a thread borrows: the boundary claims (`cpu.txt`) and the first-byte
+/// frame claims (`cpu-frame.txt`), each with its refinements.
+struct Cx<'a> {
+    cspecs: &'a CpuSpecs,
+    refs: &'a [Refinement<'a>; 2],
+    frame: &'a FrameSpecs,
+    frefs: &'a [Refinement<'a>; 2],
+}
+
+/// Build the owned CPU specifications and run `f` on a [`Cx`] over them.
+fn with_cx<R>(cpus: &Cpus, f: impl FnOnce(&Cx<'_>) -> R) -> Result<R, String> {
+    let cspecs = CpuSpecs::new(cpus)?;
+    let frame = FrameSpecs::new([&cspecs.w8, &cspecs.w12])?;
+    let refs = cspecs.refinements();
+    let frefs = frame.refinements([&cspecs.w8, &cspecs.w12]);
+    Ok(f(&Cx {
+        cspecs: &cspecs,
+        refs: &refs,
+        frame: &frame,
+        frefs: &frefs,
+    }))
+}
+
 /// Everything a thread needs to build its targets.
 struct World<'a> {
     blocks: &'a Blocks,
@@ -141,10 +165,10 @@ fn all_ports(net: &FlatNetlist) -> Vec<String> {
 fn build_targets<'a>(
     w: &'a World<'a>,
     specs: &'a Specs,
-    cspecs: &'a CpuSpecs,
-    refs: &'a [Refinement<'a>; 2],
+    cx: &'a Cx<'a>,
 ) -> Vec<Target<'a>> {
     let blocks = w.blocks;
+    let (cspecs, refs) = (cx.cspecs, cx.refs);
     let nets: [(&str, &FlatNetlist); 11] = [
         ("gate/ingot4/alu", &blocks.alu),
         ("gate/ingot4/decoder", &blocks.decoder),
@@ -215,13 +239,22 @@ fn build_targets<'a>(
             ClaimDetector::new(dbg_claim(width, dbg_spec), cpu::limits())
                 .on_prepared(Box::new(|m| dbg_cut(m))),
         );
+        // The first-byte frame claims come last: a mutant is credited to one of them only when
+        // no earlier claim kills it.
+        let fw = if width == 8 { &cx.frame.w8 } else { &cx.frame.w12 };
+        let frame_from = dets.len();
+        for j in cpu_frame::jobs_at(width, net, fw, &cx.frefs[k]) {
+            dets.push(ClaimDetector::new(j.claim, cpu::limits()));
+        }
+        let frame_at = dets.len() - 1;
         let layout_ir: Vec<usize> = parts.layout.ir.clone();
         let observed_flops: Vec<usize> = (0..net.flops.len())
             .filter(|f| !layout_ir.contains(f))
             .collect();
+        let _ = frame_from;
         let deps = vec![
             Dep {
-                det: dets.len() - 1,
+                det: frame_at - 3,
                 ports: vec!["dbg".to_string()],
                 flops: Vec::new(),
             },
@@ -233,6 +266,15 @@ fn build_targets<'a>(
                     .map(String::from)
                     .to_vec(),
                 flops: observed_flops,
+            },
+            Dep {
+                // The frame claim observes the same pins and compares every flop, `IR` and the
+                // phase flop included.
+                det: frame_at,
+                ports: ["rom_addr", "cy", "halted", "phase"]
+                    .map(String::from)
+                    .to_vec(),
+                flops: (0..net.flops.len()).collect(),
             },
         ];
         out.push(Target {
@@ -255,11 +297,6 @@ fn cpu_inv_claim<'a>(w: usize, parts: &'a CpuParts) -> Claim<'a> {
     Claim::invariant(&inv_id(w), MACHINE_SRC, &CPU_RST)
         .with_predicate(&parts.ptr)
         .into()
-}
-
-/// The refinements, in `cpu::WIDTHS` order, for the thread that owns them.
-fn refs_of(cspecs: &CpuSpecs) -> [Refinement<'_>; 2] {
-    cspecs.refinements()
 }
 
 fn context<'c, 'a>(t: &'c Target<'a>) -> JustifyCtx<'c, 'a> {
@@ -291,32 +328,33 @@ pub fn run_audit(
     let world = World { blocks, cpus };
     // The lists are pure functions of the netlists: the main thread builds them once.
     let probe_specs = Specs::default();
-    let probe_cspecs = CpuSpecs::new(cpus)?;
-    let probe_refs = refs_of(&probe_cspecs);
-    let probe = build_targets(&world, &probe_specs, &probe_cspecs, &probe_refs);
-    let lists: Vec<Vec<hw_proof::Mutant>> = probe
-        .iter()
-        .map(|t| hw_proof::sample(&mutants(t.net), mode.stride, mode.offset))
-        .collect();
-    let cones: Vec<Vec<bool>> = probe
-        .iter()
-        .map(|t| hw_proof::mutate::cone_cells(t.net))
-        .collect();
-    let infos: Vec<(String, String, usize, usize, Vec<String>, String)> = probe
-        .iter()
-        .map(|t| {
-            Ok((
-                t.name.clone(),
-                t.net.top.clone(),
-                t.net.cells.len(),
-                t.net.flops.len(),
-                t.dets.iter().map(|d| d.id().to_string()).collect(),
-                identity_of(t.net)?,
-            ))
-        })
-        .collect::<Result<_, String>>()?;
-    let nets: Vec<&FlatNetlist> = probe.iter().map(|t| t.net).collect();
-    drop(probe);
+    type Info = (String, String, usize, usize, Vec<String>, String);
+    let (lists, cones, infos): (Vec<Vec<hw_proof::Mutant>>, Vec<Vec<bool>>, Vec<Info>) =
+        with_cx(cpus, |cx| -> Result<_, String> {
+            let probe = build_targets(&world, &probe_specs, cx);
+            let lists = probe
+                .iter()
+                .map(|t| hw_proof::sample(&mutants(t.net), mode.stride, mode.offset))
+                .collect();
+            let cones = probe
+                .iter()
+                .map(|t| hw_proof::mutate::cone_cells(t.net))
+                .collect();
+            let infos = probe
+                .iter()
+                .map(|t| {
+                    Ok((
+                        t.name.clone(),
+                        t.net.top.clone(),
+                        t.net.cells.len(),
+                        t.net.flops.len(),
+                        t.dets.iter().map(|d| d.id().to_string()).collect(),
+                        identity_of(t.net)?,
+                    ))
+                })
+                .collect::<Result<Vec<Info>, String>>()?;
+            Ok((lists, cones, infos))
+        })??;
 
     let total_chunks: Vec<usize> = lists.iter().map(|l| l.len().div_ceil(CHUNK)).collect();
     let n_chunks: usize = total_chunks.iter().sum();
@@ -331,15 +369,8 @@ pub fn run_audit(
         for _ in 0..threads.max(1) {
             scope.spawn(|| {
                 let specs = Specs::default();
-                let cspecs = match CpuSpecs::new(cpus) {
-                    Ok(c) => c,
-                    Err(e) => {
-                        *failed.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
-                        return;
-                    }
-                };
-                let refs = refs_of(&cspecs);
-                let targets = build_targets(&world, &specs, &cspecs, &refs);
+                let run = with_cx(cpus, |cx| {
+                let targets = build_targets(&world, &specs, cx);
                 loop {
                     let c = next.fetch_add(1, Ordering::SeqCst);
                     if c >= n_chunks {
@@ -369,6 +400,10 @@ pub fn run_audit(
                         slots[t].lock().unwrap_or_else(|p| p.into_inner())[k] = Some(r);
                     }
                 }
+                });
+                if let Err(e) = run {
+                    *failed.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
+                }
             });
         }
     });
@@ -383,7 +418,6 @@ pub fn run_audit(
             .iter()
             .map(|r| r.clone().ok_or_else(|| "a mutant was not run".to_string()))
             .collect::<Result<_, String>>()?;
-        let _ = nets[t];
         reports.push(TargetReport {
             target: name,
             module,
@@ -494,13 +528,13 @@ fn yes(b: Option<bool>) -> &'static str {
 fn vacuity_rows(
     w: &World<'_>,
     specs: &Specs,
-    cspecs: &CpuSpecs,
-    refs: &[Refinement<'_>; 2],
+    cx: &Cx<'_>,
     out: &mut String,
     ok: &mut bool,
 ) -> Result<(), String> {
     let label = label_token(LABEL_VACUITY);
-    let targets = build_targets(w, specs, cspecs, refs);
+    let (cspecs, refs) = (cx.cspecs, cx.refs);
+    let targets = build_targets(w, specs, cx);
     // 1. Invariant and reset claims of the blocks: from the same job list `gen` runs.
     for j in jobs(w.blocks, specs) {
         let net = j.net;
@@ -534,31 +568,15 @@ fn vacuity_rows(
             );
         }
     }
-    // 2. The CPU: the invariant, the reset claims, the start set of the refinement.
+    // 2. The CPU: the invariants, the reset claims and the start sets of the refinements, of the
+    //    boundary claims and of the first-byte frame claims.
     for (k, width) in cpu::WIDTHS.into_iter().enumerate() {
-        let (net, parts) = if width == 8 {
-            (&w.cpus.w8, &cspecs.w8)
+        let (net, parts, fw) = if width == 8 {
+            (&w.cpus.w8, &cspecs.w8, &cx.frame.w8)
         } else {
-            (&w.cpus.w12, &cspecs.w12)
+            (&w.cpus.w12, &cspecs.w12, &cx.frame.w12)
         };
-        let inv = cpu_inv_claim(width, parts);
-        let v = hw_proof::invariant_vacuity(&inv, net, &cpu::limits(), WALK_CLOCKS, 0xC0DE)
-            .map_err(|e| format!("{}: {e}", inv.id()))?;
-        *ok &= v.passes();
-        let _ = writeln!(
-            out,
-            "vacuity inv {} satisfiable {} falsifiable {} rst {} reset-image {} walk {} distinct {} violations {} verdict {} label {label}",
-            inv.id(),
-            yes(v.satisfiable),
-            yes(v.falsifiable),
-            yes(v.rst_satisfiable),
-            yes(v.reset_image_holds),
-            v.walk_clocks,
-            v.walk_distinct,
-            v.walk_violations,
-            if v.passes() { "pass" } else { "FAIL" },
-        );
-        let all = cpu::jobs_at(
+        let mut all = cpu::jobs_at(
             width,
             net,
             (
@@ -568,12 +586,30 @@ fn vacuity_rows(
             parts,
             &refs[k],
         );
+        all.extend(cpu_frame::jobs_at(width, net, fw, &cx.frefs[k]));
         for j in all {
             if !std::ptr::eq(j.net, net) {
                 continue;
             }
             let id = j.claim.id().to_string();
             match j.claim.kind() {
+                hw_proof::Kind::Invariant => {
+                    let v = hw_proof::invariant_vacuity(&j.claim, net, &cpu::limits(), WALK_CLOCKS, 0xC0DE)
+                        .map_err(|e| format!("{id}: {e}"))?;
+                    *ok &= v.passes();
+                    let _ = writeln!(
+                        out,
+                        "vacuity inv {id} satisfiable {} falsifiable {} rst {} reset-image {} walk {} distinct {} violations {} verdict {} label {label}",
+                        yes(v.satisfiable),
+                        yes(v.falsifiable),
+                        yes(v.rst_satisfiable),
+                        yes(v.reset_image_holds),
+                        v.walk_clocks,
+                        v.walk_distinct,
+                        v.walk_violations,
+                        if v.passes() { "pass" } else { "FAIL" },
+                    );
+                }
                 hw_proof::Kind::Refine | hw_proof::Kind::ResetSecondForm => {
                     let ws = hw_proof::start_set(&j.claim, net, &cpu::limits())
                         .map_err(|e| format!("{id}: {e}"))?;
@@ -664,13 +700,11 @@ pub fn audit(mode: Mode, threads: usize) -> Result<Audit, String> {
         text.push_str(&r.render(label));
     }
     let specs = Specs::default();
-    let cspecs = CpuSpecs::new(&cpus)?;
-    let refs = refs_of(&cspecs);
     let world = World {
         blocks: &blocks,
         cpus: &cpus,
     };
-    vacuity_rows(&world, &specs, &cspecs, &refs, &mut text, &mut ok)?;
+    with_cx(&cpus, |cx| vacuity_rows(&world, &specs, cx, &mut text, &mut ok))??;
     let _ = writeln!(text, "end {}", sha256_hex(text.as_bytes()));
     Ok(Audit { text, ok, reports })
 }

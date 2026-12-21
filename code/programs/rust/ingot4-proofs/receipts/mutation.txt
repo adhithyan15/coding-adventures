@@ -1,0 +1,1154 @@
+hw-adequacy 1
+chip ingot4
+spec VER18-7.6
+mode full stride 1 offset 0 lockstep-clocks 20000 walk-clocks 4096
+mutation gate/ingot4/alu module ingot4_alu netlist hnlf-sha256:3ef976c38ec377450d562f251ef1f0beaf3bdc78b1a5e6a42610053a89500b02 cells 109 flops 0 claims gate/ingot4/alu mutants 977 killed 967 equivalent 10 unknown 0 gaps 0 table 7dee8e28397fa7bbe8f7e23ed330b9d53a41999b8dd42753ef01f770c595827f label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/alu gate/ingot4/alu killed 967 enumerated 967 sampled 0 sat 0
+equivalent gate/ingot4/alu c0/in0-const1 form exhaustive detail patterns=8192
+equivalent gate/ingot4/alu c0/in1-const1 form exhaustive detail patterns=8192
+equivalent gate/ingot4/alu c2/in0-const1 form exhaustive detail patterns=8192
+equivalent gate/ingot4/alu c6/in1-const1 form exhaustive detail patterns=8192
+equivalent gate/ingot4/alu c14/in1-const1 form exhaustive detail patterns=8192
+equivalent gate/ingot4/alu c27/in0-const1 form exhaustive detail patterns=8192
+equivalent gate/ingot4/alu c31/in0-const1 form exhaustive detail patterns=8192
+equivalent gate/ingot4/alu c31/in3-const1 form exhaustive detail patterns=8192
+equivalent gate/ingot4/alu c77/in1-const1 form exhaustive detail patterns=8192
+equivalent gate/ingot4/alu c98/in0-const1 form exhaustive detail patterns=8192
+mutation gate/ingot4/decoder module ingot4_decoder netlist hnlf-sha256:520892ace0f8ccfcd07dc9c1f3f2f2da90a463c9fc81880fcfad0e1510f36d3a cells 78 flops 0 claims gate/ingot4/decoder mutants 828 killed 821 equivalent 7 unknown 0 gaps 0 table aa9049a0c1e76365f1e6e3b52a2d257098839f5be2dd5cbabeed59faeabadff6 label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/decoder gate/ingot4/decoder killed 821 enumerated 821 sampled 0 sat 0
+equivalent gate/ingot4/decoder c10/in1-const1 form exhaustive detail patterns=512
+equivalent gate/ingot4/decoder c22/in0-const1 form exhaustive detail patterns=512
+equivalent gate/ingot4/decoder c22/in1-const1 form exhaustive detail patterns=512
+equivalent gate/ingot4/decoder c26/in0-const1 form exhaustive detail patterns=512
+equivalent gate/ingot4/decoder c29/in0-const1 form exhaustive detail patterns=512
+equivalent gate/ingot4/decoder c31/in0-const1 form exhaustive detail patterns=512
+equivalent gate/ingot4/decoder c41/in0-const1 form exhaustive detail patterns=512
+mutation gate/ingot4/jcn-condition module ingot4_jcn_taken netlist hnlf-sha256:7b7da9375e6e2acbfe67b312028393818d9154b5b962ca2d2e91e8b7d62e9a38 cells 5 flops 0 claims gate/ingot4/jcn-condition mutants 44 killed 44 equivalent 0 unknown 0 gaps 0 table a1626f8481435d1400cd709044be362c99bc85f7e54d50152419dc639b421393 label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/jcn-condition gate/ingot4/jcn-condition killed 44 enumerated 44 sampled 0 sat 0
+mutation gate/ingot4/pc-w8 module ingot4_pc_w8 netlist hnlf-sha256:fdc2022de3034bbcde6d06984cb0cf52f2864d7dc6c8e4b4a2ce6565efd61d53 cells 23 flops 8 claims gate/ingot4/pc-w8,gate/ingot4/pc-w8/reset mutants 256 killed 256 equivalent 0 unknown 0 gaps 0 table 2e9d539aec37c46bbe6db2b7c7f6fd8222110584afffbba05bc110602071a4e4 label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/pc-w8 gate/ingot4/pc-w8 killed 256 enumerated 256 sampled 0 sat 0
+mutation gate/ingot4/pc-w12 module ingot4_pc_w12 netlist hnlf-sha256:da7d03ea752d51ef455fdff3ea2939def68ce4624c0117afbb0cad630a9536c3 cells 35 flops 12 claims gate/ingot4/pc-w12,gate/ingot4/pc-w12/reset mutants 388 killed 388 equivalent 0 unknown 0 gaps 0 table 9c0216d43797c90fc723fad8a4e9845fa07239aa8d72b9d651f6601c8ef01a1a label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/pc-w12 gate/ingot4/pc-w12 killed 388 enumerated 0 sampled 387 sat 1
+mutation gate/ingot4/acc-cy module ingot4_acc_cy netlist hnlf-sha256:d985e50c9e9e919b4f221aa1a60503e754449ffc35ca112d0d32bbb4f1acbebe cells 5 flops 5 claims gate/ingot4/acc-cy,gate/ingot4/acc-cy/reset mutants 80 killed 80 equivalent 0 unknown 0 gaps 0 table efc5c09236ff65f5e3adc2afa926bc4e64fbbafe0415cacc40833088f3fdbaff label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/acc-cy gate/ingot4/acc-cy killed 80 enumerated 80 sampled 0 sat 0
+mutation gate/ingot4/stack-w8 module stack_d3_w8 netlist hnlf-sha256:5948a56e2147233844d33477daf61853286ad1642594361b2b99097c80685b4e cells 69 flops 26 claims gate/ingot4/stack-w8,gate/ingot4/stack-w8/reset,gate/ingot4/inv/stack-ptr-w8,gate/ingot4/stack-w8-under-inv mutants 729 killed 704 equivalent 25 unknown 0 gaps 0 table b3fb70e4abe223a38307ff7a1958295da4450c9f341ca9f86bf6a061735fde76 label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/stack-w8 gate/ingot4/stack-w8 killed 704 enumerated 0 sampled 704 sat 0
+equivalent gate/ingot4/stack-w8 c1/kind-or2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c1/compl-nand2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c1/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c1/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c1/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c1/in1-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c1/in1-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c1/in1-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c18/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/stack-w8 c19/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/stack-w8 c23/compl-buf form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c23/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c23/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c23/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c24/kind-or2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c24/compl-nand2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c24/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c24/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c24/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c24/in1-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c24/in1-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c24/in1-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w8 c33/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/stack-w8 c44/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/stack-w8 c66/in2-const0 form sat-equal detail drat-checked
+mutation gate/ingot4/stack-w12 module stack_d3_w12 netlist hnlf-sha256:15a0bcc97e3a3b64805e8c71657074715f90862a3b24cdcb99a6a5d34bd5dc22 cells 89 flops 38 claims gate/ingot4/stack-w12,gate/ingot4/stack-w12/reset,gate/ingot4/inv/stack-ptr-w12,gate/ingot4/stack-w12-under-inv mutants 985 killed 960 equivalent 25 unknown 0 gaps 0 table 00b1f5cf5fc34e3b11ac33f668f2bb0b4d0730a668fed74f2e8e36d77ec0e9fc label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/stack-w12 gate/ingot4/stack-w12 killed 960 enumerated 0 sampled 960 sat 0
+equivalent gate/ingot4/stack-w12 c1/kind-or2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c1/compl-nand2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c1/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c1/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c1/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c1/in1-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c1/in1-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c1/in1-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c26/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/stack-w12 c27/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/stack-w12 c31/compl-buf form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c31/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c31/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c31/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c32/kind-or2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c32/compl-nand2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c32/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c32/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c32/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c32/in1-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c32/in1-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c32/in1-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/stack-w12 c41/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/stack-w12 c56/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/stack-w12 c86/in2-const0 form sat-equal detail drat-checked
+mutation gate/ingot4/model/stack-d3-w3 module stack_d3_w3 netlist hnlf-sha256:acf0f5c536a51b895b12e82dc6aa34d6ea2ca62cde32bf51e7c933a1b86999ae cells 44 flops 11 claims gate/ingot4/model/stack-d3-w3,gate/ingot4/model/stack-d3-w3/reset,gate/ingot4/model/inv/stack-ptr-w3,gate/ingot4/model/stack-d3-w3-under-inv mutants 409 killed 384 equivalent 25 unknown 0 gaps 0 table beec951334495af07aaa7bbbb2eb23547b319c5d54f39e6609f1640f5c867202 label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/model/stack-d3-w3 gate/ingot4/model/stack-d3-w3 killed 384 enumerated 384 sampled 0 sat 0
+equivalent gate/ingot4/model/stack-d3-w3 c1/kind-or2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c1/compl-nand2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c1/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c1/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c1/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c1/in1-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c1/in1-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c1/in1-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c8/in0-const0 form exhaustive detail patterns=131072
+equivalent gate/ingot4/model/stack-d3-w3 c9/in0-const1 form exhaustive detail patterns=131072
+equivalent gate/ingot4/model/stack-d3-w3 c13/compl-buf form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c13/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c13/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c13/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c14/kind-or2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c14/compl-nand2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c14/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c14/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c14/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c14/in1-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c14/in1-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c14/in1-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/model/stack-d3-w3 c23/in0-const1 form exhaustive detail patterns=131072
+equivalent gate/ingot4/model/stack-d3-w3 c29/in1-const1 form exhaustive detail patterns=131072
+equivalent gate/ingot4/model/stack-d3-w3 c41/in2-const0 form exhaustive detail patterns=131072
+mutation gate/ingot4/regfile-16x4 module regfile_16x4_r1w2 netlist hnlf-sha256:2048549e84c29486a6f26ae72804e04c9bc0e043682e4e037fb8249f07a8219b cells 276 flops 64 claims gate/ingot4/regfile-16x4,gate/ingot4/regfile-16x4/reset mutants 3008 killed 3008 equivalent 0 unknown 0 gaps 0 table 376c0fde2fb2255755f8ccd6a27c51756cbe2bbf5bd87e578a401d914ce365f3 label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/regfile-16x4 gate/ingot4/regfile-16x4 killed 3008 enumerated 0 sampled 3008 sat 0
+mutation gate/ingot4/model/regfile-4x1 module regfile_4x1_r1w2 netlist hnlf-sha256:063a6ddb147c8166840f1fe890c98e34018c9c0d89d9c07ba8d6fd73914eb52e cells 27 flops 4 claims gate/ingot4/model/regfile-4x1,gate/ingot4/model/regfile-4x1/reset mutants 264 killed 264 equivalent 0 unknown 0 gaps 0 table 0dc4fac5803a50bb5c0ffd8f6c87424b84ad1125a9f1b06d3d052ddd8268b78b label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_equivalents_are_structural,_exhaustive_or_DRAT-checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/model/regfile-4x1 gate/ingot4/model/regfile-4x1 killed 264 enumerated 264 sampled 0 sat 0
+mutation gate/ingot4/cpu-w8 module ingot4_top_w8 netlist hnlf-sha256:4477791e8c53e85a1b1e532e74354a5bcd0a47e316a5709daec3966a0c6cc306 cells 686 flops 113 claims gate/ingot4/cpu-w8/inv/stack-ptr,gate/ingot4/cpu-w8/reset,gate/ingot4/cpu-w8/refine,gate/ingot4/cpu-w8/reset-all,gate/ingot4/cpu-w8/dbg,gate/ingot4/cpu-w8/frame/inv/stack-ptr,gate/ingot4/cpu-w8/frame/reset,gate/ingot4/cpu-w8/frame mutants 6707 killed 6243 equivalent 464 unknown 0 gaps 0 table f61aaaf4924c7cf2c0d2089189c80018aed622dcbe9022cd3e3d13c259663339 label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_some_equivalents_are_tested,_not_checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/cpu-w8 gate/ingot4/cpu-w8/inv/stack-ptr killed 97 enumerated 0 sampled 0 sat 97
+kill gate/ingot4/cpu-w8 gate/ingot4/cpu-w8/reset killed 105 enumerated 0 sampled 0 sat 105
+kill gate/ingot4/cpu-w8 gate/ingot4/cpu-w8/refine killed 5311 enumerated 0 sampled 0 sat 5311
+kill gate/ingot4/cpu-w8 gate/ingot4/cpu-w8/reset-all killed 8 enumerated 0 sampled 0 sat 8
+kill gate/ingot4/cpu-w8 gate/ingot4/cpu-w8/dbg killed 688 enumerated 0 sampled 688 sat 0
+kill gate/ingot4/cpu-w8 gate/ingot4/cpu-w8/frame killed 34 enumerated 0 sampled 0 sat 34
+equivalent gate/ingot4/cpu-w8 c29/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c31/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c39/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c49/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c50/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c55/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c55/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c57/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c68/in1-const0 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w8 c70/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c81/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c83/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c85/in0-const1 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w8 c87/in0-const1 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w8 c91/in0-const1 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w8 c92/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c97/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c100/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c100/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c102/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c106/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c106/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c106/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c106/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c107/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c107/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c107/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c107/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c110/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c114/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c114/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c114/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c114/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c115/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c115/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c115/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c115/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c116/kind-or2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c116/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c116/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c117/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c117/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c117/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c117/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c118/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c118/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c118/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c118/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c119/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c119/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c119/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c120/kind-or2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c120/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c120/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c124/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c128/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c132/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c133/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c133/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c136/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c136/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c136/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c136/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c136/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c136/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c137/in0-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c137/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c137/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c137/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c137/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c137/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c138/in0-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c138/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c138/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c138/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c138/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c138/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c138/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c138/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c139/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c140/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c145/in0-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c145/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c145/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c145/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c145/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c145/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c145/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c145/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c146/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c149/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c149/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c149/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c149/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c150/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c151/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c157/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c157/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c159/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c159/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c160/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c165/kind-and2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c165/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c165/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c167/kind-and2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c167/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c167/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c175/kind-and4 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c175/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c175/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c175/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c175/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c176/kind-and2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c176/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c176/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c177/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c177/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c177/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c177/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c178/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c178/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c178/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c178/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c179/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c179/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c179/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c179/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c180/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c180/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c180/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c180/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c181/kind-and4 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c181/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c181/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c181/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c181/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c182/kind-and2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c182/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c182/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c183/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c183/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c183/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c183/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c185/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c187/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c187/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c187/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c188/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c188/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c188/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c189/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c189/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c189/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c190/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c190/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c190/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c191/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c191/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c191/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c192/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c192/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c192/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c193/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c193/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c193/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c194/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c194/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c194/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c201/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c202/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c204/in1-const1 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w8 c205/in1-const1 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w8 c208/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c220/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c247/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c321/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c337/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c353/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c367/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c368/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c373/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c411/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c412/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c412/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c412/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c412/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c412/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c412/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c412/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c412/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c412/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c412/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c413/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c413/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c413/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c413/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c414/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c414/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c414/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c414/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c415/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c415/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c415/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c415/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c416/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c416/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c416/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c416/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c417/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c417/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c417/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c417/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c419/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c419/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c419/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c419/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c419/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c419/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c419/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c419/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c419/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c419/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c420/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c420/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c420/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c420/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c421/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c427/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c427/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c427/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c427/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c428/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c428/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c428/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c428/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c429/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c429/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c429/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c429/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c430/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c430/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c430/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c430/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c432/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c432/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c432/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c432/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c432/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c432/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c432/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c432/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c432/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c432/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c433/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c433/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c433/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c433/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c434/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c436/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c436/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c436/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c436/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c436/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c436/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c436/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c436/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c436/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c436/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c437/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c437/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c437/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c437/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c438/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c440/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c440/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c440/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c440/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c441/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c441/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c441/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c441/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c442/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c442/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c442/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c442/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c443/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c443/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c443/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c443/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c448/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c448/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c448/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c448/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c449/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c449/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c449/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c449/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c450/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c450/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c450/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c450/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c451/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c451/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c451/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c451/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c457/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c457/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c457/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c457/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c457/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c457/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c457/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c457/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c457/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c457/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c458/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c458/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c458/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c458/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c459/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c461/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c461/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c461/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c461/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c461/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c461/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c461/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c461/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c461/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c461/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c462/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c462/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c462/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c462/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c463/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c465/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c465/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c465/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c465/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c465/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c465/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c465/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c465/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c465/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c465/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c466/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c466/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c466/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c466/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c467/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c469/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c469/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c469/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c469/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c469/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c469/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c469/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c469/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c469/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c469/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c470/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c470/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c470/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c470/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c471/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c473/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c473/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c473/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c473/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c474/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c474/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c474/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c474/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c477/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c477/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c477/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c477/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c478/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c478/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c478/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c478/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c479/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c479/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c479/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c479/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c480/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c480/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c480/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c480/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c481/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c481/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c481/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c481/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c486/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c486/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c486/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c486/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c487/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c487/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c487/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c487/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c488/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c488/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c488/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c488/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c489/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c489/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c489/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c489/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c490/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c490/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c490/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c490/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c495/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c495/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c495/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c495/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c496/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c496/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c496/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c496/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c497/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c497/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c497/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c497/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c498/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c498/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c498/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c498/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c505/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c515/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c525/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c535/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c545/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c555/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c565/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c575/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c586/kind-or2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c586/compl-nand2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c586/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c586/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c586/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c586/in1-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c586/in1-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c586/in1-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c635/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c636/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c640/compl-buf form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c640/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c640/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c640/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c641/kind-or2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c641/compl-nand2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c641/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c641/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c641/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c641/in1-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c641/in1-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c641/in1-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w8 c648/in0-const0 form inv-equal detail under=gate/ingot4/cpu-w8/inv/stack-ptr
+equivalent gate/ingot4/cpu-w8 c650/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c661/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w8 c683/in0-const0 form inv-equal detail under=gate/ingot4/cpu-w8/inv/stack-ptr
+equivalent gate/ingot4/cpu-w8 c683/in2-const0 form sat-equal detail drat-checked
+mutation gate/ingot4/cpu-w12 module ingot4_top_w12 netlist hnlf-sha256:a6975a4a9a231802f934cb4da24ebfdec744e80eaa5be9a1baa25ad5606b9163 cells 734 flops 129 claims gate/ingot4/cpu-w12/inv/stack-ptr,gate/ingot4/cpu-w12/reset,gate/ingot4/cpu-w12/refine,gate/ingot4/cpu-w12/reset-all,gate/ingot4/cpu-w12/dbg,gate/ingot4/cpu-w12/frame/inv/stack-ptr,gate/ingot4/cpu-w12/frame/reset,gate/ingot4/cpu-w12/frame mutants 7191 killed 6727 equivalent 464 unknown 0 gaps 0 table 9cab1c811fe67c0131aac31563a6e4d89df09ac08ec731b3f93c3258a327eb6a label mutation_adequacy:_every_single-site_mutant_was_killed_by_a_claim_of_the_set_or_justified_equivalent;_kills_are_replayed_counterexamples;_some_equivalents_are_tested,_not_checked;_assumes_the_encoder_and_the_checker
+kill gate/ingot4/cpu-w12 gate/ingot4/cpu-w12/inv/stack-ptr killed 97 enumerated 0 sampled 0 sat 97
+kill gate/ingot4/cpu-w12 gate/ingot4/cpu-w12/reset killed 121 enumerated 0 sampled 0 sat 121
+kill gate/ingot4/cpu-w12 gate/ingot4/cpu-w12/refine killed 5779 enumerated 0 sampled 0 sat 5779
+kill gate/ingot4/cpu-w12 gate/ingot4/cpu-w12/reset-all killed 8 enumerated 0 sampled 0 sat 8
+kill gate/ingot4/cpu-w12 gate/ingot4/cpu-w12/dbg killed 688 enumerated 0 sampled 688 sat 0
+kill gate/ingot4/cpu-w12 gate/ingot4/cpu-w12/frame killed 34 enumerated 0 sampled 0 sat 34
+equivalent gate/ingot4/cpu-w12 c29/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c31/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c39/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c48/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c49/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c54/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c54/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c57/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c68/in1-const0 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w12 c70/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c81/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c83/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c85/in0-const1 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w12 c87/in0-const1 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w12 c91/in0-const1 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w12 c92/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c97/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c100/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c100/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c102/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c106/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c106/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c106/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c106/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c107/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c107/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c107/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c107/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c110/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c114/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c114/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c114/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c114/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c115/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c115/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c115/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c115/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c116/kind-or2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c116/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c116/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c117/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c117/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c117/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c117/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c118/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c118/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c118/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c118/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c119/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c119/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c119/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c120/kind-or2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c120/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c120/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c124/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c128/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c132/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c133/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c133/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c136/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c136/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c136/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c136/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c136/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c136/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c137/in0-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c137/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c137/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c137/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c137/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c137/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c138/in0-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c138/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c138/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c138/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c138/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c138/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c138/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c138/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c139/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c140/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c145/in0-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c145/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c145/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c145/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c145/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c145/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c145/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c145/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c146/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c149/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c149/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c149/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c149/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c150/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c151/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c157/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c157/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c159/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c159/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c160/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c165/kind-and2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c165/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c165/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c167/kind-and2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c167/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c167/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c175/kind-and4 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c175/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c175/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c175/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c175/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c176/kind-and2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c176/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c176/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c177/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c177/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c177/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c177/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c178/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c178/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c178/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c178/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c179/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c179/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c179/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c179/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c180/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c180/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c180/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c180/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c181/kind-and4 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c181/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c181/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c181/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c181/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c182/kind-and2 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c182/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c182/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c183/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c183/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c183/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c183/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c185/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c187/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c187/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c187/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c188/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c188/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c188/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c189/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c189/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c189/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c190/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c190/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c190/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c191/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c191/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c191/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c192/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c192/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c192/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c193/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c193/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c193/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c194/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c194/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c194/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c201/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c202/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c204/in1-const1 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w12 c205/in1-const1 form abs-equal detail lockstep-clocks=20000,dont-care-diffs=0
+equivalent gate/ingot4/cpu-w12 c208/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c220/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c259/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c333/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c349/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c365/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c379/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c380/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c385/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c423/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c424/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c424/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c424/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c424/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c424/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c424/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c424/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c424/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c424/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c424/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c425/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c425/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c425/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c425/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c426/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c426/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c426/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c426/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c427/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c427/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c427/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c427/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c428/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c428/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c428/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c428/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c429/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c429/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c429/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c429/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c431/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c431/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c431/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c431/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c431/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c431/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c431/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c431/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c431/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c431/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c432/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c432/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c432/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c432/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c433/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c439/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c439/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c439/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c439/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c440/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c440/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c440/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c440/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c441/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c441/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c441/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c441/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c442/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c442/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c442/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c442/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c444/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c444/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c444/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c444/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c444/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c444/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c444/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c444/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c444/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c444/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c445/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c445/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c445/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c445/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c446/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c448/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c448/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c448/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c448/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c448/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c448/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c448/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c448/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c448/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c448/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c449/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c449/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c449/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c449/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c450/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c452/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c452/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c452/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c452/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c453/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c453/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c453/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c453/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c454/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c454/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c454/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c454/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c455/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c455/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c455/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c455/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c460/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c460/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c460/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c460/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c461/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c461/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c461/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c461/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c462/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c462/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c462/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c462/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c463/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c463/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c463/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c463/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c469/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c469/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c469/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c469/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c469/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c469/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c469/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c469/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c469/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c469/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c470/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c470/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c470/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c470/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c471/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c473/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c473/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c473/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c473/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c473/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c473/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c473/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c473/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c473/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c473/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c474/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c474/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c474/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c474/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c475/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c477/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c477/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c477/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c477/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c477/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c477/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c477/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c477/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c477/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c477/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c478/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c478/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c478/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c478/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c479/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c481/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c481/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c481/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c481/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c481/in2-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c481/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c481/in2-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c481/in3-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c481/in3-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c481/in3-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c482/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c482/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c482/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c482/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c483/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c485/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c485/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c485/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c485/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c486/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c486/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c486/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c486/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c489/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c489/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c489/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c489/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c490/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c490/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c490/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c490/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c491/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c491/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c491/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c491/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c492/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c492/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c492/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c492/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c493/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c493/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c493/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c493/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c498/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c498/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c498/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c498/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c499/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c499/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c499/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c499/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c500/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c500/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c500/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c500/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c501/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c501/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c501/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c501/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c502/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c502/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c502/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c502/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c507/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c507/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c507/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c507/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c508/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c508/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c508/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c508/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c509/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c509/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c509/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c509/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c510/in1-invert form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c510/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c510/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c510/in2-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c517/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c527/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c537/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c547/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c557/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c567/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c577/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c587/in1-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c598/kind-or2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c598/compl-nand2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c598/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c598/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c598/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c598/in1-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c598/in1-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c598/in1-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c671/in0-const0 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c672/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c676/compl-buf form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c676/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c676/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c676/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c677/kind-or2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c677/compl-nand2 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c677/in0-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c677/in0-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c677/in0-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c677/in1-invert form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c677/in1-const0 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c677/in1-const1 form dead detail no-path-to-output-or-flop
+equivalent gate/ingot4/cpu-w12 c684/in0-const0 form inv-equal detail under=gate/ingot4/cpu-w12/inv/stack-ptr
+equivalent gate/ingot4/cpu-w12 c686/in0-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c701/in1-const1 form sat-equal detail drat-checked
+equivalent gate/ingot4/cpu-w12 c731/in0-const0 form inv-equal detail under=gate/ingot4/cpu-w12/inv/stack-ptr
+equivalent gate/ingot4/cpu-w12 c731/in2-const0 form sat-equal detail drat-checked
+vacuity rst gate/ingot4/pc-w8/reset rst yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity rst gate/ingot4/pc-w12/reset rst yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity rst gate/ingot4/acc-cy/reset rst yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity rst gate/ingot4/stack-w8/reset rst yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity rst gate/ingot4/stack-w12/reset rst yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity rst gate/ingot4/model/stack-d3-w3/reset rst yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity rst gate/ingot4/regfile-16x4/reset rst yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity rst gate/ingot4/model/regfile-4x1/reset rst yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity inv gate/ingot4/inv/stack-ptr-w8 satisfiable yes falsifiable yes rst yes reset-image yes walk 4096 distinct 2921 violations 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity inv gate/ingot4/inv/stack-ptr-w12 satisfiable yes falsifiable yes rst yes reset-image yes walk 4096 distinct 2905 violations 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity inv gate/ingot4/model/inv/stack-ptr-w3 satisfiable yes falsifiable yes rst yes reset-image yes walk 4096 distinct 1256 violations 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity inv gate/ingot4/cpu-w8/inv/stack-ptr satisfiable yes falsifiable yes rst yes reset-image yes walk 4096 distinct 3385 violations 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity start-set gate/ingot4/cpu-w8/reset witnesses rst=yes,not-rst=yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity start-set gate/ingot4/cpu-w8/refine witnesses rst=yes,not-rst=yes,boundary=yes,inv=yes,premise=yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity rst gate/ingot4/cpu-w8/reset-all rst yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity inv gate/ingot4/cpu-w8/frame/inv/stack-ptr satisfiable yes falsifiable yes rst yes reset-image yes walk 4096 distinct 3385 violations 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity start-set gate/ingot4/cpu-w8/frame/reset witnesses rst=yes,not-rst=yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity start-set gate/ingot4/cpu-w8/frame witnesses rst=yes,not-rst=yes,boundary=yes,inv=yes,premise=yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity inv gate/ingot4/cpu-w12/inv/stack-ptr satisfiable yes falsifiable yes rst yes reset-image yes walk 4096 distinct 3385 violations 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity start-set gate/ingot4/cpu-w12/reset witnesses rst=yes,not-rst=yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity start-set gate/ingot4/cpu-w12/refine witnesses rst=yes,not-rst=yes,boundary=yes,inv=yes,premise=yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity rst gate/ingot4/cpu-w12/reset-all rst yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity inv gate/ingot4/cpu-w12/frame/inv/stack-ptr satisfiable yes falsifiable yes rst yes reset-image yes walk 4096 distinct 3385 violations 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity start-set gate/ingot4/cpu-w12/frame/reset witnesses rst=yes,not-rst=yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity start-set gate/ingot4/cpu-w12/frame witnesses rst=yes,not-rst=yes,boundary=yes,inv=yes,premise=yes verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/alu group port:result bits 4 depends 4 both-polarities 4 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/alu group port:cy_out bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:alu_op bits 4 depends 4 both-polarities 4 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:b_imm bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:acc_we bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:cy_we bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:xch_we bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:fim_we bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:push bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:ret bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:jump bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:jcn bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:halt bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/decoder group port:next_phase bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/jcn-condition group port:taken bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/pc-w8 group port:q bits 8 depends 8 both-polarities 8 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/pc-w8 group port:next bits 8 depends 8 both-polarities 8 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/pc-w8 group next-state bits 8 depends 8 both-polarities 8 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/pc-w12 group port:q bits 12 depends 12 both-polarities 12 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/pc-w12 group port:next bits 12 depends 12 both-polarities 12 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/pc-w12 group next-state bits 12 depends 12 both-polarities 12 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/acc-cy group port:acc bits 4 depends 4 both-polarities 4 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/acc-cy group port:cy bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/acc-cy group next-state bits 5 depends 5 both-polarities 5 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w8 group port:top bits 8 depends 8 both-polarities 8 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w8 group port:ptr bits 2 depends 2 both-polarities 2 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w8 group next-state bits 26 depends 26 both-polarities 26 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w8-under-inv group port:top bits 8 depends 8 both-polarities 8 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w8-under-inv group port:ptr bits 2 depends 2 both-polarities 2 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w8-under-inv group next-state bits 26 depends 26 both-polarities 26 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w12 group port:top bits 12 depends 12 both-polarities 12 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w12 group port:ptr bits 2 depends 2 both-polarities 2 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w12 group next-state bits 38 depends 38 both-polarities 38 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w12-under-inv group port:top bits 12 depends 12 both-polarities 12 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w12-under-inv group port:ptr bits 2 depends 2 both-polarities 2 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/stack-w12-under-inv group next-state bits 38 depends 38 both-polarities 38 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/model/stack-d3-w3 group port:top bits 3 depends 3 both-polarities 3 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/model/stack-d3-w3 group port:ptr bits 2 depends 2 both-polarities 2 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/model/stack-d3-w3 group next-state bits 11 depends 11 both-polarities 11 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/model/stack-d3-w3-under-inv group port:top bits 3 depends 3 both-polarities 3 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/model/stack-d3-w3-under-inv group port:ptr bits 2 depends 2 both-polarities 2 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/model/stack-d3-w3-under-inv group next-state bits 11 depends 11 both-polarities 11 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/regfile-16x4 group port:rdata0 bits 4 depends 4 both-polarities 4 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/regfile-16x4 group next-state bits 64 depends 64 both-polarities 64 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/model/regfile-4x1 group port:rdata0 bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/model/regfile-4x1 group next-state bits 4 depends 4 both-polarities 4 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/dbg group port:dbg bits 4 depends 4 both-polarities 4 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/refine group port:rom_addr bits 8 depends 8 both-polarities 8 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/refine group port:cy bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/refine group port:halted bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/refine group port:phase bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/refine group next-state bits 105 depends 105 both-polarities 105 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/frame group port:rom_addr bits 8 depends 8 both-polarities 8 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/frame group port:cy bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/frame group port:halted bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/frame group port:phase bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w8/frame group next-state bits 113 depends 113 both-polarities 113 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/dbg group port:dbg bits 4 depends 4 both-polarities 4 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/refine group port:rom_addr bits 12 depends 12 both-polarities 12 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/refine group port:cy bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/refine group port:halted bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/refine group port:phase bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/refine group next-state bits 121 depends 121 both-polarities 121 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/frame group port:rom_addr bits 12 depends 12 both-polarities 12 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/frame group port:cy bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/frame group port:halted bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/frame group port:phase bits 1 depends 1 both-polarities 1 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+vacuity dependence gate/ingot4/cpu-w12/frame group next-state bits 129 depends 129 both-polarities 129 unknown 0 verdict pass label vacuity_check:_the_constraint_or_start_set_is_satisfiable_and_the_claim_depends_on_its_outputs;_a_statement_about_the_claim,_not_about_the_design
+end 7e74ad80f3054526b0cf58dedd5720fdc78b89250fadf840c0e67129757c9cfa
