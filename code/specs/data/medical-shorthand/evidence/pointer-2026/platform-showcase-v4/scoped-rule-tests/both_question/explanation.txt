@@ -1,0 +1,19 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  abstained: no grounded chain derives this
+Argument for asked(Subject, Predicate, Value, Time):
+  premise asked(patient, condition, hepatic_severe, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"unknown\",\"kind\":\"query\",\"polarity\":\"unknown\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"hepatic_severe\"}" @0]
+  premise asked(patient, condition, renal_severe, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"unknown\",\"kind\":\"query\",\"polarity\":\"unknown\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"renal_severe\"}" @146]
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for finding(patient, condition, hepatic_severe, Polarity, certain, current):
+  abstained: no grounded chain derives this
+Argument for finding(patient, condition, renal_severe, Polarity, certain, current):
+  abstained: no grounded chain derives this
+Argument for hepatorenal__dose_review(Drug):
+  abstained: no grounded chain derives this

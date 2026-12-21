@@ -1,0 +1,28 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  abstained: no grounded chain derives this
+Argument for asked(Subject, Predicate, Value, Time):
+  premise asked(patient, medication, trimethoprim_sulfamethoxazole, unspecified)  [source "local medical note" trust inferred quote "Bactrim?" @19]
+  premise asked(patient, medication, methotrexate, unspecified)  [source "local medical note" trust inferred quote "on MTX qwk" @7]
+  premise asked(patient, demographic, adult, unspecified)  [source "local medical note" trust inferred quote "adult" @0]
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for finding(patient, medication, trimethoprim_sulfamethoxazole, Polarity, certain, Time):
+  abstained: no grounded chain derives this
+Argument for finding(patient, medication, methotrexate, Polarity, certain, Time):
+  abstained: no grounded chain derives this
+Argument for finding(patient, demographic, adult, Polarity, certain, Time):
+  abstained: no grounded chain derives this
+Argument for abx_interactions__review_flag(Rule, Drug):
+  abstained: no grounded chain derives this
+Argument for abx_interactions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__review_flag(Rule, Drug):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this

@@ -1,0 +1,79 @@
+"""Actual compact predictions through existing CPU ADJ and exact replay.
+
+Selection is fixed before inference: the first held-out notes. Nothing replaces
+a failed model output with a reference interpretation. This demonstrates the
+extraction-to-workflow path, not a diagnosis or clinical approval.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import subprocess
+import sys
+from pathlib import Path
+
+import core
+from runtime import Native, read, write_files
+from pointer.assets import Store, create_case, replay_case
+from pointer.contract import scores
+from pointer.experiment import extract, load_student
+from pointer.model_assets import install_reader
+from .app import code_identity, load_dataset
+from model_knowledge.build import compile_groups
+
+
+def demonstrate(dataset: Path, student: Path, output: Path, native: Native, count=4):
+    if type(count) is not int or not 1 <= count <= 16:
+        raise core.Invalid("demonstration count must be 1..16")
+    records, identity = load_dataset(dataset)
+    parameters, config, vocabulary, manifest = load_student(student)
+    if identity != manifest["training"]["dataset"]:
+        raise core.Invalid("demonstration corpus differs from training's frozen evaluation corpus")
+    output.mkdir(parents=True, exist_ok=False, mode=0o700)
+    store = Store(output / "cas")
+    draft_path = Path(__file__).parent.parent / "model_knowledge/draft.jsonl"
+    draft = read(draft_path)
+    installed = []
+    for group in compile_groups(draft).values():
+        installed.append(store.install(group["spec"], {"model_draft": draft},
+                                       {"kind": "assistant_draft_research_asset", "clinical_validation": False},
+                                       group["tests"]))
+    reader = install_reader(store, student, "synthetic_bootstrap")
+    selected = []
+    for index, row in enumerate(records["test"][:count]):
+        source = row["text"].encode()
+        completion, withheld = extract(parameters, config, vocabulary, source, manifest["training"]["selected_threshold"])
+        producer = {"kind": "actual_compact_reader", "reader_asset": reader,
+                    "weights_sha256": manifest["weights_sha256"], "code": code_identity(),
+                    "dataset": identity["manifest_sha256"], "record_id": row["id"],
+                    "selection": "first fixed held-out notes; no success filtering", "training_eligible": False,
+                    "withheld": withheld}
+        case = output / f"case-{index:03d}"
+        create_case(case, store, installed, source, core.canonical(completion), native, producer, allow_candidate=True)
+        replay = replay_case(case, store, native)
+        selected.append({"id": row["id"], "score": scores(source, row["items"], completion),
+                         "case": case.name, "replay": replay,
+                         "result_sha256": core.digest(read(case / "result.json"))})
+    offline = Path(__file__).parent.parent / "offline.py"
+    command = [sys.executable, str(offline), sys.executable, "-m", "pointer.cli", "replay",
+               str(store.root), str(output / "case-000"), "--cli", str(native.paths["cli"]),
+               "--verify", str(native.paths["verify"])]
+    cold = subprocess.run(command, capture_output=True, check=True, timeout=60)
+    replay = json.loads(cold.stdout)
+    if replay["model_calls"] or replay["neural_runtime_loaded"]:
+        raise core.Invalid("offline replay imported neural runtime")
+    summary = {"reader": reader, "parameter_count": manifest["parameter_count"], "cases": selected,
+               "clinical_validation": False, "medical_assets": installed, "model_output_substitutions": 0,
+               "offline_replay": replay}
+    write_files(output, {"summary.json": core.canonical(summary)})
+    return summary
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("dataset", "student", "output", "cli", "verify"):
+        parser.add_argument(name, type=Path)
+    parser.add_argument("--count", type=int, default=4)
+    args = vars(parser.parse_args())
+    native = Native(args.pop("cli"), args.pop("verify"))
+    print(json.dumps(demonstrate(**args, native=native)), flush=True)
