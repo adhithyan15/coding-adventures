@@ -912,7 +912,7 @@ Notes:
 ### 14.1 Flow
 
 ```
- HNL -> structural Verilog (hnl-verilog)  +  tt_um_ingot4 wrapper (also an HNL netlist, same writer)
+ HNL -> structural Verilog (hnl-verilog)  +  tt_um_ingot4 wrapper (fixed template, hand-written)
    -> package laid out exactly like the root of a Tiny Tapeout project repo:
         info.yaml, src/*.v, docs/info.md, test/, LICENSE, .github/workflows/test.yaml
    -> (owner) project repo from the Tiny Tapeout template; copy the package over it
@@ -926,8 +926,9 @@ drift). Nothing in it is written by hand except the generator itself.
 
 ### 14.2 What we supply
 
-`src/` Verilog (the `ingot4_top_w8` core is flattened into the wrapper module
-`tt_um_ingot4`, so there is one file), `info.yaml`, `docs/info.md`, `LICENSE`
+`src/` Verilog (`ingot4_top_w8.v`, the core written by `hnl-verilog` and
+byte-identical to the committed golden, and `tt_um_ingot4.v`, the wrapper),
+`info.yaml`, `docs/info.md`, `LICENSE`
 (MIT), `test/tb.v` plus the program images and expectations, `test/Makefile`
 and `.github/workflows/test.yaml`.
 
@@ -972,6 +973,11 @@ move; re-verify (owner action 6):
   -DUSE_POWER_PINS -DSIM -DUNIT_DELAY=#1` and compiles the sky130 `primitives.v`
   and `sky130_fd_sc_hd.v` with `gate_level_netlist.v`; the testbench therefore
   connects `VPWR`/`VGND` on the DUT under `ifdef GL_TEST`.
+
+**The wrapper is hand-written, not an HNL netlist.** Building it with the
+builder was tried (2026-12-21) and HNLF refuses it: an asynchronous reset pin
+must be a function of the non-clock inputs, and a synchronizer drives the
+core's reset from a flop. The synchronizer is the one piece outside the proofs.
 
 **Reset synchronizer.** `rst_n` is asynchronous to `clk`, and the core's flops
 reset asynchronously, so releasing reset at an arbitrary instant could violate
