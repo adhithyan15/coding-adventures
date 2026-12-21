@@ -8,6 +8,9 @@ mod _grammar;
 #[cfg(test)]
 mod assignment_order_tests;
 
+#[cfg(test)]
+mod ts58_grammar_gaps_tests;
+
 /// Recursion-depth cap for the TypeScript [`GrammarParser`] — see
 /// [`GrammarParser::with_max_depth`] for why this guard exists at all (deep
 /// recursion through `parse_rule` can overflow the *native* thread stack —
