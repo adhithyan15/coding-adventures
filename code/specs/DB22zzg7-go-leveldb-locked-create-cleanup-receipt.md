@@ -81,17 +81,22 @@
    bootstrap adapter open/publish, rotation adapter open, and root open. The
    production wrapper uses `directorylock.AcquireWithReceipt` and the current
    concrete adapters. Do not use globals or fabricate host handles. Preserve
-   the collaborator postconditions: acquisition returns a usable lease only
-   with nil error; bootstrap Open returns a usable nonnil adapter only with
-   nil error; typed-nil resources are missing resources. Rotation Open may
-   return a nil adapter with a nonnil error, which remains the existing
-   optional-adapter case; nil adapter plus nil error is an invalid private
-   seam result and refuses before `OpenRoot`. `OpenRoot` must return a DB with
-   a nonnil owner state when it returns nil error; an unowned DB result is an
-   invalid seam result and closes any acquired rotation adapter before the
-   lease. Invalid nil-success results are rejected before the next callback
-   and cannot publish a DB. Adapter Open errors retain their current primary
-   behavior. Keep this seam private and do not widen required capabilities.
+   these collaborator postconditions: acquisition returns a usable lease only
+   with nil error, and returns no usable lease with an error; bootstrap Open
+   returns a usable nonnil adapter only with nil error, and no usable adapter
+   with an error; typed-nil resources are missing resources. Rotation Open
+   may return a nil adapter with a nonnil error, which remains the existing
+   optional-adapter case; it returns no usable adapter with any error. A nil
+   rotation adapter with nil error is an invalid private seam result and
+   refuses before `OpenRoot`. `OpenRoot` returns a DB with a nonnil owner state
+   only on success and returns a zero DB on error; a nil-error unowned DB is
+   invalid and closes any acquired rotation adapter before the lease. The
+   production wrappers normalize missing resources to true nil interfaces.
+   Resource-plus-error pairs are outside this private seam contract, not
+   cleanup scenarios. Invalid nil-success results are rejected before the
+   next callback and cannot publish a DB. Adapter Open errors retain their
+   current primary behavior. Keep this seam private and do not widen required
+   capabilities.
 
 5. **Legacy projection.** `CreateLockedRoot` delegates to the same creation
    path, discards the additive-only observations, and returns the existing
