@@ -454,8 +454,9 @@ Ingot-4)" accordingly:
   constant, strobe or display window changes either way** (a one-clock shift of
   the *group* would break `RDS X` in slot 15, because `g = h[9:4]` changes in the
   middle of it; this design shifts only the byte, not the group). After reset
-  `ir = 0x00`, so slot 0 of the very first group executes a no-op: that is the
-  only visible effect, once.
+  `ir = 0x00`, so slot 0 of the very first group executes a no-op. On the brick
+  path (4.6) that is one of **two** visible effects, once: group 0 of line 0 also
+  has no pre-roll (see "The start-up exception" at the end of 4.6).
 * The decoder is a new module built with the *recipe* of `ingot4-netlist`'s
   decoder (AND/OR/NOT networks over the byte; every output gated by "running"),
   with the gating signal `go = NOT done_eff` in place of `NOT halted`. It is
@@ -710,7 +711,8 @@ monitor requires. The visible area is exactly `640 x 480` screen pixels.
 After reset `h = v = f = 0` and `hs = vs = 0`, so the sync pins read **high
 (inactive)** (the flops store active-high sync, section 3.5). The first frame drawn is `f = 0`. A monitor
 needs a few frames to lock, so the first visible frame is not special; no
-"valid" pin is provided.
+"valid" pin is provided. (On the brick path the first 32 screen pixels of line 0
+of the first frame are an exception: see "The start-up exception" at the end of 4.6.)
 
 ### 4.6 Realisation on the generic `vga-timing` brick
 
@@ -735,11 +737,15 @@ chip-local glue, `ig1_lead`, in `ingotg1-netlist`:
 * The display side is the brick's canonical `active`, `hsync`, `vsync`: **the
   vsync lead of section 4.2 disappears** (sync is canonical; O6 is moot on this
   path).
-* The glue costs about **+55 cells** over section 6.3 (a 6-bit modular
-  incrementer for `g`, a 9-bit incrementer and mux for `y_comp`, and the `f`
-  decode), so the G1 estimate on the brick path is about 1,810 cells before glue
-  (~1,990 with it). Section 6.4's table is the stored-coordinate estimate; this
-  is the figure for the brick path, to be replaced by Yosys (G1-07).
+* The glue was estimated at about **+55 cells** over section 6.3 (a 6-bit
+  modular incrementer for `g`, a 9-bit incrementer and mux for `y_comp`, and the
+  `f` decode), about 1,990 cells with it. **Measured in G1-06 (netlist cells,
+  before Yosys): `ig1_lead` is 128 cells and 12 flops** at (4 lanes, W = 8): the `g`
+  incrementer and wrap, four `x` buses (24 gather `BUF`s), the `y` incrementer and
+  the `v = 524` compare, the `h = 783` compare, the `f` counter, `grp`, `frm` and the
+  `hold` synchroniser; the brick is 139 cells and 20 flops; and the whole chip is
+  **1,846 cells and 229 flops**, a little under the estimate. Section 6.4's table is the
+  stored-coordinate estimate; Yosys (G1-07) replaces both.
 * The brick has no knowledge of shaders: the constants 16, 784, 783 and 524 are
   glue parameters. The `grp` and `frm` strobes and the `hs`/`vs` active-high
   storage of section 3.5 apply to the pins after the brick.
@@ -748,6 +754,13 @@ On the brick path (4.6) the very first line has no pre-roll, so after reset grou
 shows its reset display value (black) and group 1 runs slot 0 as the reset no-op `ir = 0x00`
 (3.3): the left 32 screen pixels of line 0 of the first frame are not the shader's colour. Every
 later line and frame is complete (G1-06 measured this).
+
+**Accepted, and how a proof excludes it (decision Q3).** There is no pre-roll after
+reset and none is added: it would need a non-zero reset value or a reset sequencer, which
+breaks the all-`DFF_R`, all-zero reset image of 7.7 (and costs cells). The exception is
+exactly the first 32 clocks after reset release (canonical cycles 0..31 of the first
+frame): P8 is unaffected, and the timing check T-d and the renderer (G1-09, G1-10, G1-11)
+must exclude **exactly those 32 clocks** of colour (not of sync) and no others.
 
 ---
 
@@ -801,9 +814,26 @@ commitment.**
 * `grp` and `frm` are registered (they would otherwise be combinational decodes
   driving pads) and are debug and handshake aids; with `ui_in` fully used by
   `rom_data` and `uo_out` fully used by VGA, `uio` is the only place left.
-  A shader switch (the ROM's content changing) should happen right after `frm`;
-  the bytes of a shader changing mid-frame are legal (the chip reads whatever
-  the pins say) and just draw a mixed frame.
+  The bytes of a shader changing mid-frame are legal (the chip reads whatever
+  the pins say) and just draw a mixed frame. **Switching the shader cleanly** (the
+  contract, measured in G1-06): `frm` marks the `f` increment only, and rises at
+  `(h', v') = (784, 524)`, which is *after* the byte of slot 0 of the first group has
+  been fetched. The new shader's **slot-0 byte must be on the `ui_in` pins no later than
+  `(h', v') = (783, 524)`** (the clock where `rom_addr = 15` of the rotated image is
+  read), and the switch should fall on a **group boundary** (a multiple of 16 clocks).
+  The safe window is therefore the whole vertical blanking, about 36,000 clocks
+  (lines 480..524 less the last pre-roll), and `vsync_n` falling is a ready trigger. What
+  a late switch draws, for the first group of line 0 only (all later groups are clean):
+
+  | new data on the pins from | first group of line 0 |
+  |---|---|
+  | `h' <= 783` of line 524 | the new shader, clean |
+  | 784 (one old byte: slot 0) | old slot 0, then new slots: wrong (shows 3 in the G1-06 test) |
+  | 785 (two old bytes) | old slots 0 and 1, then new: wrong (shows 48 in the G1-06 test) |
+
+  An optional hardware change would make `frm` a usable trigger: decode it at
+  `(767, 524)` instead (a different constant, about +3 to 4 cells); it is **not built**
+  (open question O11).
 
 ---
 
@@ -1306,6 +1336,8 @@ settle anything the default itself defers (for example the Yosys figure for O1).
 | **O8** | Per-group register clear | Keep the define-before-use rule in the form of 2.5 (covers `r0..r3` and `c`); no clear (saves about 128 cells) | no |
 | **O9** | `hold` pin | `hold` on `uio[6]`, with a 2-flop synchroniser; `frm` pulses whether or not `hold` is high | no |
 | **O10** | Next step on the GPU branch | `lanes` and `W` stay parametric so G2 can reuse the lane; G2 itself is deferred | no |
+| **O11** | `frm` as a shader-switch trigger | `frm` stays at `(784, 524)` (0 cells); the safe window is the vertical blanking (section 5). Decoding it at `(767, 524)`, one group before the slot-0 fetch, would cost about +3 to 4 cells and make "switch right after `frm`" correct; not built, decided with O5 when the ROM device is named | **Owner**, with O5 |
+| **O12** | `lane_id` width | Leave it `W` bits wide (decision Q2): the 24 constant-gather `BUF`s of the lane ports fold away in synthesis; revisit only if G1-07 shows them surviving | no |
 
 ---
 
