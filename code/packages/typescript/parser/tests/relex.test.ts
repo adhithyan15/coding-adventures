@@ -498,7 +498,11 @@ describe("cost", () => {
       };
       return { wrapped, calls };
     };
-    const k = 4000;
+    // k growths of a left-recursive rule build a tree k + 1 nodes tall, and
+    // the parser refuses a tree taller than DEFAULT_MAX_RULE_DEPTH (256), so
+    // k stays under it. (This test used k = 4000 before the depth limit.)
+    // The whitespace run, not k, is what made each retry expensive.
+    const k = 250;
 
     const triviaTokens = parseTokenGrammar(
       ["X = /x/", "STOP = /!/", "Y = /y/", "group q:", "  Q = /x/", "group r:", "  R = /x/"].join("\n"),

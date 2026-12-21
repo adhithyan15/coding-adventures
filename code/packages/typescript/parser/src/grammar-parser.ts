@@ -129,7 +129,19 @@ export function getLeafToken(node: ASTNode): Token | null {
 export class GrammarParseError extends Error {
   public readonly token: Token | null;
 
-  constructor(message: string, token?: Token | null) {
+  /**
+   * True when the parse was refused because the input nests deeper than the
+   * parser's rule-depth limit (see `DEFAULT_MAX_RULE_DEPTH`), rather than
+   * because the input does not match the grammar. Callers that sort errors
+   * into "syntax" and "resource limit" match on this, not on the message.
+   */
+  public readonly depthExceeded: boolean;
+
+  constructor(
+    message: string,
+    token?: Token | null,
+    options?: { readonly depthExceeded?: boolean },
+  ) {
     if (token) {
       super(`Parse error at ${token.line}:${token.column}: ${message}`);
     } else {
@@ -137,7 +149,105 @@ export class GrammarParseError extends Error {
     }
     this.name = "GrammarParseError";
     this.token = token ?? null;
+    this.depthExceeded = options?.depthExceeded ?? false;
   }
+}
+
+// =============================================================================
+// RULE-DEPTH LIMIT — a bound on recursion the input controls
+// =============================================================================
+
+/**
+ * The stable text of a depth-limit refusal. The full message is
+ *
+ *     Parse error at L:C: input nests deeper than the supported limit (N)
+ *
+ * where N is the limit in force. The same words are used by the Rust port
+ * (`DEPTH_EXCEEDED_MESSAGE`), so a cross-language test can match one string.
+ */
+export const DEPTH_EXCEEDED_MESSAGE = "input nests deeper than the supported limit";
+
+/**
+ * The most grammar rules that may be open at once, counting the entry rule.
+ *
+ * Why there has to be a limit
+ * ---------------------------
+ *
+ * The parser is recursive descent: entering a rule is a JavaScript call, and
+ * every rule a rule refers to is another call on top of it. How deep those
+ * calls go is decided by the *input*, not by the grammar:
+ *
+ *     ((((((((((1))))))))))      each "(" re-enters expression -> ... -> primary
+ *     `${`${`${x}`}`}`           each "${" re-enters expression
+ *
+ * so a hostile token stream a few kilobytes long can ask for more calls than
+ * the JavaScript stack holds, and the engine throws
+ * `RangeError: Maximum call stack size exceeded`. That is a denial of
+ * service, and an ugly one: a RangeError can surface from any frame, so a
+ * caller cannot tell it from a real bug.
+ *
+ * With the limit, entering one rule past it throws an ordinary
+ * `GrammarParseError` (`depthExceeded: true`) instead, long before the stack
+ * runs out.
+ *
+ * How the number was chosen
+ * -------------------------
+ *
+ * Node's default stack is 984 KB (`node --v8-options`, `--stack-size`).
+ * With the limit removed, deeply nested input through each compiled grammar
+ * of the repository's TypeScript parser packages overflowed it at these
+ * rule depths (Node 22, x64, a fresh process, so the frames are the large
+ * unoptimized ones; a warmed-up JIT reaches about 1.5 times as deep):
+ *
+ *     grammar (nesting shape)                   rules open at overflow
+ *     ---------------------------------------   ----------------------
+ *     json            [[[[ ... ]]]]             1,110   (the worst case)
+ *     json            {"a":{"a": ... }}         1,201
+ *     javascript es2025, every shape tried      1,130 to 2,073
+ *     javascript (all 15 grammars), ( ( (       1,206 or more
+ *     typescript (all 7 grammars), ( ( (        1,270 or more
+ *     haskell, csharp, java, lisp, starlark,    1,274 or more
+ *     excel   ( ( (
+ *
+ * That is about 900 bytes of stack per open rule in the worst grammar:
+ * every rule level also holds the frames of the elements between one rule
+ * reference and the next (an alternation, a sequence, an optional, ...).
+ * 256 leaves 1,110 / 256 = 4.3 times headroom, which also covers whatever
+ * stack the caller was already using. A test in
+ * `tests/depth-limit.test.ts` measures the overflow depth again on every
+ * run and fails if the headroom ever drops below four times.
+ *
+ * What it allows
+ * --------------
+ *
+ * The limit counts rules, not source brackets. A grammar spends several
+ * rules per nesting level of source: ts5.8 spends 21 per parenthesis and
+ * 26 to reach the first expression, so 256 rules is 10 nested parentheses
+ * there, and about 128 nested arrays in JSON. Real code needs far less
+ * than the limit: across the 696 JavaScript files of the closurec
+ * differential corpus that the es2025 grammar parses, the deepest needed
+ * 54 open rules, and the deepest hand-written file measured needed 74.
+ *
+ * Callers may lower the limit (`GrammarParserOptions.maxRuleDepth`) but not
+ * raise it: a higher value is only safe on a bigger stack, and the parser
+ * cannot check what stack it runs on.
+ */
+export const DEFAULT_MAX_RULE_DEPTH = 256;
+
+/**
+ * Validate `GrammarParserOptions.maxRuleDepth`: omitted means the default;
+ * otherwise a whole number from 1 to the default. A value above the default
+ * is refused rather than clamped, so a caller who meant to raise the limit
+ * finds out at once instead of at the first deep input.
+ */
+function checkMaxRuleDepth(requested: number | undefined): number {
+  if (requested === undefined) return DEFAULT_MAX_RULE_DEPTH;
+  if (!Number.isSafeInteger(requested) || requested < 1 || requested > DEFAULT_MAX_RULE_DEPTH) {
+    throw new RangeError(
+      `maxRuleDepth must be a whole number from 1 to ${DEFAULT_MAX_RULE_DEPTH}, got ${String(requested)}`,
+    );
+  }
+  return requested;
 }
 
 // =============================================================================
@@ -224,6 +334,13 @@ export const RELEX_WORK_BASE = 1 << 20;
 export interface GrammarParserOptions {
   readonly trace?: boolean;
   readonly preserveSourceInfo?: boolean;
+  /**
+   * The most rules that may be open at once (see `DEFAULT_MAX_RULE_DEPTH`).
+   * A positive integer no larger than the default; omitted, the default.
+   * Lower it for a smaller stack or a tighter budget. It cannot be raised:
+   * the default is what Node's own stack holds with headroom.
+   */
+  readonly maxRuleDepth?: number;
   /** Internal: set by `GrammarParser.withLexer`. */
   readonly _source?: TokenSource;
 }
@@ -288,7 +405,24 @@ export class GrammarParser {
   /** Whether AST nodes should retain token-derived source info. */
   private readonly preserveSourceInfo: boolean;
 
+  /** The rule-depth limit in force (see `DEFAULT_MAX_RULE_DEPTH`). */
+  private readonly maxRuleDepth: number;
+
+  /** How many rules are open right now: the parser's own recursion depth. */
+  private ruleDepth = 0;
+
+  /** Height in nodes of each node this parser built (see `buildNode`). */
+  private readonly heights = new WeakMap<ASTNode, number>();
+
+  /**
+   * The depth-limit error, once thrown. It is fatal and sticky: the parse
+   * unwound without tidying the memo, so a second `parse()` on this parser
+   * throws the same error instead of reading a half-built memo.
+   */
+  private depthError: GrammarParseError | null = null;
+
   constructor(tokens: readonly Token[], grammar: ParserGrammar, options?: GrammarParserOptions) {
+    this.maxRuleDepth = checkMaxRuleDepth(options?.maxRuleDepth);
     this.tokens = tokens;
     this.source = options?._source ?? null;
     const relexModes = new Map<string, string>();
@@ -380,6 +514,7 @@ export class GrammarParser {
    * Parse the token stream using the first grammar rule as entry point.
    */
   parse(): ASTNode {
+    if (this.depthError !== null) throw this.depthError;
     if (this.source !== null) {
       if (this.parsed) {
         throw new GrammarParseError("This parser already ran; build a new one withLexer");
@@ -690,21 +825,26 @@ export class GrammarParser {
     // Check memo cache
     const idx = this.ruleIndex.get(ruleName);
     if (idx !== undefined) {
-      const key = `${idx},${this.pos}`;
-      const cached = this.memo.get(key);
-      if (cached !== undefined) {
-        if (cached.maxExamined > this.examined) this.examined = cached.maxExamined;
-        if (this.source !== null) this.charge(1 + (cached.children?.length ?? 0));
-        this.pos = cached.endPos;
-        if (!cached.ok) {
-          return null;
-        }
-        return this.buildNode(
-          ruleName,
-          cached.children as ReadonlyArray<ASTNode | Token>,
-        );
-      }
+      const cached = this.memo.get(`${idx},${this.pos}`);
+      if (cached !== undefined) return this.replayMemo(ruleName, cached);
     }
+
+    // Depth limit. It comes after the memo check on purpose: a memo hit
+    // replays a finished result (or a left-recursion seed) without calling
+    // anything, so it costs no stack and answers exactly what an unlimited
+    // parse would. Only real descent is refused.
+    //
+    // The refusal is thrown, not returned as a failure. A failure would be
+    // memoized and backtracked past like any other: an alternation would
+    // try its next choice, an optional would match nothing, a negative
+    // lookahead would succeed. Then input nested too deep for one reading
+    // could steer the parse into a different, more lenient reading and come
+    // back as a success with the wrong tree. Throwing unwinds the whole
+    // parse instead: nothing is cached, no alternative runs, and no re-read
+    // undo or budget check sees a half-finished state, because the parse is
+    // over. It fails closed.
+    if (this.ruleDepth >= this.maxRuleDepth) this.refuseDepth();
+    this.ruleDepth += 1;
 
     const startPos = this.pos;
     // F12: track how far this rule looks, apart from its caller.
@@ -717,12 +857,11 @@ export class GrammarParser {
     // this failure entry and return null, breaking the infinite recursion.
     //
     // After the initial parse, if it succeeded, we iteratively try to
-    // grow the match. This is the standard technique for handling left
-    // recursion in packrat parsers (Warth et al., "Packrat Parsers Can
-    // Support Left Recursion", 2008).
+    // grow the match (see `finishRule`). This is the standard technique for
+    // handling left recursion in packrat parsers (Warth et al., "Packrat
+    // Parsers Can Support Left Recursion", 2008).
     if (idx !== undefined) {
-      const key = `${idx},${startPos}`;
-      this.memo.set(key, {
+      this.memo.set(`${idx},${startPos}`, {
         children: null, endPos: startPos, ok: false, maxExamined: startPos, inProgress: true,
       });
     }
@@ -731,14 +870,64 @@ export class GrammarParser {
     // We capture the current token here, before matchElement() advances pos,
     // so the trace line shows the token *at the point of attempt*, not after.
     // Format: [TRACE] rule '<name>' at token <index> (<TYPE> "<value>") → match|fail
-    if (this.trace) {
-      const tok = this.current();
-      writeTrace(
-        `[TRACE] rule '${ruleName}' at token ${startPos} (${tok.type} "${tok.value}") → `
-      );
-    }
+    if (this.trace) this.traceAttempt(ruleName, startPos);
 
-    let children = this.matchElement(rule.body);
+    // Stack economy: this frame stays on the stack for as long as the rule's
+    // body is being matched, which for nested input is the whole descent.
+    // So it holds only what the descent needs; caching the result, growing
+    // a left-recursive match and building the node happen in `finishRule`,
+    // a frame that exists only after the body has returned.
+    const children = this.matchElement(rule.body);
+    return this.finishRule(rule, idx, startPos, outerExamined, children);
+  }
+
+  /** Replay a memoized result for the rule at `this.pos`. */
+  private replayMemo(ruleName: string, cached: MemoEntry): ASTNode | null {
+    if (cached.maxExamined > this.examined) this.examined = cached.maxExamined;
+    if (this.source !== null) this.charge(1 + (cached.children?.length ?? 0));
+    this.pos = cached.endPos;
+    if (!cached.ok) {
+      return null;
+    }
+    return this.buildNode(
+      ruleName,
+      cached.children as ReadonlyArray<ASTNode | Token>,
+    );
+  }
+
+  /**
+   * Throw the fatal depth-limit error (see `DEFAULT_MAX_RULE_DEPTH`), and
+   * keep it so a later `parse()` on this parser throws it again.
+   */
+  private refuseDepth(): never {
+    this.depthError = new GrammarParseError(
+      `${DEPTH_EXCEEDED_MESSAGE} (${this.maxRuleDepth})`,
+      this.current(),
+      { depthExceeded: true },
+    );
+    throw this.depthError;
+  }
+
+  private traceAttempt(ruleName: string, startPos: number): void {
+    const tok = this.current();
+    writeTrace(
+      `[TRACE] rule '${ruleName}' at token ${startPos} (${tok.type} "${tok.value}") → `
+    );
+  }
+
+  /**
+   * The second half of `parseRule`, once the body has been matched once:
+   * trace the outcome, memoize it, grow a left-recursive match, and build
+   * the node. Closes the rule for the depth count.
+   */
+  private finishRule(
+    rule: GrammarRule,
+    idx: number | undefined,
+    startPos: number,
+    outerExamined: number,
+    first: Array<ASTNode | Token> | null,
+  ): ASTNode | null {
+    let children = first;
 
     // Emit the match/fail outcome, completing the line started above.
     if (this.trace) {
@@ -788,19 +977,30 @@ export class GrammarParser {
 
     const ruleExamined = this.examined;
     this.examined = Math.max(outerExamined, ruleExamined);
+    this.ruleDepth -= 1;
 
     if (children === null) {
       this.pos = startPos;
-      this.recordFailure(ruleName);
+      this.recordFailure(rule.name);
       return null;
     }
 
-    return this.buildNode(ruleName, children);
+    return this.buildNode(rule.name, children);
   }
 
   // =========================================================================
   // ELEMENT MATCHING
   // =========================================================================
+  //
+  // Stack economy. Nested input recurses through these methods, and every
+  // frame on that path costs stack whether or not its locals are in use, so
+  // the stack a rule level costs is what bounds `DEFAULT_MAX_RULE_DEPTH`.
+  // `matchElement` is a small dispatcher, and each element kind with local
+  // state has its own small method, so a frame only reserves the slots of
+  // the kind it is matching. (One method with every case in a single
+  // `switch` reserved all the cases' slots in every frame: 39 registers,
+  // about 2.5 times the stack per rule level.) Loops are indexed rather
+  // than `for...of`, which reserves extra slots for the iterator.
 
   /**
    * Match one element. F12: if it fails, re-reads made while trying it
@@ -811,182 +1011,202 @@ export class GrammarParser {
   ): Array<ASTNode | Token> | null {
     if (this.source !== null) this.charge(1);
     const mark = this.undoLog.length;
-    const result = this.matchElementBody(element);
+    let result: Array<ASTNode | Token> | null;
+    switch (element.type) {
+      case "sequence":
+        result = this.matchSequence(element.elements);
+        break;
+      case "alternation":
+        result = this.matchAlternation(element.choices);
+        break;
+      case "repetition":
+        result = this.matchRepeated(element.element, []);
+        break;
+      case "optional":
+        // Zero or one: a failed match is an empty success.
+        result = this.matchElement(element.element) ?? [];
+        break;
+      case "group":
+        // Just a parenthesized sub-expression.
+        result = this.matchElement(element.element);
+        break;
+      case "token_reference":
+        result = this.matchTokenReference(element.name);
+        break;
+      case "rule_reference":
+        result = this.matchRuleReference(element.name);
+        break;
+      case "literal":
+        result = this.matchLiteral(element.value);
+        break;
+      // Extension: syntactic predicates (lookahead without consuming).
+      case "positive_lookahead":
+        result = this.matchLookahead(element.element) ? [] : null;
+        break;
+      case "negative_lookahead":
+        result = this.matchLookahead(element.element) ? null : [];
+        break;
+      // Extension: one required match, then zero or more.
+      case "one_or_more":
+        result = this.matchOneOrMore(element.element);
+        break;
+      // Extension: element { separator element }.
+      case "separated_repetition":
+        result = this.matchSeparated(element.element, element.separator, element.atLeastOne);
+        break;
+      default:
+        result = null;
+    }
     if (result === null && this.undoLog.length > mark) this.rollback(mark);
     return result;
   }
 
-  private matchElementBody(
+  /** `A B C`: match each in turn; all must succeed. */
+  private matchSequence(
+    elements: readonly GrammarElement[],
+  ): Array<ASTNode | Token> | null {
+    const savePos = this.pos;
+    const children: Array<ASTNode | Token> = [];
+    for (let i = 0; i < elements.length; i++) {
+      const result = this.matchElement(elements[i]);
+      if (result === null) {
+        this.pos = savePos;
+        return null;
+      }
+      appendAll(children, result);
+    }
+    return children;
+  }
+
+  /** `A | B | C`: try each from the same position; the first match wins. */
+  private matchAlternation(
+    choices: readonly GrammarElement[],
+  ): Array<ASTNode | Token> | null {
+    const savePos = this.pos;
+    for (let i = 0; i < choices.length; i++) {
+      this.pos = savePos;
+      const result = this.matchElement(choices[i]);
+      if (result !== null) {
+        return result;
+      }
+    }
+    this.pos = savePos;
+    return null;
+  }
+
+  /**
+   * `{ A }`: match zero or more times, appending to `children`. Shared with
+   * `matchOneOrMore`, which passes the first match in.
+   */
+  private matchRepeated(
+    element: GrammarElement,
+    children: Array<ASTNode | Token>,
+  ): Array<ASTNode | Token> {
+    while (true) {
+      const saveRep = this.pos;
+      const result = this.matchElement(element);
+      if (result === null) {
+        this.pos = saveRep;
+        break;
+      }
+      appendAll(children, result);
+    }
+    return children;
+  }
+
+  /** One required match, then zero or more additional. */
+  private matchOneOrMore(
     element: GrammarElement,
   ): Array<ASTNode | Token> | null {
     const savePos = this.pos;
-
-    switch (element.type) {
-      case "sequence": {
-        const children: Array<ASTNode | Token> = [];
-        for (const sub of element.elements) {
-          const result = this.matchElement(sub);
-          if (result === null) {
-            this.pos = savePos;
-            return null;
-          }
-          children.push(...result);
-        }
-        return children;
-      }
-
-      case "alternation": {
-        for (const choice of element.choices) {
-          this.pos = savePos;
-          const result = this.matchElement(choice);
-          if (result !== null) {
-            return result;
-          }
-        }
-        this.pos = savePos;
-        return null;
-      }
-
-      case "repetition": {
-        const children: Array<ASTNode | Token> = [];
-        while (true) {
-          const saveRep = this.pos;
-          const result = this.matchElement(element.element);
-          if (result === null) {
-            this.pos = saveRep;
-            break;
-          }
-          children.push(...result);
-        }
-        return children;
-      }
-
-      case "optional": {
-        const result = this.matchElement(element.element);
-        if (result === null) {
-          return [];
-        }
-        return result;
-      }
-
-      case "group":
-        return this.matchElement(element.element);
-
-      case "token_reference":
-        return this.matchTokenReference(element.name);
-
-      case "rule_reference": {
-        const node = this.parseRule(element.name);
-        if (node !== null) {
-          return [node];
-        }
-        this.pos = savePos;
-        return null;
-      }
-
-      case "literal": {
-        let token = this.current();
-        // Skip insignificant newlines before literal matching
-        if (!this.newlinesSignificant) {
-          while (token.type === "NEWLINE") {
-            this.pos++;
-            if (this.source !== null) this.charge(1);
-            token = this.current();
-          }
-        }
-        // A LEX_ERROR is text that lexed as nothing; it never matches.
-        if (token.value === element.value && token.type !== LEX_ERROR) {
-          this.pos++;
-          return [token];
-        }
-        this.recordFailure(`"${element.value}"`);
-        return null;
-      }
-
-      // ---------------------------------------------------------------
-      // Extension: Syntactic predicates (lookahead without consuming)
-      // ---------------------------------------------------------------
-
-      case "positive_lookahead": {
-        // Succeed if inner element matches, but consume no input. F12: a
-        // lookahead consumes no tokens, so it keeps no re-reads either.
-        const mark = this.undoLog.length;
-        const result = this.matchElement(element.element);
-        this.rollback(mark);
-        this.pos = savePos;
-        return result !== null ? [] : null;
-      }
-
-      case "negative_lookahead": {
-        // Succeed if inner element does NOT match, consume no input.
-        const mark = this.undoLog.length;
-        const result = this.matchElement(element.element);
-        this.rollback(mark);
-        this.pos = savePos;
-        return result === null ? [] : null;
-      }
-
-      // ---------------------------------------------------------------
-      // Extension: One-or-more repetition
-      // ---------------------------------------------------------------
-
-      case "one_or_more": {
-        // Match one required, then zero or more additional.
-        const first = this.matchElement(element.element);
-        if (first === null) {
-          this.pos = savePos;
-          return null;
-        }
-        const children: Array<ASTNode | Token> = [...first];
-        while (true) {
-          const saveRep = this.pos;
-          const result = this.matchElement(element.element);
-          if (result === null) {
-            this.pos = saveRep;
-            break;
-          }
-          children.push(...result);
-        }
-        return children;
-      }
-
-      // ---------------------------------------------------------------
-      // Extension: Separated repetition
-      // ---------------------------------------------------------------
-
-      case "separated_repetition": {
-        // Match: element { separator element }
-        // Or with atLeastOne=false: [ element { separator element } ]
-        const first = this.matchElement(element.element);
-        if (first === null) {
-          this.pos = savePos;
-          if (element.atLeastOne) return null;
-          return []; // zero occurrences is valid
-        }
-        const children: Array<ASTNode | Token> = [...first];
-        while (true) {
-          const saveSep = this.pos;
-          // F12: a separator re-read without a following element is undone.
-          const sepMark = this.undoLog.length;
-          const sep = this.matchElement(element.separator);
-          if (sep === null) {
-            this.pos = saveSep;
-            break;
-          }
-          const next = this.matchElement(element.element);
-          if (next === null) {
-            this.rollback(sepMark);
-            this.pos = saveSep;
-            break;
-          }
-          children.push(...sep, ...next);
-        }
-        return children;
-      }
-
-      default:
-        return null;
+    const first = this.matchElement(element);
+    if (first === null) {
+      this.pos = savePos;
+      return null;
     }
+    return this.matchRepeated(element, [...first]);
+  }
+
+  /** A lowercase name: recursively parse that grammar rule. */
+  private matchRuleReference(name: string): Array<ASTNode | Token> | null {
+    const savePos = this.pos;
+    const node = this.parseRule(name);
+    if (node !== null) {
+      return [node];
+    }
+    this.pos = savePos;
+    return null;
+  }
+
+  /** A quoted literal: match a token whose text is exactly `value`. */
+  private matchLiteral(value: string): Array<ASTNode | Token> | null {
+    let token = this.current();
+    // Skip insignificant newlines before literal matching
+    if (!this.newlinesSignificant) {
+      while (token.type === "NEWLINE") {
+        this.pos++;
+        if (this.source !== null) this.charge(1);
+        token = this.current();
+      }
+    }
+    // A LEX_ERROR is text that lexed as nothing; it never matches.
+    if (token.value === value && token.type !== LEX_ERROR) {
+      this.pos++;
+      return [token];
+    }
+    this.recordFailure(`"${value}"`);
+    return null;
+  }
+
+  /**
+   * Whether `element` matches here, consuming nothing. F12: a lookahead
+   * consumes no tokens, so it keeps no re-reads either.
+   */
+  private matchLookahead(element: GrammarElement): boolean {
+    const savePos = this.pos;
+    const mark = this.undoLog.length;
+    const result = this.matchElement(element);
+    this.rollback(mark);
+    this.pos = savePos;
+    return result !== null;
+  }
+
+  /**
+   * `element { separator element }`, or with `atLeastOne` false
+   * `[ element { separator element } ]`.
+   */
+  private matchSeparated(
+    element: GrammarElement,
+    separator: GrammarElement,
+    atLeastOne: boolean,
+  ): Array<ASTNode | Token> | null {
+    const savePos = this.pos;
+    const first = this.matchElement(element);
+    if (first === null) {
+      this.pos = savePos;
+      if (atLeastOne) return null;
+      return []; // zero occurrences is valid
+    }
+    const children: Array<ASTNode | Token> = [...first];
+    while (true) {
+      const saveSep = this.pos;
+      // F12: a separator re-read without a following element is undone.
+      const sepMark = this.undoLog.length;
+      const sep = this.matchElement(separator);
+      if (sep === null) {
+        this.pos = saveSep;
+        break;
+      }
+      const next = this.matchElement(element);
+      if (next === null) {
+        this.rollback(sepMark);
+        this.pos = saveSep;
+        break;
+      }
+      appendAll(children, sep);
+      appendAll(children, next);
+    }
+    return children;
   }
 
   // =========================================================================
@@ -1023,22 +1243,58 @@ export class GrammarParser {
     return null;
   }
 
+  /**
+   * Build a node, refusing one taller than the depth limit.
+   *
+   * The rule-depth count bounds the parser's own recursion, but not the
+   * height of the tree it builds: growing a left-recursive match is a loop,
+   * and each turn wraps the previous result in one more node, so
+   * `expr = expr PLUS NUMBER | NUMBER` on `1 + 1 + ... + 1` builds a tree
+   * as tall as the chain is long while one rule is open. Everything that
+   * walks that tree recursively (finding a node's first token below, and
+   * `walkAST`, `findNodes`, `collectTokens` and every consumer's own walk
+   * afterwards) would overflow the stack on a long enough chain. So the
+   * height, counted in nodes, is held to the same limit as the depth: no
+   * tree this parser returns is taller than `maxRuleDepth`.
+   */
   private buildNode(
     ruleName: string,
     children: ReadonlyArray<ASTNode | Token>,
   ): ASTNode {
+    let height = 1;
+    for (let i = 0; i < children.length; i++) {
+      const child = children[i];
+      if (isASTNode(child)) {
+        const below = this.heights.get(child) ?? 1;
+        if (below >= height) height = below + 1;
+      }
+    }
+    if (height > this.maxRuleDepth) this.refuseDepth();
+
     const pos = computeNodePosition(children);
     const sourceInfo = this.preserveSourceInfo
       ? computeNodeSourceInfo(children)
       : null;
 
-    return {
+    const node: ASTNode = {
       ruleName,
       children,
       ...(pos ?? {}),
       ...(sourceInfo ?? {}),
     };
+    this.heights.set(node, height);
+    return node;
   }
+}
+
+/**
+ * Append `items` to `target` in place. A loop rather than
+ * `target.push(...items)`: spreading passes every item as a call argument,
+ * and a long enough list (a repetition with many thousands of matches)
+ * overflows the stack on its own.
+ */
+function appendAll<T>(target: T[], items: readonly T[]): void {
+  for (let i = 0; i < items.length; i++) target.push(items[i]);
 }
 
 // ===========================================================================

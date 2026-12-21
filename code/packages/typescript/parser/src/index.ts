@@ -77,6 +77,8 @@ export {
   RELEX_WORK_FACTOR,
   RELEX_CHAR_FACTOR,
   RELEX_WORK_BASE,
+  DEFAULT_MAX_RULE_DEPTH,
+  DEPTH_EXCEEDED_MESSAGE,
 } from "./grammar-parser.js";
 
 // F12: tokens on demand, re-readable in another lexer mode
