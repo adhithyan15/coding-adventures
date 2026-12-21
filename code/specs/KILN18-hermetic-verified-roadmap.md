@@ -334,6 +334,16 @@ file, `main` included (issue #21842). There are three reasons:
   parse it (Hyrum's law). A caller that gets a value branches on the
   value.
 
+**Scope.** The rule, and the ratchet below, cover *direct* use of `fmt`
+in Kiln's and the build tool's own non-test files. They do not take
+`fmt` out of the binary. It still arrives through the standard library
+(`flag`, `encoding/json`, `math/big`, `runtime/debug` and others) and
+through in-repo dependencies such as `grammar-tools`, `lexer` and
+`parser`. Getting `fmt` out of the binary needs the dependency and
+standard-library work of §3.5 above and the analyzer of §3.4. A check
+that `go list -deps` of the shipped binary has no `fmt` is `not-live`
+and planned as a later slice.
+
 The pattern is the one `code/packages/go/source-control` and
 `code/packages/go/source-control-git` already follow (KILN19 §5):
 
@@ -374,21 +384,30 @@ migrating package copies the `source-control` shape.
 are recorded in a baseline that only shrinks:
 
 1. A test walks every non-test `.go` file under the module root. It
-   parses only the imports, so files for every build tag are counted,
-   whatever the host running the test. For each package directory, it
-   counts the files that import `fmt`.
+   parses files without build tags, so files for every build tag are
+   counted, whatever the host running the test. For each package
+   directory, it counts the references to `fmt`: every selector such as
+   `fmt.Errorf` or `fmt.Stringer`, under whatever name the file imported
+   `fmt`, and not a local variable that shadows that name. A blank import
+   counts as one. A dot import is refused outright, because its uses
+   cannot be counted.
 2. It compares those counts with a checked-in baseline that lists each
    directory and its count.
-3. It fails if a directory missing from the baseline imports `fmt`, or if
-   a count is above its baseline. The message sends the developer to the
+3. It fails if a directory missing from the baseline uses `fmt`, or if a
+   count is above its baseline. The message sends the developer to the
    package's `Messages` and `Recorder`.
 4. It also fails if a count is *below* its baseline, until the same
    change lowers the baseline. A directory that reaches zero is removed
    from the baseline. So the baseline only goes down. Lowering it is an
    ordinary commit; raising it needs the reviewed exemption process of
    VER00 §9.2, as in §3.4.
-5. It fails if the walk saw fewer files than a floor, or missed a file
-   known to import `fmt`. A broken walk cannot pass by seeing nothing.
+5. It fails if the walk saw fewer files than a floor, or missed a known
+   landmark file. A broken walk cannot pass by seeing nothing.
+6. It fails on any symlink in the tree, a directory or a file. The go
+   tool compiles through a symlinked directory that the walk would not
+   enter, and a symlinked file can point outside the tree.
+7. It fails on a file that does not parse. An unread file is not a clean
+   file.
 
 The walk includes `testdata` directories. `go vet ./...` and
 `go build ./...` skip them, but Kiln compiles and runs Go programs kept
@@ -396,10 +415,17 @@ there; `testdata/declared-package-tool/main.go` is the driver of the
 KILN07 Go pilot. A `testdata` exemption would also be a place to hide
 new uses. Only `_test.go` files are exempt, because tests never ship.
 
-This gate is coarser than §3.4's set of sites. It counts files per
-directory, so moving a use from one file to another in the same
-directory passes. It is an interim gate. The `ca-capability-analyzer`
-baseline of §3.4 replaces it once that analyzer runs in Kiln's build.
+This gate is an interim one, and it has holes:
+
+- It is coarser than §3.4's set of sites. It counts per directory, so
+  moving a use from one file to another in the same directory passes.
+- It counts direct references only. A file that already uses `fmt` can
+  export a wrapper, such as `func Sprintf(...)`, that `fmt`-free files
+  then call. Those calls are not counted.
+
+Only the call graph of the `ca-capability-analyzer` baseline (§3.4)
+closes these, and it replaces this gate once that analyzer runs in
+Kiln's build.
 When a package reaches zero, it SHOULD gain the import allowlist test
 above, which also stops `fmt` from coming back.
 
