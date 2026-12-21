@@ -733,6 +733,29 @@ enum RepositorySourceInputBoundaryProjection {
               "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
             },
             {
+              "id": "repository-typescript-snapshot-catalog-inputs",
+              "input_origin": "repository",
+              "applies_to": {
+                "exact_roots": [
+                  "code/packages/typescript/capability-ts-generator"
+                ],
+                "descendant_roots": [],
+                "excluded_roots": []
+              },
+              "inputs": [
+                {
+                  "path": "code/specs/schemas/capability_operations.schema.json",
+                  "role": "cross_package_exact"
+                },
+                {
+                  "path": "code/specs/schemas/capability_operations.v1.json",
+                  "role": "cross_package_exact"
+                }
+              ],
+              "reason": "The TypeScript capability generator tests consume the exact shared snapshot operation catalog and schema; this source boundary grants no runtime authority.",
+              "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+            },
+            {
               "id": "rust-cargo-target-configuration",
               "input_origin": "rust",
               "applies_to": {
