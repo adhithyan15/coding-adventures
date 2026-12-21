@@ -11,6 +11,10 @@ cargo test --release -p coding_adventures_warrant_grammar --lib bits::
 # Depth caps must answer before a 2 MB stack runs out in release too (hostile chains, issue #21525).
 cargo test --release -p coding_adventures_warrant_grammar --test hardware_walk_depth
 cargo run -q -p coding_adventures_warrant_grammar --example regenerate -- --check
+# CI-S16 at package level (issue #21974): scoped policy run for this
+# package; generated-harness entries are gone, hand-written test
+# entries remain tracked.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/warrant-grammar
 python3 ../../../scripts/warrant_negctl.py -- cargo test -q -p coding_adventures_warrant_grammar --test self_corpus -- --sabotage always-pass
 python3 ../../../scripts/warrant_syntax_corpus.py
 python3 -m unittest discover -s ../../../scripts/tests -p test_warrant_syntax_corpus.py
