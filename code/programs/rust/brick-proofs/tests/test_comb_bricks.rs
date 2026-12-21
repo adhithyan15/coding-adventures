@@ -1,0 +1,251 @@
+//! The combinational retro-claims of ING05 slice B1a: `full-adder`, `incrementer`, `decrementer`,
+//! `subtractor`, `equal`, `is-zero`, `mux-tree` and `decoder` (and the third `ripple-adder` set).
+//! Each brick registers the shape the kit expects, refuses its hostile parameter strings with a
+//! typed error, builds the module it names, files the rows it promises, and has every model
+//! sabotage rejected by the engine.  (`conform` itself is run on every brick in `test_conform`.)
+
+mod common;
+use brick_proofs::bricks;
+use brick_proofs::kit::{self, BrickProof, Role};
+use common::*;
+use hw_proof::BrickKind;
+
+/// `(name, [(params, module, role, has an exhaustive row)])` for every brick of the slice.
+#[allow(clippy::type_complexity)]
+fn expected() -> Vec<(&'static str, Vec<(&'static str, &'static str, Role, bool)>)> {
+    vec![
+        (
+            "decoder",
+            vec![
+                ("bits=4", "decoder_s4", Role::Real, true),
+                ("bits=2", "decoder_s2", Role::Twin, true),
+            ],
+        ),
+        (
+            "decrementer",
+            vec![
+                ("width=8", "decrementer_w8", Role::Real, true),
+                ("width=2", "decrementer_w2", Role::Twin, true),
+            ],
+        ),
+        (
+            "equal",
+            vec![
+                ("width=8", "equal_w8", Role::Real, true),
+                ("width=2", "equal_w2", Role::Twin, true),
+            ],
+        ),
+        (
+            "full-adder",
+            vec![
+                ("variant=real", "full_adder", Role::Real, true),
+                ("variant=twin", "full_adder_twin", Role::Twin, true),
+            ],
+        ),
+        (
+            "incrementer",
+            vec![
+                ("width=8", "incrementer_w8", Role::Real, true),
+                ("width=2", "incrementer_w2", Role::Twin, true),
+            ],
+        ),
+        (
+            "is-zero",
+            vec![
+                ("width=8", "is_zero_w8", Role::Real, true),
+                ("width=3", "is_zero_w3", Role::Twin, true),
+            ],
+        ),
+        (
+            "mux-tree",
+            vec![
+                ("n=8;w=4", "mux_tree_n8_w4", Role::Real, false),
+                ("n=4;w=2", "mux_tree_n4_w2", Role::Twin, true),
+            ],
+        ),
+        (
+            "ripple-adder",
+            vec![
+                ("width=4", "ripple_adder_w4", Role::Real, true),
+                ("width=2", "ripple_adder_w2", Role::Twin, true),
+                ("width=8", "ripple_adder_w8", Role::Real, true),
+            ],
+        ),
+        (
+            "subtractor",
+            vec![
+                ("width=8", "subtractor_w8", Role::Real, true),
+                ("width=2", "subtractor_w2", Role::Twin, true),
+            ],
+        ),
+    ]
+}
+
+fn brick(name: &str) -> Box<dyn BrickProof> {
+    bricks::all()
+        .into_iter()
+        .find(|b| b.name() == name)
+        .unwrap_or_else(|| panic!("{name} is registered"))
+}
+
+#[test]
+fn every_brick_of_the_slice_registers_the_expected_sets() {
+    for (name, sets) in expected() {
+        let b = brick(name);
+        assert_eq!((b.version(), b.kind()), (1, BrickKind::Comb), "{name}");
+        assert!(b.invariants().is_empty(), "{name}");
+        assert!(!b.time_dependent(), "{name}: combinational");
+        let got = b.sets();
+        assert_eq!(got.len(), sets.len(), "{name}");
+        for (g, (params, module, role, exhaustive)) in got.iter().zip(&sets) {
+            assert_eq!(
+                (g.params.as_str(), g.module.as_str(), g.role),
+                (*params, *module, *role),
+                "{name}"
+            );
+            assert_eq!(
+                g.obligations.iter().any(|o| o == "exhaustive"),
+                *exhaustive,
+                "{name} {params}"
+            );
+            assert!(g.obligations.iter().any(|o| o == "miter"), "{name}");
+            // no brick of the slice narrows its claims: no constrained equivalent is expected
+            assert_eq!(b.constrained_equivalents(params), None, "{name} {params}");
+        }
+        assert!(got.iter().any(|s| s.role == Role::Real), "{name}");
+        assert!(got.iter().any(|s| s.role == Role::Twin), "{name}");
+        // the registry accepts it (grammar, slug and module-name injectivity)
+        assert!(kit::registry(&[b.as_ref()]).is_ok(), "{name}");
+    }
+}
+
+#[test]
+fn all_bricks_register_together_without_a_collision() {
+    let all = bricks::all();
+    let refs: Vec<&dyn BrickProof> = all.iter().map(|b| b.as_ref()).collect();
+    assert_eq!(refs.len(), 10);
+    assert!(kit::registry(&refs).is_ok());
+}
+
+#[test]
+fn every_registered_set_builds_the_module_it_names_and_hostile_strings_are_refused() {
+    for (name, _) in expected() {
+        let b = brick(name);
+        for s in b.sets() {
+            let net = b.build(&s.params).unwrap_or_else(|e| panic!("{name}: {e}"));
+            assert_eq!(net.top, s.module, "{name}");
+            assert!(kit::module_digest(&net)
+                .unwrap()
+                .starts_with("hnlf-sha256:"));
+        }
+        assert!(!b.hostile().is_empty(), "{name}: a hostile corpus");
+        for h in b.hostile() {
+            assert!(b.build(&h).is_err(), "{name}: {h:?} must be refused");
+        }
+        // an unlisted but well-formed string of another family is refused too
+        assert!(b.build("depth=3").is_err(), "{name}");
+    }
+}
+
+#[test]
+fn width_bricks_accept_their_documented_range_only() {
+    for name in [
+        "incrementer",
+        "decrementer",
+        "subtractor",
+        "equal",
+        "is-zero",
+    ] {
+        let b = brick(name);
+        assert!(b.build("width=1").is_ok(), "{name}");
+        assert!(b.build("width=32").is_ok(), "{name}");
+        assert!(b.build("width=0").is_err(), "{name}");
+        assert!(b.build("width=33").is_err(), "{name}");
+        assert!(b.build("width=08").is_err(), "{name}: not canonical");
+    }
+    let d = brick("decoder");
+    assert!(d.build("bits=1").is_ok());
+    assert!(d.build("bits=6").is_ok());
+    assert!(d.build("bits=0").is_err());
+    assert!(d.build("bits=7").is_err());
+    let m = brick("mux-tree");
+    assert!(m.build("n=2;w=1").is_ok());
+    assert!(m.build("n=16;w=16").is_ok());
+    // only powers of two: the clamp the builder documents is not the tree's behaviour for n = 6
+    assert!(m.build("n=6;w=1").is_err());
+    assert!(m.build("n=3;w=1").is_err());
+    assert!(m.build("n=1;w=1").is_err());
+    assert!(m.build("n=32;w=1").is_err());
+    let f = brick("full-adder");
+    assert!(f.build("variant=real").is_ok());
+    assert!(f.build("variant=twin").is_ok());
+    assert!(f.build("variant=Real").is_err());
+}
+
+#[test]
+fn each_receipt_is_the_engines_and_files_the_promised_rows() {
+    for (name, sets) in expected() {
+        let b = brick(name);
+        let text = kit::receipt(b.as_ref(), None).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let rows = |suffix: &str| {
+            text.lines()
+                .filter(|l| l.starts_with("claim ") && l.contains(&format!("/{suffix} ")))
+                .count()
+        };
+        assert_eq!(rows("miter"), sets.len(), "{name}");
+        assert_eq!(
+            rows("exhaustive"),
+            sets.iter().filter(|s| s.3).count(),
+            "{name}"
+        );
+        assert_eq!(
+            text.lines()
+                .filter(|l| l.starts_with("brick-claim "))
+                .count(),
+            sets.len(),
+            "{name}"
+        );
+        // the labels stay on the ladder: no row says proved
+        assert!(
+            !text.contains("proved") && !text.contains("verified"),
+            "{name}"
+        );
+        // and it is the committed receipt
+        let committed =
+            std::fs::read_to_string(program_dir().join(format!("receipts/{name}.txt"))).unwrap();
+        assert_eq!(text, committed, "{name}: receipts/{name}.txt is stale");
+    }
+}
+
+#[test]
+fn every_model_sabotage_is_rejected_by_the_engine() {
+    for (name, _) in expected() {
+        let b = brick(name);
+        let n = b.sabotages().len();
+        assert!(n >= 2, "{name} lists at least two model sabotages");
+        for i in 0..n {
+            let e = kit::receipt(b.as_ref(), Some(i)).unwrap_err().to_string();
+            assert!(!e.is_empty(), "{name} sabotage {i}");
+        }
+        assert!(kit::receipt(b.as_ref(), Some(n)).is_err(), "{name}");
+    }
+}
+
+#[test]
+fn the_contracts_and_the_lock_exist_for_every_brick() {
+    let lock = std::fs::read_to_string(program_dir().join("brick-versions.lock")).unwrap();
+    for (name, sets) in expected() {
+        let c = std::fs::read_to_string(program_dir().join(format!("contracts/{name}.md")))
+            .unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert!(
+            c.contains("## Guarantees") && c.contains("## Provenance"),
+            "{name}"
+        );
+        for (params, ..) in &sets {
+            assert!(
+                lock.contains(&format!("brick-version {name} v1 params {params} ")),
+                "{name} {params}"
+            );
+        }
+    }
+}

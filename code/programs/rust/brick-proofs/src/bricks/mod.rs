@@ -5,14 +5,30 @@
 
 use crate::kit::BrickProof;
 
+pub mod decoder;
+pub mod decrementer;
+pub mod equal;
+pub mod full_adder;
+pub mod incrementer;
+pub mod is_zero;
+pub mod mux_tree;
 pub mod ripple_adder;
+pub mod subtractor;
 pub mod vga_timing;
 
 /// Every brick, in file-name order.
 #[rustfmt::skip]
 pub fn all() -> Vec<Box<dyn BrickProof>> {
     vec![
+        Box::new(decoder::Brick),
+        Box::new(decrementer::Brick),
+        Box::new(equal::Brick),
+        Box::new(full_adder::Brick),
+        Box::new(incrementer::Brick),
+        Box::new(is_zero::Brick),
+        Box::new(mux_tree::Brick),
         Box::new(ripple_adder::Brick),
+        Box::new(subtractor::Brick),
         Box::new(vga_timing::Brick),
     ]
 }

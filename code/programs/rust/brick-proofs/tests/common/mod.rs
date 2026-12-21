@@ -93,7 +93,10 @@ pub struct Dummy {
 impl Dummy {
     /// A brick that passes everything.
     pub fn good() -> Dummy {
-        let sets = Real.sets();
+        // The worked brick's first two sets: its real `width=4` and its twin `width=2`.  (It also
+        // registers a second real instance, `width=8`; the dummy keeps the K3 shape so the
+        // planted-defect counts stay about one real instance and one twin.)
+        let sets: Vec<SetInfo> = Real.sets().into_iter().take(2).collect();
         Dummy {
             name: "dummy-adder".to_string(),
             files: vec![("dummy_adder.rs".to_string(), model_text())],

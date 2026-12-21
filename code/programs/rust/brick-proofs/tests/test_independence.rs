@@ -2,15 +2,29 @@
 //! planted text; then on the real tree.
 
 mod common;
-use brick_models::models::{ripple_adder, vga_timing};
+use brick_models::models::{
+    decoder, decrementer, equal, full_adder, incrementer, is_zero, mux_tree, ripple_adder,
+    subtractor, vga_timing,
+};
 
 /// Every model file of every registered brick.
 fn model_files() -> Vec<(&'static str, &'static str)> {
-    ripple_adder::FILES
-        .iter()
-        .chain(vga_timing::FILES.iter())
-        .copied()
-        .collect()
+    [
+        decoder::FILES,
+        decrementer::FILES,
+        equal::FILES,
+        full_adder::FILES,
+        incrementer::FILES,
+        is_zero::FILES,
+        mux_tree::FILES,
+        ripple_adder::FILES,
+        subtractor::FILES,
+        vga_timing::FILES,
+    ]
+    .iter()
+    .flat_map(|f| f.iter())
+    .copied()
+    .collect()
 }
 use brick_proofs::independence::*;
 use common::*;

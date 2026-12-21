@@ -15,7 +15,7 @@ fn registration_of_the_worked_brick() {
     );
     assert!(b.invariants().is_empty());
     let sets = b.sets();
-    assert_eq!(sets.len(), 2);
+    assert_eq!(sets.len(), 3);
     assert_eq!(
         (sets[0].params.as_str(), sets[0].role),
         ("width=4", Role::Real)
@@ -24,10 +24,18 @@ fn registration_of_the_worked_brick() {
         (sets[1].params.as_str(), sets[1].role),
         ("width=2", Role::Twin)
     );
+    assert_eq!(
+        (
+            sets[2].params.as_str(),
+            sets[2].role,
+            sets[2].module.as_str()
+        ),
+        ("width=8", Role::Real, "ripple_adder_w8")
+    );
     assert_eq!(sets[0].module, "ripple_adder_w4");
     let registry = kit::registry(&[&b]).unwrap();
     let reg = registry.get("ripple-adder").unwrap();
-    assert_eq!(reg.sets.len(), 2);
+    assert_eq!(reg.sets.len(), 3);
     assert_eq!(kit::registration(&b).kind, BrickKind::Comb);
     assert_eq!(
         kit::claim_id(&b, "width=4").unwrap(),
@@ -109,17 +117,17 @@ fn each_listed_sabotage_is_rejected_by_the_engine_with_a_counterexample() {
 fn the_receipt_is_deterministic_and_has_the_claims() {
     let a = kit::receipt(&Brick, None).unwrap();
     assert_eq!(a, kit::receipt(&Brick, None).unwrap());
-    assert_eq!(a.lines().filter(|l| l.starts_with("claim ")).count(), 4);
+    assert_eq!(a.lines().filter(|l| l.starts_with("claim ")).count(), 6);
     assert_eq!(
         a.lines().filter(|l| l.starts_with("brick-claim ")).count(),
-        2
+        3
     );
     assert!(a.ends_with("end\n"));
     // honest labels: nothing says proved or verified
     assert!(!a.contains("proved") && !a.contains("verified"));
     assert_eq!(kit::limits().enum_bits, 24);
     let digests = kit::module_digests(&Brick).unwrap();
-    assert_eq!(digests.len(), 2);
+    assert_eq!(digests.len(), 3);
     assert!(digests[0].1.starts_with("hnlf-sha256:"));
 }
 

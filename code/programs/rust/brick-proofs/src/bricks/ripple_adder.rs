@@ -1,4 +1,4 @@
-//! # The worked brick: `ripple-adder`, instance form, real `width=4` and twin `width=2`
+//! # The worked brick: `ripple-adder`, instance form, real `width=4` and `width=8`, twin `width=2`
 //!
 //! A ripple-carry adder adds two `w`-bit numbers and a carry-in by chaining `w` full adders, the
 //! carry rippling from bit 0 upward, like a column sum done by hand:
@@ -17,14 +17,14 @@
 //! The claim is about the **module** `ripple_adder_w<w>` of `hnl-bricks-comb`, taken as the top of
 //! its own netlist (`module_as_top`), which is what a chip gets when it uses the *instance form*
 //! `ripple_adder_inst`.  (A chip that calls the inline `ripple_adder` has no such module and can
-//! cite nothing: ING05 2.1.)  For each of the two parameter sets there are two rows:
+//! cite nothing: ING05 2.1.)  For each of the three parameter sets there are two rows:
 //!
 //! * `<claim>/miter`: the SAT miter against the model is UNSAT, with a DRAT certificate that the
 //!   independent checker accepted (rung `checked`);
 //! * `<claim>/exhaustive`: every one of the `2^(2w+1)` inputs, compared against the native
-//!   integer form (`domain: full`, rung `exhaustive`).  `width=4` has 512 inputs and `width=2`
-//!   has 32, so both are enumerable here; the twin exists because a wider real instance (a later
-//!   brick at `width=8` has 131 072 inputs, `width=16` has 8 589 934 592) soon is not.
+//!   integer form (`domain: full`, rung `exhaustive`).  `width=4` has 512 inputs, `width=8` has
+//!   131 072 and `width=2` has 32, so all three are enumerable here; the twin exists because a
+//!   wider real instance (`width=16` has 8 589 934 592 inputs) soon is not.
 //!
 //! ## The model is independent
 //!
@@ -49,7 +49,7 @@ pub struct Brick;
 pub const NAME: &str = "ripple-adder";
 
 /// The real instance and its twin: `(width, role)`.
-const SETS: [(usize, Role); 2] = [(4, Role::Real), (2, Role::Twin)];
+const SETS: [(usize, Role); 3] = [(4, Role::Real), (2, Role::Twin), (8, Role::Real)];
 
 /// The canonical params of width `w`.
 fn params_of(w: usize) -> String {

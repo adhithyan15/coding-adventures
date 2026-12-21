@@ -159,13 +159,41 @@ fn the_real_indexes_are_current() {
     let bricks = std::fs::read_to_string(program_dir().join("src/bricks/mod.rs")).unwrap();
     assert_eq!(
         bricks,
-        render(Kind::Bricks, &set(&["ripple_adder", "vga_timing"]))
+        render(
+            Kind::Bricks,
+            &set(&[
+                "decoder",
+                "decrementer",
+                "equal",
+                "full_adder",
+                "incrementer",
+                "is_zero",
+                "mux_tree",
+                "ripple_adder",
+                "subtractor",
+                "vga_timing",
+            ])
+        )
     );
     let models =
         std::fs::read_to_string(packages_root().join("brick-models/src/models/mod.rs")).unwrap();
     assert_eq!(
         models,
-        render(Kind::Models, &set(&["ripple_adder", "vga_timing"]))
+        render(
+            Kind::Models,
+            &set(&[
+                "decoder",
+                "decrementer",
+                "equal",
+                "full_adder",
+                "incrementer",
+                "is_zero",
+                "mux_tree",
+                "ripple_adder",
+                "subtractor",
+                "vga_timing",
+            ])
+        )
     );
 }
 

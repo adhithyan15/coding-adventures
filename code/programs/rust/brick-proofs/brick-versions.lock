@@ -1,6 +1,23 @@
 brick-versions 1
+brick-version decoder v1 params bits=2 module-sha hnlf-sha256:b0a7a5ff06a48630be13e6468e120a6d122dc5ed204670e4faec52313af0d791
+brick-version decoder v1 params bits=4 module-sha hnlf-sha256:5f4e0270081ea5e1db7245c8dbf1d765b29b93862c41506064bdfad9d572bdbe
+brick-version decrementer v1 params width=2 module-sha hnlf-sha256:e527c396c3587075bf5e8844e52ad3de33ceef8e0a1bdf27bf555fe25a853cf0
+brick-version decrementer v1 params width=8 module-sha hnlf-sha256:fe432704b3dc2442eb96ba09a744b1cb57110fcc45157d1ca8261b314bfdf1cd
+brick-version equal v1 params width=2 module-sha hnlf-sha256:280368923e9bbe0eec86d9dd6959ed6ae635c4ece0cce3dcb69ce6a767870cda
+brick-version equal v1 params width=8 module-sha hnlf-sha256:9c2630f394787f0da07886889cb6b07f4cde28bdf9f27da75134889a4d329772
+brick-version full-adder v1 params variant=real module-sha hnlf-sha256:7650f24f617194cb5aa12108376619b2c3f3a454fe7334e9432fed1c111dacd3
+brick-version full-adder v1 params variant=twin module-sha hnlf-sha256:74e895c60c471046292d83145fc4043e50cd985a4e3ba6bc6e1e4d83aba47a18
+brick-version incrementer v1 params width=2 module-sha hnlf-sha256:61d5a5545c8cca9e948283a4621552329eec87948f6b3ab10f9989bf237006e1
+brick-version incrementer v1 params width=8 module-sha hnlf-sha256:534f7ea3bbd7a34cfec68164a3f08cb5a682cb66c960193d94a41cd27f907497
+brick-version is-zero v1 params width=3 module-sha hnlf-sha256:2055327fde74629adb90f7a000a59bab241169634f56556a46f8260b625f613a
+brick-version is-zero v1 params width=8 module-sha hnlf-sha256:f10008c447e268f203c13d0083b28bbdeb8df5d7523280db0ba9013a15997a37
+brick-version mux-tree v1 params n=4;w=2 module-sha hnlf-sha256:7befeb9bc97f19ca17a2331e19e428eba50d6fcf5c22ef6887dff19489558fd6
+brick-version mux-tree v1 params n=8;w=4 module-sha hnlf-sha256:b7d78d0de348982f57245b9fae9d4eee5749409bf039f68da1bd805b1a45810e
 brick-version ripple-adder v1 params width=2 module-sha hnlf-sha256:50f788ef189ac55ecd47a97977f472e6951e2a741421ab965abcbe55aaaf874b
 brick-version ripple-adder v1 params width=4 module-sha hnlf-sha256:9182e8d537e9afc9768e7ace6e3e5d8206e53ccda0fec7eabdd82cdc9ebb340c
+brick-version ripple-adder v1 params width=8 module-sha hnlf-sha256:edb7ec7a9d9517e3644c96932f03847582dd600dd5c0e3456593ca19c9282358
+brick-version subtractor v1 params width=2 module-sha hnlf-sha256:cd98462aa49ee9a4bca60c314b2dad5529c4289ca4043d9b112e6be482ddbc41
+brick-version subtractor v1 params width=8 module-sha hnlf-sha256:9bac755ed0c2dd79794f38e9c4919d8cefa970cd68814fe15a2df73f625a1189
 brick-version vga-timing v1 params h_back=0;h_front=1;h_pos=0;h_sync=4;h_visible=3;v_back=1;v_front=1;v_pos=1;v_sync=1;v_visible=2 module-sha hnlf-sha256:7243afb4960872dc91d53d45d582c7ae79bee08219d40b5a902c9712648b4e3c
 brick-version vga-timing v1 params h_back=2;h_front=0;h_pos=0;h_sync=2;h_visible=1;v_back=1;v_front=0;v_pos=1;v_sync=2;v_visible=2 module-sha hnlf-sha256:da13f5bbee37bdcdb9a2e0e20043adce68804bdd3afbde2bc9e741568f164c81
 brick-version vga-timing v1 params h_back=2;h_front=0;h_pos=1;h_sync=2;h_visible=2;v_back=0;v_front=0;v_pos=0;v_sync=2;v_visible=1 module-sha hnlf-sha256:3ac24a54dea95a0de4b6e7aef2eec1edbc1d125864a347c457c7eb3fe0d08bda

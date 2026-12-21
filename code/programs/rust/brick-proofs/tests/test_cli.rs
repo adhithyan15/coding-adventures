@@ -117,6 +117,34 @@ fn parsing() {
 
 /// A scratch program directory and packages root (copies of the model index), so `gen` and `index`
 /// never touch the real tree.
+/// Every registered brick, as its file stem (`brick-models` and `brick-proofs` file names).
+const STEMS: [&str; 10] = [
+    "decoder",
+    "decrementer",
+    "equal",
+    "full_adder",
+    "incrementer",
+    "is_zero",
+    "mux_tree",
+    "ripple_adder",
+    "subtractor",
+    "vga_timing",
+];
+
+/// Every registered brick, as its kit name (contract and receipt file names).
+const NAMES: [&str; 10] = [
+    "decoder",
+    "decrementer",
+    "equal",
+    "full-adder",
+    "incrementer",
+    "is-zero",
+    "mux-tree",
+    "ripple-adder",
+    "subtractor",
+    "vga-timing",
+];
+
 fn scratch() -> (Scratch, Ctx) {
     let dir = Scratch::new("cli");
     let mut ctx = Ctx::new(dir.path().join("prog"));
@@ -137,19 +165,17 @@ fn scratch() -> (Scratch, Ctx) {
     )
     .unwrap();
     // the model is the real file: conform binds the brick's model text to it byte for byte
-    for m in ["ripple_adder", "vga_timing"] {
+    for m in STEMS {
         std::fs::copy(
             packages_root().join(format!("brick-models/src/models/{m}.rs")),
             models.join(format!("{m}.rs")),
         )
         .unwrap();
     }
-    let names = ["ripple_adder".to_string(), "vga_timing".to_string()]
-        .into_iter()
-        .collect();
+    let names = STEMS.iter().map(|m| m.to_string()).collect();
     std::fs::write(models.join("mod.rs"), render(Kind::Models, &names)).unwrap();
     std::fs::create_dir_all(ctx.program_dir.join("src/bricks")).unwrap();
-    for m in ["ripple_adder", "vga_timing"] {
+    for m in STEMS {
         std::fs::copy(
             program_dir().join(format!("src/bricks/{m}.rs")),
             ctx.program_dir.join(format!("src/bricks/{m}.rs")),
@@ -169,7 +195,7 @@ fn scratch() -> (Scratch, Ctx) {
     )
     .unwrap();
     std::fs::create_dir_all(ctx.program_dir.join("contracts")).unwrap();
-    for c in ["ripple-adder", "vga-timing"] {
+    for c in NAMES {
         std::fs::copy(
             program_dir().join(format!("contracts/{c}.md")),
             ctx.program_dir.join(format!("contracts/{c}.md")),
@@ -187,19 +213,20 @@ fn gen_then_check_then_every_way_check_fails() {
     assert_eq!(run_with(&Cmd::Check, &b, &ctx).0, 2);
     let (code, out, err) = run_with(&Cmd::Gen, &b, &ctx);
     assert_eq!((code, err.len()), (0, 0), "{err:?}");
-    assert_eq!(out.len(), 3, "two receipts and the versions table");
+    assert_eq!(out.len(), 11, "ten receipts and the versions table");
     let (code, out, _) = run_with(&Cmd::Check, &b, &ctx);
     assert_eq!(code, 0);
     assert!(out.iter().all(|l| l.ends_with("is current")));
     // the generated files equal the committed ones
-    for f in [
-        "receipts/ripple-adder.txt",
-        "receipts/vga-timing.txt",
-        "brick-versions.lock",
-    ] {
+    let files: Vec<String> = NAMES
+        .iter()
+        .map(|n| format!("receipts/{n}.txt"))
+        .chain(["brick-versions.lock".to_string()])
+        .collect();
+    for f in files {
         assert_eq!(
-            std::fs::read_to_string(ctx.program_dir.join(f)).unwrap(),
-            std::fs::read_to_string(program_dir().join(f)).unwrap(),
+            std::fs::read_to_string(ctx.program_dir.join(&f)).unwrap(),
+            std::fs::read_to_string(program_dir().join(&f)).unwrap(),
             "{f}"
         );
     }
@@ -367,7 +394,7 @@ fn index_through_the_command_line() {
     assert!(err[0].contains("index-stale"));
     let (code, out, _) = run_with(&Cmd::Index, &b, &ctx);
     assert_eq!(code, 0);
-    assert!(out[0].contains("(3 entries)"));
+    assert!(out[0].contains("(11 entries)"));
     assert_eq!(run_with(&Cmd::IndexCheck, &b, &ctx).0, 0);
     // a stray file refuses the rewrite
     std::fs::write(ctx.program_dir.join("src/bricks/NOTES.txt"), "").unwrap();
@@ -386,8 +413,8 @@ fn index_through_the_command_line() {
 #[test]
 fn current_rows_are_the_registered_modules() {
     let rows = current_rows(&bricks::all()).unwrap();
-    assert_eq!(rows.len(), 6);
-    assert_eq!(rows.iter().filter(|r| r.name == "ripple-adder").count(), 2);
+    assert_eq!(rows.len(), 23);
+    assert_eq!(rows.iter().filter(|r| r.name == "ripple-adder").count(), 3);
     assert_eq!(rows.iter().filter(|r| r.name == "vga-timing").count(), 4);
     // two bricks that share module names are refused
     let both: Vec<Box<dyn brick_proofs::kit::BrickProof>> = vec![

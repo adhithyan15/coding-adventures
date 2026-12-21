@@ -1,9 +1,30 @@
 # brick-proofs
 
 The proofs program of the brick kit (ING05, slice K3): `gen`, `check`, `conform`,
-`conform --chip` and `index`, plus the worked brick `ripple-adder` (`width=4` real instance,
-`width=2` twin) and the sequential brick `vga-timing` (B14: one real 640x480 instance and three
-enumerable twins, `6 x 3`, `5 x 5` and `8 x 5`), whose time-dependent pattern (ING05 2.10) is reported by
+`conform --chip` and `index`, plus the registered bricks, one source file each in `src/bricks/`:
+
+| brick | registered sets (role) | rows per set |
+|---|---|---|
+| `full-adder` | `variant=real` (module `full_adder`), `variant=twin` (the same gates as `full_adder_twin`) | `miter`, `exhaustive` |
+| `ripple-adder` | `width=4` (real), `width=8` (real), `width=2` (twin) | `miter`, `exhaustive` |
+| `incrementer` | `width=8` (real), `width=2` (twin) | `miter`, `exhaustive` |
+| `decrementer` | `width=8` (real), `width=2` (twin) | `miter`, `exhaustive` |
+| `subtractor` | `width=8` (real), `width=2` (twin) | `miter`, `exhaustive` |
+| `equal` | `width=8` (real), `width=2` (twin) | `miter`, `exhaustive` |
+| `is-zero` | `width=8` (real), `width=3` (twin) | `miter`, `exhaustive` |
+| `mux-tree` | `n=8;w=4` (real, 35 input bits: `miter` only), `n=4;w=2` (twin) | `miter` (+ `exhaustive` for the twin) |
+| `decoder` | `bits=4` (real), `bits=2` (twin) | `miter`, `exhaustive` |
+| `vga-timing` | one real 640x480 instance and three enumerable twins (`6 x 3`, `5 x 5`, `8 x 5`) | see below |
+
+The nine combinational bricks are the retro-claims of slice B1a (#21576): the **instance form** only
+(the module a chip gets from `*_inst`), with no change to how any chip calls the inline functions, so
+every Ingot-4 receipt is byte-identical.  Their independent models are in `brick-models`.  `mux-tree`
+registers powers of two only: for other `n` the builder's documented "clamp to the last input" is not
+what the tree does (for `n = 6` select 6 picks input 4), so no claim is made there.  `full-adder` has no
+width, so its "twin" is a second, separately named copy of the same five gates, enumerated like the real
+module (the contract says so).
+
+`vga-timing` (B14) is the sequential brick whose time-dependent pattern (ING05 2.10) is reported by
 `conform` as row 6b with the rung of each part (`tested`, `exhaustive`, `checked`) and the weakest. Part 2's `exhaustive` is
 over its stated domain only: the 11,664-set grid (totals up to 9) plus the registered sets.
 

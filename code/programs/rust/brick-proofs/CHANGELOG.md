@@ -161,3 +161,17 @@ A re-review reached `validated` three ways; each is closed and has a test that f
   fully enumerated).
 - Contracts `ripple-adder.md` and `vga-timing.md`: row 5c runs and gates the sweep; only the named design
   sabotage (5d) is pending. No receipt or lock byte changes.
+
+## Unreleased (B1a, #21576)
+
+- **Retro-claims, combinational, instance form only**: new bricks `full-adder`, `incrementer`,
+  `decrementer`, `subtractor`, `equal`, `is-zero`, `mux-tree`, `decoder`, and a third `ripple-adder`
+  set, `width=8` (a second real instance).  Each has a contract, a receipt, `brick-versions.lock` rows
+  (written by `gen`), `time_dependent() == false`, `constrained_equivalents == None`, and two model
+  sabotages.  All pass `conform` including row 5c with no survivor and no constrained equivalent.
+- `ripple-adder`'s receipt gains the `width=8` rows; its `width=2` and `width=4` rows and lock rows are
+  unchanged.  No Ingot-4 receipt, `brick-cite` row or `bricks.lock` changes.
+- Tests: `tests/test_comb_bricks.rs`; the registry-wide counts in `test_cli`, `test_chip`, `test_kit`,
+  `test_independence` and `test_index` follow the ten registered bricks; `conform` is run among every
+  registered brick (the lock pins them all); the planted-defect `Dummy` keeps the worked brick's first two
+  sets (real `width=4`, twin `width=2`).
