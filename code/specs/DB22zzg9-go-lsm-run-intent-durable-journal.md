@@ -65,7 +65,10 @@
    for exact matching against the current recovered tail.
 
 3. **Intent and result boundary.** BeginCreate assigns the next contiguous
-   Store-local RunID and OperationID. BeginCleanup assigns the next
+   journal-evidence RunID and OperationID. These IDs are local to this
+   journal transcript; this package has no Store binding and proves no mapping
+   to a future Store ID. A later adapter must qualify that mapping, including
+   refusal and recovery alignment. BeginCleanup assigns the next
    OperationID and admits only a known-created, not-acknowledged run from
    accepted history. Both append an exact Intent first. They return an
    Operation handle only when lower durable Append returns StageDurable and
