@@ -1638,4 +1638,5 @@ members = [
   "audio-edit-core",
   "game-render-list",
   "game-asset-pack",
+  "lighting2d-visibility",
 ]
