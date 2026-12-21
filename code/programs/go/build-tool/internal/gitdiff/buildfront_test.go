@@ -1,6 +1,7 @@
 package gitdiff
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -137,7 +138,7 @@ func markerRepo(t *testing.T, base, change map[string]string) ChangeStatuses {
 	write(change)
 	git("add", "-A")
 	git("commit", "-qm", "change")
-	_, statuses, err := GetChangedFilesWithStatus(repo, "base")
+	_, statuses, err := changedWithStatus(t, repo, "base")
 	if err != nil {
 		t.Fatalf("GetChangedFilesWithStatus: %v", err)
 	}
@@ -184,13 +185,13 @@ func TestWithMarkerTouchedFrontsFailsClosed(t *testing.T) {
 	statuses := ChangeStatuses{"p/BUILD": 'M', "p/src/lib.rs": 'M'}
 	// A repository path with no Git: the -G query fails, so every changed
 	// BUILD front is ordinary and a non-front keeps its status.
-	got := withMarkerTouchedFronts(filepath.Join(t.TempDir(), "missing"), "base", true,
+	got := withMarkerTouchedFronts(context.Background(), filepath.Join(t.TempDir(), "missing"), "base",
 		[]string{"p/BUILD", "p/src/lib.rs"}, statuses)
 	if got["p/BUILD"] != StatusOrdinary || got["p/src/lib.rs"] != 'M' {
 		t.Fatalf("statuses = %v", got)
 	}
 	// No BUILD front changed: no query, statuses returned as they are.
-	if got := withMarkerTouchedFronts("/nonexistent", "base", false, []string{"a.go"}, ChangeStatuses{"a.go": 'M'}); got["a.go"] != 'M' {
+	if got := withMarkerTouchedFronts(context.Background(), "/nonexistent", "base", []string{"a.go"}, ChangeStatuses{"a.go": 'M'}); got["a.go"] != 'M' {
 		t.Fatalf("statuses = %v", got)
 	}
 }

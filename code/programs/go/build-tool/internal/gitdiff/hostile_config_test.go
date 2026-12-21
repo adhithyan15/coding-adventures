@@ -127,7 +127,7 @@ func TestBuildToolGitIgnoresRepositoryConfigPrograms(t *testing.T) {
 	}
 
 	// The build tool's own entry points.
-	files, _, err := GetChangedFilesWithStatus(h.dir, "base")
+	files, _, err := changedWithStatus(t, h.dir, "base")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -168,7 +168,7 @@ func TestBuildToolGitDoesNotLazyFetch(t *testing.T) {
 	}
 	// The build tool never lazy-fetches: the diff fails (callers fall back
 	// to building more) and upload-pack never runs.
-	if _, _, err := GetChangedFilesWithStatus(h.dir, "base"); err == nil {
+	if _, _, err := changedWithStatus(t, h.dir, "base"); err == nil {
 		t.Fatal("expected the diff to fail without the missing object")
 	}
 	if h.tripped() {
@@ -572,7 +572,7 @@ func TestRelocatedWorkTreeCannotEmptyAnswers(t *testing.T) {
 	if out := plainOutput(h, "ls-files", "-z"); out != "" {
 		t.Fatalf("negative control: plain ls-files still listed %q", out)
 	}
-	files, _, err := GetChangedFilesWithStatus(h.dir, "base")
+	files, _, err := changedWithStatus(t, h.dir, "base")
 	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
 		t.Fatalf("changed files = %q, %v; want [%s]", files, err, CIWorkflowPath)
 	}
@@ -630,7 +630,7 @@ func TestGraftsCannotHideCommittedChanges(t *testing.T) {
 	if plain != "code/packages/go/other/x.txt\n" {
 		t.Fatalf("negative control: the graft did not hide ci.yml: %q", plain)
 	}
-	files, err := GetChangedFiles(h.dir, "base")
+	files, err := changedFiles(t, h.dir, "base")
 	if err != nil || len(files) != 2 || files[0] != CIWorkflowPath || files[1] != "code/packages/go/other/x.txt" {
 		t.Fatalf("changed files = %q, %v; want ci.yml and x.txt", files, err)
 	}
@@ -703,7 +703,7 @@ func TestCommitGraphCannotSwapACommitsTree(t *testing.T) {
 	if out := plainOutput(h, "diff", "--name-only", baseID, headID, "--"); out != "" {
 		t.Fatalf("negative control: the forged commit-graph did not hide ci.yml: %q", out)
 	}
-	files, err := GetChangedFiles(h.dir, "base")
+	files, err := changedFiles(t, h.dir, "base")
 	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
 		t.Fatalf("changed files = %q, %v; want [%s]", files, err, CIWorkflowPath)
 	}
@@ -740,7 +740,7 @@ func TestCommitGraphCannotSwapACommitsTree(t *testing.T) {
 	}
 	// The build tool's own environment override wins over an inherited one.
 	t.Setenv("GIT_TEST_COMMIT_GRAPH", "1")
-	files, err = GetChangedFiles(h.dir, "base")
+	files, err = changedFiles(t, h.dir, "base")
 	if err != nil || len(files) != 1 || files[0] != CIWorkflowPath {
 		t.Fatalf("with GIT_TEST_COMMIT_GRAPH=1 inherited, changed files = %q, %v", files, err)
 	}

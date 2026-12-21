@@ -2016,14 +2016,15 @@ func runWithPackageHasher(hashPackage func(discovery.Package) (string, error)) i
 
 		fmt.Printf("Discovered %d packages\n", len(packages))
 
-		// Step 5: Git-diff change detection (default mode).
-		// Git is the source of truth — no cache file needed for primary workflow.
+		// Step 5: Change detection (default mode), through the source-control
+		// port with the git adapter (change_source.go). Version control is the
+		// source of truth — no cache file needed for primary workflow.
 		if !*force {
 			// An empty diff and a failed diff are different answers (see
 			// GetChangedFilesWithStatus): an empty diff falls through the
 			// selection below to "nothing to build"; only a real failure
 			// (diffErr != nil, changedFiles == nil) takes the hash fallback.
-			changedFiles, statuses, diffErr := gitdiff.GetChangedFilesWithStatus(repoRoot, *diffBase)
+			changedFiles, statuses, diffErr := detectChanges(newChangeSource(repoRoot, os.Stderr), repoRoot, *diffBase)
 			changeStatusesForPlan = statuses
 			changedFilesForPlan = changedFiles
 			if diffErr == nil {
