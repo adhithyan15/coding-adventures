@@ -23,6 +23,13 @@ source identifier and split agree with the original deterministic ADJ106 split.
 Select twelve eligible articles by a declared stable hash order, not by model
 success. Keep a ledger of exclusions and selection failures.
 
+The initial release approves this twelve-article cohort through an installed
+per-article index: canonical hashes, original provenance, exact section/paragraph
+maps and fixed order. Validate/compare/export must check that index as well as
+the three source-file locks. A self-consistent packet inventory cannot establish
+source approval. The index has the same trust as installed application code;
+authenticated publication remains a separate requirement.
+
 Identify a case/patient/clinical-presentation section through explicit heading
 patterns. Select up to three consecutive non-heading paragraphs, each at most
 2,500 UTF-8 bytes. Preserve the selected bytes exactly, including whitespace;
@@ -32,6 +39,12 @@ canonical article snapshots, their original attribution/licence metadata,
 original XML hashes and links, section boundaries and local/absolute byte maps.
 Existing canonicalization is disclosed as a transformation of XML; annotation
 offsets refer to the saved canonical UTF-8 bytes, not the original XML bytes.
+
+Retain supplied creator and copyright attribution, corroborated by public PMC
+OAI JATS metadata. Preserve its retrieval URL/response hash and distinguish its
+envelope from the original Europe PMC XML hash. Article DOI and inherited CC BY
+version must agree. Keep canonical article bytes unchanged. Source acquisition
+is a separate curation step; installed review tooling operates offline.
 
 ## Annotation contract
 
@@ -59,6 +72,13 @@ sets of complete semantic frames and evidence spans, ignoring record ordering
 and free-form reviewer notes. Preserve disagreements. A separate adjudication
 must resolve disagreements with a rationale and references to both review-file
 hashes. Never silently choose a reviewer or treat model output as adjudication.
+
+Also supply blank CSV entry forms plus an identity/attestation file. They contain
+unit IDs and empty cells, not source prose or predicted labels. Import treats
+cells literally, retains original forms, validates quotes and produces the same
+JSON review contract. Multiple evidence rows can share a frame ID only when
+their clinical attributes agree. Do not publish returned private reviews or
+reviewer identities without consent.
 
 Reviewer IDs are pseudonymous. Clinical qualifications, independence and rights
 to use their annotation are human attestations, not something software proves.

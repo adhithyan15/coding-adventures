@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add a licensed real-text clinical annotation packet: twelve previously exposed
+  train articles, 31 exact paragraphs, source authority/attribution checks, blank
+  independent worksheets and reviewed-label export with adjudication. Preserve
+  original holdouts and report zero reviewed labels before clinical review.
 - Publish three numeric reader checkpoints and their negative holdout results,
   raw rulebook authoring failures, 100k-composition manifests and exact replays.
   Retain the mother/patient join defect and demonstrate its typed CPU scope

@@ -169,6 +169,15 @@ and specify the CPU/runtime/quantization configuration actually tested.
 
 ## Publication evidence
 
+The initial real-text handoff in `clinical_review/` uses twelve original ADJ106
+training articles and 31 paragraphs. It is annotation calibration and potential
+training material, with no model predictions or reviewed labels at preparation.
+Original validation/test reports remain excluded. These previously exposed,
+formal case reports cannot establish blind generalization or shorthand
+performance. They were not selected for the proposed adult antibiotic formulary
+eligibility criteria. Their clinical extraction review is separate from medical
+validation of a candidate rulebook or the confirmatory study.
+
 Release the code, fixed evaluation protocol, executable tests, version manifests,
 synthetic examples permitted for redistribution, and aggregate real-data results.
 Retain private source records where required rather than publishing patient

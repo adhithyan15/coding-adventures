@@ -17,8 +17,12 @@ correction locality, explicitly separating them from the current demo.
 
 The live producer is the existing pinned **Phi-4-mini 3.8B teacher**. This proves
 local integration, not a newly trained tiny model or broad medical accuracy.
-A future student can implement the same pointer/label contract. Test-only
-fixtures are identified as fixtures and cannot be exported as training data.
+The [pointer extension](pointer/README.md) supplies actual compact-reader training,
+shared CAS rulebooks and negative generalization results. The
+[clinical review packet](clinical_review/README.md) prepares twelve previously
+exposed public train articles for independent real-text annotation; it supplies
+no model labels and preserves original holdouts. Test-only fixtures cannot be
+exported as training data.
 
 ## Build and verify
 
