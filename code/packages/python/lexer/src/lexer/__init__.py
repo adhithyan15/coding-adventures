@@ -29,9 +29,30 @@ Usage::
 
     grammar = parse_token_grammar(open("python.tokens").read())
     tokens = GrammarLexer("x = 1 + 2", grammar).tokenize()
+
+    # F12 resumable lexing (standard-mode grammars): one token at a time,
+    # with O(1) snapshots to rewind to and a per-token mode override.
+    lx = GrammarLexer("a / b", grammar)
+    first = lx.next_token()
+    mark = lx.snapshot()
+    guess = lx.next_token()
+    lx.restore(mark)
+    division = lx.next_token("div")   # re-read in another mode
 """
 
-from lexer.grammar_lexer import GrammarLexer, LexerContext
+from lexer.grammar_lexer import (
+    LEX_ERROR_TYPE_NAME,
+    ForeignSnapshotError,
+    GrammarLexer,
+    HookAfterIncrementalError,
+    IncrementalAfterTokenizeError,
+    IncrementalLexingError,
+    IncrementalLexingUnsupportedError,
+    LexerContext,
+    LexerSnapshot,
+    TokenizeAfterIncrementalError,
+    UnknownLexerModeError,
+)
 from lexer.tokenizer import (
     TOKEN_CONTEXT_KEYWORD,
     TOKEN_PRECEDED_BY_NEWLINE,
@@ -45,15 +66,24 @@ from lexer.tokenizer import (
 )
 
 __all__ = [
+    "ForeignSnapshotError",
     "GrammarLexer",
+    "HookAfterIncrementalError",
+    "IncrementalAfterTokenizeError",
+    "IncrementalLexingError",
+    "IncrementalLexingUnsupportedError",
+    "LEX_ERROR_TYPE_NAME",
     "Lexer",
     "LexerContext",
     "LexerConfig",
     "LexerError",
+    "LexerSnapshot",
     "TOKEN_CONTEXT_KEYWORD",
     "TOKEN_PRECEDED_BY_NEWLINE",
     "TOKENIZER_DFA",
     "Token",
     "TokenType",
+    "TokenizeAfterIncrementalError",
+    "UnknownLexerModeError",
     "classify_char",
 ]
