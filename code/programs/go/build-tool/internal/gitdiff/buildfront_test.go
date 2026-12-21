@@ -6,9 +6,12 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/discovery"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/pkgmeta"
 )
 
 func TestClassifyChangedFiles_BuildFronts(t *testing.T) {
@@ -193,5 +196,60 @@ func TestWithMarkerTouchedFrontsFailsClosed(t *testing.T) {
 	// No BUILD front changed: no query, statuses returned as they are.
 	if got := withMarkerTouchedFronts(context.Background(), "/nonexistent", "base", []string{"a.go"}, ChangeStatuses{"a.go": 'M'}); got["a.go"] != 'M' {
 		t.Fatalf("statuses = %v", got)
+	}
+}
+
+// TestMarkerPassNeverFallsBackToTheTips: when base...HEAD fails, the -G
+// pass must not compare the two tips instead. Here the base is an orphan
+// whose BUILD matches HEAD's, so base...HEAD fails and the tips show no
+// marker line at all: a two-dot retry would keep p/BUILD modified (and
+// possibly package-local). Every changed front must become ordinary.
+func TestMarkerPassNeverFallsBackToTheTips(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not installed")
+	}
+	repo := t.TempDir()
+	git := func(args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-c", "user.name=T", "-c", "user.email=t@example.invalid", "-c", "commit.gpgsign=false"}, args...)...)
+		cmd.Dir = repo
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v: %s", args, err, out)
+		}
+		return strings.TrimSpace(string(out))
+	}
+	write := func(rel, body string) {
+		t.Helper()
+		path := filepath.Join(repo, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	git("init", "-q")
+	write("p/BUILD", "echo BUILD_TOOL_UNSUPPORTED:NO_X -- skipped\n")
+	git("add", "-A")
+	git("commit", "-qm", "marked")
+	write("p/BUILD", "cargo build\n")
+	git("add", "-A")
+	git("commit", "-qm", "unmarked")
+	orphan := git("commit-tree", "-m", "orphan", git("rev-parse", "HEAD^{tree}"))
+
+	// Controls: base...HEAD fails, and the tips show no marker line.
+	if out, err := gitexec.Command(repo, "diff", orphan+"...HEAD").CombinedOutput(); err == nil {
+		t.Fatalf("control: base...HEAD answered for an orphan base: %s", out)
+	}
+	tips, err := gitexec.Command(repo, "diff", "--name-only", "-G", pkgmeta.UnsupportedMarker, orphan, "HEAD", "--").Output()
+	if err != nil || len(tips) != 0 {
+		t.Fatalf("control: the tips = %q, %v; want no marker change", tips, err)
+	}
+
+	got := withMarkerTouchedFronts(context.Background(), repo, orphan,
+		[]string{"p/BUILD", "p/src/lib.rs"}, ChangeStatuses{"p/BUILD": 'M', "p/src/lib.rs": 'M'})
+	if got["p/BUILD"] != StatusOrdinary || got["p/src/lib.rs"] != 'M' {
+		t.Fatalf("statuses = %v, want p/BUILD ordinary after a failed base...HEAD", got)
 	}
 }

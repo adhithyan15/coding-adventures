@@ -923,7 +923,10 @@ answer: nothing to build.
 Two follow-up passes still run git through `internal/gitexec`, because the
 port has no neutral question for them yet: the BUILD-front `-G` marker pass
 and the CI-workflow patch. So do the `ls-files` validators. Each only adds
-work, and each fails closed.
+work, and each fails closed. The `-G` pass asks only about `base...HEAD`;
+if git cannot answer that, every changed BUILD front counts as ordinary.
+It never falls back to comparing the two tips, which could miss a marker
+the branch removed.
 
 ## Architecture
 

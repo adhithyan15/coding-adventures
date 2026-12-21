@@ -315,11 +315,18 @@ var buildFrontPathspecs = []string{
 // It costs one extra `git diff -G` call, and only when a BUILD front changed.
 //
 // The port has no neutral "which changed lines match?" question, so this
-// pass still asks git, through internal/gitexec's hardened door. It asks
-// about the range the port answered: the merge base first, then the two
-// tips, which is what the port compares when the revisions share no history
-// (KILN19 §3). If both fail, every changed BUILD front is marked ordinary:
-// the pass can only ever add work.
+// pass still asks git, through internal/gitexec's hardened door, and only
+// about the merge-base range, base...HEAD. If that fails for any reason,
+// every changed BUILD front is marked ordinary: the pass can only ever add
+// work.
+//
+// It deliberately does not retry the two tips. The port may have answered
+// base...HEAD while this separate git call failed; comparing the tips
+// instead would miss a marker the branch removed when the base's own later
+// commits removed it too, and keep that front package-local. Proving that
+// the histories are really unrelated takes the adapter's two checks (KILN19
+// §6.1); repeating them here is not worth it for a case where marking every
+// front ordinary is cheap and always safe.
 func withMarkerTouchedFronts(ctx context.Context, repoRoot, diffBase string, files []string, statuses ChangeStatuses) ChangeStatuses {
 	if statuses == nil {
 		return nil
@@ -333,17 +340,12 @@ func withMarkerTouchedFronts(ctx context.Context, repoRoot, diffBase string, fil
 	if len(fronts) == 0 {
 		return statuses
 	}
-	run := func(revisions ...string) ([]byte, error) {
-		args := []string{"--no-renames", "--name-only", "-z", "-G", pkgmeta.UnsupportedMarker}
-		args = append(args, revisions...)
-		args = append(args, "--")
+	run := func(revisionRange string) ([]byte, error) {
+		args := []string{"--no-renames", "--name-only", "-z", "-G", pkgmeta.UnsupportedMarker, revisionRange, "--"}
 		args = append(args, buildFrontPathspecs...)
 		return gitexec.CommandContext(ctx, repoRoot, "diff", args...).Output()
 	}
 	out, err := run(diffBase + "..." + headRevision)
-	if err != nil {
-		out, err = run(diffBase, headRevision)
-	}
 	marked := map[string]bool{}
 	if err != nil {
 		for _, front := range fronts {

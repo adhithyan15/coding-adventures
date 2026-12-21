@@ -53,8 +53,13 @@ git and a new process Runner, `internal/gitrunner` (KILN18, KILN19 §6.1).
   regular file, so a metadata file that became a symlink or a submodule
   still propagates. A symlink whose target was edited now propagates too; a
   symlink that became a regular file may stay package-local.
-- **The `-G` marker pass** asks the same range as before: the merge base,
-  then the two tips if that fails.
+- **The `-G` marker pass** asks only about `base...HEAD`. If that fails
+  for any reason (an unrelated base included), every changed BUILD front is
+  ordinary. The old code retried the two tips, which could miss a marker
+  the branch removed when the base's later commits removed it too, and so
+  keep that front package-local (security review, LOW).
+  `TestMarkerPassNeverFallsBackToTheTips` pins this; restoring the retry
+  fails it.
 
 ## Removed
 
