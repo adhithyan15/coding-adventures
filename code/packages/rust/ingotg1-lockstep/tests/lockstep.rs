@@ -304,8 +304,8 @@ fn a_run_entered_by_releasing_reset_executes_the_start_up_exception_and_agrees()
     let batch = corpus::reset_entry().unwrap();
     assert!(batch.clocks >= 840);
     let reference = Reference::build(batch).expect("closed form agrees from pixel 32 of line 0");
-    // line 0 from pixel 32, the rest of the run, 8 goldens
-    assert!(reference.closed_form_pixels() >= 8 * 600);
+    // 8 goldens x (line 0 from pixel 32 = 608, line 1 = 640, 100 pixels of line 2)
+    assert_eq!(reference.closed_form_pixels(), 8 * (608 + 640 + 100));
     assert_eq!(reference.check(&chip).unwrap(), None);
 }
 

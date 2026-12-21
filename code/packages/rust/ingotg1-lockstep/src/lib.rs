@@ -41,7 +41,7 @@
 //!   every flop. (Six sweep mutants are first caught, in the run phase, by a pin with every flop
 //!   still right; 31 more are booked under the reset check, which sees flops and pins alike.)
 //! * **Dirty state.** Registers are not cleared per group (spec 2.5), so scenarios start from
-//!   random `r0..r3`, `moff`, `c`, `d`, `done` and `ir`, and the nine flops outside the array
+//!   random `r0..r3`, `moff`, `c`, `d`, `done` and `ir`, and the twelve flops outside the array
 //!   (the six colour registers, `hs`, `vs`, `grp`, `frm`, `hold_a`, `hold_s`)
 //!   ([`scenario::Scenario::dirty`]). 53 of the 1,223 lane-0 and front-end mutants survive a
 //!   clean-only run.

@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/ingotg1-lockstep",
-  "source_digest": "a670ef639d68e5712deae8f80a55047029dcb07c3d5b159e5927027cd2cc35bc",
+  "source_digest": "b34549f484750edaf6f23889fc80b5a4e209374d877aa1a1f924ae199a163318",
   "manifest_digest": "90de2050576646bc17ad3691eba1106bee8059471e7c76e7116b64ef67f89714",
   "declared_effects": [],
   "entry_points": [],

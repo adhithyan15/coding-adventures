@@ -85,10 +85,10 @@ DIVERGED at clock 412 (run), scenario 17 "S6 f=1 line 100 dirty", GPU lane 2:
 | **acceptance** | S1..S6, T1, T2 x `f` in {0, 1, 2, 127, 128, 255} x lines {0, 1, 100, 479}, once from the reset image and once from a scrambled state: 384 scenarios, six batches. Every pixel of a whole line is compared with the closed form (line 0 starts at `f - 1` and ticks through the wrap) | 840 |
 | **past `END`** | each golden followed by **live** random code (the spec's goldens are zero-padded, which hides a gate that fails to freeze the lanes), and raw shaders with `END` in slot 0, 1, 5, 9, 14, 15 | 840 |
 | **reset entry** | the eight goldens at the reset beam `(0, 0, f = 0)`, clean, entered by releasing reset with no `load_state`; the closed form is compared from pixel 32 of line 0 | 1,700 |
-| **instruction tour** | each of the 256 bytes in slot 4 of a 16-byte shader with no `END` of its own (`LDI` x 4, byte, `OUT` x 11 so that all 16 slots matter), alternately clean and dirty: four batches. Includes `MOV`, `SUB`, `SHL`, `RDS LANE` and the reserved no-ops, which no golden runs. No closed form: model = interpreter = netlist | 840 |
+| **instruction tour** | each of the 256 bytes in slot 4 of a 16-byte shader with no `END` of its own (`LDI` x 4, byte, `OUT` x 11 so that all 16 slots matter), each clean or dirty by a seeded coin: four batches. Includes `MOV`, `SUB`, `SHL`, `RDS LANE` and the reserved no-ops, which no golden runs. No closed form: model = interpreter = netlist | 840 |
 | **mixed** (the sweep) | goldens, past-`END` goldens, 28 directed beam positions (frame wrap, vsync, line 511 to 512, 479 to 480, the pre-roll at `v' = 2^k - 1` for every carry of the `y` incrementer, the `f` counter with a carry of every length), the hold pin across the frame edge, and random 16-byte programs (every opcode, `END` anywhere) from random dirty states at random beam positions | 1,700 |
 
-A dirty start scrambles the array state, `ir` and the nine flops outside it (the six colour
+A dirty start scrambles the array state, `ir` and the twelve flops outside it (the six colour
 registers, `hs`, `vs`, `grp`, `frm`, `hold_a`, `hold_s`). Hold windows are sorted so they are
 rarely empty. Batches are bounded: at most 64 scenarios and `MAX_CLOCKS` = 16,384 clocks (the
 reference keeps a row of words per clock). Everything is deterministic (SplitMix64, no clock,

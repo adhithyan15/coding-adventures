@@ -16,9 +16,9 @@
 //!                  one tick each, at three fixed variants of instruction/mask/done/f with
 //!                  hold 0, ROM 0 and the output flops at 0 (exhaustive over the positions,
 //!                  not over the other state); the decode probe samples 256 bytes x mask x
-//!                  done x slot x random registers (tested). The usual cause is a don't-care by range: a decoder for
-//!                  `h' = 783` that ignores bit 5 still fires only at 783, because `783 + 32` is
-//!                  past the last column.
+//!                  done x slot x random registers (tested). The usual cause is a don't-care
+//!                  by range: a decoder for `h' = 783` that ignores bit 5 still fires only at
+//!                  783, because `783 + 32` is past the last column.
 //! ```
 //!
 //! Each probe state is loaded into **both** a healthy and a mutated simulator; both are ticked once

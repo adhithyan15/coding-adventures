@@ -17,7 +17,7 @@
 //!
 //! Spec 2.5: registers, `c` and `d` are reset only by `rst`, never cleared per group, and
 //! `ir` and `done` start wherever the last clock left them. A lock-step that always starts from
-//! the all-zero reset image proves nothing about a shader that reads a stale value, and hides a
+//! the all-zero reset image shows nothing about a shader that reads a stale value, and hides a
 //! flop that ignores its reset. So the start state of a dirty scenario is random, and the
 //! scramble-then-reset check of the run scrambles every one of the 229 flops.
 
@@ -137,7 +137,7 @@ impl Scenario {
         }
         array.done = rng.flag();
         let mut m = Mirror::new(array, rng.byte(), self.beam);
-        // The nine flops that are not array state: drawn after everything above, so the array of
+        // The twelve flops that are not array state: drawn after everything above, so the array of
         // a seed is the same as before they were scrambled.
         m.colour = rng.byte() & 63;
         m.hs = rng.flag();
@@ -286,7 +286,7 @@ mod tests {
     }
 
     #[test]
-    fn a_dirty_start_scrambles_the_nine_flops_outside_the_array_too() {
+    fn a_dirty_start_scrambles_the_twelve_flops_outside_the_array_too() {
         let mut seen = [false; 7];
         for seed in 0..64 {
             let mut s = Scenario::new("d", image(), Beam::default());

@@ -23,7 +23,7 @@
 //! ```text
 //!   byte   executed  = ir(S_n)                         (the byte fetched one clock ago)
 //!   array' = array_step(array, Clock { byte: ir, t, g, y, f })      <- the ISA model
-//!   ir'    = rom[h' mod 16]                            (the ROM answers the address now on the pins)
+//!   ir'    = image.slot((t + 1) mod 16)                (the ROM answers the address now on the pins)
 //!   colour'= d[(h'/4) mod 4] AND active(h', v')        (the display mux, before the edge)
 //!   hs'    = hsync(h', v'),   vs' = vsync(h', v')      (stored active-high; the pins invert them)
 //!   grp'   = (t = 15),        frm' = (h' = 783 and v' = 524)
@@ -319,8 +319,8 @@ pub fn clock_of(m: &Mirror) -> Clock {
 /// the bus is fetched here **from the unrotated image, one slot ahead**: `ir` is loaded with
 /// `image.slot((t + 1) mod 16)` while the slot counter reads `t`. The netlist's ROM, by
 /// contrast, holds `ShaderImage::rom_image()`; computing the rotation twice, in two places,
-/// is what makes an off-by-one in either visible. `hold[i]` the hold pin it sees this clock. The ISA model runs on all scenarios at once on the
-/// concrete domain; the plain interpreter runs on each separately; they must agree.
+/// is what makes an off-by-one in either visible. `hold[i]` is the hold pin scenario `i` sees this
+/// clock. The ISA model runs on all scenarios at once on the concrete domain; the plain interpreter runs on each separately; they must agree.
 ///
 /// `clock` is the number of clocks stepped so far (for the report) and `names[i]` is scenario
 /// `i`'s name. On disagreement the first one is returned as a [`Divergence`] (model on one side,

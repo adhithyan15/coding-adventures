@@ -141,8 +141,8 @@ pub fn past_end(seed: u64) -> Result<Vec<Batch>, LockstepError> {
 }
 
 /// Entered by releasing reset, with nothing loaded: the eight goldens on the beam's reset
-/// position `(0, 0, f = 0)`, 1,700 clocks (the whole first line and the pre-roll after it into
-/// line 1). The start-up exception of spec 4.6 (the first 32 pixels of line 0 are not the
+/// position `(0, 0, f = 0)`, 1,700 clocks (the whole first line, all of line 1 and 100
+/// pixels of line 2). The start-up exception of spec 4.6 (the first 32 pixels of line 0 are not the
 /// shader's) is executed here and nowhere else; flops and pins are compared as everywhere, the
 /// closed form only from pixel 32 of line 0 (the clean-pixel rule excludes exactly the first
 /// two groups).
@@ -165,7 +165,7 @@ pub fn reset_entry() -> Result<Batch, LockstepError> {
 
 /// The instruction tour: each of the 256 bytes executed in slot 4 of a 16-byte shader with no
 /// `END` of its own (slots 0-3 load `r0..r3` with 9, 5, 12, 3; slots 5-15 are `OUT`s, so every
-/// one of the 16 slots matters), alternately from a clean and a dirty start, four batches of 64
+/// one of the 16 slots matters), each from a clean or a dirty start (a seeded coin), four batches of 64
 /// on a line run. No golden: the closed form knows nothing of `MOV`, `SUB`, `SHL`, `RDS LANE`
 /// or the reserved no-op range; these runs have the model, the interpreter and the netlist
 /// compared flop by flop and pin by pin, and the mirror's `ir` fetched from the unrotated
@@ -181,7 +181,7 @@ pub fn opcode_tour() -> Result<Vec<Batch>, LockstepError> {
                 ShaderImage::new(&bytes).unwrap_or_default(),
                 line_start(9, 7),
             );
-            s.dirty = (b % 2 == 1).then(|| rng.next_u64());
+            s.dirty = rng.flag().then(|| rng.next_u64());
             s
         })
         .collect();
@@ -367,7 +367,8 @@ mod tests {
                 assert!(!s.image.slots().contains(&0xFF), "{}", s.name);
             }
         }
-        assert_eq!(all.iter().filter(|s| s.dirty.is_some()).count(), 128);
+        let dirty = all.iter().filter(|s| s.dirty.is_some()).count();
+        assert!((64..=192).contains(&dirty), "{dirty} dirty of 256");
     }
 
     #[test]

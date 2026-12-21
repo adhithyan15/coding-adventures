@@ -17,7 +17,8 @@
 //! ```text
 //!   clock 0     scramble all 229 flops (random, per simulator lane), assert rst_n:
 //!               every flop must be 0, the sync pins high, uio_oe = 0x3F        <- reset check
-//!   clock 0     load the scenarios' start states
+//!   clock 0     load the scenarios' start states (not in a reset entry, which runs on from
+//!               the released reset image: the start-up exception of spec 4.6 executes)
 //!   clock n     compare ALL 229 flops and uo_out, uio_out, uio_oe  with Row n; then tick
 //! ```
 //!
@@ -40,7 +41,7 @@
 //! `slot + 16` clocks before it is displayed and the byte of slot 0 is only in `ir` from clock
 //! 1 on). For a valid shader (spec 2.5) the colour of a clean pixel depends on `(x, y, f)`
 //! alone, whatever the registers held, which is exactly what the closed form says. The start-up
-//! exception of spec 4.5 (the first two groups after reset) falls out of the same rule.
+//! exception of spec 4.6 (the first two groups after reset) falls out of the same rule.
 
 use gate_netlist_format::Netlist;
 use ingotg1_isa::reference::closed_form;
