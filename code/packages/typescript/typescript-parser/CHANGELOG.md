@@ -7,6 +7,16 @@ All notable changes to the TypeScript Parser (TypeScript) package will be docume
 
 ### Fixed
 
+- Assignments now parse under every versioned grammar (#22207). The
+  compiled `_grammar_ts*.ts` files are regenerated from `.grammar` files
+  whose `assignment_expression` lists the assignment form first and
+  `conditional_expression` last. The parser is an ordered-choice PEG, so
+  with the conditional first `x = 5;` matched `x` and failed at `=` under
+  ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8, and arrows, `as` and `satisfies`
+  were unreachable in ts3.0-ts5.8. `tests/assignment-order.test.ts` drives
+  each compiled `PARSER_GRAMMAR` directly with `GrammarParser` (independent
+  of how `parseTypescript` selects a grammar), plus a negative control that
+  moves the conditional back to the front and expects `x = 5;` to fail.
 - ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
   (compiled `_grammar_ts*.ts` regenerated; #21919). The shared rule was
   `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with

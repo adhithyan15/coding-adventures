@@ -69,6 +69,21 @@ enforces it: `go list -deps` filtered to non-standard, non-repo paths must be
 empty, every `require` names a repo module, and every `replace` target is a
 relative path inside the repo.
 
+Kiln's shipped code is moving off `fmt` (KILN18 §3.5.1, issue #21842): some
+hosts, such as WebAssembly, may not offer it. New code returns errors as
+values (a closed `Problem` enum and an `*Error` with an index), hands
+diagnostics to an injected `Recorder`, and keeps every sentence in the
+package's `messages.go` catalog, as `code/packages/go/source-control` does
+(KILN19 §5). `TestFmtRatchet` (`fmt_ratchet_test.go`) counts, per directory,
+the references to `fmt` (`fmt.Errorf`, `fmt.Sprintf`, ...) in non-test files,
+including Go programs under `testdata`; it refuses dot imports of `fmt`,
+any `//go:linkname` and any symlink in the tree. It fails if a count rises above `fmtBaseline`
+(`fmt_ratchet_baseline_test.go`), and also if one falls below it, so a change
+that removes uses lowers the baseline in the same commit. It sees direct uses
+only: a wrapper exported by a file that already uses `fmt` is not counted,
+a function value or type alias of an `fmt` name counts once, and `fmt` still reaches the binary through the standard library and in-repo
+dependencies.
+
 The trace parser reads a strace line with the grammar path
 (`code/grammars/strace`, through `strace-lexer` and `strace-parser`): it is the
 production default (D24 PR 6). The old hand-written scanner is kept only as an
@@ -644,6 +659,14 @@ when it exits (it is PID 1) the kernel kills everything left behind.
   hand-over, a supervisor that stops, a cap that is passed, a stall or a stuck exec
   makes the step unclean. Nothing reads the file yet: consuming it is D48 step 5
   (`exechead.Decode` is the strict reader).
+- **Exec-head race fixture completion.** The poller-versus-settle test keeps
+  its terminal probe alive on an invocation-owned FIFO until the harness has
+  read its actual sidecar record and independently checked its live executable
+  identity. The probe reports its own identity and acknowledges the release.
+  Per-process count/order controls reject missing, duplicate or reversed pairs.
+  This replaces the terminal `/bin/true` exit race without changing production
+  observation, refusal rules or timeouts. See
+  [the fixture protocol](../../../specs/KILN-exec-head-fixture-completion.md).
 - **`prctl(PR_SET_MM, ...)` is refused** (EPERM, every sub-option, the option's
   high 32 bits ignored like the kernel does): it could re-point
   `/proc/<pid>/exe`, which the exec-head confirm will rely on.

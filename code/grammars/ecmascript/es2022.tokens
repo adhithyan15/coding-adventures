@@ -297,6 +297,14 @@ transitions:
   # Closing the substitution: TEMPLATE_TAIL is value-producing → div.
   on TEMPLATE_TAIL -> set-mode div
 
+  # A bare RBRACE in a template mode means TEMPLATE_MIDDLE/TAIL just failed
+  # here: no backtick or `${` follows, so the template is unterminated.
+  # Leave the template modes. Staying in them would retry MIDDLE/TAIL at
+  # every later `}`, each scan running to the end of the input: `${`
+  # followed by n braces would lex in O(n²) time.
+  on RBRACE in template     -> set-mode div
+  on RBRACE in template_div -> set-mode div
+
   # ── Regex-vs-division (gap-115, gap-119) ─────────────────────────────────
   # Value-producing tokens -> the next `/` is DIVISION. (One rule per line:
   # the transition parser reads each indented line as a complete rule.)

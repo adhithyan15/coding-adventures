@@ -6,6 +6,15 @@ All notable changes to this package are documented here.
 
 ### Fixed
 
+- Assignments now parse under every versioned grammar (#22207). The
+  compiled `_grammar_ts*.lua` files are regenerated from `.grammar` files
+  whose `assignment_expression` lists the assignment form first and
+  `conditional_expression` last. The parser is an ordered-choice PEG, so
+  with the conditional first `x = 5;` matched `x` and failed at `=` under
+  ts1.0, ts2.0, ts3.0, ts5.0 and ts5.8, and arrows, `as` and `satisfies`
+  were unreachable in ts3.0-ts5.8. `tests/test_assignment_order.lua` covers
+  each form per version, plus a negative control that moves the conditional
+  back to the front and expects `x = 5;` to fail.
 - ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
   (compiled `_grammar_ts*.lua` regenerated; #21919). The shared rule was
   `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with
