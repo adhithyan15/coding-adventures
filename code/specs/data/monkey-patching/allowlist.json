@@ -5014,7 +5014,7 @@
     },
     {
       "key": "code/scripts/tests/test_release_artifact_inspection.py::PY2",
-      "count": 7,
+      "count": 3,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
