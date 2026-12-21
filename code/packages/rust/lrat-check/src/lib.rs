@@ -5,7 +5,12 @@
 //! certificate from the solver. [`drat-check`](../drat_check) accepts a DRAT
 //! certificate; this crate accepts an **LRAT** certificate for the same
 //! formula. If both accept, a false UNSAT would need the solver to be wrong
-//! *and* two unrelated checkers to be wrong in the same way.
+//! *and* two separately written checkers to be wrong in the same way.
+//!
+//! The kernel and the readers are written independently of `drat-check`. One
+//! input is still common to both: in `hw-proof` both checkers are handed the
+//! same formula text, produced by `cdcl_sat::write_dimacs`, an untrusted
+//! serializer. A wrong serializer is a limit this pair cannot see.
 //!
 //! That is a smaller risk, not no risk: the open assumption
 //! `tcb.drat.checker-correct` stays open until an external checker also
@@ -21,10 +26,12 @@
 //! | cost of a step | search | the length of its hint clauses |
 //! | extension | RAT | none (RUP only; RAT hints are refused) |
 //! | code shared | none | none |
+//! | DIMACS reader | its own | its own, single-pass, stricter (no `%`, comments only between clauses) |
 //!
 //! It depends on nothing, not on `drat-check`, not on the solver, not on any
 //! crate. Its DIMACS reader and LRAT reader are its own (`parse.rs`), and its
-//! kernel is `check.rs`.
+//! kernel is `check.rs`. A proof ends at the empty clause: any step after it
+//! is rejected.
 //!
 //! ## The certificate
 //!

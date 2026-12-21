@@ -388,7 +388,7 @@ double check in `code/packages/rust/hw-proof` (`solve::judge`).
 **Why.** Every certificate-backed proof row rests on one checker, `drat-check`
 (the open assumption `tcb.drat.checker-correct`). A second checker, written
 separately, for a different certificate format, turns that single point into
-two that would have to share a bug. This slice builds the second checker; it
+two that would have to share a bug (see the common-mode limit in 8.3). This slice builds the second checker; it
 does not remove the assumption. A third, external vote (`cake_lpr`) is a
 follow-up.
 
@@ -435,24 +435,55 @@ checker.
 
 ### 8.3 The checker: `lrat-check`
 
-- Shares **no code** with `drat-check` or `cdcl-sat`: its own DIMACS reader,
-  its own LRAT reader, its own propagation. No dependencies at all.
+- **Written independently, not "unrelated".** The kernel (`check.rs`) and the
+  DIMACS/LRAT readers (`parse.rs`) are written separately from `drat-check`'s:
+  no shared code, no dependency on `drat-check` or `cdcl-sat`, no dependencies
+  at all. The DIMACS reader was rewritten with a different design (a
+  single-pass byte tokenizer, below) and a differential test in
+  `hw-proof/tests/reader_differential.rs` runs it against `drat-check`'s
+  reader. The two were written by the same project, so this is separately
+  written code, not an independent team or an independent specification.
+- **Remaining limit: a common-mode input.** In `hw-proof`, both checkers are
+  handed the *same formula text*, produced by `cdcl_sat::write_dimacs`, an
+  untrusted serializer. Independent readers cannot notice that the text is not
+  the formula the row meant: if `write_dimacs` wrote a different formula, both
+  checkers would agree about the wrong one. Closing that needs the formula
+  text to be produced by something else (or an external checker reading the
+  encoder's own output); it is out of scope here.
+- Reader rules (stricter than `drat-check`'s where they differ): white space
+  is exactly space, tab, CR, LF (form feed and vertical tab are not white
+  space, so a token containing one is not an integer); the `p cnf V C` header
+  is the first non-comment content, alone on its line; `c` comments are
+  allowed only before the header and between complete clauses (one inside an
+  unterminated clause is a syntax error); there is **no `%` end-of-input
+  convention** (a `%` trailer is rejected); exactly `C` clauses.
 - Rejects: truncated lines, a missing `0`, non-integer tokens (including `-0`,
   `+1`, leading zeros), non-UTF-8 bytes, ids not strictly increasing or not
   above `N`, hints naming an unknown or deleted clause, a hint that is neither
   unit nor falsified, a proof whose hints do not end in a conflict, hints
   after the conflict, deletions of unknown ids, tautological lemmas, negative
-  hints, and proofs without the empty clause.
+  hints, proofs without the empty clause, and **any step after the empty
+  clause** (a proof ends there; deletions after it are rejected too). The
+  in-repo producer (`cdcl-sat`) writes the empty clause last and once; a test
+  asserts it.
 - Limits like `drat-check`: variable indices at most `2^20` by default
-  (hard cap `2^30`), clause count at most `2^24`, and a work budget in
-  literal visits (default `2^32`). Exhaustion only rejects.
+  (hard cap `2^30`), clause count at most `2^24`, deletion entries at most
+  twice that, and a work budget in literal visits (default `2^32`).
+  Exhaustion only rejects.
 - API: `check(formula, proof)` and `check_with_limits`, over bytes.
+- Kernel tests live in `lrat-check` itself (`tests/kernel.rs`): explicit
+  contract cases and a guided differential fuzz against an in-test evaluator
+  and a brute-force model oracle. Two hand-made unsound mutants of the kernel
+  (a clause longer than three literals with two unassigned literals read as
+  unit; a last hint that is unit read as the conflict) are killed by it.
 
 ### 8.4 Double checking in `hw-proof`
 
 `solve_cnf(.., proof = true)` now returns both the DRAT text and the LRAT text.
 `judge` runs both checkers; **any disagreement is a failure** (`HW04`): DRAT
-accepted and LRAT rejected is as bad as the reverse. The certificate id and
+accepted and LRAT rejected is as bad as the reverse. The row's `max_check_work`
+budget applies to each checker's own work count: over it on either side is the
+same `HW05` no verdict. The certificate id and
 every receipt byte stay as before: LRAT is a second look at the same UNSAT
 answer, not a new field. The label text is unchanged and the assumption
 `tcb.drat.checker-correct` stays open until an external checker also agrees.
