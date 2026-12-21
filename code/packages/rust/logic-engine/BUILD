@@ -6,6 +6,10 @@ cargo test --locked -q -p logic-engine --lib --test test_family_relations --test
 # (Proofs/report gates are a later slice; there is no VER08b jail yet, so
 # BUILD_linux carries no strict re-run.)
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check logic-engine
+# CI-S16 at package level (issue #21974): this package never had an
+# allowlist entry (seed gap), and this scoped run keeps it finding-free
+# without the repo-wide metadata step.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/logic-engine
 WARRANT_EVIDENCE_OUT=evidence/test-manifest.json cargo test --locked -q -p logic-engine --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=flip-result-bit WARRANT_EVIDENCE_FILTER=/exhaustive/ python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p logic-engine --test warrant_evidence
 WARRANT_EVIDENCE_FAULT=drop-last-result-byte WARRANT_EVIDENCE_FILTER=/exhaustive/ python3 ../../../scripts/warrant_negctl.py -- cargo test --locked -q -p logic-engine --test warrant_evidence
