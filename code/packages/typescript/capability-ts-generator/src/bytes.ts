@@ -34,5 +34,8 @@ function ownBytes(input: Uint8Array, cap: number): Uint8Array {
 export function copyDocumentBytes(input: Uint8Array): Uint8Array { return ownBytes(input, 16384); }
 /** Only generated artifact bytes use the separate fixed 64 KiB profile. */
 export function copyGeneratedBytes(input: Uint8Array): Uint8Array { return ownBytes(input, 65536); }
+/** Binding metadata has a separate fixed 4 KiB acquisition role. */
+export function copyBindingBytes(input: Uint8Array): Uint8Array { return ownBytes(input, 4096); }
 Object.freeze(copyDocumentBytes);
 Object.freeze(copyGeneratedBytes);
+Object.freeze(copyBindingBytes);

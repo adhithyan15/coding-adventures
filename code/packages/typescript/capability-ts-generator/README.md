@@ -27,7 +27,8 @@ manifests, arg targets and directory profiles are explicitly unsupported here.
 Canonical output preserves Unicode data without normalization and is independent
 of input whitespace/key order. It is data correspondence, not trusted origin.
 
-Inputs are genuine ordinary-buffer Uint8Array data, copied after the 16 KiB cap.
+Catalog/manifest inputs are genuine ordinary-buffer Uint8Array data, copied
+after the 16 KiB cap.
 The private strict reader refuses duplicate keys (including escaped aliases),
 unsafe/non-integer numeric spellings, malformed UTF-8/Unicode, trailing syntax,
 more than eight containers or 1,024 values/object keys. Fixed errors carry no
@@ -83,3 +84,29 @@ test-checkout checks. The Go build tool selects this package for those exact
 raw paths and records them in existing cache/graph/plan metadata. Only owned
 temporary files are mutated by the controls. Runtime guards, actual source/CI
 identity qualification and F13 remain separate.
+
+## Pure binding metadata
+
+D21g adds `admitSnapshotReadBinding(manifestBytes, catalogBytes, bindingBytes)`.
+It re-admits the original manifest/catalog and checks the closed D21f binding
+format: exact declared resource label/read-only profile and positive limits no
+greater than the catalog. The binding is 1..4,096 bytes, at most eight containers
+and 256 values/object keys. Other document and generated-artifact bounds remain
+unchanged. Unknown fields, broader operations, mismatched labels and malformed
+native-byte/JSON inputs refuse with fixed diagnostics.
+
+The frozen `binding-data` result contains resource/limit metadata and canonical
+manifest/catalog/binding strings, with authorization and eligibility explicitly
+`not-evaluated`. Binding canonicalization uses the specified field order; it
+normalizes key order/whitespace/escaped labels and binds no raw-byte provenance.
+The new `binding` DATA error identifies unsupported well-formed binding shapes;
+syntax/byte/budget errors keep `input`, and catalog/manifest diagnostics retain
+their precedence. A matching label does not select or authenticate a resource.
+
+No parent record, issuer token, runtime handle, provider or verifier option is
+accepted or produced. Parent allocation, sealing and actual lifecycle remain
+#22033 implementation work; executable guards and compiled closure remain
+#22032. The syntax-budget tests use valid JSON that is not a maximum valid
+binding schema; existing test files and generated type outputs stay unchanged.
+See [D21g](../../../specs/D21g-snapshot-binding-data-admission.md),
+[D21f](../../../specs/D21f-sealed-snapshot-binding-contract.md) and #22039.

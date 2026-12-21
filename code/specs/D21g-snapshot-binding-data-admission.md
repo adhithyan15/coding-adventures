@@ -96,7 +96,8 @@ browser/origin/static/live-runtime/Warrant/F13 blockers stay open.
 
 Prerequisite D21f actually merged as034936a6ea0b7581e2f275795550748daf55f5f0.
 Retain the whole original normative contract above. This delivery imports only
-its original thirteen scoped paths; original non-spec blobs/modes and all
+its original thirteen scoped paths plus one observed workflow lesson. Original
+non-spec blobs/modes and all
 unchanged package prerequisites remain exact. The actual D21f main document
 keeps its own reviewed delivery appendix; no old shelf overwrites it.
 
