@@ -1250,6 +1250,11 @@ def test_walks_outside(tmp_path):
         pass
     else:
         raise AssertionError("a missing path did not raise")
+    # On POSIX a backslash is part of a name, not a separator.
+    if os.sep == "/":
+        odd = tmp_path / "a\\b"
+        program = _fake_git(odd)
+        assert gitexec._walks_outside(str(program), inside)
 
 
 def test_resolve_git_runs_the_resolved_file(tmp_path):

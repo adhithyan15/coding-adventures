@@ -353,7 +353,12 @@ _MAX_SYMLINK_HOPS = 40
 
 
 def _split_path(path: str) -> list[str]:
-    return [name for name in re.split(r"[\\/]", path) if name]
+    """The names in ``path``, split only at this platform's separators.
+
+    On POSIX a backslash is an ordinary character in a name.
+    """
+    separators = os.sep + (os.altsep or "")
+    return [name for name in re.split("[" + re.escape(separators) + "]", path) if name]
 
 
 def _walks_outside(path: str, inside) -> bool:
@@ -398,11 +403,14 @@ def _walks_outside(path: str, inside) -> bool:
                 return False
             target = os.readlink(candidate)
             target_drive, target_rest = os.path.splitdrive(target)
-            if os.path.isabs(target):
+            # Tested by hand, not with isabs: on Windows, Python 3.12 calls
+            # a rooted "\foo" absolute, but it lives on the link's drive.
+            rooted = target_rest[:1] in (os.sep, os.altsep or os.sep)
+            if target_drive and rooted:
                 resolved = target_drive + os.sep
             elif target_drive:
                 return False  # C:foo: relative to a drive's current directory
-            elif target_rest[:1] in ("/", "\\"):
+            elif rooted:
                 resolved = os.path.splitdrive(resolved)[0] + os.sep
             pending[:0] = _split_path(target_rest)
         elif getattr(info, "st_reparse_tag", 0):
