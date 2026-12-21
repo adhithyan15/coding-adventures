@@ -258,7 +258,8 @@ fn the_docs_state_the_conditions_and_do_not_say_proved() {
     assert!(!d.contains("Owner actions"));
     assert!(d.is_ascii(), "no box-drawing characters");
     assert!(d.contains("at least one clock period"));
-    assert!(d.contains("drive the clock itself"));
+    assert!(d.contains("The board drives the clock"));
+    assert!(d.contains("Not the chosen set-up"));
     assert!(!d.to_lowercase().contains("verified"));
     assert!(d.contains("Nothing here is called proved"));
     assert!(!d.contains(" proved "));
