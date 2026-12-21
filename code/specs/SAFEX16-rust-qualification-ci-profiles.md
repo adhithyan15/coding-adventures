@@ -889,3 +889,30 @@ profile runner, this specification, and its tests must all carry the same
 45-path closure and the complete source/API names. Keep all 14 existing fixed
 identity pins; derive every input identity, including the two additions, from
 the exact frozen candidate. Do not relax the CI-path preflight for local runs.
+
+### Combined candidate Cargo identity authority for PR #22086
+
+The historical Cargo identities above describe their named source snapshots;
+they remain valid historical records and are not rewritten. For the combined
+PR #22086 candidate after reconciling public main
+`61e22966b9cc8ae9f2e53e8b35050d49970ba398`, use these final workspace inputs:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `ac011633f286a507a8473fbf5e98c776e907b68e` | `4c8bbe351f80c4a09d25c0eb704f458099be1de12d8a6eed500aedc4359c9a46` |
+| `code/packages/rust/Cargo.lock` | `583707244f84be87e22db9aaf828d3878bb792c7` | `8e806a8e03951055cabdc4e26d383bc40d821e24e7b0735d60082417b62bef01` |
+
+These identities preserve the full merged workspace dependency union, including
+the `lighting2d-visibility` member and the existing Twig Warrant grammar
+development dependency. The Twig-only intermediate lock identity
+`0993553ffd81e5de7a55f1dde66306d3eee7ab0b` is historical and superseded by
+the combined lock above; it is not a pin for the combined candidate.
+
+This Cargo refresh changes only the two workspace identity entries in the
+qualification helper. Preserve the current receipt-expanded profile closure of
+45 explicit inputs, all 14 fixed identities, the complete 13-name source and
+13-name API inventories, the two compiled receipt helper tests, all three
+commands and selectors, semantic counters, Unicode domain, configuration
+checks, resource bounds, and completion verifier. The receipt module and SAFEX12
+remain in the profile as recorded above. Derive and validate every final input
+identity from the frozen combined Git tree before qualification.
