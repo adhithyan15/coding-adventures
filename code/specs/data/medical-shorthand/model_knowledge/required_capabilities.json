@@ -1,0 +1,22 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/model-knowledge-rulebooks",
+  "capabilities": [
+    {"category":"fs","action":"read","target":"*","justification":"Selected installed draft/author/prompt/code, CAS/case objects, actual native binaries and an explicitly selected pinned local GGUF."},
+    {"category":"fs","action":"create","target":"*","justification":"Selected fresh private demonstration/case/CAS roots and owned replay scratch directories."},
+    {"category":"fs","action":"write","target":"*","justification":"Fixed exclusive output records, clinical cards, raw completions and blank worksheets. No existing case or model is overwritten."},
+    {"category":"fs","action":"delete","target":"owned-replay-scratch","justification":"Existing replay adapter removes only its TemporaryDirectory scratch files."},
+    {"category":"proc","action":"exec","target":"adj-lang-cli,adj-verify","justification":"Selected hash-bound CPU engine/verifier through existing resource-limited Runner."},
+    {"category":"proc","action":"exec","target":"python-resource-supervisor,python-offline-replay","justification":"Fresh hard-limit supervisor and explicitly selected socket-denied model-free replay process."},
+    {"category":"proc","action":"signal","target":"owned-native-child","justification":"Existing Runner kills its child on output/time budget exhaustion."},
+    {"category":"ffi","action":"load","target":"llama_cpp,resource,mmap,selectors,seccomp","justification":"Optional pinned local-reader inference, native resource supervision, bounded pipes and Linux socket-denial check."},
+    {"category":"ffi","action":"call","target":"llama_cpp,resource,mmap,selectors,seccomp","justification":"Local inference only; hard limits/enforcement probe and socket denial reuse existing adapters."},
+    {"category":"thread","action":"spawn","target":"local-reader-workers","justification":"Explicit four-thread GGUF reader; no inference endpoint or download fallback."},
+    {"category":"env","action":"read","target":"*","justification":"Python/native transitive runtime defaults; child environment is explicitly narrowed by existing Runner."},
+    {"category":"time","action":"read","target":"*","justification":"Existing Runner enforces wall timeout; native inference may inspect monotonic time."},
+    {"category":"rand","action":"read","target":"*","justification":"Owned replay scratch names use host randomness; model uses explicit seed117."},
+    {"category":"stdout","action":"write","target":"*","justification":"CLI progress, validation and evidence summaries."}
+  ],
+  "justification":"Explicit research application host boundary with dynamic argv-selected files/outputs. Pure builder accepts bytes/typed cards. Broad static targets require defensive review; generated host-service bindings, complete transitive/native effect analysis and OS filesystem confinement remain gaps. Resource/socket checks are separate and Linux-tested. No network capability is requested. Public-source corroboration, if included, is a separate acquisition step. Model-authored knowledge and all cases remain unapproved candidates."
+}

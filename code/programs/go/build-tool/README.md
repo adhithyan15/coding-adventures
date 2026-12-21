@@ -1096,3 +1096,14 @@ for most package code.
 `internal/siteinputs` is a pure, inactive Stage A declaration package for two closed site rows. Its root constructors select table data only. Any future caller must independently establish and match the actual no-link canonical root and independently compute and join the package graph key before activation.
 
 The package has no production caller and no filesystem, carrier/sidecar, CLI, SDK, cache, plan, Warrant, or activation authority. Local validation recorded seven top-level tests and 49 named nodes passing, zero skips, 95.4% package statement coverage, vet success, and Windows/amd64 plus Darwin/arm64 compile-only success. These results do not establish native execution, SDK qualification, or whole-repository coverage.
+
+### Shared snapshot catalog inputs (D21e)
+
+The `typescript/capability-ts-generator` tests consume exactly
+`code/specs/schemas/capability_operations.schema.json` and
+`code/specs/schemas/capability_operations.v1.json`. A raw Git change to either
+selects that existing consumer in its language lane, adds prerequisites without
+dependents, and keeps the exact files in fallback-cache and Kiln graph/plan
+metadata. Missing consumer discovery refuses. These are build-source inputs,
+not runtime capability grants or source-origin authentication. See
+[D21e](../../../specs/D21e-shared-catalog-build-inputs.md) and #22037.

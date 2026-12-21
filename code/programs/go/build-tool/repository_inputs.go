@@ -99,6 +99,19 @@ type repositoryInputConsumer struct {
 	globs []string
 }
 
+// D21e's pure generator tests consume exactly these two shared data files.
+// Return fresh slices so cache/export callers cannot rewrite shared state.
+const snapshotCatalogSchemaPath = "code/specs/schemas/capability_operations.schema.json"
+const snapshotCatalogDataPath = "code/specs/schemas/capability_operations.v1.json"
+
+func snapshotCatalogRepositoryInputs() []string {
+	return []string{snapshotCatalogSchemaPath, snapshotCatalogDataPath}
+}
+
+func isSnapshotCatalogInput(changed string) bool {
+	return changed == snapshotCatalogSchemaPath || changed == snapshotCatalogDataPath
+}
+
 // mosaicRepositoryGlobs is exactly isMosaicRepositorySource as globs.
 var mosaicRepositoryGlobs = []string{
 	"code/**/?*.mil",
@@ -2194,6 +2207,13 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		paths:    typescriptGameInputFrameInputs,
 	},
 	{
+		name:     "typescript/capability-ts-generator",
+		language: "typescript",
+		inputs:   "the exact D21 shared snapshot operation catalog and schema",
+		matches:  isSnapshotCatalogInput,
+		paths:    snapshotCatalogRepositoryInputs(),
+	},
+	{
 		name:     "python/nand-flash",
 		language: "python",
 		inputs:   "the exact DB01 shared NAND flash vector",
@@ -3734,6 +3754,9 @@ func isGoRV32IBranchDepthInput(changed string) bool {
 // Absence-sensitive BLE refusal paths are intentionally excluded here because
 // their bytes are added by the root-aware BLE hash dispatcher only when present.
 func repositoryInputsForPackage(packageName string) []string {
+	if packageName == "typescript/capability-ts-generator" {
+		return snapshotCatalogRepositoryInputs()
+	}
 	if packageName == "rust/board-vm-device" || packageName == "rust/board-vm-loopback" {
 		return []string{boardVMPingSessionFixturePath}
 	}

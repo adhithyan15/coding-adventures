@@ -1,0 +1,14 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/medical-clinical-review",
+  "capabilities": [
+    {"category":"fs","action":"read","target":"*","justification":"Reads selected corpus/metadata/exclusions/review files and the installed source/code index. Packet members use fixed names and approved article IDs."},
+    {"category":"fs","action":"create","target":"*","justification":"Creates selected fresh packet/import/export roots and fixed files, mode 0600 files and 0700 directories."},
+    {"category":"fs","action":"write","target":"*","justification":"Writes only newly created files; no update/overwrite operation is supplied."},
+    {"category":"ffi","action":"load","target":"hashlib,zlib","justification":"Local standard-library digest and bounded gzip backends; no inference runtime."},
+    {"category":"ffi","action":"call","target":"hashlib,zlib","justification":"Hashes supplied bytes and decompresses the locked corpus with an expanded-size bound."},
+    {"category":"stdout","action":"write","target":"*","justification":"Prints local validation, byte anchors and coverage reports."}
+  ],
+  "justification":"Research host-adapter application with dynamic argv-selected file scopes requiring broad static targets. Pure modules receive explicit bytes/values. Generated host-service bindings, complete transitive effect analysis and OS filesystem confinement remain gaps; this manifest does not claim them. No network, model, process execution or training capability is requested. Public attribution retrieval was a separate curation step; this tool operates offline. Qualifications/independence/licensing are human attestations, not software-verified credentials."
+}
