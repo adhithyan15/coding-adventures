@@ -122213,4 +122213,6 @@ mod tests {
             assert_eq!(command_type_label(command), label);
         }
     }
+
+    mod pairing_security;
 }
