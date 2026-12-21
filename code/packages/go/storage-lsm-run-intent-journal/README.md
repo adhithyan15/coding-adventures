@@ -14,6 +14,12 @@ does not acquire locks, discover or repair files, remove runs, prove physical
 file identity, or establish Store cleanup authority. Complete readable bytes
 are evidence, not proof that a historical Sync returned success.
 
+For canonical 64-byte event payloads beginning at offset zero, the record-plan
+cursor has an initial transient followed by a 3,230-record period. Only zero
+and four bytes of padding are reachable; the first four-byte gap precedes
+record index 3,230. Planner tests for other gap widths and exactly seven bytes
+remaining exercise the lower planner contract, not journal histories.
+
 The empty capability declaration means this package directly calls no ambient
 host service. `io.ReaderAt` and `SyncWriter` are ordinary caller-supplied Go
 interfaces, not generated or sandbox-sealed capability types; a future host

@@ -21,6 +21,12 @@
    fewer than seven bytes remain. With exactly seven bytes remaining, FIRST
    has zero payload and LAST follows. Derive each offset, gap, and exclusive
    end from `storage-leveldb-log-record-plan.New`; never assume a fixed stride.
+   For a canonical journal that starts at offset zero and appends only 64-byte
+   event payloads, the geometry has one initial transient then a 3,230-record
+   cursor period. Its only reachable padding widths are zero and four; the
+   first four-byte gap precedes record index 3,230. The zero-through-six and
+   exact-seven boundary vectors below test the lower planner contract, not
+   states reachable through this journal API.
 
 2. **Public API and caller ownership.** The package exposes:
 
@@ -196,10 +202,12 @@
 8. **Validation.** Independent public-API models cover intent/result order,
    retry identity, pending tails, and handle isolation. Physical vectors cover
    exact one-event DBRI consumption, truncation, checksum/magic/version/
-   reserved failures, multi-event refusal, zero through six-byte padding,
-   nonzero padding, skipped slots, and torn/trailing suffixes. Derive layouts
-   at near-boundary remainders from record-plan, including exactly seven
-   bytes remaining and FIRST/LAST splits; never assume fixed stride. Test
+   reserved failures, multi-event refusal, canonical reachable padding zero
+   and four, nonzero four-byte padding, skipped slots, and torn/trailing
+   suffixes. Separate planner vectors cover all padding widths zero through
+   six and exactly seven bytes remaining, including FIRST/LAST splits; these
+   are lower-contract cases, not fabricated journal histories. Derive layouts
+   at near-boundary remainders from record-plan; never assume fixed stride. Test
    each work/read/event/operation/extent refusal at its read, allocation,
    replay, or append boundary. Faults cover every lower write, StageNoEffects,
    partial/full-write errors, Sync failure before/after bytes become visible,
