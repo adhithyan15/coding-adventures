@@ -477,3 +477,41 @@ unmodified status before exports. No full package BUILD dispatch, native SDK,
 source acquisition, Q/candidate/container, registry, key or signing operations.
 This conflict repair does not qualify source, effects, origin, consumers or a
 package release. Existing exclusions and retained policy findings remain open.
+
+
+## Current-head CI guard repair after bootstrap integration
+
+The expected AFE delivery head's Ubuntu job157105499658 failed three actual
+append-only documentation guard assertions. The current152-plan table adds
+these changelogs, but their deletion-glob and tracked-aggregate entries were
+missing from `.github/workflows/human-languages-books.yml`:
+
+- `code/packages/typescript/capability-ts-generator/CHANGELOG.md`
+- `code/programs/dotnet/build-tool-csharp/CHANGELOG.md`
+- `code/programs/swift/build-tool/CHANGELOG.md`
+
+This is guard-table drift, not a permitted deletion or aggregate resurrection.
+Preserve the real failed job; do not rerun/cancel it, weaken the tests, waive
+checks, widen allowances or change historical shards. Commit this repair
+contract before touching the workflow. Normal-merge fresh actual main
+7041d8a93ef0c4852a394dc8df37b82eab6b2d8b and preserve all incoming source/ledger identities.
+Resolve any actual README conflict by retaining both current upstream text
+and the reviewed registry-input section; no force/rebase or unrelated changes.
+
+Add exactly the three current shard globs to the existing deletion list and
+three paths to the existing continued `git ls-files` aggregate invocation.
+Preserve all old entries/order, mutable-plan exclusions, whole-entry matching,
+line continuations and the rest of the workflow/security/permission behavior.
+Validate every current plan, not only the three new literals. Keep original
+CLI/tests/limits/policy assertions exact; no runtime feature or new API/red.
+
+Run the focused guard contract and full current152-plan documentation check,
+lessons/quirks/whitespace and applicable safe metadata/source-preservation
+checks. Avoid full mixed JS3 suites; selected text-only controls must not run
+imported-state mutation hooks. Carry earlier123/Go controls only through
+unchanged source/test/input identities, or rerun justified scoped controls
+for actual integration changes. Rebuild a source-bound Go metadata exporter
+for the final exact head and verify plan/graph/steps without dispatching BUILD.
+Require renewed independent exact-head security review before normal push;
+verify remote head and protected squash auto-merge/current native CI. Keep
+all source/effect/origin/consumer/F8/F13/private advisory qualification gaps.
