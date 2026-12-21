@@ -33,8 +33,15 @@
   or start a program. The operator's global `safe.directory` is no longer
   read either, as in the Go build tool (#22197). A checkout owned by
   another user now makes git refuse, and the run builds more.
-- `git_env` now takes the repository root and returns `None` when the root
-  cannot be resolved or is a file-system root.
+- `git_env` now takes the repository root. It returns `None` when the root
+  cannot be resolved, is a file-system root, or has a parent holding `:`
+  or `;`. Git splits `GIT_CEILING_DIRECTORIES` at those characters, so
+  such a parent would silently stop being a ceiling. The Go adapter
+  refuses the same characters.
+- On Windows the resolved program must itself be an `.exe`: a `git.exe`
+  symlink could resolve to a `.cmd` that `cmd.exe` runs. The image is also
+  passed as `executable=`, so Windows never re-parses the command line to
+  choose the program.
 - New tests:
   - each redirect variable is shown to move plain git's answer, and not
     the build tool's;
@@ -46,8 +53,10 @@
   - the program that runs is the resolved path, with exactly the built
     environment.
 - Negative controls: inheriting the environment, dropping the ceiling,
-  running a bare `git`, disabling the inside checks, and accepting
-  relative `PATH` entries each fail at least one test.
+  running a bare `git`, disabling the inside checks, accepting relative
+  `PATH` entries, dropping the ceiling-separator check, dropping the
+  Windows `.exe` check, and dropping `executable=` each fail at least one
+  test.
 
 ## Unreleased - change-list answers kept apart (#21853)
 

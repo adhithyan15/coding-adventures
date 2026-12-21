@@ -241,6 +241,7 @@ def git_args(subcommand: str, *args: str) -> list[str]:
 
 
 _CEILING = "GIT_CEILING_DIRECTORIES"
+_CEILING_SEPARATORS = (":", ";")
 
 # The one variable copied from the build tool's own environment, on Windows
 # only (see the module docstring).
@@ -251,8 +252,9 @@ def git_env(repo_root: Path | str) -> dict[str, str] | None:
     """Return the environment git runs with in ``repo_root``, or None.
 
     Built from nothing: HARDENED_ENV, the ceiling above the resolved root,
-    and on Windows SYSTEMROOT. None when the root cannot be resolved or is
-    a file-system root (there is nothing above it to stop at).
+    and on Windows SYSTEMROOT. None when the root cannot be resolved, is a
+    file-system root (there is nothing above it to stop at), or has a parent
+    holding ":" or ";" (git would split the ceiling there).
 
         git_env("/work/repo")
         -> {"GIT_CONFIG_NOSYSTEM": "1", ..., "GIT_CEILING_DIRECTORIES": "/work"}
@@ -263,6 +265,12 @@ def git_env(repo_root: Path | str) -> dict[str, str] | None:
         return None
     parent = os.path.dirname(root)
     if parent == root:
+        return None
+    # Git splits GIT_CEILING_DIRECTORIES at ":" (";" on Windows) and drops
+    # relative pieces, so a parent holding either would silently stop being
+    # a ceiling: /work/a:b reads as "/work/a" and "b". Refuse both on every
+    # platform, after the drive ("C:"), as the Go adapter's parentDir does.
+    if any(c in os.path.splitdrive(parent)[1] for c in _CEILING_SEPARATORS):
         return None
     env = dict(HARDENED_ENV)
     env[_CEILING] = parent
@@ -363,6 +371,12 @@ def resolve_git(repo_root: Path | str, path_value: str | None = None) -> str | N
         if _shares_dir_with(program, root):
             return None
     except (OSError, ValueError):
+        return None
+    # The name checked on PATH was git.exe, but a symlink can resolve to a
+    # file with another name. Windows would append ".exe" to a name without
+    # one, or run a .bat/.cmd through cmd.exe, so the resolved file must
+    # itself be an .exe.
+    if sys.platform == "win32" and not os.path.normcase(program).endswith(".exe"):
         return None
     return program
 
@@ -510,6 +524,9 @@ def _run(
 ) -> subprocess.CompletedProcess:
     return subprocess.run(
         [git.program, *git_args(subcommand, *args)],
+        # The image to start, named outright: on Windows, without it the
+        # command line is parsed again to choose the program.
+        executable=git.program,
         cwd=cwd,
         env=git.env,
         stdin=subprocess.DEVNULL,

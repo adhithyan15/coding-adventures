@@ -1317,3 +1317,70 @@ def test_runs_the_resolved_program_with_the_built_environment(tmp_path, monkeypa
     for argv, kwargs in seen:
         assert argv[0] == os.path.realpath(program)
         assert kwargs["env"] == gitexec.git_env(repo)
+
+
+def test_git_env_refuses_a_parent_git_would_split(tmp_path):
+    # GIT_CEILING_DIRECTORIES is a ":"- (";"- on Windows) separated list, so
+    # a parent spelled with either would stop being a ceiling.
+    for name in ("a:b", "a;b"):
+        try:
+            root = tmp_path / name / "repo"
+            root.mkdir(parents=True)
+        except OSError:
+            continue  # not a legal file name here (Windows ":")
+        assert gitexec.git_env(root) is None, name
+    plain = tmp_path / "plain" / "repo"
+    plain.mkdir(parents=True)
+    assert gitexec.git_env(plain) is not None
+
+
+def test_ceiling_holds_under_a_split_parent(tmp_path):
+    # End to end: a root under "a:b" that is not a repository must not borrow
+    # the enclosing one. Negative control: plain git walks up and does.
+    if sys.platform == "win32":
+        skip("':' is not a legal file name on Windows")
+    h = Hostile(tmp_path)
+    inner = h.dir / "a:b" / "repo"
+    inner.mkdir(parents=True)
+    assert _plain_git(inner, "rev-parse", "--show-toplevel") != ""
+    try:
+        result = gitexec.run_git(inner, "rev-parse", "--show-toplevel", text=True)
+    except FileNotFoundError:
+        return
+    raise AssertionError(f"git ran and answered {result.stdout!r}")
+
+
+def test_windows_resolved_program_must_be_an_exe(tmp_path, monkeypatch):
+    # A git.exe on PATH that resolves to a file of another name is refused on
+    # Windows, where a .cmd would run through cmd.exe.
+    repo, outside = _layout(tmp_path)
+    target = tmp_path / "real" / "git.cmd"
+    target.parent.mkdir()
+    target.write_text("@echo off\n")
+    target.chmod(0o755)
+    _symlink_or_skip(outside / "git.exe", target)
+    monkeypatch.setattr(gitexec.sys, "platform", "win32")
+    assert gitexec.resolve_git(repo, str(outside)) is None
+    exe = tmp_path / "real" / "git.exe"
+    exe.write_text("")
+    exe.chmod(0o755)
+    (outside / "git.exe").unlink()
+    _symlink_or_skip(outside / "git.exe", exe)
+    assert gitexec.resolve_git(repo, str(outside)) == os.path.realpath(exe)
+
+
+def test_the_image_is_named_outright(tmp_path, monkeypatch):
+    # executable= sets CreateProcess's application name on Windows, so the
+    # command line is never parsed again to choose the program.
+    repo, outside = _layout(tmp_path)
+    program = _fake_git(outside)
+    monkeypatch.setenv("PATH", str(outside))
+    seen: list[dict] = []
+
+    def fake_run(argv, **kwargs):
+        seen.append(kwargs)
+        return subprocess.CompletedProcess(argv, 0, "", "")
+
+    monkeypatch.setattr(gitexec.subprocess, "run", fake_run)
+    gitexec.run_git(repo, "rev-parse", "HEAD", text=True)
+    assert seen and seen[0]["executable"] == os.path.realpath(program)
