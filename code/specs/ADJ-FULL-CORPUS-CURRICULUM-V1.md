@@ -91,3 +91,26 @@ with the frozen runtime. Update the existing PR, keep it unmerged, and publish
 measured improvement or regression honestly. Clinical rules remain unconfirmed,
 LR scores uncalibrated and doses illustrative; frontier equivalence and medical
 accuracy require separate real-text review and comparison.
+
+## Hosted numerical dependency admission
+
+The frozen local experiment uses NumPy 2.2.6, JAX/jaxlib 0.4.38, Optax 0.2.4
+and Chex 0.1.90. The repository's current trusted Python-tool inventory has not
+approved these five names. A requirements-file installer also hides names from
+the central pin inventory and is explicitly rejected. Expose the required names
+and versions inline; do not alter the active numerical stack to match the
+central Python-3.13 resolver's suggested newer versions.
+
+Before hosted numerical acquisition, run the unchanged standard-library
+dependency admission check against the trusted origin/main baseline. Make the
+existing numerical/native job depend on that prerequisite. An unapproved stack
+must produce a failed prerequisite and blocked numerical qualification, never a
+successful result or a silent skip. Preserve every existing test command.
+
+Publish a concrete owner-review packet with the exact qualified interpreter,
+direct versions, selected-platform transitive closure, public wheel hashes and
+licence candidates. Keep the approved allowlists and their monotone guards
+unchanged. CI adoption requires the dependency-policy owner's review and an
+actual trusted-base policy/hash-pin integration; the feature branch cannot
+self-authorize new dependencies. Numerical results measured locally remain
+separate from an assertion that all hosted CI is green.
