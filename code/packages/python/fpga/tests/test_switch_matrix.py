@@ -9,7 +9,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-from _support import raises
+from coding_adventures_test_bootstrap import raises
 
 from fpga.switch_matrix import SwitchMatrix
 
