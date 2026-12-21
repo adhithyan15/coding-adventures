@@ -20,6 +20,37 @@ real-text accuracy has yet been established. Clinical LR calibration and dose
 validation are not claimed. Review exact draft clauses and source populations
 before designing a medical accuracy study around them.
 
+## Source-informed million-note engineering experiment
+
+The [source-million evidence](evidence/source-million-v1/README.md) records
+1,000,000 training notes plus 2,048 development and 2,048 test notes. Licensed
+medspaCy cues, Synthea formatting and twelve previously exposed CC BY TRAIN
+reports inform the controlled renderer; intended patient facts are invented.
+The experiment exercises 58 MYCIN concepts and a 128-byte context. Its scale
+and exact-byte labels do not create a million independent clinical sources.
+
+The CPU adaptation is a single seeded warm-start experiment. A 12,000-update,
+batch-32 run sees 384,000 distinct examples, and the development-selected reader
+may have seen fewer. Keep selected-checkpoint exposure distinct from full-run
+exposure. Checkpoint and threshold selection use the unchanged single-pass
+development endpoint. Optional clause rereading was designed after observing a
+development pilot and must have a separate test report with its extra forward
+passes; it is not a preregistered confirmatory comparison.
+
+Use strict joint span-and-attribute F1 and exact-note accuracy for extraction,
+then report CPU terminology grounding separately. Byte validity and replay
+agreement are structural endpoints, not substitutes for semantic correctness.
+Fixed development controls checking active-observation projection do not measure
+the full parse: withholding a finding can pass an empty-projection control.
+Retain every held-out prediction and failure, including scope/time errors.
+
+A later paper should compare a symbolic abbreviation/context matcher as well
+as neural baselines: a controlled renderer's language can be easier for a
+purpose-built inverse parser than real notes. Freeze independent real-text
+tests, strong-model comparators and multiple-seed/data-size ablations before
+making accuracy, scaling or frontier-equivalence claims. This engineering run
+does not supply those comparisons.
+
 ## Proposed first confirmatory clinical task
 
 **Medication contraindication and dose-constraint screening for a small adult
