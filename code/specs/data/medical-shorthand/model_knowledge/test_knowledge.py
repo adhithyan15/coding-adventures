@@ -38,6 +38,17 @@ class KnowledgeTests(unittest.TestCase):
             with self.assertRaises(core.Invalid):
                 rulebook.compile_spec(spec, {"model_draft": self.raw})
 
+    def test_reader_schema_descends_into_array_items_without_mutating_base(self):
+        from model import extraction_schema
+        from .live import constrained_schema
+        base = extraction_schema()
+        before = core.canonical(base)
+        schema = constrained_schema(base, self.groups["interactions"]["spec"]["vocabulary"])
+        self.assertEqual(core.canonical(base), before)
+        self.assertIn("enum", schema["properties"]["items"]["items"]["oneOf"][0]["properties"]["value"])
+        with self.assertRaises(core.Invalid):
+            constrained_schema({}, {})
+
     def test_query_controls_change_output_mode_without_asserting_administration(self):
         card = self.cards[0][0]
         case = next(c for c in build.controls(card) if c["name"].endswith("p1_question"))
