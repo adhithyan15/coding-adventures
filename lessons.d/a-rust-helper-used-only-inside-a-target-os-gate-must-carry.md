@@ -4,13 +4,6 @@ category: Cross-platform & Windows BUILD_windows
 
 # A Rust helper used only inside a target_os gate must carry that gate too
 
-TODO: what went wrong, what the fix was, and what to do differently. Replace this line.
----
-category: Cross-platform & Windows BUILD_windows
----
-
-# A Rust helper used only inside a target_os gate must carry that gate too
-
 Windows Clippy with `-D warnings` rejected the SafeX receipt example because
 `Stdio`, `Instant`, and `CaptureBuilder` had no active uses off Linux. The
 process runner and every capture-helper call site were already guarded by
