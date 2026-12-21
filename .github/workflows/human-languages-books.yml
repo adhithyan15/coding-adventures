@@ -169,6 +169,9 @@ jobs:
               'code/packages/elixir/chief-of-staff-channel-crypto/CHANGELOG.d/*.md'
               'code/packages/elixir/chief-of-staff-channel-epoch-activation/CHANGELOG.d/*.md'
               'code/packages/elixir/chief-of-staff-channel-store/CHANGELOG.d/*.md'
+              'code/packages/go/chief-of-staff-channel-crypto/CHANGELOG.d/*.md'
+              'code/packages/go/chief-of-staff-channel-epoch-activation/CHANGELOG.d/*.md'
+              'code/packages/go/chief-of-staff-channel-store/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.d/*.md'
               'code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.d/*.md'
@@ -334,6 +337,9 @@ jobs:
             code/packages/elixir/chief-of-staff-channel-crypto/CHANGELOG.md \
             code/packages/elixir/chief-of-staff-channel-epoch-activation/CHANGELOG.md \
             code/packages/elixir/chief-of-staff-channel-store/CHANGELOG.md \
+            code/packages/go/chief-of-staff-channel-crypto/CHANGELOG.md \
+            code/packages/go/chief-of-staff-channel-epoch-activation/CHANGELOG.md \
+            code/packages/go/chief-of-staff-channel-store/CHANGELOG.md \
             code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md \
             code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md \
             code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md \
