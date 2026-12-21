@@ -191,3 +191,48 @@ No artifact member was extracted or executed. All inputs were owned harmless
 files/archive bytes. Consumer #21286, complete source/effect/origin/compiled
 contexts, runtime confinement, F8/F13 and package qualification remain open;
 these finite regression controls do not authorize signing or publication.
+
+## Main delivery after actual consumer-context merge
+
+Consumer-context PR #22217 actually merged at
+06e06eb3b19583696bef06b5207c6ba1984b1a41 from reviewed head
+100e896bbf651b2d085bc004e206b1e2be08dd83. Two fresh raw observations, both
+native required GitHub Actions success gates and all three exact actual-merge
+entries were verified; final and original shelf refs were normally archived,
+explicitly fetched and the clean owned worktree removed after complete output
+custody. Broad parent #21286 remains open; qualified consumer contexts remain
+empty. That design merge is not runtime enforcement or package qualification.
+
+This budget delivery normally integrates reviewed shelf
+ef70d77e8599be9abe7c0b472dd0a03ab156b61d with actual main
+7201cbeaa163324c8778a8bc7af3adee4a8d3a8a at
+3055eb853cf5e07c1c9c763dffe093bcf1fe3d3e. The entire 193-line reviewed specification
+remains the exact prefix, including full original and earlier reviewed
+normative prefixes. Earlier PR/integration/availability statements above are
+historical observations, not current pending-state or identity claims.
+
+Preserve all seven original non-spec/non-policy inputs and all twelve reviewed
+non-policy entries exactly. Preserve the four production/policy prerequisites
+and every package/program/CI and other current-main path outside the known
+budget delta. The WHOLE current-main policy differs only by the single archive
+PY2 numeric count seven to three; retain every other byte, cap, upstream
+deletion, ordering and enforcement setting. Production changes remain zero.
+One separately recorded review-workflow lesson accompanies the delivery; its
+private CLI-created bytes are preserved and no earlier review head changed.
+
+Reproduce only twenty-seven permitted harmless original-byte fixture groups:
+ten actual-cap groups and seventeen patch-free original methods. Three
+host-patched methods remain unexecuted locally and retained by allowance
+three; they are not reported passed or clean. No semantic expected-red is
+manufactured for this test-only migration. Report fresh scoped parser/helper/
+pinned-adapter coverage honestly, including missing branches and the explicit
+decorator denominator; it is not whole-gate coverage or native qualification.
+Run eighteen pure policy contracts, scoped shrink-only scan, Ruff, selected
+registry contracts/only new registered command, full-checkout document/lesson/
+quirk/whitespace checks at the final exact head, then mandatory independent
+review before normal push/PR/attachment/protected squash auto-merge. Preserve
+the two-main-PR limit and actual native CI outcomes. No member extraction or
+execution, source factory, candidate, private actual source/artifact, SDK,
+container, device, key, account, signing, enrollment, registry or F13 activation.
+Source/effect/origin/consumer/native/F8/F13 and package release blockers remain
+open; original-byte fixtures and source identities are not authority.
