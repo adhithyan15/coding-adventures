@@ -91,6 +91,7 @@
    the failed admission handle's close. The multi-pass result preserves this
    event once in the batch and flattened cleanup receipts. This evidence does
    not change reader-slot accounting, run ownership, or exact-ID removal
-   authority. Store does not register the failed handle as an open reader. The
-   receipt grants no new removal authority; existing Store ownership and
-   removal rules are unchanged.
+   authority. Store does not register the failed handle as an open reader, so
+   it consumes no Store reader slot; after a close refusal, backend handle
+   state is uncertain outside that logical count. The receipt grants no new
+   removal authority; existing Store ownership and removal rules are unchanged.
