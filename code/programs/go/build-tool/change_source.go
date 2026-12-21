@@ -189,15 +189,32 @@ func resolveGit(repoRoot string) (string, bool) {
 	if root, err = filepath.Abs(root); err != nil {
 		return "", false
 	}
-	for _, p := range []string{spelled, program} {
-		for _, dir := range []string{repoRoot, root} {
+	// The root as given, made absolute, so a relative root still compares.
+	givenRoot, err := filepath.Abs(repoRoot)
+	if err != nil {
+		return "", false
+	}
+	// Where the found file lives, its directory's symlinks resolved: a PATH
+	// entry that reaches the checkout through an alias outside it, its git a
+	// symlink out again, is still a file in the checkout.
+	home, err := filepath.EvalSymlinks(filepath.Dir(spelled))
+	if err != nil {
+		return "", false
+	}
+	if home, err = filepath.Abs(home); err != nil {
+		return "", false
+	}
+	for _, p := range []string{spelled, program, home} {
+		for _, dir := range []string{givenRoot, root} {
 			if insideDir(p, dir) {
 				return "", false
 			}
 		}
 	}
-	if inside, err := sharesDirWith(program, root); err != nil || inside {
-		return "", false
+	for _, p := range []string{program, home} {
+		if inside, err := sharesDirWith(p, root); err != nil || inside {
+			return "", false
+		}
 	}
 	return program, true
 }

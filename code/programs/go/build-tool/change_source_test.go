@@ -185,6 +185,48 @@ func TestResolveGitRefusesASymlinkedParentDirectory(t *testing.T) {
 	}
 }
 
+// An alias outside the repository can lead into it: /x/link -> repo, PATH
+// /x/link/bin, and repo/bin/git a symlink to a program outside. Neither the
+// found spelling nor the resolved file is inside the repository, but the
+// found file's directory is. Found by the Perl port's security review
+// (#22401).
+func TestResolveGitRefusesAnOutsideAliasIntoTheRepository(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	real := touch(t, filepath.Join(tmp, "opt", "bin", "git"))
+	if err := os.MkdirAll(filepath.Join(repo, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkOrSkip(t, real, filepath.Join(repo, "bin", "git"))
+	link := filepath.Join(tmp, "link")
+	symlinkOrSkip(t, repo, link)
+	found := filepath.Join(link, "bin", "git")
+	if program, ok := resolveGitWith(t, found, repo); ok {
+		t.Fatalf("resolveGit accepted %s, found in the repository through %s", program, link)
+	}
+	// Control: the same program found outside is accepted.
+	if program, ok := resolveGitWith(t, real, repo); !ok || program != real {
+		t.Fatalf("resolveGit(%s) = %q, %v; want the program itself", real, program, ok)
+	}
+}
+
+// A relative repository root still compares: the root as given is made
+// absolute before the spelling checks.
+func TestResolveGitRelativeRootSeesAPlantedSymlinkOut(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	real := touch(t, filepath.Join(tmp, "opt", "bin", "git"))
+	if err := os.MkdirAll(filepath.Join(repo, "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	planted := filepath.Join(repo, "bin", "git")
+	symlinkOrSkip(t, real, planted)
+	t.Chdir(repo)
+	if program, ok := resolveGitWith(t, planted, "."); ok {
+		t.Fatalf("resolveGit accepted %s, planted in the repository", program)
+	}
+}
+
 // The repository root may itself be spelled through a symlink. A git
 // inside the place it names is still refused.
 func TestResolveGitRefusesAGitInsideASymlinkedRoot(t *testing.T) {

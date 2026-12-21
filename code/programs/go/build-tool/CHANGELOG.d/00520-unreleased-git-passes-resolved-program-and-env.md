@@ -20,6 +20,12 @@ inside the repository compared path spellings.
     compared with the root by `os.SameFile`, which also sees
     case-insensitive disks, Unicode normalisation, bind mounts and subst
     drives.
+  Each layer also looks at the found file's directory, with its symlinks
+  resolved. Without that, a `PATH` alias outside the repository that leads
+  into it (`/x/link` pointing to the repository), whose git is itself a
+  symlink back out, would pass. The Perl port's security review (#22401)
+  found it. The root as given is made absolute first, so a relative root
+  still compares.
   A path that cannot be resolved or stat'ed refuses (no provider; the run
   builds more). The resolved path is what runs, so the file checked is the
   file started.
