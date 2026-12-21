@@ -125,7 +125,17 @@ func TestRealGitGraftsCannotHideACommit(t *testing.T) {
 		t.Fatal(err)
 	}
 	x := g("rev-parse", "HEAD~1")
-	writeFile(t, filepath.Join(repo, ".git", "info", "grafts"), base+" "+x+"\n")
+	// The trap must be well formed before git's answer can mean anything:
+	// x is a full object id, a commit other than base, and the file holds
+	// exactly one graft line giving base the parent x.
+	if !isObjectID(x) || x == base || !isObjectID(base) {
+		t.Fatalf("graft trap is malformed: base %q, x %q", base, x)
+	}
+	grafts := filepath.Join(repo, ".git", "info", "grafts")
+	writeFile(t, grafts, base+" "+x+"\n")
+	if got, err := os.ReadFile(grafts); err != nil || string(got) != base+" "+x+"\n" {
+		t.Fatalf("graft trap was not written: %q, %v", got, err)
+	}
 	adapter := gitadapter.Git{Program: git, RepoRoot: repo, Runner: execRunner{}, Limits: sc.DefaultLimits()}
 	cmd, err := adapter.Command(q(t, base, head))
 	if err != nil {
@@ -138,15 +148,29 @@ func TestRealGitGraftsCannotHideACommit(t *testing.T) {
 	// took is there an attack to show, so only then is the negative
 	// control required to be fooled. The decision rests on what git did,
 	// never on a version string or a message.
-	if parents := graftedParents(t, git, repo, base); parents == base+" "+x {
+	parents := graftedParents(t, git, repo, base)
+	trapSet := parents == base+" "+x
+	if trapSet {
 		onlyY(t, "without GIT_GRAFT_FILE", withoutEnv(cmd, "GIT_GRAFT_FILE"))
-	} else {
-		t.Logf("this git ignores .git/info/grafts (base's parents: %q), so the graft trap cannot be set; checking only the adapter's answer", parents)
 	}
 	set, err := adapter.Changes(context.Background(), q(t, base, head))
 	if err != nil || !reflect.DeepEqual(set.Changes(), bothFiles) {
 		t.Fatalf("changes = %v, %v; want x.txt and y.txt", set.Changes(), err)
 	}
+	if !trapSet {
+		// Visible as SKIP, after the adapter's answer was checked: on this
+		// git the trap could not be set, so the test showed no attack.
+		t.Skipf("this git did not apply a well-formed .git/info/grafts (base's parents: %q); the adapter's answer was checked, but no attack could be shown", parents)
+	}
+}
+
+// isObjectID reports whether s is a full SHA-1 or SHA-256 object id.
+func isObjectID(s string) bool {
+	if len(s) != 40 && len(s) != 64 {
+		return false
+	}
+	_, err := hex.DecodeString(s)
+	return err == nil
 }
 
 func TestRealGitCommitGraphCannotHideACommit(t *testing.T) {

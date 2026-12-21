@@ -33,6 +33,10 @@ check the adapter's answer.
   3. require that the protected command is not.
 - Decide step 1 from behaviour, never from a version number or a message
   (see the lesson on hardening tests and git's wording).
+- Validate the trap itself (well-formed contents, distinct ids) before
+  reading "git did not apply it" as "git cannot be attacked this way";
+  otherwise a broken trap silently turns the control off. Report the
+  cannot-attack case as a visible SKIP, after the protected assertion ran.
 - Keep stderr out of any comparison that decides whether a check runs.
 - A package whose tests were never run on a platform has not passed there.
   The first PR that touches it will find out.
