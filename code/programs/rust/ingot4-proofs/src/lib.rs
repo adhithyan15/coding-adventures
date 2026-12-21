@@ -47,6 +47,7 @@ pub mod blocks;
 pub mod cli;
 pub mod cpu;
 pub mod cpu_dbg;
+pub mod cpu_frame;
 pub mod cpu_spec;
 pub mod decoder_spec;
 pub mod evidence;

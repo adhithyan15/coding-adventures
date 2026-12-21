@@ -30,6 +30,7 @@
 //! check and the size cap bound what such a swap can do, they do not prevent it.
 
 use crate::cpu::{self, CpuSpecs, Cpus};
+use crate::cpu_frame::{self, FrameSpecs};
 use crate::mutation::{self, Mode};
 use crate::{check_bytes, evidence, generate, Blocks, Specs};
 use hw_proof::{Failure, Generated};
@@ -57,6 +58,10 @@ pub enum Cmd {
     GenEvidence(PathBuf),
     /// Translate the committed receipts and compare with the committed manifest.
     CheckEvidence(PathBuf),
+    /// Run the first-byte frame claims of the CPU and write their receipt (`cpu_frame.rs`).
+    GenCpuFrame(PathBuf),
+    /// Run the first-byte frame claims and compare with the committed receipt.
+    CheckCpuFrame(PathBuf),
     /// Run the mutation audit and write its receipt (VER18 7.6).
     GenMutation(Mode, PathBuf),
     /// Run the mutation audit and compare with the committed receipt, byte for byte.
@@ -101,6 +106,7 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
     let (default, flag) = match verb.as_str() {
         "gen" | "check" => (DEFAULT_RECEIPT, "--receipt"),
         "gen-cpu" | "check-cpu" => (cpu::DEFAULT_RECEIPT, "--receipt"),
+        "gen-cpu-frame" | "check-cpu-frame" => (cpu_frame::DEFAULT_RECEIPT, "--receipt"),
         "gen-evidence" | "check-evidence" => (evidence::DEFAULT_MANIFEST, "--manifest"),
         _ => return None,
     };
@@ -114,6 +120,8 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         "check" => Some(Cmd::Check(path)),
         "gen-cpu" => Some(Cmd::GenCpu(path)),
         "check-cpu" => Some(Cmd::CheckCpu(path)),
+        "gen-cpu-frame" => Some(Cmd::GenCpuFrame(path)),
+        "check-cpu-frame" => Some(Cmd::CheckCpuFrame(path)),
         "gen-evidence" => Some(Cmd::GenEvidence(path)),
         _ => Some(Cmd::CheckEvidence(path)),
     }
@@ -277,6 +285,15 @@ pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
         let receipts: Vec<PathBuf> = evidence::RECEIPTS.iter().map(PathBuf::from).collect();
         return run_evidence(cmd, &receipts);
     }
+    if let Cmd::GenCpuFrame(_) | Cmd::CheckCpuFrame(_) = cmd {
+        return match Cpus::build().and_then(|c| CpuSpecs::new(&c).map(|s| (c, s))) {
+            Ok((cpus, specs)) => match FrameSpecs::new([&specs.w8, &specs.w12]) {
+                Ok(f) => run_frame_with(cmd, &cpus, &specs, &f),
+                Err(e) => (2, vec![], vec![format!("cannot build the frame claims: {e}")]),
+            },
+            Err(e) => (2, vec![], vec![format!("cannot build the CPU netlists: {e}")]),
+        };
+    }
     if let Cmd::GenCpu(_) | Cmd::CheckCpu(_) = cmd {
         return run_cpu_built(
             cmd,
@@ -295,7 +312,7 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
     let finding = |f: Failure| (1u8, vec![], vec![f.to_string()]);
     match cmd {
         // The whole-CPU commands have their own runner; handing one to this one is a usage error.
-        Cmd::GenCpu(_) | Cmd::CheckCpu(_) => (
+        Cmd::GenCpu(_) | Cmd::CheckCpu(_) | Cmd::GenCpuFrame(_) | Cmd::CheckCpuFrame(_) => (
             2,
             vec![],
             vec!["a whole-CPU command needs run_cpu_with".to_string()],
@@ -399,6 +416,50 @@ pub fn run_cpu_with(cmd: &Cmd, cpus: &Cpus, specs: &CpuSpecs) -> (u8, Vec<String
             vec![],
             vec!["a block command needs run_with".to_string()],
         ),
+    }
+}
+
+/// Run a first-byte frame command (`gen-cpu-frame`, `check-cpu-frame`): the same exit codes as
+/// [`run_cpu_with`].
+pub fn run_frame_with(
+    cmd: &Cmd,
+    cpus: &Cpus,
+    specs: &CpuSpecs,
+    frame: &FrameSpecs,
+) -> (u8, Vec<String>, Vec<String>) {
+    let finding = |f: Failure| (1u8, vec![], vec![f.to_string()]);
+    let parts = [&specs.w8, &specs.w12];
+    match cmd {
+        Cmd::GenCpuFrame(path) => {
+            if let Err(e) = validate_path(path) {
+                return (2, vec![], vec![e]);
+            }
+            let g = match cpu_frame::generate(cpus, parts, frame) {
+                Ok(g) => g,
+                Err(f) => return finding(f),
+            };
+            if let Err(e) = write_receipt(path, &g.text) {
+                return (2, vec![], vec![e]);
+            }
+            let mut out = report(&g);
+            out.push(format!("wrote {}", show(path)));
+            (0, out, vec![])
+        }
+        Cmd::CheckCpuFrame(path) => {
+            let committed = match read_receipt(path) {
+                Ok(b) => b,
+                Err(e) => return (2, vec![], vec![e]),
+            };
+            match cpu_frame::check_bytes(cpus, parts, frame, &committed) {
+                Ok(g) => {
+                    let mut out = report(&g);
+                    out.push(format!("{} is current", show(path)));
+                    (0, out, vec![])
+                }
+                Err(f) => finding(f),
+            }
+        }
+        _ => (2, vec![], vec!["not a frame command".to_string()]),
     }
 }
 
@@ -595,7 +656,7 @@ pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Wri
     let Some(cmd) = text.as_deref().and_then(parse) else {
         let _ = writeln!(
             err,
-            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu> [--receipt <path>] | <gen-evidence|check-evidence|gen-adequacy-evidence|check-adequacy-evidence> [--manifest <path>] | <gen-mutation|check-mutation> [--sample] [--receipt <path>]"
+            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu|gen-cpu-frame|check-cpu-frame> [--receipt <path>] | <gen-evidence|check-evidence|gen-adequacy-evidence|check-adequacy-evidence> [--manifest <path>] | <gen-mutation|check-mutation> [--sample] [--receipt <path>]"
         );
         return 2;
     };
