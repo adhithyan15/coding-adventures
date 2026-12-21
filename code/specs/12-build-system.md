@@ -400,6 +400,28 @@ git diff --no-renames --name-only -z <base>...HEAD --
 
 Every implementation MUST read paths as raw, NUL-delimited records (`-z`). Without it Git C-quotes any path holding non-ASCII bytes, `"`, `\` or a control character, the quoted text matches no package prefix, and the owning package is silently not selected. Paths are never trimmed or split on newlines. Rename detection MUST be off (`--no-renames`), so a rename lists both its old and its new path. A tool that needs each path's status uses `--name-status` in place of `--name-only`. The revisions MUST be closed with `--`, so that a committed file named like a revision cannot make Git refuse to answer.
 
+Git MUST NOT be able to run a program that the repository's own `.git/config` names. An earlier build step with write access to the checkout could plant one. Every git command an implementation runs therefore:
+
+- prepends:
+  - `--no-pager`;
+  - `--work-tree=.`, run from the repository root, so `core.worktree` cannot move the work tree to a parent and turn every answer into an empty subdirectory answer;
+  - `-c core.fsmonitor=false`;
+  - `-c core.hooksPath=/dev/null`;
+  - `-c diff.submodule=short`;
+  - `-c core.alternateRefsCommand=`;
+  - `-c credential.helper=`;
+  - `-c core.askPass=`;
+  - `-c core.commitGraph=false`, so a planted `.git/objects/info/commit-graph` cannot swap the tree or parents git uses for a commit (git takes them from the graph without checking its checksum, and a diff between two commits then lists fewer files);
+  - `-c advice.graftFileDeprecated=false`, which silences the hint `GIT_GRAFT_FILE` would print on every call.
+
+  Command-line settings outrank every configuration file and reach the child processes git starts.
+- passes `--no-ext-diff --no-textconv --submodule=short --ignore-submodules=none --no-color --text --no-relative --inter-hunk-context=0` to every `diff`, including `-G` and patch-mode diffs. The first three stop `diff.external`, textconv drivers and a child diff inside a submodule. `--ignore-submodules=none` stops `.gitmodules` or `diff.ignoreSubmodules` hiding a changed submodule. `--no-color --text` stop `color.diff=always` or a `-diff`/binary attribute turning a patch into text with no `+`/`-` lines while git still exits 0. `--no-relative` stops `diff.relative` narrowing the change list. `--inter-hunk-context=0` stops `diff.interHunkContext` fusing nearby `ci.yml` hunks, which would turn the unchanged lines between them into context that vouches for a shared edit.
+- runs with standard input closed and a timeout on patch diffs: a configuration include pointed at a FIFO otherwise blocks forever.
+- sets `GIT_NO_REPLACE_OBJECTS=1` and `GIT_GRAFT_FILE=/dev/null`, so neither replace refs nor `.git/info/grafts` can rewrite what a diff sees or move the merge base past committed changes, and `GIT_TEST_COMMIT_GRAPH=0`, so an inherited value cannot turn the commit-graph back on;
+- sets `GIT_NO_LAZY_FETCH=1` and an empty `GIT_ALLOW_PROTOCOL`, so git never fetches, not even over https. A fetch's destination (`remote.<name>.url`, `url.<base>.insteadOf`) and its https session (`http.*`: a cookie file it overwrites, a resolver and certificate check that send the operator's credentials elsewhere) are chosen by repository config. A partial clone (CI checks out with `blob:none`) therefore fetches the blobs the build tool's patch diffs read, `ci.yml` and BUILD fronts, in a workflow step before the build tool runs.
+
+The user's own system and global configuration still apply. These settings cover repository configuration and info files, not a `.git` directory rewritten outright: refs, `packed-refs`, loose objects (git does not re-hash an object it reads), pack `.idx` and `multi-pack-index` files (which map ids to pack offsets) and alternates can still make a diff say less. Turning off the commit-graph does not make the object store trustworthy. Against that, the guarantees that remain are that git starts no program and fetches nothing. A diff that git cannot complete, for example because a blob is missing, MUST NOT be read as "no change": the Go tool selects every toolchain when it cannot read the CI workflow's patch (git failed, timed out, or printed a file header with no hunk), and treats every changed BUILD front as ordinary when the `-G` pass fails. The Go tool routes every git command through `internal/gitexec`, and a test forbids starting git anywhere else (#21793). The other implementations are tracked in #21847.
+
 An implementation MUST keep two outcomes apart: Git **answered with no paths** (an empty diff: the branch's tree equals its base) and Git **gave no usable answer** (it exited non-zero, or its output could not be decoded completely). An empty diff is a real answer and selects nothing ("nothing to build"). Only a failure may take the conservative fallback (the hash-based cache, or a `null` affected set in a plan), and a failure MUST be reported loudly, because on a fresh CI runner that fallback rebuilds every package. A change source that returns the same empty list for both, leaving the caller to test its length, turns every empty pull request into a full rebuild; the Go tool's `gitdiff.GetChangedFilesWithStatus` returns an `error` for this reason.
 
 This produces the list of files that changed relative to the base branch (typically `origin/main`). Changed files are mapped to packages by path prefix matching. The dependency graph is then used to find all affected packages — both directly changed packages and their transitive dependents. A package whose only changes are additions or edits of package-local metadata (its root changelog, capability manifest or assurance evidence; see below) is rebuilt without its dependents.
