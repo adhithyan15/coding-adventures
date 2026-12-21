@@ -1202,6 +1202,56 @@ def test_resolve_git_relative_root_sees_a_planted_symlink_out(tmp_path, monkeypa
     assert gitexec.resolve_git(".", str(outside)) == os.path.realpath(real)
 
 
+def test_resolve_git_refuses_a_symlinked_directory_under_an_alias(tmp_path):
+    # /x/link -> repo, PATH /x/link/out, repo/out -> an outside directory
+    # holding git: the name "out" is read from the repository.
+    repo, outside = _layout(tmp_path)
+    real = _fake_git(outside)
+    _symlink_or_skip(repo / "out", outside)
+    _symlink_or_skip(tmp_path / "link", repo)
+    _symlink_or_skip(tmp_path / "link2", tmp_path / "link")
+    assert gitexec.resolve_git(repo, str(tmp_path / "link" / "out")) is None
+    assert gitexec.resolve_git(repo, str(tmp_path / "link2" / "out")) is None
+    assert gitexec.resolve_git(repo, str(outside)) == os.path.realpath(real)
+
+
+def test_resolve_git_refuses_a_chain_through_the_repository(tmp_path):
+    # /opt/bin/git -> repo/tools/git -> an outside program: the middle hop
+    # is the repository's.
+    repo, outside = _layout(tmp_path)
+    real = _fake_git(tmp_path / "elsewhere")
+    (repo / "tools").mkdir()
+    _symlink_or_skip(repo / "tools" / real.name, real)
+    _symlink_or_skip(outside / real.name, repo / "tools" / real.name)
+    assert gitexec.resolve_git(repo, str(outside)) is None
+
+
+def test_walks_outside(tmp_path):
+    repo = tmp_path / "repo"
+    (repo / "sub").mkdir(parents=True)
+    real = _fake_git(tmp_path / "opt")
+
+    def inside(directory):
+        return gitexec._inside(directory, str(repo))
+
+    assert gitexec._walks_outside(str(real), inside)
+    # ".." after a hop climbs from the link's target: /tmp/up -> repo/sub.
+    _symlink_or_skip(tmp_path / "up", repo / "sub")
+    climbed = os.path.join(str(tmp_path / "up"), "..", "..", "opt", real.name)
+    assert not gitexec._walks_outside(climbed, inside)
+    # A loop is refused at the hop limit.
+    _symlink_or_skip(tmp_path / "a", tmp_path / "b")
+    _symlink_or_skip(tmp_path / "b", tmp_path / "a")
+    assert not gitexec._walks_outside(str(tmp_path / "a" / "git"), inside)
+    # A missing name raises, and the caller refuses.
+    try:
+        gitexec._walks_outside(str(tmp_path / "missing" / "git"), inside)
+    except OSError:
+        pass
+    else:
+        raise AssertionError("a missing path did not raise")
+
+
 def test_resolve_git_runs_the_resolved_file(tmp_path):
     repo, outside = _layout(tmp_path)
     real = _fake_git(tmp_path / "real" / "bin")

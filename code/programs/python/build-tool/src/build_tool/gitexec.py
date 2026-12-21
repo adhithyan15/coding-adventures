@@ -176,6 +176,7 @@ from __future__ import annotations
 
 import os
 import re
+import stat
 import subprocess
 import sys
 from dataclasses import dataclass
@@ -346,6 +347,71 @@ def _shares_dir_with(program: str, root: str) -> bool:
         current = parent
 
 
+# _MAX_SYMLINK_HOPS bounds _walks_outside, as the kernel bounds a lookup
+# (Linux allows 40).
+_MAX_SYMLINK_HOPS = 40
+
+
+def _split_path(path: str) -> list[str]:
+    return [name for name in re.split(r"[\\/]", path) if name]
+
+
+def _walks_outside(path: str, inside) -> bool:
+    """Whether resolving ``path`` reads every name from outside the root.
+
+    The path is resolved as the kernel resolves it, one name and one
+    symlink hop at a time, and ``inside(directory)`` must be false for every
+    directory a name is read from and for the file reached. A symlink is a
+    name read from its directory, so a hop through the repository is seen
+    even when the chain ends outside it::
+
+        /x/link -> /work/repo, PATH /x/link/out, /work/repo/out -> /tmp
+          reads "out" from /work/repo                         -> False
+        /opt/bin/git -> /work/repo/tools/git -> /tmp/x
+          reads "git" from /work/repo/tools                   -> False
+        /usr/bin/git (no links)                               -> True
+
+    Anything it cannot follow hop by hop refuses: an ``OSError``, too many
+    hops, a Windows reparse point that is not a symlink (a junction), or a
+    drive-relative target such as ``C:foo``. ``inside`` may raise
+    ``OSError``; the caller refuses then too.
+    """
+    drive, rest = os.path.splitdrive(path)
+    resolved = drive + os.sep
+    pending = _split_path(rest)
+    hops = 0
+    while pending:
+        name = pending.pop(0)
+        if name == ".":
+            continue
+        if name == "..":
+            # resolved holds no symlinks, so its parent is the real one.
+            resolved = os.path.dirname(resolved)
+            continue
+        if inside(resolved):
+            return False
+        candidate = os.path.join(resolved, name)
+        info = os.lstat(candidate)
+        if stat.S_ISLNK(info.st_mode):
+            hops += 1
+            if hops > _MAX_SYMLINK_HOPS:
+                return False
+            target = os.readlink(candidate)
+            target_drive, target_rest = os.path.splitdrive(target)
+            if os.path.isabs(target):
+                resolved = target_drive + os.sep
+            elif target_drive:
+                return False  # C:foo: relative to a drive's current directory
+            elif target_rest[:1] in ("/", "\\"):
+                resolved = os.path.splitdrive(resolved)[0] + os.sep
+            pending[:0] = _split_path(target_rest)
+        elif getattr(info, "st_reparse_tag", 0):
+            return False  # a junction or other reparse point
+        else:
+            resolved = candidate
+    return not inside(resolved)
+
+
 def resolve_git(repo_root: Path | str, path_value: str | None = None) -> str | None:
     """Return the git to run for ``repo_root``, symlinks resolved, or None.
 
@@ -373,6 +439,19 @@ def resolve_git(repo_root: Path | str, path_value: str | None = None) -> str | N
                 if _inside(p, d):
                     return None
         if _shares_dir_with(program, root) or _shares_dir_with(home, root):
+            return None
+
+        # Every directory the lookup reads a name from, one hop at a time:
+        # a chain through the repository that ends outside was still chosen
+        # by the repository.
+        def inside_root(directory: str) -> bool:
+            return (
+                _inside(directory, given_root)
+                or _inside(directory, root)
+                or _shares_dir_with(directory, root)
+            )
+
+        if not _walks_outside(spelled, inside_root):
             return None
     except (OSError, ValueError):
         return None

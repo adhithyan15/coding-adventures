@@ -8,6 +8,16 @@
   to the repository), and its git is itself a symlink back out. Before,
   that passed: neither the found spelling nor the resolved file was inside.
   The Perl port's security review found this (#22401).
+- **The path is also walked the way the kernel resolves it,** one name and
+  one symlink hop at a time. Every directory a name is read from must be
+  outside the root by spelling and by identity.
+  - **What this catches.** A chain that passes through the repository
+    part-way and ends outside it (`/opt/bin/git` → `repo/tools/git` →
+    `/tmp/x`). A `PATH` directory under an alias that the repository turns
+    into a symlink out (`/x/link/out`, where `repo/out` → `/tmp`). Both
+    passed before, yet the repository chose the program.
+  - **What refuses.** A loop, a failed `lstat` or `readlink`, a junction
+    or other non-symlink reparse point, or a drive-relative target.
 - `gitexec` now finds git itself, and only in absolute `PATH` entries.
   Before, it started a bare `"git"`. On Windows, process start searches
   the current directory first, which is usually the repository root.
