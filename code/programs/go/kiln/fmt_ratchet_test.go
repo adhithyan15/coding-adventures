@@ -44,9 +44,14 @@ import (
 // What is counted:
 //
 //   - Each selector X.Name in a file, where X is the file's local name for
-//     the "fmt" import and is not shadowed by a local declaration. A renamed
-//     import (f "fmt") is followed. Uses inside closures and nested
-//     functions count like any other.
+//     the "fmt" import. A renamed import (f "fmt") is followed. Uses inside
+//     closures and nested functions count like any other. A local that
+//     shadows the name is counted too: telling a shadow from the import
+//     needs scope rules (a type switch's guard variable, for one, is not in
+//     scope in its own case list), and getting them wrong would undercount.
+//     Counting every selector can only overcount, which fails closed.
+//   - A //go:linkname directive anywhere in a file is refused: it can bind
+//     a local name to an fmt function without importing fmt.
 //   - A blank import (_ "fmt") counts as one: it has no uses to count, but
 //     it still links fmt in.
 //   - A dot import (. "fmt") is refused outright: its uses are bare names
@@ -76,8 +81,10 @@ import (
 //     moving a use from one file to another in the same directory passes.
 //   - A file that already uses fmt can export a wrapper (func Sprintf(...))
 //     that fmt-free files then call. Those calls are not references to fmt,
-//     so they are not counted. Only the call graph of ca-capability-analyzer
-//     (KILN18 §3.4) closes that.
+//     so they are not counted. Likewise a function value, method value or
+//     type alias of an fmt name (var p = fmt.Sprintf; type S = fmt.Stringer)
+//     counts once however often it is used. Only the call graph of
+//     ca-capability-analyzer (KILN18 §3.4) closes these.
 //   - fmt still reaches the binary through the standard library and through
 //     in-repo dependencies; this counts Kiln's own direct uses only.
 
@@ -98,6 +105,7 @@ var fmtWalkLandmarks = []string{
 var (
 	errFmtSymlink   = errors.New("symlinks are refused: the go tool compiles through them, the walk would not")
 	errFmtDotImport = errors.New(`a dot import of "fmt" is refused: its uses cannot be counted`)
+	errFmtLinkname  = errors.New("//go:linkname is refused: it can reach fmt without importing it")
 )
 
 // fmtWalk is what one walk of a tree found.
@@ -143,13 +151,19 @@ func walkFmtUses(root string) (fmtWalk, error) {
 // fmtUses returns how many references a Go file makes to fmt. src is the
 // file's contents, or nil to read the file at path.
 func fmtUses(path string, src any) (int, error) {
-	// Object resolution is on (the default mode): it marks identifiers bound
-	// by a declaration in the file, so a local variable named fmt that
-	// shadows the import is not counted. Imported package names stay
-	// unresolved (Obj == nil).
-	parsed, err := parser.ParseFile(token.NewFileSet(), path, src, 0)
+	// Comments are kept so that //go:linkname can be refused. Object
+	// resolution is skipped: shadows are counted, not resolved (see the
+	// comment at the top), so there is nothing for it to do.
+	parsed, err := parser.ParseFile(token.NewFileSet(), path, src, parser.ParseComments|parser.SkipObjectResolution)
 	if err != nil {
 		return 0, err
+	}
+	for _, group := range parsed.Comments {
+		for _, c := range group.List {
+			if strings.HasPrefix(c.Text, "//go:linkname") {
+				return 0, fmt.Errorf("%s: %w", path, errFmtLinkname)
+			}
+		}
 	}
 	names := map[string]bool{}
 	uses := 0
@@ -180,7 +194,7 @@ func fmtUses(path string, src any) (int, error) {
 		if !ok {
 			return true
 		}
-		if id, ok := sel.X.(*ast.Ident); ok && names[id.Name] && id.Obj == nil {
+		if id, ok := sel.X.(*ast.Ident); ok && names[id.Name] {
 			uses++
 		}
 		return true
@@ -302,8 +316,14 @@ func TestFmtUsesCounter(t *testing.T) {
 			"func g(h func()) { h() }\nfunc f() { g(func() { g(func() { _ = fmt.Sprint(1) }) }) }\n", 1},
 		{"method", "package p\nimport \"fmt\"\ntype T struct{}\nfunc (T) String() string { return fmt.Sprint(1) }\n", 1},
 		{"build tagged", "//go:build windows\n\npackage p\nimport \"fmt\"\nvar _ = fmt.Sprint(1)\n", 1},
+		// A shadow is counted too: over-counting fails closed.
 		{"shadowed by a local", "package p\nimport \"fmt\"\nvar _ = fmt.Sprint(1)\n" +
-			"type s struct{ Sprint int }\nfunc f() int { fmt := s{}; return fmt.Sprint }\n", 1},
+			"type s struct{ Sprint int }\nfunc f() int { fmt := s{}; return fmt.Sprint }\n", 2},
+		// Security review: the guard variable of a type switch is not in
+		// scope in the case list, so these are two real references to fmt.
+		// go/parser's resolver bound them to the guard and undercounted.
+		{"type switch guard named fmt", "package p\nimport \"fmt\"\nfunc f(v any) {\n" +
+			"\tswitch fmt := v.(type) {\n\tcase fmt.Stringer, fmt.Formatter:\n\t\t_ = fmt\n\t}\n}\n", 2},
 		{"none", "package p\nimport \"os\"\nvar _ = os.Args\n", 0},
 		{"no imports", "package p\n", 0},
 		{"look-alike path", "package p\nimport fmt \"example.com/fmt\"\nvar _ = fmt.Sprint\n", 0},
@@ -323,6 +343,11 @@ func TestFmtUsesCounter(t *testing.T) {
 	}
 	if _, err := fmtUses("dot.go", "package p\nimport . \"fmt\"\nvar _ = Sprint(1)\n"); !errors.Is(err, errFmtDotImport) {
 		t.Errorf("a dot import of fmt: err = %v, want errFmtDotImport", err)
+	}
+	// A pull linkname reaches an fmt function with no import of fmt.
+	linkname := "package p\nimport _ \"unsafe\"\n//go:linkname sprint fmt.Sprint\nfunc sprint(a ...any) string\n"
+	if _, err := fmtUses("linkname.go", linkname); !errors.Is(err, errFmtLinkname) {
+		t.Errorf("a //go:linkname: err = %v, want errFmtLinkname", err)
 	}
 	if _, err := fmtUses("broken.go", "package p\nimport \"fmt\n"); err == nil {
 		t.Error("a file that does not parse must be an error, not a clean file")
