@@ -29,6 +29,17 @@
   flipped, `go` ignored, reserved byte promoted to `MSET`) and a 39-mutant single-cell sweep
   with no survivor; a clocked comparison with the ISA model (64 x 400 cycles with resets);
   hostile-input tests. Library line coverage 99% under `cargo tarpaulin`.
+- Slice **G1-06**, the whole chip: `build_top(lanes, w)` (module `tt_um_ingot_g1`, the Tiny
+  Tapeout ports of spec section 5), `ig1_lead` (the glue on the generic `vga-timing` brick:
+  slot strobes, the 16-clock lead of `g`, `X` per lane, `Y`, `F`, `grp`, `frm`, the `hold`
+  synchroniser; `lead`, `lead_module`, `LeadCfg`) and `TopGpu` (the simulation harness: up to 64
+  external ROM images, one per simulator lane; `release`, `tick`, `pins`, `colour`, `syncs`,
+  `seek`). 1,849 cells and 229 flip-flops at (4, 8); 1,079 and 139 at (2, 8).
+- Tests: S1..S6, T1, T2 against the closed form and the ISA model on the netlist; the
+  glue at every reachable `(h, v)` and a single-cell fault sweep; pins, reset, hold, twin and
+  4-bit instance.
+- Dependencies added: `hnl-bricks-io` (the brick), and `hardware-vm` and `gate-netlist-format`
+  move from dev-dependencies to dependencies (`TopGpu` is part of the library).
 - `ingotg1-isa` is now a runtime dependency (the decoder is generated from its table).
 
 - Slice **G1-04**, the lane datapath: `ig1_lane_alu` (width-parametric, one shared adder with

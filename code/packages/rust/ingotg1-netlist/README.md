@@ -16,6 +16,7 @@ instance forms; exhaustive checks against a model; sabotage controls that must b
 | **G1-05** | `ig1_decoder` (the shader decoder) | **39** (spec estimate: about 70) | P2 exhaustive over all 2^9 = 512 inputs |
 | **G1-05** | `ig1_front` (`ir` + `done` + decoder) | **52** = 39 + 4 + 9 flip-flops | clocked, 64 x 400 random cycles against the ISA model |
 | **G1-04** | `ig1_lane_alu` (the lane ALU, `W = 8`) | **167** (spec 6.2 estimate: 164) | P1 exhaustive over all 2^20 `(op, a, b)` |
+| **G1-06** | `ig1_lead` (the glue on the brick), `build_top(4, 8)` (the whole chip) | **131** (glue); **1,849** cells, 229 flip-flops (whole chip) | the goldens and directed tests on the simulator against the closed form and the ISA model; every reachable `(h, v)` for the glue |
 | **G1-04** | `ig1_lane` (one lane, `W = 8`) | **363** = 318 gates + 45 flip-flops (spec 6.2 estimate: 352, 45 flops) | 154,880 vectors against the ISA `lane_step`, every byte x go x mask state |
 
 ## G1-02: `ig1_mask`, the chip-local mask unit
@@ -328,6 +329,105 @@ The evidence words are the spec's ladder: **exhaustive** for P1 (all 2^20 points
 **tested** for everything simulated on random and directed vectors, P3 included; **checked**
 (the SAT/DRAT rung) is not claimed, and neither is "proved" (the SAT miter of P3 is slice G1-09).
 
+## G1-06: `ig1_lead`, `build_top` and `TopGpu`
+
+`build_top(lanes, w)` assembles the chip of spec sections 3 to 5 from the blocks above and one
+kit brick, and `TopGpu` is the harness that runs it on `hardware-vm`'s HNL simulator.
+
+```text
+   u_vga   vga-timing brick (hnl-bricks-io), instantiated through its generic interface:
+           clk rst -> h v hsync vsync active line_end frame_end   (canonical 640x480@60 coordinates)
+   u_lead  ig1_lead: nstart start dload  x0..x3  y  f  grp frm  (the 16-clock lead, spec 4.6)
+   u_front ig1_front: ir <- rom_data, done, the decoder lines
+   u_lane0 .. u_lane3  ig1_lane: lane_id tied to k, x_k from the lead
+   display d[h'[3:2]] AND active -> 6 colour flops;  hs = NOT hsync, vs = NOT vsync -> 2 flops
+   pins    uo_out = { hsync_n, B0, G0, R0, vsync_n, B1, G1, R1 }    uio_out = { 0, 0, frm, grp, rom_addr }
+```
+
+### Pin map as built (spec section 5)
+
+| pin | dir | as built |
+|---|---|---|
+| `ui_in[7:0]` | in | `rom_data`, registered into `ir` |
+| `uo_out[0..7]` | out | `R1 G1 B1 vsync_n R0 G0 B0 hsync_n` (`R1 = c[5]` ... `B0 = c[0]`) |
+| `uio_out[3:0]` | out | `rom_addr = h'[3:0]` (rotated ROM image: `ShaderImage::rom_image`) |
+| `uio_out[4]` | out | `grp`, registered `t == 15`: high in slot 0 |
+| `uio_out[5]` | out | `frm`, registered `(h', v') = (783, 524)`: one clock per frame, high at `(784, 524)` |
+| `uio_out[7:6]`, `uio_oe` | out | `0`, and the constant `0011_1111` |
+| `uio_in[6]` | in | `hold`, through a 2-flop synchroniser; the rest of `uio_in` and `ena` are unused |
+| `clk`, `rst_n` | in | the pixel clock; `rst_n` is inverted once, inside |
+
+### Cell and flip-flop counts
+
+Measured on the flattened netlist (`cargo run -p ingotg1-netlist --example cell_counts`); the
+spec's section 6 and 4.6 figures are estimates (about 1,990 cells with the brick glue, 229 flops).
+
+| `(lanes, W)` | cells | flip-flops | `vga-timing` | `ig1_lead` | `ig1_front` | lanes | top-level glue |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| **(4, 8)**, shipped G1 | **1,849** | **229** | 139 (20) | 131 (12) | 52 (9) | 4 x 363 (45) | 75 (8) |
+| **(2, 8)**, the G1-2L twin | **1,079** | **139** | 139 (20) | 115 (12) | 52 (9) | 2 x 363 (45) | 47 (8) |
+| (4, 4), the 4-bit test instance | 1,127 | 145 | 139 (20) | 95 (8) | 52 (9) | 4 x 196 (25) | 57 (8) |
+
+(Flip-flops in brackets.) By kind for the shipped shape: `MUX2` 896, `AND2` 243, `XOR2` 170,
+`OR2` 89, `NOT` 91, `BUF` 64, `AND3` 19, `AND4` 21, `OR4` 9, `NAND2` 4, `NOR2` 4, `CONST_0` 7,
+`CONST_1` 3, `DFF_R` 229. The flip-flop figures equal the state inventory of spec 3.5 (229) and
+section 1.3 (139) exactly. The 64 `BUF` cells are gather and port buffers the netlist builder
+adds where a bus crosses a module boundary from several nets (`lane_id` and `x` per lane, the
+output pins); a synthesis tool removes them. They are 3.5% of the cells.
+
+### Decisions (where the spec left a choice)
+
+* **`frm` is the registered decode of `(h', v') = (783, 524)`.** Spec 5 says "high for one clock
+  at h = v = 0", in *stored* coordinates; the brick path (4.6) does not restate it. Stored
+  `h = v = 0` is canonical `(784, 524)`, the first clock of the pre-roll of line 0, which is the
+  same position at which `f` ticks. So `frm` is the registered `tick` decode **without** the
+  `hold` term (spec: it pulses whether or not `hold` is high). It is high from `(784, 524)`.
+* **`y` at the pre-roll of line 0 is 0.** 4.6 writes `y_comp = ((h' >= 784) ? (v'+1) mod 525 :
+  v') >> 1`; the wrap at `v' = 524` is built exactly (a compare against 524), so line 0's first
+  group is computed with `y = 0`. The incrementer is only `W` bits wide (only the low `W` bits
+  are seen), with carry-in `pre AND v'[0]`.
+* **`W < 8`: `x`, `y` and `f` are their low `W` bits; the `f` counter has `W` flops.** Spec 1.3:
+  the coordinates wrap. Counting only `W` bits changes nothing the lanes can see.
+* **`W < 6`: the colour is zero-extended at the *high* end** (`c[3:0]` drives `G1 G0 B1 B0`),
+  the spec leaving the 4-bit pin assignment open (it is a test instance).
+* **Two lanes: `x = 2g + k`, a lane is eight screen pixels wide, the display select is
+  `h'[3]`.** Spec 1.3 gives the geometry (80 x 240); this is its arithmetic.
+* **`lane_id` is a constant per lane, `rd`/`ir`/`x` come from module ports.** The builder
+  gathers multi-net buses with `BUF` cells; the lane's `lane_id` is `W` bits wide where two
+  would do, which costs about 28 cells of the 64. Narrowing the port is a G1-04 change and is left.
+* **`hs`/`vs` are stored active-high from `NOT hsync`, `NOT vsync`.** The brick is used in its
+  negative-polarity default, so its receipts apply unchanged; two inverters before and two after
+  the flops are the price (spec 3.5).
+* **The ROM is answered combinationally by the harness** from `rom_addr` (a real ROM has a
+  whole clock period). A ROM image is the rotated image of `ShaderImage::rom_image`.
+* **The first two groups after reset are not drawn right.** Group 0 of line 0 needs a pre-roll
+  that does not exist after reset (its display register is 0: black), and group 1's slot 0 is
+  the reset no-op (spec 3.3). The first frame is incomplete at the left edge (32 pixels of line 0);
+  spec 4.5 says only that the first visible frame is not special. Recorded as an open question.
+
+### How it is checked
+
+* **Shaders.** S1..S6, T1, T2 on `build_top(4, 8)`, eight at a time (one external ROM per
+  simulator lane). From reset: every pixel of lines 0 to 2 (except the 32 start-up pixels). By
+  `TopGpu::seek`, which writes the counters (not a chip input): every pixel of lines 3, 100,
+  479, 478 (`y` up to 239), 240, and line 0 and line 1 with `f` = 1, 0, 255 (the frame
+  boundary and the wrap 255 -> 0). Each is compared with the hand-written closed form
+  (`ingotg1_isa::reference`) **and** with the ISA model, twice (`interp::run_group` and `lane_step`
+  through `concrete::run_group_cases`), the model run from a dirty start state. Status: **tested**.
+* **Twin and 4-bit.** `(2, 8)` against the closed form at eight-pixel shader pixels; `(4, 4)`
+  against `x & 15`, `(x ^ y) & 15`, `((x + f) & 15) >> 2` written out by hand.
+* **Pins.** `hsync_n` low 96 clocks of every 800 and `vsync_n` low exactly lines 490 and 491, on
+  every clock, one clock after the brick (the output flops delay all pins alike); blanking is
+  black; `rom_addr`, `grp`, `frm`, `uio_oe`, `hold` (the frame counter does not tick while held).
+* **Reset.** All 229 flops are 0 with `rst_n` low, before any clock, with clocks while in
+  reset, and after an asynchronous reset in the middle of an hsync pulse; `uo_out = 0x88` (both
+  syncs high, colour 0), `uio_out = 0`, `uio_oe = 0x3F`.
+* **The glue.** `ig1_lead`'s combinational outputs against the spec formulas at **every**
+  reachable `(h', v')`, all 420,000 (**exhaustive** over the reachable states), for four
+  `(lanes, W)` shapes and for both the inline and the module form; every single-cell fault in
+  the glue is caught (a thinned set of `v` plus three unreachable ones, because the compare against
+  524 is exact).
+
 ## Where this fits
 
 ```text
@@ -337,7 +437,8 @@ The evidence words are the spec's ladder: **exhaustive** for P1 (all 2^20 points
    hnl-bricks-comb / hnl-bricks-mem (adder, mux tree, regfile, registers)  <--- ig1_lane
 ```
 
-Later slices add the top level (G1-06) and the proofs (G1-09); this crate is where they land.
+Later slices add the proofs (G1-09); this crate is where they land.
+`hnl-bricks-io` (the `vga-timing` brick) is the one runtime dependency G1-06 added.
 
 ## Running
 
