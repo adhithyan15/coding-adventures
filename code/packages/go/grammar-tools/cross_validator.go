@@ -31,6 +31,11 @@ import "fmt"
 //     be referenced somewhere in the grammar. Unused tokens suggest either a
 //     typo or leftover cruft. We report these as warnings, not errors.
 //
+//  3. F12 relex rules: every terminal a `relex:` rule names must be a token
+//     the lexer can produce, and every mode `default` or a pattern group of
+//     the .tokens file. Both are errors: a missing mode would otherwise only
+//     fail when an input first needs the re-read.
+//
 // Synthetic tokens (NEWLINE, INDENT, DEDENT, EOF) are always valid — the
 // lexer produces these implicitly without needing a .tokens definition.
 
@@ -95,6 +100,11 @@ func CrossValidate(tokenGrammar *TokenGrammar, parserGrammar *ParserGrammar) []s
 					))
 				}
 			}
+
+			// --- F12 relex rules (errors) ---
+			// Each terminal must be one the lexer can produce, and each mode
+			// `default` or one of its pattern groups.
+			issues = append(issues, crossValidateRelex(tokenGrammar, parserGrammar.Relex, definedTokens)...)
 
 			return rf.Generate(true, false, issues)
 		}).GetResult()
