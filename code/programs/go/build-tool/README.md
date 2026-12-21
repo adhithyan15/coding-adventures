@@ -799,10 +799,14 @@ The rule is deliberately narrow:
 
 - `README.md` is not metadata: a Python dependent's `pip install -e ../<dep>`
   reads the dependency's `readme`.
-- Only additions and in-place edits can be local. The tool reads
-  `git diff --no-renames --name-status`; a deletion, a rename (a deletion
-  plus an addition), a type change or an unknown status propagates, because
-  packaging that lists a file needs it to exist in a dependent's build.
+- Only additions and in-place edits can be local. Change detection reports
+  each path as added, modified or deleted (see "Change detection" below); a
+  deletion, a rename (a deletion plus an addition) or an unknown status
+  propagates, because packaging that lists a file needs it to exist in a
+  dependent's build. A type change (a file that became a symlink or a
+  submodule) arrives as "modified", so the tool checks the checked-out entry
+  itself: a modified path that is not a regular file propagates
+  (`change_kinds.go`).
 - Only exact, case-sensitive names at the package root count, closed by
   type: a script under `evidence/` or a nested `CHANGELOG.d/` shard is
   source. `-validate-build-files` also refuses any BUILD, script, Cargo
@@ -875,6 +879,52 @@ The neutral `metadata_policy: "package_local"` diff-selection variant
 (`package-metadata-selection-*.json`) pins the path rules, including the root
 BUILD fronts, and `internal/graphdiff` replays it.
 
+## Change detection
+
+Without `-force`, the tool asks which paths changed on `HEAD` since the point
+it shares with `-diff-base` (their merge base), and selects the packages those
+paths belong to. It asks through the source-control port
+(`code/packages/go/source-control`, spec KILN19), not by running git itself:
+
+```text
+main (change_source.go)                   the composer: the only code that
+  │  gitadapter.Git{Program, RepoRoot,    names git, finds it, and starts it
+  │                 Runner: gitrunner.Runner}
+  ▼
+internal/gitdiff ──▶ sourcecontrol.ChangesOrEverything ──▶ ChangeProvider
+   paths + A/M/D                                            (the git adapter)
+```
+
+- `internal/gitdiff` imports only the port. A test checks that it imports no
+  adapter, no Runner, no `os/exec` and no `fmt`. Its tests use the port's
+  simulated provider, or the git adapter with a scripted Runner, wherever
+  they test gitdiff's own logic.
+- The git adapter (`code/packages/go/source-control-git`) decides exactly what
+  git runs. Its environment is built from nothing (no system or global
+  config, no lazy fetch, no grafts, no replace refs), and its arguments switch
+  off every program a repository's `.git/config` can name. It refuses a
+  shallow repository, whose cut history can hide committed changes. When the
+  base shares no history with `HEAD` (an orphan base), it compares the two
+  directly.
+- `internal/gitrunner` starts exactly the command the adapter built:
+  absolute program, given directory, exactly that environment, bounded
+  output, null stdin, killed when the deadline passes (5 minutes). When git
+  fails, the first 512 bytes of its standard error go to the build tool's
+  standard error, so a log still says why.
+- `main` resolves `git` once, on `PATH`, to an absolute path, and refuses a
+  `git` that lives inside the repository being built.
+
+Every failure (no git, a shallow clone, an unknown base, a timeout, output
+the port refuses) is "no answer": the run falls back to the hash cache, and
+`-emit-plan` to a full plan, exactly as a failed `git diff` always did. Fetch
+full history (`fetch-depth: 0`) to get a diff in CI. An empty diff is an
+answer: nothing to build.
+
+Two follow-up passes still run git through `internal/gitexec`, because the
+port has no neutral question for them yet: the BUILD-front `-G` marker pass
+and the CI-workflow patch. So do the `ls-files` validators. Each only adds
+work, and each fails closed.
+
 ## Architecture
 
 The tool is organized into seven internal packages, each responsible for one phase of the build pipeline:
@@ -887,7 +937,9 @@ The tool is organized into seven internal packages, each responsible for one pha
 3. **hasher** -- SHA256 hashing for change detection
 4. **cache** -- JSON-based build cache (read/write with atomic saves)
 5. **executor** -- Parallel execution with goroutines + semaphore
-6. **gitdiff** -- Git-based change detection for incremental builds
+6. **gitdiff** -- change detection for incremental builds, through the
+   source-control port (with **gitrunner**, the process Runner the composer
+   gives the git adapter)
    (with **pkgmeta**, which names the package-local files (metadata, BUILD fronts) whose
    changes do not reach dependents)
 7. **reporter** -- Terminal-friendly build report formatting
