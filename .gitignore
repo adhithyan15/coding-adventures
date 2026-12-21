@@ -348,3 +348,8 @@ code/programs/rust/closurec/tests/oracle/.upstream-refusals-*.json
 # workflow (code/scripts/portfolio_activity.py, gh pr list) and are never committed.
 code/sites/data/portfolio-activity.json
 code/sites/data/open-prs.json
+
+# D21l byte-preserving changelog shards and optional local views.
+/code/packages/typescript/capability-ts-generator/CHANGELOG.md
+/code/programs/dotnet/build-tool-csharp/CHANGELOG.md
+/code/programs/swift/build-tool/CHANGELOG.md
