@@ -856,7 +856,7 @@
     },
     {
       "key": "code/packages/python/board-vm-native/tests/test_board_vm_native.py::PY2",
-      "count": 20,
+      "count": 12,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"
@@ -1445,13 +1445,6 @@
     {
       "key": "code/packages/python/wav-sink/tests/test_wav_sink.py::PY2",
       "count": 10,
-      "category": "tracked-follow-up",
-      "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
-      "reference": "unfiled"
-    },
-    {
-      "key": "code/packages/python/window-native/tests/test_window_native.py::PY2",
-      "count": 12,
       "category": "tracked-follow-up",
       "reason": "PY2 seed (CI-S16 phase 1): patch/monkeypatch API swaps another module's behaviour; inject the collaborator instead (R2).",
       "reference": "unfiled"

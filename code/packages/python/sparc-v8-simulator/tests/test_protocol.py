@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import struct
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 from simulator_protocol import ExecutionResult, Simulator, StepTrace
 
 from sparc_v8_simulator import SPARCSimulator, SPARCState
@@ -178,7 +178,7 @@ class TestLoad:
 
     def test_load_raises_on_overflow(self):
         sim = SPARCSimulator()
-        with pytest.raises(ValueError):
+        with raises(ValueError):
             sim.load(bytes(65537))
 
     def test_load_resets_before_loading(self):
@@ -249,7 +249,7 @@ class TestGetState:
         import dataclasses
         sim = SPARCSimulator()
         state = sim.get_state()
-        with pytest.raises((dataclasses.FrozenInstanceError, TypeError)):
+        with raises((dataclasses.FrozenInstanceError, TypeError)):
             state.pc = 0xFF   # type: ignore[misc]
 
     def test_get_state_snapshot_not_mutated_by_step(self):
