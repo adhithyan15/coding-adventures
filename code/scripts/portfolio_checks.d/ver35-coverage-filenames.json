@@ -1,0 +1,6 @@
+{
+  "description": "VER35dz raw LLVM filename strings: original ELF/envelope admission, canonical bounded prefixes, preflight aggregate ledgers, bounded exact literal/zlib decoding, immutable original/derived label identities and real combined limits; no path authority or source/effect/origin/eligibility proof.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_coverage_filenames.py"]
+  ]
+}

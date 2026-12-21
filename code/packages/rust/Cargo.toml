@@ -837,6 +837,7 @@ members = [
     "game-entity-handles",
     "game-grid-nav",
     "game-replay-checkpoint",
+    "game-rollback-net",
     "game-pong",
     "game-breakout",
     "game-monster-rpg",
@@ -1636,4 +1637,5 @@ members = [
   "game-anim-tick",
   "audio-edit-core",
   "game-render-list",
+  "game-asset-pack",
 ]
