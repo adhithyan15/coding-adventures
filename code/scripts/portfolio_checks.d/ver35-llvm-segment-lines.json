@@ -1,0 +1,6 @@
+{
+  "description": "VER35du bounded segment-array data and pinned LLVM file-line semantics: wrapped/gap/skipped/max/terminal controls, strict types/order/saturation and real allocation boundaries; no document/source/producer/origin/effect/capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_llvm_segment_lines.py"]
+  ]
+}

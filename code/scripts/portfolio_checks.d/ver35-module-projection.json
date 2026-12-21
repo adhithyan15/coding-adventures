@@ -1,5 +1,5 @@
 {
-  "description": "VER35bi pure resolver module data: complete local-module coverage, independent namespace/visibility/reexport identities, explicit missing tables/unknowns/ambiguities, canonical global budgets and immutable no-host results; no closure or authorization.",
+  "description": "VER35bi pure resolver module data: complete local-module coverage, independent namespace/visibility/reexport identities, explicit missing tables/unknowns/ambiguities, canonical global budgets, immutable data and closed API controls; no host-isolation, closure or authorization claim.",
   "commands": [
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_module_projection.py"]
   ]
