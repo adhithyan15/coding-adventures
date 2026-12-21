@@ -8,7 +8,10 @@
 //!
 //! **Why it is a finding.**  The byte the oracles decode as `OUT` is not `p << 1`, yet that is
 //! what the assembler emits.  For most ports that byte is *another instruction*.  This file pins
-//! what the byte is, on both oracles, for every port the assembler accepts (0 to 23).
+//! what the byte is, on both oracles, for every port the assembler *used to* accept (0 to 23).
+//!
+//! **Fixed by I8-06a.**  The assembler now emits `OUT p` only for ports 17 and 21 and refuses the
+//! rest, so the assembler tests assert the agreement; the oracle-decode tests are unchanged.
 //!
 //! **Bytes and state.**  Each probe is `[p << 1, 0x42, 0x00]` at address 0 on a freshly reset
 //! machine (the `0x42` is what an accidental `MVI` would swallow).  The writing-port test first
@@ -49,19 +52,46 @@ const DECODE_OF_PORT_SHL_1: [(u8, Option<&str>); 24] = [
     (0x2E, Some("MVI L, 0x42")), // port 23
 ];
 
-/// OBSERVED: the Rust assembler turns `OUT p` into the single byte `p << 1`, and rejects ports
-/// above 23 (so 24 is an error, not a wrap).
+/// FIXED (I8-06a, #21760, Q1): the Rust assembler no longer turns every `OUT p` into `p << 1`.
+/// Only ports 17 and 21 assemble (to `0x22` and `0x2A`); every other port, in or out of the old
+/// 0..=23 range, is a typed error instead of a silently different instruction.
 #[test]
-fn observed_f04_rust_assembler_encodes_out_p_as_p_shifted_left_1() {
-    for (port, (byte, _)) in DECODE_OF_PORT_SHL_1.iter().enumerate() {
-        let image = assemble(&format!("OUT {port}")).expect("ports 0..=23 assemble");
-        assert_eq!(image, vec![*byte], "OUT {port} must assemble to p<<1");
-        assert_eq!(*byte, (port as u8) << 1);
+fn fixed_f04_rust_assembler_encodes_out_17_and_21_and_refuses_every_other_port() {
+    assert_eq!(assemble("OUT 17").unwrap(), vec![0x22]);
+    assert_eq!(assemble("OUT 21").unwrap(), vec![0x2A]);
+    for port in (0..=40usize).filter(|p| *p != 17 && *p != 21) {
+        let err = assemble(&format!("OUT {port}")).unwrap_err();
+        assert!(
+            err.to_string().contains("not encodable"),
+            "OUT {port} must be refused: {err}"
+        );
     }
-    assert!(
-        assemble("OUT 24").is_err(),
-        "port 24 is outside the assembler's 0..=23"
-    );
+}
+
+/// FIXED (I8-06a): the round trip the finding asked for.  `OUT 17` / `OUT 21` assemble, both
+/// oracles decode the byte as that same port, and executing it writes the accumulator to that
+/// port's latch and no other.
+#[test]
+fn fixed_f04_out_17_and_21_round_trip_assembler_to_oracle_decode() {
+    for_each_oracle(|o| {
+        for port in [17usize, 21] {
+            let mut image = vec![0x3E, 0x5A]; // MVI A,0x5A
+            image.extend(assemble(&format!("OUT {port}")).unwrap());
+            boot(o, &image);
+            step_n(o, 1);
+            let trace = o.step().unwrap();
+            assert_eq!(trace.mnemonic, format!("OUT {port}"), "{}", o.label());
+            for p in 0..24 {
+                let want = if p == port { 0x5A } else { 0x00 };
+                assert_eq!(
+                    o.get_output_port(p).unwrap(),
+                    want,
+                    "{}: latch {p}",
+                    o.label()
+                );
+            }
+        }
+    });
 }
 
 /// OBSERVED: what both oracles make of each of those 24 bytes.  Only two of them (`0x22`, `0x2A`)
@@ -128,27 +158,29 @@ fn observed_f04_only_ports_17_and_21_reach_a_latch() {
     });
 }
 
-/// OBSERVED: three of the corpus' port numbers become these side effects when assembled
-/// (the finding's list: `OUT 0` is `INR B`, `OUT 1` is `RLC`, `OUT 3` is `MVI B,imm`).
+/// OBSERVED: three of the corpus' port numbers become these side effects when the byte `p << 1`
+/// is executed (the finding's list: `OUT 0` is `INR B`, `OUT 1` is `RLC`, `OUT 3` is
+/// `MVI B,imm`).  The assembler no longer emits these bytes (see the `fixed_` tests above), so
+/// they are written out literally: this still records what the oracles do with them.
 #[test]
 fn observed_f04_corpus_ports_0_1_3_corrupt_registers_instead_of_writing() {
     for_each_oracle(|o| {
         // OUT 0 -> 0x00 = INR B: B (the constant-zero register of the Oct codegen) becomes 1.
-        boot(o, &assemble("OUT 0").unwrap());
+        boot(o, &[0x00]);
         assert_eq!(o.b(), 0, "{}", o.label());
         step_n(o, 1);
         assert_eq!(o.b(), 1, "{}: OUT 0 is INR B", o.label());
 
         // OUT 1 -> 0x02 = RLC: A = 0x81 rotates to 0x03 and CY takes the bit that moved.
         let mut image = vec![0x3E, 0x81];
-        image.extend(assemble("OUT 1").unwrap());
+        image.push(0x02);
         boot(o, &image);
         step_n(o, 2);
         assert_eq!(o.a(), 0x03, "{}: OUT 1 is RLC", o.label());
         assert!(o.flags().carry, "{}: RLC sets CY", o.label());
 
         // OUT 3 -> 0x06 = MVI B,imm: the *next byte of the program* is eaten as data.
-        let mut image = assemble("OUT 3").unwrap();
+        let mut image = vec![0x06];
         image.push(0x42);
         boot(o, &image);
         step_n(o, 1);

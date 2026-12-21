@@ -49,6 +49,11 @@ views (`std::string_view` for strings, `ByteView` for raw bytes) into the
 caller's buffer. Where the Rust crate returns `Result`, this port throws a
 `ProtocolError` carrying an `Error` code. RAII throughout.
 
+Direct `Decoder::read_slice(0)` preserves the cursor and returns a zero-width
+borrowed `ByteView`. Null input is valid only with size zero; nonnull zero-size
+inputs are also valid when the pointer designates a live storage position.
+Keep the input storage alive while borrowed views are used.
+
 ## Building
 
 ```sh

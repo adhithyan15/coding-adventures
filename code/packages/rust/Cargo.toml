@@ -424,6 +424,7 @@ members = [
     "unicode-math",
     "mathml",
     "adjudication-ir",
+    "adj-provenance-graph",
     "llm-cache",
     "llm-gateway",
     "llm-primitives",
@@ -836,6 +837,7 @@ members = [
     "game-entity-handles",
     "game-grid-nav",
     "game-replay-checkpoint",
+    "game-rollback-net",
     "game-pong",
     "game-breakout",
     "game-monster-rpg",
@@ -1635,4 +1637,6 @@ members = [
   "game-anim-tick",
   "audio-edit-core",
   "game-render-list",
+  "game-asset-pack",
+  "lighting2d-visibility",
 ]

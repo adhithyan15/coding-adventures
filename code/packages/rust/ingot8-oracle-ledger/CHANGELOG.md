@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Changed
+
+- I8-06a (#21760, #21761): the F4 and F7 tests that pinned the encoder/assembler disagreements
+  now assert the fixed agreement (`fixed_f04_*`, `fixed_f07_*`): `RET` is `0x3F` in the encoder,
+  assembler and both oracles; `OUT 17`/`OUT 21` round-trip assembler to oracle decode to latch;
+  every other `OUT` port is refused by the assembler. Tests that record oracle behaviour (what
+  the oracles do with `0x07`, `0x03` and the 24 `p << 1` bytes) are unchanged, except that the
+  corpus-port test writes its three bytes literally since the assembler no longer emits them.
+
 ### Added
 
 - New test-only crate, Ingot-8 slice **I8-01** (`code/specs/ING07-ingot-8.md`, section 9.1): the

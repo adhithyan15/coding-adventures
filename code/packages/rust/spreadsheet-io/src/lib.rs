@@ -550,6 +550,7 @@ fn json_to_cell(v: &JsonValue) -> CellValue {
         JsonValue::Null => CellValue::Empty,
         JsonValue::Bool(b) => CellValue::Boolean(*b),
         JsonValue::Number(JsonNumber::Integer(i)) => CellValue::Number(*i as f64),
+        JsonValue::Number(JsonNumber::UInteger(u)) => CellValue::Number(*u as f64),
         JsonValue::Number(JsonNumber::Float(f)) => CellValue::Number(*f),
         JsonValue::String(s) => CellValue::Text(s.clone()),
         nested @ (JsonValue::Object(_) | JsonValue::Array(_)) => CellValue::Text(

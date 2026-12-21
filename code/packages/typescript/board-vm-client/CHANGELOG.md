@@ -2,10 +2,22 @@
 
 ## Unreleased
 
-- Require exact high-level response flags (`0x02` for successful replies) and
-  consume the shared response-exchange vectors through public session calls.
-  Valid `ERROR` replies remain typed exchange failures because this slice does
-  not decode remote error payloads.
+- Add an allocation-observed regression for oversized PROGRAM_CHUNK pre-copy rejection.
+- Add a deterministic loopback TCP peer-reset regression for pending-read failure.
+- Add deterministic TCP regressions for pending-read exclusion, invalid Uint16 writes, idempotent close, and clean EOF.
+- Add standalone typed PROGRAM_BEGIN, PROGRAM_CHUNK, and PROGRAM_END payload
+  codecs plus bounded chunk-size calculation. These payload codecs do not
+  validate BVM1 modules or implement a session upload operation. The sizing
+  helper returns no fit below the seven-byte empty-chunk overhead.
+- Consume all eleven existing BVM09 ProgramBegin/ProgramChunk/ProgramEnd rows
+  and add literal u16/u32, ULEB, size-boundary, and owned-byte tests.
+- Add a correlated `queryCapabilities()` operation with strict CAPS_REPORT
+  decoding, an owned immutable descriptor snapshot, and recoverable typed
+  CAPS ERROR replies. Other malformed or failed exchanges remain fatal; HELLO
+  and PING handling is unchanged.
+- Consume all existing BVM09 capability, CAPS header, and ERROR rows without
+  changing the shared corpus. Non-empty report cases compose those vectors with
+  literal descriptors in tests.
 
 ## 0.1.0
 

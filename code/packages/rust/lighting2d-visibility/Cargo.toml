@@ -1,0 +1,32 @@
+[package]
+name = "lighting2d-visibility"
+version = "0.1.0"
+edition = "2021"
+description = "ITEM-36: Pure deterministic 100% integer, zero-alloc-hot-loop 2D field-of-view (symmetric shadowcasting), fog-of-war, and multi-source tile lighting"
+license = "MIT"
+readme = "README.md"
+
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

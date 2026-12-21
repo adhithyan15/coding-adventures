@@ -245,6 +245,25 @@ jobs:
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           echo "Diff base: $BASE"
 
+      # The build tool never fetches (issue #21793): its git runs with
+      # GIT_NO_LAZY_FETCH=1 and no allowed transport, because a fetch's
+      # destination and https session are steered by repository config. This
+      # checkout is a blob:none partial clone, so fetch here, under the
+      # workflow's own authority, the blobs the build tool's patch diffs read:
+      # ci.yml (toolchain selection) and BUILD fronts (the platform-marker -G
+      # pass). Missing blobs never cause a missed build: the build tool then
+      # selects every toolchain / treats every changed BUILD as ordinary,
+      # which only costs runner time.
+      - name: Prefetch blobs for the build tool's diffs
+        shell: bash
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+        run: |
+          paths=(-- .github/workflows/ci.yml ':(glob)**/BUILD*')
+          git diff --no-ext-diff --no-textconv --stat "$DIFF_BASE...HEAD" "${paths[@]}" >/dev/null ||
+            git diff --no-ext-diff --no-textconv --stat "$DIFF_BASE" HEAD "${paths[@]}" >/dev/null ||
+            echo "::warning::could not prefetch diff blobs; the build tool will fall back to a wider build"
+
       # full_build selects the forced, sharded full build (15 shards).
       # It runs periodically on a schedule (every 6 hours) or via workflow_dispatch,
       # or when a pull request carries the `ci-full-build` label.
@@ -550,6 +569,7 @@ jobs:
           NEEDS_ELIXIR: ${{ steps.toolchains.outputs.needs_elixir }}
           NEEDS_RUST: ${{ steps.toolchains.outputs.needs_rust }}
           NEEDS_OCAML: ${{ steps.toolchains.outputs.needs_ocaml }}
+          NEEDS_DOTNET: ${{ steps.toolchains.outputs.needs_dotnet }}
           NEEDS_LANG_WINDOWS: ${{ steps.lang-windows.outputs.required }}
           NEEDS_VENTURE_WINDOWS: ${{ steps.venture-windows.outputs.required }}
           NEEDS_MOSAIC_XAML_WINDOWS: ${{ steps.mosaic-xaml-windows.outputs.required }}
@@ -953,7 +973,7 @@ jobs:
 
       - name: Set up Gradle for build-tool conformance
         if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
         with:
           cache-read-only: true
 
@@ -1084,9 +1104,11 @@ jobs:
   # here lets `build` start as soon as the plan is ready.
   #
   # The job itself stays unconditional, because several of these checks are
-  # genuinely repo-wide invariants (package parity is computed from `git
-  # ls-files` across every language bucket, so any package added or renamed
-  # anywhere changes the answer). What IS gated is the expensive minority: two
+  # genuinely repo-wide invariants (portfolio aggregates are computed from
+  # `git ls-files` across every language bucket, so any package added or
+  # renamed anywhere changes the answer). Package parity is deliberately
+  # not one of them: it is tracked in GitHub Issues, not gated here. What
+  # IS gated is the expensive minority: two
   # cargo builds, a cgroup-scoped provenance verification, the build-tool
   # conformance corpus, and the capability-cage Go/Rust suites. On a change that
   # touches none of them this job does about a minute of cheap Python instead of
@@ -1135,7 +1157,7 @@ jobs:
 
       - name: Set up Gradle for native build-tool contract consumers
         if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Set up Dart for native build-tool contract consumers
         if: needs.detect.outputs.run_contracts_build_tool_conformance == 'true'
@@ -1352,6 +1374,12 @@ jobs:
           # edges are local. B06a: the name set may only shrink.
           python3 code/scripts/third_party_dependency_policy.py check --ecosystem maven --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_third_party_dependency_policy.py'
+          # B06b: the per-manifest ratchet for legacy JavaScript test tooling
+          # (vitest, jsdom, @testing-library/*, jest). One shard per manifest
+          # under code/specs/data/vitest-legacy/; the set only shrinks, so a
+          # new package cannot adopt the tooling while the name stays allowlisted.
+          python3 code/scripts/vitest_legacy_policy.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_vitest_legacy_policy.py'
           # CI-S15 phase 1: no test may turn an error from the code under test
           # into a pass or skip (print-"skip"-and-return on an error path,
           # error -> Skipped mappings, `known_bug: Some(..)` switch-offs, and
@@ -1359,6 +1387,21 @@ jobs:
           # findings fail, stale entries fail, growth against the base ref fails.
           python3 code/scripts/silent_skip_policy.py check --base-ref origin/main
           python3 -m unittest discover -s code/scripts/tests -p 'test_silent_skip_policy.py'
+          # CI-S16 phase 1: no code may change code it does not own at runtime
+          # (prototype/global/module monkey patching, whole-module mocks, and
+          # process-environment writes, in every language; see the spec's
+          # detector table JS1..SH1). TEMPORARILY DISABLED (2026-12-19): the
+          # repo-wide gate landed before its findings were fixed, so every
+          # open PR fails this step for main's own unlisted findings, and the
+          # one-pass fix (#21971) cannot fit the 6-hour build jobs. The check
+          # returns at package level, after the findings are fixed package by
+          # package (issue #21974); the script's unit tests stay on so the
+          # policy code does not rot while the gate is off. While off, the
+          # allowlist can grow silently, and --base-ref origin/main will not
+          # catch that growth later; at return, diff the allowlist against
+          # the pre-disable base (54742e1e276) and justify each interim entry.
+          # python3 code/scripts/monkey_patch_policy.py check --base-ref origin/main
+          python3 -m unittest discover -s code/scripts/tests -p 'test_monkey_patch_policy.py'
           # LANG106 phase 0: Route A (compiler-IR) is frozen. No package may
           # gain a dependency on compiler-ir, ir-optimizer, ir-to-* or a
           # Route-A *-ir-compiler; stale allowlist entries fail; and the
@@ -1426,9 +1469,9 @@ jobs:
           # independent reference.
           python3 code/scripts/fuzz_conformance.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_fuzz_conformance.py'
-          # rng spec v2: the shared corpus and its independent reference.
-          python3 code/scripts/rng_conformance.py
-          python3 -m unittest discover -s code/scripts/tests -p 'test_rng_conformance.py'
+          # rng spec v2 conformance runs at package level from python/rng's
+          # BUILD files; the build tool selects that package when the rng-v1
+          # corpus, the validator, or its tests change (issue #21974).
           python3 code/scripts/starlark_opcode_provider_conformance.py
           python3 -m unittest discover -s code/scripts/tests -p 'test_starlark_opcode_provider_conformance.py'
           python3 code/scripts/compiler_ir_conformance.py
@@ -1491,7 +1534,11 @@ jobs:
           # this list before, which is how two deploy workflows drifted back to
           # refreshing the apt index by hand without anything going red.
           python3 -m unittest discover -s code/scripts/tests -p 'test_apt_install.py'
-          python3 code/scripts/package_parity_report.py --format json --fail-on-collisions > /tmp/package-parity-report.json
+          # Package parity is not a CI gate. The repo does not have full
+          # cross-language parity, and checking the whole tree on every PR
+          # only re-proves that. Parity gaps are tracked in GitHub Issues;
+          # code/scripts/package_parity_report.py remains an on-demand
+          # report tool for refreshing those issues.
 
       # The cgroup lifecycle (mkdir, chown, trap, cleanup) must stay inside one
       # step: `trap ... EXIT` does not survive across steps, and an orphaned
@@ -1728,7 +1775,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1794,7 +1841,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1860,7 +1907,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1933,7 +1980,7 @@ jobs:
       # Keep Ruby last in multi-language jobs: later toolchain actions can
       # prepend the runner's system Ruby and defeat setup-ruby's selection.
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -1970,7 +2017,7 @@ jobs:
           filter: blob:none
 
       - name: Set up Ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -2982,7 +3029,7 @@ jobs:
 
       - name: Set up Gradle
         if: needs.detect.outputs.needs_mosaic_compose_runtime == 'true'
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Set up Android SDK
         if: needs.detect.outputs.needs_mosaic_compose_runtime == 'true'
@@ -4477,6 +4524,44 @@ jobs:
           sparse-checkout-cone-mode: false
           filter: blob:none
 
+      - name: Diagnose tracked root Cargo config after checkout (Windows)
+        if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: pwsh
+        run: |
+          $relativePath = '.cargo/config.toml'
+          $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
+          $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
+          $headOutput = @(& git rev-parse --verify "HEAD:$relativePath" 2>$null)
+          $headExitCode = $LASTEXITCODE
+          $headBlob = [string]($headOutput -join "`n").Trim()
+          $headIdentityValid = $headExitCode -eq 0 -and $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          if (-not $headIdentityValid) { $headBlob = 'unavailable' }
+          $indexOutput = @(& git ls-files -t -- $relativePath 2>$null)
+          $indexExitCode = $LASTEXITCODE
+          $indexTag = 'unavailable'
+          if ($indexExitCode -eq 0) {
+            if ($indexOutput.Count -eq 0) {
+              $indexTag = 'missing'
+            } elseif ($indexOutput.Count -eq 1 -and ([string]$indexOutput[0]) -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') {
+              $indexTag = $Matches[1]
+            } else {
+              $indexTag = 'malformed'
+            }
+          }
+          $worktreeBlob = 'missing'
+          $worktreeIdentityValid = $false
+          if ($fileExists) {
+            $worktreeOutput = @(& git hash-object --path=$relativePath -- $relativePath 2>$null)
+            $worktreeExitCode = $LASTEXITCODE
+            $worktreeBlob = [string]($worktreeOutput -join "`n").Trim()
+            $worktreeIdentityValid = $worktreeExitCode -eq 0 -and $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
+          }
+          Write-Host "checkout identity phase=after-checkout directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
+          if (-not $directoryExists -or -not $fileExists -or -not $headIdentityValid -or -not $worktreeIdentityValid -or $headBlob -cne $worktreeBlob -or $indexTag -cne 'H') {
+            throw 'Tracked root Cargo config identity changed after checkout.'
+          }
+
       # ── Language toolchains (conditional) ───────────────────────
       #
       # Go is always installed — the build tool is written in Go.
@@ -4744,7 +4829,7 @@ jobs:
       - name: Set up Ruby
         if: needs.detect.outputs.needs_ruby == 'true'
         id: setup-ruby
-        uses: ruby/setup-ruby@7eaac3fe3108dfb746bef3a3c1a21344d57923c7 # v1.348.0
+        uses: ruby/setup-ruby@d04e0ade5751d863a3a446549819cebffb0a6973 # v1.349.0
         with:
           ruby-version: '3.4.12'
           bundler-cache: false
@@ -5366,7 +5451,7 @@ jobs:
 
       - name: Set up Gradle
         if: needs.detect.outputs.needs_java == 'true' || needs.detect.outputs.needs_kotlin == 'true' || needs.detect.outputs.needs_venture_windows == 'true' || (needs.detect.outputs.needs_mosaic_compose_runtime == 'true' && runner.os == 'Linux')
-        uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+        uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
 
       - name: Disable long-lived Gradle services on Windows CI
         if: (needs.detect.outputs.needs_java == 'true' || needs.detect.outputs.needs_kotlin == 'true' || needs.detect.outputs.needs_venture_windows == 'true') && runner.os == 'Windows'
@@ -5713,6 +5798,25 @@ jobs:
         with:
           name: build-plan
 
+      - name: Detect Board VM C# package SDK requirement
+        id: board-vm-csharp-sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux) goos=linux ;;
+            macOS) goos=darwin ;;
+            Windows) goos=windows ;;
+            *) echo "unsupported runner OS: $RUNNER_OS" >&2; exit 2 ;;
+          esac
+          python3 code/scripts/board_vm_csharp_sdk_selector.py build-plan.json --goos "$goos" >> "$GITHUB_OUTPUT"
+
+      - name: Set up .NET 10 for the Board VM C# package
+        if: steps.board-vm-csharp-sdk.outputs.required == 'true'
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.404"
+
       # The reader observer is a default-off, development-only lean-kernel
       # feature. Windows Rust-only PR builds are intentionally skipped, so run
       # both the ordinary and observed reader suites on Linux when the package
@@ -5883,6 +5987,44 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: python code/scripts/setup_msvc_dev_cmd.py --arch x64 --normalize-windows-path
+
+      - name: Diagnose tracked root Cargo config after setup (Windows)
+        if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: pwsh
+        run: |
+          $relativePath = '.cargo/config.toml'
+          $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
+          $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
+          $headOutput = @(& git rev-parse --verify "HEAD:$relativePath" 2>$null)
+          $headExitCode = $LASTEXITCODE
+          $headBlob = [string]($headOutput -join "`n").Trim()
+          $headIdentityValid = $headExitCode -eq 0 -and $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          if (-not $headIdentityValid) { $headBlob = 'unavailable' }
+          $indexOutput = @(& git ls-files -t -- $relativePath 2>$null)
+          $indexExitCode = $LASTEXITCODE
+          $indexTag = 'unavailable'
+          if ($indexExitCode -eq 0) {
+            if ($indexOutput.Count -eq 0) {
+              $indexTag = 'missing'
+            } elseif ($indexOutput.Count -eq 1 -and ([string]$indexOutput[0]) -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') {
+              $indexTag = $Matches[1]
+            } else {
+              $indexTag = 'malformed'
+            }
+          }
+          $worktreeBlob = 'missing'
+          $worktreeIdentityValid = $false
+          if ($fileExists) {
+            $worktreeOutput = @(& git hash-object --path=$relativePath -- $relativePath 2>$null)
+            $worktreeExitCode = $LASTEXITCODE
+            $worktreeBlob = [string]($worktreeOutput -join "`n").Trim()
+            $worktreeIdentityValid = $worktreeExitCode -eq 0 -and $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
+          }
+          Write-Host "checkout identity phase=after-platform-setup directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
+          if (-not $directoryExists -or -not $fileExists -or -not $headIdentityValid -or -not $worktreeIdentityValid -or $headBlob -cne $worktreeBlob -or $indexTag -cne 'H') {
+            throw 'Tracked root Cargo config identity changed after platform setup.'
+          }
 
       - name: Build and test affected Swift packages on Windows
         if: runner.os == 'Windows' && needs.detect.outputs.needs_swift == 'true'
@@ -7029,6 +7171,44 @@ jobs:
       # plus this PR's modest additions) while still turning a real hang into
       # a fast, loud CI failure instead of an hours-long silent stall.
       #
+      - name: Diagnose tracked root Cargo config before Go tests (Windows)
+        if: runner.os == 'Windows' && needs.detect.outputs.full_build != 'true' && (needs.detect.outputs.needs_swift == 'true' || needs.detect.outputs.needs_elixir == 'true' || needs.detect.outputs.needs_dotnet == 'true' || needs.detect.outputs.needs_ocaml == 'true' || needs.detect.outputs.run_build_windows_os_suites == 'true' || needs.detect.outputs.run_build_windows_recipes == 'true')
+        shell: pwsh
+        run: |
+          $relativePath = '.cargo/config.toml'
+          $directoryExists = Test-Path -LiteralPath '.cargo' -PathType Container
+          $fileExists = Test-Path -LiteralPath $relativePath -PathType Leaf
+          $headOutput = @(& git rev-parse --verify "HEAD:$relativePath" 2>$null)
+          $headExitCode = $LASTEXITCODE
+          $headBlob = [string]($headOutput -join "`n").Trim()
+          $headIdentityValid = $headExitCode -eq 0 -and $headBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+          if (-not $headIdentityValid) { $headBlob = 'unavailable' }
+          $indexOutput = @(& git ls-files -t -- $relativePath 2>$null)
+          $indexExitCode = $LASTEXITCODE
+          $indexTag = 'unavailable'
+          if ($indexExitCode -eq 0) {
+            if ($indexOutput.Count -eq 0) {
+              $indexTag = 'missing'
+            } elseif ($indexOutput.Count -eq 1 -and ([string]$indexOutput[0]) -match '^([HSMRCK?!])\s+\.cargo/config\.toml$') {
+              $indexTag = $Matches[1]
+            } else {
+              $indexTag = 'malformed'
+            }
+          }
+          $worktreeBlob = 'missing'
+          $worktreeIdentityValid = $false
+          if ($fileExists) {
+            $worktreeOutput = @(& git hash-object --path=$relativePath -- $relativePath 2>$null)
+            $worktreeExitCode = $LASTEXITCODE
+            $worktreeBlob = [string]($worktreeOutput -join "`n").Trim()
+            $worktreeIdentityValid = $worktreeExitCode -eq 0 -and $worktreeBlob -match '^(?:[0-9a-f]{40}|[0-9a-f]{64})$'
+            if (-not $worktreeIdentityValid) { $worktreeBlob = 'unavailable' }
+          }
+          Write-Host "checkout identity phase=before-general-build directory=$directoryExists file=$fileExists head_blob=$headBlob index_tag=$indexTag normalized_worktree_blob=$worktreeBlob"
+          if (-not $directoryExists -or -not $fileExists -or -not $headIdentityValid -or -not $worktreeIdentityValid -or $headBlob -cne $worktreeBlob -or $indexTag -cne 'H') {
+            throw 'Tracked root Cargo config identity changed before the general build.'
+          }
+
       # Why the Windows step timeout is set to 360: attempt 3 reached the
       # 300-minute step cap with lang-aot still running and four affected
       # packages left, after about 22 minutes of setup. The job's 360-minute

@@ -1,0 +1,22 @@
+{
+  "name": "@coding-adventures/capability-ts-generator",
+  "version": "0.2.0",
+  "description": "Pure catalog/requirement DATA admission and partial snapshot type artifacts; runtime authority unavailable",
+  "type": "module",
+  "main": "src/index.ts",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "scripts": {
+    "build": "node node_modules/typescript/bin/tsc",
+    "test": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --test dist-test/tests/catalog.test.js dist-test/tests/types.test.js dist-test/tests/shared-inputs.test.js",
+    "test:coverage": "node node_modules/typescript/bin/tsc -p tsconfig.test.json && node --experimental-test-coverage --test-coverage-exclude=dist-test/tests/** --test-coverage-lines=95 --test-coverage-branches=95 --test-coverage-functions=95 --test dist-test/tests/catalog.test.js dist-test/tests/types.test.js dist-test/tests/shared-inputs.test.js"
+  },
+  "author": "Adhithya Rajasekaran",
+  "license": "MIT",
+  "dependencies": {},
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "typescript": "5.9.3"
+  }
+}

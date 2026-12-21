@@ -1,0 +1,138 @@
+-- ITEM-36 -- Pure-Integer 2D Visibility, Shadowcasting FOV, Fog-of-War & Tile Lighting (`lighting2d-visibility`).
+--
+-- Warrant document for lighting2d-visibility (VER04j and VER04m: state=explicit).
+-- Formal verification contract for bounded 2D grid dimensions, FOV radius cap,
+-- light source radius and count caps, and coordinate bounds invariants
+-- (CWE-20 / CWE-125 / CWE-190 / CWE-400 / CWE-835).
+
+warrant lighting2d_visibility v1
+  error VisibilityError = InvalidDimensions | OutOfBounds | FovRadiusTooLarge | LightRadiusTooLarge | TooManyLightSources | InvalidSlope | ArithmeticOverflow
+
+  model Unit = Bool
+  variant VisibilityState = Unexplored | Explored | Visible
+  variant CellOpacity = Transparent | Opaque
+  variant LightCombineMode = Max | SaturatingAdd
+
+  -- Grid dimensions bounded to [1, 256] and total cells <= 65_536 (CWE-400 / CWE-190).
+  model valid_grid_dims(width: Nat, height: Nat) -> Bool = width >= 1 and width <= 256 and height >= 1 and height <= 256 and width * height <= 65536
+  -- FOV shadowcasting radius bounded to [0, MAX_FOV_RADIUS = 64] (CWE-400 / CWE-835).
+  model valid_fov_radius(radius: Nat) -> Bool = radius <= 64
+  -- Point-light BFS radius bounded to [0, MAX_LIGHT_RADIUS = 32] (CWE-400 / CWE-835).
+  model valid_light_radius(radius: Nat) -> Bool = radius <= 32
+  -- Point-light slice count bounded to [0, MAX_LIGHT_SOURCES = 128] (CWE-400).
+  model valid_light_count(n: Nat) -> Bool = n <= 128
+  -- Coordinate strictly within grid bounds [0, width) x [0, height) (CWE-20 / CWE-125).
+  model valid_coord(x: Nat, y: Nat, width: Nat, height: Nat) -> Bool = width >= 1 and width <= 256 and height >= 1 and height <= 256 and x < width and y < height
+
+  op validate_grid_dims(width: Nat, height: Nat) -> Result<Unit, VisibilityError>
+  op validate_fov_radius(radius: Nat) -> Result<Unit, VisibilityError>
+  op validate_light_radius(radius: Nat) -> Result<Unit, VisibilityError>
+  op validate_light_count(light_count: Nat) -> Result<Unit, VisibilityError>
+  op validate_coord(x: Nat, y: Nat, width: Nat, height: Nat) -> Result<Unit, VisibilityError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_grid_dims:
+    width public
+    height public
+  labels validate_fov_radius:
+    radius public
+  labels validate_light_radius:
+    radius public
+  labels validate_light_count:
+    light_count public
+  labels validate_coord:
+    x public
+    y public
+    width public
+    height public
+
+  input validate_grid_dims.width:
+    hostile
+    ensures no_panic, terminates
+  input validate_grid_dims.height:
+    hostile
+    ensures no_panic, terminates
+  input validate_fov_radius.radius:
+    hostile
+    ensures no_panic, terminates
+  input validate_light_radius.radius:
+    hostile
+    ensures no_panic, terminates
+  input validate_light_count.light_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_coord.x:
+    hostile
+    ensures no_panic, terminates
+  input validate_coord.y:
+    hostile
+    ensures no_panic, terminates
+  input validate_coord.width:
+    hostile
+    ensures no_panic, terminates
+  input validate_coord.height:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_grid_dims:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_fov_radius:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_light_radius:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_light_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_coord:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example dims_min:
+    validate_grid_dims(1, 1) == Ok(true)
+  example dims_max:
+    validate_grid_dims(256, 256) == Ok(true)
+  example dims_zero:
+    validate_grid_dims(0, 16) == Err(VisibilityError.InvalidDimensions)
+  example dims_over:
+    validate_grid_dims(257, 1) == Err(VisibilityError.InvalidDimensions)
+  example fov_min:
+    validate_fov_radius(0) == Ok(true)
+  example fov_max:
+    validate_fov_radius(64) == Ok(true)
+  example fov_over:
+    validate_fov_radius(65) == Err(VisibilityError.FovRadiusTooLarge)
+  example light_rad_max:
+    validate_light_radius(32) == Ok(true)
+  example light_rad_over:
+    validate_light_radius(33) == Err(VisibilityError.LightRadiusTooLarge)
+  example light_cnt_max:
+    validate_light_count(128) == Ok(true)
+  example light_cnt_over:
+    validate_light_count(129) == Err(VisibilityError.TooManyLightSources)
+  example coord_valid:
+    validate_coord(3, 4, 8, 8) == Ok(true)
+  example coord_oob:
+    validate_coord(8, 4, 8, 8) == Err(VisibilityError.OutOfBounds)
+
+  claim validate_grid_dims_agrees:
+    forall w: Nat, h: Nat. validate_grid_dims(w, h) == (if valid_grid_dims(w, h) then Ok(true) else Err(VisibilityError.InvalidDimensions))
+  claim validate_fov_radius_agrees:
+    forall r: Nat. validate_fov_radius(r) == (if valid_fov_radius(r) then Ok(true) else Err(VisibilityError.FovRadiusTooLarge))
+  claim validate_light_radius_agrees:
+    forall r: Nat. validate_light_radius(r) == (if valid_light_radius(r) then Ok(true) else Err(VisibilityError.LightRadiusTooLarge))
+  claim validate_light_count_agrees:
+    forall c: Nat. validate_light_count(c) == (if valid_light_count(c) then Ok(true) else Err(VisibilityError.TooManyLightSources))
+  claim validate_coord_agrees:
+    forall x: Nat, y: Nat, w: Nat, h: Nat. validate_coord(x, y, w, h) == (if valid_coord(x, y, w, h) then Ok(true) else (if w == 0 or w > 256 or h == 0 or h > 256 then Err(VisibilityError.InvalidDimensions) else Err(VisibilityError.OutOfBounds)))

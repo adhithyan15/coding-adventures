@@ -22,8 +22,8 @@ test together, say why in the commit. The evidence rung is `tested`, not more.
 
 | Finding | File | Pinned |
 |---|---|---|
-| F4  | `tests/f04_out_encoding.rs` | `OUT p` is `p << 1` in the Rust assembler; the 24 shifted bytes decode as `INR`, `RLC`, `MVI`, `OUT 17`, `OUT 21` or undefined; only 17 and 21 write a latch |
-| F7  | `tests/f07_return_halt_encodings.rs` | `RET` is `0x07` (RTC) in the encoder, `0x03` (RFC) in the assembler, `0x3F` in the oracles; `HLT` is `0x76` or `0xFF` |
+| F4  | `tests/f04_out_encoding.rs` | **fixed (I8-06a)**: the assembler encodes only `OUT 17`/`OUT 21` and refuses other ports. Oracle side, unchanged: the 24 `p << 1` bytes decode as `INR`, `RLC`, `MVI`, `OUT 17`, `OUT 21` or undefined; only 17 and 21 write a latch |
+| F7  | `tests/f07_return_halt_encodings.rs` | **fixed (I8-06a)**: `RET` is `0x3F` in the encoder, the assembler and both oracles (`0x07` is RTC, `0x03` is RFC on the oracles); `HLT` is `0x76` or `0xFF` |
 | F8  | `tests/f08_opcode_map.rs` | 193 defined, 63 undefined (literal list), 37 `MOV` bytes (literal list), length histogram, `0x79`/`0x7C`/`0x7E` |
 | F9  | `tests/f09_conditional_return_aliases.rs` | 15 conditional return bytes plus `0x3F`; `DDD & 3` rule over 160 cases; alias pairs |
 | F10 | `tests/f10_port_decoding.rs` | 8 `IN`, 4 `OUT`; 8 input and 24 output latches with checked bounds |
@@ -46,7 +46,7 @@ cargo test -p ingot8-oracle-ledger
 use ingot8_oracle_ledger::{for_each_oracle, probe};
 
 for_each_oracle(|oracle| {
-    // 0x07 is what the encoder calls RET; both oracles decode it as RTC.
+    // 0x07 is RTC (the encoder's old RET); both oracles decode it so.
     assert_eq!(probe(oracle, &[0x07, 0, 0]).unwrap().mnemonic, "RTC");
 });
 ```

@@ -10,7 +10,8 @@ extractor's own.
     V1     every span is inside D, non-empty, and on UTF-8 character boundaries
     V2     Fact / Quantity / TimeRef spans start and end on word boundaries
     V3     ids are unique and every edge endpoint exists
-    V4     Contains is one tree rooted at the Document; children lie inside parents
+    V4     Contains is one tree rooted at the Document; children lie inside parents;
+           Sections (PG-1.1) are used throughout or not at all and do not overlap
     V5     every type, rel, enum and endpoint-type pair is in the task schema
     V6     extracted edges cite cue bytes; inferred edges cite none
     V7     re-reading each value node's bytes gives its recorded value
@@ -94,6 +95,13 @@ class Report:
         return {f.check for f in self.failures}
 
 
+#: The most failure messages kept per check (PG-3 security review). A hostile graph of
+#: 20,000 nodes could otherwise fail several checks on every node; past the cap a check's
+#: failures are counted and one summary message says how many were dropped. The set of
+#: failed checks and the V9 measure stay exact. The Rust crate caps the same way.
+MAX_MESSAGES_PER_CHECK = 64
+
+
 def covered_bytes(spans) -> int:
     """Bytes in the union of ``spans``: sort, then merge overlaps. O(S log S) in the
     number of spans, whatever their lengths (painting a byte map per span would cost
@@ -144,6 +152,48 @@ def reaches_document(nid: str, parent: dict[str, str], nodes: dict, memo: dict[s
     return ok
 
 
+#: V4's containment table (PG-1.1 added the Section level): parent kind -> child kinds.
+CONTAINS: dict[str, frozenset[str]] = {
+    "Document": frozenset({"Section", "Sentence", "Entity", "Discarded"}),
+    "Section": frozenset({"Sentence"}),
+    "Sentence": P.MENTION_KINDS,
+}
+
+
+def overlapping_sections(nodes) -> list[tuple[int, int, int, int]]:
+    """Section spans that overlap a span of another Section (V4, PG-1.1).
+
+    Sections are the fields of one document, so no byte belongs to two of them. Every
+    non-empty span of every Section node is sorted by ``(start, end, node index)`` and
+    swept once, remembering the furthest end seen so far and the node it belongs to::
+
+        Section spans (sorted)     furthest end so far    found
+        -------------------------  ---------------------  ---------------------
+        n1 [0, 10)                 10 (n1)
+        n4 [12, 30)                30 (n4)                -       (12 >= 10)
+        n7 [25, 40)                40 (n7)                n7 overlaps n4 (25 < 30)
+
+    A span starting before that end, on a different node, overlaps it. The sweep finds
+    at least one overlap whenever any exists (the first span, in sorted order, that
+    overlaps an earlier span of another node is always reported), so the V4 verdict is
+    exact; which pairs are named is a matter for the message only. O(S log S) in the
+    number of Section spans. Two spans of the same Section may overlap each other: that
+    is untidy but names no byte twice across fields. Each item is ``(i, j, start, end)``:
+    the span ``[start, end)`` of ``nodes[j]`` overlaps a span of ``nodes[i]``. Node
+    indices, not ids, tell nodes apart, so a duplicated id (V3) cannot hide an overlap.
+    The Rust crate sweeps the same way.
+    """
+    spans = sorted((s, e, k) for k, n in enumerate(nodes) if n.kind == "Section" for s, e in n.spans if s < e)
+    found: list[tuple[int, int, int, int]] = []
+    end = owner = None
+    for s, e, k in spans:
+        if end is not None and s < end and k != owner:
+            found.append((owner, k, s, e))
+        if end is None or e > end:
+            end, owner = e, k
+    return found
+
+
 def _span_ok(doc: bytes, s: int, e: int) -> bool:
     return 0 <= s < e <= len(doc) and not _continuation(doc, s) and not _continuation(doc, e)
 
@@ -155,9 +205,12 @@ def _inside(child: tuple[int, int], parent_spans) -> bool:
 def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReader) -> tuple[list[Failure], int]:
     """V0-V7 and V9 on a parsed graph. Returns the failures and the V9 measure."""
     f: list[Failure] = []
+    counts: dict[str, int] = {}
 
     def fail(check: str, msg: str) -> None:
-        f.append(Failure(check, msg))
+        counts[check] = counts.get(check, 0) + 1
+        if counts[check] <= MAX_MESSAGES_PER_CHECK:     # past the cap: counted, not stored
+            f.append(Failure(check, msg))
 
     # V0: bound to its document.
     if g.doc_sha256 != hashlib.sha256(doc).hexdigest() or g.doc_len != len(doc):
@@ -218,16 +271,28 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
             fail("V5", f"edge {e.id}: relation {e.rel!r} is not in {schema.name}")
         elif (nodes[e.src].type, nodes[e.dst].type) not in pairs:
             fail("V5", f"edge {e.id}: {e.rel} is not allowed from {nodes[e.src].type} to {nodes[e.dst].type}")
-    for group in schema.functional:
-        count: dict[str, int] = {}
-        for e in g.edges:
-            if e.rel in group:
-                count[e.src] = count.get(e.src, 0) + 1
-        for nid, c in sorted(count.items()):
-            if c > 1:
-                fail("V5", f"node {nid}: {c} edges from the single-valued group {sorted(group)}")
+    # Single-valued groups, in one walk over the edges: the groups are disjoint, so each
+    # edge counts towards at most one (group, from-node) pair. O(E log E) whatever the
+    # number of groups (a walk per group would be O(groups x E)). Reported by group,
+    # then node id.
+    count: dict[tuple[int, str], int] = {}
+    for e in g.edges:
+        i = schema.group_of.get(e.rel)
+        if i is not None:
+            count[(i, e.src)] = count.get((i, e.src), 0) + 1
+    for (i, nid), c in sorted(count.items()):
+        if c > 1:
+            fail("V5", f"node {nid}: {c} edges from single-valued group {i} ({min(schema.functional[i])}, ...)")
 
-    # V4: the Contains tree.
+    # V4: the Contains tree. Who may contain whom (PG-1.1 added the Section level):
+    #
+    #     parent     may contain
+    #     ---------  -----------------------------------------------------------
+    #     Document   Section, Sentence, Entity, Discarded
+    #     Section    Sentence
+    #     Sentence   Fact, Quantity, TimeRef, Entity, Uncertainty, Discarded
+    #
+    # and every child's spans lie inside its parent's (the Document is all of D).
     docs = [n for n in g.nodes if n.kind == "Document"]
     if len(docs) != 1:
         fail("V4", f"{len(docs)} Document nodes; exactly one is required")
@@ -242,9 +307,14 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
             continue
         parent[e.dst] = e.src
         pk, ck = nodes[e.src].kind, nodes[e.dst].kind
-        allowed = {"Document": {"Sentence", "Entity", "Discarded"}, "Sentence": P.MENTION_KINDS}.get(pk, set())
-        if ck not in allowed:
+        if ck not in CONTAINS.get(pk, ()):
             fail("V4", f"edge {e.id}: a {pk} cannot contain a {ck}")
+    # Sections throughout or not at all: once a graph has a Section, a Sentence hanging
+    # straight off the Document is an error, so every mention of a sectioned graph sits in
+    # some Section. (A document-level Entity or Discarded node may not, and nothing here
+    # checks that a Section's type names the field its bytes really are: PG-1.2 adds that
+    # layout check before any rule may read Section membership.)
+    sectioned = any(n.kind == "Section" for n in g.nodes)
     reach: dict[str, bool] = {}
     for n in g.nodes:
         if n.kind == "Document":
@@ -263,10 +333,14 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
         p = nodes[parent[n.id]]
         if not n.spans and p.kind != "Document":
             fail("V4", f"node {n.id}: a span-less node must hang directly off the Document")
+        if sectioned and n.kind == "Sentence" and p.kind == "Document":
+            fail("V4", f"node {n.id}: a Sentence outside every Section, in a document that has Sections")
         if p.kind != "Document":
             for s in n.spans:
                 if not _inside(s, p.spans):
                     fail("V4", f"node {n.id}: span {list(s)} is not inside its parent {p.id}")
+    for i, j, s, e in overlapping_sections(g.nodes):
+        fail("V4", f"node {g.nodes[j].id}: its span [{s}, {e}) overlaps Section {g.nodes[i].id}")
 
     # V6: edge origins against cue spans.
     for e in g.edges:
@@ -291,6 +365,10 @@ def check_graph(g: P.Graph, doc: bytes, schema: P.Schema, read_value: ValueReade
 
     # V9: bytes no mention accounts for (a measure, not a gate).
     spans = [sp for n in g.nodes if n.kind in P.MENTION_KINDS for sp in n.spans if 0 <= sp[0] < sp[1] <= len(doc)]
+    for check in sorted(counts, key=lambda c: int(c[1:])):
+        if counts[check] > MAX_MESSAGES_PER_CHECK:
+            f.append(Failure(check, f"... and {counts[check] - MAX_MESSAGES_PER_CHECK} more {check} failures "
+                                    f"({MAX_MESSAGES_PER_CHECK} messages are kept per check)"))
     return f, len(doc) - covered_bytes(spans)
 
 

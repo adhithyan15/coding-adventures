@@ -41,7 +41,6 @@
 
 use std::env;
 use std::fs;
-use std::process;
 
 fn main() {
     let args: Vec<String> = env::args().collect();
@@ -51,7 +50,7 @@ fn main() {
         eprintln!("       mosaic --interface <path.mil>");
         eprintln!("       mosaic --layout    <path.mll>");
         eprintln!("       mosaic --style     <path.msl>");
-        process::exit(1);
+        std::process::exit(1);
     }
 
     let flag = args[1].as_str();
@@ -65,7 +64,7 @@ fn main() {
                 for e in &errs {
                     eprintln!("mosmodel error: {e}");
                 }
-                process::exit(1);
+                std::process::exit(1);
             });
             println!("{}", out.descriptor_json);
         }
@@ -79,7 +78,7 @@ fn main() {
                 for e in &errs {
                     eprintln!("moslayout error: {e}");
                 }
-                process::exit(1);
+                std::process::exit(1);
             });
             println!("{}", out.part_map_json);
         }
@@ -93,7 +92,7 @@ fn main() {
                 for e in &errs {
                     eprintln!("mosstyle error: {e}");
                 }
-                process::exit(1);
+                std::process::exit(1);
             });
             println!("{}", out.lattice);
         }
@@ -115,7 +114,7 @@ fn main() {
                     "Invalid component name '{}': only alphanumeric characters, '-', and '_' are allowed",
                     name
                 );
-                process::exit(1);
+                std::process::exit(1);
             }
 
             // Expect <Name>.mil, <Name>.mll, <Name>.msl in the cwd.
@@ -132,7 +131,7 @@ fn main() {
                 for e in &errs {
                     eprintln!("mosmodel error in {mil_path}: {e}");
                 }
-                process::exit(1);
+                std::process::exit(1);
             });
 
             // ── Stage 2: layout ───────────────────────────────────────────
@@ -144,7 +143,7 @@ fn main() {
                         for e in &errs {
                             eprintln!("moslayout error in {mll_path}: {e}");
                         }
-                        process::exit(1);
+                        std::process::exit(1);
                     });
 
             // ── Stage 3: style ────────────────────────────────────────────
@@ -155,7 +154,7 @@ fn main() {
                     for e in &errs {
                         eprintln!("mosstyle error in {msl_path}: {e}");
                     }
-                    process::exit(1);
+                    std::process::exit(1);
                 });
 
             // ── Emit JSON summary ─────────────────────────────────────────
@@ -178,7 +177,7 @@ fn main() {
                 Ok(s) => println!("{}", s),
                 Err(e) => {
                     eprintln!("Internal error serialising output: {e}");
-                    process::exit(1);
+                    std::process::exit(1);
                 }
             }
         }
@@ -193,7 +192,7 @@ fn main() {
 fn require_arg(args: &[String], idx: usize, msg: &str) -> String {
     args.get(idx).cloned().unwrap_or_else(|| {
         eprintln!("{msg}");
-        process::exit(1);
+        std::process::exit(1);
     })
 }
 
@@ -201,6 +200,6 @@ fn require_arg(args: &[String], idx: usize, msg: &str) -> String {
 fn read_file(path: &str) -> String {
     fs::read_to_string(path).unwrap_or_else(|e| {
         eprintln!("Cannot read {path}: {e}");
-        process::exit(1);
+        std::process::exit(1);
     })
 }

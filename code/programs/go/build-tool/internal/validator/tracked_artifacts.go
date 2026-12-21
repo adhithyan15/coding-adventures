@@ -12,16 +12,17 @@ package validator
 import (
 	"bytes"
 	"fmt"
-	"os/exec"
 	"sort"
 	"strings"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 )
 
 // ValidateNoTrackedNodeModules fails when any tracked path has a path component
 // named node_modules. The check uses NUL-delimited index output so whitespace,
 // tabs, and newlines in filenames cannot make a tracked artifact invisible.
 func ValidateNoTrackedNodeModules(repoRoot string) error {
-	cmd := exec.Command("git", "-C", repoRoot, "ls-files", "--stage", "-z")
+	cmd := gitexec.Command(repoRoot, "ls-files", "--stage", "-z")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()

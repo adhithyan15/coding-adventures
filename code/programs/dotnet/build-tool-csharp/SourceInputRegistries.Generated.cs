@@ -1127,7 +1127,6 @@ internal static class SourceInputRegistryProjection
         "exact_roots": [
           "code/packages/python/assembler",
           "code/packages/python/ca-capability-analyzer",
-          "code/packages/python/device-simulator",
           "code/packages/python/indian-music-theory",
           "code/packages/python/indian-percussion",
           "code/packages/python/indian-plucked-drone",
@@ -1667,6 +1666,29 @@ internal static class SourceInputRegistryProjection
       "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
     },
     {
+      "id": "repository-typescript-snapshot-catalog-inputs",
+      "input_origin": "repository",
+      "applies_to": {
+        "exact_roots": [
+          "code/packages/typescript/capability-ts-generator"
+        ],
+        "descendant_roots": [],
+        "excluded_roots": []
+      },
+      "inputs": [
+        {
+          "path": "code/specs/schemas/capability_operations.schema.json",
+          "role": "cross_package_exact"
+        },
+        {
+          "path": "code/specs/schemas/capability_operations.v1.json",
+          "role": "cross_package_exact"
+        }
+      ],
+      "reason": "The TypeScript capability generator tests consume the exact shared snapshot operation catalog and schema; this source boundary grants no runtime authority.",
+      "owner": "build-tool-shared-and-generated-boundary-source-input-contract"
+    },
+    {
       "id": "rust-cargo-target-configuration",
       "input_origin": "rust",
       "applies_to": {
@@ -2005,7 +2027,6 @@ internal static class SourceInputRegistryProjection
           "code/packages/rust/llm-gateway",
           "code/packages/rust/llm-primitives",
           "code/packages/rust/llm-provider-ollama",
-          "code/packages/rust/logic-engine",
           "code/packages/rust/pif-check",
           "code/packages/rust/pif-prelude",
           "code/packages/rust/pif-writer",
@@ -2319,7 +2340,9 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/lisp-lexer",
           "code/packages/typescript/lisp-parser",
           "code/packages/typescript/logic-gates",
+          "code/packages/typescript/macsyma-compiler",
           "code/packages/typescript/macsyma-lexer",
+          "code/packages/typescript/macsyma-parser",
           "code/packages/typescript/macsyma-runtime",
           "code/packages/typescript/markov-chain",
           "code/packages/typescript/mermaid-diagram-image",
@@ -2394,6 +2417,7 @@ internal static class SourceInputRegistryProjection
           "code/packages/typescript/storage",
           "code/packages/typescript/store",
           "code/packages/typescript/symbolic-ir",
+          "code/packages/typescript/symbolic-vm",
           "code/packages/typescript/system-board",
           "code/packages/typescript/test-bootstrap",
           "code/packages/typescript/test-matchers",

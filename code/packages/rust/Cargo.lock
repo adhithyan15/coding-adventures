@@ -100,6 +100,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "adj-provenance-graph"
+version = "0.1.0"
+dependencies = [
+ "adjudication-ir",
+ "coding_adventures_bounded_json",
+ "coding_adventures_sha256",
+]
+
+[[package]]
 name = "adjudication-adversarial"
 version = "0.1.1"
 dependencies = [
@@ -7260,6 +7269,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "game-asset-pack"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "game-breakout"
 version = "0.1.0"
 dependencies = [
@@ -7408,6 +7426,17 @@ dependencies = [
  "coding_adventures_test_bootstrap",
  "game-clock",
  "game-input-frame",
+]
+
+[[package]]
+name = "game-rollback-net"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "game-input-frame",
+ "game-replay-checkpoint",
 ]
 
 [[package]]
@@ -9820,6 +9849,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting2d-visibility"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "linux-job-backend-systemd-files"
 version = "0.1.0"
 dependencies = [
@@ -9936,6 +9974,7 @@ version = "0.56.0"
 dependencies = [
  "bignum-core",
  "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
  "logic-core",
 ]
 
@@ -12526,6 +12565,10 @@ dependencies = [
 name = "regex-engine"
 version = "0.6.0"
 dependencies = [
+ "bit-blaster",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+ "coding_adventures_warrant_ir",
  "regex",
  "serde",
  "serde_json",

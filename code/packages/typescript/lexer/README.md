@@ -75,6 +75,7 @@ lexer.nextToken();                 // REGEX "/ b /"  (the grammar's first guess)
 lexer.restore(before);
 lexer.nextToken("div");            // SLASH "/"      (this token only, in mode "div")
 lexer.nextToken();                 // NAME "b"       (back in the active mode)
+lexer.offset();                    // characters consumed so far
 ```
 
 - `nextToken()` returns exactly the tokens `tokenize()` would, then EOF on
@@ -84,9 +85,39 @@ lexer.nextToken();                 // NAME "b"       (back in the active mode)
   can run into text that only lexes under the right reading. No grammar rule
   matches `LEX_ERROR`, so a parser that reaches one must fail. `maxTokens`
   still throws.
+- A `LEX_ERROR` ends the stream: every later call, in any mode, returns EOF
+  just after it, without scanning, until `restore()`. Lexing on would be
+  quadratic on text such as `'\'\'\…`, where each quote starts a string
+  that scans to the end and fails. `snapshot().stoppedAtLexError` records it.
+- `snapshot()` is O(1): the group stack is persistent and shared between
+  snapshots, never copied, so one snapshot per token costs O(tokens) memory
+  however deep the nesting. `snapshot().groupStack` is built on first read.
 - `restore()` accepts only snapshots this lexer issued.
 - On-token callbacks, post-tokenize hooks and indentation or layout modes
   need the whole stream, so these methods refuse them.
+
+#### Regions scoped by brackets (F10)
+
+A template substitution `` `a${ expr }b` `` ends at the `}` at the brace
+depth where `${` opened it, whatever modes `expr` switched through. A grammar
+says so with a region:
+
+```
+group template:
+  TEMPLATE_MIDDLE = /\}[^`$]*\$\{/
+  TEMPLATE_TAIL   = /\}[^`$]*`/
+transitions:
+  on TEMPLATE_HEAD   -> open-region template on brace, set-mode default
+  on TEMPLATE_MIDDLE -> set-mode default
+  on TEMPLATE_TAIL   -> close-region, set-mode div
+```
+
+`open-region` remembers the current depth for the named bracket kind
+(`paren`, `bracket` or `brace`). Back at that depth, the region group is tried
+first, on its own; anywhere deeper, a `{ ... }` inside the substitution is
+read normally. Regions nest (a template inside a substitution), are part of a
+`snapshot()`, and are capped at 256 open at once (`LexerError` past that).
+The same shape covers `#{ }` in Ruby, `\( )` in Swift and `$( )` in shells.
 
 ## Token Format
 
