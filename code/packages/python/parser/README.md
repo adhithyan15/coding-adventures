@@ -39,6 +39,24 @@ tokens = [...]  # token stream from lexer
 ast = parse(tokens)
 ```
 
+## LEX_ERROR tokens (F12)
+
+The grammar lexer's one-token-at-a-time API (`GrammarLexer.next_token`, see
+the lexer README and
+[F12](../../../specs/F12-parser-driven-lexical-goals.md)) returns a token of
+type `LEX_ERROR` for text it cannot lex, instead of raising, so a parse fails
+only if it actually needs that text. `GrammarParser` never consumes one:
+
+- a **literal** (`"enum"`) never matches a `LEX_ERROR`, even one whose text
+  is exactly `enum` (a reserved word);
+- a **token reference** never matches one, not even a reference spelled
+  `LEX_ERROR`.
+
+Since nothing can step over a `LEX_ERROR`, the EOF the lexer returns after
+it is unreachable, so it never counts as a successful end of input: the
+parse fails at the `LEX_ERROR` with the usual "Expected ..." message.
+`lang_parser.grammar_parser.LEX_ERROR_TYPE_NAME` names the type.
+
 ## Spec
 
 See [07-parser.md](../../../specs/03-parser.md) for the full specification.
