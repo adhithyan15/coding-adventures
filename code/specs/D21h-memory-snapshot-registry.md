@@ -216,10 +216,24 @@ This preparation preserves the complete reviewed original normative contract
 from 755064b6d7dff322cc0cfa7d0b6c23125fbfeeea. The local integration base is
 47f6a16319f35ed7b5d6c1346cc22ad9039e946a, a normal merge of binding-data delivery head
 458068eecec5727939cebcffe84f53b4debae1f4 with fetched main
-51a7222bf44b0d47fe10f3c9b5ab935bac2fac45. The binding-data PR #22114 remains open: this
-warehouse preparation does not imply dependency availability on main. Preserve
+51a7222bf44b0d47fe10f3c9b5ab935bac2fac45. At initial preparation, binding-data PR #22114 was still open; its subsequent
+actual merge is recorded below. Preserve
 all original runtime/test/package inputs and both modified base inputs exactly;
 all incoming main paths remain exact. Repeat the missing-source compiler red
 before replaying runtime source, then run ordinary memory/actual packed-copy
 controls and independent exact-head review. No generated guard, native/browser
 provider, source-origin proof, publication or release qualification is enabled.
+
+## Actual dependency integration
+
+PR #22114 subsequently merged its exact reviewed head
+458068eecec5727939cebcffe84f53b4debae1f4 as
+ef785f4e2cbfccc7363b23d031c4a4d927e4dfe4. Two fresh GitHub observations
+confirmed that head and completed successful native CI gate and Human Languages
+Books gate checks. This branch now includes that actual main commit through a
+normal merge. The original twenty-four non-spec own inputs and their modes
+remain exact; the complete original normative D21h contract is the prefix of
+this document. Incoming main content and all generator prerequisites remain
+exact. The runtime/provider/guard/source-origin/qualification limits above
+continue to apply. Ordinary memory and actual packed-copy controls pass; they
+do not certify an arbitrary library, native origin or runtime confinement.
