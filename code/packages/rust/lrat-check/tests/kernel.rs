@@ -7,8 +7,8 @@
 //!    wrong: hint clauses longer than three literals with two unassigned
 //!    literals (open, not unit), and a hint list that ends on a unit instead
 //!    of a conflict (no conflict, whatever the lemma's length).
-//! 2. **A guided differential fuzz.** Random small CNFs (clauses up to six
-//!    literals, repeated literals, tautologies), lemmas of up to four
+//! 2. **A guided differential fuzz.** Random small CNFs (clauses up to ten
+//!    literals, repeated literals, tautologies), lemmas of up to seven
 //!    literals, and hint chains found by an *independent evaluator written in
 //!    this file*, so most steps really do pass. Then near-miss mutations of
 //!    those chains (drop, swap, repeat, replace a hint; change the lemma).
@@ -36,9 +36,9 @@ fn dimacs(nv: usize, clauses: &[Vec<i32>]) -> String {
 
 #[test]
 fn a_hint_list_ending_on_a_unit_is_no_conflict() {
-    // The lemma has 1, 2, 3, 4 literals; the one clause of the formula
+    // The lemma has 1 to 8 literals; the one clause of the formula
     // becomes unit under the assumption, and the hints end there.
-    for k in 1..=4i32 {
+    for k in 1..=8i32 {
         let lemma: Vec<i32> = (1..=k).collect();
         let clause: Vec<i32> = (1..=k + 1).collect(); // one extra literal: x_{k+1}
         let f = dimacs(k as usize + 1, &[clause]);
@@ -62,8 +62,10 @@ fn a_hint_list_ending_on_a_unit_is_no_conflict() {
 fn a_hint_clause_with_two_unassigned_literals_is_not_unit_at_any_length() {
     // A clause of `len` literals; `i` and `j` are its two unassigned
     // positions (fresh variables), every other position repeats a literal of
-    // the lemma, which the assumption makes false. All pairs, lengths 3..=7.
-    for len in 3..=7usize {
+    // the lemma, which the assumption makes false. All pairs, lengths 3..=12
+    // (a threshold in `look` that only bites past some length is caught by
+    // going well beyond the lengths real producers write).
+    for len in 3..=12usize {
         for i in 0..len {
             for j in i + 1..len {
                 let mut clause = Vec::new();
@@ -90,6 +92,22 @@ fn a_hint_clause_with_two_unassigned_literals_is_not_unit_at_any_length() {
             }
         }
     }
+}
+
+#[test]
+fn a_tautological_hint_clause_is_open_not_unit_not_satisfied() {
+    // (x1 -x1 x2) is a tautology, true in every *total* assignment, but the
+    // checker works on a *partial* one. Under the assumption -x2 the
+    // literals x1 and -x1 are both unassigned and distinct, and x2 is false:
+    // two distinct unassigned literals and none true is `Open`, so the hint
+    // is refused as not unit. (It is not `Satisfied` either: neither x1 nor
+    // -x1 has a value.) Same verdict as for any other clause with two free
+    // literals; nothing special is made of tautologies.
+    let f = "p cnf 2 1\n1 -1 2 0\n";
+    assert_eq!(
+        check(f, "2 2 0 1 0\n"),
+        Err(Rejection::HintNotUnit { line: 1, id: 1 })
+    );
 }
 
 #[test]
@@ -312,7 +330,7 @@ fn mutate(rng: &mut Rng, nv: usize, max_id: u64, lemma: &mut Vec<i32>, hints: &m
             let i = rng.below(lemma.len() as u64) as usize;
             lemma.remove(i);
         }
-        7 if lemma.len() < 5 => lemma.push(rng.lit(nv as u64)),
+        7 if lemma.len() < 8 => lemma.push(rng.lit(nv as u64)),
         8 if !lemma.is_empty() => {
             let i = rng.below(lemma.len() as u64) as usize;
             lemma[i] = -lemma[i];
@@ -333,7 +351,7 @@ fn run_fuzz(seed: u64, trials: u32) -> Tally {
         } else {
             2 + rng.below(3 * nv as u64) as usize
         };
-        let max_len = if dense { 3 } else { 6 };
+        let max_len = if dense { 3 } else { 10 };
         let clauses: Vec<Vec<i32>> = (0..nc)
             .map(|_| {
                 (0..1 + rng.below(max_len))
@@ -378,13 +396,13 @@ fn run_fuzz(seed: u64, trials: u32) -> Tally {
                 db.remove(&victim);
                 continue;
             }
-            // ---- a lemma of 0..=4 literals, preferably one that is RUP
+            // ---- a lemma of 0..=7 literals, preferably one that is RUP
             let id = last_id + 1;
             let want_empty = rng.below(4) == 0;
             let mut lemma: Vec<i32> = if want_empty {
                 vec![]
             } else {
-                (0..1 + rng.below(4)).map(|_| rng.lit(nv as u64)).collect()
+                (0..1 + rng.below(7)).map(|_| rng.lit(nv as u64)).collect()
             };
             let mut hints = find_chain(&mut rng, nv, &db, &lemma).unwrap_or_else(|| {
                 // not RUP: random hints, which must fail
