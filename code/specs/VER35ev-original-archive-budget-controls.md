@@ -164,3 +164,30 @@ test-only delta. Use only owned inert files/archives and the existing explicit
 fixture controls. Full CI and all source/origin/consumer/confinement/F8/F13
 release blockers remain open. No candidate program, private capture, Q source
 factory, native SDK, signing, publication or key enrollment may run.
+
+## Current warehouse verification observations
+
+Fresh local verification passes all 27 allowed fixture groups: ten real-bound
+archive groups and seventeen patch-free original cases, with zero skips. The
+three retained host-patching methods were not executed and are not called clean.
+The production gate, candidate and policy implementations remain exact main.
+The entire policy file is current-main bytes except the single count reduction
+from seven to three; current category caps and upstream removals are preserved.
+
+Eighteen pure ratchet/schema contracts pass. The two changed Python test paths
+retain exactly three known findings and add none; the scoped shrink-only check
+and Ruff pass. Archive helper/parser/pinned-adapter coverage is 197/200
+statements and 99/102 branch edges using the prior definition-span scope;
+including its one covered decorator counts 198/201 statements. This is not
+whole release-gate coverage, source authenticity or a release verdict.
+
+Eight registry shape/wiring contracts pass and all 49 current registry entries
+validate structurally. Only the new ten-group archive-budget command was
+invoked through the runner and passed. Full-view document-shard and lesson
+checks pass at the candidate; sparse-view absence was not counted as a global
+pass. The final documentation-only appendix requires its own full-view check.
+
+No artifact member was extracted or executed. All inputs were owned harmless
+files/archive bytes. Consumer #21286, complete source/effect/origin/compiled
+contexts, runtime confinement, F8/F13 and package qualification remain open;
+these finite regression controls do not authorize signing or publication.
