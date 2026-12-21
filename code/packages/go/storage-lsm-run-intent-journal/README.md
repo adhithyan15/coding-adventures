@@ -11,6 +11,11 @@ does not acquire locks, discover or repair files, remove runs, prove physical
 file identity, or establish Store cleanup authority. Complete readable bytes
 are evidence, not proof that a historical Sync returned success.
 
+The empty capability declaration means this package directly calls no ambient
+host service. `io.ReaderAt` and `SyncWriter` are ordinary caller-supplied Go
+interfaces, not generated or sandbox-sealed capability types; a future host
+adapter must declare and enforce its own grants.
+
 See [DB22zzg9](../../../specs/DB22zzg9-go-lsm-run-intent-durable-journal.md)
 for the bounded format, state transitions, exact read/write work accounting,
 and refusal contract.
