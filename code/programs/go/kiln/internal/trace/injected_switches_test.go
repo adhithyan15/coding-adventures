@@ -19,11 +19,14 @@ import (
 // ambientUses lists the ambient process services f reaches directly: the
 // environment and the standard streams, through os, syscall, log, fmt's Print
 // family, the print and println builtins, or a literal path to a standard
-// stream or the environment.  A dot import of os, syscall or log is flagged
-// outright: its names would be bare identifiers.
+// stream, the terminal, or the environment, command line or descriptors under
+// /proc/self (a traced path compared with "/proc/self/exe" is data, not
+// access).  A dot import of os, syscall or fmt is
+// flagged outright: its names would be bare identifiers.
 //
 // It is a syntactic check of this package's own files.  It does not see a
-// dependency that writes to a stream, nor //go:linkname; KILN04 "Injected
+// wrapper in another package (of this module or a dependency) that reads the
+// environment or writes to a stream, nor //go:linkname; KILN04 "Injected
 // switches" lists those gaps.
 func ambientUses(f *ast.File) []string {
 	banned := map[string]map[string]bool{
@@ -34,6 +37,9 @@ func ambientUses(f *ast.File) []string {
 			"Clearenv": true, "Stdin": true, "Stdout": true, "Stderr": true},
 		"fmt": {"Print": true, "Printf": true, "Println": true},
 	}
+	banned["os"]["Args"] = true
+	banned["syscall"]["Write"] = true // a numeric fd: Write(2, ...)
+	banned["syscall"]["Read"] = true
 	var found []string
 	local := map[string]string{} // local name -> import path
 	for _, imp := range f.Imports {
@@ -45,7 +51,7 @@ func ambientUses(f *ast.File) []string {
 		switch {
 		case path == "log":
 			found = append(found, "import of log (writes to standard error)")
-		case name == "." && (path == "os" || path == "syscall"):
+		case name == "." && banned[path] != nil:
 			found = append(found, "dot import of "+path)
 		}
 		if banned[path] != nil {
@@ -65,7 +71,7 @@ func ambientUses(f *ast.File) []string {
 				found = append(found, "builtin "+id.Name)
 			}
 		case *ast.BasicLit:
-			for _, p := range []string{"/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/fd/", "/proc/self/environ", "/proc/self/fd"} {
+			for _, p := range []string{"/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/fd/", "/dev/tty", "/proc/self/environ", "/proc/self/cmdline", "/proc/self/fd/", "/proc/self/fdinfo/"} {
 				if n.Kind == token.STRING && strings.Contains(n.Value, p) {
 					found = append(found, "literal "+p)
 				}
@@ -106,18 +112,22 @@ func TestTraceReadsNoAmbientProcessState(t *testing.T) {
 // checker): each source below must be flagged, and the clean one must not.
 func TestTheAmbientGuardCatchesEachRoute(t *testing.T) {
 	bad := map[string]string{
-		"os.Getenv":     `import "os"; var v = os.Getenv("KILN_TRACE_DIFF")`,
-		"aliased os":    `import o "os"; var w = o.Stderr`,
-		"dot import os": `import . "os"; var v = Getenv("X")`,
-		"os.LookupEnv":  `import "os"; func f() { os.LookupEnv("X") }`,
-		"os.Environ":    `import "os"; var e = os.Environ()`,
-		"os.NewFile":    `import "os"; var w = os.NewFile(2, "e")`,
-		"syscall":       `import "syscall"; var v, _ = syscall.Getenv("X")`,
-		"log":           `import "log"; func f() { log.Print("x") }`,
-		"fmt.Println":   `import "fmt"; func f() { fmt.Println("x") }`,
-		"builtin print": `func f() { println("x") }`,
-		"/dev/stderr":   `import "os"; var f, _ = os.OpenFile("/dev/stderr", 1, 0)`,
-		"/proc environ": `import "os"; var b, _ = os.ReadFile("/proc/self/environ")`,
+		"os.Getenv":      `import "os"; var v = os.Getenv("KILN_TRACE_DIFF")`,
+		"aliased os":     `import o "os"; var w = o.Stderr`,
+		"dot import os":  `import . "os"; var v = Getenv("X")`,
+		"os.LookupEnv":   `import "os"; func f() { os.LookupEnv("X") }`,
+		"os.Environ":     `import "os"; var e = os.Environ()`,
+		"os.NewFile":     `import "os"; var w = os.NewFile(2, "e")`,
+		"syscall":        `import "syscall"; var v, _ = syscall.Getenv("X")`,
+		"log":            `import "log"; func f() { log.Print("x") }`,
+		"fmt.Println":    `import "fmt"; func f() { fmt.Println("x") }`,
+		"builtin print":  `func f() { println("x") }`,
+		"/dev/stderr":    `import "os"; var f, _ = os.OpenFile("/dev/stderr", 1, 0)`,
+		"/proc environ":  `import "os"; var b, _ = os.ReadFile("/proc/self/environ")`,
+		"dot import fmt": `import . "fmt"; func f() { Println("x") }`,
+		"syscall.Write":  `import "syscall"; func f() { syscall.Write(2, nil) }`,
+		"os.Args":        `import "os"; var a = os.Args`,
+		"/dev/tty":       `import "os"; var f, _ = os.Open("/dev/tty")`,
 	}
 	for name, body := range bad {
 		f, err := parser.ParseFile(token.NewFileSet(), "x.go", "package trace\n"+body+"\n", 0)

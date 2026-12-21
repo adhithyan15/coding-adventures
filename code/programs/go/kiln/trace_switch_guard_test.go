@@ -18,46 +18,98 @@ import (
 // grammar path alone, as it always has.  This guard checks every non-test Go
 // file under kiln.
 
-// traceDebugSetters lists the places in f that set one of those switches.
+// traceImport is where the trace package lives; a file may import it under any
+// name.
+const traceImport = "github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/trace"
+
+// crossCheckAssignOK names the one production file whose assignments to a
+// CrossCheck field are not trace debugging: the census, which has its own
+// CrossCheck summary and injected function.
+const crossCheckAssignOK = "internal/record/census_report.go"
+
+// traceDebugSetters lists the places in f, at path, that set one of those
+// switches.
 //
 // It is syntactic.  The names DiffLog and TraceOptions are unique to these
 // fields in kiln, so any keyed literal or assignment of them counts.
-// CrossCheck is not unique (record's census has a CrossCheck field and
-// summary), so it counts in a trace.Options literal (Options inside package
-// trace), or as an assignment of the constant true.
-func traceDebugSetters(f *ast.File) []string {
+// CrossCheck is not unique, so it counts in a trace.Options literal (under
+// whatever name the file imports the package, Options inside package trace,
+// and an element of a slice, array or map literal of trace.Options whose type
+// is left out), and in ANY assignment to a .CrossCheck field outside
+// crossCheckAssignOK.  A positional trace.Options literal counts too: it could
+// set CrossCheck without naming it.  It does not follow a value through a
+// function or a variable of another type; KILN04 "Injected switches" lists
+// that gap.
+func traceDebugSetters(path string, f *ast.File) []string {
 	var found []string
+	traceName := ""
+	if f.Name.Name == "trace" {
+		traceName = "."
+	}
+	for _, imp := range f.Imports {
+		if strings.Trim(imp.Path.Value, `"`) == traceImport {
+			traceName = "trace"
+			if imp.Name != nil {
+				traceName = imp.Name.Name
+			}
+		}
+	}
 	isTraceOptions := func(e ast.Expr) bool {
 		switch t := e.(type) {
 		case *ast.SelectorExpr:
 			id, ok := t.X.(*ast.Ident)
-			return ok && id.Name == "trace" && t.Sel.Name == "Options"
+			return ok && traceName != "" && traceName != "." && id.Name == traceName && t.Sel.Name == "Options"
 		case *ast.Ident:
-			return f.Name.Name == "trace" && t.Name == "Options"
+			return traceName == "." && t.Name == "Options"
 		}
 		return false
+	}
+	elemIsTraceOptions := func(e ast.Expr) bool {
+		switch t := e.(type) {
+		case *ast.ArrayType:
+			return isTraceOptions(t.Elt)
+		case *ast.MapType:
+			return isTraceOptions(t.Value)
+		}
+		return false
+	}
+	checkLit := func(n *ast.CompositeLit, traceOpts bool) {
+		for _, el := range n.Elts {
+			kv, ok := el.(*ast.KeyValueExpr)
+			if !ok {
+				if traceOpts {
+					found = append(found, "a positional trace.Options literal")
+				}
+				continue
+			}
+			key, ok := kv.Key.(*ast.Ident)
+			if !ok {
+				continue
+			}
+			switch {
+			case key.Name == "DiffLog" || key.Name == "TraceOptions":
+				found = append(found, key.Name+" in a literal")
+			case key.Name == "CrossCheck" && traceOpts:
+				found = append(found, "CrossCheck in a trace.Options literal")
+			}
+		}
 	}
 	ast.Inspect(f, func(n ast.Node) bool {
 		switch n := n.(type) {
 		case *ast.CompositeLit:
-			for _, el := range n.Elts {
-				kv, ok := el.(*ast.KeyValueExpr)
-				if !ok {
-					continue
-				}
-				key, ok := kv.Key.(*ast.Ident)
-				if !ok {
-					continue
-				}
-				switch {
-				case key.Name == "DiffLog" || key.Name == "TraceOptions":
-					found = append(found, key.Name+" in a literal")
-				case key.Name == "CrossCheck" && isTraceOptions(n.Type):
-					found = append(found, "CrossCheck in a trace.Options literal")
+			checkLit(n, isTraceOptions(n.Type))
+			if elemIsTraceOptions(n.Type) {
+				for _, el := range n.Elts {
+					if kv, ok := el.(*ast.KeyValueExpr); ok {
+						el = kv.Value
+					}
+					if inner, ok := el.(*ast.CompositeLit); ok && inner.Type == nil {
+						checkLit(inner, true)
+					}
 				}
 			}
 		case *ast.AssignStmt:
-			for i, lhs := range n.Lhs {
+			for _, lhs := range n.Lhs {
 				sel, ok := lhs.(*ast.SelectorExpr)
 				if !ok {
 					continue
@@ -66,10 +118,8 @@ func traceDebugSetters(f *ast.File) []string {
 				case "DiffLog", "TraceOptions":
 					found = append(found, "assignment to "+sel.Sel.Name)
 				case "CrossCheck":
-					if i < len(n.Rhs) {
-						if id, ok := n.Rhs[i].(*ast.Ident); ok && id.Name == "true" {
-							found = append(found, "assignment of true to CrossCheck")
-						}
+					if filepath.ToSlash(path) != crossCheckAssignOK {
+						found = append(found, "assignment to CrossCheck")
 					}
 				}
 			}
@@ -93,7 +143,7 @@ func TestNoProductionCodeSetsTraceDebugSwitches(t *testing.T) {
 			return err
 		}
 		checked++
-		for _, s := range traceDebugSetters(f) {
+		for _, s := range traceDebugSetters(path, f) {
 			t.Errorf("%s: %s: production code must not switch on trace debugging (#22392)", path, s)
 		}
 		return nil
@@ -109,11 +159,15 @@ func TestNoProductionCodeSetsTraceDebugSwitches(t *testing.T) {
 // Negative controls on the real checker.
 func TestTheTraceSwitchGuardCatchesEachRoute(t *testing.T) {
 	bad := map[string]string{
-		"CrossCheck literal":  `package record; var o = trace.Options{HelperRoot: true, CrossCheck: true}`,
+		"CrossCheck literal":  `package record; import "` + traceImport + `"; var o = trace.Options{HelperRoot: true, CrossCheck: true}`,
 		"inside trace":        `package trace; var o = Options{CrossCheck: true}`,
 		"DiffLog literal":     `package record; var o = trace.Options{DiffLog: os.Stderr}`,
 		"TraceOptions field":  `package kiln; var in = record.ProbeInput{TraceOptions: f}`,
 		"CrossCheck assigned": `package record; func f(o trace.Options) { o.CrossCheck = true }`,
+		"non-constant":        `package record; func f(o trace.Options, on bool) { o.CrossCheck = on }`,
+		"type left out":       `package record; import "` + traceImport + `"; var b = []trace.Options{{CrossCheck: true}}`,
+		"aliased import":      `package record; import tr "` + traceImport + `"; var c = tr.Options{CrossCheck: true}`,
+		"positional":          `package record; import "` + traceImport + `"; var d = trace.Options{trace.Limits{}, false, "", true, nil}`,
 		"DiffLog assigned":    `package record; func f(o trace.Options) { o.DiffLog = w }`,
 		"seam assigned":       `package record; func f(in *ProbeInput) { in.TraceOptions = g }`,
 	}
@@ -122,18 +176,18 @@ func TestTheTraceSwitchGuardCatchesEachRoute(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
 		}
-		if len(traceDebugSetters(f)) == 0 {
+		if len(traceDebugSetters("internal/record/x.go", f)) == 0 {
 			t.Errorf("%s: not flagged", name)
 		}
 	}
 	// The census's own CrossCheck (a summary and an injected function) is not
-	// trace debugging.
+	// trace debugging, in the one file allowed to assign it.
 	clean := `package record; func f(s *Summary, o *CensusOptions) { s.CrossCheck = a.cross; o.CrossCheck = nil; _ = CensusOptions{CrossCheck: g} }`
 	f, err := parser.ParseFile(token.NewFileSet(), "x.go", clean, 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := traceDebugSetters(f); len(got) != 0 {
+	if got := traceDebugSetters(crossCheckAssignOK, f); len(got) != 0 {
 		t.Errorf("the census's CrossCheck was flagged: %v", got)
 	}
 }

@@ -3295,10 +3295,14 @@ and both fuzzers seed it.
 **Injected switches (#22392).** `internal/trace` reads no environment variable
 and writes to no standard stream; a guard test (`go/parser`) fails on any
 `os.Getenv`, `os.LookupEnv`, `os.Environ`, `os.ExpandEnv`, `os.Stdin`,
-`os.Stdout` or `os.Stderr` in its non-test files. It also fails on a dot import
-of `os` or `syscall`, on `syscall`'s environment and standard-stream names, on
-`log`, `fmt.Print*`, `print` and `println`, and on a literal path to a standard
-stream or to `/proc/self/environ`. The two debugging switches
+`os.Stdout` or `os.Stderr` in its non-test files. It also fails on:
+
+- `os.Args` and `os.NewFile`;
+- `syscall`'s environment, standard-stream, `Read` and `Write` names;
+- a dot import of `os`, `syscall` or `fmt`;
+- `log`, `fmt.Print*`, `print` and `println`;
+- a literal path to a standard stream, `/dev/fd/`, `/dev/tty`, or
+  `/proc/self`'s `environ`, `cmdline`, `fd` or `fdinfo`. The two debugging switches
 are inputs:
 
 - `trace.Options.CrossCheck` runs both readers in `ParseOptions` (panicking on a
@@ -3325,10 +3329,18 @@ is started with the variable: the record children's environments are sealed
 without it (D34), and `kiln record prepare` and `kiln record census` run
 without it in CI. So production behaviour is unchanged.
 
-The guard is syntactic and covers this package's own files only. It does not
-see a dependency that writes to a stream (the shared grammar parser can trace
-to standard error, but `strace-parser` does not expose that option), nor
-`//go:linkname`.
+Both guards are syntactic. Known gaps:
+
+- The ambient guard covers only this package's own files. It does not see a
+  wrapper in another package, of this module or a dependency, that reads the
+  environment or writes to a stream. (The shared grammar parser can trace to
+  standard error, but `strace-parser` does not expose that option.)
+- The ambient guard does not see `//go:linkname`.
+- The switch guard does not follow a value through a function or a variable
+  of another type, for example `trace.Options` built by a helper that returns
+  it with `CrossCheck` already set. It flags every assignment to a
+  `.CrossCheck` field except in the census file, which has its own
+  `CrossCheck` summary and function.
 
 **Cross-checking the traces the children wrote (D34).** The soak's coverage of
 real recordings was thin: `KILN_TRACE_DIFF=1` is set for the `go test` process,
