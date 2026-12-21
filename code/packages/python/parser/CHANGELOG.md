@@ -5,6 +5,22 @@ All notable changes to the parser package will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased] — a token source that failed stays failed (#22384)
+
+### Security
+- `LexerTokenSource.peek_at` now puts the lexer back in a `finally`. A
+  lexer that raised while a token was peeked used to leave the lexer at the
+  peeked token, and the next read would have repeated part of the input.
+- After any error (`RecursionError` and `KeyboardInterrupt` included), every
+  later `token_at`, `fill`, `peek_at`, `relex_at` and `undo` raises
+  `TokenSourceError` naming the first error. The first error itself
+  propagates unchanged. The parser never reused a failed source (a lazy
+  parser is single-use and turns a source error into `LexerFailedError`),
+  so this is defence in depth, matching the TypeScript port (#22388).
+- Tests: a raising peek leaves the lexer where it was; every call after an
+  error raises; a `RecursionError` breaks the source too; a healthy source
+  is unaffected. Removing the `finally` or the poisoning fails them.
+
 ## [Unreleased] — F12 phase 2: lex as it parses, re-read on mismatch (#21952)
 
 ### Added

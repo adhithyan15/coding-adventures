@@ -101,6 +101,17 @@ source never mutates an object it was lent, and a lexer cannot make itself
 look unclaimed by overriding attribute access. The table grants nothing; it
 can only refuse. Its one requirement is that the lexer support weak
 references, which every ordinary Python class does.
+
+A source that failed stays failed
+---------------------------------
+
+An error part-way through an operation can leave the lexer, the buffer
+and the overrides out of step: a lexer that raises in the middle of a peek
+would otherwise leave the lexer at the peeked token, and the next read
+would repeat part of the input (the TypeScript port's review, #22384). So
+the first error any public method raises is kept, and every later call
+raises ``TokenSourceError`` naming it. A peek also puts the lexer back in a
+``finally``, so even the failing call leaves it where it was.
 """
 
 from __future__ import annotations
@@ -273,6 +284,9 @@ class LexerTokenSource[S]:
 
     def __init__(self, lexer: ResumableLexer[S], relexable: Iterable[str]) -> None:
         self._lexer = lexer
+        # The first error a public method raised; see "A source that failed
+        # stays failed" above.
+        self._broken: BaseException | None = None
         # Fresh lexers only (see "One lexer, one source" above). The offset
         # is checked first, so a refused lexer is left unclaimed.
         at = self._offset()
@@ -340,13 +354,11 @@ class LexerTokenSource[S]:
     def token_at(self, index: int) -> Token:
         """The token at ``index``, lexing up to it; past the end, the token
         that ended the stream (EOF or LEX_ERROR)."""
-        self.fill(index)
-        return self.tokens[min(index, len(self.tokens) - 1)]
+        return self._guard(self._token_at, index)
 
     def fill(self, index: int) -> None:
         """Lex until the buffer holds ``index`` or the stream has ended."""
-        while len(self.tokens) <= index and self._terminal < 0:
-            self._fill_one()
+        self._guard(self._fill, index)
 
     def peek_at(self, index: int, mode: str) -> Token | None:
         """What ``relex_at(index, mode)`` would produce, changing nothing.
@@ -355,24 +367,67 @@ class LexerTokenSource[S]:
         ``relex_at`` only if it fits, so a reading that does not fit costs
         one token. None if token ``index`` cannot be re-read.
         """
-        self.fill(index)
-        before = self._snapshot_before(index)
-        if before is None:
-            return None
-        # Lex the one token from the state before it, then put the lexer
-        # back where filling left it (checked to be where it should be).
-        self._check_unmoved()
-        resume = self._call(self._lexer.snapshot)
-        resume_at = self._expected
-        self._restore(*before)
-        token = self._lex(index, mode, cache=True)
-        self._restore(resume, resume_at)
-        return token
+        return self._guard(self._peek_at, index, mode)
 
     def relex_at(self, index: int, mode: str) -> RelexUndo | None:
         """Read token ``index`` again in ``mode``; later tokens refill
         lazily. None if it cannot be re-read."""
-        self.fill(index)
+        return self._guard(self._relex_at, index, mode)
+
+    def undo(self, record: RelexUndo) -> None:
+        """Undo a ``relex_at``. Records must be undone newest first."""
+        self._guard(self._undo, record)
+
+    # -- internals -------------------------------------------------------------
+
+    def _guard[R](self, operation: Callable[..., R], *args: object) -> R:
+        """Run one public operation. After any error the source is broken
+        for good: every later call raises ``TokenSourceError`` naming the
+        first error.
+
+        Every exception counts, ``RecursionError`` and ``KeyboardInterrupt``
+        included: any of them can stop an operation half done. The first
+        one itself propagates unchanged.
+        """
+        if self._broken is not None:
+            first = self._broken
+            raise TokenSourceError(
+                "the token source failed earlier and cannot be used again "
+                f"({type(first).__name__}: {first})"
+            ) from first
+        try:
+            return operation(*args)
+        except BaseException as exc:
+            self._broken = exc
+            raise
+
+    def _token_at(self, index: int) -> Token:
+        self._fill(index)
+        return self.tokens[min(index, len(self.tokens) - 1)]
+
+    def _fill(self, index: int) -> None:
+        while len(self.tokens) <= index and self._terminal < 0:
+            self._fill_one()
+
+    def _peek_at(self, index: int, mode: str) -> Token | None:
+        self._fill(index)
+        before = self._snapshot_before(index)
+        if before is None:
+            return None
+        # Lex the one token from the state before it, then put the lexer
+        # back where filling left it (checked to be where it should be),
+        # even if lexing raised.
+        self._check_unmoved()
+        resume = self._call(self._lexer.snapshot)
+        resume_at = self._expected
+        self._restore(*before)
+        try:
+            return self._lex(index, mode, cache=True)
+        finally:
+            self._restore(resume, resume_at)
+
+    def _relex_at(self, index: int, mode: str) -> RelexUndo | None:
+        self._fill(index)
         if self._snapshot_before(index) is None:
             return None
         saved = self._cut_overrides_from(index)
@@ -381,19 +436,16 @@ class LexerTokenSource[S]:
         self._override_at.append(index)
         self._override_mode.append(mode)
         self._truncate(index)
-        self.fill(index)
+        self._fill(index)
         return RelexUndo(index=index, saved=saved)
 
-    def undo(self, record: RelexUndo) -> None:
-        """Undo a ``relex_at``. Records must be undone newest first."""
+    def _undo(self, record: RelexUndo) -> None:
         self._cut_overrides_from(record.index)
         self._work += len(record.saved)
         for at, mode in record.saved:
             self._override_at.append(at)
             self._override_mode.append(mode)
         self._truncate(record.index)
-
-    # -- internals -------------------------------------------------------------
 
     @staticmethod
     def _call[R](fn: Callable[..., R], *args: object) -> R:
@@ -528,7 +580,7 @@ class LexerTokenSource[S]:
         """Rewind to the state before token ``index`` and drop the tokens
         from there on. Readings at ``index`` stay valid; those past it do
         not."""
-        self.fill(index)
+        self._fill(index)
         before = self._snapshot_before(index)
         if before is None:  # pragma: no cover - only via a broken invariant
             raise TokenSourceError("relex: no lexer state before the token")
