@@ -47,12 +47,13 @@ import (
 	"bytes"
 	"fmt"
 	"os"
-	"os/exec"
 	"path"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strings"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/build-tool/internal/gitexec"
 )
 
 var (
@@ -226,7 +227,7 @@ func MetadataExecutionReferences(name, text string) []string {
 // metadata-class location as code (see the table at the top of this file).
 // It is a best-effort tripwire, not a security boundary (see above).
 func ValidateNoExecutedMetadata(repoRoot string) error {
-	cmd := exec.Command("git", "-C", repoRoot, "ls-files", "-z", "--", "code")
+	cmd := gitexec.Command(repoRoot, "ls-files", "-z", "--", "code")
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	output, err := cmd.Output()

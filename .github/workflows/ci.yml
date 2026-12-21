@@ -245,6 +245,25 @@ jobs:
           echo "base=$BASE" >> "$GITHUB_OUTPUT"
           echo "Diff base: $BASE"
 
+      # The build tool never fetches (issue #21793): its git runs with
+      # GIT_NO_LAZY_FETCH=1 and no allowed transport, because a fetch's
+      # destination and https session are steered by repository config. This
+      # checkout is a blob:none partial clone, so fetch here, under the
+      # workflow's own authority, the blobs the build tool's patch diffs read:
+      # ci.yml (toolchain selection) and BUILD fronts (the platform-marker -G
+      # pass). Missing blobs never cause a missed build: the build tool then
+      # selects every toolchain / treats every changed BUILD as ordinary,
+      # which only costs runner time.
+      - name: Prefetch blobs for the build tool's diffs
+        shell: bash
+        env:
+          DIFF_BASE: ${{ steps.diff-base.outputs.base }}
+        run: |
+          paths=(-- .github/workflows/ci.yml ':(glob)**/BUILD*')
+          git diff --no-ext-diff --no-textconv --stat "$DIFF_BASE...HEAD" "${paths[@]}" >/dev/null ||
+            git diff --no-ext-diff --no-textconv --stat "$DIFF_BASE" HEAD "${paths[@]}" >/dev/null ||
+            echo "::warning::could not prefetch diff blobs; the build tool will fall back to a wider build"
+
       # full_build selects the forced, sharded full build (15 shards).
       # It runs periodically on a schedule (every 6 hours) or via workflow_dispatch,
       # or when a pull request carries the `ci-full-build` label.
@@ -550,6 +569,7 @@ jobs:
           NEEDS_ELIXIR: ${{ steps.toolchains.outputs.needs_elixir }}
           NEEDS_RUST: ${{ steps.toolchains.outputs.needs_rust }}
           NEEDS_OCAML: ${{ steps.toolchains.outputs.needs_ocaml }}
+          NEEDS_DOTNET: ${{ steps.toolchains.outputs.needs_dotnet }}
           NEEDS_LANG_WINDOWS: ${{ steps.lang-windows.outputs.required }}
           NEEDS_VENTURE_WINDOWS: ${{ steps.venture-windows.outputs.required }}
           NEEDS_MOSAIC_XAML_WINDOWS: ${{ steps.mosaic-xaml-windows.outputs.required }}
@@ -5777,6 +5797,25 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: build-plan
+
+      - name: Detect Board VM C# package SDK requirement
+        id: board-vm-csharp-sdk
+        shell: bash
+        run: |
+          set -euo pipefail
+          case "$RUNNER_OS" in
+            Linux) goos=linux ;;
+            macOS) goos=darwin ;;
+            Windows) goos=windows ;;
+            *) echo "unsupported runner OS: $RUNNER_OS" >&2; exit 2 ;;
+          esac
+          python3 code/scripts/board_vm_csharp_sdk_selector.py build-plan.json --goos "$goos" >> "$GITHUB_OUTPUT"
+
+      - name: Set up .NET 10 for the Board VM C# package
+        if: steps.board-vm-csharp-sdk.outputs.required == 'true'
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.404"
 
       # The reader observer is a default-off, development-only lean-kernel
       # feature. Windows Rust-only PR builds are intentionally skipped, so run

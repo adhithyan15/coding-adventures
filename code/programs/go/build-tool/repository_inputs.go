@@ -134,6 +134,19 @@ var (
 	ctCompareCorpusPaths              = []string{"code/specs/fixtures/ct-compare-v1/cases.json"}
 	boardVMProtocolVectorsPath        = "code/fixtures/board-vm/protocol/v1/frames.tsv"
 	boardVMProtocolReferencePath      = "code/fixtures/board-vm/protocol/v1/reference.py"
+	boardVMCSharpBVM13Path            = "code/specs/BVM13-csharp-board-vm-protocol-foundation.md"
+	boardVMCSharpBVM01Path            = "code/specs/BVM01-board-vm-protocol.md"
+	boardVMCSharpBVM09Path            = "code/specs/BVM09-board-vm-protocol-conformance-corpus.md"
+	boardVMCSharpTestBootstrapProject = "code/packages/csharp/test-bootstrap/CodingAdventures.TestBootstrap.csproj"
+	boardVMCSharpSdkSelectorPath      = "code/scripts/board_vm_csharp_sdk_selector.py"
+	boardVMCSharpSdkSelectorTestsPath = "code/scripts/tests/test_board_vm_csharp_sdk_selector.py"
+	boardVMCSharpWorkflowPath         = ".github/workflows/ci.yml"
+	boardVMCSharpSourceGlobs          = []string{
+		"code/packages/csharp/test-bootstrap/**/*.cs",
+		"code/packages/csharp/test-bootstrap/**/*.cS",
+		"code/packages/csharp/test-bootstrap/**/*.Cs",
+		"code/packages/csharp/test-bootstrap/**/*.CS",
+	}
 	boardVMBluetoothWriteControlPaths = []string{
 		".cargo/config.toml",
 		"code/packages/rust/.cargo/config.toml",
@@ -1111,6 +1124,14 @@ var repositoryInputConsumers = []repositoryInputConsumer{
 		matches:   isBoardVMProtocolCorpusInput,
 		paths:     boardVMProtocolEvidencePaths,
 		treePaths: boardVMProtocolEvidenceTreePaths,
+	},
+	{
+		name:     "csharp/board-vm-protocol",
+		language: "csharp",
+		inputs:   "the BVM01/BVM09/BVM13 authority, live fixture/oracle, and shared C# TAP test-bootstrap source",
+		matches:  isCSharpBoardVMProtocolInput,
+		paths:    csharpBoardVMProtocolStaticInputPaths(),
+		globs:    boardVMCSharpSourceGlobs,
 	},
 	{
 		name: "rust/board-vm-bluetooth", language: "rust",
@@ -3530,8 +3551,61 @@ func isBoardVMProtocolCorpusInput(changed string) bool {
 	return false
 }
 
+func csharpBoardVMProtocolStaticInputPaths() []string {
+	return []string{
+		boardVMCSharpBVM13Path,
+		boardVMCSharpBVM01Path,
+		boardVMCSharpBVM09Path,
+		boardVMCSharpTestBootstrapProject,
+		boardVMCSharpSdkSelectorPath,
+		boardVMCSharpSdkSelectorTestsPath,
+		boardVMCSharpWorkflowPath,
+		boardVMProtocolVectorsPath,
+		boardVMProtocolReferencePath,
+	}
+}
+
 func isBoardVMProtocolVectorsInput(changed string) bool {
 	return changed == boardVMProtocolVectorsPath || changed == boardVMProtocolReferencePath
+}
+
+func isCSharpBoardVMProtocolInput(changed string) bool {
+	for _, path := range csharpBoardVMProtocolStaticInputPaths() {
+		if changed == path {
+			return true
+		}
+	}
+	return isCSharpTestBootstrapSource(changed)
+}
+
+func isCSharpTestBootstrapSource(changed string) bool {
+	const prefix = "code/packages/csharp/test-bootstrap/"
+	if !strings.HasPrefix(changed, prefix) || strings.Contains(changed, `\`) || path.Clean(changed) != changed {
+		return false
+	}
+	relative := strings.TrimPrefix(changed, prefix)
+	parts := strings.Split(relative, "/")
+	if len(parts) == 0 || parts[0] == "" {
+		return false
+	}
+	for _, component := range parts[:len(parts)-1] {
+		if strings.HasPrefix(component, ".") {
+			return false
+		}
+	}
+	rootName := parts[0]
+	var asciiLower strings.Builder
+	for _, r := range rootName {
+		if r >= 'A' && r <= 'Z' {
+			r += 'a' - 'A'
+		}
+		asciiLower.WriteRune(r)
+	}
+	if asciiLower.String() == "tests" || asciiLower.String() == "cli" || asciiLower.String() == "bin" || asciiLower.String() == "obj" {
+		return false
+	}
+	return strings.HasSuffix(relative, ".cs") || strings.HasSuffix(relative, ".cS") ||
+		strings.HasSuffix(relative, ".Cs") || strings.HasSuffix(relative, ".CS")
 }
 
 func isBoardVMBluetoothWriteControlInput(changed string) bool {
@@ -3795,6 +3869,8 @@ func repositoryInputsForPackage(packageName string) []string {
 		return append([]string(nil), boardVMIREvidencePaths...)
 	case "rust/board-vm-protocol":
 		return append([]string(nil), boardVMProtocolEvidencePaths...)
+	case "csharp/board-vm-protocol":
+		return csharpBoardVMProtocolStaticInputPaths()
 	case "typescript/board-vm-client":
 		return []string{
 			boardVMProtocolVectorsPath,
