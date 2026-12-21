@@ -1,0 +1,11 @@
+{
+  "archive_sha256": "e1e0f2fbdc2bf064025e1338d30af3e32bbff0dffc267e98a64a4a5761707814",
+  "archive_bytes": 5442004,
+  "producer_sha256": "605c3120454a658356077b76b3298b065c93330c39d2e5fee71cd85ab5c2da99",
+  "captured_summary_sha256": "6ce1e8776b1bb32641bc11c38418fe4ec3da4be34ba572fd5616d7c7e17decec",
+  "exit_code": 0,
+  "stdout": "{\"replayed\": true, \"model_calls\": 0, \"neural_runtime_loaded\": false, \"manifest_sha256\": \"bafc4adf7343331322593c30c9fcdece114e67509fc4689579acf93c3ca4e882\", \"programs\": 47, \"upstream_interpretation_rechecked\": true, \"clinical_validation\": false}\n",
+  "stderr": "",
+  "runtime_pins_verified": 74,
+  "clinical_validation": false
+}

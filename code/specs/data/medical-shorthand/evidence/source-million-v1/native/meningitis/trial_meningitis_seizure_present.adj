@@ -1,0 +1,7 @@
+import "cas/objects/b587cfc1579500f5c4393b0d86d1588e3c7adc963d4d97287827c0e6ee5319a0"
+observe csf_glucose(low)
+    quote "CSF gluc low" at 19 snapshot "21dd350bcb2cb4e9b102ff701f71af6221164cfcb3b9ea76ea61f04b13b538fa" source "Interpreted local source, unconfirmed" trust inferred
+observe csf_gram_stain(positive)
+    quote "CSF GS pos" at 7 snapshot "21dd350bcb2cb4e9b102ff701f71af6221164cfcb3b9ea76ea61f04b13b538fa" source "Interpreted local source, unconfirmed" trust inferred
+observe seizure(present)
+    quote "Counterfactual only: seizure(present)" at 0 snapshot "1c8638efe3f165cb343f93c89fd76cde295795d91814c2ae32816f76909273e5" source "Hypothetical branch, not patient evidence" trust inferred

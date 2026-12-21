@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Preserve the completed million-note CPU run, selected checkpoint, raw/grounded
+  and optional test results, failure diagnostics and frozen native/offline replay.
 - Capture licensed context/format sources and approved PMC TRAIN wording with
   attribution, license evidence and exact source roles/byte anchors.
 - Add controlled narrative/chart forms, case variants, contrastive scope/time/
