@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- `reconcile_once` reports undecodable registry records (D18R R2a, #12137): a
+  failed entry with a null `status`, and for an unusable key a failed entry with
+  a null `host_name`.
 - Add independently session-authorized `wire_host_pipeline` and
   `unwire_host_pipeline` operations plus typed client calls.
 - Bind topology approval context to the authenticated requester identity and
