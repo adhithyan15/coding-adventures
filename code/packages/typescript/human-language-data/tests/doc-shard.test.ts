@@ -144,6 +144,17 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/packages/rust/chief-of-staff-daemon-runtime/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-daemon-secret-file/CHANGELOG.md": 8,
   "code/packages/rust/chief-of-staff-daemon-service-files/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-hardware-key-approval/CHANGELOG.md": 7,
+  "code/packages/rust/chief-of-staff-macos-sandbox/CHANGELOG.md": 0,
+  "code/packages/rust/chief-of-staff-notification-approval/CHANGELOG.md": 7,
+  "code/packages/rust/chief-of-staff-pipeline-bindings/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-process-hardening/CHANGELOG.md": 1,
+  "code/packages/rust/chief-of-staff-secure-host-channel/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-skill-package/CHANGELOG.md": 3,
+  "code/packages/rust/chief-of-staff-skill-runtime/CHANGELOG.md": 5,
+  "code/packages/rust/chief-of-staff-trust-checker/CHANGELOG.md": 6,
+  "code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md": 8,
+  "code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md": 5,
 };
 const DUCTUS_PLAN: DocShardPlan = {
   path: DUCTUS_CHANGELOG,

@@ -225,6 +225,36 @@ build_output.txt
 /code/packages/rust/chief-of-staff-daemon-secret-file/CHANGELOG.md
 /code/packages/rust/chief-of-staff-daemon-service-files/CHANGELOG.md
 /code/packages/rust/chief-of-staff-daemon/CHANGELOG.md
+/code/packages/rust/chief-of-staff-hardware-key-approval/CHANGELOG.md
+/code/packages/rust/chief-of-staff-host-control-protocol/CHANGELOG.md
+/code/packages/rust/chief-of-staff-host-data-plane/CHANGELOG.md
+/code/packages/rust/chief-of-staff-host-runtime/CHANGELOG.md
+/code/packages/rust/chief-of-staff-host/CHANGELOG.md
+/code/packages/rust/chief-of-staff-linux-sandbox/CHANGELOG.md
+/code/packages/rust/chief-of-staff-macos-sandbox/CHANGELOG.md
+/code/packages/rust/chief-of-staff-net-fetch/CHANGELOG.md
+/code/packages/rust/chief-of-staff-notification-approval/CHANGELOG.md
+/code/packages/rust/chief-of-staff-orchestrator-core/CHANGELOG.md
+/code/packages/rust/chief-of-staff-pipeline-bindings/CHANGELOG.md
+/code/packages/rust/chief-of-staff-process-hardening/CHANGELOG.md
+/code/packages/rust/chief-of-staff-process-supervisor/CHANGELOG.md
+/code/packages/rust/chief-of-staff-secure-host-channel/CHANGELOG.md
+/code/packages/rust/chief-of-staff-service-reconciler/CHANGELOG.md
+/code/packages/rust/chief-of-staff-service-registry/CHANGELOG.md
+/code/packages/rust/chief-of-staff-skill-package/CHANGELOG.md
+/code/packages/rust/chief-of-staff-skill-parser/CHANGELOG.md
+/code/packages/rust/chief-of-staff-skill-runtime/CHANGELOG.md
+/code/packages/rust/chief-of-staff-smart-home-tools/CHANGELOG.md
+/code/packages/rust/chief-of-staff-spawn-isolation/CHANGELOG.md
+/code/packages/rust/chief-of-staff-tool-api/CHANGELOG.md
+/code/packages/rust/chief-of-staff-tool-audit-store/CHANGELOG.md
+/code/packages/rust/chief-of-staff-trust-checker/CHANGELOG.md
+/code/packages/rust/chief-of-staff-vault-dispatch/CHANGELOG.md
+/code/packages/rust/chief-of-staff-vault-runtime/CHANGELOG.md
+/code/packages/rust/chief-of-staff-vault-secret-store/CHANGELOG.md
+/code/packages/rust/chief-of-staff-windows-sandbox/CHANGELOG.md
+/code/packages/rust/vault-leases/CHANGELOG.md
+/code/packages/rust/vault-sealed-store/CHANGELOG.md
 # The monorepo changelog. `CHANGELOG.d/_meta.md` at the repository root is now
 # its entry point, the same rule the repo standard already applies to packages.
 /CHANGELOG.md

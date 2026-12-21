@@ -1,0 +1,1 @@
+- Generate typed agent manifests and deterministic JSON.
