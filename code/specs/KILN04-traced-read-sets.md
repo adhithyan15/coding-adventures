@@ -3241,9 +3241,11 @@ Old and new run side by side under a differential `crossCheck` hook, so every
 existing test runs both parsers and compares the `Trace`, `Reason` and `Line`.
 Beyond that: a pass-1 record diff, `FuzzParseDiff` and `FuzzLineDiff` with a
 committed corpus (at least 30 minutes locally per PR, nightly in CI), and
-`KILN_TRACE_DIFF=1` in the kiln-sandbox job, which cross-checks real traces and
-panics on a mismatch after printing a bounded, sanitised window of the lines
-around it to the job log. No artifact is uploaded (the traces hold paths a pull
+`KILN_TRACE_DIFF=1` in the kiln-sandbox job, under which the tests cross-check
+real traces and panic on a mismatch after printing a bounded, sanitised window
+of the lines around it to the job log (the tests read the variable and pass the
+switch in; `internal/trace` reads no environment, see "Injected switches"
+below). No artifact is uploaded (the traces hold paths a pull
 request chose, so the only thing kept is that window, in the log).
 
 **The refusal diagnostic (D32).** A kiln-sandbox run once refused a real trace
@@ -3289,6 +3291,27 @@ multithreaded program execing has the race. It needs a matching pending
 code 0, an absolute path, the owner resuming `= 0`, and (pass 2) the same thread
 group; every miss is the old `unresumed-call`. The captured trace is a test,
 and both fuzzers seed it.
+
+**Injected switches (#22392).** `internal/trace` reads no environment variable
+and writes to no standard stream; a guard test (`go/parser`) fails on any
+`os.Getenv`, `os.LookupEnv`, `os.Environ`, `os.ExpandEnv`, `os.Stdin`,
+`os.Stdout` or `os.Stderr` in its non-test files. The two debugging switches
+are inputs:
+
+- `trace.Options.CrossCheck` runs both readers in `ParseOptions` (panicking on a
+  mismatch, as before), and `trace.Options.DiffLog` is where the mismatch and
+  its window are written first. A nil `DiffLog` prints nothing; the library
+  never falls back to standard error.
+- `trace.Diagnose(data, helperRoot, window)` adds the window only when `window`
+  is true.
+
+The kiln-sandbox tests are the boundary: they read `KILN_TRACE_DIFF` and pass
+`CrossCheck`, `DiffLog` (standard error) and `window` in, so the job log shows
+what it showed before. No production caller sets them: the only production
+parse runs in the classify child, whose environment never carries the variable
+(D34), so production behaviour is unchanged. Before this, the package turned
+the cross-check on in an `init` that read the variable, and every parse in a
+process that had it was cross-checked.
 
 **Cross-checking the traces the children wrote (D34).** The soak's coverage of
 real recordings was thin: `KILN_TRACE_DIFF=1` is set for the `go test` process,
