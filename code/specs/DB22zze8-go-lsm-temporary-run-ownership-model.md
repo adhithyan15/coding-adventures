@@ -59,8 +59,10 @@
    observation atomically. `Snapshot` returns a detached copy sorted by RunID
    and contains at most `MaxRecords` entries. Cleanup observations do not
    allocate identity records and are not counted against `MaxRecords`. The
-   model stores no transcript and has no replay helper; each observation has
-   constant work, while the caller bounds transcript length and replay work.
+   model stores no transcript and has no replay helper; each transition has
+   constant logical state work, with amortized map-growth cost. Snapshot
+   copying and sorting take O(n log n) time and O(n) detached storage for n
+   admitted records. The caller bounds transcript length and replay work.
 
 6. **Transition rules.**
 
@@ -82,8 +84,10 @@
    include interrupted or omitted creation evidence, explicit Unknown and
    NoEffect outcomes, missing and incomplete cleanup acknowledgments, refusal
    followed by retry, stale/repeated cleanup evidence, same IDs across
-   namespace tokens, and capacity/gap refusal. Tests establish only behavior
-   of the in-memory model and supplied event values.
+   namespace tokens, and capacity/gap refusal. `Created` records and snapshots
+   are evidence only, never a safe-to-delete set. Original-input retirement
+   remains caller policy; the model never mutates or retires IDs. Tests
+   establish only behavior of the in-memory model and supplied event values.
 
 8. **Not qualified here.** Durable journal encoding and replay, crash-safe
    append and acknowledgment ordering, held-directory identity binding,
