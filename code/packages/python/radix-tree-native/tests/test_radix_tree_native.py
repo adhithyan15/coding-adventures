@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
+
 from radix_tree_native import RadixTree
 
 
@@ -36,3 +38,14 @@ def test_to_dict_and_empty_key() -> None:
     assert tree.search("") == "root"
     assert tree.to_dict() == {"": "root", "alpha": 1, "beta": None}
     assert "" in tree
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test in this module into ``suite``."""
+    register_namespace(suite, "radix-tree-native", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

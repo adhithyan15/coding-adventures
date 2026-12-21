@@ -1,6 +1,6 @@
 """Edge-case and coverage tests for the CDC 6600 simulator."""
 
-import pytest
+from coding_adventures_test_bootstrap import raises
 
 from cdc6600_simulator import HALT, CDC6600Simulator, long_instr, short_instr
 from cdc6600_simulator.simulator import (
@@ -164,14 +164,14 @@ def test_stx_out_of_bounds():
 def test_frozen_state_x_immutable():
     sim = CDC6600Simulator()
     s = sim.get_state()
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         s.x = (99,) * 8  # type: ignore[misc]
 
 
 def test_frozen_state_p_immutable():
     sim = CDC6600Simulator()
     s = sim.get_state()
-    with pytest.raises((AttributeError, TypeError)):
+    with raises((AttributeError, TypeError)):
         s.p = 999  # type: ignore[misc]
 
 
