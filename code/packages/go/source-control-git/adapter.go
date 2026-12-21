@@ -40,8 +40,17 @@
 //
 //	git <the same global options> merge-base --end-of-options FROM TO
 //
-// and only if git says "no merge base" (exit status 1, no output) does it run
-// the direct comparison
+// and only if git says "no merge base" (exit status 1, no output, nothing on
+// standard error) does it go on. That answer alone is not proof: before git
+// 2.45, merge-base that cannot read a commit it walks prints "error: Could
+// not read …" and also exits 1, as if the histories were unrelated. So the
+// adapter next proves that both histories can be read to their roots,
+//
+//	git <the same global options> rev-list --count --end-of-options FROM TO --
+//
+// which must exit 0, print only a count and say nothing on standard error
+// (a missing commit makes it exit 128: "Failed to traverse parents"). Only
+// then does it run the direct comparison
 //
 //	git <the same global options> diff <the same diff options>
 //	    --end-of-options FROM TO --
@@ -82,23 +91,35 @@ type Command struct {
 	MaxStdoutBytes int      // fail rather than return more than this
 }
 
-// Step names which of the adapter's two questions a Command asks. A real
+// Step names which of the adapter's questions a Command asks. A real
 // Runner runs every Command the same way and can ignore it; a scripted
 // Runner (gittest) uses it to pick an answer.
 type Step uint8
 
 const (
-	StepNone         Step = iota // never set on a Command the adapter makes
-	StepShallowCheck             // is the repository shallow? (runs first)
-	StepDiff                     // which paths changed since the shared point?
-	StepSharedPoint              // after a failed diff: do the revisions share a point?
-	StepDirectDiff               // when they share none: which paths differ from From?
+	StepNone            Step = iota // never set on a Command the adapter makes
+	StepShallowCheck                // is the repository shallow? (runs first)
+	StepDiff                        // which paths changed since the shared point?
+	StepSharedPoint                 // after a failed diff: do the revisions share a point?
+	StepDirectDiff                  // when they share none: which paths differ from From?
+	StepReadableHistory             // before the direct diff: can both histories be read?
 )
 
 // Result is what a finished process produced.
+//
+// Stdout is returned whatever the exit status (still bounded by
+// MaxStdoutBytes): the adapter checks that a "no merge base" answer printed
+// nothing, and a Runner that dropped the output of a failed run would make
+// that check pass vacuously.
+//
+// Quiet reports that the Runner watched the process's standard error and saw
+// nothing written to it. A Runner that does not watch must leave it false;
+// the adapter then never treats an answer as proof that two histories are
+// unrelated, and falls back instead.
 type Result struct {
 	Stdout   []byte
 	ExitCode int
+	Quiet    bool
 }
 
 // Runner starts a process and waits for it, honouring ctx. It must not
@@ -160,22 +181,34 @@ func (g Git) Changes(ctx context.Context, q sc.Query) (sc.ChangeSet, error) {
 	return set, nil
 }
 
-// whenUnrelated runs after the diff exited non-zero. If git confirms that
-// the two revisions share no point in history, it answers with the direct
+// whenUnrelated runs after the diff exited non-zero. If git shows that the
+// two revisions share no point in history, it answers with the direct
 // comparison; otherwise it returns diffErr unchanged.
 //
-//	merge-base answer          what Changes returns
-//	exit 1, no output          the direct diff's answer (or its failure)
-//	exit 0 (a shared point)    diffErr: the diff failed for another reason
-//	exit 128, a run failure,   diffErr: nothing shows the histories are
-//	output with exit 1, …      unrelated, so nothing is retried
+//	merge-base              rev-list --count          what Changes returns
+//	exit 1, no output,      exit 0, a count, quiet    the direct diff's answer
+//	quiet                                             (or its failure)
+//	exit 1, no output,      exit 128 (a commit        diffErr: a commit could
+//	quiet                   cannot be read), noise,   not be read, so "no merge
+//	                        anything but a count      base" proves nothing
+//	exit 0 (a shared point) not run                   diffErr
+//	exit 128, a run         not run                   diffErr: nothing shows
+//	failure, output, noise                            the histories unrelated
 func (g Git) whenUnrelated(ctx context.Context, q sc.Query, diffErr error) ([]byte, error) {
 	probe, err := g.SharedPointCheck(q)
 	if err != nil {
 		return nil, diffErr
 	}
 	res, err := g.runRaw(ctx, probe)
-	if err != nil || res.ExitCode != noSharedPointExit || len(res.Stdout) != 0 {
+	if err != nil || res.ExitCode != noSharedPointExit || len(res.Stdout) != 0 || !res.Quiet {
+		return nil, diffErr
+	}
+	walk, err := g.HistoryCheck(q)
+	if err != nil {
+		return nil, diffErr
+	}
+	res, err = g.runRaw(ctx, walk)
+	if err != nil || res.ExitCode != 0 || !res.Quiet || !isCount(res.Stdout) {
 		return nil, diffErr
 	}
 	direct, err := g.DirectCommand(q)
@@ -183,6 +216,20 @@ func (g Git) whenUnrelated(ctx context.Context, q sc.Query, diffErr error) ([]by
 		return nil, err
 	}
 	return g.run(ctx, direct)
+}
+
+// isCount reports whether out is exactly what rev-list --count prints: one
+// or more decimal digits and a newline.
+func isCount(out []byte) bool {
+	if len(out) < 2 || out[len(out)-1] != '\n' {
+		return false
+	}
+	for _, c := range out[:len(out)-1] {
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	return true
 }
 
 // isNonZeroExit reports whether err is the adapter's own report that git
@@ -250,6 +297,21 @@ func (g Git) SharedPointCheck(q sc.Query) (Command, error) {
 	cmd.Args = append(cmd.Args, sharedPointArgs...)
 	cmd.Args = append(cmd.Args, from, to)
 	cmd.MaxStdoutBytes = sharedPointMaxStdout
+	return cmd, nil
+}
+
+// HistoryCheck returns the exact command Changes runs after git has said
+// that q's revisions share no point, to prove that both histories can be
+// read to their roots before the direct diff is trusted.
+func (g Git) HistoryCheck(q sc.Query) (Command, error) {
+	cmd, from, to, err := g.queryCommand(StepReadableHistory, q)
+	if err != nil {
+		return Command{}, err
+	}
+	cmd.Args = append(cmd.Args, historyArgs...)
+	cmd.Args = append(cmd.Args, from, to)
+	cmd.Args = append(cmd.Args, historyArgsAfter...)
+	cmd.MaxStdoutBytes = historyMaxStdout
 	return cmd, nil
 }
 

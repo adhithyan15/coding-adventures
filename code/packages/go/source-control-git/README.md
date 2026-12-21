@@ -28,12 +28,17 @@ the cut can make committed changes vanish from `FROM...TO`. A CI checkout
 with a fetch depth is shallow too, so fetch full history to get a diff.
 
 If the diff fails, the adapter checks whether the two revisions share any
-history at all, with `git merge-base --end-of-options FROM TO`. Only when
-git answers "no merge base" (exit 1, no output) does it compare the two
-directly, with the same diff options and `--end-of-options FROM TO --`. The
-port's question is "what changed since the point the two share?", and two
-unrelated histories share no point but From itself. Any other answer keeps
-the diff's own failure.
+history at all, with `git merge-base --end-of-options FROM TO`. Git
+answers "no merge base" with exit 1, no output and nothing on standard
+error. That alone is not proof: before git 2.45, merge-base that cannot
+read a commit gives the same answer (after an `error: Could not read`). So
+the adapter then walks both histories with
+`git rev-list --count --end-of-options FROM TO --`, which exits 128 on a
+missing commit. Only when that walk exits 0, quietly, with a bare count,
+does it compare the two directly, with the same diff options and
+`--end-of-options FROM TO --`. The port's question is "what changed since
+the point the two share?", and two unrelated histories share no point but
+From itself. Any other answer keeps the diff's own failure.
 
 It then translates git's statuses into the port's three neutral kinds:
 
@@ -51,8 +56,11 @@ It then translates git's statuses into the port's three neutral kinds:
 
 The adapter builds a `Command`, and a `Runner` that you inject runs it. The
 Runner must run the program exactly as given: same directory, complete
-environment, nothing inherited, and output bounded. `gittest.Runner` scripts
-git's output for tests.
+environment, nothing inherited, and output bounded. It returns the output
+whatever the exit status, and sets `Result.Quiet` only when it watched
+standard error and git wrote nothing there (a Runner that does not watch
+leaves it false, and unrelated histories then fall back instead of being
+answered). `gittest.Runner` scripts git's output for tests.
 
 ```go
 provider := gitadapter.Git{

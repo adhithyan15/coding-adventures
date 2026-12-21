@@ -5,17 +5,20 @@ package gitadapter_test
 // The port asks for the changes on To since the point it shares with From
 // (KILN19 §3). Two revisions with no common ancestor share no point, git
 // refuses FROM...TO, and the adapter then compares To with From directly,
-// as the port does for a store without ancestry. These tests pin three
+// as the port does for a store without ancestry. These tests pin four
 // things:
 //
-//  1. the exact commands of the two extra steps, hardened exactly like the
-//     diff;
-//  2. that only git's exact "no merge base" answer leads to the direct
-//     comparison; every other answer keeps the original failure, so the port
-//     still falls back to "everything changed";
+//  1. the exact commands of the three extra steps, hardened exactly like
+//     the diff;
+//  2. that only git's exact, quiet "no merge base" answer, followed by a
+//     clean walk of both histories, leads to the direct comparison; every
+//     other answer keeps the original failure, so the port still falls back
+//     to "everything changed";
 //  3. on a real repository, that an orphan base is answered (the negative
 //     control: git's own FROM...TO fails there) and that an unknown base is
-//     still refused.
+//     still refused;
+//  4. on a real repository with a commit that cannot be read, where git
+//     before 2.45 says "no merge base", that the adapter still refuses.
 
 import (
 	"context"
@@ -46,10 +49,13 @@ func TestUnrelatedHistoriesRunTheDirectDiff(t *testing.T) {
 		t.Fatalf("changes = %v", set.Changes())
 	}
 	cmds := r.Commands()
-	if len(cmds) != 4 {
-		t.Fatalf("commands = %d, want shallow check, diff, shared-point check, direct diff", len(cmds))
+	if len(cmds) != 5 {
+		t.Fatalf("commands = %d, want shallow check, diff, shared-point check, history check, direct diff", len(cmds))
 	}
-	steps := []gitadapter.Step{gitadapter.StepShallowCheck, gitadapter.StepDiff, gitadapter.StepSharedPoint, gitadapter.StepDirectDiff}
+	steps := []gitadapter.Step{
+		gitadapter.StepShallowCheck, gitadapter.StepDiff, gitadapter.StepSharedPoint,
+		gitadapter.StepReadableHistory, gitadapter.StepDirectDiff,
+	}
 	for i, c := range cmds {
 		if c.Step != steps[i] {
 			t.Errorf("command %d is step %d, want %d", i, c.Step, steps[i])
@@ -66,6 +72,10 @@ func TestUnrelatedHistoriesRunTheDirectDiff(t *testing.T) {
 	if !reflect.DeepEqual(cmds[2].Args, probe) || cmds[2].MaxStdoutBytes != 66 {
 		t.Errorf("shared-point check = %q (room %d)", cmds[2].Args, cmds[2].MaxStdoutBytes)
 	}
+	walk := append(append([]string(nil), global...), "rev-list", "--count", "--end-of-options", "origin/main", "HEAD", "--")
+	if !reflect.DeepEqual(cmds[3].Args, walk) || cmds[3].MaxStdoutBytes != 21 {
+		t.Errorf("history check = %q (room %d)", cmds[3].Args, cmds[3].MaxStdoutBytes)
+	}
 	// The direct diff is the diff with the range split in two: nothing
 	// else may differ, so it is exactly as hardened.
 	var wantDirect []string
@@ -76,17 +86,20 @@ func TestUnrelatedHistoriesRunTheDirectDiff(t *testing.T) {
 		}
 		wantDirect = append(wantDirect, arg)
 	}
-	if !reflect.DeepEqual(cmds[3].Args, wantDirect) || len(wantDirect) != len(cmds[1].Args)+1 {
-		t.Errorf("direct diff =\n%q\nwant\n%q", cmds[3].Args, wantDirect)
+	if !reflect.DeepEqual(cmds[4].Args, wantDirect) || len(wantDirect) != len(cmds[1].Args)+1 {
+		t.Errorf("direct diff =\n%q\nwant\n%q", cmds[4].Args, wantDirect)
 	}
-	if cmds[3].MaxStdoutBytes != cmds[1].MaxStdoutBytes {
-		t.Errorf("direct diff room %d, diff room %d", cmds[3].MaxStdoutBytes, cmds[1].MaxStdoutBytes)
+	if cmds[4].MaxStdoutBytes != cmds[1].MaxStdoutBytes {
+		t.Errorf("direct diff room %d, diff room %d", cmds[4].MaxStdoutBytes, cmds[1].MaxStdoutBytes)
 	}
 	// The exported builders give the same commands Changes ran.
 	if c, err := g.SharedPointCheck(q(t, "origin/main", "HEAD")); err != nil || !reflect.DeepEqual(c, cmds[2]) {
 		t.Errorf("SharedPointCheck = %+v, %v", c, err)
 	}
-	if c, err := g.DirectCommand(q(t, "origin/main", "HEAD")); err != nil || !reflect.DeepEqual(c, cmds[3]) {
+	if c, err := g.HistoryCheck(q(t, "origin/main", "HEAD")); err != nil || !reflect.DeepEqual(c, cmds[3]) {
+		t.Errorf("HistoryCheck = %+v, %v", c, err)
+	}
+	if c, err := g.DirectCommand(q(t, "origin/main", "HEAD")); err != nil || !reflect.DeepEqual(c, cmds[4]) {
 		t.Errorf("DirectCommand = %+v, %v", c, err)
 	}
 }
@@ -106,6 +119,31 @@ func TestOnlyNoMergeBaseLeadsToTheDirectDiff(t *testing.T) {
 		{"answer fills the room", &gittest.Runner{SharedPoint: make([]byte, 66), SharedPointExitCode: gittest.NoSharedPoint, IgnoreLimit: true}},
 		{"answer over the limit", &gittest.Runner{SharedPoint: make([]byte, 67), SharedPointExitCode: gittest.NoSharedPoint}},
 		{"other exit status", &gittest.Runner{SharedPointExitCode: 2}},
+		{"no merge base, but git complained", &gittest.Runner{
+			SharedPointExitCode: gittest.NoSharedPoint,
+			Noisy:               map[gitadapter.Step]bool{gitadapter.StepSharedPoint: true},
+		}},
+		{"a commit cannot be read (walk exits 128)", &gittest.Runner{
+			SharedPointExitCode: gittest.NoSharedPoint, HistoryExitCode: 128,
+		}},
+		{"walk exits 128 with a count", &gittest.Runner{
+			SharedPointExitCode: gittest.NoSharedPoint, History: []byte("3\n"), HistoryExitCode: 128,
+		}},
+		{"walk succeeds, but git complained", &gittest.Runner{
+			SharedPointExitCode: gittest.NoSharedPoint,
+			Noisy:               map[gitadapter.Step]bool{gitadapter.StepReadableHistory: true},
+		}},
+		{"walk prints nothing", &gittest.Runner{SharedPointExitCode: gittest.NoSharedPoint, History: []byte{}}},
+		{"walk prints a bare newline", &gittest.Runner{SharedPointExitCode: gittest.NoSharedPoint, History: []byte("\n")}},
+		{"walk prints no newline", &gittest.Runner{SharedPointExitCode: gittest.NoSharedPoint, History: []byte("3")}},
+		{"walk prints two lines", &gittest.Runner{SharedPointExitCode: gittest.NoSharedPoint, History: []byte("3\n4\n")}},
+		{"walk prints a non-count", &gittest.Runner{SharedPointExitCode: gittest.NoSharedPoint, History: []byte("-3\n")}},
+		{"walk fills the room", &gittest.Runner{
+			SharedPointExitCode: gittest.NoSharedPoint, History: []byte("12345678901234567890\n"), IgnoreLimit: true,
+		}},
+		{"walk over the limit", &gittest.Runner{
+			SharedPointExitCode: gittest.NoSharedPoint, History: []byte("123456789012345678901\n"),
+		}},
 	}
 	for _, c := range cases {
 		c.runner.ExitCode = 128
@@ -120,6 +158,23 @@ func TestOnlyNoMergeBaseLeadsToTheDirectDiff(t *testing.T) {
 				t.Errorf("%s: the direct diff ran", c.name)
 			}
 		}
+	}
+
+	// A shared point ends the questions: the histories are never walked.
+	shared := &gittest.Runner{ExitCode: 128}
+	_, _ = adapter(shared).Changes(context.Background(), q(t, "a", "b"))
+	for _, cmd := range shared.Commands() {
+		if cmd.Step == gitadapter.StepReadableHistory {
+			t.Error("a shared point still walked the histories")
+		}
+	}
+	// The longest count the check allows is still an answer.
+	longest := &gittest.Runner{
+		ExitCode: 128, SharedPointExitCode: gittest.NoSharedPoint,
+		History: []byte("1234567890123456789\n"), Direct: []byte("M\x00a\x00"),
+	}
+	if set, err := adapter(longest).Changes(context.Background(), q(t, "a", "b")); err != nil || set.Len() != 1 {
+		t.Errorf("a 19-digit count: %v, %v", set.Paths(), err)
 	}
 
 	// A diff that succeeds never asks about a shared point.
@@ -170,6 +225,12 @@ func TestSharedPointCheckRefusals(t *testing.T) {
 	if _, err := g.SharedPointCheck(q(t, "a..b", "c")); problem(err) != gitadapter.ProblemInvalidRevision {
 		t.Errorf("range smuggled: %v", err)
 	}
+	if _, err := (gitadapter.Git{}).HistoryCheck(q(t, "a", "b")); problem(err) != gitadapter.ProblemInvalidConfig {
+		t.Errorf("history check, no runner: %v", err)
+	}
+	if _, err := g.HistoryCheck(q(t, "a", "--all")); problem(err) != gitadapter.ProblemInvalidRevision {
+		t.Errorf("history check, option-like revision: %v", err)
+	}
 }
 
 // TestRealGitUnrelatedHistory: an orphan base shares nothing with HEAD.
@@ -204,4 +265,113 @@ func TestRealGitUnrelatedHistory(t *testing.T) {
 	if _, err := a.Changes(context.Background(), q(t, orphan, head)); problem(err) != gitadapter.ProblemShallowRepository {
 		t.Fatalf("shallow and unrelated: %v", err)
 	}
+}
+
+// TestRealGitUnreadableCommitIsNotUnrelated reproduces the case the
+// readable-history check exists for. Main is c1-c2-m1-m2-m3 and the branch
+// is c2-b1; b1 and m3 both add the same file x. With m1's object deleted,
+// git before 2.45 cannot walk from m3 to c2, so merge-base says "no merge
+// base" (exit 1, "error: Could not read"). Comparing b1 with m3 directly
+// would then report only a, silently dropping the branch's x. The adapter
+// must refuse instead, so the port falls back to "everything changed".
+func TestRealGitUnreadableCommitIsNotUnrelated(t *testing.T) {
+	git := gitOrSkip(t)
+	repo := filepath.Join(t.TempDir(), "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	env := []string{"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_GLOBAL=/dev/null", "LC_ALL=C", "PATH=" + os.Getenv("PATH")}
+	g := func(args ...string) string {
+		return run(t, repo, env, git, append([]string{
+			"-c", "user.name=t", "-c", "user.email=t@example.invalid",
+			"-c", "commit.gpgsign=false", "-c", "gc.auto=0",
+		}, args...)...)
+	}
+	commit := func(file, body, msg string) string {
+		writeFile(t, filepath.Join(repo, file), body)
+		g("add", "-A")
+		g("commit", "-q", "-m", msg)
+		return g("rev-parse", "HEAD")
+	}
+	g("init", "-q", "-b", "main")
+	commit("a", "one\n", "c1")
+	commit("a", "two\n", "c2")
+	g("checkout", "-q", "-b", "branch")
+	b1 := commit("x", "same\n", "b1")
+	g("checkout", "-q", "main")
+	m1 := commit("a", "three\n", "m1")
+	commit("a", "four\n", "m2")
+	m3 := commit("x", "same\n", "m3")
+
+	a := gitadapter.Git{Program: git, RepoRoot: repo, Runner: execRunner{}, Limits: sc.DefaultLimits()}
+	// Before the damage, the answer is the branch's own change.
+	set, err := a.Changes(context.Background(), q(t, m3, b1))
+	if err != nil || !reflect.DeepEqual(set.Changes(), []sc.Change{{Path: "x", Kind: sc.Added}}) {
+		t.Fatalf("intact repository: %v, %v", set.Changes(), err)
+	}
+	// Git writes loose objects read-only, which Windows will not delete.
+	object := filepath.Join(repo, ".git", "objects", m1[:2], m1[2:])
+	if err := os.Chmod(object, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(object); err != nil {
+		t.Fatal(err)
+	}
+
+	// Controls: what git itself says about the damaged repository.
+	probe, err := a.SharedPointCheck(q(t, m3, b1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := (execRunner{}).Run(context.Background(), probe)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.ExitCode == 1 && len(res.Stdout) == 0 {
+		t.Log("this git answers \"no merge base\" for an unreadable commit (before 2.45)")
+	} else {
+		t.Logf("this git answers merge-base with exit %d", res.ExitCode)
+	}
+	walk, err := a.HistoryCheck(q(t, m3, b1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := (execRunner{}).Run(context.Background(), walk); err != nil || res.ExitCode == 0 {
+		t.Fatalf("control: rev-list walked past an unreadable commit: exit %d, %v", res.ExitCode, err)
+	}
+	direct, err := a.DirectCommand(q(t, m3, b1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res, err := (execRunner{}).Run(context.Background(), direct); err != nil || res.ExitCode != 0 ||
+		string(res.Stdout) != "M\x00a\x00" {
+		t.Fatalf("control: the direct diff = %q (exit %d), %v; want it to drop x", res.Stdout, res.ExitCode, err)
+	}
+
+	// The adapter refuses: the diff's own failure stands. It must do so
+	// twice: with a Runner that sees git's "error: Could not read", and
+	// with one that claims git was quiet, so the walk alone is shown to be
+	// enough.
+	for _, runner := range []gitadapter.Runner{execRunner{}, claimsQuiet{}} {
+		a.Runner = runner
+		set, err = a.Changes(context.Background(), q(t, m3, b1))
+		var e *gitadapter.Error
+		if !errors.As(err, &e) || e.Problem != gitadapter.ProblemNonZeroExit {
+			t.Fatalf("%T, unreadable commit: %v, %v; want the diff's own failure", runner, set.Changes(), err)
+		}
+		got, outcome := sc.ChangesOrEverything(context.Background(), a, q(t, m3, b1), sc.DefaultLimits(), nil)
+		if !got.IsEverything() || outcome == sc.Answered {
+			t.Fatalf("%T, through the port: %v %v, want everything", runner, outcome, got.Paths())
+		}
+	}
+}
+
+// claimsQuiet runs git like execRunner but always reports a quiet standard
+// error, to test the readable-history check on its own.
+type claimsQuiet struct{}
+
+func (claimsQuiet) Run(ctx context.Context, c gitadapter.Command) (gitadapter.Result, error) {
+	res, err := execRunner{}.Run(ctx, c)
+	res.Quiet = err == nil
+	return res, err
 }

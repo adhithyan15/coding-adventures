@@ -156,6 +156,31 @@ const noSharedPointExit = 1
 // answer: a SHA-256 object id (64 hex digits) and a newline.
 const sharedPointMaxStdout = 64 + 1 + 1
 
+// # The readable-history check
+//
+// Git's "no merge base" answer is only as good as git's walk. Before git
+// 2.45, merge-base that cannot read a commit on the way (a deleted loose
+// object, a damaged pack) treats it as having no parents, prints "error:
+// Could not read …", and exits 1 exactly as for unrelated histories. The
+// direct diff would then compare To with From's tip and silently drop the
+// changes To shares with From's later commits. So, before trusting that
+// answer, the adapter walks both histories in full:
+//
+//	rev-list --count --end-of-options FROM TO --
+//
+// A commit it cannot read makes git exit 128 ("Failed to traverse parents
+// of commit …"). Only exit 0 with a bare count and nothing on standard error
+// counts as proof. The walk reads every commit reachable from both
+// revisions, which is affordable because it runs only on this rare path.
+var historyArgs = []string{"rev-list", "--count", "--end-of-options"}
+
+var historyArgsAfter = []string{"--"}
+
+// historyMaxStdout gives the check one byte beyond its longest valid
+// answer: a count of up to 19 decimal digits (more commits than any
+// repository holds) and a newline.
+const historyMaxStdout = 19 + 1 + 1
+
 // rangeSeparator asks git for changes on the second revision since the
 // point it shares with the first (their merge base).
 const rangeSeparator = "..."

@@ -2,6 +2,30 @@
 
 ## [Unreleased]
 
+### Security
+
+- "No merge base" is no longer trusted on its own (security review of
+  #21781). Before git 2.45, `merge-base` that cannot read a commit it walks
+  (a deleted loose object, a damaged pack) prints `error: Could not read`
+  and exits 1, exactly as for unrelated histories; the direct diff then
+  silently dropped the changes To shares with From's later commits.
+  - A new step, `StepReadableHistory`, runs
+    `rev-list --count --end-of-options FROM TO --` (room 21 bytes) before
+    the direct diff. Only exit 0, a bare count and a quiet standard error
+    count as proof; a missing commit makes it exit 128.
+  - `Result` gains `Quiet`: the Runner watched standard error and git wrote
+    nothing. Both checks require it, so a Runner that does not watch makes
+    unrelated histories fall back instead of being answered.
+  - The Runner contract now says output is returned whatever the exit
+    status, so "printed nothing" cannot pass because a Runner dropped it.
+  - `HistoryCheck` returns the exact command. `gittest.Runner` answers the
+    step (`History`, `HistoryExitCode`, `HistoryReadable`) and scripts
+    standard error per step (`Noisy`).
+  - `TestRealGitUnreadableCommitIsNotUnrelated` reproduces the case on a
+    real repository, with a Runner that sees git's complaint and one that
+    claims git was quiet; it fails without the walk. The scripted tests
+    fail with either check removed.
+
 ### Added
 
 - Revisions with no common ancestor are answered, not refused (issue
