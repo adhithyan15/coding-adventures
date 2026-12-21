@@ -46,9 +46,10 @@
 //! 4. Validate the result with the format's own checker (`FlatNetlist::validate`).
 //!
 //! This code is part of the trusted base of the glue claims, like the netlist converter:
-//! `tests/cut.rs` simulates the original and every cut on random vectors and compares them where
-//! they must agree, and `tests/lead.rs` runs the proof on a sabotaged lead built from the same
-//! recipe.
+//! `tests/cuts.rs` simulates the original and every cut on random vectors and compares them where
+//! they must agree, `tests/sabotage.rs` runs the proofs on sabotaged leads built from the same
+//! recipe, and `tests/wiring.rs` runs the lane cuts of the chip on chips with a planted wiring
+//! fault.
 
 use hnl_flat::{Cell, FlatNetlist, Flop, InputPort, OutputPort, Symbol};
 use std::collections::BTreeSet;

@@ -29,13 +29,13 @@
 //! Section 4.6 writes `g = (h' + 16) >> 4 mod 50` and `y_comp = ((h' >= 784) ? (v' + 1) mod 525
 //! : v') >> 1`. Those are exact on the **reachable** counters (`h' < 800`, `v' < 525`) and say
 //! nothing about the 224 values of `h` and 499 values of `v` the 10-bit counters could hold
-//! and never do (the brick's total next-state sends any of them to the legal orbit in one
-//! clock, spec 7.5). The netlist is a circuit and has an answer there, and an enumeration
+//! and never do (the brick's next-state is total: an unreachable `h` goes to 0 in one clock, an
+//! unreachable `v >= 525` wraps to 0 at the next line end, spec 7.5). The netlist is a circuit and has an answer there, and an enumeration
 //! over all 2^20 inputs needs the specification to have one too, so this file states the
 //! **total** function: the section 4.6 formulas on the reachable counters, and, above them,
 //! `g = hi + 1` modulo 64, `pre` only for `h` in 784..=799, and `v + 1` without the modulo.
 //! [`lead_native`] spells the section 4.6 formulas literally for the reachable counters and
-//! the extension separately, and `tests/lead.rs` checks that the two agree with the section's
+//! the extension separately, and `tests/specs.rs` checks that the two agree with the section's
 //! formulas on all 800 x 525 reachable pairs. Section 4.6 is amended to say so.
 //!
 //! ## The f counter and the strobes (step claims)
@@ -48,6 +48,29 @@
 //! ```
 //!
 //! `frm` is `tick_raw` registered **without** the hold term: it ignores `hold` (spec 4.6).
+//!
+//! ## What the strobes row is worth (it is nearly definitional, and says so)
+//!
+//! The strobe cut has **0 cells and 4 flops**: `tick_raw` and `dload` are cut at the `D` pins
+//! of `frm` and `grp`, so the next state of those two flops *is* a free input, and the
+//! specification above restates a wire. "Exhaustive over 256 cases" is the whole input space
+//! of a netlist with no logic in it, and is not evidence of much by itself. What the row
+//! really contributes is the following, and nothing more:
+//!
+//! 1. the **flop kinds and the reset**: all four flops are `DFF_R` and reset to 0 (the
+//!    `rst`-mux of the specification above);
+//! 2. the **hold chain**: `hold -> hold_a -> hold_s`, two flops in series, no logic between;
+//! 3. the **structural checks** of [`crate::blocks::LeadCuts::of`], run before any claim: the
+//!    `dload` output of the glue is the `D` pin of `grp` (so `grp` is registered from `t == 15`,
+//!    not from some other strobe) and `tick_raw`, the `D` pin of `frm`, lies in the decode logic
+//!    alone (so `frm` ignores `hold`: a `frm` fed through the hold gate would make the cone of
+//!    the decode piece reach the synchroniser, and the cut is refused);
+//! 4. the **decode claim** on the same two nets: `dload` and `tick_raw` are what
+//!    [`LeadDecodeSpec`] says (`t == 15` and `h == 783 AND v == 524`), checked on the decode
+//!    piece, which is where the logic is.
+//!
+//! The named controls of these claims are in `tests/sabotage.rs`: `FIgnoresHold` is rejected by
+//! the f-counter claim, `GrpFromStart` and `FrmRespectsHold` by the structural checks (3).
 
 use crate::blocks::LeadCuts;
 use crate::cutnet::port_index;

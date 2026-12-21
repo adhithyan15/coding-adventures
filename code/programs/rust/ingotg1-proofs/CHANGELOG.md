@@ -1,5 +1,31 @@
 # Changelog
 
+## Unreleased (G1-09 review round)
+
+- **P3 and P4 now bind to the chip's own wiring.** They were made on `ig1_pipe`, a hand-wired
+  copy of `build_top`'s instance wiring, so a fault planted in `build_top` (the `mset` and `mnot`
+  lines crossed, lane `k` given another lane's `x`, a `lane_id` constant off by one) passed `gen`
+  and `gen-top`. They are now the rows `gate/ingotg1/top/lane{k}-step` and `-mask`, k = 0..3, in
+  `receipts/top.txt` and `evidence/hw-claims.json` (now 21 claim rows): the same `LaneStepSpec` and `MaskSpec`, run on
+  a cut of the real top (`blocks::lane_cut`: 9 front and 45 lane flops kept, `u_vga_h`, `u_vga_v`
+  and `u_lead_f` free; 420 to 435 cells, 54 flops) through `top_spec::LaneOnTop`. The two
+  `ig1_pipe` rows left `receipts/blocks.txt`; the harness stays as the carrier of the lane's own
+  fault hooks.
+- `sabotage::top_wiring_with` (an exact re-typing of `build_top`, equal to the real chip when
+  unfaulted) and `tests/wiring.rs`: each of the three wiring faults, planted at each lane, is
+  rejected by both claims on that lane with a replaying counterexample, and the other lanes pass.
+- New named controls: `LeadFault::FIgnoresHold` (rejected by the f-counter claim), `FrmRespectsHold`
+  and `GrpFromStart` (refused by the structural checks of `LeadCuts::of`).
+- The strobes rows are documented as near-definitional (0 cells, 4 flops) in `lead_spec.rs` and the
+  README; what they contribute is listed.
+- `tests/sabotage.rs` finds `rst_n` in the AIG inputs by the port list (bit 16), not by bit 3.
+- A netlist that a structural check refuses is an `HW10` finding, exit 1, not "cannot build", exit 2.
+- Dangling doc references fixed (`tests/cuts.rs`, `specs.rs`, `sabotage.rs`). New dependency:
+  the in-repository `hnl-bricks-io` (the timing brick, for the wiring rebuild).
+- GPU00: 7.2 P3/P4 rows, 7.3 step 1 and 7.8 describe the chip cuts; the G1-09 note's cell counts
+  are the flat counts with their arithmetic (1,607 + 229 + 10 = 1,846; 114 + 12 + 2 = 128), and
+  the statement about unreachable counters is `h` in one clock, `v` at the next line end.
+
 ## 0.1.0
 
 GPU00 slice G1-09 (#21672): the Ingot-G1 chip client of the hardware-proof engine.

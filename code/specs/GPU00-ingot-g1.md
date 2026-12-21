@@ -753,12 +753,19 @@ chip-local glue, `ig1_lead`, in `ingotg1-netlist`:
   `v'` without the `mod 525` wrap. P6b is an enumeration over **all** 2^20
   `(h', v')` (`domain: full`), so its specification (`lead_spec.rs`) states that
   total function; it equals the formulas above on every reachable pair
-  (`tests/specs.rs` checks all 800 x 525). The brick's next-state sends any
-  unreachable counter to the legal orbit in one clock (7.5), so no behaviour of
-  the chip depends on the extension. The flattened netlists measure **114 cells**
-  for `ig1_lead` and **1,607 cells** for the whole chip (flop count 12 and 229 as
-  stated); the 128 and 1,846 above were counted before flattening and are not
-  re-derived here.
+  (`tests/specs.rs` checks all 800 x 525). The brick's next-state is total too
+  (7.5): an unreachable `h` goes to 0 in one clock, and an unreachable `v`
+  (`v >= 525`) wraps to 0 at the **next line end** (the brick compares with `>=`,
+  not `==`), so it may be seen by the glue for up to one line; no reachable
+  behaviour of the chip depends on the extension. The flattened netlists measure
+  **114 combinational cells plus 12 flops plus 2 constant cells = 128** for
+  `ig1_lead`, and **1,607 combinational cells plus 229 flops plus 10 constant
+  cells = 1,846** for the whole chip: the 128 and 1,846 above are flat counts
+  that include flops and constants, and agree with the flattened measurement
+  (1,607 is the combinational part alone). Of the 1,607 combinational cells, 8
+  are dead (their outputs are read by nothing): the six `h_mov` .. `h_xor`
+  decoder `AND4`s and two carry-out `AND2`s of the brick; a follow-up removes
+  them.
 * The brick has no knowledge of shaders: the constants 16, 784, 783 and 524 are
   glue parameters. The `grp` and `frm` strobes and the `hs`/`vs` active-high
   storage of section 3.5 apply to the pins after the brick.
@@ -971,8 +978,8 @@ receipts directory (`receipts/blocks.txt`, `receipts/cpu.txt`) and an
 |---|---|---|---|---|---|
 | P1 | **Lane ALU** equals its spec for every `(op, a, b)` | `enumerated`, `domain: full`, plus `sat-drat` miter | 4 op bits + 8 + 8 = 2^20 inputs | change `ADD` carry-in; swap `SHL`/`SHR`; make `CMPLT` signed | `exhaustive` and `checked` |
 | P2 | **Decoder** is total and correct: every byte 0..255 yields the table row of section 2.3 (reserved bytes are `NOP`, `go = NOT done_eff` gates every state-changing line) | `enumerated`, `domain: full` + miter | 2^8 x 2 (`done`) = 512 | drop one reserved code to a real op; ignore `done_eff` | `exhaustive` and `checked` |
-| P3 | **Lane step** (registers, `c`, `moff`) equals the scalar spec `lane_step` for all state and inputs | `sat-drat` miter on the `ig1_lane` module with `lane_id` a *free input* | about 80 bits: SAT, not enumeration | wire `OUT` to the wrong register field | `checked` |
-| P4 | **Mask semantics**: for every lane, state and byte: (M1) a predicated op with `m_eff = 0` leaves `r0..r3` and `c` unchanged; (M2) with `m_eff = 1` the result equals the unpredicated scalar result; (M3) the mask update table of section 2.4 (forcing at `t = 0`, `CMP` as AND, `MNOT` as exact complement, `MSET`); (M4) `END` sets `done`, `done` freezes every lane write, **and `done_eff = done AND NOT start` clears it at slot 0 (a slot-0 byte that is not `END` runs)** | `sat-drat` miter of the lane (and the shared `done` logic) against the **vector machine** of 7.4 | as P3 | write `c` ignoring the mask; make `CMP` replace rather than AND; let `MNOT` read the raw `m`; make `END` not freeze `OUT`; **never clear `done` (stuck after the first `END`)**; **clear `done` one slot late** | `checked` |
+| P3 | **Lane step** (registers, `c`, `moff`) equals the scalar spec `lane_step` for all state and inputs | `sat-drat` miter on **a cut of the real chip, once per lane** (`tt_um_ingot_g1_lane{k}`, rows `top/lane{k}-step`): the 9 front flops and the 45 flops of `u_lane{k}` kept, the 28 flops of the timing brick and the frame counter free; the specification reads `t = h[3:0]`, `x`, `y` from the P6b decode function, `f`, `lane_id = k` and `rst = NOT rst_n` | 91 AIG bits (37 input, 54 state), 420 to 435 cells each: SAT, not enumeration | wire `OUT` to the wrong register field; and, planted in `build_top`'s instance wiring: cross `mset` and `mnot`, give lane `k` the `x` of lane `3 - k`, make `lane_id` `k + 1` (`tests/wiring.rs`) | `checked` |
+| P4 | **Mask semantics**: for every lane, state and byte: (M1) a predicated op with `m_eff = 0` leaves `r0..r3` and `c` unchanged; (M2) with `m_eff = 1` the result equals the unpredicated scalar result; (M3) the mask update table of section 2.4 (forcing at `t = 0`, `CMP` as AND, `MNOT` as exact complement, `MSET`); (M4) `END` sets `done`, `done` freezes every lane write, **and `done_eff = done AND NOT start` clears it at slot 0 (a slot-0 byte that is not `END` runs)** | `sat-drat` miter of the same four chip cuts (the lane and the shared `done` logic, rows `top/lane{k}-mask`) against the mask rules stated separately in the shape of 2.4 (the vector machine of 7.4 at one lane) | as P3 | write `c` ignoring the mask; make `CMP` replace rather than AND; let `MNOT` read the raw `m`; make `END` not freeze `OUT`; **never clear `done` (stuck after the first `END`)**; **clear `done` one slot late** | `checked` |
 | P5 | **Lane non-interference, one step** (7.3) | **4** two-copy SAT miters: lane `i` fixed (state equal, copies share all shared state and inputs), all other lanes free to differ | flat top, about 2,000 cells, 229 flops | cross-wire lane 0's `r1` read port to lane 1's `rs` mux; feed lane 2's `moff` into lane 3's write enable | `checked` |
 | P5s | **Lane non-interference, structural** (7.3): the cones of `h, v, f, done, ir, rom_addr, grp, frm`, the sync flops contain **no lane flop**; the colour output flops depend on lanes only through `d[h[3:2]]`; each lane reads only shared nets and its own | graph traversal of the flat netlist (cone of influence) | the whole netlist | feed a lane's `moff` into `done`; feed lane 1's `d` into the `grp` strobe | reported under the **`structural`** kind, not `exhaustive` |
 | P6a | **Timing brick next-state**: `(h, v) -> (h', v')`, `line_end`, `frame_end` (canonical) | `enumerated`, `domain: full`, on the brick's sub-module | 2^20 | `h` wraps at 798 or 800; `v` wraps at 524 | `exhaustive`; **a brick proof: `gate/brick/vga-timing/...` in `brick-proofs`, cited by G1 through `bricks.lock`** |
@@ -1002,10 +1009,16 @@ lane**, and the pixel pins see a lane only through its display register.
 machine-checked):*
 
 1. **The function of a lane.** All four lanes are instances of the *same*
-   module `ig1_lane`, which has `lane_id` as an **input port**. P3 and P4 check,
-   for all values of every input including `lane_id`, that one instance's next
-   state equals the spec `lane_step(own state, shared, k)`. So **the function of
-   every lane is established by proving one module once**.
+   module `ig1_lane`, which has `lane_id` as an **input port**. P3 and P4 are
+   checked **on the chip itself**, once per lane: each of the four cuts keeps
+   the real instance `u_lane{k}` with the wiring `build_top` gave it (its `x`,
+   its `lane_id` constant `k`, the decoder lines, the strobes), and checks that
+   the instance's next state equals the spec `lane_step(own state, shared, k)`
+   for every `(h, v, f)`, every `ui_in`, every state of the 54 flops and `rst_n`.
+   So **the function of every lane, as wired, is established four times, one
+   cut per lane**, and a fault in the top's instance wiring is seen
+   (`tests/wiring.rs` plants three). An earlier version of this slice checked
+   one hand-wired harness and so did not see the wiring.
 2. **The wiring of the top: P5s (structural).** A total traversal of the flat
    netlist asserts (a) every net read by lane `i`'s instance is a shared net or
    an output of lane `i`'s own instance, and `lane_id` is tied to the constant
@@ -1151,9 +1164,14 @@ The deliberate choices that `moff`, `done`, `ir` and the **active-high** `hs`/
 `gate/ingotg1/lane-mask` (P4), `gate/ingotg1/lead/decode`,
 `gate/ingotg1/lead/f-counter`, `gate/ingotg1/lead/strobes` (P6b, three cuts of
 `ig1_lead`), `gate/ingotg1/top/reset` and `gate/ingotg1/top/reset-pins` (P8). P3
-and P4 are checked on a harness (`ig1_front` + `ig1_lane`, wired as `build_top`
-wires them), because `ig1_lane` is undefined for control-line combinations the
-decoder cannot produce. The timing brick's rows are not cited yet: no `bricks.lock`
+and P4 are the rows `gate/ingotg1/top/lane{k}-step` and
+`gate/ingotg1/top/lane{k}-mask`, k = 0..3, in `receipts/top.txt`: each is made
+on a **cut of the real chip** (`tt_um_ingot_g1_lane{k}`, the front end and lane
+`k`, the counters of the brick and the frame counter free), because `ig1_lane`
+is undefined for control-line combinations the decoder cannot produce and a
+claim over the lane alone would be false. The hand-wired harness `ig1_pipe` is
+**not** a receipt row; it remains in `ingotg1-proofs` as the carrier of the named
+faults of the lane's own hooks (`LaneFault`, `MaskFault`). The timing brick's rows are not cited yet: no `bricks.lock`
 exists in the repository, so the evidence rows carry no `brick_cites`. P10 is a
 test (`tested`), not a row. The `lt` flag of the lane ALU is the comparison only
 in subtract mode (`op[1] = 1`); outside it P1 states the adder's own carry
