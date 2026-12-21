@@ -276,6 +276,12 @@ func TestNilZeroSessionAndLocalOutcomeRefusals(t *testing.T) {
 	if _, err := nilSession.FinalizeUnknown(Operation{}); !errors.Is(err, ErrNilSession) {
 		t.Fatalf("nil Session FinalizeUnknown()=%v", err)
 	}
+	if _, err := nilSession.FinalizePendingUnknown(OperationIdentity{}); !errors.Is(err, ErrNilSession) {
+		t.Fatalf("nil Session FinalizePendingUnknown()=%v", err)
+	}
+	if _, err := (&Session{}).FinalizePendingUnknown(OperationIdentity{}); !errors.Is(err, ErrNilSession) {
+		t.Fatalf("zero Session FinalizePendingUnknown()=%v", err)
+	}
 
 	file := &journalFile{}
 	session, _ := openTestSession(t, file, 8, testLimits())
@@ -294,6 +300,116 @@ func TestNilZeroSessionAndLocalOutcomeRefusals(t *testing.T) {
 	}
 	if _, err := session.Finish(operation, OutcomeCreated); err != nil {
 		t.Fatalf("valid result after invalid local refusal=%v", err)
+	}
+}
+
+func TestAppendEventAndOperationCapsRefuseBeforeLowerIO(t *testing.T) {
+	limits := testLimits()
+	limits.MaxEvents = 1
+	file := &journalFile{}
+	session, _ := openTestSession(t, file, 44, limits)
+	operation, intent, err := session.BeginCreate()
+	if err != nil || !intent.Advanced || file.writeCalls != 1 {
+		t.Fatalf("initial create=(%+v,%+v,%v) writes=%d", operation.Identity(), intent, err, file.writeCalls)
+	}
+	beforeWrites := file.writeCalls
+	finished, err := session.Finish(operation, OutcomeCreated)
+	if !errors.Is(err, ErrEventLimit) || finished.LowerCallAttempted || finished.Advanced || file.writeCalls != beforeWrites {
+		t.Fatalf("append event cap refusal=(%+v,%v) writes=%d", finished, err, file.writeCalls)
+	}
+
+	limits = testLimits()
+	limits.MaxOperations = 0
+	file = &journalFile{}
+	session, _ = openTestSession(t, file, 45, limits)
+	refused, receipt, err := session.BeginCreate()
+	if !errors.Is(err, ErrOperationLimit) || refused.owner != nil || receipt.LowerCallAttempted || receipt.Advanced || file.writeCalls != 0 {
+		t.Fatalf("append operation cap refusal=(%+v,%+v,%v) writes=%d", refused.Identity(), receipt, err, file.writeCalls)
+	}
+
+	limits = testLimits()
+	file = &journalFile{}
+	session, _ = openTestSession(t, file, 49, limits)
+	invalid, receipt, err := session.BeginCleanup(0)
+	if !errors.Is(err, storagelsmrunintentreplay.ErrInvalidIdentity) || invalid.owner != nil || receipt.LowerCallAttempted || receipt.Advanced || file.writeCalls != 0 {
+		t.Fatalf("zero cleanup run identity refusal=(%+v,%+v,%v) writes=%d", invalid.Identity(), receipt, err, file.writeCalls)
+	}
+}
+
+func TestFinishAndRecoveredFinalizerWriteFaultsPoisonRetries(t *testing.T) {
+	limits := testLimits()
+	file := &journalFile{writeErrorAt: 2, writeError: errWriteProbe}
+	session, _ := openTestSession(t, file, 46, limits)
+	operation, _, err := session.BeginCreate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	finished, err := session.Finish(operation, OutcomeCreated)
+	if err != errWriteProbe || finished.Lower.Stage != storageleveldblogdurableappend.StageWriteAttempted || !finished.Poisoned || !finished.LowerCallAttempted || finished.Advanced {
+		t.Fatalf("Finish write fault=(%+v,%v)", finished, err)
+	}
+	beforeWrites := file.writeCalls
+	retry, err := session.Finish(operation, OutcomeCreated)
+	if !errors.Is(err, ErrSessionPoisoned) || !retry.Poisoned || retry.LowerCallAttempted || file.writeCalls != beforeWrites {
+		t.Fatalf("Finish poisoned retry=(%+v,%v) writes=%d", retry, err, file.writeCalls)
+	}
+
+	file = &journalFile{}
+	first, _ := openTestSession(t, file, 47, limits)
+	if _, _, err := first.BeginCreate(); err != nil {
+		t.Fatal(err)
+	}
+	file.writeErrorAt = file.writeCalls + 1
+	file.writeError = errWriteProbe
+	recovered, recovery, err := OpenSession(file, file, int64(len(file.data)), 47, limits)
+	if err != nil || recovery.Pending == nil {
+		t.Fatalf("OpenSession pending recovery=(%+v,%v)", recovery, err)
+	}
+	finalized, err := recovered.FinalizePendingUnknown(*recovery.Pending)
+	if err != errWriteProbe || finalized.Lower.Stage != storageleveldblogdurableappend.StageWriteAttempted || !finalized.Poisoned || finalized.Advanced || !finalized.LowerCallAttempted {
+		t.Fatalf("FinalizePendingUnknown write fault=(%+v,%v)", finalized, err)
+	}
+	beforeWrites = file.writeCalls
+	retry, err = recovered.FinalizePendingUnknown(*recovery.Pending)
+	if !errors.Is(err, ErrSessionPoisoned) || !retry.Poisoned || retry.LowerCallAttempted || file.writeCalls != beforeWrites {
+		t.Fatalf("recovered finalizer poisoned retry=(%+v,%v) writes=%d", retry, err, file.writeCalls)
+	}
+}
+
+func TestFinishAndRecoveredFinalizerSyncFaultsPoisonRetries(t *testing.T) {
+	limits := testLimits()
+	file := &journalFile{}
+	session, _ := openTestSession(t, file, 50, limits)
+	operation, _, err := session.BeginCreate()
+	if err != nil {
+		t.Fatal(err)
+	}
+	file.syncError = errSyncProbe // The create intent was acknowledged; fail the result Sync.
+	finished, err := session.Finish(operation, OutcomeCreated)
+	if err != errSyncProbe || finished.Lower.Stage != storageleveldblogdurableappend.StageSyncUncertain || !finished.Poisoned || !finished.LowerCallAttempted || finished.Advanced {
+		t.Fatalf("Finish Sync fault=(%+v,%v)", finished, err)
+	}
+	beforeWrites, beforeSyncs := file.writeCalls, file.syncCalls
+	retry, err := session.Finish(operation, OutcomeCreated)
+	if !errors.Is(err, ErrSessionPoisoned) || !retry.Poisoned || retry.LowerCallAttempted || file.writeCalls != beforeWrites || file.syncCalls != beforeSyncs {
+		t.Fatalf("Finish poisoned Sync retry=(%+v,%v) writes/sync=%d/%d", retry, err, file.writeCalls, file.syncCalls)
+	}
+
+	file = &journalFile{}
+	first, _ := openTestSession(t, file, 51, limits)
+	if _, _, err := first.BeginCreate(); err != nil {
+		t.Fatal(err)
+	}
+	recovered, recovery := openTestSession(t, file, 51, limits)
+	file.syncError = errSyncProbe
+	finalized, err := recovered.FinalizePendingUnknown(*recovery.Pending)
+	if err != errSyncProbe || finalized.Lower.Stage != storageleveldblogdurableappend.StageSyncUncertain || !finalized.Poisoned || finalized.Advanced || !finalized.LowerCallAttempted {
+		t.Fatalf("FinalizePendingUnknown Sync fault=(%+v,%v)", finalized, err)
+	}
+	beforeWrites, beforeSyncs = file.writeCalls, file.syncCalls
+	retry, err = recovered.FinalizePendingUnknown(*recovery.Pending)
+	if !errors.Is(err, ErrSessionPoisoned) || !retry.Poisoned || retry.LowerCallAttempted || file.writeCalls != beforeWrites || file.syncCalls != beforeSyncs {
+		t.Fatalf("recovered finalizer poisoned Sync retry=(%+v,%v) writes/sync=%d/%d", retry, err, file.writeCalls, file.syncCalls)
 	}
 }
 
@@ -344,6 +460,9 @@ func TestAppendPreflightAndDurabilityPoisoning(t *testing.T) {
 	}
 	if _, finalizeErr := session.FinalizeUnknown(Operation{}); !errors.Is(finalizeErr, ErrSessionPoisoned) {
 		t.Fatalf("finalizer after attempted write failure = %v", finalizeErr)
+	}
+	if _, _, cleanupErr := session.BeginCleanup(1); !errors.Is(cleanupErr, ErrSessionPoisoned) {
+		t.Fatalf("cleanup after attempted write failure = %v", cleanupErr)
 	}
 
 	file = &journalFile{writeErrorAt: 1, writeError: errWriteProbe, partialWrite: 71}
@@ -419,6 +538,32 @@ func TestOpenLimitsRefuseBeforeTheirWorkBoundary(t *testing.T) {
 	}
 }
 
+func TestOpenIdentityExtentAndFinalReplayWorkRefusals(t *testing.T) {
+	file := &journalFile{}
+	if session, receipt, err := OpenSession(file, file, 0, 0, testLimits()); session != nil || !errors.Is(err, storagelsmrunintentreplay.ErrInvalidNamespace) || receipt.ReaderAtCalls != 0 || file.readCalls != 0 {
+		t.Fatalf("zero namespace refusal=(%v,%+v,%v) reads=%d", session, receipt, err, file.readCalls)
+	}
+	if session, receipt, err := OpenSession(file, file, -1, 1, testLimits()); session != nil || !errors.Is(err, ErrNegativeFileSize) || receipt.ReaderAtCalls != 0 || file.readCalls != 0 {
+		t.Fatalf("negative extent refusal=(%v,%+v,%v) reads=%d", session, receipt, err, file.readCalls)
+	}
+	limits := testLimits()
+	limits.MaxWorkUnits = 0
+	if session, receipt, err := OpenSession(file, file, 1, 1, limits); session != nil || !errors.Is(err, ErrWorkLimit) || receipt.ReaderAtCalls != 0 || file.readCalls != 0 {
+		t.Fatalf("zero work pre-read refusal=(%v,%+v,%v) reads=%d", session, receipt, err, file.readCalls)
+	}
+
+	intent := Event{Phase: PhaseIntent, Kind: OperationCreate, NamespaceToken: 48, RunID: 1, OperationID: 1, Outcome: OutcomeUnknown}
+	file = &journalFile{}
+	if _, err := storageleveldblogdurableappend.Append(file, 0, mustFrame(t, intent)); err != nil {
+		t.Fatal(err)
+	}
+	limits = testLimits()
+	limits.MaxWorkUnits = 2 // Read call + Decode succeed; final semantic Replay is refused.
+	if session, receipt, err := OpenSession(file, file, int64(len(file.data)), 48, limits); session != nil || !errors.Is(err, ErrWorkLimit) || receipt.ReaderAtCalls != 1 || receipt.DecodedRecords != 1 || receipt.WorkUnits != 2 || receipt.Observations != nil {
+		t.Fatalf("post-decode replay work refusal=(%v,%+v,%v)", session, receipt, err)
+	}
+}
+
 func TestWorkBudgetIsCumulativeAcrossSemanticRefusals(t *testing.T) {
 	file := &journalFile{}
 	limits := testLimits()
@@ -447,6 +592,12 @@ func TestOpenRejectsTypedNilAndPreservesReaderAtError(t *testing.T) {
 	var typedNil *journalFile
 	var typedNilMap nilMapJournalFile
 	writer := &journalFile{}
+	if session, receipt, err := OpenSession(nil, writer, 0, 1, testLimits()); session != nil || receipt.ReaderAtCalls != 0 || !errors.Is(err, ErrNilSource) || writer.readCalls != 0 {
+		t.Fatalf("nil source=(%v,%+v,%v) reads=%d", session, receipt, err, writer.readCalls)
+	}
+	if session, receipt, err := OpenSession(writer, nil, 0, 1, testLimits()); session != nil || receipt.ReaderAtCalls != 0 || !errors.Is(err, ErrNilWriter) || writer.readCalls != 0 {
+		t.Fatalf("nil writer=(%v,%+v,%v) reads=%d", session, receipt, err, writer.readCalls)
+	}
 	if session, receipt, err := OpenSession(typedNil, writer, 0, 1, testLimits()); session != nil || receipt.ReaderAtCalls != 0 || !errors.Is(err, ErrNilSource) {
 		t.Fatalf("typed-nil source=(%v,%+v,%v)", session, receipt, err)
 	}

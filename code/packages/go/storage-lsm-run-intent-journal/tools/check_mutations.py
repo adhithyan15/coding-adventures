@@ -23,6 +23,20 @@ MUTATIONS = [
         "witness": "event cap result=",
     },
     {
+        "name": "check-append-event-cap-before-lower-call",
+        "old": "if len(state.events) == int(^uint(0)>>1) || uint64(len(state.events)) >= state.limits.MaxEvents {",
+        "new": "if false {",
+        "test": "TestAppendEventAndOperationCapsRefuseBeforeLowerIO",
+        "witness": "append event cap refusal=",
+    },
+    {
+        "name": "check-append-operation-cap-before-lower-call",
+        "old": "if event.Phase == PhaseIntent && state.operations >= state.limits.MaxOperations {",
+        "new": "if false {",
+        "test": "TestAppendEventAndOperationCapsRefuseBeforeLowerIO",
+        "witness": "append operation cap refusal=",
+    },
+    {
         "name": "reject-unplanned-trailing-extent",
         "old": "if end != fileSize || (fileSize == 0 && hasLast) || (fileSize != 0 && (!hasLast || lastEnd != fileSize)) {",
         "new": "if false && (fileSize == 0 && hasLast || fileSize != 0 && (!hasLast || lastEnd != fileSize)) {",
@@ -42,6 +56,20 @@ MUTATIONS = [
         "new": "if workNeed < candidateCount {",
         "test": "TestAppendPreflightAndDurabilityPoisoning",
         "witness": "work refusal=",
+    },
+    {
+        "name": "preflight-reader-work-before-callback",
+        "old": "if reader.calls == math.MaxUint64 || reader.work == reader.maxWork {",
+        "new": "if reader.calls == math.MaxUint64 {",
+        "test": "TestOpenIdentityExtentAndFinalReplayWorkRefusals",
+        "witness": "zero work pre-read refusal=",
+    },
+    {
+        "name": "charge-final-replay-work",
+        "old": "if !budget.consumeWork(uint64(len(events))) {",
+        "new": "if false {",
+        "test": "TestOpenIdentityExtentAndFinalReplayWorkRefusals",
+        "witness": "post-decode replay work refusal=",
     },
     {
         "name": "check-physical-end-before-encode",
