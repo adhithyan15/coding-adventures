@@ -122,3 +122,23 @@ workflow lessons record this preflight and the corrected exact-path read.
 Registration remains trusted memory composition, not authenticated source or
 policy selection. No emitter/consumer activation, native/browser confinement,
 complete effects, origin, Warrant, F8/F13 or release qualification is added.
+
+### Main delivery after guard-context merge
+
+This delivery integrates actual main after the D21i guard-context design merged.
+The selected registration shelf is `9e40ca12ddb8b95cd9fcff6bcf21bc8a82d4a231`;
+the observed main is `aade1bf9c6a873fab2b99dbaf35edfaac198c68b`. The normal
+integration retains both histories. All 52 incoming paths retain main's exact
+Git modes and blobs; unrelated CI, policy, native, and other package changes
+are inherited without being executed or presented as registration evidence.
+
+The registration implementation, tests, package metadata, and complete prior
+124-line specification remain identical to the reviewed shelf. The scoped
+production build, ordinary unit tests, and actual packed-package duplicate-copy
+checks must pass against this committed delivery head. Registration still
+associates exactly one issuer-owned, fresh unused pair with one opaque context;
+it grants no new resource authority and permanently refuses rebinding.
+
+Generated guards and consumer adoption remain later work. Passing these checks
+does not establish source, compiled graph, instance, effect, authenticated
+origin, native sandbox, hostile-realm, F8, F13, or release qualification.
