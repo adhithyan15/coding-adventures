@@ -1,9 +1,13 @@
 package main
 
 import (
+	"errors"
+	"fmt"
+	"go/ast"
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"sort"
 	"strconv"
@@ -13,7 +17,7 @@ import (
 
 // # The fmt ratchet (KILN18 §3.5.1, issue #21842)
 //
-// Kiln's shipped Go code must not import fmt. Some hosts, such as a browser
+// Kiln's shipped Go code must not use fmt. Some hosts, such as a browser
 // running WebAssembly, may not offer it, and where diagnostics go is the
 // composer's choice, not the library's. The replacement is the pattern of
 // code/packages/go/source-control (KILN19 §5): errors as values (a closed
@@ -21,10 +25,11 @@ import (
 // injected Recorder, machine tokens in tokens.go, and every sentence a
 // person reads in a messages.go Messages catalog.
 //
-// Kiln still imports fmt in many files, so the ban starts as a ratchet. The
-// test below counts, for each package directory, the non-test .go files
-// that import fmt, and compares the counts with fmtBaseline
-// (fmt_ratchet_baseline_test.go). The baseline can only go down:
+// Kiln still uses fmt in many files, so the ban starts as a ratchet. The
+// test below counts, for each package directory, the references to fmt in
+// non-test .go files (every fmt.Errorf, fmt.Sprintf, fmt.Stringer and so
+// on), and compares the counts with fmtBaseline (fmt_ratchet_baseline_test.go).
+// The baseline can only go down:
 //
 //	directory not in the baseline, count > 0   fail: a new use
 //	count above its baseline                   fail: a new use
@@ -36,6 +41,18 @@ import (
 // could spend them without anyone noticing. Lowering the baseline in the
 // same change locks the improvement in.
 //
+// What is counted:
+//
+//   - Each selector X.Name in a file, where X is the file's local name for
+//     the "fmt" import and is not shadowed by a local declaration. A renamed
+//     import (f "fmt") is followed. Uses inside closures and nested
+//     functions count like any other.
+//   - A blank import (_ "fmt") counts as one: it has no uses to count, but
+//     it still links fmt in.
+//   - A dot import (. "fmt") is refused outright: its uses are bare names
+//     that cannot be told apart from the file's own, so they cannot be
+//     counted.
+//
 // What is walked, and why:
 //
 //   - Every .go file under the module root, except _test.go files. Tests
@@ -45,14 +62,24 @@ import (
 //     kept there: testdata/declared-package-tool/main.go is the driver of the
 //     KILN07 Go pilot (ci/declared_package.py). Skipping testdata would also
 //     give new code a place to hide from the ratchet.
-//   - Only imports are parsed, so build tags do not matter: a file for
-//     Windows or Linux/amd64 counts on every host that runs the test.
-//   - Any import of the path "fmt" counts, whatever its name: plain, renamed
-//     (f "fmt"), dot (. "fmt") or blank (_ "fmt").
+//   - Files are parsed without build tags, so a file for Windows or
+//     Linux/amd64 counts on every host that runs the test.
+//   - Any symlink in the tree is refused. filepath.WalkDir does not descend
+//     through a symlinked directory, but the go tool compiles through one,
+//     and a symlinked file can point outside the tree. Either would hide uses.
+//   - A file that does not parse is an error, never a skip: an unread file
+//     is not a clean file.
 //
-// A count per directory is coarser than KILN18 §3.4's set of sites: moving a
-// use from one file to another in the same directory passes. This is an
-// interim gate until ca-capability-analyzer runs in Kiln's build.
+// What this does NOT catch, honestly:
+//
+//   - A count per directory is coarser than KILN18 §3.4's set of sites:
+//     moving a use from one file to another in the same directory passes.
+//   - A file that already uses fmt can export a wrapper (func Sprintf(...))
+//     that fmt-free files then call. Those calls are not references to fmt,
+//     so they are not counted. Only the call graph of ca-capability-analyzer
+//     (KILN18 §3.4) closes that.
+//   - fmt still reaches the binary through the standard library and through
+//     in-repo dependencies; this counts Kiln's own direct uses only.
 
 // fmtWalkFloor is the fewest non-test files the walk may see. Kiln has about
 // 180; a walk that sees fewer than this is looking in the wrong place, and
@@ -68,20 +95,29 @@ var fmtWalkLandmarks = []string{
 	"testdata/declared-package-tool/main.go",
 }
 
+var (
+	errFmtSymlink   = errors.New("symlinks are refused: the go tool compiles through them, the walk would not")
+	errFmtDotImport = errors.New(`a dot import of "fmt" is refused: its uses cannot be counted`)
+)
+
 // fmtWalk is what one walk of a tree found.
 type fmtWalk struct {
-	counts map[string]int  // package directory (slash form, "." for the root) -> files importing fmt
-	seen   map[string]bool // every non-test .go file visited, slash form
+	refs map[string]int  // package directory (slash form, "." for the root) -> references to fmt
+	seen map[string]bool // every non-test .go file visited, slash form
 }
 
-// walkFmtImports visits every non-test .go file under root and counts, per
-// directory, the files that import fmt. A file that does not parse is an
-// error, never a skip: an unread file is not a clean file.
-func walkFmtImports(root string) (fmtWalk, error) {
-	w := fmtWalk{counts: map[string]int{}, seen: map[string]bool{}}
+// walkFmtUses visits every non-test .go file under root and counts, per
+// directory, the references to fmt. Any symlink, unparsable file or dot
+// import of fmt is an error.
+func walkFmtUses(root string) (fmtWalk, error) {
+	w := fmtWalk{refs: map[string]int{}, seen: map[string]bool{}}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
 		if err != nil {
 			return err
+		}
+		// Before any other check: a symlink of any name, to anything, fails.
+		if d.Type()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s: %w", path, errFmtSymlink)
 		}
 		if d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
 			return nil
@@ -92,35 +128,64 @@ func walkFmtImports(root string) (fmtWalk, error) {
 		}
 		rel = filepath.ToSlash(rel)
 		w.seen[rel] = true
-		imports, err := importsFmt(path, nil)
+		n, err := fmtUses(path, nil)
 		if err != nil {
 			return err
 		}
-		if imports {
-			w.counts[filepath.ToSlash(filepath.Dir(filepath.FromSlash(rel)))]++
+		if n > 0 {
+			w.refs[filepath.ToSlash(filepath.Dir(filepath.FromSlash(rel)))] += n
 		}
 		return nil
 	})
 	return w, err
 }
 
-// importsFmt reports whether a Go file imports "fmt" under any name. src is
-// the file's contents, or nil to read the file at path.
-func importsFmt(path string, src any) (bool, error) {
-	parsed, err := parser.ParseFile(token.NewFileSet(), path, src, parser.ImportsOnly)
+// fmtUses returns how many references a Go file makes to fmt. src is the
+// file's contents, or nil to read the file at path.
+func fmtUses(path string, src any) (int, error) {
+	// Object resolution is on (the default mode): it marks identifiers bound
+	// by a declaration in the file, so a local variable named fmt that
+	// shadows the import is not counted. Imported package names stay
+	// unresolved (Obj == nil).
+	parsed, err := parser.ParseFile(token.NewFileSet(), path, src, 0)
 	if err != nil {
-		return false, err
+		return 0, err
 	}
+	names := map[string]bool{}
+	uses := 0
 	for _, imp := range parsed.Imports {
 		p, err := strconv.Unquote(imp.Path.Value)
 		if err != nil {
-			return false, err
+			return 0, err
 		}
-		if p == "fmt" {
-			return true, nil
+		if p != "fmt" {
+			continue
+		}
+		switch {
+		case imp.Name == nil:
+			names["fmt"] = true
+		case imp.Name.Name == ".":
+			return 0, fmt.Errorf("%s: %w", path, errFmtDotImport)
+		case imp.Name.Name == "_":
+			uses++
+		default:
+			names[imp.Name.Name] = true
 		}
 	}
-	return false, nil
+	if len(names) == 0 {
+		return uses, nil
+	}
+	ast.Inspect(parsed, func(n ast.Node) bool {
+		sel, ok := n.(*ast.SelectorExpr)
+		if !ok {
+			return true
+		}
+		if id, ok := sel.X.(*ast.Ident); ok && names[id.Name] && id.Obj == nil {
+			uses++
+		}
+		return true
+	})
+	return uses, nil
 }
 
 // fmtRatchetViolation is one way counts and baseline disagree.
@@ -164,12 +229,13 @@ func compareFmtBaseline(counts, baseline map[string]int) []fmtRatchetViolation {
 	return out
 }
 
-// TestFmtRatchet is the gate: Kiln's fmt use never grows, and every removal
-// is locked into the baseline.
+// TestFmtRatchet is the gate: no directory's count of direct fmt references
+// rises, and every removal is locked into the baseline. (Indirect use
+// through a wrapper is not seen; see the comment at the top.)
 func TestFmtRatchet(t *testing.T) {
-	w, err := walkFmtImports(".")
+	w, err := walkFmtUses(".")
 	if err != nil {
-		t.Fatalf("walking the module for fmt imports: %v", err)
+		t.Fatalf("walking the module for fmt uses: %v", err)
 	}
 
 	// A broken walk must not pass by seeing nothing.
@@ -185,26 +251,26 @@ func TestFmtRatchet(t *testing.T) {
 	}
 
 	total := 0
-	for _, n := range w.counts {
+	for _, n := range w.refs {
 		total += n
 	}
-	t.Logf("fmt ratchet: %d non-test files walked, %d import fmt, in %d directories",
-		len(w.seen), total, len(w.counts))
+	t.Logf("fmt ratchet: %d non-test files walked, %d references to fmt, in %d directories",
+		len(w.seen), total, len(w.refs))
 
-	for _, v := range compareFmtBaseline(w.counts, fmtBaseline) {
+	for _, v := range compareFmtBaseline(w.refs, fmtBaseline) {
 		switch v.kind {
 		case fmtNewUse:
-			t.Errorf("%s: %d non-test files import fmt, baseline allows %d. Kiln code must not "+
-				"import fmt (KILN18 §3.5.1): return a Problem/*Error value, hand diagnostics to the "+
+			t.Errorf("%s: %d references to fmt in non-test files, baseline allows %d. Kiln code must "+
+				"not use fmt (KILN18 §3.5.1): return a Problem/*Error value, hand diagnostics to the "+
 				"package's injected Recorder, and put sentences in its messages.go Messages catalog",
 				v.dir, v.got, v.want)
 		case fmtLowerIt:
 			if v.got == 0 {
-				t.Errorf("%s: no non-test file imports fmt any more; remove its entry from "+
+				t.Errorf("%s: no non-test file uses fmt any more; remove its entry from "+
 					"fmtBaseline in fmt_ratchet_baseline_test.go so the ratchet locks that in", v.dir)
 			} else {
-				t.Errorf("%s: %d non-test files import fmt, below the baseline of %d; lower its "+
-					"entry in fmtBaseline (fmt_ratchet_baseline_test.go) to %d so the ratchet locks that in",
+				t.Errorf("%s: %d references to fmt in non-test files, below the baseline of %d; lower "+
+					"its entry in fmtBaseline (fmt_ratchet_baseline_test.go) to %d so the ratchet locks that in",
 					v.dir, v.got, v.want, v.got)
 			}
 		case fmtBadBaseline:
@@ -213,39 +279,123 @@ func TestFmtRatchet(t *testing.T) {
 	}
 }
 
-// TestImportsFmtDetector is the detector's negative and positive controls:
-// every way of importing fmt is found, and look-alike paths are not.
-func TestImportsFmtDetector(t *testing.T) {
+// TestFmtUsesCounter is the counter's positive and negative controls: every
+// reference to fmt is counted under whatever name it was imported, and
+// nothing else is.
+func TestFmtUsesCounter(t *testing.T) {
 	cases := []struct {
 		name string
 		src  string
-		want bool
+		want int
 	}{
-		{"plain", "package p\nimport \"fmt\"\n", true},
-		{"grouped", "package p\nimport (\n\t\"os\"\n\t\"fmt\"\n)\n", true},
-		{"renamed", "package p\nimport f \"fmt\"\n", true},
-		{"dot", "package p\nimport . \"fmt\"\n", true},
-		{"blank", "package p\nimport _ \"fmt\"\n", true},
-		{"raw string", "package p\nimport `fmt`\n", true},
-		{"build tagged", "//go:build windows\n\npackage p\nimport \"fmt\"\n", true},
-		{"none", "package p\nimport \"os\"\n", false},
-		{"no imports", "package p\n", false},
-		{"look-alike suffix", "package p\nimport \"example.com/fmt\"\n", false},
-		{"look-alike prefix", "package p\nimport \"fmtx\"\n", false},
-		{"in a comment", "package p\n// import \"fmt\"\nimport \"os\"\n", false},
+		{"one call", "package p\nimport \"fmt\"\nvar _ = fmt.Sprint(1)\n", 1},
+		{"grouped, three uses", "package p\nimport (\n\t\"os\"\n\t\"fmt\"\n)\n" +
+			"func f() error { fmt.Fprintln(os.Stderr); _ = fmt.Sprintf(\"x\"); return fmt.Errorf(\"y\") }\n", 3},
+		{"type reference", "package p\nimport \"fmt\"\nvar _ fmt.Stringer\n", 1},
+		{"renamed", "package p\nimport f \"fmt\"\nvar _ = f.Sprint(1)\nvar _ = f.Sprint(2)\n", 2},
+		{"renamed, fmt is someone else", "package p\nimport (\n\tf \"fmt\"\n\tfmt \"example.com/recfmt\"\n)\n" +
+			"var _ = f.Sprint(1)\nvar _ = fmt.Shard\n", 1},
+		{"blank", "package p\nimport _ \"fmt\"\n", 1},
+		{"raw string path", "package p\nimport `fmt`\nvar _ = fmt.Sprint(1)\n", 1},
+		{"closure", "package p\nimport \"fmt\"\nfunc f() func() string { return func() string { return fmt.Sprint(1) } }\n", 1},
+		{"nested function literal in a call", "package p\nimport \"fmt\"\n" +
+			"func g(h func()) { h() }\nfunc f() { g(func() { g(func() { _ = fmt.Sprint(1) }) }) }\n", 1},
+		{"method", "package p\nimport \"fmt\"\ntype T struct{}\nfunc (T) String() string { return fmt.Sprint(1) }\n", 1},
+		{"build tagged", "//go:build windows\n\npackage p\nimport \"fmt\"\nvar _ = fmt.Sprint(1)\n", 1},
+		{"shadowed by a local", "package p\nimport \"fmt\"\nvar _ = fmt.Sprint(1)\n" +
+			"type s struct{ Sprint int }\nfunc f() int { fmt := s{}; return fmt.Sprint }\n", 1},
+		{"none", "package p\nimport \"os\"\nvar _ = os.Args\n", 0},
+		{"no imports", "package p\n", 0},
+		{"look-alike path", "package p\nimport fmt \"example.com/fmt\"\nvar _ = fmt.Sprint\n", 0},
+		{"look-alike prefix", "package p\nimport \"fmtx\"\nvar _ = fmtx.Sprint\n", 0},
+		{"in a comment", "package p\n// import \"fmt\"; fmt.Sprint(1)\nimport \"os\"\nvar _ = os.Args\n", 0},
+		{"in a string", "package p\nvar _ = \"fmt.Sprint(1)\"\n", 0},
 	}
 	for _, c := range cases {
-		got, err := importsFmt(c.name+".go", c.src)
+		got, err := fmtUses(c.name+".go", c.src)
 		if err != nil {
 			t.Errorf("%s: %v", c.name, err)
 			continue
 		}
 		if got != c.want {
-			t.Errorf("%s: importsFmt = %v, want %v", c.name, got, c.want)
+			t.Errorf("%s: fmtUses = %d, want %d", c.name, got, c.want)
 		}
 	}
-	if _, err := importsFmt("broken.go", "package p\nimport \"fmt\n"); err == nil {
+	if _, err := fmtUses("dot.go", "package p\nimport . \"fmt\"\nvar _ = Sprint(1)\n"); !errors.Is(err, errFmtDotImport) {
+		t.Errorf("a dot import of fmt: err = %v, want errFmtDotImport", err)
+	}
+	if _, err := fmtUses("broken.go", "package p\nimport \"fmt\n"); err == nil {
 		t.Error("a file that does not parse must be an error, not a clean file")
+	}
+}
+
+// TestFmtWalkRefusesSymlinks: a symlinked directory or file anywhere in the
+// tree is an error, because the go tool would compile through it and the
+// walk would not look inside.
+func TestFmtWalkRefusesSymlinks(t *testing.T) {
+	use := []byte("package p\nimport \"fmt\"\nvar _ = fmt.Sprint(1)\n")
+	for _, kind := range []string{"directory", "file"} {
+		t.Run(kind, func(t *testing.T) {
+			base := t.TempDir()
+			root, outside := filepath.Join(base, "root"), filepath.Join(base, "outside")
+			for _, d := range []string{root, outside} {
+				if err := os.MkdirAll(d, 0o700); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if err := os.WriteFile(filepath.Join(outside, "p.go"), use, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			target, link := outside, filepath.Join(root, "hidden")
+			if kind == "file" {
+				target, link = filepath.Join(outside, "p.go"), filepath.Join(root, "p.go")
+			}
+			if err := os.Symlink(target, link); err != nil {
+				t.Skipf("cannot create symlinks here: %v", err)
+			}
+			if _, err := walkFmtUses(root); !errors.Is(err, errFmtSymlink) {
+				t.Errorf("symlinked %s: err = %v, want errFmtSymlink", kind, err)
+			}
+		})
+	}
+}
+
+// TestFmtWalkCountsPerDirectory: the walk sums references per directory,
+// counts testdata, and leaves _test.go files out.
+func TestFmtWalkCountsPerDirectory(t *testing.T) {
+	root := t.TempDir()
+	files := map[string]string{
+		"main.go":            "package main\nimport \"fmt\"\nfunc main() { fmt.Println(fmt.Sprint(1)) }\n",
+		"a/a.go":             "package a\nimport \"fmt\"\nvar _ = fmt.Sprint(1)\n",
+		"a/b.go":             "package a\nimport \"fmt\"\nvar _ = fmt.Sprint(1)\n",
+		"a/c.go":             "package a\nvar _ = 1\n",
+		"a/a_test.go":        "package a\nimport \"fmt\"\nvar _ = fmt.Sprint(1)\n",
+		"testdata/t/main.go": "package main\nimport _ \"fmt\"\nfunc main() {}\n",
+	}
+	for rel, src := range files {
+		p := filepath.Join(root, filepath.FromSlash(rel))
+		if err := os.MkdirAll(filepath.Dir(p), 0o700); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w, err := walkFmtUses(root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]int{".": 2, "a": 2, "testdata/t": 1}
+	if len(w.refs) != len(want) {
+		t.Errorf("refs = %v, want %v", w.refs, want)
+	}
+	for dir, n := range want {
+		if w.refs[dir] != n {
+			t.Errorf("refs = %v, want %v", w.refs, want)
+		}
+	}
+	if len(w.seen) != 5 || w.seen["a/a_test.go"] {
+		t.Errorf("seen = %v, want the five non-test files", w.seen)
 	}
 }
 

@@ -75,10 +75,14 @@ values (a closed `Problem` enum and an `*Error` with an index), hands
 diagnostics to an injected `Recorder`, and keeps every sentence in the
 package's `messages.go` catalog, as `code/packages/go/source-control` does
 (KILN19 §5). `TestFmtRatchet` (`fmt_ratchet_test.go`) counts, per directory,
-the non-test files that import `fmt`, including Go programs under `testdata`.
-It fails if a count rises above `fmtBaseline` (`fmt_ratchet_baseline_test.go`),
-and also if one falls below it, so a change that removes `fmt` lowers the
-baseline in the same commit.
+the references to `fmt` (`fmt.Errorf`, `fmt.Sprintf`, ...) in non-test files,
+including Go programs under `testdata`; it refuses dot imports of `fmt` and
+any symlink in the tree. It fails if a count rises above `fmtBaseline`
+(`fmt_ratchet_baseline_test.go`), and also if one falls below it, so a change
+that removes uses lowers the baseline in the same commit. It sees direct uses
+only: a wrapper exported by a file that already uses `fmt` is not counted,
+and `fmt` still reaches the binary through the standard library and in-repo
+dependencies.
 
 The trace parser reads a strace line with the grammar path
 (`code/grammars/strace`, through `strace-lexer` and `strace-parser`): it is the
