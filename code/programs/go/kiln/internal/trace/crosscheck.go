@@ -71,10 +71,10 @@ var crossCheck func(r io.Reader, initialCwd string, opts Options) (*Trace, error
 // never run during a recording).  It never touched the garbage collector (that
 // is what keeps trace.Measure out of production); what it shared was the
 // process-global allowed counter, so the whole call now holds crossCheckMu and
-// two calls can never charge one trace the other's hits.  A parse that runs
-// under KILN_TRACE_DIFF in another goroutine could still add to the counter, so
-// a caller that needs an exact count runs without that variable and one call at
-// a time, as the census does.  TestParseCrossCheckedOnlyInCensus keeps every
+// two calls can never charge one trace the other's hits.  A ParseOptions call
+// with Options.CrossCheck in another goroutine could still add to the counter,
+// so a caller that needs an exact count sets no such option and makes one call
+// at a time, as the census does.  TestParseCrossCheckedOnlyInCensus keeps every
 // other production file from calling it.
 func ParseCrossChecked(r io.Reader, initialCwd string, opts Options) (tr *Trace, err error, mismatch *CrossCheckMismatch, allowed int) {
 	tr, err, mismatch, d := ParseCrossCheckedDetail(r, initialCwd, opts)

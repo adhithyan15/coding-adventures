@@ -16,13 +16,69 @@ import (
 // callers (Options.CrossCheck, Options.DiffLog, Diagnose's window), which read
 // KILN_TRACE_DIFF at their own boundary.
 
-// The guard: no non-test file here names an ambient process service.  Restoring
-// a single os.Getenv("KILN_TRACE_DIFF") or os.Stderr makes it fail.
-func TestTraceReadsNoAmbientProcessState(t *testing.T) {
-	banned := map[string]bool{
-		"Getenv": true, "LookupEnv": true, "Environ": true, "ExpandEnv": true,
-		"Stdin": true, "Stdout": true, "Stderr": true,
+// ambientUses lists the ambient process services f reaches directly: the
+// environment and the standard streams, through os, syscall, log, fmt's Print
+// family, the print and println builtins, or a literal path to a standard
+// stream or the environment.  A dot import of os, syscall or log is flagged
+// outright: its names would be bare identifiers.
+//
+// It is a syntactic check of this package's own files.  It does not see a
+// dependency that writes to a stream, nor //go:linkname; KILN04 "Injected
+// switches" lists those gaps.
+func ambientUses(f *ast.File) []string {
+	banned := map[string]map[string]bool{
+		"os": {"Getenv": true, "LookupEnv": true, "Environ": true, "ExpandEnv": true,
+			"Setenv": true, "Unsetenv": true, "Clearenv": true,
+			"Stdin": true, "Stdout": true, "Stderr": true, "NewFile": true},
+		"syscall": {"Getenv": true, "Environ": true, "Setenv": true, "Unsetenv": true,
+			"Clearenv": true, "Stdin": true, "Stdout": true, "Stderr": true},
+		"fmt": {"Print": true, "Printf": true, "Println": true},
 	}
+	var found []string
+	local := map[string]string{} // local name -> import path
+	for _, imp := range f.Imports {
+		path := strings.Trim(imp.Path.Value, `"`)
+		name := filepath.Base(path)
+		if imp.Name != nil {
+			name = imp.Name.Name
+		}
+		switch {
+		case path == "log":
+			found = append(found, "import of log (writes to standard error)")
+		case name == "." && (path == "os" || path == "syscall"):
+			found = append(found, "dot import of "+path)
+		}
+		if banned[path] != nil {
+			local[name] = path
+		}
+	}
+	ast.Inspect(f, func(n ast.Node) bool {
+		switch n := n.(type) {
+		case *ast.SelectorExpr:
+			if id, ok := n.X.(*ast.Ident); ok {
+				if path, ok := local[id.Name]; ok && banned[path][n.Sel.Name] {
+					found = append(found, path+"."+n.Sel.Name)
+				}
+			}
+		case *ast.CallExpr:
+			if id, ok := n.Fun.(*ast.Ident); ok && (id.Name == "print" || id.Name == "println") {
+				found = append(found, "builtin "+id.Name)
+			}
+		case *ast.BasicLit:
+			for _, p := range []string{"/dev/stdin", "/dev/stdout", "/dev/stderr", "/dev/fd/", "/proc/self/environ", "/proc/self/fd"} {
+				if n.Kind == token.STRING && strings.Contains(n.Value, p) {
+					found = append(found, "literal "+p)
+				}
+			}
+		}
+		return true
+	})
+	return found
+}
+
+// The guard: no non-test file here reaches an ambient process service.
+// Restoring os.Getenv("KILN_TRACE_DIFF") or os.Stderr makes it fail.
+func TestTraceReadsNoAmbientProcessState(t *testing.T) {
 	files, err := filepath.Glob("*.go")
 	if err != nil {
 		t.Fatal(err)
@@ -37,53 +93,48 @@ func TestTraceReadsNoAmbientProcessState(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		osName := ""
-		for _, imp := range f.Imports {
-			if imp.Path.Value == `"os"` {
-				osName = "os"
-				if imp.Name != nil {
-					osName = imp.Name.Name
-				}
-			}
+		for _, use := range ambientUses(f) {
+			t.Errorf("%s uses %s: take it from the caller instead (#22392)", name, use)
 		}
-		if osName == "" {
-			continue
-		}
-		ast.Inspect(f, func(n ast.Node) bool {
-			sel, ok := n.(*ast.SelectorExpr)
-			if !ok {
-				return true
-			}
-			if id, ok := sel.X.(*ast.Ident); ok && id.Name == osName && banned[sel.Sel.Name] {
-				t.Errorf("%s uses os.%s: take it from the caller instead (#22392)", name, sel.Sel.Name)
-			}
-			return true
-		})
 	}
-	if checked == 0 {
-		t.Fatal("no source files checked")
+	if checked < 10 {
+		t.Fatalf("only %d source files checked", checked)
 	}
 }
 
-// The guard itself catches what it is for (negative control).
-func TestTheAmbientGuardCatchesARestoredGetenv(t *testing.T) {
-	dir := t.TempDir()
-	src := "package trace\n\nimport \"os\"\n\nvar on = os.Getenv(\"KILN_TRACE_DIFF\") == \"1\"\n"
-	f, err := parser.ParseFile(token.NewFileSet(), filepath.Join(dir, "x.go"), src, 0)
+// The guard catches what it is for (negative controls, run on the real
+// checker): each source below must be flagged, and the clean one must not.
+func TestTheAmbientGuardCatchesEachRoute(t *testing.T) {
+	bad := map[string]string{
+		"os.Getenv":     `import "os"; var v = os.Getenv("KILN_TRACE_DIFF")`,
+		"aliased os":    `import o "os"; var w = o.Stderr`,
+		"dot import os": `import . "os"; var v = Getenv("X")`,
+		"os.LookupEnv":  `import "os"; func f() { os.LookupEnv("X") }`,
+		"os.Environ":    `import "os"; var e = os.Environ()`,
+		"os.NewFile":    `import "os"; var w = os.NewFile(2, "e")`,
+		"syscall":       `import "syscall"; var v, _ = syscall.Getenv("X")`,
+		"log":           `import "log"; func f() { log.Print("x") }`,
+		"fmt.Println":   `import "fmt"; func f() { fmt.Println("x") }`,
+		"builtin print": `func f() { println("x") }`,
+		"/dev/stderr":   `import "os"; var f, _ = os.OpenFile("/dev/stderr", 1, 0)`,
+		"/proc environ": `import "os"; var b, _ = os.ReadFile("/proc/self/environ")`,
+	}
+	for name, body := range bad {
+		f, err := parser.ParseFile(token.NewFileSet(), "x.go", "package trace\n"+body+"\n", 0)
+		if err != nil {
+			t.Fatalf("%s: %v", name, err)
+		}
+		if len(ambientUses(f)) == 0 {
+			t.Errorf("%s: not flagged", name)
+		}
+	}
+	clean := `import ("io"; "os"; "strings"); func f(w io.Writer) { _ = os.ErrNotExist; io.WriteString(w, strings.ToUpper("x")) }`
+	f, err := parser.ParseFile(token.NewFileSet(), "x.go", "package trace\n"+clean+"\n", 0)
 	if err != nil {
 		t.Fatal(err)
 	}
-	found := false
-	ast.Inspect(f, func(n ast.Node) bool {
-		if sel, ok := n.(*ast.SelectorExpr); ok {
-			if id, ok := sel.X.(*ast.Ident); ok && id.Name == "os" && sel.Sel.Name == "Getenv" {
-				found = true
-			}
-		}
-		return true
-	})
-	if !found {
-		t.Fatal("the selector check did not see os.Getenv")
+	if uses := ambientUses(f); len(uses) != 0 {
+		t.Errorf("a clean file was flagged: %v", uses)
 	}
 }
 

@@ -3295,7 +3295,10 @@ and both fuzzers seed it.
 **Injected switches (#22392).** `internal/trace` reads no environment variable
 and writes to no standard stream; a guard test (`go/parser`) fails on any
 `os.Getenv`, `os.LookupEnv`, `os.Environ`, `os.ExpandEnv`, `os.Stdin`,
-`os.Stdout` or `os.Stderr` in its non-test files. The two debugging switches
+`os.Stdout` or `os.Stderr` in its non-test files. It also fails on a dot import
+of `os` or `syscall`, on `syscall`'s environment and standard-stream names, on
+`log`, `fmt.Print*`, `print` and `println`, and on a literal path to a standard
+stream or to `/proc/self/environ`. The two debugging switches
 are inputs:
 
 - `trace.Options.CrossCheck` runs both readers in `ParseOptions` (panicking on a
@@ -3305,13 +3308,27 @@ are inputs:
 - `trace.Diagnose(data, helperRoot, window)` adds the window only when `window`
   is true.
 
-The kiln-sandbox tests are the boundary: they read `KILN_TRACE_DIFF` and pass
+The kiln-sandbox tests are the boundary. They read `KILN_TRACE_DIFF` and pass
 `CrossCheck`, `DiffLog` (standard error) and `window` in, so the job log shows
-what it showed before. No production caller sets them: the only production
-parse runs in the classify child, whose environment never carries the variable
-(D34), so production behaviour is unchanged. Before this, the package turned
-the cross-check on in an `init` that read the variable, and every parse in a
-process that had it was cross-checked.
+what it showed before:
+
+- `traceDiff` wraps every in-process `trace.ParseOptions` call in the root
+  tests;
+- `record.ProbeInput.TraceOptions` is a seam the probe subtests set to
+  `traceDiff`, because the probes parse their traces inside `internal/record`.
+
+No production code sets the switches or the seam, and
+`TestNoProductionCodeSetsTraceDebugSwitches` keeps it so. Before this, the
+package turned the cross-check on in an `init` that read the variable, and
+every parse in a process that had it was cross-checked. No production process
+is started with the variable: the record children's environments are sealed
+without it (D34), and `kiln record prepare` and `kiln record census` run
+without it in CI. So production behaviour is unchanged.
+
+The guard is syntactic and covers this package's own files only. It does not
+see a dependency that writes to a stream (the shared grammar parser can trace
+to standard error, but `strace-parser` does not expose that option), nor
+`//go:linkname`.
 
 **Cross-checking the traces the children wrote (D34).** The soak's coverage of
 real recordings was thin: `KILN_TRACE_DIFF=1` is set for the `go test` process,
