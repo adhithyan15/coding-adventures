@@ -19,6 +19,7 @@ func English() Messages {
 			ProblemSymlink:    "a symlink is refused: the go tool compiles through it, the walk would not",
 			ProblemDotImport:  "a dot import of the counted package is refused: its uses cannot be counted",
 			ProblemLinkname:   "a //go:linkname directive is refused: it can reach a package without importing it",
+			ProblemIrregular:  "an entry that is neither a regular file nor a directory is refused: the walk cannot see through it",
 		},
 	}
 }

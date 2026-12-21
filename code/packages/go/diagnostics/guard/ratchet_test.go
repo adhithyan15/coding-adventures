@@ -153,6 +153,36 @@ func TestCountImportRefsRefusesSymlinks(t *testing.T) {
 	}
 }
 
+// TestCountImportRefsRefusesIrregularEntries: anything that is neither a
+// regular file nor a directory fails the walk. Go reports a Windows
+// junction as irregular, not as a symlink, so refusing symlinks alone
+// would let one through.
+func TestCountImportRefsRefusesIrregularEntries(t *testing.T) {
+	for _, mode := range []fs.FileMode{
+		fs.ModeIrregular,
+		fs.ModeIrregular | fs.ModeDir,
+		fs.ModeNamedPipe,
+		fs.ModeSocket,
+		fs.ModeDevice,
+	} {
+		tree := fstest.MapFS{
+			"a.go":     file("package p\n"),
+			"x/entry":  &fstest.MapFile{Mode: mode},
+			"x/b.go":   file("package x\n"),
+			"x/c_test": file("not go"),
+		}
+		_, err := guard.CountImportRefs(tree, "fmt", "fmt")
+		if !errors.Is(err, guard.ProblemIrregular) {
+			t.Errorf("mode %v: err = %v, want ProblemIrregular", mode, err)
+			continue
+		}
+		var e *guard.Error
+		if !errors.As(err, &e) || len(e.Fields) != 1 || e.Fields[0].Value != "x/entry" {
+			t.Errorf("mode %v: fields = %+v, want the entry's path", mode, e)
+		}
+	}
+}
+
 // TestCountImportRefsPerDirectory: the walk sums references per directory,
 // counts testdata, and leaves _test.go files out.
 func TestCountImportRefsPerDirectory(t *testing.T) {

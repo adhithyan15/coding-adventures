@@ -29,8 +29,9 @@ No production code changes.
   `Messages`/`Recorder` shape of `go/diagnostics` (KILN20). A lower count
   also fails until the baseline is lowered, and a directory at zero must
   leave the map, so the baseline only shrinks. The walk fails closed on a
-  dot import of `fmt`, any `//go:linkname`, any symlink, a file that does
-  not parse, fewer than 45 files seen, or a missed landmark (`main.go`,
+  dot import of `fmt`, any `//go:linkname`, any symlink or other entry
+  that is neither a regular file nor a directory (such as a Windows
+  junction), a file that does not parse, fewer than 45 files seen, or a missed landmark (`main.go`,
   `internal/gitdiff/gitdiff.go`, `internal/validator/validator.go`).
 - The test's failure messages are named constants in one block, as Kiln's
   now are, and a drift kind it does not know fails rather than passing.

@@ -65,7 +65,10 @@ import (
 //   - Any symlink in the tree is refused (ProblemSymlink). fs.WalkDir does
 //     not descend through a symlinked directory, but the go tool compiles
 //     through one, and a symlinked file can point outside the tree. Either
-//     would hide uses.
+//     would hide uses. Any other entry that is neither a regular file nor a
+//     directory (a Windows junction, a pipe, a socket, a device) is refused
+//     too (ProblemIrregular), for the same reason. Kiln's copy refused
+//     symlinks only; this is stricter, never looser.
 //   - A directory that cannot be listed, or a file that cannot be read or
 //     parsed, is an error, never a skip: an unread file is not a clean
 //     file.
@@ -120,6 +123,13 @@ func CountImportRefs(fsys fs.FS, importPath, pkgName string) (RefCount, error) {
 		// Before any other check: a symlink of any name, to anything, fails.
 		if d.Type()&fs.ModeSymlink != 0 {
 			return diagnostics.Fail(ProblemSymlink, diagnostics.Field{Key: keyPath, Value: name})
+		}
+		// So does anything else that is neither a regular file nor a plain
+		// directory: a Windows junction (Go reports it as irregular, not as
+		// a symlink, and fs.WalkDir may skip it), a pipe, a socket, a
+		// device. The walk cannot tell what the go tool would see there.
+		if d.Type()&^fs.ModeDir != 0 {
+			return diagnostics.Fail(ProblemIrregular, diagnostics.Field{Key: keyPath, Value: name})
 		}
 		if d.IsDir() || !strings.HasSuffix(name, goSuffix) || strings.HasSuffix(name, testSuffix) {
 			return nil

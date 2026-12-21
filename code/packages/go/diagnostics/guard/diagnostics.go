@@ -20,6 +20,7 @@ const (
 	ProblemSymlink            // the ratchet's walk met a symlink (Fields: path)
 	ProblemDotImport          // a dot import of the counted package (Fields: file)
 	ProblemLinkname           // a //go:linkname directive (Fields: file)
+	ProblemIrregular          // the ratchet's walk met a junction, pipe, socket or device (Fields: path)
 	problemEnd                // one past the last; keep last
 )
 

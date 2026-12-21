@@ -22,6 +22,11 @@
   counted) and `ProblemLinkname` (any `//go:linkname`, which can reach a
   package without importing it). An unlistable directory is
   `ProblemUnlistable`; an unreadable or unparsable file keeps its problem.
+- `ProblemIrregular`: the walk also refuses any entry that is neither a
+  regular file nor a directory (a Windows junction, which Go reports as
+  irregular rather than as a symlink, a pipe, a socket or a device).
+  Kiln's copy refused symlinks only, so this is stricter than before,
+  never looser.
 - Tests: Kiln's counter, symlink, per-directory and comparison controls,
   ported case for case, plus the stated-name, fail-closed and sorting
   cases; the symlink control runs on a real directory through `os.DirFS`

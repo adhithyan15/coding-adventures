@@ -136,17 +136,17 @@ func TestIsSentence(t *testing.T) {
 
 func TestOwnCatalogAndCodes(t *testing.T) {
 	m := guard.English()
-	if !diagnostics.MessagesComplete(m, guard.ProblemLinkname+1) {
+	if !diagnostics.MessagesComplete(m, guard.ProblemIrregular+1) {
 		t.Fatal("English catalog has a gap")
 	}
-	if diagnostics.MessagesComplete(m, guard.ProblemLinkname+2) {
-		t.Fatal("problemEnd is past ProblemLinkname")
+	if diagnostics.MessagesComplete(m, guard.ProblemIrregular+2) {
+		t.Fatal("problemEnd is past ProblemIrregular")
 	}
 	codes := []string{}
-	for p := guard.ProblemNone; p <= guard.ProblemLinkname; p++ {
+	for p := guard.ProblemNone; p <= guard.ProblemIrregular; p++ {
 		codes = append(codes, p.String())
 	}
-	if !diagnostics.CodesValid(codes, guard.ProblemLinkname+1) {
+	if !diagnostics.CodesValid(codes, guard.ProblemIrregular+1) {
 		t.Errorf("codes = %q", codes)
 	}
 	if guard.Problem(99).String() != diagnostics.UnknownCode {

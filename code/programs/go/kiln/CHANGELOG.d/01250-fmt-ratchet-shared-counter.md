@@ -10,7 +10,10 @@ same gate with the same code (KILN20 §3.5). Kiln already required
 - The counting rule, the refusals (dot import of `fmt`, any
   `//go:linkname`, any symlink, a file that does not parse), the walk of
   `testdata`, the floor of 150 files and the three landmark files are the
-  same. The counts are identical: 1,494 references in 16 directories from
+  same, with one addition: the shared walk also refuses an entry that is
+  neither a regular file nor a directory (a Windows junction, which Go
+  reports as irregular rather than as a symlink, a pipe, a socket or a
+  device). The counts are identical: 1,494 references in 16 directories from
   182 non-test files, against the unchanged `fmtBaseline`.
 - The test's failure messages are now named constants (`msgFmtNewUse`,
   `msgFmtLowerEntry` and so on) in one block, so they can be reworded

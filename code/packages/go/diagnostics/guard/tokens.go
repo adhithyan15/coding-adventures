@@ -41,4 +41,5 @@ var problemCodes = [problemEnd]string{
 	ProblemSymlink:    "symlink",
 	ProblemDotImport:  "dot-import",
 	ProblemLinkname:   "linkname",
+	ProblemIrregular:  "irregular",
 }
