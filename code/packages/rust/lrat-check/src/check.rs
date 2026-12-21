@@ -47,7 +47,8 @@
 //! formula look unsatisfiable. Deletion matters for speed and for strictness
 //! (a hint to a deleted clause is an error). The proof is complete only when
 //! it adds the **empty clause**: then `F` implies the empty clause, so the
-//! formula has no model.
+//! formula has no model. The empty clause **ends** the proof: any step after
+//! it, a deletion included, is rejected.
 //!
 //! ## What can go wrong, and the cost
 //!
@@ -165,6 +166,18 @@ pub(crate) fn run(
     };
 
     for step in steps {
+        // The empty clause ends the proof: nothing may follow it, not even a
+        // deletion (VER11 section 8.3). A proof with a tail is a proof its
+        // producer did not fully understand.
+        if counts.empty_clause_line != 0 {
+            let line = match step {
+                Step::Delete { line, .. } | Step::Add { line, .. } => *line,
+            };
+            return Err(Rejection::StepAfterEmptyClause {
+                line,
+                empty_clause_line: counts.empty_clause_line,
+            });
+        }
         match step {
             Step::Delete { id, ids, line } => {
                 // The leading id repeats the newest clause id. Pinning it
@@ -246,7 +259,7 @@ pub(crate) fn run(
                 if lits.is_empty() {
                     counts.empty_clause_line = line;
                     counts.work = work;
-                    return Ok(counts);
+                    continue; // the next iteration rejects any further step
                 }
                 let mut stored = lits.clone();
                 stored.sort_unstable();
@@ -255,5 +268,9 @@ pub(crate) fn run(
             }
         }
     }
-    Err(Rejection::NoEmptyClause)
+    if counts.empty_clause_line != 0 {
+        Ok(counts)
+    } else {
+        Err(Rejection::NoEmptyClause)
+    }
 }

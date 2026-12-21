@@ -161,6 +161,32 @@ fn the_proof_must_end_in_the_empty_clause() {
 }
 
 #[test]
+fn nothing_may_follow_the_empty_clause() {
+    // a clean proof, then one more step of each kind
+    for tail in [
+        "7 1 0 1 2 0\n", // another lemma
+        "6 d 1 0\n",     // a deletion, even a harmless one
+        "7 d 0\n",       // an empty deletion
+        "6 0 5 3 4 0\n", // the empty clause twice
+    ] {
+        let proof = format!("{GOOD}{tail}");
+        assert_eq!(
+            check(F, &proof),
+            Err(Rejection::StepAfterEmptyClause {
+                line: 3,
+                empty_clause_line: 2
+            }),
+            "{tail:?}"
+        );
+    }
+    assert!(err(&format!("{GOOD}{GOOD}"))
+        .to_string()
+        .contains("follows the empty clause"));
+    // a trailing comment or blank line is not a step
+    assert!(check(F, format!("{GOOD}c done\n\n")).is_ok());
+}
+
+#[test]
 fn a_formula_with_an_empty_clause_still_needs_the_empty_lemma() {
     let f = "p cnf 1 1\n0\n";
     assert_eq!(check(f, "").unwrap_err(), Rejection::NoEmptyClause);
@@ -230,8 +256,11 @@ fn malformed_formulas() {
             "{bad:?}"
         );
     }
-    // `%` ends the formula (SATLIB files end that way)
-    assert!(check("p cnf 2 4\n1 2 0\n1 -2 0\n-1 2 0\n-1 -2 0\n%\n0\n", GOOD).is_ok());
+    // the SATLIB `%` trailer is not accepted: a stricter reader than most
+    assert!(matches!(
+        check("p cnf 2 4\n1 2 0\n1 -2 0\n-1 2 0\n-1 -2 0\n%\n0\n", GOOD),
+        Err(Rejection::Formula { .. })
+    ));
 }
 
 #[test]

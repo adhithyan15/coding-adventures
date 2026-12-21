@@ -104,12 +104,13 @@ impl Default for Limits {
     }
 }
 
-/// A proof that passed: the formula is unsatisfiable.
+/// A proof that passed: the checker accepted a refutation of the formula as
+/// read.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Accepted {
     /// Clauses checked and added, the empty clause included.
     pub lemmas: usize,
-    /// Clauses deleted before the empty clause.
+    /// Clauses deleted before the empty clause (none may follow it).
     pub deletions: usize,
     /// Hint clauses visited, over all checked lemmas.
     pub hints: usize,
@@ -213,6 +214,13 @@ pub enum Rejection {
     },
     /// The proof never adds the empty clause.
     NoEmptyClause,
+    /// A step follows the empty clause. A proof ends at the empty clause.
+    StepAfterEmptyClause {
+        /// Line of the first step after it.
+        line: usize,
+        /// Line of the empty clause.
+        empty_clause_line: usize,
+    },
     /// The work budget ran out. The proof may be valid; it was not shown to
     /// be within the budget.
     ResourceLimit {
@@ -289,6 +297,13 @@ impl fmt::Display for Rejection {
                 )
             }
             Rejection::NoEmptyClause => write!(f, "the proof never derives the empty clause"),
+            Rejection::StepAfterEmptyClause {
+                line,
+                empty_clause_line,
+            } => write!(
+                f,
+                "proof line {line}: a step follows the empty clause (line {empty_clause_line}); a proof ends there"
+            ),
             Rejection::ResourceLimit { line } => {
                 write!(
                     f,
@@ -439,6 +454,10 @@ mod tests {
             Rejection::DeleteUnknown { line: 13, id: 4 },
             Rejection::NoEmptyClause,
             Rejection::ResourceLimit { line: 14 },
+            Rejection::StepAfterEmptyClause {
+                line: 15,
+                empty_clause_line: 14,
+            },
         ];
         let shown: Vec<String> = all.iter().map(|r| r.to_string()).collect();
         for (r, s) in all.iter().zip(&shown) {
@@ -449,5 +468,6 @@ mod tests {
         assert!(shown[13].contains("empty clause"));
         assert!(shown[14].contains("budget"));
         assert!(shown[6].contains("line 7"));
+        assert!(shown[15].contains("follows the empty clause"));
     }
 }
