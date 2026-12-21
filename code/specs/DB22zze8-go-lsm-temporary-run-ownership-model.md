@@ -9,7 +9,8 @@
    protocol, or a creation-acknowledgment protocol. Replaying such a transcript
    into a fresh model establishes deterministic model state only. It does not
    prove the evidence reached media or that a physical file has the named
-   identity.
+   identity. Its API is `New`, `ObserveCreate`, `ObserveCleanup`, `Lookup`,
+   `Snapshot`, `NamespaceToken`, `HighWatermark`, and `RecordCount`.
 
 2. **Identity and Store lifetime.** A `RunIdentity` is exactly a nonzero
    `NamespaceToken` plus a nonzero Store-local `RunID`. A model binds to one
@@ -65,10 +66,11 @@
    observation atomically. `Snapshot` returns a detached copy sorted by RunID
    and contains at most `MaxRecords` entries. Cleanup observations do not
    allocate identity records and are not counted against `MaxRecords`. The
-   model stores no transcript and has no replay helper; each transition has
-   constant logical state work, with amortized map-growth cost. Snapshot
-   copying and sorting take O(n log n) time and O(n) detached storage for n
-   admitted records. The caller bounds transcript length and replay work.
+   model stores no transcript and has no replay helper; each transition uses
+   expected O(1) map lookup/update, while a create insertion may trigger O(n)
+   map growth for n admitted records. Snapshot copying and sorting take
+   O(n log n) time and O(n) detached storage for n admitted records. The
+   caller bounds transcript length and replay work.
 
 6. **Transition rules.**
 
