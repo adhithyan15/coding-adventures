@@ -4,7 +4,22 @@ All notable changes to `ml-framework-keras` will be documented in this file.
 
 ## [Unreleased]
 
+- Compose the two exact NN58 model compiler environments with the reviewed
+  shared TF/Norm/NN59 pipeline; reject wrong commands, paths, extra environment
+  entries and suppression without admitting generic environment authority.
+
+- Admit the exact normalization Node helper's single current-job compiler environment shape; reject generic/encoded environments and retain independent model-preflight composition controls.
+
+- Restrict shared-job action declarations to the known plain named checkout/Node/Python profiles; reject encoded/flow/alias/merge overrides while allowing additional plain Node model steps.
+
+- Pin the named Python CI bootstrap profile, uniqueness and ordering before the independent guard; reject skipped/suppressed/overridden setups through both live checker routes.
+
+- Adopt the bounded Keras model and full CLI/helper admission suite in the existing required Node job, preserving one compiler build, Torch validation and fail-closed metadata portfolio/roll-up binding.
+
 - Reject arbitrarily large signed embedding IDs with a bounded `IndexError` without decimal conversion; retain the integer digit guard and add public regressions plus formatter/message negative controls.
+- Add a reproducible development-only embedding Warrant runner with an explicit compiler path, exact seven-result identity/kind admission and deterministic seed20261213/128-sample policy.
+- Route independent BigInt row contributions and require four named semantic failures from a real zero-operation host control; reject malformed/weakened transcripts without printing a report.
+- Add actual CLI/evaluator admission regressions, direct finite identity/kind controls and scoped helper coverage; document manual development-tool capability gaps.
 
 - Fix `Embedding` so public `Sequential.fit()` training propagates gradients to the embedding table, including repeated-index scatter-add and empty-input handling.
 - Validate embedding dimensions and index values while preserving arbitrary input rank and appending `output_dim` to the output shape.
