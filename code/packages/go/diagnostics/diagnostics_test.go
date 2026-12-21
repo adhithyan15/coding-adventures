@@ -467,6 +467,12 @@ func TestTypedNilErrorDoesNotPanic(t *testing.T) {
 	if typedNil.Unwrap() != nil {
 		t.Error("Unwrap of nil is not nil")
 	}
+	// EventOf reaches the nil through errors.As; it must report no event.
+	for _, chain := range []error{typedNil, err} {
+		if ev, ok := diagnostics.EventOf[widget](chain); ok {
+			t.Errorf("EventOf(%T) = %+v, true; want no event", chain, ev)
+		}
+	}
 	// The same nil as the cause of one of our own errors.
 	outer := diagnostics.Wrap(widgetBadLine, typedNil)
 	if !errors.Is(outer, widgetBadLine) || errors.Is(outer, widgetReadFailed) {

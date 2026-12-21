@@ -57,7 +57,9 @@ type Event[P Problem] struct {
 // keeps or edits them cannot change the error.
 func EventOf[P Problem](err error) (Event[P], bool) {
 	var e *Error[P]
-	if !errors.As(err, &e) {
+	// A typed-nil *Error in the chain matches errors.As and leaves e nil:
+	// it carries no problem, so it is not an event (and must not panic).
+	if !errors.As(err, &e) || e == nil {
 		return Event[P]{}, false
 	}
 	return Event[P]{Problem: e.Problem, Index: e.Index, Fields: copyFields(e.Fields), Err: e.Err}, true
