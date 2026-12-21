@@ -17,6 +17,12 @@
   `phase` and `ir`) is derived from the ISA model, with the invariant "stack pointer is not 3 and phase 1 means
   a live two-byte first byte in IR". Both widths, 8 rows, UNSAT with DRAT certificates and controls.
   `receipts/cpu.txt`, `receipts/blocks.txt` and `evidence/hw-claims.json` are byte for byte unchanged.
+- **Round three**: each `mutation` line names its claims as `id@<spec digest>` (the `spec` column of the claim's
+  rows), and the sample cross-check compares them; the `inv-equal` detail is `under=<id>,inv=<hex>,rst=<hex>`,
+  the `iface` digests of the cited invariant's rows; the invariant walk resets a machine that sits idle (`resets`
+  column), which lifted the CPU walk from 247 to 4038 distinct states of 4096, and the floor is now 512
+  (`WALK_FLOOR`, under half of the lowest observed value, 1248); the frame invariant no longer carries a weakened
+  mode (the test builds its own predicate over `refinement_under`).
 - Result of the full run: 0 gaps, 0 unknown. CPU W = 8: 6707 mutants, 6243 killed, 464 equivalent; W = 12:
   7191, 6727, 464. The 464 are 20 `dead`, 436 `sat-equal` and 8 `inv-equal` (no `abs-equal`: see round two).
 - The audit runs on one thread (a threaded version needs a `thread:spawn` capability declaration; the
