@@ -2,6 +2,14 @@
 
 ## [Unreleased]
 
+### Changed — tests run on test-bootstrap
+
+Ported the 42 tests (5 in `test_backend.py`, 37 in `test_codegen.py`, unchanged)
+off `pytest` / `pytest-cov` onto the zero-dependency
+`coding_adventures_test_bootstrap` TAP v14 runner (`tests/run_tests.py`,
+using the shared `register_namespace` helper). `BUILD` / `BUILD_windows` now run the standalone runner via
+`PYTHONPATH`; pytest dev deps and `[tool.pytest.ini_options]` were removed.
+
 ### Changed — LANG19: Import CIRInstr from codegen-core
 
 `intel4004_backend.backend` previously imported `CIRInstr` from

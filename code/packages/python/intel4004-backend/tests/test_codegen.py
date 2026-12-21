@@ -18,6 +18,8 @@ produce the value the IR represents.
 
 from __future__ import annotations
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
+
 from intel4004_backend import (
     IRInstr,
     codegen,
@@ -356,3 +358,14 @@ class TestCodegenDeopt:
             IRInstr("ret",  None, ["v0"], "u8"),
         ]
         assert codegen(ir) is None
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all codegen tests into ``suite``."""
+    register_namespace(suite, "codegen", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

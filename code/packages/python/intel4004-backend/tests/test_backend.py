@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from codegen_core import CIRInstr
 from codegen_core.backend import BackendProtocol
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
 
 from intel4004_backend import Intel4004Backend
 
@@ -79,3 +80,14 @@ def test_run_dispatches_to_simulator() -> None:
         # Either a graceful int result (zeroes-rom halt) or an exception
         # is acceptable; the point is the call is wired.
         pass
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all backend tests into ``suite``."""
+    register_namespace(suite, "backend", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
