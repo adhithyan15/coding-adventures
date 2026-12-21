@@ -1,5 +1,11 @@
 # Changelog — pdp11-simulator
 
+## Unreleased
+
+### Changed
+
+- Ported the test suite off `pytest` / `pytest-cov` onto the zero-dependency `coding_adventures_test_bootstrap` TAP v14 harness (`tests/run_tests.py`, with a stdlib `raises` helper in `tests/_support.py` standing in for `pytest.raises`). 163 tests preserved. Removed the `pytest` / `pytest-cov` dev dependencies and `[tool.pytest.ini_options]` from `pyproject.toml`.
+
 ## 0.1.0 (2026-05-04)
 
 Initial release — Layer 07o.
