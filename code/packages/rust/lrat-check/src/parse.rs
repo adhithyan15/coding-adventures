@@ -1,20 +1,30 @@
 //! # Reading the two inputs: a DIMACS formula and an LRAT proof
 //!
-//! This reader is written for `lrat-check` alone. It shares no code with the
-//! solver's DIMACS reader or with `drat-check`'s reader (VER11 section 8.3):
-//! if two checkers used one reader, a reader bug could make them agree on a
-//! formula nobody wrote. The input is **bytes**, not `&str`, so a file that is
-//! not UTF-8 is an ordinary syntax error here, not a decision made by the
-//! caller's conversion.
+//! This reader is written for `lrat-check` alone, as a **single pass over the
+//! bytes** with its own tokenizer and its own grammar. It was written without
+//! reference to the `drat-check` reader, and it is deliberately *stricter*
+//! than it in places (below). The two readers being written independently is
+//! what lets a differential test mean something (VER11 section 8.3).
+//!
+//! **Remaining limit.** Independent readers do not make the *text* independent:
+//! in `hw-proof` both checkers are handed the same formula text, produced by
+//! `cdcl_sat::write_dimacs`, an untrusted serializer. If that serializer wrote
+//! a different formula than the one the row meant, both checkers would agree
+//! about the wrong formula. That input is common to both.
+//!
+//! The input is **bytes**, not `&str`, so a file that is not UTF-8 is an
+//! ordinary syntax error here, not a decision made by the caller's conversion.
 //!
 //! ## Tokens
 //!
-//! Text is cut into lines at `\n`, and lines into tokens at ASCII white
-//! space. A token that is an integer must match `-?(0|[1-9][0-9]*)` and
-//! nothing else: no `+`, no `-0`, no leading zeros, no non-ASCII digits. (Why
-//! so strict? `-0` read as `0` would end a clause for one reader and be an
-//! error for another, which is exactly the differential a second checker is
-//! meant to avoid.) A number that overflows 64 bits is not an integer.
+//! A token is a maximal run of bytes that are not white space. **White space
+//! is exactly four bytes: space, tab, CR, LF.** Vertical tab and form feed are
+//! *not* white space here: they stay inside a token, which then is not an
+//! integer and is rejected. (A reader with a wider white-space set accepts
+//! `1<FF>2 0` as two literals; this one refuses to guess.) An integer token
+//! must match `-?(0|[1-9][0-9]*)` and nothing else: no `+`, no `-0`, no
+//! leading zeros, no non-ASCII digits. A number that overflows 64 bits is not
+//! an integer.
 //!
 //! ## The formula: DIMACS CNF
 //!
@@ -27,22 +37,29 @@
 //!   -1 -2 0
 //! ```
 //!
-//! One header before any clause, literals inside the declared range, every
-//! clause ended by `0`, exactly the declared number of clauses, and a line
-//! holding only `%` ends the input.
+//! * The `p cnf V C` header is the **first non-comment content** and sits on
+//!   one line with nothing after it on that line.
+//! * A comment is a line whose first token starts with `c`. Comments are
+//!   allowed **only before the header and between complete clauses**. One
+//!   inside an unterminated clause is a syntax error.
+//! * Literals stay within `1..=V`; every clause ends in `0`; there are
+//!   **exactly** `C` clauses.
+//! * There is **no `%` convention**: SATLIB's `%` / `0` trailer is rejected
+//!   (as any other non-integer token).
 //!
 //! ## The proof: LRAT text
 //!
 //! ```text
 //!   5 1 0 1 2 0      add clause 5 = (x1); hints 1, 2
 //!   6 0 5 3 4 0      add clause 6 = the empty clause; hints 5, 3, 4
-//!   6 d 1 2 0        after clause 6: delete clauses 1 and 2
 //! ```
 //!
-//! A step is `id lits 0 hints 0` (add) or `id d ids 0` (delete). Steps may
+//! Deletion is `id d ids 0`, for example `6 d 1 2 0`. A step is
+//! `id lits 0 hints 0` (add) or `id d ids 0` (delete). Steps may
 //! span lines; ending inside one is **truncated**. Lines starting with `c`
 //! are comments. A **negative hint** is the RAT extension: it is refused with
-//! its own error rather than misread.
+//! its own error rather than misread. The number of deletion entries is
+//! capped (a hostile file cannot carry unbounded no-op `d 0` lines).
 
 use crate::{Limits, Rejection};
 
@@ -88,20 +105,96 @@ pub(crate) fn parse_num(token: &[u8]) -> Option<(bool, u64)> {
     Some((neg, mag))
 }
 
-/// The content lines of `text`: `(1-based line number, trimmed bytes)`,
-/// skipping blank lines and `c` comment lines, and stopping at a lone `%`
-/// when `percent_ends`.
-fn content_lines(text: &[u8], percent_ends: bool) -> impl Iterator<Item = (usize, &[u8])> {
+/// The four bytes that separate tokens. Notably *not* `\x0b` or `\x0c`.
+fn is_ws(b: u8) -> bool {
+    matches!(b, b' ' | b'\t' | b'\r' | b'\n')
+}
+
+/// The content lines of `text` (the proof): `(1-based line number, trimmed
+/// bytes)`, skipping blank lines and `c` comment lines.
+fn content_lines(text: &[u8]) -> impl Iterator<Item = (usize, &[u8])> {
     text.split(|&b| b == b'\n')
         .enumerate()
-        .map(|(i, l)| (i + 1, l.trim_ascii()))
-        .take_while(move |(_, l)| !(percent_ends && *l == b"%"))
+        .map(|(i, l)| {
+            let start = l.iter().position(|&b| !is_ws(b)).unwrap_or(l.len());
+            let end = l.iter().rposition(|&b| !is_ws(b)).map_or(start, |e| e + 1);
+            (i + 1, &l[start..end])
+        })
         .filter(|(_, l)| !l.is_empty() && l[0] != b'c')
 }
 
 fn tokens(line: &[u8]) -> impl Iterator<Item = &[u8]> {
-    line.split(u8::is_ascii_whitespace)
-        .filter(|t| !t.is_empty())
+    line.split(|&b| is_ws(b)).filter(|t| !t.is_empty())
+}
+
+/// One token of the formula text, with where it sits.
+struct Tok<'a> {
+    bytes: &'a [u8],
+    line: usize,
+    /// No other token precedes it on its line.
+    first_on_line: bool,
+}
+
+impl Tok<'_> {
+    /// A token that begins a line and begins with `c` opens a comment line.
+    fn opens_comment(&self) -> bool {
+        self.first_on_line && self.bytes[0] == b'c'
+    }
+}
+
+/// A single-pass tokenizer over the formula bytes.
+struct Lexer<'a> {
+    text: &'a [u8],
+    pos: usize,
+    line: usize,
+    line_has_token: bool,
+}
+
+impl<'a> Lexer<'a> {
+    fn new(text: &'a [u8]) -> Self {
+        Lexer {
+            text,
+            pos: 0,
+            line: 1,
+            line_has_token: false,
+        }
+    }
+
+    /// The next token, or `None` at the end of the input.
+    fn next_token(&mut self) -> Option<Tok<'a>> {
+        while let Some(&b) = self.text.get(self.pos) {
+            if !is_ws(b) {
+                break;
+            }
+            if b == b'\n' {
+                self.line += 1;
+                self.line_has_token = false;
+            }
+            self.pos += 1;
+        }
+        let start = self.pos;
+        if start >= self.text.len() {
+            return None;
+        }
+        while self.text.get(self.pos).is_some_and(|&b| !is_ws(b)) {
+            self.pos += 1;
+        }
+        let first_on_line = !self.line_has_token;
+        self.line_has_token = true;
+        Some(Tok {
+            bytes: &self.text[start..self.pos],
+            line: self.line,
+            first_on_line,
+        })
+    }
+
+    /// Discard the rest of the current line (the newline itself is left to
+    /// the next call, which counts it).
+    fn skip_line(&mut self) {
+        while self.text.get(self.pos).is_some_and(|&b| b != b'\n') {
+            self.pos += 1;
+        }
+    }
 }
 
 /// Show a token in an error message without trusting it to be text.
@@ -120,78 +213,117 @@ fn show(token: &[u8]) -> String {
 }
 
 /// Read a DIMACS CNF formula with at most `limits.max_vars` variables and
-/// `limits.max_clauses` clauses.
+/// `limits.max_clauses` clauses, in one pass.
 pub(crate) fn parse_formula(text: &[u8], limits: &Limits) -> Result<Formula, Rejection> {
-    let fail = |line: usize, message: String| Err(Rejection::Formula { line, message });
-    let mut header: Option<(usize, u64)> = None;
-    let mut clauses: Vec<Vec<i32>> = Vec::new();
-    let mut current: Vec<i32> = Vec::new();
-    let mut last = 1;
-    for (line, content) in content_lines(text, true) {
-        last = line;
-        if content[0] == b'p' {
-            if header.is_some() {
-                return fail(line, "second `p` header".into());
+    let bad = |line: usize, message: String| Rejection::Formula { line, message };
+    let mut lx = Lexer::new(text);
+
+    // The header: the first thing that is not a comment line.
+    let p = loop {
+        match lx.next_token() {
+            None => return Err(bad(lx.line, "no `p cnf V C` header".into())),
+            Some(t) if t.opens_comment() => lx.skip_line(),
+            Some(t) => break t,
+        }
+    };
+    if p.bytes != b"p" {
+        return Err(bad(
+            p.line,
+            format!(
+                "the `p cnf V C` header must come first, found `{}`",
+                show(p.bytes)
+            ),
+        ));
+    }
+    let header_line = p.line;
+    let mut field = |what: &str| match lx.next_token() {
+        Some(t) if t.line == header_line => Ok(t.bytes),
+        _ => Err(bad(header_line, format!("header lacks {what}"))),
+    };
+    if field("`cnf`")? != b"cnf" {
+        return Err(bad(header_line, "header is not `p cnf V C`".into()));
+    }
+    let (vars_tok, count_tok) = (field("a variable count")?, field("a clause count")?);
+    let (Some((false, vars)), Some((false, declared))) =
+        (parse_num(vars_tok), parse_num(count_tok))
+    else {
+        return Err(bad(header_line, "header counts are not naturals".into()));
+    };
+    if vars > limits.max_vars as u64 {
+        return Err(bad(
+            header_line,
+            format!("{vars} variables exceeds the limit {}", limits.max_vars),
+        ));
+    }
+    if declared > limits.max_clauses as u64 {
+        return Err(bad(
+            header_line,
+            format!(
+                "{declared} clauses exceeds the limit {}",
+                limits.max_clauses
+            ),
+        ));
+    }
+
+    // The body: integers, `0` closes a clause.
+    let mut clauses: Vec<Vec<i32>> = Vec::with_capacity((declared as usize).min(1 << 16));
+    let mut open: Vec<i32> = Vec::new();
+    while let Some(t) = lx.next_token() {
+        if t.line == header_line {
+            return Err(bad(t.line, "extra content after the header".into()));
+        }
+        if t.opens_comment() {
+            if !open.is_empty() {
+                return Err(bad(
+                    t.line,
+                    "a comment inside an unterminated clause".into(),
+                ));
             }
-            let t: Vec<&[u8]> = tokens(content).collect();
-            let counts = match t.as_slice() {
-                [b"p", b"cnf", v, c] => match (parse_num(v), parse_num(c)) {
-                    (Some((false, v)), Some((false, c))) => Some((v, c)),
-                    _ => None,
-                },
-                _ => None,
-            };
-            match counts {
-                Some((v, _)) if v > limits.max_vars as u64 => {
-                    return fail(
-                        line,
-                        format!("{v} variables exceeds the limit {}", limits.max_vars),
-                    );
-                }
-                Some((v, c)) => header = Some((v as usize, c)),
-                None => return fail(line, format!("malformed header `{}`", show(content))),
-            }
+            lx.skip_line();
             continue;
         }
-        let Some((num_vars, _)) = header else {
-            return fail(line, "clause before the `p cnf` header".into());
-        };
-        for token in tokens(content) {
-            let Some((neg, mag)) = parse_num(token) else {
-                return fail(line, format!("`{}` is not an integer", show(token)));
+        let Some((neg, mag)) = parse_num(t.bytes) else {
+            let why = match t.bytes[0] {
+                b'%' => "the `%` end marker is not accepted",
+                b'p' => "a second header",
+                _ => "not an integer",
             };
-            if mag == 0 {
-                if clauses.len() >= limits.max_clauses {
-                    return fail(line, format!("more than {} clauses", limits.max_clauses));
-                }
-                clauses.push(std::mem::take(&mut current));
-            } else if mag > num_vars as u64 {
-                return fail(
-                    line,
-                    format!("literal {} is outside {num_vars} variables", show(token)),
-                );
-            } else {
-                let v = mag as i32; // mag <= max_vars <= 2^30
-                current.push(if neg { -v } else { v });
+            return Err(bad(t.line, format!("`{}`: {why}", show(t.bytes))));
+        };
+        if mag == 0 {
+            if clauses.len() as u64 >= declared {
+                return Err(bad(
+                    t.line,
+                    format!("more than the declared {declared} clauses"),
+                ));
             }
+            clauses.push(std::mem::take(&mut open));
+        } else if mag > vars {
+            return Err(bad(
+                t.line,
+                format!("literal {} is outside 1..={vars}", show(t.bytes)),
+            ));
+        } else {
+            let v = mag as i32; // mag <= max_vars <= 2^30
+            open.push(if neg { -v } else { v });
         }
     }
-    let Some((num_vars, declared)) = header else {
-        return fail(last, "no `p cnf` header".into());
-    };
-    if !current.is_empty() {
-        return fail(last, "last clause has no terminating 0".into());
+    if !open.is_empty() {
+        return Err(bad(lx.line, "the last clause has no terminating 0".into()));
     }
     if clauses.len() as u64 != declared {
-        return fail(
-            last,
+        return Err(bad(
+            lx.line,
             format!(
-                "header declares {declared} clauses, found {}",
+                "header declares {declared} clauses, the text has {}",
                 clauses.len()
             ),
-        );
+        ));
     }
-    Ok(Formula { num_vars, clauses })
+    Ok(Formula {
+        num_vars: vars as usize,
+        clauses,
+    })
 }
 
 /// Where the proof reader is inside a step.
@@ -217,8 +349,14 @@ pub(crate) fn parse_proof(text: &[u8], limits: &Limits) -> Result<Vec<Step>, Rej
     let mut state = State::Id;
     let (mut id, mut lits, mut hints, mut ids) = (0u64, Vec::new(), Vec::new(), Vec::new());
     let mut adds = 0usize;
+    // Entries of deletion lines (the `d` lines themselves and the ids on
+    // them). A valid proof deletes each clause once, so it can need at most
+    // formula + added clauses entries plus one per line: 2 * max_clauses is
+    // more than any honest proof needs, and bounds hostile `d 0` spam.
+    let mut deletion_entries = 0usize;
+    let max_deletion_entries = limits.max_clauses.saturating_mul(2);
     let mut last = 1;
-    for (line, content) in content_lines(text, false) {
+    for (line, content) in content_lines(text) {
         last = line;
         for token in tokens(content) {
             if state == State::Head && token == b"d" {
@@ -275,6 +413,13 @@ pub(crate) fn parse_proof(text: &[u8], limits: &Limits) -> Result<Vec<Step>, Rej
                     }
                 }
                 State::Deleted => {
+                    deletion_entries += 1;
+                    if deletion_entries > max_deletion_entries {
+                        return syntax(
+                            line,
+                            format!("more than {max_deletion_entries} deletion entries"),
+                        );
+                    }
                     if neg {
                         return syntax(line, format!("`{}` is not a clause id", show(token)));
                     }
@@ -334,9 +479,39 @@ mod tests {
 
     #[test]
     fn formula_reads() {
-        let f = parse_formula(b"c x\np cnf 3 2\n1 -3 0 2\n3 -1 0\r\n%\njunk\n", &lim()).unwrap();
+        let f = parse_formula(b"c x\np cnf 3 2\n1 -3 0 2\n3 -1 0\r\nc tail\n", &lim()).unwrap();
         assert_eq!(f.num_vars, 3);
         assert_eq!(f.clauses, vec![vec![1, -3], vec![2, 3, -1]]);
+        // a comment between complete clauses, even on the line of a closed one
+        let g = parse_formula(b"p cnf 2 2\n1 0\nc mid\n2 0\n", &lim()).unwrap();
+        assert_eq!(g.clauses, vec![vec![1], vec![2]]);
+        // an empty clause and zero variables are fine
+        assert_eq!(
+            parse_formula(b"p cnf 0 1\n0\n", &lim()).unwrap().clauses,
+            vec![vec![]]
+        );
+    }
+
+    #[test]
+    fn formula_is_stricter_than_the_usual_dimacs_conventions() {
+        let msg = |t: &[u8]| match parse_formula(t, &lim()).unwrap_err() {
+            Rejection::Formula { message, .. } => message,
+            other => panic!("{other:?}"),
+        };
+        // no `%` trailer
+        assert!(msg(b"p cnf 1 1\n1 0\n%\n0\n").contains("`%`"));
+        // a comment inside an unterminated clause
+        assert!(msg(b"p cnf 2 1\n1\nc oops\n2 0\n").contains("unterminated"));
+        // the header is the first non-comment content
+        assert!(msg(b"1 0\np cnf 1 1\n").contains("must come first"));
+        // ...alone on its line
+        assert!(msg(b"p cnf 1 1 1 0\n").contains("extra content"));
+        assert!(msg(b"p cnf 1 1 c x\n1 0\n").contains("extra content"));
+        // form feed and vertical tab are not white space
+        assert!(msg(b"p cnf 2 1\n1\x0c2 0\n").contains("not an integer"));
+        assert!(msg(b"p cnf 2 1\n1\x0b2 0\n").contains("not an integer"));
+        // a `c` that does not start a line is not a comment
+        assert!(msg(b"p cnf 1 1\n1 c 0\n").contains("not an integer"));
     }
 
     #[test]
@@ -345,19 +520,24 @@ mod tests {
             Rejection::Formula { message, .. } => message,
             other => panic!("{other:?}"),
         };
-        assert!(msg(b"p cnf 1 0\np cnf 1 0\n").contains("second"));
+        assert!(msg(b"p cnf 1 0\np cnf 1 0\n").contains("second header"));
         assert!(msg(b"p cnf 1048577 0\n").contains("limit"));
-        assert!(msg(b"p cnf x 0\n").contains("malformed"));
-        assert!(msg(b"p cnf -1 0\n").contains("malformed"));
-        assert!(msg(b"p dnf 1 0\n").contains("malformed"));
-        assert!(msg(b"1 0\n").contains("before"));
+        assert!(msg(b"p cnf 1 16777217\n").contains("limit"));
+        assert!(msg(b"p cnf x 0\n").contains("naturals"));
+        assert!(msg(b"p cnf -1 0\n").contains("naturals"));
+        assert!(msg(b"p dnf 1 0\n").contains("not `p cnf"));
+        assert!(msg(b"p cnf 1\n0\n").contains("lacks a clause count"));
+        assert!(msg(b"p\n").contains("lacks"));
+        assert!(msg(b"1 0\n").contains("must come first"));
         assert!(msg(b"p cnf 1 1\nq 0\n").contains("not an integer"));
         assert!(msg(b"p cnf 1 1\n2 0\n").contains("outside"));
         assert!(msg(b"p cnf 1 1\n-9223372036854775808 0\n").contains("outside"));
         assert!(msg(b"p cnf 1 1\n-0 1 0\n").contains("not an integer"));
-        assert!(msg(b"").contains("no `p cnf`"));
+        assert!(msg(b"").contains("no `p cnf"));
+        assert!(msg(b"c only a comment\n").contains("no `p cnf"));
         assert!(msg(b"p cnf 1 1\n1\n").contains("terminating"));
         assert!(msg(b"p cnf 1 2\n1 0\n").contains("declares 2"));
+        assert!(msg(b"p cnf 1 1\n1 0\n1 0\n").contains("more than the declared 1"));
         assert!(msg(b"p cnf 1 1\n\xff\xfe 0\n").contains("\\xff"));
         let tight = Limits {
             max_clauses: 1,
@@ -365,7 +545,7 @@ mod tests {
         };
         assert!(matches!(
             parse_formula(b"p cnf 1 2\n1 0\n1 0\n", &tight),
-            Err(Rejection::Formula { line: 3, .. })
+            Err(Rejection::Formula { line: 1, .. })
         ));
     }
 
@@ -431,6 +611,16 @@ mod tests {
         };
         assert!(matches!(
             parse_proof(b"5 0 0\n6 0 0\n", &tight),
+            Err(Rejection::Syntax { line: 2, .. })
+        ));
+        // deletion entries are capped at twice max_clauses
+        let two = Limits {
+            max_clauses: 1,
+            ..lim()
+        };
+        assert!(parse_proof(b"5 d 0\n", &two).is_ok());
+        assert!(matches!(
+            parse_proof(b"5 d 1 0\n5 d 0\n", &two),
             Err(Rejection::Syntax { line: 2, .. })
         ));
         assert_eq!(
