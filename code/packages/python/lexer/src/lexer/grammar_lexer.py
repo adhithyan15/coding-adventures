@@ -87,6 +87,17 @@ language-agnostic, and data-driven. Having both lets us:
 - Demonstrate two fundamentally different approaches to the same problem
 - Use the hand-written lexer for teaching and the grammar-driven one
   for production grammar work
+
+One Token at a Time (F12)
+-------------------------
+
+``tokenize()`` lexes the whole source up front. For grammars in the standard
+mode, ``GrammarLexer`` can also hand out tokens one by one with
+``next_token(mode=None)``, record its state with ``snapshot()`` and go back
+with ``restore()``. A parser uses that to re-read a token in another mode
+when its first guess was wrong. Text that does not lex becomes a
+``LEX_ERROR`` token instead of an exception, and ends the stream. See the
+"F12" sections below for the details.
 """
 
 from __future__ import annotations
@@ -97,6 +108,225 @@ from collections.abc import Callable
 from grammar_tools import TokenGrammar
 
 from lexer.tokenizer import TOKEN_CONTEXT_KEYWORD, LexerError, Token, TokenType
+
+# ---------------------------------------------------------------------------
+# F12 — Resumable Lexing: Shared Vocabulary
+# ---------------------------------------------------------------------------
+#
+# ``tokenize()`` lexes the whole file before the parser starts, so a wrong
+# first guess about a context-dependent token (is ``/`` a regex or a
+# division?) is baked into the stream. F12
+# (``code/specs/F12-parser-driven-lexical-goals.md``) lets the *parser*
+# correct the guess: its token source records a snapshot before a token, and
+# when the grammar expects a different reading it restores the snapshot and
+# lexes that one token in another mode::
+#
+#     source   a / b / c
+#              ^ s = lx.snapshot(); lx.next_token()      -> NAME a
+#                ^ t = lx.snapshot(); lx.next_token()    -> REGEX "/ b /" (guess)
+#              lx.restore(t); lx.next_token("div")       -> SLASH "/"
+#
+# Phase 1 (this code) is the lexer half only: ``snapshot()``, ``restore()``,
+# ``next_token(mode)``, ``offset`` and deferred LEX_ERROR tokens. The parser
+# half (relex rules, the lazy token source) is phase 2.
+
+LEX_ERROR_TYPE_NAME = "LEX_ERROR"
+"""The ``type`` of the token ``next_token()`` returns for text it cannot lex.
+
+It is a plain string type (like every custom grammar token name), so code
+that compares ``token.type`` with ``TokenType`` members can never mistake it
+for a NAME. Its value is the raw text: one character that no pattern of the
+active group matches, or a whole reserved word. No consumer may treat it as
+a real token: ``lang_parser.GrammarParser`` refuses it in every literal
+match and every token reference (even one spelled ``LEX_ERROR``), so a parse
+fails only if it actually needs that text.
+"""
+
+# Outcomes of ``GrammarLexer._standard_step`` (see its docstring).
+_STEP_CONTINUE = 0
+_STEP_UNMATCHED = 1
+_STEP_RESERVED = 2
+
+
+class IncrementalLexingError(Exception):
+    """Base class of the errors the F12 one-token-at-a-time API raises.
+
+    These are *usage* errors (a refused configuration, a snapshot from the
+    wrong lexer, an unknown mode), never errors in the source text: text
+    that does not lex becomes a LEX_ERROR token instead. Whenever
+    ``next_token()``, ``snapshot()`` or ``restore()`` raises, the lexer is
+    left exactly as it was before the call.
+    """
+
+
+class IncrementalLexingUnsupportedError(IncrementalLexingError, RuntimeError):
+    """The lexer is configured for whole-stream processing.
+
+    Indentation mode (INDENT/DEDENT bookkeeping across lines), layout mode
+    (a post-pass over the finished token list), on-token callbacks (which
+    emit, suppress and look behind) and post-tokenize hooks (which rewrite
+    the whole token list) cannot be reproduced one token at a time, so the
+    F12 API refuses them rather than lex differently from ``tokenize()``.
+    """
+
+
+class IncrementalAfterTokenizeError(IncrementalLexingError, RuntimeError):
+    """``tokenize()`` already ran on this lexer; one lexer lexes one way."""
+
+
+class TokenizeAfterIncrementalError(IncrementalLexingError, RuntimeError):
+    """``tokenize()`` was called after the one-token-at-a-time API started."""
+
+
+class ForeignSnapshotError(IncrementalLexingError, ValueError):
+    """``restore()`` was given something this lexer did not issue.
+
+    A snapshot holds positions in one lexer's source, so another lexer's
+    snapshot (or any other object) is refused before anything is read.
+    """
+
+
+class UnknownLexerModeError(IncrementalLexingError, ValueError):
+    """``next_token(mode)`` named a mode (pattern group) the grammar lacks.
+
+    Attributes:
+        mode: The name that was asked for.
+    """
+
+    def __init__(self, mode: str, known: list[str]) -> None:
+        self.mode = mode
+        super().__init__(
+            f"next_token(): unknown lexer mode {mode!r}; "
+            f"this grammar defines {known}"
+        )
+
+
+class _ModeNode:
+    """One frame of the persistent (structure-sharing) group stack.
+
+    The group stack used to be a ``list[str]`` that pushes and pops edited
+    in place. A parser may hold one snapshot per token, and copying a list
+    per snapshot costs O(depth) each — O(tokens × depth) memory over a
+    parse of deeply nested input. So the stack is a linked list of
+    immutable frames instead::
+
+        push "tag":   [tag] -> [default]          new frame on top
+        set "div":    [div] -> [default]          new frame, same tail
+        pop:          [default]                   just the old tail
+
+    A frame is never changed after it is built, so a snapshot keeps a
+    reference to the top frame (O(1)) and shares everything below it with
+    the lexer and with every other snapshot.
+
+    Attributes:
+        group: The pattern group this frame makes active.
+        below: The frame underneath, or None at the floor.
+        depth: The number of frames from here to the floor (>= 1).
+    """
+
+    __slots__ = ("group", "below", "depth")
+
+    def __init__(self, group: str, below: _ModeNode | None) -> None:
+        self.group = group
+        self.below = below
+        self.depth = 1 if below is None else below.depth + 1
+
+
+class LexerSnapshot:
+    """Everything the next token depends on, from ``GrammarLexer.snapshot()``.
+
+    ==============  ===================================================
+    part            fields
+    ==============  ===================================================
+    cursor          position, line, column
+    modes           the group stack (one shared frame), the skip flag
+    lookbehind      the last emitted token, the three bracket depths
+    stream end      whether a LEX_ERROR has ended the stream
+    owner           the lexer that issued it
+    ==============  ===================================================
+
+    Every part is a fixed-size value or a reference to an immutable frame,
+    so taking one is O(1) in time and memory however deep the stack is.
+
+    A snapshot is opaque and immutable: it cannot be built by calling the
+    class, and its attributes cannot be set or deleted. Copying returns the
+    same object. It is meaningful only to the lexer that issued it
+    (positions belong to one source); ``restore()`` refuses any other
+    lexer's. It keeps that lexer alive while it is referenced.
+    """
+
+    __slots__ = (
+        "_owner", "_pos", "_line", "_column", "_modes", "_skip_enabled",
+        "_last_emitted", "_brackets", "_stopped",
+    )
+
+    _owner: GrammarLexer
+    _pos: int
+    _line: int
+    _column: int
+    _modes: _ModeNode
+    _skip_enabled: bool
+    _last_emitted: Token | None
+    _brackets: tuple[int, int, int]
+    _stopped: bool
+
+    def __init__(self) -> None:
+        raise TypeError(
+            "LexerSnapshot objects come only from GrammarLexer.snapshot()"
+        )
+
+    def __setattr__(self, name: str, value: object) -> None:
+        raise AttributeError("LexerSnapshot is immutable")
+
+    def __delattr__(self, name: str) -> None:
+        raise AttributeError("LexerSnapshot is immutable")
+
+    def __copy__(self) -> LexerSnapshot:
+        # Immutable: a copy may as well be the object itself.
+        return self
+
+    def __deepcopy__(self, memo: dict[int, object]) -> LexerSnapshot:
+        return self
+
+    def __reduce__(self) -> tuple[object, ...]:
+        raise TypeError(
+            "a LexerSnapshot belongs to one live lexer and cannot be pickled"
+        )
+
+    @property
+    def offset(self) -> int:
+        """The cursor position the snapshot recorded: a character index into
+        the lexer's working source (where the next token, or the trivia
+        before it, starts)."""
+        return self._pos
+
+    @property
+    def line(self) -> int:
+        """The 1-based line of the recorded cursor."""
+        return self._line
+
+    @property
+    def column(self) -> int:
+        """The 1-based column of the recorded cursor."""
+        return self._column
+
+    @property
+    def mode(self) -> str:
+        """The active group (top of the group stack) at the snapshot."""
+        return self._modes.group
+
+    @property
+    def stopped(self) -> bool:
+        """True if a LEX_ERROR had ended the stream when this was taken."""
+        return self._stopped
+
+    def __repr__(self) -> str:
+        return (
+            f"LexerSnapshot(offset={self._pos}, {self._line}:{self._column}, "
+            f"mode={self._modes.group!r}, depth={self._modes.depth}, "
+            f"stopped={self._stopped})"
+        )
+
 
 # ---------------------------------------------------------------------------
 # Lexer Context — Callback Interface for Group Transitions
@@ -163,11 +393,11 @@ class LexerContext:
 
     def active_group(self) -> str:
         """Return the name of the currently active group."""
-        return self._lexer._group_stack[-1]
+        return self._lexer._modes.group
 
     def group_stack_depth(self) -> int:
         """Return the depth of the group stack (always >= 1)."""
-        return len(self._lexer._group_stack)
+        return self._lexer._modes.depth
 
     def emit(self, token: Token) -> None:
         """Inject a synthetic token after the current one.
@@ -496,7 +726,18 @@ class GrammarLexer:
         # The group stack. Bottom is the configured start mode (F10); "default"
         # for grammars without a ``start_mode:``. Top is the active group whose
         # patterns are tried during token matching.
-        self._group_stack: list[str] = [self._start_mode]
+        #
+        # F12: the stack is a *persistent* linked list of ``_ModeNode`` frames
+        # rather than a mutable Python list. A push builds a new top frame
+        # that points at the old one; a pop just steps down; a ``set-mode``
+        # builds a new top over the same frames below. Nothing is ever
+        # changed in place, so a snapshot can keep a reference to the top
+        # frame instead of copying the stack (see ``snapshot()``). Depth-1
+        # frames are cached per group in ``_mode_roots``, so the commonest
+        # F10 switch (``set-mode`` at depth 1) allocates nothing after the
+        # first time.
+        self._mode_roots: dict[str, _ModeNode] = {}
+        self._modes: _ModeNode = self._root_mode(self._start_mode)
 
         # On-token callback — None means no callback (zero overhead).
         self._on_token: (
@@ -528,7 +769,9 @@ class GrammarLexer:
         # Pre-computed set of context-sensitive keywords for O(1) lookup.
         # Words in this set are emitted as NAME with TOKEN_CONTEXT_KEYWORD flag.
         self._context_keyword_set: frozenset[str] = frozenset(
-            grammar.context_keywords if hasattr(grammar, 'context_keywords') and grammar.context_keywords else []
+            grammar.context_keywords
+            if hasattr(grammar, 'context_keywords') and grammar.context_keywords
+            else []
         )
 
         # Transform hooks — pluggable pipeline stages for language-specific
@@ -538,6 +781,16 @@ class GrammarLexer:
         # path executes unchanged.
         self._pre_tokenize_hooks: list[Callable[[str], str]] = []
         self._post_tokenize_hooks: list[Callable[[list[Token]], list[Token]]] = []
+
+        # -- F12: resumable, one-token-at-a-time lexing --
+        # ``_incremental`` becomes True on the first ``next_token()``,
+        # ``snapshot()`` or ``restore()``; ``_tokenized`` on the first
+        # ``tokenize()``. One lexer lexes one way, so each refuses the other.
+        # ``_stopped`` is set by a LEX_ERROR token: from then on every
+        # ``next_token()`` returns EOF without scanning, until a restore.
+        self._incremental = False
+        self._tokenized = False
+        self._stopped = False
 
     def set_on_token(
         self,
@@ -626,11 +879,283 @@ class GrammarLexer:
         elif value == "[":
             self._bracket_depths["bracket"] += 1
         elif value == "]":
-            self._bracket_depths["bracket"] = max(0, self._bracket_depths["bracket"] - 1)
+            self._bracket_depths["bracket"] = max(
+                0, self._bracket_depths["bracket"] - 1
+            )
         elif value == "{":
             self._bracket_depths["brace"] += 1
         elif value == "}":
             self._bracket_depths["brace"] = max(0, self._bracket_depths["brace"] - 1)
+
+    # -- F12: resumable, one-token-at-a-time lexing ---------------------------
+    #
+    # ``next_token(mode)`` lexes exactly one token. Each call runs
+    # ``_standard_step`` — the very code ``tokenize()`` loops over — until a
+    # token comes out, so pulling tokens until EOF gives exactly
+    # ``tokenize()``'s tokens, flags and all. The one difference is what a
+    # step that matches nothing means. ``tokenize()`` raises; here the text
+    # becomes a LEX_ERROR token (one character, or a whole reserved word),
+    # because a wrong guess can run into text that lexes only under the right
+    # reading: ``/'/`` read as a division opens a string that never closes.
+    # The parser fails only if it needs that token, and no grammar element
+    # ever consumes one.
+    #
+    # A LEX_ERROR ends the stream. Every later call, in any mode, returns EOF
+    # at the position just after it, without scanning, until a restore::
+    #
+    #     ' \ ' \ ' \ ...      LEX_ERROR "'"   EOF   EOF   EOF ...
+    #
+    # Nothing after a LEX_ERROR is reachable without a restore (no rule can
+    # consume one), and lexing on would be quadratic: in ``'\'\'\...`` every
+    # failed string attempt scans to the end of the source and each LEX_ERROR
+    # moves on by one character. The stopped flag is part of the snapshot: a
+    # snapshot taken after the error restores it; one taken before clears it.
+    #
+    # Errors roll back. A usage error (unknown mode, refused configuration)
+    # or a refused empty match is never deferred, and it leaves the lexer
+    # exactly as it was before the call, so asking again gives the same
+    # error rather than the token after the failure.
+    #
+    # Standard mode only: indentation and layout modes, on-token callbacks
+    # and post-tokenize hooks work on the whole stream, so they are refused
+    # (checked on every call, because a callback or hook can be registered
+    # after lexing started). Pre-tokenize hooks run once, on the first call.
+
+    @property
+    def offset(self) -> int:
+        """The cursor position: a character index into the working source.
+
+        The working source is the text after the pre-tokenize hooks (which
+        the F12 API applies on its first call), lowercased when the grammar
+        is case-insensitive. It is where the next token, or the trivia
+        before it, starts. Python strings index by code point, so this is a
+        character offset, not a byte offset.
+        """
+        return self._pos
+
+    def snapshot(self) -> LexerSnapshot:
+        """Record every piece of state the next token depends on (F12).
+
+        Restoring the snapshot and lexing again gives the same tokens,
+        because lexing is deterministic. O(1) in time and memory: the group
+        stack is shared, not copied (see ``_ModeNode``).
+
+        Raises:
+            IncrementalLexingUnsupportedError: Indentation or layout mode,
+                an on-token callback, or post-tokenize hooks.
+            IncrementalAfterTokenizeError: ``tokenize()`` already ran.
+        """
+        self._start_incremental()
+        return self._capture()
+
+    def restore(self, snapshot: LexerSnapshot) -> None:
+        """Return to a state that ``snapshot()`` recorded on this lexer.
+
+        The snapshot is unchanged and can be restored again. Restoring one
+        taken before a LEX_ERROR lexes on from there; one taken after it
+        keeps returning EOF.
+
+        Raises:
+            ForeignSnapshotError: ``snapshot`` is not a LexerSnapshot this
+                lexer issued. Nothing changes.
+            IncrementalLexingUnsupportedError: As for ``snapshot()``.
+            IncrementalAfterTokenizeError: As for ``snapshot()``.
+        """
+        self._start_incremental()
+        # ``type(...) is`` rather than isinstance(): isinstance() consults a
+        # spoofable ``__class__`` attribute.
+        if type(snapshot) is not LexerSnapshot or snapshot._owner is not self:
+            raise ForeignSnapshotError(
+                "restore(): the snapshot was not issued by this lexer"
+            )
+        self._reinstate(snapshot)
+
+    def next_token(self, mode: str | None = None) -> Token:
+        """Lex exactly one token and return it (F12).
+
+        At the end of the source this returns EOF, and again on every later
+        call.
+
+        Args:
+            mode: If given, the pattern group used for this one token
+                instead of the active group. The F10 transitions then run on
+                the real group stack as usual, so the override never leaks
+                into the following tokens. ``None`` lexes exactly as
+                ``tokenize()`` does.
+
+        Returns:
+            The next token. Text that no pattern matches comes back as a
+            token of type ``LEX_ERROR_TYPE_NAME`` rather than an exception:
+            one character, or the whole word for a reserved keyword. It
+            moves no bracket depth and fires no transition, and it ends the
+            stream: every later call returns EOF just after it until
+            ``restore()``.
+
+        Raises:
+            IncrementalLexingUnsupportedError: Indentation or layout mode,
+                an on-token callback, or post-tokenize hooks.
+            IncrementalAfterTokenizeError: ``tokenize()`` already ran.
+            UnknownLexerModeError: ``mode`` is not a group of this grammar
+                (checked even after a LEX_ERROR, so it is never hidden).
+            TypeError: ``mode`` is neither None nor a string.
+            LexerError: A pattern matched the empty string here, which would
+                make every later call return the same token forever.
+
+            On any error the lexer is left as it was before the call.
+        """
+        # Validate everything before changing anything: the refusals, then
+        # the mode, and only then (on the first call) the pre-tokenize hooks.
+        self._refuse_incremental()
+        if mode is not None:
+            if not isinstance(mode, str):
+                raise TypeError(
+                    f"next_token(): mode must be a str or None, "
+                    f"not {type(mode).__name__}"
+                )
+            if mode not in self._group_patterns:
+                raise UnknownLexerModeError(mode, sorted(self._group_patterns))
+        self._start_incremental()
+        # A LEX_ERROR ended the stream: EOF where it stopped, scanning nothing.
+        if self._stopped:
+            return self._eof_token()
+        # Fail closed: a failed call must not be stepped over by asking
+        # again, so any exception puts back the entry state (O(1) to take).
+        entry = self._capture()
+        try:
+            return self._lex_one(mode)
+        except BaseException:
+            self._reinstate(entry)
+            raise
+
+    def _lex_one(self, override: str | None) -> Token:
+        """The body of ``next_token()``: step until a token comes out, a
+        step matches nothing, or the source ends."""
+        out: list[Token] = []
+        while self._pos < len(self._source):
+            start = self._pos
+            outcome, text = self._standard_step(out, override)
+            if outcome != _STEP_CONTINUE:
+                # Unmatched: the one character ``text``. Reserved: the whole
+                # word, so its tail never reads as a NAME of its own.
+                return self._lex_error_token(text)
+            if self._pos == start:
+                # A skip, token or error pattern matched the empty string.
+                # tokenize() would loop here forever (or, if the empty token
+                # switches modes, go on); one call at a time it would hand
+                # back the same token on every call. Refuse it.
+                raise LexerError(
+                    "A pattern matched the empty string; the "
+                    "one-token-at-a-time API needs every token to consume "
+                    "at least one character",
+                    line=self._line,
+                    column=self._column,
+                )
+            if out:
+                # Without a callback a step appends at most one token; a
+                # step that consumed trivia appends none, so we go on.
+                return out[0]
+        return self._eof_token()
+
+    def _lex_error_token(self, text: str) -> Token:
+        """Consume ``text`` as one LEX_ERROR token and end the stream.
+
+        It becomes the lookbehind token like any emitted token, but it
+        changes no bracket depth and fires no transition: it has no meaning
+        to react to.
+        """
+        token = Token(
+            type=LEX_ERROR_TYPE_NAME,
+            value=text,
+            line=self._line,
+            column=self._column,
+        )
+        for _ in range(len(text)):
+            self._advance()
+        self._last_emitted_token = token
+        # The stream ends here; see "A LEX_ERROR ends the stream" above.
+        self._stopped = True
+        return token
+
+    def _eof_token(self) -> Token:
+        """The EOF token at the cursor, exactly as tokenize() builds it."""
+        return Token(
+            type=TokenType.EOF,
+            value="",
+            line=self._line,
+            column=self._column,
+        )
+
+    def _capture(self) -> LexerSnapshot:
+        """Build a snapshot of the current state. Every field is a
+        fixed-size value or a reference to an immutable frame: O(1)."""
+        snap = object.__new__(LexerSnapshot)
+        put = object.__setattr__
+        put(snap, "_owner", self)
+        put(snap, "_pos", self._pos)
+        put(snap, "_line", self._line)
+        put(snap, "_column", self._column)
+        put(snap, "_modes", self._modes)
+        put(snap, "_skip_enabled", self._skip_enabled)
+        put(snap, "_last_emitted", self._last_emitted_token)
+        depths = self._bracket_depths
+        put(snap, "_brackets", (
+            depths["paren"], depths["bracket"], depths["brace"],
+        ))
+        put(snap, "_stopped", self._stopped)
+        return snap
+
+    def _reinstate(self, snap: LexerSnapshot) -> None:
+        """Put back the state a snapshot holds (its owner already checked)."""
+        self._pos = snap._pos
+        self._line = snap._line
+        self._column = snap._column
+        self._modes = snap._modes
+        self._skip_enabled = snap._skip_enabled
+        self._last_emitted_token = snap._last_emitted
+        paren, bracket, brace = snap._brackets
+        self._bracket_depths = {
+            "paren": paren, "bracket": bracket, "brace": brace,
+        }
+        self._stopped = snap._stopped
+
+    def _refuse_incremental(self) -> None:
+        """Raise if this lexer cannot lex one token at a time. Changes
+        nothing.
+
+        The configuration is checked on every call, because a callback or a
+        post-tokenize hook can be registered after lexing started.
+        """
+        if (
+            self._indentation_mode
+            or self._layout_mode
+            or self._on_token is not None
+            or self._post_tokenize_hooks
+        ):
+            raise IncrementalLexingUnsupportedError(
+                "next_token/snapshot/restore support the standard lexer only: "
+                "indentation and layout modes, on-token callbacks and "
+                "post-tokenize hooks need tokenize()"
+            )
+        if self._tokenized and not self._incremental:
+            raise IncrementalAfterTokenizeError(
+                "next_token/snapshot/restore: this lexer already ran "
+                "tokenize(); create a new GrammarLexer"
+            )
+
+    def _start_incremental(self) -> None:
+        """Run the refusals of ``_refuse_incremental``; on first use, apply
+        the pre-tokenize hooks and mark the API as started."""
+        self._refuse_incremental()
+        if self._incremental:
+            return
+        # All hooks or none: they run on a local copy that replaces the
+        # source only once every hook has returned, so a hook that raises
+        # leaves the source as it was and the API not started.
+        source = self._source
+        for hook in self._pre_tokenize_hooks:
+            source = hook(source)
+        self._source = source
+        self._incremental = True
 
     # -- Main tokenization entry point ----------------------------------------
 
@@ -658,7 +1183,20 @@ class GrammarLexer:
         Raises:
             LexerError: If an unexpected character is encountered, a reserved
                 keyword is used, or indentation is inconsistent.
+            TokenizeAfterIncrementalError: If this lexer has already started
+                lexing one token at a time (``next_token``, ``snapshot`` or
+                ``restore``). One lexer lexes one way.
         """
+        # F12: a lexer that has started the one-token-at-a-time API has
+        # already run its pre-tokenize hooks and moved its cursor; running
+        # tokenize() on top of that would lex a half-consumed source.
+        if self._incremental:
+            raise TokenizeAfterIncrementalError(
+                "tokenize(): this lexer is already lexing one token at a time "
+                "(next_token/snapshot/restore); create a new GrammarLexer"
+            )
+        self._tokenized = True
+
         # Stage 1: Pre-tokenize hooks transform the source text.
         # Common use cases: COBOL column stripping, C #include resolution,
         # line continuation splicing. Each hook is str → str.
@@ -702,7 +1240,7 @@ class GrammarLexer:
            g. If still nothing, raise LexerError.
         2. Append EOF.
 
-        When pattern groups are active, the lexer uses ``_group_stack[-1]``
+        When pattern groups are active, the lexer uses the top of the group stack
         to determine which set of patterns to try. When a callback is
         registered via ``set_on_token()``, it fires after each token match
         and can push/pop groups, emit extra tokens, or suppress the
@@ -710,126 +1248,22 @@ class GrammarLexer:
         """
         tokens: list[Token] = []
 
+        # F12: the loop body lives in ``_standard_step`` so that tokenize()
+        # and ``next_token()`` run the very same code and cannot drift apart.
+        # A step either makes progress (consumes trivia, or appends a token)
+        # or reports why it could not; tokenize() turns those reports into
+        # the same LexerErrors it has always raised, while ``next_token()``
+        # turns them into LEX_ERROR tokens.
         while self._pos < len(self._source):
-            char = self._source[self._pos]
-
-            # --- Skip patterns (grammar-defined) ---
-            # When the grammar has skip patterns AND skip is enabled, they
-            # take over whitespace handling. The callback can disable skip
-            # processing for groups where whitespace is significant (CDATA).
-            if self._has_skip_patterns:
-                if self._skip_enabled and self._try_skip():
-                    continue
-            else:
-                # --- Default whitespace skip ---
-                # Without skip patterns, use the hardcoded behavior: skip
-                # spaces, tabs, carriage returns silently.
-                if char in " \t\r":
-                    self._advance()
-                    continue
-
-            # --- Newlines become NEWLINE tokens ---
-            # Newlines are structural — they mark line boundaries.
-            if char == "\n":
-                tokens.append(Token(
-                    type=TokenType.NEWLINE,
-                    value="\\n",
+            outcome, text = self._standard_step(tokens, None)
+            if outcome == _STEP_RESERVED:
+                raise self._reserved_error(text)
+            if outcome == _STEP_UNMATCHED:
+                raise LexerError(
+                    f"Unexpected character: {text!r}",
                     line=self._line,
                     column=self._column,
-                ))
-                self._advance()
-                continue
-
-            # --- Try active group's token patterns (first match wins) ---
-            # The active group is the top of the group stack. When no
-            # groups are defined, this is always "default" (the top-level
-            # definitions), preserving backward compatibility.
-            active_group = self._group_stack[-1]
-            token = self._try_match_token_in_group(active_group)
-            if token is not None:
-                # --- Context keyword flagging ---
-                # If the matched token is a NAME whose value is in the
-                # context keyword set, flag it with TOKEN_CONTEXT_KEYWORD.
-                # This lets the parser decide whether it's a keyword or
-                # identifier based on syntactic position.
-                if (
-                    self._context_keyword_set
-                    and token.type in ("NAME", TokenType.NAME)
-                    and token.value in self._context_keyword_set
-                ):
-                    token = Token(
-                        type=token.type,
-                        value=token.value,
-                        line=token.line,
-                        column=token.column,
-                        flags=(token.flags or 0) | TOKEN_CONTEXT_KEYWORD,
-                    )
-
-                # --- Update bracket depth ---
-                self._update_bracket_depth(token.value)
-
-                # --- Invoke on-token callback ---
-                # The callback can push/pop groups, emit extra tokens,
-                # suppress the current token, or toggle skip processing.
-                # Emitted tokens do NOT re-trigger the callback.
-                if self._on_token is not None:
-                    ctx = LexerContext(
-                        self,
-                        self._source,
-                        self._pos,
-                        previous_token=self._last_emitted_token,
-                        current_token_line=token.line,
-                    )
-                    self._on_token(token, ctx)
-
-                    # Apply suppression: if the callback suppressed this
-                    # token, don't add it to the output.
-                    if not ctx._suppressed:
-                        tokens.append(token)
-                        self._last_emitted_token = token
-
-                    # Append any tokens emitted by the callback.
-                    for emitted in ctx._emitted:
-                        tokens.append(emitted)
-                        self._last_emitted_token = emitted
-
-                    # Apply group stack actions in order.
-                    for action, group_name in ctx._group_actions:
-                        if action == "push":
-                            self._group_stack.append(group_name)
-                        elif action == "pop" and len(self._group_stack) > 1:
-                            self._group_stack.pop()
-
-                    # Apply skip toggle if the callback changed it.
-                    if ctx._skip_enabled is not None:
-                        self._skip_enabled = ctx._skip_enabled
-
-                    # F10: the declarative table is the default; a registered
-                    # callback runs first (above) and the table refines, so the
-                    # resulting mode governs the NEXT token match.
-                    self._apply_transitions(token)
-                else:
-                    # F10: consult the declarative table so the new mode governs
-                    # the NEXT match. No-op when the grammar has no transitions.
-                    self._apply_transitions(token)
-                    tokens.append(token)
-                    self._last_emitted_token = token
-                continue
-
-            # --- Try error patterns as fallback ---
-            # Error patterns allow graceful degradation: instead of crashing,
-            # the lexer emits an error token (e.g., BAD_STRING for unclosed
-            # strings). The parser can then handle or report these tokens.
-            error_token = self._try_match_error_token()
-            if error_token is not None:
-                tokens.append(error_token)
-                continue
-
-            raise LexerError(
-                f"Unexpected character: {char!r}",
-                line=self._line,
-                column=self._column,
-            )
+                )
 
         # --- Append EOF sentinel ---
         tokens.append(Token(
@@ -841,12 +1275,176 @@ class GrammarLexer:
 
         # Reset state for reuse (in case tokenize is called again).
         # F10: reset to the configured start mode, not the bare "default".
-        self._group_stack = [self._start_mode]
+        self._modes = self._root_mode(self._start_mode)
         self._skip_enabled = True
         self._last_emitted_token = None
         self._bracket_depths = {"paren": 0, "bracket": 0, "brace": 0}
 
         return tokens
+
+    def _standard_step(
+        self, tokens: list[Token], override: str | None,
+    ) -> tuple[int, str]:
+        """Run ONE iteration of the standard tokenizer loop (shared by F12).
+
+        This is the body that ``_tokenize_standard`` used to inline, moved
+        verbatim into its own method so that ``tokenize()`` and the F12
+        ``next_token()`` run identical code. One step does exactly one of:
+
+        ====================  ==========================================
+        what happened         effect / return value
+        ====================  ==========================================
+        skip pattern matched  text consumed, nothing appended, CONTINUE
+        default whitespace    one char consumed, CONTINUE
+        bare newline          NEWLINE appended, CONTINUE
+        token matched         token appended (callback/transitions run),
+                              CONTINUE
+        error pattern         error token appended, CONTINUE
+        reserved word         NOTHING consumed, (RESERVED, the word)
+        nothing matched       NOTHING consumed, (UNMATCHED, the char)
+        ====================  ==========================================
+
+        The two failure outcomes leave the cursor where it was, so each
+        caller can decide what failure means: ``tokenize()`` raises the
+        LexerError it always raised; ``next_token()`` emits a LEX_ERROR token.
+
+        Args:
+            tokens: The output list; matched tokens are appended to it.
+                Without an on-token callback at most one token is appended.
+            override: F12 only. A group name whose patterns replace the
+                active group's for this step; ``None`` (what ``tokenize()``
+                always passes) means "use the top of the group stack".
+
+        Returns:
+            ``(_STEP_CONTINUE, "")``, ``(_STEP_RESERVED, word)`` or
+            ``(_STEP_UNMATCHED, char)``.
+        """
+        char = self._source[self._pos]
+
+        # --- Skip patterns (grammar-defined) ---
+        # When the grammar has skip patterns AND skip is enabled, they
+        # take over whitespace handling. The callback can disable skip
+        # processing for groups where whitespace is significant (CDATA).
+        if self._has_skip_patterns:
+            if self._skip_enabled and self._try_skip():
+                return _STEP_CONTINUE, ""
+        else:
+            # --- Default whitespace skip ---
+            # Without skip patterns, use the hardcoded behavior: skip
+            # spaces, tabs, carriage returns silently.
+            if char in " \t\r":
+                self._advance()
+                return _STEP_CONTINUE, ""
+
+        # --- Newlines become NEWLINE tokens ---
+        # Newlines are structural — they mark line boundaries.
+        if char == "\n":
+            tokens.append(Token(
+                type=TokenType.NEWLINE,
+                value="\\n",
+                line=self._line,
+                column=self._column,
+            ))
+            self._advance()
+            return _STEP_CONTINUE, ""
+
+        # --- Try active group's token patterns (first match wins) ---
+        # The active group is the top of the group stack. When no
+        # groups are defined, this is always "default" (the top-level
+        # definitions), preserving backward compatibility. F12: an
+        # ``override`` replaces the active group for this one step only;
+        # the stack itself is untouched.
+        active_group = override if override is not None else self._modes.group
+        hit = self._first_match(self._patterns_for_group(active_group))
+        if hit is not None:
+            token_name, value = hit
+            # A reserved word is reported, not raised, so the caller picks
+            # the consequence (see the table above). Nothing is consumed.
+            if self._is_reserved(token_name, value):
+                return _STEP_RESERVED, value
+            token = self._build_token(token_name, value)
+
+            # --- Context keyword flagging ---
+            # If the matched token is a NAME whose value is in the
+            # context keyword set, flag it with TOKEN_CONTEXT_KEYWORD.
+            # This lets the parser decide whether it's a keyword or
+            # identifier based on syntactic position.
+            if (
+                self._context_keyword_set
+                and token.type in ("NAME", TokenType.NAME)
+                and token.value in self._context_keyword_set
+            ):
+                token = Token(
+                    type=token.type,
+                    value=token.value,
+                    line=token.line,
+                    column=token.column,
+                    flags=(token.flags or 0) | TOKEN_CONTEXT_KEYWORD,
+                )
+
+            # --- Update bracket depth ---
+            self._update_bracket_depth(token.value)
+
+            # --- Invoke on-token callback ---
+            # The callback can push/pop groups, emit extra tokens,
+            # suppress the current token, or toggle skip processing.
+            # Emitted tokens do NOT re-trigger the callback. (F12 refuses
+            # callbacks, so only tokenize() ever reaches this branch.)
+            if self._on_token is not None:
+                ctx = LexerContext(
+                    self,
+                    self._source,
+                    self._pos,
+                    previous_token=self._last_emitted_token,
+                    current_token_line=token.line,
+                )
+                self._on_token(token, ctx)
+
+                # Apply suppression: if the callback suppressed this
+                # token, don't add it to the output.
+                if not ctx._suppressed:
+                    tokens.append(token)
+                    self._last_emitted_token = token
+
+                # Append any tokens emitted by the callback.
+                for emitted in ctx._emitted:
+                    tokens.append(emitted)
+                    self._last_emitted_token = emitted
+
+                # Apply group stack actions in order. Pushing builds a new
+                # top frame; popping steps down (never below the floor).
+                for action, group_name in ctx._group_actions:
+                    if action == "push":
+                        self._modes = _ModeNode(group_name, self._modes)
+                    elif action == "pop" and self._modes.below is not None:
+                        self._modes = self._modes.below
+
+                # Apply skip toggle if the callback changed it.
+                if ctx._skip_enabled is not None:
+                    self._skip_enabled = ctx._skip_enabled
+
+                # F10: the declarative table is the default; a registered
+                # callback runs first (above) and the table refines, so the
+                # resulting mode governs the NEXT token match.
+                self._apply_transitions(token)
+            else:
+                # F10: consult the declarative table so the new mode governs
+                # the NEXT match. No-op when the grammar has no transitions.
+                self._apply_transitions(token)
+                tokens.append(token)
+                self._last_emitted_token = token
+            return _STEP_CONTINUE, ""
+
+        # --- Try error patterns as fallback ---
+        # Error patterns allow graceful degradation: instead of crashing,
+        # the lexer emits an error token (e.g., BAD_STRING for unclosed
+        # strings). The parser can then handle or report these tokens.
+        error_token = self._try_match_error_token()
+        if error_token is not None:
+            tokens.append(error_token)
+            return _STEP_CONTINUE, ""
+
+        return _STEP_UNMATCHED, char
 
     # -- Indentation mode tokenization ----------------------------------------
     #
@@ -1016,22 +1614,32 @@ class GrammarLexer:
                 next_token = self._next_layout_token(tokens, index + 1)
                 if suppress_depth == 0 and next_token is not None:
                     while layout_stack and next_token.column < layout_stack[-1]:
-                        result.append(self._virtual_layout_token("VIRTUAL_RBRACE", "}", next_token))
+                        result.append(self._virtual_layout_token(
+                            "VIRTUAL_RBRACE", "}", next_token
+                        ))
                         layout_stack.pop()
 
-                    next_type = next_token.type if isinstance(next_token.type, str) else next_token.type.value
+                    next_type = (
+                        next_token.type
+                        if isinstance(next_token.type, str)
+                        else next_token.type.value
+                    )
                     if (
                         layout_stack
                         and next_type != "EOF"
                         and next_token.value != "}"
                         and next_token.column == layout_stack[-1]
                     ):
-                        result.append(self._virtual_layout_token("VIRTUAL_SEMICOLON", ";", next_token))
+                        result.append(self._virtual_layout_token(
+                            "VIRTUAL_SEMICOLON", ";", next_token
+                        ))
                 continue
 
             if type_name == "EOF":
                 while layout_stack:
-                    result.append(self._virtual_layout_token("VIRTUAL_RBRACE", "}", token))
+                    result.append(
+                        self._virtual_layout_token("VIRTUAL_RBRACE", "}", token)
+                    )
                     layout_stack.pop()
                 result.append(token)
                 continue
@@ -1042,7 +1650,9 @@ class GrammarLexer:
                 else:
                     for _ in range(pending_layouts):
                         layout_stack.append(token.column)
-                        result.append(self._virtual_layout_token("VIRTUAL_LBRACE", "{", token))
+                        result.append(
+                            self._virtual_layout_token("VIRTUAL_LBRACE", "{", token)
+                        )
                     pending_layouts = 0
 
             result.append(token)
@@ -1066,7 +1676,9 @@ class GrammarLexer:
         return None
 
     def _virtual_layout_token(self, type_name: str, value: str, anchor: Token) -> Token:
-        return Token(type=type_name, value=value, line=anchor.line, column=anchor.column)
+        return Token(
+            type=type_name, value=value, line=anchor.line, column=anchor.column
+        )
 
     def _is_virtual_layout_token(self, token: Token) -> bool:
         type_name = token.type if isinstance(token.type, str) else token.type.name
@@ -1076,7 +1688,10 @@ class GrammarLexer:
         if not self._layout_keyword_set:
             return False
         value = token.value or ""
-        return value in self._layout_keyword_set or value.lower() in self._layout_keyword_set
+        return (
+            value in self._layout_keyword_set
+            or value.lower() in self._layout_keyword_set
+        )
 
     def _process_line_start(
         self, indent_stack: list[int],
@@ -1203,13 +1818,36 @@ class GrammarLexer:
         (first match wins). Handles keyword detection, reserved word
         checking, aliases, and string escape processing.
 
+        F12 split this method into three reusable pieces, so the standard
+        step can look at a match *before* committing to it (a reserved word
+        must be reported, not raised, on the one-token-at-a-time path)::
+
+            _patterns_for_group(group)   which patterns, in which order
+            _first_match(patterns)       (definition name, text) or None
+            _build_token(name, text)     the Token, cursor advanced
+
         Args:
             group_name: The pattern group to use (e.g., "default", "tag").
 
         Returns:
             A Token if a pattern matched, None otherwise.
+
+        Raises:
+            LexerError: If the match is a reserved keyword.
         """
-        remaining = self._source[self._pos:]
+        hit = self._first_match(self._patterns_for_group(group_name))
+        if hit is None:
+            return None
+        return self._build_token(*hit)
+
+    def _patterns_for_group(
+        self, group_name: str,
+    ) -> list[tuple[str, re.Pattern[str]]]:
+        """Return the patterns to try, in priority order, for a group.
+
+        An unknown group name falls back to the default patterns (defence in
+        depth; the grammar validator rejects such names upstream).
+        """
         patterns = self._group_patterns.get(group_name, self._patterns)
 
         # F10: a flat mode (a ``set-mode`` target) inherits the default group's
@@ -1221,72 +1859,91 @@ class GrammarLexer:
             and group_name in self._inheriting_modes
         ):
             patterns = list(patterns) + self._group_patterns["default"]
+        return patterns
 
+    def _first_match(
+        self, patterns: list[tuple[str, re.Pattern[str]]],
+    ) -> tuple[str, str] | None:
+        """Return ``(definition name, matched text)`` of the first pattern that
+        matches at the cursor, or None. Consumes nothing.
+
+        Matching runs against the remaining source as a fresh string, so
+        ``^`` anchors and lookbehinds see the cursor as the start of input,
+        exactly as they always have.
+        """
+        remaining = self._source[self._pos:]
         for token_name, pattern in patterns:
             match = pattern.match(remaining)
             if match:
-                value = match.group(0)
-                original_value = self._original_source[
-                    self._pos : self._pos + len(value)
-                ]
-                start_line = self._line
-                start_column = self._column
-
-                # Determine the token type for this match.
-                token_type = self._resolve_token_type(token_name, value)
-
-                # Handle STRING tokens: strip quotes and process escapes.
-                # We check the effective type (after alias resolution) so
-                # that STRING_DQ -> STRING still gets escape processing.
-                #
-                # Escape mode controls what happens to STRING values:
-                # - None (default): strip quotes AND process escape sequences
-                # - "none": strip quotes only, leave escapes as-is
-                #
-                # IMPORTANT: use the original (non-lowercased) source for
-                # the string body so that 'Ada' tokenizes as STRING("Ada"),
-                # not STRING("ada"). The lowercased source is only for
-                # pattern matching; string content should be case-preserved.
-                effective_name = self._alias_map.get(token_name, token_name)
-                if effective_name == "STRING" or token_name == "STRING":
-                    inner = original_value[1:-1]
-                    if self._escape_mode != "none":
-                        inner = self._process_escapes(inner)
-                    token = Token(
-                        type=token_type,
-                        value=inner,
-                        line=start_line,
-                        column=start_column,
-                    )
-                else:
-                    # In case-insensitive mode, KEYWORD values are normalised
-                    # to uppercase so that "select", "SELECT", and "Select"
-                    # all produce a KEYWORD token with value "SELECT".
-                    # ``@case_insensitive true`` grammars preserve the
-                    # original spelling for non-keyword tokens, while
-                    # legacy ``case_sensitive=False`` grammars keep the
-                    # historic lowercased value emission.
-                    emit_value = (
-                        original_value if self._case_insensitive else value
-                    )
-                    if self._case_insensitive and token_type in (
-                        TokenType.KEYWORD, "KEYWORD"
-                    ):
-                        emit_value = value.upper()
-                    token = Token(
-                        type=token_type,
-                        value=emit_value,
-                        line=start_line,
-                        column=start_column,
-                    )
-
-                # Advance position by the number of characters matched.
-                for _ in range(len(value)):
-                    self._advance()
-
-                return token
-
+                return token_name, match.group(0)
         return None
+
+    def _build_token(self, token_name: str, value: str) -> Token:
+        """Turn a match into a Token and advance the cursor past it.
+
+        Raises:
+            LexerError: If ``value`` is a reserved keyword (via
+                ``_resolve_token_type``). Nothing is consumed in that case.
+        """
+        original_value = self._original_source[
+            self._pos : self._pos + len(value)
+        ]
+        start_line = self._line
+        start_column = self._column
+
+        # Determine the token type for this match.
+        token_type = self._resolve_token_type(token_name, value)
+
+        # Handle STRING tokens: strip quotes and process escapes.
+        # We check the effective type (after alias resolution) so
+        # that STRING_DQ -> STRING still gets escape processing.
+        #
+        # Escape mode controls what happens to STRING values:
+        # - None (default): strip quotes AND process escape sequences
+        # - "none": strip quotes only, leave escapes as-is
+        #
+        # IMPORTANT: use the original (non-lowercased) source for
+        # the string body so that 'Ada' tokenizes as STRING("Ada"),
+        # not STRING("ada"). The lowercased source is only for
+        # pattern matching; string content should be case-preserved.
+        effective_name = self._alias_map.get(token_name, token_name)
+        if effective_name == "STRING" or token_name == "STRING":
+            inner = original_value[1:-1]
+            if self._escape_mode != "none":
+                inner = self._process_escapes(inner)
+            token = Token(
+                type=token_type,
+                value=inner,
+                line=start_line,
+                column=start_column,
+            )
+        else:
+            # In case-insensitive mode, KEYWORD values are normalised
+            # to uppercase so that "select", "SELECT", and "Select"
+            # all produce a KEYWORD token with value "SELECT".
+            # ``@case_insensitive true`` grammars preserve the
+            # original spelling for non-keyword tokens, while
+            # legacy ``case_sensitive=False`` grammars keep the
+            # historic lowercased value emission.
+            emit_value = (
+                original_value if self._case_insensitive else value
+            )
+            if self._case_insensitive and token_type in (
+                TokenType.KEYWORD, "KEYWORD"
+            ):
+                emit_value = value.upper()
+            token = Token(
+                type=token_type,
+                value=emit_value,
+                line=start_line,
+                column=start_column,
+            )
+
+        # Advance position by the number of characters matched.
+        for _ in range(len(value)):
+            self._advance()
+
+        return token
 
     def _try_match_error_token(self) -> Token | None:
         """Try to match an error pattern at the current position.
@@ -1350,7 +2007,7 @@ class GrammarLexer:
 
         The first rule whose trigger token-name, optional ``in MODE`` guard, and
         optional keyword-value guard all match wins; its actions mutate the
-        active-mode register (top of ``_group_stack``) and/or the skip flag:
+        active-mode register (top of the group stack) and/or the skip flag:
 
         - ``set_mode`` — replace the active mode in place (flat toggle, no depth
           change). This is how JS regex-vs-division position is tracked.
@@ -1362,7 +2019,7 @@ class GrammarLexer:
         if not self._transitions:
             return
         key = self._transition_key(token)
-        active = self._group_stack[-1] if self._group_stack else "default"
+        active = self._modes.group
 
         matched_actions = None
         for rule in self._transitions:
@@ -1378,19 +2035,41 @@ class GrammarLexer:
         if matched_actions is None:
             return
         for action in matched_actions:
+            # The group stack is persistent (see ``_ModeNode``): every action
+            # builds or selects a frame, never edits one in place.
             if action.kind == "set_mode":
-                if self._group_stack and action.target is not None:
-                    self._group_stack[-1] = action.target
+                if action.target is not None:
+                    self._modes = self._replace_top_mode(action.target)
             elif action.kind == "push":
                 if action.target is not None:
-                    self._group_stack.append(action.target)
+                    self._modes = _ModeNode(action.target, self._modes)
             elif action.kind == "pop":
-                if len(self._group_stack) > 1:
-                    self._group_stack.pop()
+                if self._modes.below is not None:
+                    self._modes = self._modes.below
             elif action.kind == "enable_skip":
                 self._skip_enabled = True
             elif action.kind == "disable_skip":
                 self._skip_enabled = False
+
+    def _root_mode(self, group: str) -> _ModeNode:
+        """Return the shared depth-1 stack frame for ``group``.
+
+        Frames are immutable, so one frame per group serves every lexer
+        state that has only that group on its stack.
+        """
+        node = self._mode_roots.get(group)
+        if node is None:
+            node = _ModeNode(group, None)
+            self._mode_roots[group] = node
+        return node
+
+    def _replace_top_mode(self, group: str) -> _ModeNode:
+        """Return a stack equal to the current one with its top replaced
+        by ``group`` (an F10 ``set-mode``), sharing every frame below."""
+        below = self._modes.below
+        if below is None:
+            return self._root_mode(group)
+        return _ModeNode(group, below)
 
     def _advance(self) -> None:
         """Move position forward by one character, tracking line and column.
@@ -1446,13 +2125,9 @@ class GrammarLexer:
         # is a lex error rather than a confusing parse error.
         # In case-insensitive mode, compare the uppercased value so that
         # "CLASS", "class", and "Class" all trigger the same error.
+        if self._is_reserved(token_name, value):
+            raise self._reserved_error(value)
         lookup_value = value.upper() if self._case_insensitive else value
-        if effective_name == "NAME" and lookup_value in self._reserved_set:
-            raise LexerError(
-                f"Reserved keyword '{value}' cannot be used as an identifier",
-                line=self._line,
-                column=self._column,
-            )
 
         # Keyword detection — reclassify NAME → KEYWORD when the value
         # matches a known keyword.
@@ -1472,6 +2147,29 @@ class GrammarLexer:
             # path for extended grammars (Starlark, etc.) that define
             # token names beyond the basic TokenType enum.
             return effective_name
+
+    def _is_reserved(self, token_name: str, value: str) -> bool:
+        """Return True if this match is a reserved keyword (a lex error).
+
+        Only a match whose effective type (after alias resolution) is NAME
+        can be reserved. Case-insensitive grammars compare the uppercased
+        value, because ``_reserved_set`` stores uppercase entries there.
+        """
+        effective_name = self._alias_map.get(token_name, token_name)
+        lookup_value = value.upper() if self._case_insensitive else value
+        return effective_name == "NAME" and lookup_value in self._reserved_set
+
+    def _reserved_error(self, value: str) -> LexerError:
+        """Build the LexerError that tokenize() raises for a reserved word.
+
+        The position is the cursor, which still sits at the start of the
+        word: nothing is consumed before a reserved word is reported.
+        """
+        return LexerError(
+            f"Reserved keyword '{value}' cannot be used as an identifier",
+            line=self._line,
+            column=self._column,
+        )
 
     @staticmethod
     def _process_escapes(s: str) -> str:
