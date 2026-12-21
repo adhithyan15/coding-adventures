@@ -291,6 +291,7 @@ fn the_workflow_uses_the_current_template_versions() {
 fn the_workflow_is_read_only_and_pins_the_third_party_action() {
     let wf = text(".github/workflows/test.yaml");
     assert!(wf.contains("permissions:\n  contents: read\n"));
+    assert!(wf.contains("persist-credentials: false"));
     assert!(!wf.contains("test-summary/action@v"));
     assert!(!wf.contains("pull_request_target"));
 }

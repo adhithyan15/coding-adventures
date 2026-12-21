@@ -21,6 +21,8 @@
 - The package workflow's token is read-only (`permissions: contents: read`), and the one third-party
   action (`test-summary/action`) is pinned to the commit of tag v2.6 instead of the movable tag
   (security-review hardening).
+- The workflow's checkout step sets `persist-credentials: false`: no later step needs git
+  credentials, so the token is not left in `.git/config` (security-review hardening).
 - The wrapper is hand-written Verilog, not an HNL netlist: HNLF refuses a reset pin that depends on a flop
   (`from_netlist: ... R and S must be functions of the non-clock inputs only`), and a reset synchronizer is
   exactly that.
