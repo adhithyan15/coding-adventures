@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:coding_adventures_vhdl_lexer/coding_adventures_vhdl_lexer.dart'
     show VhdlLexerException, tokenizeVhdl;
 import 'package:coding_adventures_vhdl_parser/coding_adventures_vhdl_parser.dart';
+import 'package:coding_adventures_parser/parser.dart'
+    show GrammarDepthExceededError, GrammarParser;
 import 'package:test/test.dart';
 
 Token _kw(String value, [int column = 1]) =>
@@ -153,14 +155,86 @@ void main() {
         _nestingTooDeep(),
       );
 
-      // process (1) + ifs (31) + parens (32) == ceiling, one more is rejected.
+      // process (1) + ifs + parens == ceiling, one more is rejected.
+      final ifs = room ~/ 2;
+      final parens = room - ifs;
       String mixed(int ifs, int parens) => _proc(
             '${'if a then ' * ifs}x := ${'(' * parens}a${')' * parens}; '
             '${'end if; ' * ifs}',
           );
-      expect(parseVhdl(mixed(31, 32)).ruleName, 'design_file');
-      expect(() => parseVhdl(mixed(31, 33)), _nestingTooDeep());
-      expect(() => parseVhdl(mixed(32, 32)), _nestingTooDeep());
+      expect(parseVhdl(mixed(ifs, parens)).ruleName, 'design_file');
+      expect(() => parseVhdl(mixed(ifs, parens + 1)), _nestingTooDeep());
+      expect(() => parseVhdl(mixed(ifs + 1, parens)), _nestingTooDeep());
+    });
+
+    // The ceiling is 17, not 64, for now (#22210). The shared grammar
+    // parser keeps four times headroom below the smallest stack overflow
+    // measured on the Dart VM, and refuses a parse that would hold more
+    // than its fixed frame budget. On the old engine, 64 levels had only
+    // about 2.7 times headroom for plain parentheses, 1.75 for aggregates
+    // and 1.35 for the worst shape below. 17 is the deepest that worst
+    // shape parses under the new budget; see `maxNestingDepth`. The
+    // engine-slimming follow-up to #22210 is expected to bring 64 back.
+    group('Class 3 (cont.): the ceiling fits the parser budget', () {
+      // The costliest nesting found: one operator per precedence level in
+      // front of each nested aggregate. [levels] counts open parentheses,
+      // as the pre-parse check does (the `-` before each one is a prefix
+      // run of one, which the `(` after it ends).
+      String worstCase(int levels) => _arch(
+            'y <= ${'a and a = a sll a + a & a * - (a, ' * levels}'
+            'a${')' * levels};',
+          );
+
+      test('the worst case parses at the ceiling in every edition', () {
+        for (final year in supportedVhdlParserVersions) {
+          expect(
+            parseVhdl(worstCase(maxNestingDepth), version: year).ruleName,
+            'design_file',
+          );
+        }
+      });
+
+      test('one level more is refused cleanly by the pre-parse check', () {
+        expect(
+          () => parseVhdl(worstCase(maxNestingDepth + 1)),
+          _nestingTooDeep(),
+        );
+      });
+
+      test('the ceiling is tight: the parser itself refuses one level more',
+          () {
+        // Bypass the pre-parse check to show what it guards against. When
+        // the engine is slimmed this starts to parse, and the ceiling can
+        // be raised.
+        expect(
+          () => GrammarParser(
+            tokenizeVhdl(worstCase(maxNestingDepth + 1)),
+            loadVhdlParserGrammar(),
+            options: const GrammarParserOptions(maxDepth: maxRuleDepth),
+          ).parse(),
+          throwsA(isA<GrammarDepthExceededError>()),
+        );
+      });
+
+      test('options without a maxDepth still get maxRuleDepth', () {
+        final options = GrammarParserOptions(trace: true, traceWriter: (_) {});
+        expect(
+          parseVhdl(worstCase(maxNestingDepth), options: options).ruleName,
+          'design_file',
+        );
+      });
+
+      test("the parser's own depth error never reaches the caller", () {
+        // A caller-chosen maxDepth below what the design needs makes the
+        // parser refuse; the caller still sees the package's clean error.
+        expect(
+          () => parseVhdl(
+            _arch('y <= ${'(' * 5}a${')' * 5};'),
+            options: const GrammarParserOptions(maxDepth: 8),
+          ),
+          _nestingTooDeep(),
+        );
+      });
     });
 
     test('Class 3d: Balanced Constructs Never Leak Depth', () {
