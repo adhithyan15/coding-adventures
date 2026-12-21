@@ -23,6 +23,7 @@ hw-proof = { path = "../../../packages/rust/hw-proof" }
 hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
 hnl-builder = { path = "../../../packages/rust/hnl-builder" }
 hnl-bricks-comb = { path = "../../../packages/rust/hnl-bricks-comb" }
+hnl-bricks-io = { path = "../../../packages/rust/hnl-bricks-io" }
 gate-netlist-format = { path = "../../../packages/rust/gate-netlist-format" }
 ingotg1-netlist = { path = "../../../packages/rust/ingotg1-netlist" }
 ingotg1-isa = { path = "../../../packages/rust/ingotg1-isa" }

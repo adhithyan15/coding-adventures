@@ -9,31 +9,50 @@
 //!   ----------  ----------------------------  ----------------------------------------------
 //!   P1          ig1_lane_alu_w8               the module itself is the top (like ingot4)
 //!   P2          ig1_decoder                   the module itself is the top
-//!   P3 P4       ig1_pipe                      ig1_front + ig1_lane, wired exactly as build_top
-//!                                              wires one lane (module instances), with the shared
-//!                                              wires as input ports and `t` for the strobes
+//!   P3 P4       tt_um_ingot_g1_lane{k}        a CUT OF THE REAL CHIP, once per lane k = 0..3: the
+//!                                              9 `u_front_*` flops and the 45 `u_lane{k}_*` flops
+//!                                              kept, the 28 flops of the timing brick and the
+//!                                              frame counter freed (see `lane_cut`)
+//!   P3 P4 (not  ig1_pipe                      ig1_front + ig1_lane wired by hand: NOT a receipt
+//!   a receipt)                                 row, only the carrier of the named faults of the
+//!                                              lane's own hooks (`crate::sabotage::pipe_with`)
 //!   P6b         ig1_lead_l4_w8, cut in three  decode (comb), f counter, strobe registers
 //!   P8          tt_um_ingot_g1 (4 x 8)        build_top(4, 8), the whole chip
 //!   P8 pins     the same, every flop tied 0   the pins of the reset image
 //! ```
 //!
-//! ## Why a harness for the lane (`ig1_pipe`)
+//! ## Why the lane is checked on a cut of the chip (P3, P4)
 //!
 //! `ig1_lane` takes the decoder's control lines as input ports, and its own header says that any
 //! combination the decoder cannot produce is **undefined**. A claim "the lane equals
 //! `lane_step`" over all values of those ports would therefore be false, and a claim over the
-//! values the decoder can produce needs the decoder in it. The harness puts the chip's own
-//! `ig1_front` (the `ir` capture, the `done` flop and the decoder) and the chip's own `ig1_lane`
-//! together with the wiring of `build_top`, so the miter quantifies over what the chip can do:
+//! values the decoder can produce needs the decoder in it, and the wiring that joins the decoder
+//! to the lane. A first version of this crate re-typed that wiring by hand in a harness
+//! (`ig1_pipe`, still built by [`pipe_net`]); a fault in `build_top`'s own instance wiring (the
+//! `mset` and `mnot` lines crossed, lane `k` given another lane's `x`, a wrong `lane_id`
+//! constant) then went unseen, because the harness had its own, correct copy. So the claims are
+//! now made on **the chip itself**, cut by [`lane_cut`]:
 //!
 //! ```text
-//!   rom_data --> [ ig1_front: ir, done, decoder ] --lines--> [ ig1_lane ] --> moff c d
-//!   t[3:0] ---> nstart = OR4(t), start = NOT, dload = AND4(t)        x y f lane_id (free)
+//!   free ports: h[10] v[10] f[8]         the outputs of the u_vga_h, u_vga_v, u_lead_f flops
+//!   ports:      ui_in[8] rst_n clk       (kept as in the chip)
+//!
+//!   h,v --> [ ig1_lead cells: nstart start dload x0..x3 y ] --//!   f ------------------------------------------------------------> [ u_lane{k} ] --> moff c d
+//!   ui_in --> [ u_front: ir (8 flops), done, decoder ] --lines--/       45 flops
+//!
+//!   kept flops: 9 + 45 = 54.   cut netlist: ~420 cells.   everything else is the chip's own.
 //! ```
 //!
-//! The two strobe decodes are the two cells `ig1_lead` uses for them (`OR4`, `AND4`); that
-//! `ig1_lead` really computes `start` and `dload` that way is the P6b decode claim, so the two
-//! halves meet at `t`.
+//! The specification reads the same free ports: `t = h[3:0]`, `x` and `y` from the decode
+//! function of P6b ([`crate::lead_spec::LeadDecodeSpec`]), `f` as it is, `lane_id = k` and
+//! `rst = NOT rst_n`, and runs `lane_step` (P3) and the mask rules (P4) on them
+//! ([`crate::top_spec::LaneOnTop`]). The four cuts are four different netlists of the same chip,
+//! so the claims also bind which `x`, which `lane_id` and which control lines lane `k` is wired to.
+//!
+//! The brick's counters and the frame counter are free (any value, reachable or not), which is
+//! what makes the cut small and the claim strong: it holds for every `(h, v, f)`. That the free
+//! values are the outputs of the flops the chip really has is the cut's own check (the cone must
+//! reach no other flop), and what those flops compute is the brick's (P6a) and P6b's business.
 
 use crate::cutnet::{cut, flop_index_of, output_bits, output_flops, Cut, CutSpec};
 use hnl_builder::NetlistBuilder;
@@ -345,6 +364,111 @@ impl PipeLayout {
     }
 }
 
+/// The name of the free input port that stands for bit `bit` of a counter (`vga_h`, `vga_v` or
+/// `lead_f`) in a lane cut.
+pub fn free_port(counter: &str, bit: usize) -> String {
+    format!("{counter}{bit}")
+}
+
+/// The chip cut down to one lane and the front end: see the module documentation.
+#[derive(Clone, Debug)]
+pub struct LaneCut {
+    /// The lane number `k`.
+    pub k: usize,
+    /// The cut itself; `cut.net.top` is `tt_um_ingot_g1_lane{k}`.
+    pub cut: Cut,
+    /// Where each state field sits in the cut's 54 flops.
+    pub layout: PipeLayout,
+}
+
+/// The flop outputs of the flops named `name[0..n]`, as net ids of `top`, together with their
+/// flop indices.
+fn named_flops(top: &FlatNetlist, name: &str, n: u32) -> Result<(Vec<usize>, Vec<u32>), String> {
+    let idx: Vec<usize> = (0..n)
+        .map(|b| symbol_flop(top, name, b))
+        .collect::<Result<_, _>>()?;
+    let q0 = top.first_flop_id() as u32;
+    let ids = idx.iter().map(|&k| q0 + k as u32).collect();
+    Ok((idx, ids))
+}
+
+/// How many flops of `top` carry a symbol that starts with `prefix`.
+fn flops_with_prefix(top: &FlatNetlist, prefix: &str) -> usize {
+    top.symbols
+        .iter()
+        .filter(|s| s.name.starts_with(prefix) && flop_index_of(top, s.id).is_some())
+        .count()
+}
+
+/// Cut lane `k` and the front end out of the real chip.
+///
+/// Kept: `u_front_done`, `u_front_ir` (9 flops) and every flop of `u_lane{k}` (45: `r0..r3`,
+/// `moff`, `c`, `d`). Free (one input port each, any value): the outputs of the `u_vga_h` (10),
+/// `u_vga_v` (10) and `u_lead_f` (8) flops. The other lanes, the display, the output registers
+/// and the other four flops of `ig1_lead` are in no cone and drop out.
+///
+/// The counts are checked against the whole chip, so a flop that belongs to the lane or to the
+/// front end but is not in the list below is a refusal and not a silently smaller claim; and
+/// `cutnet::cut` refuses any cone that reaches a flop that is neither kept nor free.
+pub fn lane_cut(top: &FlatNetlist, k: usize) -> Result<LaneCut, String> {
+    let (done_idx, done_ids) = named_flops(top, "u_front_done_0", 1)?;
+    let (ir_idx, ir_ids) = named_flops(top, "u_front_ir_0", 8)?;
+    let pre = format!("u_lane{k}_");
+    let (moff_idx, moff_ids) = named_flops(top, &format!("{pre}moff_0"), 1)?;
+    let (c_idx, c_ids) = named_flops(top, &format!("{pre}c_0"), 6)?;
+    let (d_idx, d_ids) = named_flops(top, &format!("{pre}d_0"), 6)?;
+    let mut keep: Vec<usize> = [&done_idx, &ir_idx, &moff_idx, &c_idx, &d_idx]
+        .iter()
+        .flat_map(|v| v.iter().copied())
+        .collect();
+    for r in 0..4 {
+        for b in 0..WIDTH {
+            keep.push(symbol_flop(top, &format!("{pre}r{r}_q_{b}"), 0)?);
+        }
+    }
+    let (lane_flops, front_flops) = (
+        flops_with_prefix(top, &pre),
+        flops_with_prefix(top, "u_front_"),
+    );
+    if lane_flops != 45 || front_flops != 9 || keep.len() != 54 {
+        return Err(format!(
+            "lane {k}: {lane_flops} lane flops and {front_flops} front flops in the chip, {} named; expected 45, 9 and 54",
+            keep.len()
+        ));
+    }
+    let mut free_nets = Vec::new();
+    for (name, flops, width) in [
+        ("u_vga_h_0", "vga_h", 10),
+        ("u_vga_v_0", "vga_v", 10),
+        ("u_lead_f_0", "lead_f", 8),
+    ] {
+        let (_, ids) = named_flops(top, name, width)?;
+        for (b, id) in ids.into_iter().enumerate() {
+            free_nets.push((id, free_port(flops, b)));
+        }
+    }
+    let cut = cut(
+        top,
+        &CutSpec {
+            top: format!("tt_um_ingot_g1_lane{k}"),
+            keep_flops: keep,
+            free_nets,
+            // The order is that of `PipeIo::outputs`, which the lane specifications return.
+            outputs: vec![
+                ("moff".into(), moff_ids),
+                ("c".into(), c_ids),
+                ("d".into(), d_ids),
+                ("ir".into(), ir_ids),
+                ("done".into(), done_ids),
+            ],
+            ..CutSpec::default()
+        },
+    )
+    .map_err(|e| format!("lane {k} cut: {e}"))?;
+    let layout = PipeLayout::of(&cut.net).map_err(|e| format!("lane {k} cut: {e}"))?;
+    Ok(LaneCut { k, cut, layout })
+}
+
 /// The three pieces of `ig1_lead` and where each flop of the original went.
 #[derive(Clone, Debug)]
 pub struct LeadCuts {
@@ -501,10 +625,12 @@ pub struct Blocks {
     pub alu: FlatNetlist,
     /// `ig1_decoder`.
     pub decoder: FlatNetlist,
-    /// The lane harness `ig1_pipe`.
+    /// The lane harness `ig1_pipe`: not a receipt row, the carrier of the named lane faults.
     pub pipe: FlatNetlist,
     /// The state layout of the harness.
     pub pipe_layout: PipeLayout,
+    /// The four lane cuts of the real chip (P3, P4).
+    pub lanes: Vec<LaneCut>,
     /// The three pieces of `ig1_lead`.
     pub lead: LeadCuts,
     /// The whole chip.
@@ -520,11 +646,15 @@ impl Blocks {
         let pipe_layout = PipeLayout::of(&pipe)?;
         let top = top_net()?;
         let top_pins = tied_top(&top)?;
+        let lanes = (0..LANES)
+            .map(|k| lane_cut(&top, k))
+            .collect::<Result<Vec<_>, _>>()?;
         Ok(Blocks {
             alu: alu_net()?,
             decoder: decoder_net()?,
             pipe,
             pipe_layout,
+            lanes,
             lead: LeadCuts::of(&lead_net()?)?,
             top,
             top_pins,

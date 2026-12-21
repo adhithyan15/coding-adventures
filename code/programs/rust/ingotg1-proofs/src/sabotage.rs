@@ -19,6 +19,9 @@
 //!   P4   MaskFault::{ReplaceNotAnd, MnotReadsRawM, DoneNeverCleared, SlotZeroEndIgnored,
 //!                    ForcingMissing, WriteIgnoresMask}, PipeFault::{OutNotFrozen, DoneClearsLate}
 //!   P6b  LeadFault::{FEveryLine, GWithoutPlusOne, YWithoutNextLine}
+//!   P3/P4 on the REAL chip's wiring
+//!        WiringFault::{CrossedMaskLines, LaneGetsAnotherX, LaneIdOffByOne}
+//!                                                           faults in `build_top`'s own instances
 //!   P8   TopFault::{DoneResetsToOne, SyncPinReadsFlop, FlopWithoutReset}
 //! ```
 //!
@@ -33,12 +36,17 @@
 
 use crate::blocks::{fail, module_as_top, top_net, PipeIo, LANES, WIDTH};
 use crate::cutnet::{flop_index_of, output_bits};
-use hnl_bricks_comb::{equals_const, half_adder};
+use hnl_bricks_comb::{equals_const, half_adder, mux_tree};
+use hnl_bricks_io::{vga_timing_inst, VgaTimingCfg};
 use hnl_builder::{Bus, NetlistBuilder, Sig};
 use hnl_flat::{from_netlist, FlatNetlist, Flop, FlopKind};
 use ingotg1_netlist::{
     decode, done_gate, done_next, lane, lane_alu, DoneGate, LaneCfg, LaneCtl, LaneFault,
     LaneInputs, MaskFault,
+};
+use ingotg1_netlist::{
+    front_module, lane_module, lead_module, LeadCfg, COLOUR_BITS, DECODER_SINGLE_PORTS,
+    UO_COLOUR_BIT,
 };
 
 pub use ingotg1_netlist::AluFault;
@@ -193,6 +201,185 @@ pub fn pipe_with(fault: Option<PipeFault>) -> Result<FlatNetlist, String> {
     PipeIo::outputs(&mut b, o.moff, &o.c, &o.d, &ir, done);
     let nl = b.finish().map_err(fail("pipe sabotage"))?;
     from_netlist(&nl).map_err(fail("pipe sabotage"))
+}
+
+// ------------------------------------------------------------------ P3, P4 wiring --
+
+/// A fault in the way `build_top` wires the instances of one lane (the lane is the fault's
+/// argument of [`top_wiring_with`]). None of them is a fault of a module: every module is the
+/// chip's own, and only the instance connections differ. They are what the first, hand-wired
+/// harness `ig1_pipe` could not see.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WiringFault {
+    /// The `mset` and `mnot` input ports of the lane are connected to each other's decoder line.
+    CrossedMaskLines,
+    /// Lane `k` is given the `x` bus of lane `LANES - 1 - k`.
+    LaneGetsAnotherX,
+    /// The `lane_id` constant of lane `k` is `k + 1` (modulo 256), not `k`.
+    LaneIdOffByOne,
+}
+
+/// The wiring of `ingotg1_netlist::build_top(4, 8)`, re-typed from its source, with the
+/// lane `faulty` wired wrongly as `fault` says. With `None` it is the chip's circuit as far as
+/// anything can see.
+///
+/// Everything of `build_top` is re-typed, display and pins included, so that the unfaulted
+/// rebuild is **the same flat netlist as the real chip** (the test
+/// `the_unfaulted_wiring_rebuild_is_the_real_chip` asserts equality); the faults are then
+/// planted in a netlist that is known to be the chip's. The rebuild exists for the planted
+/// faults: the claims are made on [`top_net`], never on this.
+pub fn top_wiring_with(fault: Option<(WiringFault, usize)>) -> Result<FlatNetlist, String> {
+    let mut b = NetlistBuilder::new("tt_um_ingot_g1");
+    let (lane_cfg, lead_cfg) = (
+        LaneCfg {
+            lanes: LANES,
+            width: WIDTH,
+        },
+        LeadCfg {
+            lanes: LANES,
+            width: WIDTH,
+        },
+    );
+    let ui_in = b.input("ui_in", 8);
+    let uio_in = b.input("uio_in", 8);
+    let clk = b.input_bit("clk");
+    let rst_n = b.input_bit("rst_n");
+    let _ena = b.input_bit("ena");
+    let rst = b.not(rst_n);
+    let vga = vga_timing_inst(&mut b, "u_vga", &VgaTimingCfg::vga_640x480(), clk, rst)
+        .ok_or("the timing brick did not build")?;
+    let lead_name = lead_module(&mut b, &lead_cfg);
+    let hold = uio_in[6];
+    let lead = b.instance(
+        "u_lead",
+        &lead_name,
+        &[
+            ("h", &vga.h),
+            ("v", &vga.v),
+            ("hold", &vec![hold]),
+            ("clk", &vec![clk]),
+            ("rst", &vec![rst]),
+        ],
+    );
+    let (start, nstart, dload) = (
+        b.out_sig(&lead, "start"),
+        b.out_sig(&lead, "nstart"),
+        b.out_sig(&lead, "dload"),
+    );
+    let (y, f) = (b.out_bus(&lead, "y"), b.out_bus(&lead, "f"));
+    let (b_grp, b_frm) = (b.out_sig(&lead, "grp"), b.out_sig(&lead, "frm"));
+    let front_name = front_module(&mut b);
+    let fr = b.instance(
+        "u_front",
+        &front_name,
+        &[
+            ("rom_data", &ui_in),
+            ("start", &vec![start]),
+            ("clk", &vec![clk]),
+            ("rst", &vec![rst]),
+        ],
+    );
+    let ir = b.out_bus(&fr, "ir");
+    let go = b.out_sig(&fr, "go");
+    let rd = b.out_bus(&fr, "rd");
+    let lines: Vec<_> = DECODER_SINGLE_PORTS
+        .iter()
+        .map(|p| (*p, b.out_sig(&fr, p)))
+        .collect();
+    let line = |name: &str| {
+        lines
+            .iter()
+            .find(|(p, _)| *p == name)
+            .map(|&(_, s)| vec![s])
+            .unwrap_or_default()
+    };
+    let xs: Vec<Bus> = (0..LANES)
+        .map(|k| b.out_bus(&lead, &format!("x{k}")))
+        .collect();
+    let lane_name = lane_module(&mut b, &lane_cfg);
+    let mut d_buses: Vec<Bus> = Vec::new();
+    for k in 0..LANES {
+        let planted = |what: WiringFault| fault == Some((what, k));
+        let (mset, mnot) = if planted(WiringFault::CrossedMaskLines) {
+            (line("mnot"), line("mset"))
+        } else {
+            (line("mset"), line("mnot"))
+        };
+        let x = if planted(WiringFault::LaneGetsAnotherX) {
+            &xs[LANES - 1 - k]
+        } else {
+            &xs[k]
+        };
+        let id = if planted(WiringFault::LaneIdOffByOne) {
+            (k as u64 + 1) & 0xFF
+        } else {
+            k as u64
+        };
+        let lane_id = b.konst_bus(id, WIDTH);
+        let o = b.instance(
+            &format!("u_lane{k}"),
+            &lane_name,
+            &[
+                ("ir", &ir),
+                ("rd", &rd),
+                ("h_unary", &line("h_unary")),
+                ("h_ldi", &line("h_ldi")),
+                ("h_rds", &line("h_rds")),
+                ("we", &line("we")),
+                ("out", &line("out")),
+                ("cmp", &line("cmp")),
+                ("mset", &mset),
+                ("mnot", &mnot),
+                ("nstart", &vec![nstart]),
+                ("go", &vec![go]),
+                ("dload", &vec![dload]),
+                ("x", x),
+                ("y", &y),
+                ("f", &f),
+                ("lane_id", &lane_id),
+                ("clk", &vec![clk]),
+                ("rst", &vec![rst]),
+            ],
+        );
+        d_buses.push(b.out_bus(&o, "d"));
+    }
+    // ---- the display, the output registers and the pins, as in `build_top`
+    let sel: Bus = vga.h[4 - lead_cfg.lane_bits()..4].to_vec();
+    let shown = mux_tree(&mut b, &d_buses, &sel);
+    let zero = b.konst(false);
+    let colour: Vec<_> = (0..COLOUR_BITS)
+        .map(|i| {
+            let src = shown.get(i).copied().unwrap_or(zero);
+            b.and(src, vga.active)
+        })
+        .collect();
+    let colour_q: Vec<_> = colour.iter().map(|&c| b.dff_r(c, clk, rst)).collect();
+    let hs_in = b.not(vga.hsync);
+    let vs_in = b.not(vga.vsync);
+    let hs = b.dff_r(hs_in, clk, rst);
+    let vs = b.dff_r(vs_in, clk, rst);
+    let hsync_n = b.not(hs);
+    let vsync_n = b.not(vs);
+    let uo: Bus = UO_COLOUR_BIT
+        .iter()
+        .enumerate()
+        .map(|(i, c)| match c {
+            Some(bit) => colour_q[*bit],
+            None if i == 3 => vsync_n,
+            None => hsync_n,
+        })
+        .collect();
+    b.output_bus("uo_out", &uo);
+    let mut uio: Bus = vga.h[..4].to_vec();
+    uio.push(b_grp);
+    uio.push(b_frm);
+    uio.push(zero);
+    uio.push(zero);
+    b.output_bus("uio_out", &uio);
+    let oe = b.konst_bus(0x3F, 8);
+    b.output_bus("uio_oe", &oe);
+    let nl = b.finish().map_err(fail("wiring rebuild"))?;
+    from_netlist(&nl).map_err(fail("wiring rebuild"))
 }
 
 // ------------------------------------------------------------------ P6b --

@@ -24,8 +24,8 @@
 //! |---|---|---|---|---|
 //! | P1 | `gate/ingotg1/lane-alu` | `ig1_lane_alu_w8` | miter + full enumeration (2^20) | `checked`, `exhaustive` |
 //! | P2 | `gate/ingotg1/decoder` | `ig1_decoder` | miter + full enumeration (2^9) | `checked`, `exhaustive` |
-//! | P3 | `gate/ingotg1/lane-step` | `ig1_pipe` (front + lane) | miter | `checked` |
-//! | P4 | `gate/ingotg1/lane-mask` | `ig1_pipe` | miter | `checked` |
+//! | P3 | `gate/ingotg1/top/lane{k}-step`, k = 0..3 | `tt_um_ingot_g1_lane{k}`: a cut of the REAL chip (front + lane k) | miter | `checked` |
+//! | P4 | `gate/ingotg1/top/lane{k}-mask`, k = 0..3 | the same four cuts | miter | `checked` |
 //! | P6b | `gate/ingotg1/lead/decode` | `ig1_lead`, decode piece | miter + full enumeration (2^20) | `checked`, `exhaustive` |
 //! | P6b | `gate/ingotg1/lead/f-counter` | `ig1_lead`, f piece | miter + full enumeration (2^11) | `checked`, `exhaustive` |
 //! | P6b | `gate/ingotg1/lead/strobes` | `ig1_lead`, strobe piece | miter + full enumeration (2^8) | `checked`, `exhaustive` |
@@ -55,6 +55,7 @@ pub mod mask_spec;
 pub mod pipe_spec;
 pub mod reset_spec;
 pub mod sabotage;
+pub mod top_spec;
 
 use hw_proof::{Claim, Failure, Generated, Job, Limits};
 
@@ -66,10 +67,19 @@ pub const CHIP: &str = "ingotg1";
 pub const ALU_ID: &str = "gate/ingotg1/lane-alu";
 /// P2: the shader decoder.
 pub const DECODER_ID: &str = "gate/ingotg1/decoder";
-/// P3: one clock of the decoded lane against `lane_step`.
-pub const LANE_STEP_ID: &str = "gate/ingotg1/lane-step";
-/// P4: the mask semantics M1 to M4.
-pub const LANE_MASK_ID: &str = "gate/ingotg1/lane-mask";
+/// P3 on lane `k` of the real chip: one clock of the decoded lane against `lane_step`.
+pub fn lane_step_id(k: usize) -> String {
+    format!("gate/ingotg1/top/lane{k}-step")
+}
+/// P4 on lane `k` of the real chip: the mask semantics M1 to M4.
+pub fn lane_mask_id(k: usize) -> String {
+    format!("gate/ingotg1/top/lane{k}-mask")
+}
+/// The claim id the named lane faults of [`sabotage::pipe_with`] are run under. It is in no
+/// receipt: the harness `ig1_pipe` is not the chip (see [`blocks`]).
+pub const PIPE_STEP_ID: &str = "gate/ingotg1/harness/lane-step";
+/// As [`PIPE_STEP_ID`], for the mask rules.
+pub const PIPE_MASK_ID: &str = "gate/ingotg1/harness/lane-mask";
 /// P6b: the combinational decode of `ig1_lead`.
 pub const LEAD_DECODE_ID: &str = "gate/ingotg1/lead/decode";
 /// P6b: the frame counter of `ig1_lead`.
@@ -98,10 +108,10 @@ pub struct Specs {
     pub alu: alu_spec::AluSpec,
     /// P2.
     pub decoder: decoder_spec::DecoderSpec,
-    /// P3.
-    pub lane: pipe_spec::LaneStepSpec,
-    /// P4.
-    pub mask: mask_spec::MaskSpec,
+    /// P3 on the four lane cuts of the real chip.
+    pub lane: Vec<top_spec::LaneOnTop<pipe_spec::LaneStepSpec>>,
+    /// P4 on the four lane cuts of the real chip.
+    pub mask: Vec<top_spec::LaneOnTop<mask_spec::MaskSpec>>,
     /// P6b decode.
     pub lead_decode: lead_spec::LeadDecodeSpec,
     /// P6b f counter.
@@ -115,12 +125,20 @@ pub struct Specs {
 impl Specs {
     /// The specifications for these netlists (the layouts are read off them).
     pub fn new(blocks: &Blocks) -> Result<Specs, String> {
-        let n = blocks.pipe.flops.len();
+        let mut lane = Vec::new();
+        let mut mask = Vec::new();
+        for lc in &blocks.lanes {
+            let n = lc.cut.net.flops.len();
+            let step = pipe_spec::LaneStepSpec::new(lc.layout.clone(), n);
+            let rules = mask_spec::MaskSpec::new(lc.layout.clone(), n);
+            lane.push(top_spec::LaneOnTop::new(step, lc.k, &lc.cut.net)?);
+            mask.push(top_spec::LaneOnTop::new(rules, lc.k, &lc.cut.net)?);
+        }
         Ok(Specs {
             alu: alu_spec::AluSpec,
             decoder: decoder_spec::DecoderSpec,
-            lane: pipe_spec::LaneStepSpec::new(blocks.pipe_layout.clone(), n),
-            mask: mask_spec::MaskSpec::new(blocks.pipe_layout.clone(), n),
+            lane,
+            mask,
             lead_decode: lead_spec::LeadDecodeSpec,
             fcnt: lead_spec::FcntSpec::new(&blocks.lead.fcnt.net)?,
             strobes: lead_spec::StrobeSpec::new(&blocks.lead)?,
@@ -141,14 +159,6 @@ pub fn block_jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
             claim: Claim::comb(DECODER_ID, include_str!("decoder_spec.rs"), &specs.decoder)
                 .with_native(decoder_spec::decoder_native),
             net: &blocks.decoder,
-        },
-        Job {
-            claim: Claim::step(LANE_STEP_ID, include_str!("pipe_spec.rs"), &specs.lane),
-            net: &blocks.pipe,
-        },
-        Job {
-            claim: Claim::step(LANE_MASK_ID, include_str!("mask_spec.rs"), &specs.mask),
-            net: &blocks.pipe,
         },
         Job {
             claim: Claim::comb(
@@ -176,9 +186,10 @@ pub fn block_jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
     ]
 }
 
-/// The jobs of `receipts/top.txt`: reset of the whole chip and the pins of its reset image.
+/// The jobs of `receipts/top.txt`: reset of the whole chip, the pins of its reset image, and
+/// P3 and P4 on the four lane cuts of the chip.
 pub fn top_jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
-    vec![
+    let mut jobs = vec![
         Job {
             claim: Claim::reset(
                 TOP_RESET_ID,
@@ -193,15 +204,44 @@ pub fn top_jobs<'a>(blocks: &'a Blocks, specs: &'a Specs) -> Vec<Job<'a>> {
                 .with_native(reset_spec::pins_native),
             net: &blocks.top_pins,
         },
-    ]
+    ];
+    // P3 and P4, on a cut of the real chip, once per lane. The spec digest covers the three
+    // sources the statement is made of (the wrapper, the inner specification and the decode
+    // function it takes `x` and `y` from) and the lane number, so lane k's row says which lane.
+    for (k, lc) in blocks.lanes.iter().enumerate() {
+        let source = |inner: &str| {
+            format!(
+                "{}{inner}{}// lane {k}\n",
+                include_str!("top_spec.rs"),
+                include_str!("lead_spec.rs")
+            )
+        };
+        jobs.push(Job {
+            claim: Claim::step(
+                &lane_step_id(k),
+                &source(include_str!("pipe_spec.rs")),
+                &specs.lane[k],
+            ),
+            net: &lc.cut.net,
+        });
+        jobs.push(Job {
+            claim: Claim::step(
+                &lane_mask_id(k),
+                &source(include_str!("mask_spec.rs")),
+                &specs.mask[k],
+            ),
+            net: &lc.cut.net,
+        });
+    }
+    jobs
 }
 
 /// Which receipt a command is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Receipt {
-    /// `receipts/blocks.txt`: P1 to P4 and P6b.
+    /// `receipts/blocks.txt`: P1, P2 and P6b.
     Blocks,
-    /// `receipts/top.txt`: P8.
+    /// `receipts/top.txt`: P8, P3 and P4 on the real chip.
     Top,
 }
 

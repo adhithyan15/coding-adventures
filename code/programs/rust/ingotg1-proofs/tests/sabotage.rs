@@ -56,8 +56,8 @@ fn pipe_specs(net: &hnl_flat::FlatNetlist) -> (LaneStepSpec, MaskSpec) {
 fn the_unfaulted_inline_pipe_passes_the_same_claims() {
     let net = pipe_with(None).unwrap();
     let (a, b) = pipe_specs(&net);
-    prove(&Claim::step(LANE_STEP_ID, "t", &a), &net, &limits()).expect("lane-step");
-    prove(&Claim::step(LANE_MASK_ID, "t", &b), &net, &limits()).expect("lane-mask");
+    prove(&Claim::step(PIPE_STEP_ID, "t", &a), &net, &limits()).expect("lane-step");
+    prove(&Claim::step(PIPE_MASK_ID, "t", &b), &net, &limits()).expect("lane-mask");
 }
 
 fn pipe_faults() -> Vec<PipeFault> {
@@ -92,8 +92,8 @@ fn every_lane_and_mask_sabotage_is_rejected_by_both_lane_claims_and_replays() {
         let bad = pipe_with(Some(f)).unwrap();
         let (a, b) = pipe_specs(&bad);
         for (id, claim) in [
-            (LANE_STEP_ID, Claim::step(LANE_STEP_ID, "t", &a)),
-            (LANE_MASK_ID, Claim::step(LANE_MASK_ID, "t", &b)),
+            (PIPE_STEP_ID, Claim::step(PIPE_STEP_ID, "t", &a)),
+            (PIPE_MASK_ID, Claim::step(PIPE_MASK_ID, "t", &b)),
         ] {
             let c = match prove(&claim, &bad, &limits()) {
                 Err(Failure::Counterexample(c)) => *c,
@@ -112,9 +112,9 @@ fn the_second_go_of_the_lane_is_redundant_in_the_decoded_pipeline() {
     for m in [MaskFault::MaskIgnoresFreeze, MaskFault::WriteIgnoresFreeze] {
         let net = pipe_with(Some(PipeFault::Lane(LaneFault::Mask(m)))).unwrap();
         let (a, b) = pipe_specs(&net);
-        prove(&Claim::step(LANE_STEP_ID, "t", &a), &net, &limits())
+        prove(&Claim::step(PIPE_STEP_ID, "t", &a), &net, &limits())
             .unwrap_or_else(|e| panic!("{m:?} should be equivalent: {e:?}"));
-        prove(&Claim::step(LANE_MASK_ID, "t", &b), &net, &limits())
+        prove(&Claim::step(PIPE_MASK_ID, "t", &b), &net, &limits())
             .unwrap_or_else(|e| panic!("{m:?} should be equivalent: {e:?}"));
     }
 }

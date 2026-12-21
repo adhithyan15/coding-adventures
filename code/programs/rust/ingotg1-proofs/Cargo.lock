@@ -139,6 +139,7 @@ dependencies = [
  "hardware-vm",
  "hnl-aig",
  "hnl-bricks-comb",
+ "hnl-bricks-io",
  "hnl-builder",
  "hnl-flat",
  "hw-proof",
