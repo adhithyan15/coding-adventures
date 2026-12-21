@@ -30,6 +30,10 @@
 use crate::colour::rgb;
 use crate::recover::{Frame, HEIGHT, WIDTH};
 
+/// The largest width or height [`decode`] accepts. A 65,535 x 65,535 picture is already 12 GB of
+/// raster, far beyond anything this crate writes (640 x 480).
+pub const MAX_SIDE: usize = 65_535;
+
 /// A decoded P6 image: its size and its raw `RGB` bytes.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Image {
@@ -114,7 +118,16 @@ pub fn decode(bytes: &[u8]) -> Result<Image, PpmError> {
     // `pos` is now just after the maxval token; exactly one whitespace byte separates it from
     // the raster.
     let raster = bytes.get(pos + 1..).ok_or(PpmError::Header)?;
-    let want = width * height * 3;
+    // The header is untrusted: the product of two huge numbers must not wrap around (a debug
+    // build would panic, a release build would read `4294967296 x 4294967296` as an empty
+    // image). Both sides are also capped, so a lying header cannot name an absurd picture.
+    if width > MAX_SIDE || height > MAX_SIDE {
+        return Err(PpmError::Header);
+    }
+    let want = width
+        .checked_mul(height)
+        .and_then(|n| n.checked_mul(3))
+        .ok_or(PpmError::Header)?;
     if raster.len() != want {
         return Err(PpmError::Length {
             want,
@@ -168,6 +181,16 @@ mod tests {
             decode(b"P6\n1 1\n255\n\0\0"),
             Err(PpmError::Length { want: 3, have: 2 })
         );
+        // A header whose size overflows is refused, not wrapped (and not a panic).
+        assert_eq!(
+            decode(b"P6 18446744073709551615 18446744073709551615 255\n"),
+            Err(PpmError::Header)
+        );
+        assert_eq!(
+            decode(b"P6 4294967296 4294967296 255\n"),
+            Err(PpmError::Header)
+        );
+        assert_eq!(decode(b"P6 65536 1 255\n"), Err(PpmError::Header));
         // A tiny valid file reads back.
         let tiny = decode(b"P6 2 1 255\n\x01\x02\x03\x04\x05\x06").unwrap();
         assert_eq!(tiny.rgb, vec![1, 2, 3, 4, 5, 6]);

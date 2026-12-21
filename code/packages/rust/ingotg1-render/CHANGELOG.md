@@ -53,6 +53,11 @@
   C1 E0 FF`) shows `y >> 2`, checked on sample rows (`test_chip`) and on the whole frame
   (`full_frame_the_high_bits_of_y_reach_the_pins`), so bits 6 and 7 of `y` are observed.
 
+- `ppm::decode` no longer computes `width * height * 3` unchecked: the product uses checked
+  arithmetic and each side is capped at `MAX_SIDE` (65,535), so a hostile header such as
+  `P6 18446744073709551615 18446744073709551615 255` is `PpmError::Header`, not a debug panic, and
+  `P6 4294967296 4294967296 255` is no longer read as an empty image.
+
 ### Divergences from the spec
 
 - The spec's section 9 names `code/programs/rust/ingotg1-render`. The crate is in
