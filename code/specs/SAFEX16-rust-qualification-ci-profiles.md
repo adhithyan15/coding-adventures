@@ -845,3 +845,39 @@ sets. The helper identity implementation must pin the exact two changed Cargo
 input blobs above and preserve every other current profile/fixed identity. If
 either Cargo input changes, derive a new pin from the final trusted Git tree
 and update this specification before helper changes or qualification.
+
+### Twig Warrant development-dependency input refresh
+
+The bounded Twig return-contract candidate adds the existing local
+`coding_adventures_warrant_grammar` development dependency to `twig-type-checker`.
+Its workspace lock differs from the base only by that dependency edge; package
+versions and all existing dependency edges are preserved. The exact candidate
+`code/packages/rust/Cargo.lock` is Git blob `0993553ffd81e5de7a55f1dde66306d3eee7ab0b`
+with content SHA-256 `aa5087e1e0c8f343ddd856a98067bbbccb8a6c9c33cc4958465bbff667a56aec`.
+
+Refresh only that lock identity in the qualification helper. Keep the profile
+ID, all three commands, target selectors, test-name sets, resource bounds,
+configuration checks, workflow selection and completion verifier unchanged. A
+matching preflight is not qualification: the full three-command profile and
+its result verification must execute again against the combined candidate.
+
+### Twig return candidate reconciliation with lighting workspace inputs
+
+Reconcile the bounded Twig return candidate with public main
+`b3317e71110d897b780d5bb0c677ede4fef01bb4`. Preserve main's complete workspace
+manifest and dependency union, including `lighting2d-visibility`, and retain the
+existing local Warrant grammar development-dependency edge in `twig-type-checker`.
+The combined candidate has these exact input identities:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `ac011633f286a507a8473fbf5e98c776e907b68e` | `4c8bbe351f80c4a09d25c0eb704f458099be1de12d8a6eed500aedc4359c9a46` |
+| `code/packages/rust/Cargo.lock` | `583707244f84be87e22db9aaf828d3878bb792c7` | `8e806a8e03951055cabdc4e26d383bc40d821e24e7b0735d60082417b62bef01` |
+
+The following merge resolution must keep main's manifest pin and replace only
+the conflicting lock pin with the combined lock identity above. Every other
+profile input identity, all three fixed commands, selectors, counters, resource
+bounds, workflow and completion verifier remain unchanged. Validate the exact
+combined manifest and lock; neither parent lock is authoritative for the merged
+candidate. An old-parent lock must still fail identity validation. A successful
+identity check is distinct from execution of the full qualification profile.

@@ -105,7 +105,7 @@ func (l *GrammarLexer) applyTransitions(tok Token) {
 	}
 
 	// The active group is the top of the group stack.
-	active := l.groupStack[len(l.groupStack)-1]
+	active := l.modes.mode
 
 	for index := range l.c.transitions {
 		// The transition table is immutable after compilation. Keep a pointer to
@@ -138,22 +138,27 @@ func (l *GrammarLexer) applyTransitions(tok Token) {
 		}
 
 		// First matching rule fires: apply all actions in order.
-		for _, action := range rule.Actions {
+		for ai, action := range rule.Actions {
 			switch action.Kind {
 			case "set_mode":
-				// Flat toggle: replace the active group in place.
-				l.groupStack[len(l.groupStack)-1] = action.Target
+				// Flat toggle: replace the active group. At depth 1 this
+				// installs the grammar's shared root node for the target
+				// (precomputed by Compile, see mode_stack.go), so the
+				// commonest transition allocates nothing.
+				var root *modeNode
+				if l.c.actionRoots != nil {
+					root = l.c.actionRoots[index][ai]
+				}
+				l.setMode(action.Target, root)
 
 			case "push":
 				// Nested region: push a new exclusive group onto the stack.
-				l.groupStack = append(l.groupStack, action.Target)
+				l.pushMode(action.Target)
 
 			case "pop":
 				// Close a nested region. Clamp to keep at least one entry
 				// so the stack never becomes completely empty.
-				if len(l.groupStack) > 1 {
-					l.groupStack = l.groupStack[:len(l.groupStack)-1]
-				}
+				l.popMode()
 
 			case "enable_skip":
 				l.skipEnabled = true
