@@ -415,12 +415,12 @@ The Perl tool's `GitExec` finds and starts git itself on both of its capture pat
 
 - **Lookup.** It searches only absolute `PATH` entries, for `git.exe` on Windows. The first entry holding a git decides.
 - **Exec.** It execs the symlink-free file (`Cwd::abs_path`), which on Windows must be an `.exe`, by absolute path. No shell runs and no second `PATH` search happens.
-- **Refusal.** It refuses a git that is, or lies under, the repository root. Any of three checks is enough:
+- **Refusal.** It refuses a git that is, or lies under, the repository root. Each check looks at the file as found, the file resolved, and the found file's directory resolved. Each compares against the root both as given (made absolute) and resolved. Any one of three checks is enough:
   - the folded spelling as found (slashes unified, case ignored, whole components);
   - the same comparison on the resolved paths;
   - `stat` device and inode, compared at every directory above the program. A failed `stat` refuses. Where `stat` reports no inode numbers, this check abstains.
 - **Environment.** It replaces the whole environment with:
-  - the hardening;
+  - the hardening, except `GIT_ALLOW_PROTOCOL=none` (on Windows, Perl passes an empty value as no variable at all);
   - `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_PAGER=cat`;
   - `GIT_CEILING_DIRECTORIES` set to the resolved root's parent. A parent that holds `:` or `;` is refused.
   - `SYSTEMROOT`, on Windows.

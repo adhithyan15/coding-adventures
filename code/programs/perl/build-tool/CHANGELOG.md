@@ -20,7 +20,11 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   decides. If that git is inside the repository it is refused, not skipped,
   so a planted git cannot steer the search to a later entry.
 - **Three inside checks, and any one refuses** a git that is, or lies under,
-  the repository root:
+  the repository root. Each looks at the file as found, the file resolved,
+  and the found file's directory resolved, so a `PATH` alias outside the
+  checkout that leads into it is caught. The root is compared both as given
+  (made absolute, so the default `.` compares) and resolved. The checks
+  are:
   - the spelling as found;
   - the resolved spelling, with slashes unified, case ignored and whole
     components compared;
@@ -43,6 +47,10 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.0.0/).
   - `GIT_CEILING_DIRECTORIES` set to the resolved root's parent. A parent
     holding `:` or `;` is refused, because git splits the list there.
   - `SYSTEMROOT`, on Windows.
+- **`GIT_ALLOW_PROTOCOL` is now `none`, not empty.** Git allows only the
+  names listed, and `none` names no transport. On Windows, Perl passes a
+  child no variable at all for an empty value, so the repository's
+  `protocol.*.allow` settings applied again there.
 
   A caller's `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`,
   `GIT_CONFIG_PARAMETERS` or `GIT_EXEC_PATH` no longer reaches git. The

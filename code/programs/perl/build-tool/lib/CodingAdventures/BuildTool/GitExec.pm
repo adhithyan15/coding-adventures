@@ -91,8 +91,13 @@ package CodingAdventures::BuildTool::GitExec;
 # plus the hardening:
 #
 #   GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
-#   GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
-#                              older gits; repository config cannot widen it
+#   GIT_ALLOW_PROTOCOL=none    no transport at all (git allows only the
+#                              names listed, and none is a transport), which
+#                              also stops older gits; repository config
+#                              cannot widen it. Not empty: on Windows Perl
+#                              hands a child no variable at all for an empty
+#                              value, which would leave protocol.*.allow in
+#                              charge again.
 #   GIT_TERMINAL_PROMPT=0      never wait for a password
 #   GIT_OPTIONAL_LOCKS=0       do not write the index while reading
 #   GIT_NO_REPLACE_OBJECTS=1   refs/replace cannot swap what a diff sees
@@ -128,7 +133,11 @@ package CodingAdventures::BuildTool::GitExec;
 #      (Cwd::abs_path), passed to exec as an absolute path. On Windows the
 #      resolved file must itself end in .exe.
 #   3. A program that is, or lies under, the repository root is refused, by
-#      three checks, any one of which refuses:
+#      three checks, any one of which refuses. Each looks at three paths
+#      (the file as found, the file resolved, and the found file's directory
+#      resolved, so an alias outside the checkout that leads into it is
+#      seen) against both spellings of the root (as given, made absolute,
+#      and resolved):
 #
 #        spelling    the folded paths (slashes unified, case ignored),
 #                    compared on whole components: /work/repo2 is not
@@ -229,7 +238,7 @@ our %HARDENED_ENV = (
     GIT_CONFIG_GLOBAL      => $NULL_DEVICE,
     GIT_PAGER              => 'cat',
     GIT_NO_LAZY_FETCH      => '1',
-    GIT_ALLOW_PROTOCOL     => '',
+    GIT_ALLOW_PROTOCOL     => 'none',
     GIT_TERMINAL_PROMPT    => '0',
     GIT_OPTIONAL_LOCKS     => '0',
     GIT_NO_REPLACE_OBJECTS => '1',
@@ -368,11 +377,23 @@ sub resolve_git {
     my $program = Cwd::abs_path($found);
     return undef unless defined $program && -f $program && -x _;
     return undef if _windows() && $program !~ /\.exe\z/i;
-    for my $pair ([$found, $root], [$program, $real_root]) {
-        return undef if _inside(@{$pair});
+    # Where the found file lives, with its directory's symlinks resolved: a
+    # PATH entry that reaches the checkout through an alias outside it, its
+    # git a symlink out again, is still a file in the checkout.
+    my $home = Cwd::abs_path(File::Basename::dirname($found));
+    return undef unless defined $home && -d $home;
+    # Both spellings of the root: as given (made absolute, so a relative
+    # root such as '.' still compares) and resolved.
+    my @roots = (File::Spec->rel2abs($root), $real_root);
+    for my $path ($found, $program, $home) {
+        for my $dir (@roots) {
+            return undef if _inside($path, $dir);
+        }
     }
-    my $shared = eval { _shares_dir_with($program, $real_root) };
-    return undef if !defined $shared || $shared;
+    for my $path ($program, $home) {
+        my $shared = eval { _shares_dir_with($path, $real_root) };
+        return undef if !defined $shared || $shared;
+    }
     return $program;
 }
 

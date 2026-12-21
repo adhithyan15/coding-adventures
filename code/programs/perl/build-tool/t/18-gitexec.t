@@ -304,7 +304,7 @@ subtest 'the environment is built from nothing (#22382)' => sub {
         GIT_CONFIG_GLOBAL       => '/dev/null',
         GIT_PAGER               => 'cat',
         GIT_NO_LAZY_FETCH       => '1',
-        GIT_ALLOW_PROTOCOL      => '',
+        GIT_ALLOW_PROTOCOL      => 'none',
         GIT_TERMINAL_PROMPT     => '0',
         GIT_OPTIONAL_LOCKS      => '0',
         GIT_NO_REPLACE_OBJECTS  => '1',
@@ -497,6 +497,44 @@ subtest 'a symlink into the repository is refused' => sub {
     my $planted = fake_git("$repo/tools");
     symlink_or_skip($planted, "$outside/$GIT_NAME");
     is(resolve($repo, $outside), undef);
+};
+
+subtest 'a relative root still sees a planted symlink out' => sub {
+    # The build tool's default root is '.'. A git planted in the checkout
+    # as a symlink to a program outside it resolves outside, so only the
+    # found spelling is inside, and only against the root made absolute.
+    my ($dir, $repo, $outside) = layout();
+    my $real = fake_git($outside);
+    make_path("$repo/bin");
+    symlink_or_skip($real, "$repo/bin/$GIT_NAME");
+    my $here = Cwd::getcwd();
+    chdir($repo) or die "chdir: $!";
+    my $got = resolve('.', "$repo/bin", $outside);
+    my $control = resolve('.', $outside);
+    chdir($here) or die "chdir back: $!";
+    is($got, undef, 'refused');
+    is($control, $real, 'control: the outside git alone is accepted');
+};
+
+subtest 'an alias outside the checkout that leads into it is seen' => sub {
+    # /x/link -> /x/work/repo, PATH /x/link/bin, and repo/bin/git a symlink
+    # to a program outside: neither the found spelling nor the resolved file
+    # is inside, but the found file's directory is.
+    my ($dir, $repo, $outside) = layout();
+    my $real = fake_git($outside);
+    make_path("$repo/bin");
+    symlink_or_skip($real, "$repo/bin/$GIT_NAME");
+    symlink_or_skip($repo, "$dir/link");
+    is(resolve($repo, "$dir/link/bin"), undef, 'refused');
+    no warnings 'redefine';
+    {
+        local *CodingAdventures::BuildTool::GitExec::_inside = sub { 0 };
+        is(resolve($repo, "$dir/link/bin"), undef, 'the identity check alone refuses');
+    }
+    {
+        local *CodingAdventures::BuildTool::GitExec::_shares_dir_with = sub { 0 };
+        is(resolve($repo, "$dir/link/bin"), undef, 'the spelling checks alone refuse');
+    }
 };
 
 subtest 'a symlinked root is seen through' => sub {
