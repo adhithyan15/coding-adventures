@@ -251,6 +251,42 @@ class GrammarParseError(Exception):
 # =============================================================================
 
 
+# =============================================================================
+# F12: LEX_ERROR TOKENS ARE NEVER CONSUMED
+# =============================================================================
+#
+# The grammar lexer's one-token-at-a-time API (``GrammarLexer.next_token``,
+# F12) does not raise on text it cannot lex. It returns a token of type
+# ``"LEX_ERROR"`` instead (one character, or a whole reserved word), so that
+# a wrong guess about a context-dependent token fails the parse only if the
+# parser actually needs that text. Every later token is EOF.
+#
+# That design is sound only if NO grammar element ever accepts a LEX_ERROR.
+# Two elements could:
+#
+# - a **literal** (``"enum"``) matches by text alone, so with ``enum``
+#   reserved, ``x.enum`` would parse with the error token standing in for
+#   the keyword;
+# - a **token reference** matches by type name, so a grammar that happens to
+#   name a token ``LEX_ERROR`` would accept one.
+#
+# Both refuse it below. Since nothing can step over a LEX_ERROR, the EOF the
+# lexer returns after it is unreachable, so it can never count as a
+# successful end of input either: ``parse()`` stops in front of the
+# LEX_ERROR and reports it.
+#
+# The value equals ``lexer.LEX_ERROR_TYPE_NAME``. It is spelled out here so
+# that this module still imports against a lexer that predates F12; a test
+# pins the two together.
+
+LEX_ERROR_TYPE_NAME = "LEX_ERROR"
+
+
+def _is_lex_error(token: Token) -> bool:
+    """True if ``token`` is an F12 LEX_ERROR, which no element may consume."""
+    return _token_type_name(token) == LEX_ERROR_TYPE_NAME
+
+
 def _token_type_name(token: Token) -> str:
     """Extract the type name from a token, handling both enum and string types.
 
@@ -409,7 +445,17 @@ class GrammarParser:
             return any(self._element_references_newline(e) for e in element.elements)
         if isinstance(element, Alternation):
             return any(self._element_references_newline(c) for c in element.choices)
-        if isinstance(element, (Repetition, OptionalElement, Group, PositiveLookahead, NegativeLookahead, OneOrMoreRepetition)):
+        if isinstance(
+            element,
+            (
+                Repetition,
+                OptionalElement,
+                Group,
+                PositiveLookahead,
+                NegativeLookahead,
+                OneOrMoreRepetition,
+            ),
+        ):
             return self._element_references_newline(element.element)
         if isinstance(element, SeparatedRepetition):
             return (
@@ -738,7 +784,9 @@ class GrammarParser:
                     self._pos += 1
                     token = self._current()
 
-            if token.value == element.value:
+            # F12: a LEX_ERROR carries the raw text, which can equal the
+            # literal (a reserved word); it must still never match.
+            if token.value == element.value and not _is_lex_error(token):
                 self._pos += 1
                 return [token]
             self._record_failure(f'"{element.value}"')
@@ -827,6 +875,12 @@ class GrammarParser:
             while _token_type_name(token) == "NEWLINE":
                 self._pos += 1
                 token = self._current()
+
+        # F12: a LEX_ERROR is never consumed, not even by a reference that
+        # names it (see "LEX_ERROR TOKENS ARE NEVER CONSUMED" above).
+        if _is_lex_error(token):
+            self._record_failure(element.name)
+            return None
 
         # Get the type name of the current token.
         type_name = _token_type_name(token)
