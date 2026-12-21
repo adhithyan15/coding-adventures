@@ -659,7 +659,7 @@ pub const MAX_DIAGNOSTIC_BYTES: usize = 120;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum RegistryListEntry {
     /// The record decoded.
-    Loaded(LoadedHost),
+    Loaded(Box<LoadedHost>),
     /// The record could not be decoded.
     Corrupt(CorruptHostRecord),
 }
@@ -771,7 +771,7 @@ impl<'a> ServiceRegistry<'a> {
                         diagnostic: "host key is not a valid host record key".to_string(),
                     }),
                     Some(name) => match decode_storage_record(record, &name) {
-                        Ok(loaded) => RegistryListEntry::Loaded(loaded),
+                        Ok(loaded) => RegistryListEntry::Loaded(Box::new(loaded)),
                         Err(error) => RegistryListEntry::Corrupt(CorruptHostRecord {
                             diagnostic: bounded_diagnostic(&error),
                             host_name: Some(name),
@@ -1645,7 +1645,7 @@ mod tests {
         assert_eq!(strict.len(), entries.len());
         for (strict, entry) in strict.iter().zip(&entries) {
             match entry {
-                RegistryListEntry::Loaded(loaded) => assert_eq!(loaded, strict),
+                RegistryListEntry::Loaded(loaded) => assert_eq!(&**loaded, strict),
                 RegistryListEntry::Corrupt(_) => panic!("nothing is corrupt"),
             }
         }
