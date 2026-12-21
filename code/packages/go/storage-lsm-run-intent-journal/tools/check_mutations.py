@@ -44,6 +44,13 @@ MUTATIONS = [
         "witness": "truncated prefix 1=",
     },
     {
+        "name": "refuse-noncanonical-logical-record-end",
+        "old": "if !hasActualEnd || actualEnd != end {",
+        "new": "if !hasActualEnd || (actualEnd != end && false) {",
+        "test": "TestOpenRejectsInnerCorruptionTruncationAndTrailingBytes",
+        "witness": "split record with noncanonical planned end=",
+    },
+    {
         "name": "check-short-padding-bytes",
         "old": "if value != 0 {",
         "new": "if value != 0 && false {",

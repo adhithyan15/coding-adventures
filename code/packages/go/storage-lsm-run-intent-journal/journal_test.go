@@ -23,6 +23,7 @@ type journalFile struct {
 	data         []byte
 	readCalls    int
 	readBytes    uint64
+	readOffsets  []int64
 	writeCalls   int
 	syncCalls    int
 	readErrorAt  int
@@ -47,6 +48,7 @@ func (valueJournalFile) Sync() error                                 { return ni
 func (file *journalFile) ReadAt(destination []byte, offset int64) (int, error) {
 	file.readCalls++
 	file.readBytes += uint64(len(destination))
+	file.readOffsets = append(file.readOffsets, offset)
 	if file.readErrorAt != 0 && file.readCalls == file.readErrorAt {
 		return 0, errReadProbe
 	}
@@ -658,6 +660,27 @@ func TestOpenRejectsInnerCorruptionTruncationAndTrailingBytes(t *testing.T) {
 	}
 	if session, receipt, err := OpenSession(shortRecord, shortRecord, int64(len(shortRecord.data)), 81, testLimits()); session != nil || !errors.Is(err, ErrRecordGeometry) || receipt.Observations != nil {
 		t.Fatalf("short logical record=(%v,%+v,%v)", session, receipt, err)
+	}
+	split := &journalFile{}
+	frame := mustFrame(t, intent)
+	first, err := storageleveldblogfragment.Encode(0, storageleveldblogfragment.First, frame[:32])
+	if err != nil {
+		t.Fatal(err)
+	}
+	last, err := storageleveldblogfragment.Encode(int64(len(first)), storageleveldblogfragment.Last, frame[32:])
+	if err != nil {
+		t.Fatal(err)
+	}
+	split.data = append(first, last...)
+	split.data = append(split.data, make([]byte, storageleveldblogfragment.BlockBytes-len(split.data))...)
+	second := eventFor(identityFromEvent(intent), PhaseResult, OutcomeCreated)
+	secondFragment, err := storageleveldblogfragment.Encode(0, storageleveldblogfragment.Full, mustFrame(t, second))
+	if err != nil {
+		t.Fatal(err)
+	}
+	split.data = append(split.data, secondFragment...)
+	if session, receipt, err := OpenSession(split, split, int64(len(split.data)), 81, testLimits()); session != nil || !errors.Is(err, ErrRecordGeometry) || receipt.Observations != nil || split.writeCalls != 0 || split.readCalls != 1 || len(split.readOffsets) != 1 || split.readOffsets[0] != 0 {
+		t.Fatalf("split record with noncanonical planned end=(%v,%+v,%v) reads=%v writes=%d", session, receipt, err, split.readOffsets, split.writeCalls)
 	}
 	result := eventFor(identityFromEvent(intent), PhaseResult, OutcomeCreated)
 	multiFrame, err := storagelsmrunintentcodec.EncodeTranscript([]Event{intent, result}, storagelsmrunintentcodec.Limits{MaxBytes: 96, MaxEvents: 2, MaxOperations: 1})
