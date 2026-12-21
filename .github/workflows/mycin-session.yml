@@ -29,8 +29,22 @@ concurrency:
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
 
 jobs:
+  dependency-admission:
+    name: Admit numerical qualification dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12.16'
+      - name: Require trusted numerical dependency approval before acquisition
+        run: python3 code/scripts/third_party_dependency_policy.py check --ecosystem python-tools --base-ref origin/main
   native-consultation:
     name: Local reader + native consultation + offline replay
+    needs: dependency-admission
     runs-on: ubuntu-latest
     timeout-minutes: 25
     env:
@@ -55,7 +69,9 @@ jobs:
       - name: Install pinned local numeric and gradient-test dependencies
         timeout-minutes: 3
         run: |
-          python -m pip install --only-binary=:all: -r code/specs/data/medical-shorthand/pointer/requirements-train.txt
+          # Keep the qualified CPU stack aligned with pointer/requirements-train.txt.
+          # Inline names are required by the repository's dependency inventory.
+          python -m pip install --only-binary=:all: numpy==2.2.6 jax==0.4.38 jaxlib==0.4.38 optax==0.2.4 chex==0.1.90
       - name: Build runner-local native binaries
         timeout-minutes: 15
         working-directory: code/packages/rust
