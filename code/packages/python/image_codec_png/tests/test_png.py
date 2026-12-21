@@ -5,7 +5,13 @@ import math
 import struct
 from collections.abc import Callable
 
-import pytest
+from coding_adventures_test_bootstrap import (
+    Suite,
+    parametrize,
+    raises,
+    register_namespace,
+    run_main,
+)
 from pixel_container import ImageCodec, PixelContainer  # type: ignore[import-untyped]
 
 from image_codec_png import (
@@ -21,8 +27,9 @@ from image_codec_png import (
 
 
 def _error(expected: str, action: Callable[[], object]) -> None:
-    with pytest.raises(PngError) as raised:
+    with raises(PngError) as raised:
         action()
+    assert isinstance(raised.value, PngError)
     assert raised.value.code == expected
     assert raised.value.args == (expected,)
 
@@ -56,20 +63,35 @@ def test_codec_contract_and_deterministic_round_trip() -> None:
     assert PngCodec(max_pixels=2).decode(first) == pixels
 
 
-@pytest.mark.parametrize(
-    "value",
-    [0, -1, 1.5, PNG_MAX_PIXELS + 1, math.nan, math.inf, -math.inf, True, "1"],
-)
-def test_validates_max_pixels_before_parsing(value: object) -> None:
+MAX_PIXELS_VALUES: list[object] = [
+    0,
+    -1,
+    1.5,
+    PNG_MAX_PIXELS + 1,
+    math.nan,
+    math.inf,
+    -math.inf,
+    True,
+    "1",
+]
+
+
+def check_validates_max_pixels_before_parsing(value: object) -> None:
     _error("invalid-max-pixels", lambda: PngCodec(max_pixels=value))
     _error("invalid-max-pixels", lambda: decode_png(b"", max_pixels=value))
 
 
-@pytest.mark.parametrize(
-    ("width", "height"),
-    [(0, 1), (1, 0), (1.5, 1), (True, 1), (-1, 1), (PNG_MAX_DIMENSION + 1, 1)],
-)
-def test_rejects_invalid_encoder_dimensions(width: object, height: object) -> None:
+ENCODER_DIMENSIONS: list[tuple[object, object]] = [
+    (0, 1),
+    (1, 0),
+    (1.5, 1),
+    (True, 1),
+    (-1, 1),
+    (PNG_MAX_DIMENSION + 1, 1),
+]
+
+
+def check_rejects_invalid_encoder_dimensions(width: object, height: object) -> None:
     _error("invalid-image-dimensions", lambda: encode_png(_pixels(width, height, b"")))
 
 
@@ -102,3 +124,27 @@ def test_adler_vectors_and_reduction_boundary() -> None:
     assert adler32(b"Wikipedia") == 0x11E60398
     boundary = bytes(index & 0xFF for index in range(5553))
     assert adler32(boundary) == 0x2CCAB2EF
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all PNG tests into ``suite``, expanding the parameter tables."""
+    register_namespace(suite, "png", globals())
+    # One test per former parametrized value.
+    parametrize(
+        suite,
+        "png/test_validates_max_pixels_before_parsing",
+        MAX_PIXELS_VALUES,
+        check_validates_max_pixels_before_parsing,
+    )
+    parametrize(
+        suite,
+        "png/test_rejects_invalid_encoder_dimensions",
+        ENCODER_DIMENSIONS,
+        check_rejects_invalid_encoder_dimensions,
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
