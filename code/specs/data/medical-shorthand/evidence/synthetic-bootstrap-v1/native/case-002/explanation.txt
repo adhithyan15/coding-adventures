@@ -1,0 +1,23 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, medication, metronidazole, affirmed, certain, historical)  [source "local medical note" trust inferred quote "on Flagyl — pt (previously)" @0]
+  premise finding(patient, condition, hepatic_impairment, affirmed, possible, historical)  [source "local medical note" trust inferred quote "possible hepatic impairment — patient (h/o)" @30]
+  premise finding(patient, medication, nitrofurantoin, affirmed, certain, current)  [source "local medical note" trust inferred quote "on nitrofurantoin — patient (now)" @76]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  needs_clarification(patient, condition, hepatic_impairment, affirmed, historical)  <= inference [source "demonstration workflow policy v1" trust authoritative quote "A possible finding requires clarification about its subject, predicate, value, polarity and time." @0]
+    premise finding(patient, condition, hepatic_impairment, affirmed, possible, historical)  [source "local medical note" trust inferred quote "possible hepatic impairment — patient (h/o)" @30]
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for abx_interactions__review_flag(Rule, Drug):
+  abstained: no grounded chain derives this
+Argument for abx_interactions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__review_flag(Rule, Drug):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/medical-byte-pointer",
+  "capabilities": [
+    {"category":"fs","action":"read","target":"*","justification":"Application reads explicitly selected source ledgers, numeric checkpoints, CAS objects, cases, tests and local implementation identities."},
+    {"category":"fs","action":"create","target":"*","justification":"Creates selected private collection/model/CAS/case/shard roots, exclusive artifacts and bounded replay scratch directories."},
+    {"category":"fs","action":"write","target":"*","justification":"Writes selected outputs and the disposable SQLite dedup index/journal. Published case and asset objects are never overwritten."},
+    {"category":"fs","action":"list","target":"*","justification":"Lists the selected teacher ledger for deterministic input identities and resume."},
+    {"category":"fs","action":"delete","target":"*","justification":"TemporaryDirectory removes only replay scratch owned by this invocation; SQLite may remove its disposable journal in the selected dataset root."},
+    {"category":"proc","action":"exec","target":"adj-lang-cli","justification":"Exact selected and hash-pinned native CPU executable."},
+    {"category":"proc","action":"exec","target":"adj-verify","justification":"Exact selected and hash-pinned native literal/derivation verifier."},
+    {"category":"proc","action":"exec","target":"python-resource-supervisor","justification":"Fresh explicitly selected Python runtime applies hard resource limits before exec; avoids unsafe preexec callbacks after neural threads start."},
+    {"category":"proc","action":"signal","target":"selected-native-child","justification":"Kills only this invocation's subprocess when bounded output or wall-time policy is exceeded."},
+    {"category":"ffi","action":"call","target":"resource,mmap,selectors","justification":"Hard child AS/CPU/core/FD limits, observed bounded enforcement probe, and bounded pipe collection. Unsupported enforcement fails closed."},
+    {"category":"ffi","action":"load","target":"numpy,jaxlib,llama_cpp,sqlite3","justification":"Explicit training/inference/storage application boundaries use installed local numeric and database runtimes; replay imports neither NumPy, JAX nor llama_cpp."},
+    {"category":"ffi","action":"call","target":"numpy,jaxlib,llama_cpp,sqlite3","justification":"Bounded arrays, local generation, explicitly seeded gradient updates and disk-backed deduplication; no inference endpoint."},
+    {"category":"thread","action":"spawn","target":"local-numeric-workers","justification":"Local numerical runtimes may start workers; CPU thread settings are deployment configuration, not a confinement boundary."},
+    {"category":"env","action":"read","target":"*","justification":"Native numeric libraries inspect runtime/thread/backend configuration. Python tempfile inspects host defaults before using an explicit scratch parent."},
+    {"category":"time","action":"read","target":"*","justification":"Reports measured training/evaluation time and enforces native subprocess timeouts."},
+    {"category":"rand","action":"read","target":"*","justification":"Temporary directory names use host randomness. Dataset/model PRNGs receive explicit deterministic seeds."},
+    {"category":"stdout","action":"write","target":"*","justification":"CLI progress, metrics and diagnostics. Patient text is retained in selected local records."}
+  ],
+  "justification":"Research application/host-adapter profile. Dynamic argv-selected scopes require these broad static targets and explicit defensive review; this manifest is not an OS grant or a confinement proof. Pure contract/rule compiler receive bytes and typed values; the network receives arrays, an explicit schema/configuration/seed and numerical backend. Generated Python host-service bindings and complete native/transitive effect analysis remain gaps. No network capability is requested."
+}

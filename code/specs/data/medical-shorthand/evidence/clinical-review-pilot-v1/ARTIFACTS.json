@@ -1,0 +1,129 @@
+{
+  "files": {
+    "HANDOFF.md": {
+      "bytes": 4876,
+      "sha256": "6637edf64871abd681476707f9312765d16a0fc627e4a06da0043decccf1bf8b"
+    },
+    "REVIEWER_GUIDE.md": {
+      "bytes": 5778,
+      "sha256": "09bf15b768999ce6607156bfb59ff5b1370b7a5da5b072981a6f7d1a5fb15837"
+    },
+    "SOURCES.md": {
+      "bytes": 11366,
+      "sha256": "61fc34b26c5e18bc4eadef155a320fa705dcc2feb25a0be165a4c6856218812c"
+    },
+    "VALIDATION.json": {
+      "bytes": 803,
+      "sha256": "dae1427632f6a5552e55f6d7c9b4011f6e6d681bb4883fd17db0b3c9b9f8cd39"
+    },
+    "articles/PMC10103808.txt": {
+      "bytes": 10189,
+      "sha256": "48a1fcb3147e7ee1bc2fba578ecda215fc665f8bd4a57dc4626074e1cb2a0eb8"
+    },
+    "articles/PMC10289492.txt": {
+      "bytes": 13511,
+      "sha256": "8e7113d4688415ce1124fe7eab4166603a7084ae54e27e7fdd66531d569a7e92"
+    },
+    "articles/PMC11569407.txt": {
+      "bytes": 14216,
+      "sha256": "2cd48f3cdf5179cb77f5a469347a1571898c5cc2febc013b91cf86fc16f64592"
+    },
+    "articles/PMC11975561.txt": {
+      "bytes": 34743,
+      "sha256": "c00e551b0f938e83eec53e418735b1c7653704f13542cc27cbf4dbf374a67a9d"
+    },
+    "articles/PMC12166096.txt": {
+      "bytes": 12678,
+      "sha256": "4ab330fcdfaa68295bb185f3e8429e28154b6103d81bd2ce62075447516b33d5"
+    },
+    "articles/PMC12533270.txt": {
+      "bytes": 18059,
+      "sha256": "d80b520898cd56c9d27fd34003f3945eddb6fdfcf4b423ba4de682ee10eb5bb6"
+    },
+    "articles/PMC13179746.txt": {
+      "bytes": 16751,
+      "sha256": "5e58e8b0838f66250200286f789d4151cf167fc77870f207e4f2cb3dfc2ce260"
+    },
+    "articles/PMC4210481.txt": {
+      "bytes": 14672,
+      "sha256": "a5032c5d34fe1db97be1b27f33ccf0b7ddfcc67e43b5e899d12a26ecf5b3929a"
+    },
+    "articles/PMC9043708.txt": {
+      "bytes": 13834,
+      "sha256": "868d9f595ba31f3d23e079a83e1f16e9770a9477b61ecfe4b707948d7b6935f5"
+    },
+    "articles/PMC9218361.txt": {
+      "bytes": 18364,
+      "sha256": "015e387a8c654f919fbfeccc90abd871be7d85e46df6fc688dfe13c6e7e39c68"
+    },
+    "articles/PMC9300027.txt": {
+      "bytes": 7766,
+      "sha256": "06c2d7c4ca21989269971052fb22b9318dc37bfe64a1a83ae87a8389217bce44"
+    },
+    "articles/PMC9621099.txt": {
+      "bytes": 10283,
+      "sha256": "a2aecf47c1e1d7212142a9f2ef11e345571dfc8d9c93e86116a5b58968428c3d"
+    },
+    "coverage.txt": {
+      "bytes": 701,
+      "sha256": "88422514f77e4dcacc8c19491c8c6deb778f38febe0ce072a91060bb602eb3aa"
+    },
+    "manifest.json": {
+      "bytes": 3209,
+      "sha256": "c0e6a27c8ff1647ba0926ee6b7496cf84b53b91c28500643a903f6eed4439fed"
+    },
+    "pending-review-report.json": {
+      "bytes": 5118,
+      "sha256": "e21f108ca04b10504c25dcc9ed55b7c16a4d149ba78cd4415393329b9d48d500"
+    },
+    "review_units.txt": {
+      "bytes": 29888,
+      "sha256": "833ab9f1bfd629dc68a7c2f046dff8773d566e5d69b31917f73c085d81dc8fe6"
+    },
+    "reviewer_a/coverage.csv": {
+      "bytes": 985,
+      "sha256": "e363ef720f42ca625ae88f57ee14754f05a57693541f352a3597cbf637ff867b"
+    },
+    "reviewer_a/frames.csv": {
+      "bytes": 101,
+      "sha256": "838adc1a0c32a9f4690ca95c62ee36420bdd56001c6126f66cc363605357be36"
+    },
+    "reviewer_a/identity.json": {
+      "bytes": 291,
+      "sha256": "794dceed01f35f68d576fd95674a73d709e5423ea3b1431baf797be6a274c225"
+    },
+    "reviewer_a.json": {
+      "bytes": 3296,
+      "sha256": "bf493dba7fef59f5810133e9ddcc8f6736171f62060d66debd5e401ddafbb7f4"
+    },
+    "reviewer_b/coverage.csv": {
+      "bytes": 985,
+      "sha256": "e363ef720f42ca625ae88f57ee14754f05a57693541f352a3597cbf637ff867b"
+    },
+    "reviewer_b/frames.csv": {
+      "bytes": 101,
+      "sha256": "838adc1a0c32a9f4690ca95c62ee36420bdd56001c6126f66cc363605357be36"
+    },
+    "reviewer_b/identity.json": {
+      "bytes": 291,
+      "sha256": "e38caf849a58574eb64a590835125949464ac021ed9f1aa58c0b32464ff867a7"
+    },
+    "reviewer_b.json": {
+      "bytes": 3296,
+      "sha256": "fecf6de9260295bf40a2392b301b8453ef7432f32e04dc80e973a9c5e96c9b31"
+    },
+    "selection.json": {
+      "bytes": 1685,
+      "sha256": "b172a9dde8a0e4a39b5b18b81a81f45221859d50fa01eeab0412b917dd6a53b6"
+    },
+    "sources.json": {
+      "bytes": 32933,
+      "sha256": "a1422199b65c7d98678a3c74f7230d6ed4d042503a128d9c863b64245a949ffe"
+    },
+    "units.jsonl": {
+      "bytes": 35472,
+      "sha256": "734eafc172978aac2d45f4ed623f26b23ea2f63c533197c16350c83e0f03ec43"
+    }
+  },
+  "scope": "Initial public case-report calibration handoff; blank assignments, no clinical labels"
+}

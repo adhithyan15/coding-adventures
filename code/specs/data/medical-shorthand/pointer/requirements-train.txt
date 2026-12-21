@@ -1,0 +1,8 @@
+numpy==2.2.6
+jax==0.4.38
+jaxlib==0.4.38
+optax==0.2.4
+chex==0.1.90
+pytest==8.4.2
+coverage==7.10.7
+ruff==0.14.1
