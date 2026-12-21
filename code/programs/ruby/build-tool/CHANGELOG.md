@@ -4,6 +4,12 @@ All notable changes to the Ruby build tool are documented in this file.
 
 ## Unreleased - which git, and with what environment (#22382)
 
+- The inside checks also look at the found file's directory, with its
+  symlinks resolved, both by spelling and by identity. A `PATH` entry can
+  reach the checkout through an alias outside it (`/x/link` pointing at the
+  repository). Before, a git there that was itself a symlink back out
+  passed every check, because neither the found spelling nor the resolved
+  file was inside. The Perl port's security review found this (#22401).
 - `GitExec` now finds git itself, and only in absolute `PATH` entries. Before,
   it started a bare `"git"`. A relative `PATH` entry, or Windows' implicit
   current directory, would find a git checked into the repository. On

@@ -309,12 +309,16 @@ module BuildTool
       return nil if found.nil?
       spelled = File.expand_path(found)
       program = File.realpath(spelled)
+      # Where the found file lives, its directory's symlinks resolved: a
+      # PATH entry that reaches the checkout through an alias outside it,
+      # its git a symlink out again, is still a file in the checkout.
+      home = File.realpath(File.dirname(spelled))
       given_root = File.expand_path(repo_root.to_s)
       root = File.realpath(given_root)
-      [spelled, program].each do |p|
+      [spelled, program, home].each do |p|
         [given_root, root].each { |d| return nil if inside?(p, d) }
       end
-      return nil if shares_dir_with?(program, root)
+      return nil if shares_dir_with?(program, root) || shares_dir_with?(home, root)
       # A git.exe symlink can resolve to a file of another name; Windows
       # would run a .cmd through cmd.exe.
       return nil if windows? && !program.downcase.end_with?(".exe")

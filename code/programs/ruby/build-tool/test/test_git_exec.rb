@@ -926,6 +926,40 @@ class TestGitExec < Minitest::Test
     end
   end
 
+  def test_resolve_git_sees_an_outside_alias_into_the_repository
+    # /x/link -> repo, PATH /x/link/bin, and repo/bin/git a symlink to a
+    # program outside: neither the found spelling nor the resolved file is
+    # inside, but the found file's directory is.
+    layout do |dir, repo, outside|
+      real = fake_git(outside)
+      FileUtils.mkdir_p(File.join(repo, "bin"))
+      symlink_or_skip(real, File.join(repo, "bin", File.basename(real)))
+      symlink_or_skip(repo, File.join(dir, "link"))
+      entry = File.join(dir, "link", "bin")
+      assert_nil GitExec.resolve_git(repo, entry)
+      stub_singleton(GitExec, :inside?, false) do
+        assert_nil GitExec.resolve_git(repo, entry), "identity alone"
+      end
+      stub_singleton(GitExec, :shares_dir_with?, false) do
+        assert_nil GitExec.resolve_git(repo, entry), "spelling alone"
+      end
+      assert_equal File.realpath(real), GitExec.resolve_git(repo, outside), "control"
+    end
+  end
+
+  def test_resolve_git_relative_root_sees_a_planted_symlink_out
+    layout do |_dir, repo, outside|
+      real = fake_git(outside)
+      FileUtils.mkdir_p(File.join(repo, "bin"))
+      symlink_or_skip(real, File.join(repo, "bin", File.basename(real)))
+      Dir.chdir(repo) do
+        path = [File.join(repo, "bin"), outside].join(File::PATH_SEPARATOR)
+        assert_nil GitExec.resolve_git(".", path)
+        assert_equal File.realpath(real), GitExec.resolve_git(".", outside)
+      end
+    end
+  end
+
   def test_resolve_git_runs_the_resolved_file
     layout do |dir, repo, outside|
       real = fake_git(File.join(dir, "real", "bin"))
