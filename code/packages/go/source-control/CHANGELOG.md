@@ -1,5 +1,14 @@
 # Changelog
 
+## [Unreleased]
+
+### Changed
+
+- `Query`'s documentation now says what the shared point is when two
+  revisions have no common ancestor: From itself, as for a store without
+  ancestry (KILN19 §3, issue #21781). No code changed; the git adapter
+  implements the rule.
+
 ## [0.1.0] - 2026-12-17
 
 ### Added
