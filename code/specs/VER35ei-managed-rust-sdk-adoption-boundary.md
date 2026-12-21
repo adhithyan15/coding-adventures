@@ -186,3 +186,9 @@ these two Markdown paths. All source/trait/cfg/dependency/effect/universe and
 first-instruction/origin/consumer/F8/F13 obligations remain unresolved. No
 provider, selector, profile/limit increase, receipt, action key, native execution,
 store/executor/cache, registry/key/account/enrollment or approval activation.
+
+Current delivery integration is main a853b813eed7a782552dc19c7470915ac53ccb19,
+after actual D21f and mapping-selection merges. All fifteen pinned SDK contract/
+source references remain exact; their data/design merges establish no dynamic
+producer, managed installation, execution authority or qualification. The whole
+original normative prefix and original changelog remain preserved.
