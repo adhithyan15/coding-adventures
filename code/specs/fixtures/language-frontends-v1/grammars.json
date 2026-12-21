@@ -917,7 +917,7 @@
       "version": "ts1.0",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts1.0.grammar",
-      "sha256": "f3ee66339172492bb07a91804da9757dd0840fe633aeeda1f8972ce46c18c3b5"
+      "sha256": "4a1026d89b57e28fbc1604ac056a0a98c59467854182fc76194118320c908e7c"
     },
     {
       "family": "typescript",
@@ -931,7 +931,7 @@
       "version": "ts2.0",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts2.0.grammar",
-      "sha256": "6a39273ffbd4e6f8ef0d0eac50ca2abb2d39a9e23ec432a61737ac5cf0d8320f"
+      "sha256": "69889e039de2e10272523d0d863d26704ddd456a03f133f87f9dbbd528a4061f"
     },
     {
       "family": "typescript",
@@ -945,7 +945,7 @@
       "version": "ts3.0",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts3.0.grammar",
-      "sha256": "db1dfb43592efb5525d3b0a2e235176c22e50c9e8fa0998702f68f7784b2524e"
+      "sha256": "c61131849cea2c9163868aab8c3e02dcaea70f51da1b76000895725f3e6f799d"
     },
     {
       "family": "typescript",
@@ -959,7 +959,7 @@
       "version": "ts4.0",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts4.0.grammar",
-      "sha256": "6196783c83ecef1b0a242f7fd3748ea208d36f801e35af7f13488076ac24f2c8"
+      "sha256": "715a0cc028b96429597a379879e004060473c4deb96842c6bd40bd2dddf99b49"
     },
     {
       "family": "typescript",
@@ -973,7 +973,7 @@
       "version": "ts5.0",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts5.0.grammar",
-      "sha256": "9111f7d8c9d50ee1265e027bf83be1776648ad74c9ffc4a5994f47b1cb133d2c"
+      "sha256": "06ecfeaf2c98b8abfa80ddc2de3d087ba9f76d3c6a9e84c85ebca1fd7da26502"
     },
     {
       "family": "typescript",
@@ -987,7 +987,7 @@
       "version": "ts5.8",
       "kind": "grammar",
       "path": "code/grammars/typescript/ts5.8.grammar",
-      "sha256": "b28166921aaf522b7a4e0e1d2e8ef69a58ac4c22c36ed077c14aaef28d473eb3"
+      "sha256": "bb265b84b9e1329e3bcbae563dbe94d097e74c73536ba978921c8298362f51fe"
     },
     {
       "family": "typescript",
