@@ -1,10 +1,9 @@
 # recmerge: off fmt, with its void causes byte-for-byte unchanged
 
 `internal/recmerge` no longer uses `fmt` (KILN18 §3.5.1, issue #21842), and
-its entry leaves `fmtBaseline`. After #22316 (policyfix) the baseline drops
-from 1,494 references in 16 directories to 1,488 in 15. (The testdata-tools
-slice, #22317, also removes 6 references and 2 directories; whichever of the
-two lands second takes the baseline to 1,482 in 13.)
+its entry leaves `fmtBaseline`. The testdata-tools slice (#22317) landed
+first and left 1,488 references in 14 directories; this slice takes the
+baseline to 1,482 in 13.
 
 Its six uses all built void causes: `void` and `voidStrict` took a format
 for `fmt.Sprintf`, and four `bad(fmt.Sprintf(...))` calls built a binding
