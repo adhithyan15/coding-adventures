@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Fixed (independent soundness review, round 1)
+
+- `tests/lrat.rs`: sabotage case (a) (a corrupted hint) no longer claims a
+  semantic check it cannot make (only hints change, so its "implied" oracle was
+  vacuous); the oracle is kept where lemma literals are damaged (case b).
+  The positive corpus now asserts the producer writes the empty clause once
+  and last, so `lrat-check`'s rule that nothing may follow it is covered.
+
 ### Added
 
 - **LRAT certificates (VER11 section 8, slice 1 of #22225).**

@@ -13,9 +13,12 @@
 //!    it is being loaded.
 //! 3. **Sabotage.** A corrupted hint, a corrupted clause, a dropped empty
 //!    clause, a missing hint, an unknown hint, a bad deletion: `lrat-check`
-//!    must reject, and whenever it accepts a damaged proof every lemma in it
-//!    must still be implied by the formula (decided by brute force, which
-//!    shares nothing with either checker).
+//!    must reject. Where a lemma's *literals* were damaged and the checker
+//!    still accepts, every lemma must be implied by the formula (decided by
+//!    brute force, which shares nothing with either checker). Hint-only damage
+//!    has no such oracle (the lemmas are untouched), so it is only counted.
+//!    The soundness of the kernel itself is tested in `lrat-check`'s own
+//!    `tests/kernel.rs`.
 //! 4. **Fakes.** A satisfiable formula with a real solver proof for a
 //!    different formula is rejected.
 
@@ -90,6 +93,20 @@ fn every_unsat_answer_has_two_accepted_certificates() {
             .unwrap_or_else(|e| panic!("formula {i}: lrat-check: {e}\n{}", lrat.to_lrat_text()));
         lemmas += ok.lemmas;
         hints += ok.hints;
+
+        // The proof ends at the empty clause: the producer writes nothing after
+        // it (lrat-check rejects any step that follows), and writes it once.
+        let empties = lrat
+            .steps
+            .iter()
+            .filter(|s| matches!(s, LratStep::Add { lits, .. } if lits.is_empty()))
+            .count();
+        assert_eq!(empties, 1, "formula {i}: {empties} empty clauses");
+        assert!(
+            matches!(lrat.steps.last(), Some(LratStep::Add { lits, .. }) if lits.is_empty()),
+            "formula {i}: a step follows the empty clause"
+        );
+        assert_eq!(ok.empty_clause_line, lrat.to_lrat_text().lines().count());
 
         // Recording LRAT does not change what the solver does.
         let mut plain = Solver::from_cnf_with_proof(&cnf);
@@ -354,15 +371,13 @@ fn sabotaged_lrat_is_rejected() {
             match reject(&bad) {
                 Some(_) => rejected[0] += 1,
                 None => {
-                    // The damage happened to be harmless: the proof must still be sound.
-                    for s in &bad.steps {
-                        if let LratStep::Add { lits, .. } = s {
-                            assert!(
-                                implied(cnf.num_vars, &formula, &ints(lits)),
-                                "formula {i}: unsound lemma accepted"
-                            );
-                        }
-                    }
+                    // The damage happened to be harmless (for example the new hint
+                    // is another clause that propagates the same literal). No
+                    // semantic check is possible here: only hints changed, so every
+                    // lemma is still the solver's own, which is implied by
+                    // construction. All this case measures is how much damage is
+                    // caught; soundness of the *kernel* is pinned down in
+                    // `lrat-check/tests/kernel.rs`, not here.
                     accepted_but_sound += 1;
                 }
             }
@@ -389,6 +404,8 @@ fn sabotaged_lrat_is_rejected() {
             match reject(&bad) {
                 Some(_) => rejected[1] += 1,
                 None => {
+                    // Here the lemma's literals changed, so the oracle is meaningful:
+                    // whatever the checker accepts must really be implied.
                     for s in &bad.steps {
                         if let LratStep::Add { lits, .. } = s {
                             assert!(
