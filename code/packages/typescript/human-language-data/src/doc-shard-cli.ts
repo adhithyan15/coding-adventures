@@ -476,6 +476,14 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
     newestFirst: true,
   },
   {
+    // 15 `###` entries under `## Unreleased` above one released
+    // `## [0.1.0]`; the last 8 commits each insert a `###` entry at line 5.
+    // Phase 0 of UI92 adds one per security brick (#22352-#22355).
+    path: "code/packages/rust/mosaic-package-resolver/CHANGELOG.md",
+    headingLevel: 3,
+    newestFirst: true,
+  },
+  {
     // 196 top-level bullets; the last 8 commits each insert one at line 8,
     // under `## Unreleased` and above the frozen `### Added` / `### Fixed`
     // groups. 15 touches.
