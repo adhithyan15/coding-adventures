@@ -72,8 +72,13 @@
 //!   assumed valid upstream (#22324).
 //! - **Slot values that are URLs.** A slot-bound `href` is not
 //!   scheme-checked at runtime (#22323).
+//! - **CSS inside a style attribute.** Shape 6 shows a style value cannot
+//!   leave `style="…"`. Inside it, a `;` or `url(…)` still adds declarations
+//!   or fetches a resource (#22329).
+//! - **Sinks that drop an expression.** Three expression sinks ignore a
+//!   non-path expression instead of refusing it (#22327).
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use mosaic_emit_html::pipeline::{from_pipeline_with_options, EmitOptions};
 use moslayout_compiler::{LayoutDef, LayoutNode, LayoutProp, LayoutPropValue};
@@ -987,55 +992,175 @@ fn every_prop_alone_with_all_payloads_stays_text() {
 
 /// Shape 3: string literals inside parsed expressions (UI29 §3.3), which
 /// lower to deliberate `{{ … }}` placeholders around the expression text.
+///
+/// Every prop in [`PROPS`] is tried on every tag, in every [`shapes`] of
+/// that tag. A plain data path `( row . name )` probes whether the pair is
+/// an expression sink at all: if it changes the output, the pair is a sink.
+/// The hostile expression `( row . name == "<payload>" )` is never a path, so
+/// each sink must do one of three things with it, pinned in [`EXPR_SINKS`]:
+///
+/// | fate      | meaning                                               |
+/// |-----------|-------------------------------------------------------|
+/// | `Renders` | the expression text reaches the template, escaped     |
+/// | `Refuses` | the emitter returns an error for the whole node       |
+/// | `Drops`   | the output is the baseline: the prop is ignored       |
+///
+/// The table is compared in both directions. A sink that appears, vanishes
+/// or changes fate fails the test until someone looks at it and re-pins.
 #[test]
 fn payloads_inside_expressions_cannot_name_a_placeholder() {
-    let mut tally = Tally::default();
+    let mut fates: BTreeMap<(&str, &str), BTreeSet<Fate>> = BTreeMap::new();
+    let mut sent: BTreeMap<(&str, &str), usize> = BTreeMap::new();
+    let mut rendered = 0usize;
     for tag in TAGS {
-        // Every prop with an expression sink of its own (the drag keys,
-        // `selected`, `checked`, …) as well as the text-like ones.
-        for prop in [
-            "content",
-            "when",
-            "label",
-            "text",
-            "value",
-            "each",
-            "title",
-            "placeholder",
-            "a11y-label",
-            "pane-title",
-            "href",
-            "selected",
-            "checked",
-            "disabled",
-            "drag-key",
-            "drag-kind",
-            "drag-label",
-            "drop-key",
-            "cx",
-            "r",
-            "x1",
-        ] {
-            for (cwe, why, payload) in PAYLOADS {
-                let quoted = serde_json::to_string(payload).unwrap();
-                let expr = LayoutProp {
+        for (base, kids) in shapes(tag) {
+            let with = |prop: &str, expr: String| {
+                let mut props = vec![LayoutProp {
                     name: prop.to_string(),
-                    value: LayoutPropValue::Expr(format!("( row . name == {quoted} )")),
-                };
-                let mut props = vec![expr];
-                props.extend(base_props(tag));
-                let root = node(tag, props, children(tag, payload));
-                let emitted = emit(root, Vec::new(), HashMap::new());
-                tally.record(tag, emitted.is_some());
-                if let Some(emitted) = emitted {
-                    assert_clean(&format!("{tag}.{prop} expr / {cwe} {why}"), tag, &emitted);
+                    value: LayoutPropValue::Expr(expr),
+                }];
+                // Replace, not shadow, a base prop of the same name.
+                props.extend(base.iter().filter(|b| b.name != prop).cloned());
+                emit(node(tag, props, kids.clone()), Vec::new(), HashMap::new())
+            };
+            let baseline = emit(
+                node(tag, base.clone(), kids.clone()),
+                Vec::new(),
+                HashMap::new(),
+            )
+            .map(|e| e.fragment);
+            if baseline.is_none() {
+                // This shape is not a valid node of `tag` (a container that
+                // needs children); another shape of the same tag covers it.
+                continue;
+            }
+            for prop in PROPS {
+                let probe = with(prop, "( row . name )".to_string()).map(|e| e.fragment);
+                if probe == baseline {
+                    // Not an expression sink in this shape; the payloads below
+                    // would only show the same ignored prop again.
+                    continue;
+                }
+                for (cwe, why, payload) in PAYLOADS {
+                    let quoted = serde_json::to_string(payload).unwrap();
+                    let emitted = with(prop, format!("( row . name == {quoted} )"));
+                    *sent.entry((*tag, *prop)).or_default() += 1;
+                    let fate = match &emitted {
+                        None => Fate::Refuses,
+                        Some(e) if Some(&e.fragment) == baseline.as_ref() => Fate::Drops,
+                        Some(_) => Fate::Renders,
+                    };
+                    fates.entry((*tag, *prop)).or_default().insert(fate);
+                    if let Some(emitted) = emitted {
+                        if fate == Fate::Renders {
+                            rendered += 1;
+                        }
+                        assert_clean(&format!("{tag}.{prop} expr / {cwe} {why}"), tag, &emitted);
+                    }
                 }
             }
         }
     }
-    // Every payload must reach output through at least one prop per tag.
-    coverage_is_not_vacuous(&tally, PAYLOADS.len());
+    // A pair whose fate depends on the payload is not one row of the table.
+    let mixed: Vec<_> = fates.iter().filter(|(_, f)| f.len() != 1).collect();
+    assert!(mixed.is_empty(), "sinks with more than one fate: {mixed:?}");
+    let observed: BTreeSet<(&str, &str, Fate)> = fates
+        .iter()
+        .map(|((tag, prop), f)| (*tag, *prop, *f.iter().next().unwrap()))
+        .collect();
+    let pinned: BTreeSet<(&str, &str, Fate)> = EXPR_SINKS.iter().copied().collect();
+    let unpinned: Vec<_> = observed.difference(&pinned).collect();
+    let lost: Vec<_> = pinned.difference(&observed).collect();
+    assert!(
+        unpinned.is_empty() && lost.is_empty(),
+        "expression sinks changed.\n  new or re-fated: {unpinned:?}\n  \
+         no longer seen: {lost:?}\n  observed: {observed:?}"
+    );
+    // Every rendered payload went through the oracle above; there must be
+    // one per payload per rendering sink, or the oracle saw nothing.
+    let renders = EXPR_SINKS.iter().filter(|s| s.2 == Fate::Renders).count();
+    assert!(
+        rendered >= renders * PAYLOADS.len(),
+        "{rendered} rendered expressions checked, expected at least {}",
+        renders * PAYLOADS.len()
+    );
+    // The per-tag floor of the other shapes does not apply: most tags have
+    // no expression sink. Instead, every pinned sink got every payload.
+    for (tag, prop, _) in EXPR_SINKS {
+        let n = sent.get(&(*tag, *prop)).copied().unwrap_or(0);
+        assert!(n >= PAYLOADS.len(), "{tag}.{prop}: only {n} payloads sent");
+    }
 }
+
+/// What an expression sink does with an expression that is not a data path.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+enum Fate {
+    Renders,
+    Refuses,
+    Drops,
+}
+
+/// The ways a node of `tag` is built for shape 3: `(props, children)`.
+///
+/// `Text` reads `content:` only as a leaf, so it is tried with and without
+/// children. `Path` reads different coordinates per `kind:`, so it is tried
+/// as a circle and as a line.
+fn shapes(tag: &str) -> Vec<(Vec<LayoutProp>, Vec<LayoutNode>)> {
+    let mut out = vec![
+        (base_props(tag), children(tag, "x")),
+        (base_props(tag), Vec::new()),
+    ];
+    if tag == "Path" {
+        let mut line = vec![LayoutProp {
+            name: "kind".to_string(),
+            value: LayoutPropValue::Keyword("line".to_string()),
+        }];
+        for coordinate in ["x1", "y1", "x2", "y2"] {
+            line.push(LayoutProp {
+                name: coordinate.to_string(),
+                value: LayoutPropValue::Number(1.0),
+            });
+        }
+        out.push((line, Vec::new()));
+    }
+    out
+}
+
+/// The expression sinks shape 3 finds, and what each does with a hostile,
+/// non-path expression. Pinned from the emitter as it stands (#22266).
+const EXPR_SINKS: &[(&str, &str, Fate)] = &[
+    // Rendered: escaped into a `{{ … }}` or condition the runtime evaluates.
+    ("For", "each", Fate::Renders),
+    ("HostButton", "label", Fate::Renders),
+    ("HostButton", "selected", Fate::Renders),
+    ("HostCheckbox", "label", Fate::Renders),
+    ("If", "when", Fate::Renders),
+    ("Text", "content", Fate::Renders),
+    // Refused: only a data path may sit in an attribute value or geometry.
+    ("HostDraggable", "drag-key", Fate::Refuses),
+    ("HostDraggable", "drag-kind", Fate::Refuses),
+    ("HostDraggable", "drag-label", Fate::Refuses),
+    ("HostDropTarget", "drop-key", Fate::Refuses),
+    ("Path", "kind", Fate::Refuses),
+    ("Path", "cx", Fate::Refuses),
+    ("Path", "cy", Fate::Refuses),
+    ("Path", "r", Fate::Refuses),
+    ("Path", "x1", Fate::Refuses),
+    ("Path", "y1", Fate::Refuses),
+    ("Path", "x2", Fate::Refuses),
+    ("Path", "y2", Fate::Refuses),
+    // A font size must be a number on these tags.
+    ("HostButton", "font-size", Fate::Refuses),
+    ("HostInput", "font-size", Fate::Refuses),
+    ("HostTable", "font-size", Fate::Refuses),
+    ("Input", "font-size", Fate::Refuses),
+    ("Text", "font-size", Fate::Refuses),
+    // Dropped: a non-path name or state is left out rather than stamped in
+    // as literal braces. Safe, but silent (#22327).
+    ("HostButton", "a11y-label", Fate::Drops),
+    ("HostCheckbox", "checked", Fate::Drops),
+    ("HostNavigationSplit", "pane-title", Fate::Drops),
+];
 
 /// Story fixtures are spliced into `main.js` as the fallback props. Every
 /// payload must come back out of the parsed JSON exactly as it went in.
@@ -1130,104 +1255,247 @@ fn coverage_is_not_vacuous(tally: &Tally, min_ok: usize) {
 /// expressions above assume how `reconstruct_expr_text` spells a string
 /// token. Here the moslayout compiler spells it, so whatever escaping or
 /// spacing it really emits is what gets attacked.
+///
+/// Each rendering sink of [`EXPR_SINKS`] gets its own layout, and the output
+/// must carry that sink's mark: proof the expression reached the sink rather
+/// than being dropped or routed elsewhere by the parser.
 #[test]
 fn payloads_in_parsed_expressions_stay_text() {
     let interface = mosmodel_compiler::compile("component Hostile {\n  slot title : text ;\n}\n")
         .expect("interface compiles");
     let mut compiled = 0;
-    let mut emitted_count = 0;
+    let mut reached: BTreeMap<&str, usize> = BTreeMap::new();
     for (cwe, why, payload) in PAYLOADS {
         // An `.mll` string literal: escape `\\` and `"` as the lexer expects.
         let literal = payload.replace('\\', "\\\\").replace('"', "\\\"");
-        let source = format!(
-            "layout Hostile {{\n  Column {{\n    \
-             Text ( content: ( title == \"{literal}\" ) )\n    \
-             HostButton ( label: ( title == \"{literal}\" ) )\n    \
-             HostInput ( placeholder: ( title == \"{literal}\" ) )\n    \
-             If ( when: ( title == \"{literal}\" ) ) {{\n      Text ( content: \"shown\" )\n    }}\n  \
-             }}\n}}\n"
+        let cond = format!("( title == \"{literal}\" )");
+        let mut survived = 0;
+        for (sink, line, mark, markers, keys) in PARSED_SINKS {
+            let line = line.replace("COND", &cond);
+            let source = format!("layout Hostile {{\n  Column {{\n    {line}\n  }}\n}}\n");
+            // A payload the lexer rejects (NUL, say) is refused before the
+            // emitter, which is safe. It is counted below.
+            let Ok(layout) = moslayout_compiler::compile(&source, Some(&interface.descriptor_json))
+            else {
+                continue;
+            };
+            survived += 1;
+            let options = EmitOptions {
+                emit_project: true,
+                slot_values: HashMap::new(),
+            };
+            let emitted = emit_full(&interface.component, &layout.def, &style(), options)
+                .unwrap_or_else(|| panic!("{sink}: the emitter refused a parsed layout"));
+            assert!(
+                emitted.fragment.contains(mark),
+                "{sink} / {cwe} {why}: expected {mark:?} in\n{}",
+                emitted.fragment
+            );
+            *reached.entry(*sink).or_default() += 1;
+            assert_clean_with(
+                &format!("parsed {sink} / {cwe} {why}"),
+                *markers,
+                keys,
+                &emitted,
+            );
+        }
+        // The lexer accepts or rejects a literal, not a sink.
+        assert!(
+            survived == 0 || survived == PARSED_SINKS.len(),
+            "{cwe} {why}: only {survived}/{} sinks compiled",
+            PARSED_SINKS.len()
         );
-        // A payload the lexer rejects (NUL, say) is refused before the
-        // emitter, which is safe. Count the rest.
-        let Ok(layout) = moslayout_compiler::compile(&source, Some(&interface.descriptor_json))
-        else {
-            continue;
-        };
-        compiled += 1;
-        let options = EmitOptions {
-            emit_project: true,
-            slot_values: HashMap::new(),
-        };
-        let Some(emitted) = emit_full(&interface.component, &layout.def, &style(), options) else {
-            continue;
-        };
-        emitted_count += 1;
-        // The expressions really reached their sinks as mustaches.
-        assert!(emitted.fragment.contains("{{"), "{}", emitted.fragment);
-        assert_clean_with(&format!("parsed / {cwe} {why}"), 1, &["title"], &emitted);
+        compiled += usize::from(survived > 0);
     }
     assert!(
         compiled * 4 >= PAYLOADS.len() * 3,
         "only {compiled}/{} payloads survived the lexer, so too little was tested",
         PAYLOADS.len()
     );
+    // Every rendering sink in the table has a parsed layout here.
+    let renders: BTreeSet<String> = EXPR_SINKS
+        .iter()
+        .filter(|s| s.2 == Fate::Renders)
+        .map(|s| format!("{}.{}", s.0, s.1))
+        .collect();
+    let parsed: BTreeSet<String> = PARSED_SINKS.iter().map(|s| s.0.to_string()).collect();
     assert_eq!(
-        emitted_count, compiled,
-        "the emitter refused a parsed layout"
+        renders, parsed,
+        "PARSED_SINKS must cover every rendering sink"
     );
+    for (sink, n) in &reached {
+        assert_eq!(*n, compiled, "{sink} reached for {n}/{compiled} payloads");
+    }
 }
+
+/// One `.mll` line per rendering expression sink: `(sink, line, mark,
+/// marker comments, allowed placeholder keys)`. `COND` becomes the hostile
+/// condition; `mark` is what the sink writes when the expression reaches it.
+const PARSED_SINKS: &[(&str, &str, &str, usize, &[&str])] = &[
+    (
+        "Text.content",
+        "Text ( content: COND )",
+        "<span>{{title == ",
+        0,
+        &[],
+    ),
+    (
+        "HostButton.label",
+        "HostButton ( label: COND )",
+        "<button>{{title == ",
+        0,
+        &[],
+    ),
+    (
+        "HostButton.selected",
+        "HostButton ( selected: COND, label: \"b\" )",
+        "data-mosaic&pressed=\"( title == ",
+        0,
+        &[],
+    ),
+    (
+        "HostCheckbox.label",
+        "HostCheckbox ( label: COND )",
+        "<input type=\"checkbox\"> {{title == ",
+        0,
+        &[],
+    ),
+    (
+        "If.when",
+        "If ( when: COND ) { Text ( content: \"shown\" ) }",
+        "<!-- mosaic-if when=\"( title == ",
+        1,
+        &[],
+    ),
+    (
+        "For.each",
+        "For ( each: COND, as: v ) { Text ( content: v ) }",
+        "<!-- mosaic-for each=\"( title == ",
+        1,
+        &["v"],
+    ),
+];
 
 /// Style values from `.msl` reach `style="…"` attributes. A part on every
 /// node carries hostile values in common properties.
+///
+/// Reach is checked per tag: a benign probe (`STYLE_PROBE`) finds which tags
+/// apply a part's style at all, the set is pinned in [`STYLED_TAGS`], and each
+/// of those tags must then carry at least one hostile value into its output.
+/// A tag that stops applying part styles, or starts to, fails the test.
 #[test]
 fn payloads_in_style_values_stay_inside_the_style_attribute() {
     let mut tally = Tally::default();
-    let mut styled = 0;
+    let mut styled_by_tag: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut probe_reached = BTreeSet::new();
     for tag in TAGS {
+        let probe = emit_styled(tag, STYLE_PROBE);
+        let probe_fragment = probe.as_ref().map(|e| e.fragment.as_str()).unwrap_or("");
+        // CSS in a `style` attribute, or SVG paint attributes on `Path`.
+        let applied = |p: &&str| {
+            probe_fragment.contains(&format!("{p}: {STYLE_PROBE}"))
+                || probe_fragment.contains(&format!(" {p}=\"{STYLE_PROBE}\""))
+        };
+        if STYLE_PROPS.iter().any(applied) {
+            probe_reached.insert(*tag);
+        }
         for (cwe, why, payload) in PAYLOADS {
-            let mut root = node(tag, base_props(tag), children(tag, "x"));
-            root.part_name = Some("hostile-part".to_string());
-            let style = StyleDef {
-                component_name: "Hostile".to_string(),
-                parts: vec![PartStyle {
-                    name: "hostile-part".to_string(),
-                    base: [
-                        "background",
-                        "color",
-                        "font-family",
-                        "width",
-                        "border-color",
-                    ]
-                    .iter()
-                    .map(|name| StyleProp {
-                        name: (*name).to_string(),
-                        value: (*payload).to_string(),
-                    })
-                    .collect(),
-                    transitions: Vec::new(),
-                    states: Vec::new(),
-                }],
-            };
-            let options = EmitOptions {
-                emit_project: true,
-                slot_values: HashMap::new(),
-            };
-            let emitted = emit_full(&component(Vec::new()), &layout(root), &style, options);
+            let emitted = emit_styled(tag, payload);
             tally.record(tag, emitted.is_some());
             if let Some(emitted) = emitted {
-                if emitted.fragment.contains("background:") {
-                    styled += 1;
+                // The output differs from the probe's wherever a hostile
+                // value (or what sanitising left of it) took the probe's place.
+                if emitted.fragment != probe_fragment {
+                    *styled_by_tag.entry(*tag).or_default() += 1;
                 }
                 assert_clean(&format!("{tag} style / {cwe} {why}"), tag, &emitted);
             }
         }
     }
     coverage_is_not_vacuous(&tally, PAYLOADS.len());
-    // Values that survive sanitising must actually land in a style
-    // attribute, or this test attacks nothing.
-    eprintln!("style values reached `background:` in {styled} fragments");
-    assert!(
-        styled > 0,
-        "no hostile style value reached a style attribute"
-    );
+    let pinned: BTreeSet<&str> = STYLED_TAGS.iter().copied().collect();
+    assert_eq!(probe_reached, pinned, "tags that apply part styles changed");
+    for tag in STYLED_TAGS {
+        let n = styled_by_tag.get(tag).copied().unwrap_or(0);
+        assert!(n > 0, "{tag}: no hostile style value reached its output");
+    }
+    eprintln!("hostile style values that changed the output, per tag: {styled_by_tag:?}");
+}
+
+/// The style properties shape 6 fills. `Path` reads `background` and
+/// `border-color` as its SVG `fill` and `stroke`; `fill` and `stroke` are
+/// here in case a tag ever reads them directly.
+const STYLE_PROPS: &[&str] = &[
+    "background",
+    "color",
+    "font-family",
+    "width",
+    "border-color",
+    "fill",
+    "stroke",
+];
+
+/// A value every style property accepts unchanged.
+const STYLE_PROBE: &str = "red";
+
+/// Tags whose output carries a part's style. Pinned from the emitter.
+/// `For` and `If` render no element of their own, so carry none.
+const STYLED_TAGS: &[&str] = &[
+    "Box",
+    "Col",
+    "Column",
+    "Divider",
+    "HostButton",
+    "HostCheckbox",
+    "HostDialog",
+    "HostDraggable",
+    "HostDropTarget",
+    "HostInput",
+    "HostLink",
+    "HostNavigationSplit",
+    "HostNumberInput",
+    "HostRadio",
+    "HostScroll",
+    "HostSlider",
+    "HostSurface",
+    "HostTable",
+    "HostTableBody",
+    "HostTableColGroup",
+    "HostTableFoot",
+    "HostTableHead",
+    "HostTooltip",
+    "Icon",
+    "Image",
+    "Input",
+    "Path",
+    "Row",
+    "Spacer",
+    "Stack",
+    "Text",
+];
+
+/// Emit `tag` with a part whose every [`STYLE_PROPS`] entry is `value`.
+fn emit_styled(tag: &str, value: &str) -> Option<Emitted> {
+    let mut root = node(tag, base_props(tag), children(tag, "x"));
+    root.part_name = Some("hostile-part".to_string());
+    let style = StyleDef {
+        component_name: "Hostile".to_string(),
+        parts: vec![PartStyle {
+            name: "hostile-part".to_string(),
+            base: STYLE_PROPS
+                .iter()
+                .map(|name| StyleProp {
+                    name: (*name).to_string(),
+                    value: value.to_string(),
+                })
+                .collect(),
+            transitions: Vec::new(),
+            states: Vec::new(),
+        }],
+    };
+    let options = EmitOptions {
+        emit_project: true,
+        slot_values: HashMap::new(),
+    };
+    emit_full(&component(Vec::new()), &layout(root), &style, options)
 }

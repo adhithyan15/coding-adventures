@@ -35,7 +35,22 @@
     own placeholders. Every oracle has a negative control, and per-tag
     vacuity checks prove the run tested something. The escaper tests cover
     every character pair.
+  - Reach is pinned, not assumed:
+    - Expressions: every prop is probed on every tag (both leaf and with
+      children; `Path` as a circle and as a line). The 28 sinks found are
+      pinned with what each does with a hostile expression: render escaped,
+      refuse, or drop. A new, lost or re-fated sink fails the test.
+    - Parsed expressions: each of the six rendering sinks has its own `.mll`
+      line and must show its own mark in the output.
+    - Styles: the 31 tags that apply a part's style are pinned. Each must
+      carry every hostile value into its output, including `Path`'s SVG
+      paint.
+    - Six mutants of the escapers and the path refusal are killed. Two
+      single-layer mutants survive as equivalent, because the brace and
+      paint escaping each have a second layer.
   - Every JSON value spliced into `main.js` goes through `js_safe_json`.
   - Follow-ups found by the security review: #22323 (a slot-bound `href`
     can carry `javascript:`), #22324 (identifiers written unescaped) and
-    #22325 (a standing runtime gate).
+    #22325 (a standing runtime gate). Found while pinning reach: #22327
+    (three sinks silently drop a non-path expression) and #22329 (a style
+    value can add CSS declarations or fetch a URL).
