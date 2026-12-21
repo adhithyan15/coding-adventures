@@ -51,6 +51,32 @@ tests, strong-model comparators and multiple-seed/data-size ablations before
 making accuracy, scaling or frontier-equivalence claims. This engineering run
 does not supply those comparisons.
 
+## Full-coverage curriculum extension
+
+The [curriculum specification](../../ADJ-FULL-CORPUS-CURRICULUM-V1.md) fixes a
+follow-up that preserves the original million and published reader, adds 100,000
+targeted notes, and processes every original and targeted note before deployment
+selection. A single permutation of 1,100,000 notes followed by 100,000 balanced
+rehearsal draws gives 37,500 updates at batch 32. Eligible checkpoints begin at
+update 34,375. Save optimizer state and the best eligible ancestor so exact
+continuation does not discard a stronger earlier checkpoint.
+
+Targets cover questions, uncertainty, denial versus observed negative values,
+subject/time changes, repeated concepts, multiple clauses and canonical binding.
+Limited plausibility filtering applies only to the new targets. The original
+corpus, including awkward combinations, remains unchanged. New 2,048-note
+development and test sets mix new target layouts and fresh original-grammar
+scenarios. Report both strata. Since earlier error analysis inspected the old
+test, it is exposed secondary regression data and cannot select this reader.
+
+This is a combined full-coverage/targeting experiment, not an ablation separating
+those effects. Intended labels remain assistant authored. A million unique
+combinations do not establish linguistic or clinical diversity. Preserve raw
+span failures, confidence withholding, grounded outputs and negative results.
+The [historical launch record](evidence/full-million-curriculum-v1/RUN.json)
+and [clinical review guide](evidence/full-million-curriculum-v1/REVIEW_GUIDE.md)
+define what was planned and what reviewers should assess.
+
 ## Proposed first confirmatory clinical task
 
 **Medication contraindication and dose-constraint screening for a small adult
