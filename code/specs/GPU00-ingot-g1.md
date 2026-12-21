@@ -1260,6 +1260,16 @@ ISA model), so it is an independent oracle for the ISA model and the netlist.
   so the harness must also compare the **pins** every clock, run a "dirty" netlist
   (random initial register contents, since registers are not cleared per group)
   and run past `END`.
+
+  *As built (G1-08, `ingotg1-lockstep`):* the harness lives in its own crate. The
+  kill rate is counted over **faults only**: an edit that leaves a cell
+  unchanged (stuck-at-its-own-constant on a `BUF` of a `CONST`) is a no-op, not
+  a mutant, and is listed separately. Measured: 5446 edits = 38 no-ops + 5408
+  faults; 5360 killed = 99.11% (98.42% if the no-ops are counted). The 48 faulty
+  survivors are 32 on 8 dead cells (six `AND4` decoder terms of unconnected
+  lines in the front end, two unused top-carry `AND2` in the timing brick) and
+  16 equivalent on exhaustive probes. The dead cells are a design finding for
+  G1-06, not a harness gap.
 * **There is no historical oracle** for an original design (Ingot-4 had two 4004
   simulators). Independence comes from (a) the closed form, (d) a differently
   written interpreter, and the Verilator / Yosys votes of the Verilog slice (the
