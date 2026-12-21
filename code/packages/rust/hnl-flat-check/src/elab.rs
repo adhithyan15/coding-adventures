@@ -633,6 +633,9 @@ fn claim(
         if *probes > MAX_PROBES {
             return Err(SourceDefect::TooBig("name clashes"));
         }
+        // Each probe builds and hashes a fresh `wanted_k`: charge its bytes too, so a source
+        // built to clash cannot spend the probe bound copying long names for free.
+        charge(work, wanted.len() as u64 + 8)?;
         let candidate = format!("{wanted}_{k}");
         if taken.insert(candidate.clone()) {
             return Ok(candidate);
@@ -767,7 +770,7 @@ pub fn elaborate(nl: &Netlist) -> Result<Elab, SourceDefect> {
             .map(|p| (p.name.as_str(), p.width));
         let nets = module.nets.iter().map(|n| (n.name.as_str(), n.width));
         for (name, width) in ports.chain(nets) {
-            bits += width as usize;
+            bits = bits.saturating_add(width as usize);
             if bits > MAX_WIRES {
                 return Err(SourceDefect::TooBig("net bits"));
             }

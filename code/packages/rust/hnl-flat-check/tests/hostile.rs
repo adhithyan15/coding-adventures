@@ -234,7 +234,12 @@ fn name_clashes_are_bounded() {
         vec![sub("i", "m", &[("a", "a", &[0])])],
     );
     let nl = netlist("t", vec![top, m]);
-    assert_eq!(defect(&nl), SourceDefect::TooBig("name clashes"));
+    // Each probe is also charged to the work budget (its name's bytes), so on these short names
+    // the work bound trips before the probe count does; either bound refusing is the point.
+    assert!(matches!(
+        defect(&nl),
+        SourceDefect::TooBig("name clashes" | "elaboration steps")
+    ));
 }
 
 #[test]
