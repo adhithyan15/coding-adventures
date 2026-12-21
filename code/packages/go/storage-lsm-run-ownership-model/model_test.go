@@ -45,6 +45,13 @@ func TestConstructorNilValuesAndZeroRecordCap(t *testing.T) {
 	if record, ok := nilModel.Lookup(identity(9, 1)); ok || record != (Record{}) || nilModel.Snapshot() != nil || nilModel.NamespaceToken() != 0 || nilModel.HighWatermark() != 0 || nilModel.RecordCount() != 0 {
 		t.Fatalf("nil accessors record=%+v ok=%v", record, ok)
 	}
+	var zeroModel Model
+	if _, err := zeroModel.ObserveCreate(identity(9, 1), CreateCreated); err != ErrNilModel {
+		t.Fatalf("zero-value create=%v", err)
+	}
+	if _, err := zeroModel.ObserveCleanup(identity(9, 1), CleanupAcknowledged); err != ErrNilModel {
+		t.Fatalf("zero-value cleanup=%v", err)
+	}
 }
 
 func TestCreateOutcomesConsumeContiguousIDsAndRefusalsAreAtomic(t *testing.T) {

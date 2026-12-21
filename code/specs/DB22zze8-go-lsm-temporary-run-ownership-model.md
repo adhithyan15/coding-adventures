@@ -111,4 +111,6 @@
    stale cursor. Callers serialize transitions across copies just as they do
    through one pointer; concurrent use is not supported. Call `New` to create
    an independent state fold, with a fresh namespace token when histories can
-   cross Store lifetimes.
+   cross Store lifetimes. A zero-value `Model` has no bound state: transition
+   methods refuse with `ErrNilModel`, and read accessors return their empty
+   values.
