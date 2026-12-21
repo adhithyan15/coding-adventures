@@ -7,6 +7,9 @@
 //! ingot4-proofs check-cpu [--receipt <path>]
 //! ingot4-proofs gen-evidence   [--manifest <path>]  receipts -> evidence/hw-claims.json (evidence.rs)
 //! ingot4-proofs check-evidence [--manifest <path>]  regenerate from the receipts, compare byte for byte
+//! ingot4-proofs gen-cpu-frame / check-cpu-frame [--receipt <path>]   the first-byte frame claims (`cpu_frame.rs`)
+//! ingot4-proofs gen-mutation / check-mutation [--sample] [--receipt <path>]   the mutation audit (`mutation.rs`)
+//! ingot4-proofs gen-adequacy-evidence / check-adequacy-evidence [--manifest <path>]   receipts/mutation.txt -> evidence/hw-adequacy.json
 //! ```
 //!
 //! The two evidence verbs read `receipts/blocks.txt` and `receipts/cpu.txt` and prove nothing
@@ -289,9 +292,17 @@ pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
         return match Cpus::build().and_then(|c| CpuSpecs::new(&c).map(|s| (c, s))) {
             Ok((cpus, specs)) => match FrameSpecs::new([&specs.w8, &specs.w12]) {
                 Ok(f) => run_frame_with(cmd, &cpus, &specs, &f),
-                Err(e) => (2, vec![], vec![format!("cannot build the frame claims: {e}")]),
+                Err(e) => (
+                    2,
+                    vec![],
+                    vec![format!("cannot build the frame claims: {e}")],
+                ),
             },
-            Err(e) => (2, vec![], vec![format!("cannot build the CPU netlists: {e}")]),
+            Err(e) => (
+                2,
+                vec![],
+                vec![format!("cannot build the CPU netlists: {e}")],
+            ),
         };
     }
     if let Cmd::GenCpu(_) | Cmd::CheckCpu(_) = cmd {
@@ -572,6 +583,17 @@ pub fn run_mutation(cmd: &Cmd, threads: usize) -> (u8, Vec<String>, Vec<String>)
     if let Err(e) = validate_path(path) {
         return (2, vec![], vec![e]);
     }
+    // A missing or unreadable committed receipt is found before the minutes of work.
+    let committed = if check {
+        match read_receipt(path)
+            .and_then(|b| String::from_utf8(b).map_err(|_| "the receipt is not UTF-8".to_string()))
+        {
+            Ok(t) => Some(t),
+            Err(e) => return (2, vec![], vec![e]),
+        }
+    } else {
+        None
+    };
     let a = match mutation::audit(mode, threads) {
         Ok(a) => a,
         Err(e) => return (2, vec![], vec![format!("cannot run the audit: {e}")]),
@@ -588,13 +610,7 @@ pub fn run_mutation(cmd: &Cmd, threads: usize) -> (u8, Vec<String>, Vec<String>)
         }
         return (1, out, err);
     }
-    if check {
-        let committed = match read_receipt(path).and_then(|b| {
-            String::from_utf8(b).map_err(|_| "the receipt is not UTF-8".to_string())
-        }) {
-            Ok(t) => t,
-            Err(e) => return (2, out, vec![e]),
-        };
+    if let Some(committed) = committed {
         return match hw_proof::compare(&committed, &a.text) {
             Ok(()) => {
                 out.push(format!("{} is current", show(path)));
@@ -614,27 +630,41 @@ pub fn run_mutation(cmd: &Cmd, threads: usize) -> (u8, Vec<String>, Vec<String>)
 /// function of the committed full receipt, so this runs no audit.
 pub fn run_adequacy_evidence(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
     let (Cmd::GenAdequacyEvidence(path) | Cmd::CheckAdequacyEvidence(path)) = cmd else {
-        return (2, vec![], vec!["not an adequacy evidence command".to_string()]);
+        return (
+            2,
+            vec![],
+            vec!["not an adequacy evidence command".to_string()],
+        );
     };
     if let Err(e) = validate_path(path) {
         return (2, vec![], vec![e]);
     }
-    let receipt = match read_receipt(Path::new(mutation::RECEIPT_FULL)).and_then(|b| {
-        String::from_utf8(b).map_err(|_| "the receipt is not UTF-8".to_string())
-    }) {
+    let receipt = match read_receipt(Path::new(mutation::RECEIPT_FULL))
+        .and_then(|b| String::from_utf8(b).map_err(|_| "the receipt is not UTF-8".to_string()))
+    {
         Ok(t) => t,
         Err(e) => return (2, vec![], vec![e]),
     };
     let manifest = match mutation::evidence_text(mutation::RECEIPT_FULL, &receipt) {
         Ok(m) => m,
-        Err(e) => return (1, vec![], vec![format!("cannot translate the receipt: {e}")]),
+        Err(e) => {
+            return (
+                1,
+                vec![],
+                vec![format!("cannot translate the receipt: {e}")],
+            )
+        }
     };
     let rows = manifest.matches("\"kind\"").count();
     if let Cmd::GenAdequacyEvidence(_) = cmd {
         if let Err(e) = write_receipt(path, &manifest) {
             return (2, vec![], vec![e]);
         }
-        return (0, vec![format!("wrote {} ({rows} rows)", show(path))], vec![]);
+        return (
+            0,
+            vec![format!("wrote {} ({rows} rows)", show(path))],
+            vec![],
+        );
     }
     let committed = match read_receipt(path)
         .and_then(|b| String::from_utf8(b).map_err(|_| "the manifest is not UTF-8".to_string()))
@@ -643,7 +673,11 @@ pub fn run_adequacy_evidence(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
         Err(e) => return (2, vec![], vec![e]),
     };
     match evidence::compare(&committed, &manifest) {
-        Ok(()) => (0, vec![format!("{} is current ({rows} rows)", show(path))], vec![]),
+        Ok(()) => (
+            0,
+            vec![format!("{} is current ({rows} rows)", show(path))],
+            vec![],
+        ),
         Err(e) => (1, vec![], vec![e]),
     }
 }

@@ -162,11 +162,7 @@ fn all_ports(net: &FlatNetlist) -> Vec<String> {
     net.outputs.iter().map(|p| p.name.clone()).collect()
 }
 
-fn build_targets<'a>(
-    w: &'a World<'a>,
-    specs: &'a Specs,
-    cx: &'a Cx<'a>,
-) -> Vec<Target<'a>> {
+fn build_targets<'a>(w: &'a World<'a>, specs: &'a Specs, cx: &'a Cx<'a>) -> Vec<Target<'a>> {
     let blocks = w.blocks;
     let (cspecs, refs) = (cx.cspecs, cx.refs);
     let nets: [(&str, &FlatNetlist); 11] = [
@@ -237,11 +233,15 @@ fn build_targets<'a>(
         let refine_at = dets.len().saturating_sub(2);
         dets.push(
             ClaimDetector::new(dbg_claim(width, dbg_spec), cpu::limits())
-                .on_prepared(Box::new(|m| dbg_cut(m))),
+                .on_prepared(Box::new(dbg_cut)),
         );
         // The first-byte frame claims come last: a mutant is credited to one of them only when
         // no earlier claim kills it.
-        let fw = if width == 8 { &cx.frame.w8 } else { &cx.frame.w12 };
+        let fw = if width == 8 {
+            &cx.frame.w8
+        } else {
+            &cx.frame.w12
+        };
         let frame_from = dets.len();
         for j in cpu_frame::jobs_at(width, net, fw, &cx.frefs[k]) {
             dets.push(ClaimDetector::new(j.claim, cpu::limits()));
@@ -302,12 +302,16 @@ fn cpu_inv_claim<'a>(w: usize, parts: &'a CpuParts) -> Claim<'a> {
 fn context<'c, 'a>(t: &'c Target<'a>) -> JustifyCtx<'c, 'a> {
     JustifyCtx {
         inv: t.inv.as_ref().map(|(c, id)| (c, id.as_str())),
-        lockstep: t.inv.as_ref().filter(|_| t.lockstep).map(|(c, _)| LockstepCfg {
-            rst: c,
-            dont_care: &t.dont_care,
-            clocks: LOCKSTEP_CLOCKS,
-            seed: 0x1A60_74D5,
-        }),
+        lockstep: t
+            .inv
+            .as_ref()
+            .filter(|_| t.lockstep)
+            .map(|(c, _)| LockstepCfg {
+                rst: c,
+                dont_care: &t.dont_care,
+                clocks: LOCKSTEP_CLOCKS,
+                seed: 0x1A60_74D5,
+            }),
     }
 }
 
@@ -370,36 +374,36 @@ pub fn run_audit(
             scope.spawn(|| {
                 let specs = Specs::default();
                 let run = with_cx(cpus, |cx| {
-                let targets = build_targets(&world, &specs, cx);
-                loop {
-                    let c = next.fetch_add(1, Ordering::SeqCst);
-                    if c >= n_chunks {
-                        return;
+                    let targets = build_targets(&world, &specs, cx);
+                    loop {
+                        let c = next.fetch_add(1, Ordering::SeqCst);
+                        if c >= n_chunks {
+                            return;
+                        }
+                        // Which target, which chunk of it.
+                        let (mut t, mut rest) = (0usize, c);
+                        while rest >= total_chunks[t] {
+                            rest -= total_chunks[t];
+                            t += 1;
+                        }
+                        let target = &targets[t];
+                        let dets: Vec<&dyn Detector> =
+                            target.dets.iter().map(|d| d as &dyn Detector).collect();
+                        let ctx = context(target);
+                        let from = rest * CHUNK;
+                        let to = (from + CHUNK).min(lists[t].len());
+                        for (k, mutant) in lists[t].iter().enumerate().take(to).skip(from) {
+                            let r = hw_proof::judge_mutant(
+                                target.net,
+                                mutant,
+                                &cones[t],
+                                &dets,
+                                &ctx,
+                                &target.limits,
+                            );
+                            slots[t].lock().unwrap_or_else(|p| p.into_inner())[k] = Some(r);
+                        }
                     }
-                    // Which target, which chunk of it.
-                    let (mut t, mut rest) = (0usize, c);
-                    while rest >= total_chunks[t] {
-                        rest -= total_chunks[t];
-                        t += 1;
-                    }
-                    let target = &targets[t];
-                    let dets: Vec<&dyn Detector> =
-                        target.dets.iter().map(|d| d as &dyn Detector).collect();
-                    let ctx = context(target);
-                    let from = rest * CHUNK;
-                    let to = (from + CHUNK).min(lists[t].len());
-                    for k in from..to {
-                        let r = hw_proof::judge_mutant(
-                            target.net,
-                            &lists[t][k],
-                            &cones[t],
-                            &dets,
-                            &ctx,
-                            &target.limits,
-                        );
-                        slots[t].lock().unwrap_or_else(|p| p.into_inner())[k] = Some(r);
-                    }
-                }
                 });
                 if let Err(e) = run {
                     *failed.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
@@ -490,7 +494,10 @@ fn dependence(t: &Target<'_>) -> Vec<DepRow> {
             let mut per_bit: std::collections::BTreeMap<String, (bool, bool, bool)> =
                 std::collections::BTreeMap::new();
             for m in ms {
-                let bit = m.id.rsplit_once('/').map_or(m.id.as_str(), |x| x.0).to_string();
+                let bit =
+                    m.id.rsplit_once('/')
+                        .map_or(m.id.as_str(), |x| x.0)
+                        .to_string();
                 let e = per_bit.entry(bit).or_insert((false, false, false));
                 match apply_mutant(t.net, m).map(|n| kills(d, &n)) {
                     Some(Ok(true)) => {
@@ -541,8 +548,9 @@ fn vacuity_rows(
         let id = j.claim.id().to_string();
         let kind = j.claim.kind();
         if matches!(kind, hw_proof::Kind::Invariant) {
-            let v = hw_proof::invariant_vacuity(&j.claim, net, &block_limits(), WALK_CLOCKS, 0xC0DE)
-                .map_err(|e| format!("{id}: {e}"))?;
+            let v =
+                hw_proof::invariant_vacuity(&j.claim, net, &block_limits(), WALK_CLOCKS, 0xC0DE)
+                    .map_err(|e| format!("{id}: {e}"))?;
             *ok &= v.passes();
             let _ = writeln!(
                 out,
@@ -580,8 +588,16 @@ fn vacuity_rows(
             width,
             net,
             (
-                if width == 8 { &w.cpus.dbg8 } else { &w.cpus.dbg12 },
-                if width == 8 { &cspecs.dbg8 } else { &cspecs.dbg12 },
+                if width == 8 {
+                    &w.cpus.dbg8
+                } else {
+                    &w.cpus.dbg12
+                },
+                if width == 8 {
+                    &cspecs.dbg8
+                } else {
+                    &cspecs.dbg12
+                },
             ),
             parts,
             &refs[k],
@@ -594,8 +610,14 @@ fn vacuity_rows(
             let id = j.claim.id().to_string();
             match j.claim.kind() {
                 hw_proof::Kind::Invariant => {
-                    let v = hw_proof::invariant_vacuity(&j.claim, net, &cpu::limits(), WALK_CLOCKS, 0xC0DE)
-                        .map_err(|e| format!("{id}: {e}"))?;
+                    let v = hw_proof::invariant_vacuity(
+                        &j.claim,
+                        net,
+                        &cpu::limits(),
+                        WALK_CLOCKS,
+                        0xC0DE,
+                    )
+                    .map_err(|e| format!("{id}: {e}"))?;
                     *ok &= v.passes();
                     let _ = writeln!(
                         out,
@@ -704,7 +726,9 @@ pub fn audit(mode: Mode, threads: usize) -> Result<Audit, String> {
         blocks: &blocks,
         cpus: &cpus,
     };
-    with_cx(&cpus, |cx| vacuity_rows(&world, &specs, cx, &mut text, &mut ok))??;
+    with_cx(&cpus, |cx| {
+        vacuity_rows(&world, &specs, cx, &mut text, &mut ok)
+    })??;
     let _ = writeln!(text, "end {}", sha256_hex(text.as_bytes()));
     Ok(Audit { text, ok, reports })
 }
@@ -778,7 +802,10 @@ pub fn evidence_text(file: &str, receipt: &str) -> Result<String, String> {
             .join(", ");
         match word {
             "mutation" => {
-                let target = line.split(' ').nth(1).ok_or("a mutation line has no target")?;
+                let target = line
+                    .split(' ')
+                    .nth(1)
+                    .ok_or("a mutation line has no target")?;
                 let get = |k: &str| field(line, k).ok_or(format!("mutation line lacks {k}"));
                 let label = get("label")?;
                 let rung = if label == label_token(LABEL_MUTATION) {
@@ -802,8 +829,14 @@ pub fn evidence_text(file: &str, receipt: &str) -> Result<String, String> {
                 ));
             }
             "vacuity" => {
-                let check = line.split(' ').nth(1).ok_or("a vacuity line has no check")?;
-                let claim = line.split(' ').nth(2).ok_or("a vacuity line has no claim")?;
+                let check = line
+                    .split(' ')
+                    .nth(1)
+                    .ok_or("a vacuity line has no check")?;
+                let claim = line
+                    .split(' ')
+                    .nth(2)
+                    .ok_or("a vacuity line has no claim")?;
                 let group = field(line, "group").map(|g| format!("/{}", g.replace(':', "-")));
                 let verdict = field(line, "verdict").ok_or("a vacuity line has no verdict")?;
                 let label = field(line, "label").ok_or("a vacuity line has no label")?;

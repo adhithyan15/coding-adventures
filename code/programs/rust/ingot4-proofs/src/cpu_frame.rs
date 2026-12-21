@@ -53,7 +53,7 @@ use crate::cpu_spec::{
 };
 use hnl_flat::FlatNetlist;
 use hw_proof::{
-    AbsMap, BvDomain, Claim, FieldDef, Machine, Pred, Refinement, Failure, Generated, Job, SpecIo,
+    AbsMap, BvDomain, Claim, Failure, FieldDef, Generated, Job, Machine, Pred, Refinement, SpecIo,
 };
 use ingot4_isa::state::{field_widths, State, FIELD_COUNT, FIELD_NAMES};
 use ingot4_isa::Isa;
@@ -290,8 +290,8 @@ impl Pred for FrameInv {
         let phase = d.bit(&io.state, self.phase);
         let halted = d.bit(&io.state, self.halted);
         let mut ir = d.bit(&io.state, self.ir[0]);
-        for k in 1..8 {
-            let b = d.bit(&io.state, self.ir[k]);
+        for &flop in &self.ir[1..] {
+            let b = d.bit(&io.state, flop);
             ir = d.concat(&b, &ir);
         }
         let two = is_two_byte(d, LengthRule::Correct, &ir);

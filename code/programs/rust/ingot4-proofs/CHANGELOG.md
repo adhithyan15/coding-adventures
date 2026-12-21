@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased (assurance epic #22223, slice A1: #22224)
+
+- **Mutation adequacy and vacuity (VER18 7.6)**: `gen-mutation` / `check-mutation` run every single-gate
+  mutant of the 11 block netlists and the two CPU tops against the claim set of each netlist (cheapest claim
+  first, a timeout is `unknown`, never a kill), justify every survivor (`dead`, `exhaustive`, `sat-equal`,
+  `inv-equal`, `abs-equal`) or fail on a gap, and write `receipts/mutation.txt` (full) and
+  `receipts/mutation-sample.txt` (every 16th mutant, the part BUILD checks) with the vacuity rows of the
+  invariants, reset predicates, refinement start sets and output dependence. `gen-adequacy-evidence` /
+  `check-adequacy-evidence` translate the full receipt into `evidence/hw-adequacy.json` (`hw-adequacy-v1`),
+  separate from `hw-claims.json`: `ca-assurance-report` does not read it yet (follow-up).
+- **A gap the audit found, and its closing claim**: `c96/in0-const1` (a register write enabled in phase 0)
+  survived every claim of `cpu.txt`, because the boundary refinement compares instruction boundaries only.
+  New `src/cpu_frame.rs`, verbs `gen-cpu-frame` / `check-cpu-frame` and `receipts/cpu-frame.txt`: a one-clock
+  `refine` claim over any fetch phase whose frame (first byte of a two-byte instruction changes only `pc`,
+  `phase` and `ir`) is derived from the ISA model, with the invariant "stack pointer is not 3 and phase 1 means
+  a live two-byte first byte in IR". Both widths, 8 rows, UNSAT with DRAT certificates and controls.
+  `receipts/cpu.txt`, `receipts/blocks.txt` and `evidence/hw-claims.json` are byte for byte unchanged.
+- Result of the full run: 0 gaps, 0 unknown. CPU W = 8: 6707 mutants, 6243 killed, 464 equivalent; W = 12:
+  7191, 6727, 464. Six equivalents per CPU rest on the `tested` form `abs-equal`.
+- `tests/cpu_frame.rs`, `tests/mutation.rs`; README sections with the tables; `BUILD` and `BUILD_windows` run
+  `check-cpu-frame`, `check-mutation --sample` and `check-adequacy-evidence`.
+
 ## 0.6.0 (review fixes, round 3)
 
 Second security review of the evidence path (#20808). No verb and no byte of `receipts/` or `evidence/` changes.
