@@ -18,7 +18,8 @@
    executor-owned cleanup targets. The batch may open and close a borrowed
    reader handle for each original run.
 
-3. **Schedule admission.** Validate fan-in and all aggregate limits before
+3. **Schedule admission.** Require fan-in from 2 through platform `MaxInt`,
+   because the batch API accepts `int`; validate all aggregate limits before
    opening sources or creating output. Compute the exact total batch count,
    which is strictly below twice the input count, and refuse if it exceeds `MaxBatches`, before copying the input IDs or
    making any backend call. The batch count is also admitted against the
