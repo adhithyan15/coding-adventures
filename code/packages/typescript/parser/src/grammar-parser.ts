@@ -50,6 +50,11 @@ import type {
   GrammarRule,
   ParserGrammar,
 } from "@coding-adventures/grammar-tools";
+import {
+  MAX_RELEX_FROM,
+  MAX_RELEX_PAIRS,
+  MAX_RELEX_RULES,
+} from "@coding-adventures/grammar-tools";
 
 import { PackratMemo } from "./packrat-memo.js";
 import {
@@ -58,6 +63,32 @@ import {
   type ResumableLexer,
   type TokenSource,
 } from "./token-source.js";
+
+/**
+ * Hold a grammar built in code to the caps a `relex:` section is parsed
+ * under (grammar-tools' MAX_RELEX_RULES, MAX_RELEX_FROM and
+ * MAX_RELEX_PAIRS), so the parser's relex tables stay as small as a
+ * `.grammar` file allows (#22384). Checked before the grammar is used, and
+ * before the lexer is claimed.
+ */
+function checkRelexSize(grammar: ParserGrammar): void {
+  const rules = grammar.relex ?? [];
+  if (rules.length > MAX_RELEX_RULES) {
+    throw new GrammarParseError(`Too many relex rules: ${rules.length} (max ${MAX_RELEX_RULES})`);
+  }
+  let pairs = 0;
+  for (const rule of rules) {
+    if (rule.from.length > MAX_RELEX_FROM) {
+      throw new GrammarParseError(
+        `Relex rule (line ${rule.lineNumber}) has ${rule.from.length} sources (max ${MAX_RELEX_FROM})`,
+      );
+    }
+    pairs += rule.from.length;
+  }
+  if (pairs > MAX_RELEX_PAIRS) {
+    throw new GrammarParseError(`Too many relex (target, from) pairs: ${pairs} (max ${MAX_RELEX_PAIRS})`);
+  }
+}
 
 type TraceHost = typeof globalThis & {
   process?: {
@@ -552,14 +583,21 @@ export class GrammarParser {
    * `tokenize()` output. Pre-parse hooks need the whole token list and
    * are refused.
    *
-   * @param lexer - A lexer at the start of its input, never used before;
-   *   `GrammarLexer` qualifies.
+   * @param lexer - A lexer at the start of its input (offset 0) that no
+   *   other parser has claimed; `GrammarLexer` qualifies. The parser claims
+   *   it for good. Moving it during the parse throws `LexerMovedError`.
+   * @throws LexerInUseError when the lexer is not at offset 0 or another
+   *   parser has claimed it.
+   * @throws GrammarParseError when a grammar built in code has more relex
+   *   rules, sources per rule or (target, from) pairs than a `relex:`
+   *   section may declare.
    */
   static withLexer<S>(
     lexer: ResumableLexer<S>,
     grammar: ParserGrammar,
     options?: Omit<GrammarParserOptions, "_source">,
   ): GrammarParser {
+    checkRelexSize(grammar);
     const relexable = (grammar.relex ?? []).flatMap((rule) => rule.from);
     const source = new LexerTokenSource(lexer, relexable);
     return new GrammarParser([], grammar, { ...options, _source: source });

@@ -300,6 +300,20 @@ into code.
   - Work before the first re-read is not charged: it is the ordinary
     packrat parse every token-array parser does too.
 - A lazy parser is single-use; a second `parse()` is refused.
+- **One lexer, one parser** (#22360, #22384). A lazy parser takes a fresh
+  lexer: its offset must be 0, and the parser claims it for good (an
+  interface method in Go and TypeScript, a weak identity table in Python),
+  so no second parser can drive it. The token source also tracks the offset
+  it left the lexer at, keeps every saved state with its offset, and fails
+  the parse when the lexer is anywhere else before it lexes or saves a
+  state. Without these, a lexer left partway through its input by a failed
+  parse gave a second parser a tree for a suffix of the source.
+- **Per-token work that is not charged must not grow with the grammar.**
+  Checking whether a token may be re-read, finding the mode for a mismatch
+  and finding a cached reading are hash lookups, never scans of the
+  `relex:` section or of the modes tried. A section holds at most 4096
+  (target, from) pairs in all (`MAX_RELEX_PAIRS`), and the parser holds a
+  grammar built in code to the same caps.
 - **Lookahead and re-reads.** A lookahead's re-reads are undone with it, so
   `&(X)` succeeds when the token *could* be re-read as X, even if the
   stream the parse keeps does not have X there; `!(X)` fails in the same

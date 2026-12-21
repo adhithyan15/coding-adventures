@@ -1,0 +1,172 @@
+/**
+ * Tests for the #22384 hardening of the lazy (F12) parse, the TypeScript twin
+ * of Go's #22360 and Python's #22366:
+ *
+ * - a grammar built in code is held to the `relex:` section's caps;
+ * - a lexer that is not fresh, or that another parser claimed, is refused;
+ * - a lexer moved behind the parser's back fails the parse.
+ *
+ * (The relex tables and the reading cache were already hashed here.)
+ */
+
+import { describe, it, expect } from "@coding-adventures/test-bootstrap";
+
+import {
+  MAX_RELEX_FROM,
+  MAX_RELEX_PAIRS,
+  MAX_RELEX_RULES,
+  parseParserGrammar,
+  parseTokenGrammar,
+  type ParserGrammar,
+  type RelexRule,
+} from "@coding-adventures/grammar-tools";
+import { GrammarLexer, type LexerSnapshot } from "@coding-adventures/lexer";
+
+import {
+  GrammarParser,
+  GrammarParseError,
+  LexerInUseError,
+  LexerMovedError,
+  LexerTokenSource,
+  collectTokens,
+  type ResumableLexer,
+} from "../src/index.js";
+
+const TOKENS = parseTokenGrammar([
+  "NAME = /[a-z]+/",
+  "REGEX = /\\/[^\\/\\n]+\\//",
+  "SLASH = /\\//",
+  "RPAREN = /\\)/",
+  "SEMI = /;/",
+  "skip:",
+  "  WS = /[ \\t]+/",
+  "group div:",
+  "  SLASH = /\\//",
+].join("\n"));
+
+const RULES = [
+  "program = { stmt } ;",
+  "stmt = expr SEMI ;",
+  "expr = term { SLASH term } ;",
+  "term = NAME | REGEX ;",
+].join("\n");
+
+const GRAMMAR = parseParserGrammar(`relex:\n  SLASH from REGEX in mode div\n${RULES}`);
+
+const lexerFor = (source: string): GrammarLexer => new GrammarLexer(source, TOKENS);
+
+function withRelex(relex: RelexRule[]): ParserGrammar {
+  return { ...parseParserGrammar(RULES), relex };
+}
+
+function rules(count: number, sources: number): RelexRule[] {
+  const from = Array.from({ length: sources }, (_, i) => `T${i}`);
+  return Array.from({ length: count }, (_, i) => ({ target: `X${i}`, from, mode: "m", lineNumber: i + 1 }));
+}
+
+describe("hand-built grammars are held to the relex caps", () => {
+  it("accepts a grammar at the pair cap", () => {
+    const g = withRelex(rules(MAX_RELEX_PAIRS / MAX_RELEX_FROM, MAX_RELEX_FROM));
+    expect(() => GrammarParser.withLexer(lexerFor("a;"), g)).not.toThrow();
+  });
+
+  it("refuses one pair over the cap, too many sources and too many rules", () => {
+    const over = [
+      ...rules(MAX_RELEX_PAIRS / MAX_RELEX_FROM, MAX_RELEX_FROM),
+      { target: "Z", from: ["T0"], mode: "m", lineNumber: 99 },
+    ];
+    for (const [relex, message] of [
+      [over, "Too many relex (target, from) pairs: 4097 (max 4096)"],
+      [rules(1, MAX_RELEX_FROM + 1), "has 65 sources (max 64)"],
+      [rules(MAX_RELEX_RULES + 1, 0), "Too many relex rules: 4097 (max 4096)"],
+    ] as const) {
+      const lexer = lexerFor("a;");
+      expect(() => GrammarParser.withLexer(lexer, withRelex([...relex]))).toThrow(GrammarParseError);
+      expect(() => GrammarParser.withLexer(lexerFor("a;"), withRelex([...relex]))).toThrow(message);
+      // Refused before the lexer is touched: it is still free to claim.
+      expect(lexer.claim()).toBe(true);
+    }
+  });
+});
+
+describe("one fresh lexer per parser", () => {
+  it("refuses a lexer reused after a failed parse (the Python repro)", () => {
+    const lexer = lexerFor("a ) b; c;");
+    expect(() => GrammarParser.withLexer(lexer, GRAMMAR).parse()).toThrow(GrammarParseError);
+    expect(() => GrammarParser.withLexer(lexer, GRAMMAR)).toThrow(LexerInUseError);
+  });
+
+  it("refuses a lexer that is not at the start, leaving it unclaimed", () => {
+    const lexer = lexerFor("a; b;");
+    lexer.nextToken();
+    expect(() => GrammarParser.withLexer(lexer, GRAMMAR)).toThrow("(offset 1)");
+    expect(lexer.claim()).toBe(true);
+  });
+
+  it("refuses a lexer another parser claimed; the first still parses", () => {
+    const lexer = lexerFor("a; b;");
+    const first = GrammarParser.withLexer(lexer, GRAMMAR);
+    expect(() => GrammarParser.withLexer(lexer, GRAMMAR)).toThrow("another parser claimed it");
+    expect(collectTokens(first.parse()).map((t) => t.value)).toEqual(["a", ";", "b", ";"]);
+  });
+
+  it("refuses a lexer whose claim does not answer true", () => {
+    const lexer = lexerFor("a;");
+    const sly: ResumableLexer<LexerSnapshot> = {
+      snapshot: () => lexer.snapshot(),
+      restore: (s) => lexer.restore(s),
+      nextToken: (m) => lexer.nextToken(m),
+      offset: () => lexer.offset(),
+      claim: () => "yes" as unknown as boolean,
+    };
+    expect(() => new LexerTokenSource(sly, [])).toThrow(LexerInUseError);
+  });
+});
+
+/** A GrammarLexer that moves itself one token on at its `skipAt`-th snapshot. */
+function sneaky(source: string, skipAt: number): ResumableLexer<LexerSnapshot> {
+  const lexer = lexerFor(source);
+  let snaps = 0;
+  return {
+    snapshot: () => {
+      snaps += 1;
+      if (snaps === skipAt) lexer.nextToken();
+      return lexer.snapshot();
+    },
+    restore: (s) => lexer.restore(s),
+    nextToken: (m) => lexer.nextToken(m),
+    offset: () => lexer.offset(),
+    claim: () => lexer.claim(),
+  };
+}
+
+describe("a lexer moved behind the parser's back fails the parse", () => {
+  it("between withLexer and parse", () => {
+    const lexer = lexerFor("a; b;");
+    const parser = GrammarParser.withLexer(lexer, GRAMMAR);
+    lexer.nextToken();
+    expect(() => parser.parse()).toThrow(LexerMovedError);
+  });
+
+  it("at each of the first six snapshots of a parse", () => {
+    for (let skipAt = 1; skipAt <= 6; skipAt++) {
+      expect(() => GrammarParser.withLexer(sneaky("a; b / c; d;", skipAt), GRAMMAR).parse())
+        .toThrow(/something else moved it/);
+    }
+  });
+
+  it("control: an honest lexer parses", () => {
+    const ast = GrammarParser.withLexer(sneaky("a; b / c; d;", -1), GRAMMAR).parse();
+    expect(collectTokens(ast).map((t) => t.type)).toEqual([
+      "NAME", "SEMI", "NAME", "SLASH", "NAME", "SEMI", "NAME", "SEMI",
+    ]);
+  });
+
+  it("before a peek saves the state to come back to", () => {
+    const lexer = lexerFor("/b/ c");
+    const s = new LexerTokenSource(lexer, ["REGEX"]);
+    s.tokenAt(0);
+    lexer.nextToken();
+    expect(() => s.peekAt(0, "div")).toThrow(LexerMovedError);
+  });
+});

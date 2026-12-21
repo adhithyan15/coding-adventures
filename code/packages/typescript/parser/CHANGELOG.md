@@ -4,6 +4,31 @@ All notable changes to the `@coding-adventures/parser` package will be documente
 
 ## [Unreleased]
 
+### Security
+
+- **One fresh lexer per lazy parser, and the relex caps for hand-built
+  grammars** (#22384, the TypeScript twin of Go's #22360 and Python's
+  #22366).
+  - `ResumableLexer` gains `claim(): boolean`. `LexerTokenSource`, and so
+    `GrammarParser.withLexer`, refuses a lexer whose `offset()` is not 0,
+    or one whose `claim()` does not return `true`. It throws
+    `LexerInUseError` (exported). The offset is checked first, so a refused
+    lexer stays unclaimed.
+  - This closes the Python port's repro. A lexer left partway through its
+    input by a failed parse, handed to a second parser, gave a tree for a
+    suffix of the source.
+  - The source keeps an expected offset, and keeps every saved state with
+    its offset. Before lexing or saving a state it checks the lexer is
+    there, and throws `LexerMovedError` (exported) when something else has
+    moved it.
+  - `withLexer` holds a grammar built in code to grammar-tools'
+    `MAX_RELEX_RULES`, `MAX_RELEX_FROM` and the new `MAX_RELEX_PAIRS`. It
+    checks before the lexer is touched and throws `GrammarParseError`.
+  - The relex lookups and the reading cache were already hashed in this
+    port.
+  - New tests in `tests/relex-hardening.test.ts`. Seven negative-control
+    mutations were each caught.
+
 ### Added
 
 - **Nesting limit for `GrammarParser`** (#21928). Nested input used to
