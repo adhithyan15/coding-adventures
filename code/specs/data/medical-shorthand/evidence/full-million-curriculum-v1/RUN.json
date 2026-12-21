@@ -1,0 +1,36 @@
+{
+  "stage": "training_running",
+  "captured_at_utc": "2026-12-21T10:06:56.263694+00:00",
+  "implementation_commit": "069792b52f05f38368a4b84a37f178fb8dd61512",
+  "spec_commit": "785fe3fb50c81a8902ef39eeb7994122e0aa6d65",
+  "pid": 98073,
+  "log": "full-million-training-v1.log",
+  "run_directory": "full-million-reader-v1",
+  "targets_directory": "full-million-targets-v1",
+  "plan": {
+    "format": "complete_then_balanced_rehearsal_v1",
+    "original_count": 1000000,
+    "target_count": 100000,
+    "tail_count": 100000,
+    "batch_size": 32,
+    "seed": 7259,
+    "coverage_step": 34375,
+    "steps": 37500,
+    "order_sha256": "058ba0c3ca95c278e69df29cf23a670fa56bce73ef7ab3dda51cbb89216c111b"
+  },
+  "expected_final_exposure": {
+    "draws": 1200000,
+    "original_draws": 1050000,
+    "target_draws": 150000,
+    "original_unique": 1000000,
+    "target_unique": 100000,
+    "complete_original_passes": 1,
+    "complete_target_passes": 1,
+    "eligible": true
+  },
+  "base_manifest_sha256": "7a0d52f44b8df250cd7e415cbd3a7802ca885234481f2427728bbbf0e9681daa",
+  "target_manifest_sha256": "c0351f78682e4f824dab29f6f0a108de58b6e21aea8e4e9e17f24a6725ebf69c",
+  "parent_weights_sha256": "0f791549be2444ef6b1477684de0c73caddd5e87592463bf9f279f09de562e03",
+  "clinical_validation": false,
+  "test_policy": "new controlled holdout scored after complete-coverage dev selection; previous test exposed secondary regression"
+}
