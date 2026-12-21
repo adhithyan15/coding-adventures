@@ -25,6 +25,14 @@ model and the check would agree with itself. This crate is therefore kept apart 
 ```
 src/models/mod.rs            generated index, one `pub mod` per file (merge=union)
 src/models/ripple_adder.rs   AdderModel { w, fault }, native(w), FILES
+src/models/full_adder.rs     FullAdderModel { fault }, native(), FILES
+src/models/incrementer.rs    IncrementerModel { w, fault }, native(w), FILES
+src/models/decrementer.rs    DecrementerModel { w, fault }, native(w), FILES
+src/models/subtractor.rs     SubtractorModel { w, fault }, native(w), FILES
+src/models/equal.rs          EqualModel { w, fault }, native(w), FILES
+src/models/is_zero.rs        IsZeroModel { w, fault }, native(w), FILES
+src/models/mux_tree.rs       MuxModel { n, w, fault }, native(n, w), select_bits, FILES
+src/models/decoder.rs        DecoderModel { bits, fault }, native(bits), FILES
 src/models/vga_timing.rs     VgaModel { p, fault }, native(p), machine_*, frame_pins, check_sequence, FILES
 ```
 
@@ -42,3 +50,9 @@ Evidence labels used by the receipts: tested, exhaustive, checked.
 (`machine_pins`, `machine_next`) and a counter-free closed form (`frame_pins`, `shape`).
 `check_sequence` runs the machine for two frames against the closed form (part 2 of the ING05 2.10
 pattern).  `Fault` selects the six named model sabotages.
+
+The combinational models (B1a) each state the block in a form that is not the builder's: an adder as a
+subtraction chain, an incrementer as one widened addition, a decrementer and subtractor by direct
+subtraction and an unsigned comparison, an equality as "the difference is zero", a zero detect as
+`a < 1`, a multiplexer as a chain of "is the select number i?" tests, a decoder as "the select number
+equals the constant i" per output.  Each has two named `Fault` variants that the engine must reject.

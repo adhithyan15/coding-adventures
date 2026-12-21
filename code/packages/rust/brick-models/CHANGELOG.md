@@ -35,3 +35,11 @@
   front porch, sync length, back porch and picture length off the machine's waveform on both axes
   (`AxisTrace`); `Fault::OutOfRangeNoWrap`; `Fault::LineEndEarly` now raises `line_end` one clock
   early and not on the last clock; `debug_assert!(p.check().is_ok())` at the public entry points.
+
+## Unreleased (B1a, #21576)
+
+- New model files, one per brick, each with its `BvDomain` form, a plain-integer `native` form written
+  in a different style from the builder, a `Fault` enum of two model sabotages and `FILES`:
+  `full_adder`, `incrementer`, `decrementer`, `subtractor`, `equal`, `is_zero`, `mux_tree` (powers of
+  two only), `decoder`.  New `tests/test_comb_models.rs` (every input of small sizes, native against
+  `BvDomain`, every fault observable).  The effect certificate is regenerated.
