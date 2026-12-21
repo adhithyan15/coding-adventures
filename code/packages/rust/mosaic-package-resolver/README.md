@@ -251,6 +251,7 @@ small, valid-looking package set:
 | `max_depth`      | 64      | nesting depth of the *composed* tree, and the longest mount chain | 20 |
 | `max_nodes`      | 100,000 | nodes the composed tree would hold               | 435             |
 | `max_components` | 1,024   | distinct `pkg::P::C` asked for, each counted once; also the most one layout may mount | under 30 |
+| `max_bytes`      | 8 MiB   | text the mounts write: tags, part names, prop names and values | 22 KB (EngramApp) |
 
 Going over a limit returns `LayoutResolveError::BudgetExceeded`. The error
 names the limit, its value and the mount chain that reached it, for
@@ -269,6 +270,19 @@ Two shapes add components without adding depth, and both are bounded:
   splice (height and node count) and is refused if that cannot fit, so a
   forwarding chain is stopped at the link that would pass a limit, before
   that link is built.
+
+Nodes are not the only thing that grows. Binding copies a value into
+every place a callee reads it, and pastes a bound expression into every
+expression that reads it, in brackets. Seven components that each read
+their slot ten times in one expression built 152 MB in a seven-node tree
+(#22352). So text is budgeted too:
+- each mount is charged its callee's size before copying it, then each
+  binding's growth before the grown value is built, so nothing past
+  `max_bytes` is ever allocated;
+- an expression that substitution makes deeper may nest (brackets plus
+  pending `!`s) at most `max_depth` levels, or as deep as its own file
+  wrote it. Backends parse expressions recursively; the XAML one
+  overflowed 1 MB between 800 and 1,600 levels.
 
 The files a package supplies are bounded too: each manifest is parsed
 once per resolver (not once per mount), and a manifest over
@@ -299,6 +313,11 @@ backend fails there. Each backend's own bound is tracked in #22326.
 - on a 1 MB thread;
 - with 400 random package graphs and budgets, forwarding included,
   checked against an independent model that expands the tree literally.
+
+`tests/bytes.rs` checks the byte charge at its exact boundaries, measured
+from the output by an independent count, the review's exponential and
+fan-out shapes on a 1 MB thread, and the expression-nesting cap with
+brackets and prefix operators.
 
 `tests/file_limits.rs` checks the file bounds at their exact boundaries
 and a FIFO source. Mutants of every check are killed (see the CHANGELOG).

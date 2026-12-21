@@ -868,6 +868,7 @@ pub const MAX_REPORTED_ERRORS: usize = 100;
 /// | `max_depth`      | 64      | 20: TaskApp, the deepest real app  |
 /// | `max_nodes`      | 100,000 | 435: TaskApp, the largest          |
 /// | `max_components` | 1,024   | under 30 distinct components       |
+/// | `max_bytes`      | 8 MiB   | 22 KB: EngramApp, the largest      |
 ///
 /// The depth limit is a stack bound, for this crate and for every consumer
 /// of the tree it returns. It bounds two things, because a component can be
@@ -890,6 +891,18 @@ pub const MAX_REPORTED_ERRORS: usize = 100;
 /// - `mosaic-emit-html`, which recurses over the result: about 8–10 KB per
 ///   level. It overflowed 1 MB between 96 and 128 levels, which ruled out 128.
 ///   Its own test emits a tree of this depth on a 1 MB thread.
+///
+/// The byte limit bounds what the nodes *carry*, which the node limit does
+/// not (#22352). Substitution copies a bound value into every reader and
+/// pastes a bound expression into every place it is read, so a chain of
+/// seven components, each reading its slot ten times in one expression,
+/// built 152 MB in a tree of seven nodes. Each mount is charged the text it
+/// writes (see [`node_bytes`]): its callee's layout, before it is copied,
+/// and then what binding adds, before each value is copied in. The byte
+/// limit is also why an expression that substitution makes deeper is held
+/// to `max_depth` brackets (see [`Growth`]): the same chain, adding one
+/// bracket per link instead of ten copies, stays small but nests past what
+/// a recursive expression parser downstream can hold.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolveBudget {
     /// Deepest node of the composed output tree (the root is depth 1), and
@@ -900,6 +913,9 @@ pub struct ResolveBudget {
     /// Distinct `(package, component)` pairs loaded or attempted, and the
     /// most distinct components one layout may mount.
     pub max_components: usize,
+    /// Bytes of text all the mounts of one resolution write: tags, part
+    /// names, prop names and prop values (see [`node_bytes`]).
+    pub max_bytes: usize,
 }
 
 impl ResolveBudget {
@@ -908,6 +924,7 @@ impl ResolveBudget {
         max_depth: 64,
         max_nodes: 100_000,
         max_components: 1_024,
+        max_bytes: 8 << 20,
     };
 }
 
@@ -923,6 +940,7 @@ pub enum BudgetLimit {
     Depth,
     Nodes,
     Components,
+    Bytes,
 }
 
 impl std::fmt::Display for BudgetLimit {
@@ -931,6 +949,7 @@ impl std::fmt::Display for BudgetLimit {
             Self::Depth => "depth",
             Self::Nodes => "node",
             Self::Components => "component",
+            Self::Bytes => "byte",
         })
     }
 }
@@ -997,6 +1016,8 @@ struct Spent {
     nodes: usize,
     /// Distinct components loaded so far (both walks).
     components: HashSet<(String, String)>,
+    /// Bytes of text the mounts so far have written (inlining walk).
+    bytes: usize,
 }
 
 impl Spent {
@@ -1005,6 +1026,7 @@ impl Spent {
             budget,
             nodes: 0,
             components: HashSet::new(),
+            bytes: 0,
         }
     }
 
@@ -1068,6 +1090,31 @@ impl Spent {
             ));
         }
         Ok(())
+    }
+
+    /// May a mount copy a callee of `size` bytes? Asked before the copy.
+    fn bytes(&self, size: usize, chain: &[(String, String)]) -> Result<(), LayoutResolveError> {
+        if self.bytes.saturating_add(size) > self.budget.max_bytes {
+            return Err(self.overran(Overrun::Bytes, chain));
+        }
+        Ok(())
+    }
+
+    /// What the rest of the byte budget allows one mount to write.
+    fn growth(&self) -> Growth {
+        Growth {
+            size: 0,
+            limit: self.budget.max_bytes.saturating_sub(self.bytes),
+            max_depth: self.budget.max_depth,
+        }
+    }
+
+    /// The error for a [`Growth`] that would have passed its limit.
+    fn overran(&self, overrun: Overrun, chain: &[(String, String)]) -> LayoutResolveError {
+        match overrun {
+            Overrun::Bytes => Self::exceeded(BudgetLimit::Bytes, self.budget.max_bytes, chain),
+            Overrun::Depth => Self::exceeded(BudgetLimit::Depth, self.budget.max_depth, chain),
+        }
     }
 
     /// Count one more output node.
@@ -1244,7 +1291,9 @@ impl std::error::Error for LayoutResolveError {}
 /// layout tree containing no qualified tags.
 pub struct LayoutPackageResolver {
     search_paths: Vec<PathBuf>,
-    cache: Mutex<HashMap<(String, String), ResolvedComponent>>,
+    /// Components loaded so far. Shared, not cloned, on every lookup: a
+    /// mount is charged a callee's size before it copies it (#22353).
+    cache: Mutex<HashMap<(String, String), Arc<ResolvedComponent>>>,
     /// Components that failed to load, and why.
     failed: Mutex<HashMap<(String, String), LayoutResolveError>>,
     /// Interfaces (`.mil` slots) loaded for `check_callee_scope`.
@@ -1336,11 +1385,10 @@ struct ResolveState {
 /// node it replaces, what has been spent, and the mount chain to report.
 struct Fit<'a> {
     depth: usize,
-    spent: &'a Spent,
+    spent: &'a mut Spent,
     chain: &'a [(String, String)],
 }
 
-#[derive(Clone)]
 struct ResolvedComponent {
     layout: LayoutDef,
     default_bindings: HashMap<String, LayoutPropValue>,
@@ -1356,6 +1404,8 @@ struct ResolvedComponent {
     /// The distinct components its layout mounts. Loading it loaded their
     /// interfaces, so the binding walk counts them as soon as it loads it.
     mounts: Vec<(String, String)>,
+    /// [`tree_bytes`] of `layout`: what one mount copies before binding.
+    bytes: usize,
 }
 
 impl LayoutPackageResolver {
@@ -1567,7 +1617,7 @@ impl LayoutPackageResolver {
             };
             let fit = Fit {
                 depth,
-                spent: &state.spent,
+                spent: &mut state.spent,
                 chain: &state.visiting,
             };
             self.substitute(node, resolved, &pkg, &comp, mount, &mut state.renames, fit)?;
@@ -1598,22 +1648,26 @@ impl LayoutPackageResolver {
     fn substitute(
         &self,
         target: &mut LayoutNode,
-        resolved: ResolvedComponent,
+        resolved: Arc<ResolvedComponent>,
         pkg: &str,
         comp: &str,
         mount: usize,
         renames: &mut Vec<PartRename>,
         fit: Fit<'_>,
     ) -> Result<(), LayoutResolveError> {
+        // The callee is charged before it is copied: a mount that cannot fit
+        // copies nothing (UI34 §5.1.1).
+        fit.spent.bytes(resolved.bytes, fit.chain)?;
         let call_props = std::mem::take(&mut target.props);
         let consumer_part = target.part_name.take();
         let call_children = std::mem::take(&mut target.children);
         let caller_named_root = consumer_part.is_some();
 
-        target.tag = resolved.layout.root.tag;
-        target.part_name = consumer_part.or(resolved.layout.root.part_name);
-        target.props = resolved.layout.root.props;
-        target.children = resolved.layout.root.children;
+        let root = resolved.layout.root.clone();
+        target.tag = root.tag;
+        target.part_name = consumer_part.or(root.part_name);
+        target.props = root.props;
+        target.children = root.children;
 
         // Only props that name one of the callee's slots or emits become
         // bindings. Any other call-site prop names nothing in the callee, so
@@ -1626,7 +1680,7 @@ impl LayoutPackageResolver {
                     || resolved.emits.iter().any(|emit| emit == &prop.name)
             })
             .collect();
-        let mut bindings = resolved.default_bindings;
+        let mut bindings = resolved.default_bindings.clone();
         bindings.extend(build_binding_map(&declared));
         let one_of = one_of_literals(&resolved.slots, &mut bindings);
         // The bound values and the caller's children are the consumer's
@@ -1638,7 +1692,19 @@ impl LayoutPackageResolver {
             names_in_tree(child, &mut children_names);
         }
         self.rename_capturing_binders(target, pkg, comp, &bindings, &children_names)?;
-        rewrite_bindings(target, &bindings, &one_of, &HashSet::new());
+        // Measured here, after the caller's part name and any hygiene
+        // renames, so what is charged is exactly the text binding starts
+        // from; binding then refuses each copy that would pass the limit
+        // before making it.
+        let mut growth = fit.spent.growth();
+        growth.size = tree_bytes(target);
+        growth
+            .fits()
+            .and_then(|()| {
+                rewrite_bindings(target, &bindings, &one_of, &HashSet::new(), &mut growth)
+            })
+            .map_err(|overrun| fit.spent.overran(overrun, fit.chain))?;
+        fit.spent.bytes += growth.size;
         fold_constant_expressions(target);
         fold_constant_conditionals(target);
 
@@ -1696,7 +1762,7 @@ impl LayoutPackageResolver {
         &self,
         pkg: &str,
         comp: &str,
-    ) -> Result<ResolvedComponent, LayoutResolveError> {
+    ) -> Result<Arc<ResolvedComponent>, LayoutResolveError> {
         let key = (pkg.to_string(), comp.to_string());
         if let Some(cached) = self.cache.lock().unwrap().get(&key).cloned() {
             return Ok(cached);
@@ -1706,7 +1772,11 @@ impl LayoutPackageResolver {
         }
         match self.load_component(pkg, comp) {
             Ok(resolved) => {
-                self.cache.lock().unwrap().insert(key, resolved.clone());
+                let resolved = Arc::new(resolved);
+                self.cache
+                    .lock()
+                    .unwrap()
+                    .insert(key, Arc::clone(&resolved));
                 Ok(resolved)
             }
             Err(error) => {
@@ -1902,7 +1972,9 @@ impl LayoutPackageResolver {
             return Err(error);
         }
 
+        let bytes = tree_bytes(&layout_out.def.root);
         let resolved = ResolvedComponent {
+            bytes,
             layout: layout_out.def,
             default_bindings: build_default_binding_map(&mosmodel_out.component.slots),
             slots: mosmodel_out.component.slots,
@@ -2126,7 +2198,7 @@ impl LayoutPackageResolver {
             walk.chain.pop();
             return Some(None);
         }
-        Some(Some((pkg, comp, resolved.layout)))
+        Some(Some((pkg, comp, resolved.layout.clone())))
     }
 
     /// Report the call site at `path`, which mounts `pkg::comp`, if the
@@ -2774,17 +2846,25 @@ fn is_defaultable(slot_type: &mosmodel_compiler::SlotType) -> bool {
 /// the values in `bindings`. `shadowed` holds the `For` bindings (`as:`,
 /// `index:`) in scope: a bare name in an expression that matches one is the
 /// loop variable, not a slot, and is left alone ("For wins", UI29 §3.4).
+///
+/// Every copy is first asked of `growth`, with the length it will have, so
+/// a copy that would pass the byte limit is refused before it is made
+/// (#22352). `growth.size` follows the subtree's [`tree_bytes`] exactly.
 fn rewrite_bindings(
     node: &mut LayoutNode,
     bindings: &HashMap<String, LayoutPropValue>,
     one_of: &HashMap<String, String>,
     shadowed: &HashSet<String>,
-) {
+    growth: &mut Growth,
+) -> Result<(), Overrun> {
     // Dependency events are private unless the call site forwards them. Leaving
     // an omitted emit here leaks its name into the consuming component's scope.
     // Caller-authored child content is spliced in after this traversal.
     node.props.retain(|prop| match &prop.value {
-        LayoutPropValue::EmitRef(name) => bindings.contains_key(name),
+        LayoutPropValue::EmitRef(name) if !bindings.contains_key(name) => {
+            growth.shrink(prop_bytes(prop));
+            false
+        }
         _ => true,
     });
     let tag = node.tag.clone();
@@ -2798,30 +2878,268 @@ fn rewrite_bindings(
                     moslayout_compiler::is_keyword_literal(&tag, &prop.name, value)
                 }) =>
             {
-                prop.value = LayoutPropValue::Keyword(one_of[name].clone());
+                let value = &one_of[name];
+                growth.replace(name.len(), value.len())?;
+                prop.value = LayoutPropValue::Keyword(value.clone());
             }
-            LayoutPropValue::SlotRef(name) => {
+            LayoutPropValue::SlotRef(name) | LayoutPropValue::EmitRef(name) => {
                 if let Some(value) = bindings.get(name) {
-                    prop.value = value.clone();
-                }
-            }
-            LayoutPropValue::EmitRef(name) => {
-                if let Some(value) = bindings.get(name) {
+                    growth.replace(name.len(), value_bytes(value))?;
                     prop.value = value.clone();
                 }
             }
             LayoutPropValue::Expr(text) => {
+                let Some(length) = rewritten_expression_len(text, bindings, shadowed) else {
+                    continue;
+                };
+                growth.replace(text.len(), length)?;
                 let rewritten = rewrite_expression_bindings(text, bindings, shadowed);
-                if rewritten != *text {
-                    prop.value = LayoutPropValue::Expr(rewritten);
-                }
+                growth.nesting(text, &rewritten)?;
+                prop.value = LayoutPropValue::Expr(rewritten);
             }
             _ => {}
         }
     }
     let inner = for_scope(node, shadowed);
     for child in &mut node.children {
-        rewrite_bindings(child, bindings, one_of, &inner);
+        rewrite_bindings(child, bindings, one_of, &inner, growth)?;
+    }
+    Ok(())
+}
+
+// ---------------------------------------------------------------------------
+// The byte budget (#22352, UI34 §5.1.1)
+// ---------------------------------------------------------------------------
+//
+// Nodes are counted by the tree budget; this counts what they carry. One
+// mount writes its callee's layout, then binding copies values into it:
+//
+//   layout Ci { C(i+1) ( x: ( slot: x || slot: x || … ten reads … ) ) }
+//
+//   link   bytes of x
+//   0      ~50
+//   1      ~500        each read pastes the whole of x, in brackets
+//   k      ~50 × 10^k  seven links: 152 MB, in a tree of seven nodes
+//
+// So the text is charged where it is written. A node's text is its tag,
+// its part name, and each prop's name and value; a number counts as 8
+// bytes, the size it is stored in. Before a mount copies its callee it is
+// charged the callee's size; before binding copies a value into it, it is
+// charged what the copy adds. Nothing past the limit is ever built.
+
+/// The text `value` carries.
+fn value_bytes(value: &LayoutPropValue) -> usize {
+    match value {
+        LayoutPropValue::String(text)
+        | LayoutPropValue::Expr(text)
+        | LayoutPropValue::Keyword(text)
+        | LayoutPropValue::SlotRef(text)
+        | LayoutPropValue::EmitRef(text) => text.len(),
+        LayoutPropValue::Number(_) => std::mem::size_of::<f64>(),
+    }
+}
+
+fn prop_bytes(prop: &LayoutProp) -> usize {
+    prop.name.len() + value_bytes(&prop.value)
+}
+
+/// The text one node carries: tag, part name, props (not its children).
+fn node_bytes(node: &LayoutNode) -> usize {
+    node.tag.len()
+        + node.part_name.as_ref().map_or(0, String::len)
+        + node.props.iter().map(prop_bytes).sum::<usize>()
+}
+
+/// The text of every node under and including `root`. Iterative, so a
+/// tree of any depth is measured in constant stack.
+fn tree_bytes(root: &LayoutNode) -> usize {
+    let mut total = 0usize;
+    let mut stack = vec![root];
+    while let Some(node) = stack.pop() {
+        total = total.saturating_add(node_bytes(node));
+        stack.extend(node.children.iter());
+    }
+    total
+}
+
+/// Which limit a [`Growth`] would have passed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Overrun {
+    Bytes,
+    Depth,
+}
+
+/// What one mount may still write: the size of the subtree being bound,
+/// and the most it may grow to. Binding asks before each copy.
+#[derive(Debug)]
+struct Growth {
+    size: usize,
+    limit: usize,
+    /// The deepest an expression may nest once substitution has made it
+    /// deeper (see [`Growth::nesting`]).
+    max_depth: usize,
+}
+
+impl Growth {
+    fn fits(&self) -> Result<(), Overrun> {
+        if self.size > self.limit {
+            return Err(Overrun::Bytes);
+        }
+        Ok(())
+    }
+
+    /// Text of length `old` becomes text of length `new`, if that fits.
+    fn replace(&mut self, old: usize, new: usize) -> Result<(), Overrun> {
+        let size = self.size.saturating_sub(old).saturating_add(new);
+        if size > self.limit {
+            return Err(Overrun::Bytes);
+        }
+        self.size = size;
+        Ok(())
+    }
+
+    /// `bytes` of text were dropped.
+    fn shrink(&mut self, bytes: usize) {
+        self.size = self.size.saturating_sub(bytes);
+    }
+
+    /// May `authored`, rewritten to `built`, nest as deeply as it does?
+    ///
+    /// Each bound expression is pasted in brackets, so a chain of
+    /// components that each pass `( slot: x + 1 )` on nests one level per
+    /// link while staying a few bytes long, and every link can add a run of
+    /// prefix operators (`!!!!slot: x`) too. Backends parse expressions
+    /// recursively: the XAML emitter's parser overflowed a 1 MB stack
+    /// between 800 and 1,600 brackets. So an expression substitution made
+    /// deeper may nest at most `max_depth` levels, the bound the tree is
+    /// held to. One its file wrote at that depth already is left alone:
+    /// the layout's own parser bounds that, and refusing it here would
+    /// break a layout that has nothing bound in it at all.
+    fn nesting(&self, authored: &str, built: &str) -> Result<(), Overrun> {
+        let depth = expression_nesting(built);
+        if depth > self.max_depth && depth > expression_nesting(authored) {
+            return Err(Overrun::Depth);
+        }
+        Ok(())
+    }
+}
+
+/// How deeply a recursive-descent parser nests to read `expr`: open
+/// brackets, plus prefix operators (`!`, `-`, `+`) still waiting for their
+/// operand. Brackets inside a string literal do not count.
+///
+/// ```text
+/// a || ( b && ( !!c ) )   deepest: ( ( ! ! c  = 4
+/// !slot: x                 deepest: 1, `slot:` is part of the operand
+/// "((((" + a               deepest: 0, the brackets are text
+/// a - -b                   deepest: 1, the second `-` is a prefix
+/// ```
+///
+/// A prefix operator applies to the next operand, which may be a bracketed
+/// group, so its level ends when that operand does.
+fn expression_nesting(expr: &str) -> usize {
+    #[derive(PartialEq)]
+    enum Level {
+        Bracket,
+        Prefix,
+    }
+    let mut levels: Vec<Level> = Vec::new();
+    let mut deepest = 0;
+    // Whether the last significant piece ended an operand, which decides
+    // whether a `-` is binary (`a - b`) or a prefix (`a * -b`).
+    let mut after_operand = false;
+    let end_operand = |levels: &mut Vec<Level>| {
+        while levels.last() == Some(&Level::Prefix) {
+            levels.pop();
+        }
+    };
+    for piece in expression_pieces(expr) {
+        match piece {
+            // `slot` in `slot: x` introduces the operand; `x` is it.
+            ExprPiece::Name(_, NameRole::RefKeyword) => after_operand = false,
+            ExprPiece::Str(_) | ExprPiece::Name(..) => {
+                end_operand(&mut levels);
+                after_operand = true;
+            }
+            ExprPiece::Other(text) => match text {
+                "(" | "[" | "{" => {
+                    levels.push(Level::Bracket);
+                    deepest = deepest.max(levels.len());
+                    after_operand = false;
+                }
+                ")" | "]" | "}" => {
+                    while let Some(level) = levels.pop() {
+                        if level == Level::Bracket {
+                            break;
+                        }
+                    }
+                    end_operand(&mut levels);
+                    after_operand = true;
+                }
+                "!" | "-" | "+" if !after_operand => {
+                    levels.push(Level::Prefix);
+                    deepest = deepest.max(levels.len());
+                }
+                _ if text.chars().all(char::is_whitespace) => {}
+                _ if text.chars().all(|c| c.is_ascii_digit() || c == '.') => {
+                    end_operand(&mut levels);
+                    after_operand = true;
+                }
+                _ => after_operand = false,
+            },
+        }
+    }
+    deepest
+}
+
+/// The length `rewrite_expression_bindings` would give `expr`, or `None`
+/// when it binds nothing in it. Computed without building it, so a result
+/// past the byte limit is refused before it exists.
+fn rewritten_expression_len(
+    expr: &str,
+    bindings: &HashMap<String, LayoutPropValue>,
+    shadowed: &HashSet<String>,
+) -> Option<usize> {
+    let mut length = 0usize;
+    let mut bound = false;
+    for piece in expression_pieces(expr) {
+        match bound_in_expression(piece, bindings, shadowed) {
+            Some(value) => {
+                bound = true;
+                length = length.saturating_add(expression_value_len(value));
+            }
+            None => length = length.saturating_add(piece_text(piece).len()),
+        }
+    }
+    bound.then_some(length)
+}
+
+/// The value `piece` is rewritten to, if it is a bound name.
+fn bound_in_expression<'a>(
+    piece: ExprPiece<'_>,
+    bindings: &'a HashMap<String, LayoutPropValue>,
+    shadowed: &HashSet<String>,
+) -> Option<&'a LayoutPropValue> {
+    match piece {
+        ExprPiece::Name(name, NameRole::Bare) if shadowed.contains(name) => None,
+        ExprPiece::Name(name, NameRole::Bare | NameRole::SlotRef) => bindings.get(name),
+        _ => None,
+    }
+}
+
+fn piece_text(piece: ExprPiece<'_>) -> &str {
+    match piece {
+        ExprPiece::Str(text) | ExprPiece::Name(text, _) | ExprPiece::Other(text) => text,
+    }
+}
+
+/// `layout_prop_value_as_expression(value).len()`, without building it
+/// when the value is large (a string or an expression).
+fn expression_value_len(value: &LayoutPropValue) -> usize {
+    match value {
+        LayoutPropValue::String(text) => js_string_literal_len(text),
+        LayoutPropValue::Expr(text) => text.len().saturating_add("(  )".len()),
+        _ => layout_prop_value_as_expression(value).len(),
     }
 }
 
@@ -3785,16 +4103,16 @@ fn rewrite_expression_bindings(
     shadowed: &HashSet<String>,
 ) -> String {
     let mut out = String::with_capacity(expr.len());
+    // Each bound value is rendered once however often it is read.
+    let mut rendered: HashMap<&str, String> = HashMap::new();
     for piece in expression_pieces(expr) {
-        match piece {
-            ExprPiece::Name(name, NameRole::Bare) if shadowed.contains(name) => out.push_str(name),
-            ExprPiece::Name(name, NameRole::Bare | NameRole::SlotRef) => match bindings.get(name) {
-                Some(value) => out.push_str(&layout_prop_value_as_expression(value)),
-                None => out.push_str(name),
-            },
-            ExprPiece::Str(text) | ExprPiece::Name(text, _) | ExprPiece::Other(text) => {
-                out.push_str(text)
-            }
+        match (piece, bound_in_expression(piece, bindings, shadowed)) {
+            (ExprPiece::Name(name, _), Some(value)) => out.push_str(
+                rendered
+                    .entry(name)
+                    .or_insert_with(|| layout_prop_value_as_expression(value)),
+            ),
+            _ => out.push_str(piece_text(piece)),
         }
     }
     out
@@ -4092,6 +4410,15 @@ fn layout_prop_value_as_expression(value: &LayoutPropValue) -> String {
         LayoutPropValue::String(s) => js_string_literal(s),
         LayoutPropValue::Expr(text) => format!("( {text} )"),
     }
+}
+
+/// `js_string_literal(value).len()`, without building it.
+fn js_string_literal_len(value: &str) -> usize {
+    let escapes = value
+        .bytes()
+        .filter(|b| matches!(b, b'\\' | b'"' | b'\n' | b'\r' | b'\t'))
+        .count();
+    value.len().saturating_add(escapes).saturating_add(2)
 }
 
 fn js_string_literal(value: &str) -> String {

@@ -193,6 +193,7 @@ fn budget(max_depth: usize, max_nodes: usize, max_components: usize) -> ResolveB
         max_depth,
         max_nodes,
         max_components,
+        ..ResolveBudget::DEFAULT
     }
 }
 
@@ -1006,6 +1007,9 @@ fn the_resolver_agrees_with_the_model_on_random_graphs() {
                         }
                         BudgetLimit::Nodes => m.nodes > limits.max_nodes as u128,
                         BudgetLimit::Components => m.components > limits.max_components,
+                        // These graphs carry a few KB of text, far below the
+                        // default byte limit (`tests/bytes.rs` tests that).
+                        BudgetLimit::Bytes => false,
                     };
                     assert!(
                         really,
