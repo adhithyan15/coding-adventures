@@ -126,6 +126,9 @@ const SMALL_DOCUMENT_FLOORS: Readonly<Record<string, number>> = {
   "code/sites/blog/CHANGELOG.md": 5,
   // Chief of Staff / Vault package changelogs below the usual floor: each must
   // keep clearing its current entry count minus one, so shrinking still fails.
+  "code/packages/elixir/chief-of-staff-channel-crypto/CHANGELOG.md": 9,
+  "code/packages/elixir/chief-of-staff-channel-epoch-activation/CHANGELOG.md": 9,
+  "code/packages/elixir/chief-of-staff-channel-store/CHANGELOG.md": 0,
   "code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md": 4,
   "code/packages/rust/chief-of-staff-agent-stdio-host/CHANGELOG.md": 3,
   "code/packages/rust/chief-of-staff-agent-stdio-protocol/CHANGELOG.md": 2,

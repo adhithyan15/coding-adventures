@@ -538,6 +538,9 @@ export const DOC_SHARD_PLANS: readonly DocShardPlan[] = [
   // appended to. Entries are [path, newestFirst].
   ...(
     [
+      ["code/packages/elixir/chief-of-staff-channel-crypto/CHANGELOG.md", true],
+      ["code/packages/elixir/chief-of-staff-channel-epoch-activation/CHANGELOG.md", false],
+      ["code/packages/elixir/chief-of-staff-channel-store/CHANGELOG.md", false],
       ["code/packages/rust/chief-of-staff-agent-broker/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-discovery/CHANGELOG.md", true],
       ["code/packages/rust/chief-of-staff-agent-manifest/CHANGELOG.md", true],
