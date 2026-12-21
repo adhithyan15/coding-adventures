@@ -55,15 +55,43 @@ of floating-point retraining. Inference uses NumPy and no JAX.
 
 ## Execute and replay
 
+Optional **CPU alias grounding** separates canonical entity identity from the
+neural reader's evidence/state predictions:
+
+```sh
+python -m synthetic_reader.app extract /private/run/student /private/note.txt /private/extraction \
+  --alias-catalog /private/corpus/catalog.json
+```
+
+Literal, case-preserving aliases identify canonical values inside already
+selected neural spans. Explicit longer phrases dominate nested shorter aliases.
+Unknown/multiple entities and ambiguous relation types are withheld. The table
+supplies allowed relation types; it preserves an allowed predicted type or uses
+the sole allowed type. It never changes span, assertion kind, polarity,
+certainty, subject or time, and never recovers a missing span. This is a hybrid
+pipeline: canonical IDs corrected by CPU are not claimed as neural accuracy.
+Alias meanings remain an unreviewed draft, and exact alias matching is not a
+general-purpose medical terminology resolver.
+
 ```sh
 python -m synthetic_reader.demo /private/corpus /private/run/student /private/demo \
-  /path/to/adj-lang-cli /path/to/adj-verify --count 4
+  /path/to/adj-lang-cli /path/to/adj-verify --count 4 --cpu-aliases
 ```
 
 The first held-out notes are selected before inference. Actual compact-model
 predictions enter the native CPU engine with the twelve existing unconfirmed
 review cards installed as two candidate CAS assets. Failed predictions and
 abstentions are preserved, never replaced with reference interpretations. Cases
+bind raw model completions, the separately content-addressed alias table and
+every normalization change/withholding. CPU normalization replays from saved raw
+output without neural inference; changing that table does not retrain weights.
+The demo explicitly checks that upstream alias recomputation. Generic
+`pointer.cli replay` and its cold replay check only the saved final
+interpretation-to-ADJ stage; they do not independently revalidate auxiliary
+alias objects. Inference loads the exact installed CAS reader, so a later
+replacement of the original checkpoint path cannot change its identity.
+The table cannot repair an incorrectly interpreted negation, subject or time.
+Cases
 retain compiler records, proofs and exact replay. Fresh Linux socket-denied
 replay must load no neural runtime. Some notes trigger only workflow
 clarification/source-gap rules, not medication flags. The separately run
@@ -81,9 +109,22 @@ meanings are declared supervision within this catalog, not global resolution of
 ambiguous clinical abbreviations. Clinical validity and Mac latency remain
 unmeasured. The earlier richer 32-example bank remains separate and untrained.
 
+Raw and hybrid evaluation are always reported separately. The initial raw
+256-note test was observed before alias grounding was added. A prospective
+512-note set with four new realization families was frozen before implementing
+the normalizer; it shares known aliases/phrase components and remains synthetic,
+not clinical or independent human-adjudicated gold. All rows/predictions are
+retained. The normalizer accepts no reference labels.
+
+```sh
+python -m synthetic_reader.evaluate /private/run/student /private/prospective.jsonl \
+  /private/corpus/catalog.json /private/evaluation --label 'prospective synthetic evaluation'
+```
+
 ```sh
 python -m unittest synthetic_reader.test_data
 python -m unittest synthetic_reader.test_training
+python -m unittest synthetic_reader.test_normalization
 ruff check synthetic_reader
 ```
 

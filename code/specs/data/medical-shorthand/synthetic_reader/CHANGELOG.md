@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Add optional explicit CPU literal-alias grounding, separately content-addressed
+  from weights/rules, retaining raw completions, exact matched-byte evidence and
+  every changed/withheld identity. Preserve neural scope/state/spans, withhold
+  unknown/ambiguous entities, and replay grounding without model inference.
+- Keep raw neural and hybrid scores separate; freeze a prospective four-family
+  synthetic set after observing the earlier raw test and before implementing
+  the normalizer. Publish all results without clinical-accuracy claims.
+
 - Refine training-only plain shorthand after recorded development failures;
   retain byte-identical dev/test files, earlier checkpoints and all diagnostics.
   Add validated local checkpoint continuation with parent hashes and a fresh

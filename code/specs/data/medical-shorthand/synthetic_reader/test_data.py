@@ -106,7 +106,7 @@ class AppTests(unittest.TestCase):
             root = Path(directory)
             for name in ("core.py", "runtime.py"):
                 shutil.copyfile(base / name, root / name)
-            for package, names in (("synthetic_reader", ("__init__.py", "data.py", "app.py", "train.py", "demo.py", "catalog.json")),
+            for package, names in (("synthetic_reader", ("__init__.py", "data.py", "app.py", "train.py", "demo.py", "catalog.json", "normalization.py", "evaluate.py")),
                                    ("pointer", ("__init__.py", "contract.py", "dataset.py", "clinical_specs.py", "network.py", "experiment.py", "warmstart.py", "repair.py", "model_assets.py"))):
                 (root / package).mkdir()
                 for name in names:

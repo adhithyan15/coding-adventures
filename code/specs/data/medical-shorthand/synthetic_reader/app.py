@@ -18,7 +18,7 @@ from . import data
 def code_identity():
     here = Path(__file__).parent
     own = {name: core.digest(read(here / name)) for name in
-           ("__init__.py", "data.py", "app.py", "train.py", "demo.py", "catalog.json")}
+           ("__init__.py", "data.py", "app.py", "train.py", "demo.py", "catalog.json", "normalization.py", "evaluate.py")}
     # Hash selected pointer sources without importing the numeric adapter.
     pointer_names = ("contract.py", "dataset.py", "clinical_specs.py", "network.py", "experiment.py",
                      "warmstart.py", "repair.py", "model_assets.py")
@@ -146,6 +146,7 @@ def main():
     extract.add_argument("student", type=Path)
     extract.add_argument("note", type=Path)
     extract.add_argument("output", type=Path)
+    extract.add_argument("--alias-catalog", type=Path)
     args = vars(parser.parse_args())
     command = args.pop("command")
     if command == "generate":
@@ -157,12 +158,20 @@ def main():
         p, config, vocabulary, manifest = load_student(args["student"])
         source = bounded_read(args["note"], config.context)
         completion, withheld = predict(p, config, vocabulary, source, manifest["training"]["selected_threshold"])
+        raw_completion = completion
+        extra = {}
+        if args["alias_catalog"] is not None:
+            from .normalization import make_table, normalize
+            table = make_table(json.loads(bounded_read(args["alias_catalog"], 65536)))
+            completion, grounding = normalize(source, raw_completion, table)
+            extra = {"alias-table.json": core.canonical(table), "normalization.json": core.canonical(grounding)}
         check_loaded_code()
         args["output"].mkdir(parents=True, exist_ok=False, mode=0o700)
         result = {"weights_sha256": manifest["weights_sha256"], "withheld": withheld,
                   "validated": core.validate(source, completion)}
         write_files(args["output"], {"note.txt": source, "completion.json": core.canonical(completion),
-                                    "report.json": core.canonical(result)})
+                                    "raw-completion.json": core.canonical(raw_completion),
+                                    "report.json": core.canonical(result), **extra})
     print(json.dumps(result), flush=True)
 
 
