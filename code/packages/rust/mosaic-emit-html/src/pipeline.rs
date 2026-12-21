@@ -395,7 +395,13 @@ fn build_html_project_files(
     let component_name = &interface.component;
     ProjectFiles {
         index_html: build_index_html(component_name, fragment),
-        main_js: build_main_js(component_name, &interface.slots, &interface.emits, slot_values),
+        main_js: build_main_js(
+            component_name,
+            fragment,
+            &interface.slots,
+            &interface.emits,
+            slot_values,
+        ),
         readme: build_html_readme(component_name),
     }
 }
@@ -439,20 +445,105 @@ fn build_index_html(component_name: &str, fragment: &str) -> String {
     shell
 }
 
+/// Build the project's `main.js` runtime.
+///
+/// The runtime's template is the emitted `fragment` itself, embedded as a
+/// JSON string, never read back from the page with `root.innerHTML`. That
+/// distinction is a security boundary (#22266): the emitter escapes an
+/// authored `{` as `&#123;` so that literal text cannot spell a `{{slot}}`
+/// or `{{{surface}}}` placeholder, but a browser decodes `&#123;` while
+/// parsing and serialises it back as a plain `{`. A template recovered from
+/// the DOM therefore turned the literal `"{{{title}}}"` into a raw-HTML
+/// placeholder for the `title` slot. Kept as a string, the entities stay
+/// entities until the rendered result is assigned to `innerHTML`, where they
+/// display as ordinary braces.
 fn build_main_js(
     component_name: &str,
+    fragment: &str,
     slots: &[SlotDecl],
     emits: &[EmitDecl],
     slot_values: &HashMap<String, String>,
 ) -> String {
     let component_name_json = serde_json::to_string(component_name).unwrap();
-    let fallback_props_json = build_fallback_props_json(slots, slot_values);
+    let template_json = js_safe_json(&serde_json::to_string(fragment).unwrap());
+    let fallback_props_json = js_safe_json(&build_fallback_props_json(slots, slot_values));
     let emit_payloads_json = build_emit_payloads_json(emits);
-    HTML_RUNTIME_TEMPLATE
-        .replace("__BANNER_JS__", BANNER_JS)
-        .replace("__COMPONENT_NAME_JSON__", &component_name_json)
-        .replace("__FALLBACK_PROPS_JSON__", &fallback_props_json)
-        .replace("__EMIT_PAYLOADS_JSON__", &emit_payloads_json)
+    fill_placeholders_once(
+        HTML_RUNTIME_TEMPLATE,
+        &[
+            ("__BANNER_JS__", BANNER_JS),
+            ("__COMPONENT_NAME_JSON__", &component_name_json),
+            ("__FALLBACK_PROPS_JSON__", &fallback_props_json),
+            ("__EMIT_PAYLOADS_JSON__", &emit_payloads_json),
+            ("__TEMPLATE_JSON__", &template_json),
+        ],
+    )
+}
+
+/// Substitute every `__NAME__` placeholder of `template` in ONE left-to-right
+/// pass, never rescanning a substituted value.
+///
+/// Why not `.replace(a).replace(b)…`? A chain rescans its own output, so a
+/// value spliced in by an early step is searched by every later step. Story
+/// fixtures reach `__FALLBACK_PROPS_JSON__` verbatim; a fixture spelled
+/// `"__TEMPLATE_JSON__"` would then have the whole quoted template JSON
+/// spliced *inside* its own string literal, closing it — code injection into
+/// `main.js` (CWE-74, #22266). Here a value is copied once and the scan
+/// resumes after it, so placeholder text inside a value stays text.
+///
+/// | position in `template`            | action                    |
+/// |-----------------------------------|---------------------------|
+/// | starts with a listed placeholder  | append its value, skip it |
+/// | anything else                     | append the character      |
+fn fill_placeholders_once(template: &str, values: &[(&str, &str)]) -> String {
+    let mut out = String::with_capacity(template.len());
+    let mut rest = template;
+    while !rest.is_empty() {
+        // Placeholders all start with `__`; jump straight to the next one.
+        let Some(at) = rest.find("__") else {
+            out.push_str(rest);
+            break;
+        };
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        match values.iter().find(|(name, _)| rest.starts_with(name)) {
+            Some((name, value)) => {
+                out.push_str(value);
+                rest = &rest[name.len()..];
+            }
+            None => {
+                // Not a placeholder: keep one `_` and look again from the next
+                // byte, so `___NAME__` still finds the placeholder at offset 1.
+                out.push('_');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out
+}
+
+/// Make serialised JSON safe to place in JavaScript source that might one day
+/// sit inside an HTML `<script>` element.
+///
+/// `serde_json` already escapes `"`, `\` and control characters, which is
+/// enough for a separate `.js` file. Escaping `<`, `>` and `&` as `\u003c`,
+/// `\u003e`, `\u0026` also keeps `</script>` and `<!--` out of the source
+/// text, and U+2028/U+2029 are escaped for pre-ES2019 parsers. In serialised
+/// JSON these characters can occur only inside a string, where a `\uXXXX`
+/// escape denotes the same character, so the value parses back unchanged.
+fn js_safe_json(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    for ch in json.chars() {
+        match ch {
+            '<' => out.push_str("\\u003c"),
+            '>' => out.push_str("\\u003e"),
+            '&' => out.push_str("\\u0026"),
+            '\u{2028}' => out.push_str("\\u2028"),
+            '\u{2029}' => out.push_str("\\u2029"),
+            other => out.push(other),
+        }
+    }
+    out
 }
 
 fn build_fallback_props_json(
@@ -613,7 +704,11 @@ if (root === null) {
   throw new Error(`Mosaic HTML root not found for ${componentName}`);
 }
 
-const template = root.innerHTML;
+// The authored template, embedded by the emitter. It is deliberately not
+// `root.innerHTML`: parsing and re-serialising the page decodes the `&#123;`
+// and `&#125;` the emitter wrote for authored braces, which would let literal
+// text become a live placeholder (#22266).
+const template = __TEMPLATE_JSON__;
 let props = { ...fallbackProps };
 
 root.addEventListener("click", event => {
@@ -1236,7 +1331,12 @@ function renderIfs(source, context) {
       const markerIndex = body.indexOf(marker);
       const thenBody = markerIndex >= 0 ? body.slice(0, markerIndex) : body;
       const elseBody = markerIndex >= 0 ? body.slice(markerIndex + marker.length) : "";
-      return renderTemplate(evaluateCondition(whenExpr, context) ? thenBody : elseBody, context);
+      // The emitter entity-escapes `when` like any attribute value (#22266),
+      // so decode it before evaluating: `title == &quot;a&quot;` must compare
+      // against the string "a". evaluateCondition only reads terms; it never
+      // evaluates code, so decoded quotes cannot execute anything.
+      const condition = unescapeAttribute(whenExpr);
+      return renderTemplate(evaluateCondition(condition, context) ? thenBody : elseBody, context);
     },
   );
 }
@@ -3688,9 +3788,9 @@ fn emit_host_draggable(
     let pad = " ".repeat(indent);
     let mut attrs = String::new();
 
-    append_drag_value(&mut attrs, node, "drag-key", "data-mosaic-drag-key");
-    append_drag_value(&mut attrs, node, "drag-kind", "data-mosaic-drag-kind");
-    append_drag_value(&mut attrs, node, "drag-label", "data-mosaic-drag-label");
+    append_drag_value(&mut attrs, node, "drag-key", "data-mosaic-drag-key")?;
+    append_drag_value(&mut attrs, node, "drag-kind", "data-mosaic-drag-kind")?;
+    append_drag_value(&mut attrs, node, "drag-label", "data-mosaic-drag-label")?;
     append_drag_flag(
         &mut attrs,
         node,
@@ -3745,7 +3845,7 @@ fn emit_host_drop_target(
     let pad = " ".repeat(indent);
     let mut attrs = String::new();
 
-    append_drag_value(&mut attrs, node, "drop-key", "data-mosaic-drop-key");
+    append_drag_value(&mut attrs, node, "drop-key", "data-mosaic-drop-key")?;
     append_drag_flag(
         &mut attrs,
         node,
@@ -3773,7 +3873,12 @@ fn emit_host_drop_target(
 /// `{{mustache}}` the template pass fills in. Anything else is skipped rather
 /// than guessed at — see `emit_host_drop_target`'s callers for why an empty key
 /// is not a safe default.
-fn append_drag_value(attrs: &mut String, node: &LayoutNode, prop: &str, attr: &str) {
+fn append_drag_value(
+    attrs: &mut String,
+    node: &LayoutNode,
+    prop: &str,
+    attr: &str,
+) -> Result<(), PipelineEmitError> {
     match find_prop(node, prop) {
         Some(LayoutPropValue::String(lit)) => {
             write!(attrs, " {attr}=\"{}\"", escape_html_attr(lit)).unwrap();
@@ -3791,31 +3896,49 @@ fn append_drag_value(attrs: &mut String, node: &LayoutNode, prop: &str, attr: &s
         // rendered as a mustache over the same binding. Index access (`col[1]`) becomes
         // the dotted path (`col.1`) the runtime's `readPath` understands.
         Some(LayoutPropValue::Expr(text)) => {
-            let path = expr_to_mustache_path(text);
+            let path = expr_to_mustache_path(text, prop)?;
             write!(attrs, " {attr}=\"{{{{{path}}}}}\"").unwrap();
         }
         _ => {}
     }
+    Ok(())
 }
 
 /// Turn a simple index/field expression into the dotted path this backend's template
 /// engine resolves: `col[1]` → `col.1`, `card[2]` → `card.2`, `a.b` → `a.b`.
 ///
-/// Deliberately narrow. Anything with an operator in it is not a path and is passed
-/// through unchanged, which the template engine will fail to resolve — visibly empty
-/// rather than silently wrong.
-fn expr_to_mustache_path(text: &str) -> String {
-    if let Some(path) = mustache_path(strip_outer_parens(text.trim())) {
-        return path;
+/// Anything that is not a data path is REFUSED. This used to strip the
+/// whitespace and pass the rest through "unchanged, which the template engine will
+/// fail to resolve". But an expression may contain string literals (UI29 §3.3), and
+/// "unchanged" put them, unescaped, inside `{{…}}` in a quoted attribute. So
+/// `cx: ( a == "{{{secret}}}" )` forged a raw-HTML placeholder, and a `"` in the
+/// literal ended the attribute (CWE-1336, CWE-83; #22266). The output now contains
+/// only characters [`mustache_path`] admits, `[A-Za-z0-9_.]`, so neither is possible.
+///
+/// | expression          | result                     |
+/// |---------------------|----------------------------|
+/// | `( col[1] )`        | `Ok("col.1")`              |
+/// | `a.b`               | `Ok("a.b")`                |
+/// | `a + b`, `"x" == y` | `Err(InvalidPropValue(…))` |
+fn expr_to_mustache_path(text: &str, prop: &str) -> Result<String, PipelineEmitError> {
+    mustache_path(strip_outer_parens(text.trim())).ok_or_else(|| {
+        PipelineEmitError::InvalidPropValue(format!(
+            "`{prop}:` must be a slot, a number or a data path such as `row.x` or `col[1]`; \
+             the HTML backend cannot bind the expression {:?} here",
+            truncate_for_diagnostic(text)
+        ))
+    })
+}
+
+/// At most 80 characters of author text for an error message. The value is
+/// shown with `{:?}`, so control characters and quotes are escaped and a hostile
+/// expression cannot forge extra diagnostic lines (CWE-117).
+fn truncate_for_diagnostic(text: &str) -> String {
+    const LIMIT: usize = 80;
+    match text.char_indices().nth(LIMIT) {
+        Some((cut, _)) => format!("{}…", &text[..cut]),
+        None => text.to_string(),
     }
-    let cleaned: String = text
-        .chars()
-        .filter(|c| !c.is_whitespace())
-        .collect::<String>()
-        .trim_start_matches('(')
-        .trim_end_matches(')')
-        .to_string();
-    cleaned.replace("][", ".").replace('[', ".").replace(']', "")
 }
 
 /// Write a boolean drag prop. `false` is omitted rather than written out, so the
@@ -3836,9 +3959,10 @@ fn path_coordinate_html(node: &LayoutNode, prop_name: &str) -> Result<String, Pi
     match find_prop(node, prop_name) {
         Some(LayoutPropValue::Number(value)) if value.is_finite() => Ok(value.to_string()),
         Some(LayoutPropValue::SlotRef(slot)) => Ok(format!("{{{{{}}}}}", camel(slot))),
-        Some(LayoutPropValue::Expr(expression)) => {
-            Ok(format!("{{{{{}}}}}", expr_to_mustache_path(expression)))
-        }
+        Some(LayoutPropValue::Expr(expression)) => Ok(format!(
+            "{{{{{}}}}}",
+            expr_to_mustache_path(expression, prop_name)?
+        )),
         Some(LayoutPropValue::Number(_)) => Err(PipelineEmitError::UnknownPrimitive(format!(
             "Path prop `{prop_name}:` must be a finite number"
         ))),
@@ -4570,6 +4694,10 @@ fn escape_html_text(s: &str) -> String {
             '>' => out.push_str("&gt;"),
             '"' => out.push_str("&quot;"),
             '\'' => out.push_str("&#39;"),
+            // Braces are the runtime template's own syntax: an authored
+            // `{{{x}}}` must stay text, never become a placeholder (#22266).
+            '{' => out.push_str("&#123;"),
+            '}' => out.push_str("&#125;"),
             other => out.push(other),
         }
     }
@@ -4589,6 +4717,15 @@ fn escape_html_attr(s: &str) -> String {
             '&' => out.push_str("&amp;"),
             '"' => out.push_str("&quot;"),
             '<' => out.push_str("&lt;"),
+            // Every emitted attribute is double-quoted, so `'` cannot close
+            // one today; escaping it keeps that true if a quote style changes.
+            '\'' => out.push_str("&#39;"),
+            // `>` so a value placed in a `<!-- mosaic-if when="…" -->`
+            // marker cannot close the comment with `-->`; braces for the
+            // same reason as in `escape_html_text` (#22266).
+            '>' => out.push_str("&gt;"),
+            '{' => out.push_str("&#123;"),
+            '}' => out.push_str("&#125;"),
             other => out.push(other),
         }
     }
@@ -9214,5 +9351,269 @@ mod css_value_parsing_tests {
         assert_eq!(css_value(style, "border-width"), Some("2px"));
         assert_eq!(css_value(style, "missing"), None);
         assert_eq!(css_value("", "background"), None);
+    }
+}
+
+// =====================================================================
+// #22266 — the template-injection bricks, each tested on its own.
+//
+// `tests/hostile_literals.rs` attacks the whole emitter through its public
+// entry point. These tests pin each helper's contract directly, so a
+// regression names the brick that broke rather than "some output changed".
+// =====================================================================
+#[cfg(test)]
+mod template_injection_bricks {
+    use super::*;
+
+    /// Every character an escaper must neutralise, plus neighbours that
+    /// must pass through untouched.
+    fn every_char_of_interest() -> Vec<char> {
+        let mut chars: Vec<char> = (0u8..=0x7f).map(char::from).collect();
+        chars.extend([
+            '\u{a0}',
+            '\u{2028}',
+            '\u{2029}',
+            '\u{202e}',
+            '\u{feff}',
+            '\u{1f980}',
+        ]);
+        chars
+    }
+
+    /// The only `&…;` sequences an escaper may produce.
+    const ENTITIES: &[&str] = &[
+        "&amp;", "&lt;", "&gt;", "&quot;", "&#39;", "&#123;", "&#125;",
+    ];
+
+    /// True if every `&` in `s` starts one of [`ENTITIES`].
+    fn ampersands_are_entities(s: &str) -> bool {
+        s.match_indices('&')
+            .all(|(at, _)| ENTITIES.iter().any(|e| s[at..].starts_with(e)))
+    }
+
+    /// Undo [`ENTITIES`] in one pass. `&amp;` is not decoded twice.
+    fn decode(s: &str) -> String {
+        let mut out = String::new();
+        let mut rest = s;
+        while let Some(at) = rest.find('&') {
+            out.push_str(&rest[..at]);
+            let entity = ENTITIES
+                .iter()
+                .find(|e| rest[at..].starts_with(*e))
+                .expect("known entity");
+            out.push_str(match *entity {
+                "&amp;" => "&",
+                "&lt;" => "<",
+                "&gt;" => ">",
+                "&quot;" => "\"",
+                "&#39;" => "'",
+                "&#123;" => "{",
+                _ => "}",
+            });
+            rest = &rest[at + entity.len()..];
+        }
+        out.push_str(rest);
+        out
+    }
+
+    #[test]
+    fn both_escapers_leave_no_markup_or_template_character_raw() {
+        // For every single character and every pair, so a two-character
+        // sequence such as `{{` or `-->` cannot slip between rules.
+        let chars = every_char_of_interest();
+        for a in &chars {
+            for b in &chars {
+                let input: String = [*a, *b].iter().collect();
+                for (name, escaped) in [
+                    ("text", escape_html_text(&input)),
+                    ("attr", escape_html_attr(&input)),
+                ] {
+                    for forbidden in ['<', '>', '"', '\'', '{', '}'] {
+                        assert!(
+                            !escaped.contains(forbidden),
+                            "{name}({input:?}) = {escaped:?}"
+                        );
+                    }
+                    assert!(
+                        ampersands_are_entities(&escaped),
+                        "{name}({input:?}) = {escaped:?}"
+                    );
+                    assert_eq!(decode(&escaped), input, "{name} must be lossless");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn placeholders_are_filled_in_one_pass() {
+        let values = [("__A__", "a-value"), ("__B__", "b-value")];
+        assert_eq!(fill_placeholders_once("", &values), "");
+        assert_eq!(
+            fill_placeholders_once("no placeholders", &values),
+            "no placeholders"
+        );
+        assert_eq!(
+            fill_placeholders_once("x=__A__;y=__B__", &values),
+            "x=a-value;y=b-value"
+        );
+        assert_eq!(
+            fill_placeholders_once("__A____B__", &values),
+            "a-valueb-value"
+        );
+        assert_eq!(fill_placeholders_once("___A__", &values), "_a-value");
+        assert_eq!(fill_placeholders_once("__C__ __", &values), "__C__ __");
+        assert_eq!(fill_placeholders_once("a_b__", &values), "a_b__");
+        assert_eq!(
+            fill_placeholders_once("__A__ __A__", &values),
+            "a-value a-value"
+        );
+        // The property a chained `.replace` lacks: a value that spells a
+        // placeholder is copied verbatim and never scanned again.
+        let hostile = [("__A__", "\"__B__\""), ("__B__", "\"<injected>\"")];
+        assert_eq!(
+            fill_placeholders_once("__A__ __B__", &hostile),
+            "\"__B__\" \"<injected>\""
+        );
+        // Multi-byte text around and inside values stays intact.
+        let unicode = [("__A__", "\u{1f980}__B__")];
+        assert_eq!(
+            fill_placeholders_once("é__A__é", &unicode),
+            "é\u{1f980}__B__é"
+        );
+    }
+
+    #[test]
+    fn js_safe_json_round_trips_and_hides_html_and_line_terminators() {
+        let tricky: Vec<String> = every_char_of_interest()
+            .into_iter()
+            .map(String::from)
+            .chain(
+                [
+                    "</script>",
+                    "<!--",
+                    "-->",
+                    "&amp;",
+                    "\u{2028}\u{2029}",
+                    "\\u003c",
+                ]
+                .map(String::from),
+            )
+            .collect();
+        for value in tricky {
+            let json = js_safe_json(&serde_json::to_string(&value).unwrap());
+            for forbidden in ['<', '>', '&', '\u{2028}', '\u{2029}'] {
+                assert!(!json.contains(forbidden), "{value:?} -> {json}");
+            }
+            let back: String = serde_json::from_str(&json).unwrap();
+            assert_eq!(back, value);
+        }
+        // Objects too: the fallback props are a JSON object.
+        let object = serde_json::json!({"a<b": ["</script>", {"&": "\u{2028}"}]});
+        let json = js_safe_json(&serde_json::to_string_pretty(&object).unwrap());
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&json).unwrap(),
+            object
+        );
+    }
+
+    #[test]
+    fn only_data_paths_become_attribute_placeholders() {
+        assert_eq!(expr_to_mustache_path("( col[1] )", "cx").unwrap(), "col.1");
+        assert_eq!(expr_to_mustache_path("row . x", "cx").unwrap(), "row.x");
+        for refused in [
+            "( a == \"{{{secret}}}\" )",
+            "( \"x\" )",
+            "( a + b )",
+            "( row[i] )",
+            "( a\" onclick=\"pwn() )",
+            "",
+        ] {
+            let err = expr_to_mustache_path(refused, "cx").unwrap_err();
+            assert!(
+                matches!(err, PipelineEmitError::InvalidPropValue(_)),
+                "{refused:?}"
+            );
+        }
+        // The diagnostic quotes the author's text with `{:?}`, so a newline
+        // cannot start a forged line in a build log (CWE-117).
+        let err = expr_to_mustache_path("a\nERROR: forged", "cx")
+            .unwrap_err()
+            .to_string();
+        assert!(!err.contains('\n'), "{err}");
+        assert!(err.contains("\\n"), "{err}");
+        // And it is bounded however long the expression is.
+        let long = "x".repeat(10_000);
+        let err = expr_to_mustache_path(&format!("{long} +"), "cx")
+            .unwrap_err()
+            .to_string();
+        assert!(err.len() < 400, "{} bytes", err.len());
+    }
+
+    #[test]
+    fn truncation_respects_character_boundaries() {
+        assert_eq!(truncate_for_diagnostic("short"), "short");
+        let exactly = "y".repeat(80);
+        assert_eq!(truncate_for_diagnostic(&exactly), exactly);
+        let crabs = "\u{1f980}".repeat(81);
+        let cut = truncate_for_diagnostic(&crabs);
+        assert_eq!(cut.chars().count(), 81, "80 characters and an ellipsis");
+        assert!(cut.ends_with('…'));
+    }
+
+    #[test]
+    fn the_runtime_takes_its_template_from_the_emitter_not_the_dom() {
+        // Reading `root.innerHTML` back would decode `&#123;` to `{` and
+        // turn escaped literals into live placeholders (#22266).
+        assert!(HTML_RUNTIME_TEMPLATE.contains("\nconst template = __TEMPLATE_JSON__;\n"));
+        assert!(!HTML_RUNTIME_TEMPLATE.contains("= root.innerHTML;"));
+        assert_eq!(
+            HTML_RUNTIME_TEMPLATE.matches("__TEMPLATE_JSON__").count(),
+            1
+        );
+    }
+
+    #[test]
+    fn the_runtime_decodes_a_when_marker_before_evaluating_it() {
+        let render_ifs =
+            &HTML_RUNTIME_TEMPLATE[HTML_RUNTIME_TEMPLATE.find("function renderIfs(").unwrap()..];
+        let render_ifs = &render_ifs[..render_ifs.find("\n}\n").unwrap()];
+        let decode = render_ifs
+            .find("const condition = unescapeAttribute(whenExpr);")
+            .expect("decode");
+        let evaluate = render_ifs
+            .find("evaluateCondition(condition, context)")
+            .expect("evaluate");
+        assert!(decode < evaluate, "{render_ifs}");
+        // `unescapeAttribute` must decode `&amp;` LAST, or `&amp;quot;` (an
+        // authored `&quot;`) would decode twice into `"`.
+        let unescape = &HTML_RUNTIME_TEMPLATE[HTML_RUNTIME_TEMPLATE
+            .find("function unescapeAttribute(")
+            .unwrap()..];
+        let unescape = &unescape[..unescape.find("\n}\n").unwrap()];
+        let amp = unescape.find("\"&amp;\"").expect("decodes &amp;");
+        for other in ["&#123;", "&#125;", "&quot;", "&#39;", "&lt;", "&gt;"] {
+            let at = unescape
+                .find(&format!("\"{other}\""))
+                .unwrap_or_else(|| panic!("decodes {other}"));
+            assert!(at < amp, "{other} must be decoded before &amp;");
+        }
+    }
+
+    #[test]
+    fn a_drag_key_expression_that_is_not_a_path_is_refused() {
+        let node = LayoutNode {
+            tag: "HostDraggable".to_string(),
+            part_name: None,
+            props: vec![moslayout_compiler::LayoutProp {
+                name: "drag-key".to_string(),
+                value: LayoutPropValue::Expr("( a == \"{{{secret}}}\" )".to_string()),
+            }],
+            children: Vec::new(),
+        };
+        let mut attrs = String::new();
+        let err =
+            append_drag_value(&mut attrs, &node, "drag-key", "data-mosaic-drag-key").unwrap_err();
+        assert!(matches!(err, PipelineEmitError::InvalidPropValue(_)));
+        assert!(attrs.is_empty(), "nothing is written for a refused value");
     }
 }
