@@ -18,3 +18,9 @@ locations in a dependent command.
 The same rule covers generated lesson shards: a guessed filename glob missed
 the tool's truncated filename and stopped a read-only follow-up. Use the exact
 returned path, then rerun the inspections that never executed.
+
+During D21h's independent design review, a truncated diff-stat filename was
+mistaken for the full lesson path. Its missing-file read prevented the chained
+remaining contract reads from running. Discover exact changed names with
+`git diff --name-only` before opening them, and rerun every skipped inspection;
+a failed first read is not evidence that later chained reads completed.
