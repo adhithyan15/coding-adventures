@@ -1250,8 +1250,13 @@ def test_walks_outside(tmp_path):
         pass
     else:
         raise AssertionError("a missing path did not raise")
-    # On POSIX a backslash is part of a name, not a separator.
-    if os.sep == "/":
+    # On POSIX a backslash is part of a name, not a separator; on Cygwin
+    # and MSYS such a name refuses.
+    with_backslash = os.path.join(str(tmp_path), "x\\y")
+    if sys.platform in ("cygwin", "msys"):
+        assert not gitexec._walks_outside(with_backslash, inside)
+
+    if os.sep == "/" and sys.platform not in ("cygwin", "msys"):
         odd = tmp_path / "a\\b"
         program = _fake_git(odd)
         assert gitexec._walks_outside(str(program), inside)

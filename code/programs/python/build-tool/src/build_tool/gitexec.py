@@ -393,6 +393,11 @@ def _walks_outside(path: str, inside) -> bool:
             # resolved holds no symlinks, so its parent is the real one.
             resolved = os.path.dirname(resolved)
             continue
+        # Cygwin and MSYS are POSIX layers whose path layer still treats a
+        # backslash as a separator: such a name would cross directories the
+        # walk never checks, so it refuses.
+        if "\\" in name and sys.platform in ("cygwin", "msys"):
+            return False
         if inside(resolved):
             return False
         candidate = os.path.join(resolved, name)
