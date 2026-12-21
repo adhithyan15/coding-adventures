@@ -15,12 +15,35 @@ set -u
 umask 077
 HERE=$(cd "$(dirname "$0")" && pwd)
 
+# Is $1 a directory that belongs to us and that nobody else can write?  Portable (no GNU find
+# `-perm /mode`, which fails open where find lacks it): the owner and the mode come from
+# `ls -ldn`, and anything that cannot be parsed is a refusal, never an acceptance.
+private_dir() (
+  # A subshell, so that `set -f` (no globbing of the unquoted `set -- $line`) does not leak.
+  set -f
+  line=$(ls -ldn -- "$1" 2>/dev/null) || exit 1
+  # shellcheck disable=SC2086
+  set -- $line
+  [ $# -ge 4 ] || exit 1
+  mode=$1
+  uid=$3
+  # No trailing `+` (a POSIX ACL can grant others write): only a plain mode, or the SELinux `.` / `@`.
+  printf '%s\n' "$mode" | grep -Eq '^d[-rwxsStT]{9}[.@]?$' || exit 1
+  printf '%s\n' "$uid" | grep -Eq '^[0-9]+$' || exit 1
+  me=$(id -u 2>/dev/null) || exit 1
+  printf '%s\n' "$me" | grep -Eq '^[0-9]+$' || exit 1
+  [ "$uid" = "$me" ] || exit 1
+  [ "$(printf '%s' "$mode" | cut -c6)" = - ] || exit 1
+  [ "$(printf '%s' "$mode" | cut -c9)" = - ] || exit 1
+  exit 0
+)
+
 # The work directory: a fresh private mktemp -d by default.  A directory passed in is refused
 # unless it is ours, not a symlink and not group/other-writable.
 if [ $# -ge 1 ]; then
   W=$1
   mkdir -p -- "$W" || exit 1
-  if [ -L "$W" ] || [ ! -d "$W" ] || [ ! -O "$W" ] || [ -n "$(find "$W" -maxdepth 0 -perm /022 2>/dev/null)" ]; then
+  if [ -L "$W" ] || [ ! -d "$W" ] || ! private_dir "$W"; then
     echo "votes.sh: refusing $W: it must be a directory we own, not a symlink, and not group/other-writable" >&2
     exit 2
   fi
@@ -124,6 +147,8 @@ equiv_detail() { # log -> matched=N unproven=0
 
 vote_design() {
   n=$1
+  # Reset per design: a failed generic stat must not leave the previous design's count behind.
+  gcomb=0
   load_vars "$n"
   d="$W/$n"
   v="$d/$TOP.v"
@@ -227,4 +252,5 @@ for n in $(cat "$W/entries.txt"); do
   vote_design "$n"
 done
 
-run record --work "$W"
+# The records always go next to this script, whatever the caller's current directory is.
+run record --work "$W" --results "$HERE/results"

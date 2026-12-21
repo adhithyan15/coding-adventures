@@ -145,19 +145,27 @@ pub fn tokens(detail: &str) -> Result<BTreeMap<String, String>, String> {
 /// The transistor model counts an inverter as half a gate, where a library cell for it is a
 /// full NAND2-sized cell, and ignores buffering, clock tree and filler: it is a **model of
 /// logic area, not a layout**.
-pub fn ge_cmos(t: u64, f: u64) -> u64 {
-    (3 * t + 80 * f + 6) / 12
+///
+/// `None` when the arithmetic overflows `u64`: `t` comes from a record on disk, which may have
+/// been tampered with, and a tampered receipt must give an error, not a panic.
+pub fn ge_cmos(t: u64, f: u64) -> Option<u64> {
+    let n = t.checked_mul(3)?.checked_add(f.checked_mul(80)?)?;
+    Some(n.checked_add(6)? / 12)
 }
 
 /// Cell area implied by [`ge_cmos`] at 3.75 um2 per gate-equivalent, in um2 (rounded).
-pub fn um2_cmos(t: u64, f: u64) -> u64 {
-    ((3 * t + 80 * f) * 5 + 8) / 16
+/// `None` on overflow, as for [`ge_cmos`].
+pub fn um2_cmos(t: u64, f: u64) -> Option<u64> {
+    let n = t.checked_mul(3)?.checked_add(f.checked_mul(80)?)?;
+    Some(n.checked_mul(5)?.checked_add(8)? / 16)
 }
 
 /// Spec section 6.4's own rule of thumb applied to a measured count: **5.5 GE per flip-flop
 /// and 2 GE per combinational cell**, rounded.
-pub fn ge_spec6(flops: u64, comb: u64) -> u64 {
-    (11 * flops + 4 * comb).div_ceil(2)
+/// `None` on overflow, as for [`ge_cmos`].
+pub fn ge_spec6(flops: u64, comb: u64) -> Option<u64> {
+    let n = flops.checked_mul(11)?.checked_add(comb.checked_mul(4)?)?;
+    Some(n / 2 + n % 2)
 }
 
 // ------------------------------------------------------------------ rendering ---
@@ -283,6 +291,23 @@ fn eq(m: &BTreeMap<String, String>, k: &str, want: u64, p: &mut Vec<String>) {
     }
 }
 
+/// Require `m[k] == want`, where `want` is a derived figure that may have overflowed.
+fn eq_derived(m: &BTreeMap<String, String>, k: &str, want: Option<u64>, p: &mut Vec<String>) {
+    match want {
+        Some(w) => eq(m, k, w, p),
+        None => p.push(format!("{k} cannot be derived: the counts overflow")),
+    }
+}
+
+/// A sum of two counts read from a record, or a problem if it overflows.
+fn sum(a: u64, b: u64, what: &str, p: &mut Vec<String>) -> Option<u64> {
+    let s = a.checked_add(b);
+    if s.is_none() {
+        p.push(format!("{what} overflows"));
+    }
+    s
+}
+
 /// Every problem with one vote's detail against what the netlist fixes.  `generic_comb` is the
 /// combinational cell count of the generic flow, for the cross-vote figure of `yosys_stat_cmos`.
 fn vote_problems(b: &Built, v: &Vote, generic_comb: Option<u64>) -> Vec<String> {
@@ -308,13 +333,18 @@ fn vote_problems(b: &Built, v: &Vote, generic_comb: Option<u64>) -> Vec<String> 
         "yosys_stat_generic" => {
             eq(&m, "flops", flops, &mut p);
             match (num(&m, "cells"), num(&m, "comb")) {
-                (Ok(c), Ok(k)) if c == k + flops => {
-                    // Yosys can only merge and split HNL cells, never invent a design twice the size.
-                    if c > 2 * (f.cells as u64 + flops) {
-                        p.push(format!("cells={c} is implausibly large"));
+                (Ok(c), Ok(k)) => match sum(k, flops, "comb + flops", &mut p) {
+                    Some(total) if total == c => {
+                        // Yosys can only merge and split HNL cells, never invent a design twice
+                        // the size.
+                        let limit = (f.cells as u64 + flops).saturating_mul(2);
+                        if c > limit {
+                            p.push(format!("cells={c} is implausibly large"));
+                        }
                     }
-                }
-                (Ok(_), Ok(_)) => p.push("cells != comb + flops".to_string()),
+                    Some(_) => p.push("cells != comb + flops".to_string()),
+                    None => {}
+                },
                 (Err(e), _) | (_, Err(e)) => p.push(e),
             }
             if !m.contains_key("kinds") {
@@ -327,15 +357,18 @@ fn vote_problems(b: &Built, v: &Vote, generic_comb: Option<u64>) -> Vec<String> 
             if t == 0 {
                 p.push("transistors missing or zero".to_string());
             }
-            eq(&m, "ge_cmos", ge_cmos(t, flops), &mut p);
-            eq(&m, "um2_cmos", um2_cmos(t, flops), &mut p);
+            eq_derived(&m, "ge_cmos", ge_cmos(t, flops), &mut p);
+            eq_derived(&m, "um2_cmos", um2_cmos(t, flops), &mut p);
             match (num(&m, "cells"), num(&m, "comb")) {
-                (Ok(c), Ok(k)) if c == k + flops => {}
-                (Ok(_), Ok(_)) => p.push("cells != comb + flops".to_string()),
+                (Ok(c), Ok(k)) => match sum(k, flops, "comb + flops", &mut p) {
+                    Some(total) if total == c => {}
+                    Some(_) => p.push("cells != comb + flops".to_string()),
+                    None => {}
+                },
                 (Err(e), _) | (_, Err(e)) => p.push(e),
             }
             match generic_comb {
-                Some(g) => eq(&m, "ge_spec6", ge_spec6(flops, g), &mut p),
+                Some(g) => eq_derived(&m, "ge_spec6", ge_spec6(flops, g), &mut p),
                 None => p.push("ge_spec6 cannot be checked without the generic stat".to_string()),
             }
         }
@@ -465,9 +498,9 @@ mod tests {
                 "yosys_stat_cmos" => format!(
                     "cells={} flops={flops} comb={comb} transistors={t} ge_cmos={} um2_cmos={} ge_spec6={}",
                     comb + flops,
-                    ge_cmos(t, flops),
-                    um2_cmos(t, flops),
-                    ge_spec6(flops, comb)
+                    ge_cmos(t, flops).unwrap(),
+                    um2_cmos(t, flops).unwrap(),
+                    ge_spec6(flops, comb).unwrap()
                 ),
                 "yosys_equiv_generic" | "yosys_equiv_cmos" => {
                     format!("matched={} unproven=0", f.output_bits + f.flops)
@@ -619,10 +652,71 @@ mod tests {
     #[test]
     fn units_match_hand_figures() {
         // 9,838 transistors and 229 flops: 2,459.5 + 1,526.7 = 3,986 GE; x 3.75 = 14,948 um2.
-        assert_eq!(ge_cmos(9838, 229), 3986);
-        assert_eq!(um2_cmos(9838, 229), 14948);
+        assert_eq!(ge_cmos(9838, 229), Some(3986));
+        assert_eq!(um2_cmos(9838, 229), Some(14948));
         // 229 x 5.5 + 1,329 x 2 = 3,917.5
-        assert_eq!(ge_spec6(229, 1329), 3918);
+        assert_eq!(ge_spec6(229, 1329), Some(3918));
+        assert_eq!(ge_spec6(1, 0), Some(6), "5.5 rounds up");
+    }
+
+    #[test]
+    fn the_unit_formulas_report_overflow_instead_of_panicking() {
+        assert_eq!(ge_cmos(u64::MAX, 229), None);
+        assert_eq!(ge_cmos(0, u64::MAX), None);
+        assert_eq!(ge_cmos(u64::MAX / 3, 0), None, "the +6 overflows");
+        assert_eq!(um2_cmos(u64::MAX, 1), None);
+        assert_eq!(um2_cmos(u64::MAX / 3, 0), None, "the x5 overflows");
+        assert_eq!(um2_cmos(0, u64::MAX), None);
+        assert_eq!(ge_spec6(u64::MAX, 0), None);
+        assert_eq!(ge_spec6(0, u64::MAX), None);
+        assert_eq!(
+            ge_spec6(u64::MAX / 11, u64::MAX / 4),
+            None,
+            "the sum overflows"
+        );
+    }
+
+    #[test]
+    fn a_tampered_receipt_with_huge_counts_is_a_problem_not_a_panic() {
+        let b = &build_all().unwrap()[0];
+        let good = sample(b);
+        let huge = u64::MAX.to_string();
+        // Each edit puts an astronomical number where Rust adds or multiplies it.
+        let edits: [(&str, &str, String); 5] = [
+            ("yosys_stat_generic", "comb=1300", format!("comb={huge}")),
+            ("yosys_stat_cmos", "comb=1300", format!("comb={huge}")),
+            (
+                "yosys_stat_cmos",
+                "transistors=9000",
+                format!("transistors={huge}"),
+            ),
+            (
+                "yosys_stat_cmos",
+                "transistors=9000",
+                "transistors=9223372036854775808".to_string(),
+            ),
+            (
+                "yosys_stat_generic",
+                "comb=1300",
+                "comb=18446744073709551600".to_string(),
+            ),
+        ];
+        for (id, from, to) in edits {
+            let mut r = good.clone();
+            let v = r.votes.iter_mut().find(|v| v.id == id).unwrap();
+            assert!(v.detail.contains(from), "{id}: {from} not in {}", v.detail);
+            v.detail = v.detail.replacen(from, &to, 1);
+            let bad = problems(b, &r);
+            assert!(!bad.is_empty(), "{id}: {to} must be caught");
+        }
+        // The generic comb that overflows the cross-vote ge_spec6 sum is caught too.
+        let mut r = good;
+        r.votes
+            .iter_mut()
+            .find(|v| v.id == "yosys_stat_generic")
+            .unwrap()
+            .detail = format!("cells=1 flops=229 comb={huge} kinds=AND:1");
+        assert!(!problems(b, &r).is_empty());
     }
 
     #[test]
