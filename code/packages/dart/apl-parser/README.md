@@ -35,6 +35,11 @@ print(ast.ruleName);
   threads (Dart has no thread-stack tuning): 5000-deep input must
   still fail with a clean error — never a `StackOverflowError` —
   which proves the guard fires first.
+- The depth boundaries are one less than the reference's (46 paren
+  levels and 93 chain terms, against 47 and 94). The Dart engine's
+  depth refusal is fatal (#22210), and it refuses a probe at the cap
+  that the Rust engine proves would fail and answers exactly. See
+  `maxRuleDepth`.
 
 ## Validation
 
@@ -42,7 +47,7 @@ print(ast.ruleName);
 - **Property** (`test/properties_test.dart`): 9 seeded properties over
   the in-lane `pbt` package — closed vocabulary, root shape,
   determinism, positions, both exact depth boundaries across wide
-  ranges (47 paren levels, 94 chain terms), valid-program parsing,
+  ranges (46 paren levels, 93 chain terms), valid-program parsing,
   line counts, API agreement.
 - **Fuzz** (`test/fuzz_test.dart`): 2,000-iteration hostile campaign
   over in-lane `fuzz`; only engine errors escape, every success
