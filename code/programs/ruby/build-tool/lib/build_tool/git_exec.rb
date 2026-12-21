@@ -347,7 +347,7 @@ module BuildTool
             return false unless target[2] == "/" || target[2] == "\\"
             resolved = target_drive + "/"
             target = target[2..]
-          elsif target.start_with?("/", "\\")
+          elsif target.start_with?("/") || (windows? && target.start_with?("\\"))
             resolved = drive_of(resolved) + "/"
           end
           pending.unshift(*split_path(target))
@@ -358,8 +358,10 @@ module BuildTool
       !inside.call(resolved)
     end
 
+    # split_path -- the names in path, split only at this platform's
+    # separators (off Windows a backslash is an ordinary character).
     def split_path(path)
-      path.split(%r{[\\/]}).reject(&:empty?)
+      path.split(windows? ? %r{[\\/]} : "/").reject(&:empty?)
     end
 
     # drive_of -- a Windows drive prefix ("C:"), or "" (always "" off
