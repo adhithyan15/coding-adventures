@@ -34,18 +34,27 @@
 //!
 //! ## What "asynchronous controls are state independent" means, to the letter
 //!
-//! Every `R` and every `S` pin must be a function of the **reset input only**. We walk the
-//! cone of each such pin. A leaf may be a constant or the reset input. A leaf that is a flop
+//! Every `R` and every `S` pin must be **the reset input itself, a constant, or a chain of
+//! single-input `BUF`/`NOT` cells that ends at the reset input** (or at a constant). Nothing
+//! with two or more inputs is allowed on the path, even when all its inputs are the reset:
+//! `AND(rst, NOT rst)` is a function of the reset input alone, yet it is a glitch generator
+//! (a static hazard on the reset line) and not a reset. A chain is `Buf` or `Not` of a chain;
+//! its polarity is the parity of its `Not` cells (not recorded in the report: the cut model
+//! needs only that the pin is a pure, state-free image of the reset input).
+//!
+//! We classify every cell in one forward pass and refuse by reason. A leaf that is a flop
 //! output (`AsyncFromFlop`) or any other input, the clock and data inputs included
-//! (`AsyncFromOtherInput`), is refused. This is stricter than the HNLF reader, which accepts a
-//! reset that depends on any non-clock input: a data input that can pulse a flop's reset
-//! asynchronously is a glitch hazard the cut model does not see.
+//! (`AsyncFromOtherInput`), is refused, and so is a multi-input cell whose inputs are all the
+//! reset input or constants (`AsyncNotAChain`). This is stricter than the HNLF reader, which
+//! accepts a reset that depends on any non-clock input.
 //!
 //! ```text
 //!   ok:       rst ----------------> R           a direct connection
-//!   ok:       rst --[NOT]--[BUF]--> R           combinational, reset input only
+//!   ok:       rst --[NOT]--[BUF]--> R           a BUF/NOT chain ending at the reset input
+//!   ok:       1'b1 ---------------> S           a constant
 //!   refused:  FF.Q --[AND]-- rst -> R           a flop in the cone
 //!   refused:  data_in ------------> R           a data input
+//!   refused:  rst --[AND]-- NOT rst -> R        a reconvergent function (not a chain)
 //! ```
 //!
 //! ## Why this does not call `FlatNetlist::validate`
@@ -64,15 +73,19 @@
 //! A pass says: *this netlist value* has the structure the cut model needs. It does not say the
 //! silicon has one clock tree, that the board holds reset for the right time, or that the
 //! reset input is synchronised to the clock (VER18 `gate.reset.single-clock`). Those are the
-//! physical boundary and stay declared. The word for the rung is `checked`: a deterministic,
-//! total decision over the whole netlist, which is the VER31 meaning of the word.
+//! physical boundary and stay declared.
+//!
+//! The rung word is *structural-checked*: a total, deterministic decision by our own
+//! (uncertified) structural checker. There is no certificate and no independent checker, so
+//! trust rests on this module and its sabotage tests (`tests/boundary.rs`). That residual
+//! trust is the assumption `tcb.hw-proof.boundary-check-correct`.
 
-use hnl_flat::{escape_token, FlatNetlist};
+use hnl_flat::{escape_token, CellKind, FlatNetlist};
 use std::fmt;
 
-/// The assumption id this module's [`check_single_clock`] discharges for a netlist.
+/// The assumption id this module's [`check_single_clock`] checks, per netlist.
 pub const SINGLE_CLOCK_DOMAIN: &str = "gate.single-clock-domain";
-/// The assumption id this module's [`check_async_controls`] discharges for a netlist.
+/// The assumption id this module's [`check_async_controls`] checks, per netlist.
 pub const ASYNC_CONTROLS: &str = "gate.reset.async-controls-state-independent";
 
 /// What a flop pin or a cone leaf was driven by, for a message.
@@ -137,6 +150,12 @@ pub enum BoundaryRefusal {
         pin: Pin,
         source: Source,
     },
+    /// An asynchronous pin driven through a cell that is not a single-input `BUF`/`NOT`, with
+    /// only the reset input and constants below it (a reconvergent function such as
+    /// `AND(rst, NOT rst)`). `cell` is the first such cell on the path.
+    AsyncNotAChain { flop: usize, pin: Pin, cell: usize },
+    /// `check_boundary` was given the same name for the clock and the reset.
+    ClockIsReset { name: String },
 }
 
 impl fmt::Display for BoundaryRefusal {
@@ -178,6 +197,15 @@ impl fmt::Display for BoundaryRefusal {
                 "the {} pin of flop {flop} depends on {source}, which is not the reset input",
                 pin(p)
             ),
+            BoundaryRefusal::AsyncNotAChain { flop, pin: p, cell } => write!(
+                f,
+                "the {} pin of flop {flop} goes through cell {cell}, which is not a \
+                 single-input BUF or NOT: not the reset input, a constant or a BUF/NOT chain",
+                pin(p)
+            ),
+            BoundaryRefusal::ClockIsReset { name } => {
+                write!(f, "the clock and the reset are the same port {name}")
+            }
         }
     }
 }
@@ -188,16 +216,24 @@ impl std::error::Error for BoundaryRefusal {}
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct BoundaryReport {
     /// How many flops were checked. `0` means the netlist is combinational (or cut), and the
-    /// pass is **vacuous**: there was nothing to be wrong about.
+    /// single-clock pass is **vacuous**: there was nothing to be wrong about.
     pub flops: usize,
     /// How many asynchronous `R` and `S` pins were checked (`0` for [`check_single_clock`]).
     pub async_pins: usize,
 }
 
 impl BoundaryReport {
-    /// A pass over no flops says nothing about a clock; callers print that.
-    pub fn vacuous(&self) -> bool {
+    /// The single-clock claim is vacuous iff there were no flops: a pass over no flops says
+    /// nothing about a clock. (Use this on the report of [`check_single_clock`].)
+    pub fn single_clock_vacuous(&self) -> bool {
         self.flops == 0
+    }
+
+    /// The async-controls claim is vacuous iff there was no `R` or `S` pin to look at: a
+    /// netlist of plain `DFF`s passes it with nothing checked. (Use this on the report of
+    /// [`check_async_controls`].)
+    pub fn async_vacuous(&self) -> bool {
+        self.async_pins == 0
     }
 }
 
@@ -222,6 +258,11 @@ impl Ids {
         // and the single forward pass of the cone walk is complete).
         let in_range = |id: u32| id < ids.t;
         for (j, cell) in net.cells.iter().enumerate() {
+            if cell.ins.len() != cell.kind.arity() {
+                return Err(BoundaryRefusal::Malformed(
+                    "a cell has the wrong number of inputs for its kind",
+                ));
+            }
             let own = ids.c0 + j as u32;
             if cell.ins.iter().any(|&i| i >= own) {
                 return Err(BoundaryRefusal::Malformed(
@@ -230,6 +271,11 @@ impl Ids {
             }
         }
         for fl in &net.flops {
+            if fl.r.is_some() != fl.kind.has_r() || fl.s.is_some() != fl.kind.has_s() {
+                return Err(BoundaryRefusal::Malformed(
+                    "a flop's R or S pin does not match its kind",
+                ));
+            }
             let pins = [Some(fl.d), Some(fl.clk), fl.r, fl.s];
             if pins.iter().flatten().any(|&p| !in_range(p)) {
                 return Err(BoundaryRefusal::Malformed("a flop pin is past the last id"));
@@ -355,31 +401,50 @@ pub fn check_single_clock(
     })
 }
 
-/// What a cone reaches, remembered per cell (cells are in topological order, so one forward
-/// pass fills the table and no cone is ever walked twice).
-#[derive(Clone, Copy, Default)]
-struct Reach {
-    /// The first flop output in the cone, if any.
-    flop: Option<u32>,
-    /// The first input other than the reset in the cone, if any.
-    other: Option<u32>,
+/// What an id is, as far as an asynchronous pin is concerned. Remembered per cell (cells are in
+/// topological order, so one forward pass fills the table and no cone is walked twice).
+///
+/// When a cone mixes several, the worst wins: a flop output, then another input, then a
+/// non-chain cell. That is the order the refusal reasons are reported in.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Class {
+    /// A constant, or a `BUF`/`NOT` chain of constants.
+    Constant,
+    /// The reset input, or a `BUF`/`NOT` chain ending at it. `inverted` is the polarity (an odd
+    /// number of `NOT`s), kept because it is free; the report does not carry it.
+    Reset { inverted: bool },
+    /// A flop output is in the cone (the id of the first one).
+    Flop(u32),
+    /// An input other than the reset is in the cone (the id of the first one).
+    Other(u32),
+    /// A cell that is not a single-input `BUF`/`NOT` is on the path (the first such cell index).
+    NotAChain(usize),
 }
 
-impl Reach {
-    fn join(self, o: Reach) -> Reach {
-        Reach {
-            flop: self.flop.or(o.flop),
-            other: self.other.or(o.other),
+impl Class {
+    /// Severity, for "the worst wins": larger is reported first.
+    fn rank(self) -> u8 {
+        match self {
+            Class::Constant | Class::Reset { .. } => 0,
+            Class::NotAChain(_) => 1,
+            Class::Other(_) => 2,
+            Class::Flop(_) => 3,
         }
     }
 }
 
-/// Check `gate.reset.async-controls-state-independent` on `net`: every `R` and `S` pin is a
-/// combinational function of the input port `reset` (and constants) alone. The clock needs no
-/// special case: it is an input that is not the reset, so a reset derived from the clock is
-/// refused like any other.
+/// Check `gate.reset.async-controls-state-independent` on `net`: every `R` and `S` pin is the
+/// input port `reset` itself, a constant, or a chain of single-input `BUF`/`NOT` cells ending
+/// at one of those. Any other cell on the path is refused, even if only the reset and
+/// constants feed it (`AND(rst, NOT rst)`).
 ///
-/// A netlist with no asynchronous pin passes (with `async_pins == 0`) and needs no reset port.
+/// The clock needs no special case: it is an input that is not the reset, so a reset derived
+/// from the clock is refused like any other. This function does not know the clock's name; if
+/// the caller passes the clock's own name as `reset`, the clock is simply "the reset input"
+/// here. [`check_boundary`] refuses that call up front.
+///
+/// A netlist with no asynchronous pin passes (with `async_pins == 0`, which is
+/// [`BoundaryReport::async_vacuous`]) and needs no reset port.
 pub fn check_async_controls(
     net: &FlatNetlist,
     reset: &str,
@@ -402,47 +467,73 @@ pub fn check_async_controls(
         });
     }
     let rst = port_id(net, "reset", reset)?;
-    // The leaf rule, shared by pins and cell inputs.
-    let leaf = |id: u32, cells: &[Reach]| -> Reach {
-        if id < 2 || id == rst {
-            Reach::default()
+    // The class of an id, given the classes of the cells before it.
+    let class_of = |id: u32, cells: &[Class]| -> Class {
+        if id < 2 {
+            Class::Constant
+        } else if id == rst {
+            Class::Reset { inverted: false }
         } else if id < ids.q0 {
-            Reach {
-                flop: None,
-                other: Some(id),
-            }
+            Class::Other(id)
         } else if id < ids.c0 {
-            Reach {
-                flop: Some(id),
-                other: None,
-            }
+            Class::Flop(id)
         } else {
             cells[(id - ids.c0) as usize]
         }
     };
-    let mut cells: Vec<Reach> = Vec::with_capacity(net.cells.len());
-    for cell in &net.cells {
-        let r = cell
-            .ins
-            .iter()
-            .fold(Reach::default(), |acc, &i| acc.join(leaf(i, &cells)));
-        cells.push(r);
+    let mut cells: Vec<Class> = Vec::with_capacity(net.cells.len());
+    for (j, cell) in net.cells.iter().enumerate() {
+        let class = match (cell.kind, cell.ins.as_slice()) {
+            // A chain link: BUF keeps the polarity, NOT flips it, anything bad passes through.
+            (CellKind::Buf | CellKind::Not, &[input]) => {
+                let flip = cell.kind == CellKind::Not;
+                match class_of(input, &cells) {
+                    Class::Reset { inverted } => Class::Reset {
+                        inverted: inverted ^ flip,
+                    },
+                    other => other,
+                }
+            }
+            // Anything else: worst input wins; if the inputs are all clean, the cell itself is
+            // the offence.
+            _ => {
+                let worst = cell
+                    .ins
+                    .iter()
+                    .map(|&i| class_of(i, &cells))
+                    .max_by_key(|c| c.rank());
+                match worst {
+                    Some(c) if c.rank() > 0 => c,
+                    _ => Class::NotAChain(j),
+                }
+            }
+        };
+        cells.push(class);
     }
     for &(k, p, id) in &pins {
-        let r = leaf(id, &cells);
-        if let Some(q) = r.flop {
-            return Err(BoundaryRefusal::AsyncFromFlop {
-                flop: k,
-                pin: p,
-                source: ids.source(net, q),
-            });
-        }
-        if let Some(i) = r.other {
-            return Err(BoundaryRefusal::AsyncFromOtherInput {
-                flop: k,
-                pin: p,
-                source: ids.source(net, i),
-            });
+        match class_of(id, &cells) {
+            Class::Constant | Class::Reset { .. } => {}
+            Class::Flop(q) => {
+                return Err(BoundaryRefusal::AsyncFromFlop {
+                    flop: k,
+                    pin: p,
+                    source: ids.source(net, q),
+                })
+            }
+            Class::Other(i) => {
+                return Err(BoundaryRefusal::AsyncFromOtherInput {
+                    flop: k,
+                    pin: p,
+                    source: ids.source(net, i),
+                })
+            }
+            Class::NotAChain(cell) => {
+                return Err(BoundaryRefusal::AsyncNotAChain {
+                    flop: k,
+                    pin: p,
+                    cell,
+                })
+            }
         }
     }
     Ok(BoundaryReport {
@@ -452,12 +543,19 @@ pub fn check_async_controls(
 }
 
 /// Both checks, for a chip whose clock input is `clock` and reset input is `reset`.
-/// Returns the report of each, or the first refusal (the clock claim is tried first).
+/// Returns the report of each, or the first refusal (the clock claim is tried first). The
+/// clock and the reset must be different ports: one port cannot be both, so the same name for
+/// both is refused as [`BoundaryRefusal::ClockIsReset`] before anything else is looked at.
 pub fn check_boundary(
     net: &FlatNetlist,
     clock: &str,
     reset: &str,
 ) -> Result<(BoundaryReport, BoundaryReport), BoundaryRefusal> {
+    if clock == reset {
+        return Err(BoundaryRefusal::ClockIsReset {
+            name: escape_token(clock.as_bytes()),
+        });
+    }
     Ok((
         check_single_clock(net, clock)?,
         check_async_controls(net, reset)?,

@@ -366,15 +366,16 @@ facts about the netlist value, so `boundary` checks them instead of declaring th
 use hw_proof::{check_boundary, BoundaryRefusal};
 # fn demo(net: &hnl_flat::FlatNetlist) -> Result<(), BoundaryRefusal> {
 let (clock, reset) = check_boundary(net, "clk", "rst")?;
-assert!(!clock.vacuous()); // a netlist with no flop passes vacuously, and says so
+assert!(!clock.single_clock_vacuous()); // no flop: vacuous; reset.async_vacuous(): no R/S pin
 # let _ = reset; Ok(()) }
 ```
 
 A chip names its clock and reset ports; the check has no chip names. Refused: a gated clock, a second clock
 input, a flop clocked from another flop, the clock read as data, an asynchronous reset or set driven from a
-flop or from any input other than the reset. A pass is a statement about the netlist, not about silicon: the
+flop or from any input other than the reset, or through anything but a chain of single-input `BUF`/`NOT` cells
+(`AND(rst, NOT rst)` is refused), and one port named as both clock and reset. A pass is a statement about the netlist, not about silicon: the
 clock tree, the board's reset timing and the reset synchroniser stay declared. A chip program runs the check
-on every netlist its receipts cite (`ingot4-proofs check-boundary`).
+on every netlist its receipts cite (`ingot4-proofs check-boundary`). The rung word is *structural-checked*: a total, deterministic decision by our own (uncertified) structural checker; no certificate and no independent checker; trust rests on `hw_proof::boundary` and its sabotage tests (assumption `tcb.hw-proof.boundary-check-correct`).
 
 ## Outcomes
 

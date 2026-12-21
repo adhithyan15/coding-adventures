@@ -64,7 +64,7 @@ fn a_clean_netlist_passes_both_checks() {
         })
     );
     let (a, b) = check_boundary(&n, "clk", "rst").unwrap();
-    assert!(!a.vacuous() && !b.vacuous());
+    assert!(!a.single_clock_vacuous() && !b.async_vacuous());
 }
 
 #[test]
@@ -88,7 +88,7 @@ fn a_netlist_without_flops_passes_vacuously_and_needs_no_ports() {
         ..FlatNetlist::default()
     };
     let (a, b) = check_boundary(&n, "clk", "rst").unwrap();
-    assert!(a.vacuous() && b.vacuous());
+    assert!(a.single_clock_vacuous() && b.async_vacuous());
 }
 
 #[test]
@@ -97,7 +97,13 @@ fn flops_without_asynchronous_pins_need_no_reset_port() {
     n.inputs.remove(1); // no rst: d is now id 3, flop id 4
     n.flops = vec![flop(FlopKind::Dff, 3, 2, None, None)];
     n.outputs[0].bits = vec![4];
-    assert_eq!(check_async_controls(&n, "rst").unwrap().async_pins, 0);
+    let a = check_async_controls(&n, "rst").unwrap();
+    assert_eq!(a.async_pins, 0);
+    // The single-clock claim has a flop to look at; the async claim has nothing: vacuous per claim.
+    assert!(!check_single_clock(&n, "clk")
+        .unwrap()
+        .single_clock_vacuous());
+    assert!(a.async_vacuous());
 }
 
 // ---- sabotage controls for gate.single-clock-domain -------------------------------------
@@ -397,4 +403,138 @@ fn a_shared_cell_is_walked_once_and_a_clean_cone_is_remembered() {
     ];
     // ids: flops 5, 6; cells 7, 8, 9.
     assert_eq!(check_async_controls(&n, "rst").unwrap().async_pins, 2);
+}
+
+// ---- the tightened rule: a chain of BUF/NOT, nothing else ---------------------------------
+
+#[test]
+fn control_a_reconvergent_function_of_the_reset_is_refused() {
+    // R = AND(rst, NOT rst): a function of the reset input alone (constant 0, but a glitch
+    // generator in silicon), and not a BUF/NOT chain.
+    let mut n = good();
+    n.cells = vec![cell(CellKind::Not, &[3]), cell(CellKind::And2, &[3, 6])];
+    n.flops[0].r = Some(7);
+    let e = check_async_controls(&n, "rst").unwrap_err();
+    assert_eq!(
+        e,
+        BoundaryRefusal::AsyncNotAChain {
+            flop: 0,
+            pin: Pin::R,
+            cell: 1
+        }
+    );
+    assert!(e.to_string().contains("not a single-input BUF or NOT"));
+    assert!(e.to_string().contains("BUF/NOT chain"));
+}
+
+#[test]
+fn control_a_two_input_cell_of_the_reset_and_a_constant_is_refused() {
+    // OR(rst, 0) is logically rst, but it is not a chain: refused (the rule is structural).
+    let mut n = good();
+    n.cells = vec![cell(CellKind::Or2, &[3, 0])];
+    n.flops[0].r = Some(6);
+    assert!(matches!(
+        check_async_controls(&n, "rst"),
+        Err(BoundaryRefusal::AsyncNotAChain { cell: 0, .. })
+    ));
+    // The refusal is carried through a following chain.
+    n.cells.push(cell(CellKind::Not, &[6]));
+    n.flops[0].r = Some(7);
+    assert!(matches!(
+        check_async_controls(&n, "rst"),
+        Err(BoundaryRefusal::AsyncNotAChain { cell: 0, .. })
+    ));
+}
+
+#[test]
+fn the_worse_reason_wins_when_a_cone_has_several() {
+    // R = AND(AND(rst, NOT rst), d): a non-chain cell and a data input; the input is reported.
+    let mut n = good();
+    n.cells = vec![
+        cell(CellKind::Not, &[3]),
+        cell(CellKind::And2, &[3, 6]),
+        cell(CellKind::And2, &[7, 4]),
+    ];
+    n.flops[0].r = Some(8);
+    assert!(matches!(
+        check_async_controls(&n, "rst"),
+        Err(BoundaryRefusal::AsyncFromOtherInput { .. })
+    ));
+}
+
+#[test]
+fn a_constant_through_a_chain_and_a_long_inverting_chain_pass() {
+    let mut n = good();
+    n.flops[0] = flop(FlopKind::DffRs, 4, 2, Some(8), Some(7));
+    n.cells = vec![
+        cell(CellKind::Not, &[1]), // 6: constant
+        cell(CellKind::Buf, &[6]), // 7: constant
+        cell(CellKind::Not, &[3]), // 8: ~rst
+        cell(CellKind::Buf, &[8]), // 9
+        cell(CellKind::Not, &[9]), // 10: rst again
+    ];
+    n.flops[0].r = Some(10);
+    assert_eq!(check_async_controls(&n, "rst").unwrap().async_pins, 2);
+}
+
+// ---- the same port cannot be both clock and reset ----------------------------------------
+
+#[test]
+fn control_one_port_as_clock_and_reset_is_refused() {
+    let n = good();
+    let e = check_boundary(&n, "clk", "clk").unwrap_err();
+    assert_eq!(
+        e,
+        BoundaryRefusal::ClockIsReset {
+            name: "clk".to_string()
+        }
+    );
+    assert!(e.to_string().contains("same port clk"));
+    // check_async_controls alone does not know the clock; documented: it treats the named port
+    // as the reset input, so R = clk passes there (and check_single_clock refuses it instead).
+    let mut m = good();
+    m.flops[0].r = Some(2);
+    assert!(check_async_controls(&m, "clk").is_ok());
+    assert!(matches!(
+        check_single_clock(&m, "clk"),
+        Err(BoundaryRefusal::ClockUsedAsData { .. })
+    ));
+}
+
+// ---- kind and arity mismatches are malformed ---------------------------------------------
+
+#[test]
+fn a_pin_that_does_not_match_the_flop_kind_is_malformed() {
+    // DFF_R with no R; DFF with an R; DFF_R with a stray S.
+    let mut missing = good();
+    missing.flops[0].r = None;
+    let mut stray_r = good();
+    stray_r.flops[0] = flop(FlopKind::Dff, 4, 2, Some(3), None);
+    let mut stray_s = good();
+    stray_s.flops[0].s = Some(1);
+    for n in [missing, stray_r, stray_s] {
+        assert!(matches!(
+            check_single_clock(&n, "clk"),
+            Err(BoundaryRefusal::Malformed(_))
+        ));
+        assert!(matches!(
+            check_async_controls(&n, "rst"),
+            Err(BoundaryRefusal::Malformed(_))
+        ));
+    }
+}
+
+#[test]
+fn a_cell_with_the_wrong_arity_is_malformed() {
+    let mut n = good();
+    n.cells = vec![cell(CellKind::And2, &[3])];
+    assert!(matches!(
+        check_single_clock(&n, "clk"),
+        Err(BoundaryRefusal::Malformed(m)) if m.contains("number of inputs")
+    ));
+    n.cells = vec![cell(CellKind::Not, &[3, 3])];
+    assert!(matches!(
+        check_async_controls(&n, "rst"),
+        Err(BoundaryRefusal::Malformed(_))
+    ));
 }
