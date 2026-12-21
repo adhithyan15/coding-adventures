@@ -97,7 +97,7 @@
 
 7. **Refusal and exact consumption.** Encode refusal returns nil bytes; Decode
    refusal returns nil events. No valid prefix is exposed if a later event is
-   malformed. Empty transcript is an eight-byte inner header inside a valid
+   malformed. Empty transcript is a 16-byte inner header inside a valid
    32-byte DBRF frame; an empty byte slice is not a transcript. A truncated
    outer header/frame, a DBRF length mismatch, bad outer magic/version/reserved
    bytes, checksum mismatch, wrong inner version, inner count/length mismatch,
