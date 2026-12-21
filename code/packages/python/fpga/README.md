@@ -72,7 +72,7 @@ pip install coding-adventures-fpga
 ## Development
 
 ```bash
-uv venv && uv pip install -e ".[dev]"
-pytest
+# Tests run on the zero-dependency coding_adventures_test_bootstrap TAP harness.
+PYTHONPATH="src:../test-bootstrap/src:../logic-gates/src:../block-ram/src" python3 tests/run_tests.py
 ruff check src/ tests/
 ```
