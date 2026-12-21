@@ -69,6 +69,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Formatting only: a stray blank line in `parser.py`'s import block is
   removed, so `ruff check src` passes for the whole package.
 
+### Security (review of the T2 branch)
+- **Relex tables are hashed, and capped.** The rules' `from` kinds were a
+  list (de-duplicated by membership, O(K²) to build), every token lexed was
+  checked against each of them (`any(token_has_type(...))`, O(K) per
+  token), and every mismatch scanned the target's `(from, mode)` list. None
+  of it was charged to the work budget, and a `.grammar` file may name up
+  to 4096 × 64 kinds: the review measured 14.7 s to build a parser and
+  about 60 ms per token at 1024 rules. Now `_compile_relex` builds a
+  `frozenset` of kinds and `alts[target][from] -> mode` (first mode wins,
+  as the scan in grammar order gave), in time linear in the pairs; the
+  source tests `token_type_name(token) in relexable` after the LEX_ERROR
+  check, and a mismatch is one dictionary lookup. That is the same answer
+  as `token_has_type` because `TokenType` is a plain `Enum` with no aliases
+  (a test pins it). Hand-built grammars are held to grammar-tools' new
+  `MAX_RELEX_PAIRS` (4096 (target, from) pairs; `ValueError`).
+- Tests: `tests/test_relex_hardening.py`. The cost tests count comparisons
+  with a counting `str` subclass as the token type, rather than timing:
+  the same handful with 1 kind and with 4096, where a scan made at least
+  one per kind. Negative controls (each guard broken in turn, the
+  original file restored by sha256) each fail at least one test.
+
 ### Notes
 - Unlike the Go port, this engine runs a growth attempt after every
   successful rule (any rule may be left-recursive), so a grammar can make a

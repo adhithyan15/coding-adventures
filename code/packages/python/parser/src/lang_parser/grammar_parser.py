@@ -142,6 +142,7 @@ from dataclasses import dataclass
 from typing import Any
 
 from grammar_tools import (
+    MAX_RELEX_PAIRS,
     Alternation,
     GrammarRule,
     Group,
@@ -1106,7 +1107,8 @@ class GrammarParser:
         Raises:
             ValueError: A relex rule that the grammar-tools parser could
                 never have produced (a hand-built grammar must not get past
-                what a .grammar file cannot).
+                what a .grammar file cannot), or more than
+                ``MAX_RELEX_PAIRS`` (target, from) pairs.
         """
         alts, relexable = _compile_relex(grammar.relex)
         parser = cls([], grammar)
@@ -1267,11 +1269,13 @@ class GrammarParser:
         memo entries are moved into the log, and the new token is consumed.
         """
         lz: LazyState = self._lazy  # type: ignore[assignment]
-        mode = None
-        for source_kind, alt_mode in lz.alts[name]:
-            if token_has_type(found, source_kind):
-                mode = alt_mode
-                break
+        # One hashed lookup, however many sources the rules for ``name``
+        # list. It answers as a scan with ``token_has_type`` would (see
+        # ``LexerTokenSource._is_relexable``): a LEX_ERROR is of no kind,
+        # and any other token is of exactly the kind its type name says.
+        if _is_lex_error(found):
+            return None
+        mode = lz.alts[name].get(_token_type_name(found))
         if mode is None:
             return None
 
@@ -1678,31 +1682,47 @@ def _compute_node_position_counted(
 
 def _compile_relex(
     rules: Iterable[RelexRule] | None,
-) -> tuple[dict[str, list[tuple[str, str]]], list[str]]:
+) -> tuple[dict[str, dict[str, str]], frozenset[str]]:
     """Resolve the grammar's relex rules for the engine.
 
-    Returns, per target kind, the ways to re-read a token as it
-    (``(from kind, mode)``, in grammar order), and the union of every rule's
-    ``from`` kinds (the tokens the source keeps lexer states for).
+    Returns two hashed tables, so that nothing the parser does per token
+    grows with the number of rules:
+
+    ======================  =============================================
+    ``alts[target][from]``  the mode to re-read a ``from`` token in when
+                            the grammar expects ``target``
+    ``relexable``           every rule's ``from`` kinds (the tokens the
+                            source keeps lexer states for)
+    ======================  =============================================
+
+    Building them is linear in the number of (target, from) pairs, which is
+    capped at ``MAX_RELEX_PAIRS``, as grammar-tools caps a ``relex:``
+    section. A pair named twice keeps its first mode: grammar-tools refuses
+    that in a .grammar file, and "first wins" is what a scan of the rules in
+    grammar order gave.
 
     Raises:
         ValueError: A rule the grammar-tools parser could never have
             produced: an empty name or mode, EOF or LEX_ERROR, no sources,
-            a target among its sources, or a field that is not a string.
-            A hand-built grammar must not get past what a .grammar file
-            cannot.
+            a target among its sources, a field that is not a string, or
+            more than ``MAX_RELEX_PAIRS`` pairs in all. A hand-built grammar
+            must not get past what a .grammar file cannot.
     """
-    alts: dict[str, list[tuple[str, str]]] = {}
-    relexable: list[str] = []
+    alts: dict[str, dict[str, str]] = {}
+    relexable: set[str] = set()
+    pairs = 0
     for rule in rules or ():
         _check_relex_rule(rule)
+        pairs += len(rule.sources)
+        if pairs > MAX_RELEX_PAIRS:
+            raise ValueError(
+                f"too many relex (target, from) pairs (max {MAX_RELEX_PAIRS})"
+            )
+        relexable.update(rule.sources)
+        by_source = alts.setdefault(rule.target, {})
         for kind in rule.sources:
-            if kind not in relexable:
-                relexable.append(kind)
-        alts.setdefault(rule.target, []).extend(
-            (kind, rule.mode) for kind in rule.sources
-        )
-    return alts, relexable
+            by_source.setdefault(kind, rule.mode)
+    return alts, frozenset(relexable)
 
 
 def _check_relex_rule(rule: object) -> None:

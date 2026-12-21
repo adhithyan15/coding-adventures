@@ -111,7 +111,10 @@ How it stays correct:
   tokens + 8 × characters + 2**20` units of work after the first attempt
   (`RelexBudgetError`). Every step is charged: element matches, memo hits,
   skipped newlines, tokens lexed and their characters, readings reused,
-  overrides and memo entries moved.
+  overrides and memo entries moved. What is not charged costs O(1) per
+  token whatever the grammar says: the relex rules become a set of `from`
+  kinds and a `target -> {from: mode}` table, both hashed, with at most
+  4096 (target, from) pairs.
 - **Text that does not lex.** The stream ends at a `LEX_ERROR`; the parse
   fails only if it needs that text, never succeeds on the EOF a stopped
   lexer reports (`InputDoesNotLexError` is the second, independent check).

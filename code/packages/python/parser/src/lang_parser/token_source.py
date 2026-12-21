@@ -198,6 +198,8 @@ class LexerTokenSource[S]:
 
     def __init__(self, lexer: ResumableLexer[S], relexable: Iterable[str]) -> None:
         self._lexer = lexer
+        # A set of names: whether a token may be re-read is one hashed
+        # lookup of its kind, however many kinds the rules name.
         self._relexable = frozenset(relexable)
         # token[i] for i < len(tokens).
         self.tokens: list[Token] = []
@@ -325,7 +327,16 @@ class LexerTokenSource[S]:
         return at
 
     def _is_relexable(self, token: Token) -> bool:
-        return any(token_has_type(token, kind) for kind in self._relexable)
+        """Whether a relex rule may re-read ``token``: one set lookup.
+
+        The same answer as asking ``token_has_type(token, kind)`` for every
+        relexable kind, at O(1) instead of O(kinds) per token lexed. A
+        LEX_ERROR is of no kind. Any other token is of kind ``name`` exactly
+        when its type name is ``name``: a string type is its own name, and
+        ``TokenType`` is a plain ``Enum`` with no aliases, so the only member
+        a token can equal is the one its ``.name`` gives (a test pins that).
+        """
+        return not is_lex_error(token) and token_type_name(token) in self._relexable
 
     def _lex(self, at: int, mode: str | None, cache: bool) -> Token:
         """Lex token ``at`` in ``mode`` from the lexer's current state, which

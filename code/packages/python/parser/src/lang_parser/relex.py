@@ -148,11 +148,11 @@ class LazyState:
     def __init__(
         self,
         source: LexerTokenSource[Any],
-        alts: dict[str, list[tuple[str, str]]],
+        alts: dict[str, dict[str, str]],
         rule_count: int,
     ) -> None:
         self.source = source
-        # target kind -> [(from kind, mode)], in grammar order.
+        # target kind -> {from kind: mode}: one hashed lookup per mismatch.
         self.alts = alts
         self.rule_count = max(rule_count, 1)
         # key -> examined mark, for finished entries.
