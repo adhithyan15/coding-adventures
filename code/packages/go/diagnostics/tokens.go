@@ -9,10 +9,20 @@ package diagnostics
 // UnknownCode spells a problem that has no code, or no sentence.
 const UnknownCode = "unknown"
 
-// Keys RenderEvent writes.
+// The names RenderEvent itself writes. A Field may not use them as its
+// key (see reservedKey): a log reader that keeps the last value of a
+// repeated key would otherwise read a field's value as the problem, the
+// index or the cause.
 const (
-	keyProblem = "problem="
-	keyIndex   = "index="
-	keyCause   = "cause=yes"
-	invalidKey = "invalid-key"
+	nameProblem = "problem"
+	nameIndex   = "index"
+	nameCause   = "cause"
+	invalidKey  = "invalid-key"
+)
+
+// Keys RenderEvent writes, built from the names above.
+const (
+	keyProblem = nameProblem + "="
+	keyIndex   = nameIndex + "="
+	keyCause   = nameCause + "=yes"
 )

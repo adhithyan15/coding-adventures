@@ -2,6 +2,18 @@
 
 ## [0.1.0] - 2026-12-21
 
+### Security
+
+- `RenderEvent` writes a field whose key repeats one of its own names
+  (`problem`, `index`, `cause`, `invalid-key`) as `invalid-key`, so a
+  field cannot plant a second `problem=` that a last-key-wins log reader
+  would believe. `TestRenderEvent` and `FuzzRenderEvent` check it.
+- A nil `*Error[P]` held as an error no longer panics: `Error()` returns
+  `unknown` and `Unwrap` returns nil, so `errors.Is` and `errors.As`
+  stop there.
+- `TestNoFmtInDependencyClosure` fails, rather than skips, when the go
+  command is missing: a check that cannot run has not passed.
+
 ### Added
 
 - The shared diagnostics shape of KILN20 (issue #21842, slice 3).

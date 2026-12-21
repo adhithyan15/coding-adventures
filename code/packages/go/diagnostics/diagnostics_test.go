@@ -260,6 +260,17 @@ func TestRenderEvent(t *testing.T) {
 			`problem=read-failed path="x\nproblem=none" invalid-key="\" cause=yes"`,
 		},
 		{ev{Problem: widget(99), Index: diagnostics.NoIndex}, "problem=unknown"},
+		// A field may not reuse a name RenderEvent writes itself, or a
+		// last-key-wins reader would see the wrong problem, index or cause.
+		{
+			ev{Problem: widgetBadLine, Index: diagnostics.NoIndex, Fields: []diagnostics.Field{
+				{Key: "problem", Value: "none"},
+				{Key: "index", Value: "9"},
+				{Key: "cause", Value: "no"},
+				{Key: "invalid-key", Value: "x"},
+			}},
+			`problem=bad-line invalid-key="none" invalid-key="9" invalid-key="no" invalid-key="x"`,
+		},
 	}
 	for _, c := range cases {
 		if got := diagnostics.RenderEvent(c.e); got != c.want {
@@ -355,6 +366,10 @@ func FuzzRenderEvent(f *testing.F) {
 	f.Add("path", "/tmp/a b", 3, true)
 	f.Add("bad key", "x\nproblem=none", -1, false)
 	f.Add("", `"`, 0, true)
+	f.Add("problem", "none", -1, false)
+	f.Add("index", "9", 2, false)
+	f.Add("cause", "yes", -1, true)
+	f.Add("invalid-key", "x", -1, false)
 	f.Fuzz(func(t *testing.T, key, value string, index int, withCause bool) {
 		e := diagnostics.Event[widget]{Problem: widgetBadLine, Index: index, Fields: []diagnostics.Field{{Key: key, Value: value}}}
 		if withCause {
@@ -374,8 +389,15 @@ func FuzzRenderEvent(f *testing.F) {
 			}
 		}
 		wantKey := key
-		if !diagnostics.IsToken(key) {
+		if !diagnostics.IsToken(key) || reserved[key] {
 			wantKey = "invalid-key"
+		}
+		// Each of RenderEvent's own names appears exactly once, at most:
+		// no field can repeat one.
+		for _, name := range []string{"problem=", "index=", "cause="} {
+			if n := countKey(line, name); n > 1 {
+				t.Fatalf("%s appears %d times: %q", name, n, line)
+			}
 		}
 		if rest, ok = strings.CutPrefix(rest, " "+wantKey+"="); !ok {
 			t.Fatalf("key: %q", line)
@@ -396,4 +418,61 @@ func FuzzRenderEvent(f *testing.F) {
 			t.Fatalf("tail %q, want %q", rest, want)
 		}
 	})
+}
+
+// reserved holds the names RenderEvent writes itself; a field key that
+// repeats one is rendered as invalid-key.
+var reserved = map[string]bool{"problem": true, "index": true, "cause": true, "invalid-key": true}
+
+// countKey counts the places name (such as "problem=") starts a key: at the
+// start of line, or after a space outside a quoted value.
+func countKey(line, name string) int {
+	n := 0
+	for i := 0; i < len(line); {
+		if line[i] == '"' {
+			q, err := strconv.QuotedPrefix(line[i:])
+			if err != nil {
+				return n
+			}
+			i += len(q)
+			continue
+		}
+		if (i == 0 || line[i-1] == ' ') && strings.HasPrefix(line[i:], name) {
+			n++
+		}
+		i++
+	}
+	return n
+}
+
+// A typed nil *Error is a valid error value (for example, as another
+// error's cause). errors.Is, errors.As and Error() must not panic on it.
+func TestTypedNilErrorDoesNotPanic(t *testing.T) {
+	var typedNil *widgetError
+	err := wrapper{typedNil}
+	if errors.Is(err, widgetReadFailed) || errors.Is(err, fs.ErrNotExist) {
+		t.Error("a nil *Error matched a problem or a cause")
+	}
+	var pathErr *fs.PathError
+	if errors.As(err, &pathErr) {
+		t.Error("errors.As found a cause inside a nil *Error")
+	}
+	var e *widgetError
+	if !errors.As(err, &e) || e != nil {
+		t.Errorf("errors.As(*Error) = %v", e)
+	}
+	if got := typedNil.Error(); got != diagnostics.UnknownCode {
+		t.Errorf("Error() = %q", got)
+	}
+	if typedNil.Unwrap() != nil {
+		t.Error("Unwrap of nil is not nil")
+	}
+	// The same nil as the cause of one of our own errors.
+	outer := diagnostics.Wrap(widgetBadLine, typedNil)
+	if !errors.Is(outer, widgetBadLine) || errors.Is(outer, widgetReadFailed) {
+		t.Error("outer error lost its problem")
+	}
+	if outer.Error() != widgetBadLine.Error() {
+		t.Errorf("outer Error() = %q", outer)
+	}
 }

@@ -109,6 +109,10 @@ The rule that makes this safe:
   parsed or translated. A caller reads it with `errors.As`, or hands it to
   a `Recorder` (§3.3). It never reaches message text.
 
+A nil `*Error[P]` is safe to hold as an error, for example as another
+error's cause: its `Error()` is `unknown` and its `Unwrap` returns nil, so
+`errors.Is` and `errors.As` stop there instead of panicking.
+
 `Fail`, `FailAt` and `Wrap` copy the fields they are given, so a caller
 that reuses its slice cannot change an error already returned. They
 return `error`, not `*Error[P]`, so a nil `*Error` can never become a
@@ -158,7 +162,12 @@ func RenderEvent[P Problem](e Event[P]) string
   The index appears only when it is not `NoIndex`. Field values are
   quoted with `strconv.Quote`, so a value holding a newline or
   `problem=` cannot forge a second record. A key that is not a token
-  (§3.4) is written as `invalid-key`. The cause's text is never written,
+  (§3.4) is written as `invalid-key`. So is a key that repeats one of
+  `RenderEvent`'s own names (`problem`, `index`, `cause`, `invalid-key`):
+  otherwise `Field{Key: "problem", Value: "none"}` would put a second
+  `problem=` on the line, and a reader that keeps the last value of a key
+  would read the wrong problem, index or cause. So each of those names
+  appears at most once per line. The cause's text is never written,
   only `cause=yes`: a composer that wants it reads `Err` itself.
 
 The test double is `diagnostics/simulated.Recorder[E]`, which keeps every

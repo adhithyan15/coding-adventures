@@ -57,7 +57,16 @@ type Error[P Problem] struct {
 // Error returns the package's sentence for the problem and nothing else:
 // not the index, not the fields, not the cause's text. So an error's text
 // depends only on its Problem and on the catalog.
-func (e *Error[P]) Error() string { return e.Problem.Error() }
+//
+// A nil *Error (a typed nil stored in an error interface, for example as
+// another error's cause) has no problem to look up, so it says
+// UnknownCode instead of panicking.
+func (e *Error[P]) Error() string {
+	if e == nil {
+		return UnknownCode
+	}
+	return e.Problem.Error()
+}
 
 // Unwrap exposes the Problem and, when there is one, the cause, so that
 //
@@ -65,7 +74,12 @@ func (e *Error[P]) Error() string { return e.Problem.Error() }
 //	errors.Is(err, fs.ErrNotExist)     and errors.As(err, &pathErr)
 //
 // see through to the cause, just as they did through fmt.Errorf's %w.
+// A nil *Error wraps nothing, so errors.Is and errors.As stop there
+// instead of panicking.
 func (e *Error[P]) Unwrap() []error {
+	if e == nil {
+		return nil
+	}
 	if e.Err == nil {
 		return []error{e.Problem}
 	}

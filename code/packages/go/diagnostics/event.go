@@ -77,6 +77,11 @@ func EventOf[P Problem](err error) (Event[P], bool) {
 //     newline, a quote or the text problem=x cannot start a second record
 //     or a second field. A key that is not a token is written as
 //     invalid-key, for the same reason.
+//   - A key that repeats one of RenderEvent's own names (problem, index,
+//     cause, invalid-key) is also written as invalid-key. Otherwise
+//     Field{Key: "problem", Value: "none"} would put a second problem= on
+//     the line, and a reader that keeps the last value of a key would read
+//     the wrong problem.
 //   - The cause's text is never written, only cause=yes. It comes from
 //     outside; a composer that wants it can read Err itself.
 func RenderEvent[P Problem](e Event[P]) string {
@@ -86,7 +91,7 @@ func RenderEvent[P Problem](e Event[P]) string {
 	}
 	for _, f := range e.Fields {
 		key := f.Key
-		if !IsToken(key) {
+		if !IsToken(key) || reservedKey(key) {
 			key = invalidKey
 		}
 		s += " " + key + "=" + strconv.Quote(f.Value)
@@ -95,4 +100,14 @@ func RenderEvent[P Problem](e Event[P]) string {
 		s += " " + keyCause
 	}
 	return s
+}
+
+// reservedKey reports whether key is one of the names RenderEvent writes
+// itself, which a Field may not reuse.
+func reservedKey(key string) bool {
+	switch key {
+	case nameProblem, nameIndex, nameCause, invalidKey:
+		return true
+	}
+	return false
 }

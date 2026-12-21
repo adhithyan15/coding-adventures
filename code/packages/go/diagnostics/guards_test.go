@@ -78,11 +78,14 @@ func TestNoInlineSentences(t *testing.T) {
 // TestNoFmtInDependencyClosure goes one step past the allowlist: the whole
 // import closure of the shipped packages, standard library included, has no
 // fmt. errors and strconv do not import it today; this notices if that ever
-// changes. It needs the go command, so it skips where there is none.
+// changes. It needs the go command, which `go test` always has (since Go
+// 1.19 it puts GOROOT/bin first on the test binary's PATH), so a
+// missing one is a failure, not a skip: a check that cannot run has not
+// passed.
 func TestNoFmtInDependencyClosure(t *testing.T) {
 	goBin, err := exec.LookPath("go")
 	if err != nil {
-		t.Skip("go is not on PATH")
+		t.Fatalf("cannot find the go command, so the closure was not checked: %v", err)
 	}
 	out, err := exec.Command(goBin, "list", "-deps", ".", "./simulated").CombinedOutput()
 	if err != nil {
