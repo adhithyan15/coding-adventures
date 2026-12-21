@@ -8,7 +8,7 @@ Coverage targets:
 
 from __future__ import annotations
 
-from _support import raises
+from coding_adventures_test_bootstrap import raises
 
 from block_ram.sram import SRAMArray, SRAMCell, _validate_bit
 
