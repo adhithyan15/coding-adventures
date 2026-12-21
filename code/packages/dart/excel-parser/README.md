@@ -54,7 +54,7 @@ The ceiling is temporarily 20 delimiter levels, down from Excel's own 64.
   21, so 20 is the ceiling. The parser runs with `maxRuleDepth`
   (1,024, the parser's ceiling): its default of 256 rules would stop that
   shape at 19.
-- The engine-slimming follow-up to #22210 is expected to bring back 64.
+- The engine-slimming follow-up #22369 is expected to bring back 64.
 
 ## Quick Start
 

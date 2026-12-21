@@ -57,7 +57,7 @@ const int maxTokenCount = 65536;
 /// reference and array shape found nothing cheaper per level to break.
 ///
 /// This is temporary. Slimming the parser's per-rule frames (the
-/// engine-slimming follow-up to #22210) is expected to bring back Excel's
+/// engine-slimming follow-up #22369) is expected to bring back Excel's
 /// documented limit of 64 at the same four times headroom.
 ///
 /// Should some shape the search missed still reach the parser's limit

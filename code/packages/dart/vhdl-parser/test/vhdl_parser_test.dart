@@ -174,7 +174,7 @@ void main() {
     // about 2.7 times headroom for plain parentheses, 1.75 for aggregates
     // and 1.35 for the worst shape below. 17 is the deepest that worst
     // shape parses under the new budget; see `maxNestingDepth`. The
-    // engine-slimming follow-up to #22210 is expected to bring 64 back.
+    // engine-slimming follow-up #22369 is expected to bring 64 back.
     group('Class 3 (cont.): the ceiling fits the parser budget', () {
       // The costliest nesting found: one operator per precedence level in
       // front of each nested aggregate. [levels] counts open parentheses,

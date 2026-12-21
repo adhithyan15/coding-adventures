@@ -77,7 +77,7 @@ const int maxTokenCount = 65536;
 /// level to break.
 ///
 /// This is temporary. Slimming the parser's per-rule frames (the
-/// engine-slimming follow-up to #22210) is expected to bring 64 back at the
+/// engine-slimming follow-up #22369) is expected to bring 64 back at the
 /// same four times headroom.
 ///
 /// Should some shape the search missed still reach the parser's limit

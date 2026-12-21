@@ -18,7 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - On the old engine, 64 levels had only about 2.7 times headroom for
     plain parentheses and 1.35 times for that worst shape. The worst shape
     parses at 17 levels in every edition, and the parser refuses it at 18.
-  - The engine-slimming follow-up to #22210 is expected to restore 64.
+  - The engine-slimming follow-up #22369 is expected to restore 64.
 - The grammar parser now runs with `maxRuleDepth` (new constant, the
   parser's ceiling of 1,024) unless the caller's options choose a
   `maxDepth`. The parser's default of 256 rules would stop the worst shape

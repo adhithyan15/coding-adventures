@@ -139,7 +139,7 @@ void main() {
     // only about 2 to 2.7 times headroom for ordinary nesting, and 1.6 for
     // the worst shape below. 20 is the deepest that worst shape parses
     // under the new budget; see `maxNestingDepth`. The engine-slimming
-    // follow-up to #22210 is expected to bring 64 back.
+    // follow-up #22369 is expected to bring 64 back.
     group('Class 3 (cont.): the ceiling fits the parser budget', () {
       // The costliest nesting found: one operator per precedence level in
       // front of each nested call, with a reference union innermost.

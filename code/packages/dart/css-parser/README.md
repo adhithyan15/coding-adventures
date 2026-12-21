@@ -42,7 +42,7 @@ print(ast.ruleName);
   rules and `@supports` parens trip one level earlier than the
   reference's 33/34 and 55/56: the Dart engine's depth refusal is
   fatal (#22210), and it refuses a probe at the cap that the Rust
-  engine proves would fail and answers exactly. See `maxRuleDepth`. The follow-up to #22210
+  engine proves would fail and answers exactly. See `maxRuleDepth`. The follow-up #22370
   that ports Rust's `provable_answer_at_cap` to the Dart engine is
   expected to restore the reference's numbers.
 - **Property** (`test/properties_test.dart`): 9 seeded properties over
