@@ -256,6 +256,41 @@ def test_register_namespace_functions_and_classes_with_hooks() -> None:
     assert "ns/TestBox/test_one" in out
 
 
+def test_register_namespace_hooks_may_omit_the_method_argument() -> None:
+    log: list[str] = []
+
+    class TestBare:
+        def setup_method(self) -> None:
+            log.append("setup")
+
+        def teardown_method(self) -> None:
+            log.append("teardown")
+
+        def test_x(self) -> None:
+            log.append("body")
+
+    suite = Suite()
+    register_namespace(suite, "ns", {"TestBare": TestBare})
+    _, failed = _run(suite)
+    assert failed == 0 and log == ["setup", "body", "teardown"]
+
+
+def test_register_namespace_hooks_receive_the_method_when_they_accept_it() -> None:
+    names: list[str] = []
+
+    class TestNamed:
+        def setup_method(self, method: object) -> None:
+            names.append(method.__name__)  # type: ignore[attr-defined]
+
+        def test_named(self) -> None:
+            pass
+
+    suite = Suite()
+    register_namespace(suite, "ns", {"TestNamed": TestNamed})
+    _run(suite)
+    assert names == ["test_named"]
+
+
 def test_register_namespace_teardown_runs_after_failure() -> None:
     log: list[str] = []
 

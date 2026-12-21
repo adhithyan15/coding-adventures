@@ -368,20 +368,32 @@ def parametrize(
     return len(table)
 
 
+def _call_hook(hook: Any, method: Callable[[], object]) -> None:
+    """Call a ``setup_method`` / ``teardown_method`` hook like pytest does.
+
+    The hook receives the test method only when it declares a parameter for it,
+    so both ``def setup_method(self)`` and ``def setup_method(self, method)``
+    work.
+    """
+    if not callable(hook):
+        return
+    if inspect.signature(hook).parameters:
+        hook(method)
+    else:
+        hook()
+
+
 def _class_method_runner(cls: type, method_name: str) -> Callable[[], object]:
     """Build a callable running one method on a fresh instance with hooks."""
 
     def run() -> object:
         instance = cls()
-        setup = getattr(instance, "setup_method", None)
-        teardown = getattr(instance, "teardown_method", None)
-        if callable(setup):
-            setup(getattr(instance, method_name))
+        method = getattr(instance, method_name)
+        _call_hook(getattr(instance, "setup_method", None), method)
         try:
-            return getattr(instance, method_name)()
+            return method()
         finally:
-            if callable(teardown):
-                teardown(getattr(instance, method_name))
+            _call_hook(getattr(instance, "teardown_method", None), method)
 
     return run
 
