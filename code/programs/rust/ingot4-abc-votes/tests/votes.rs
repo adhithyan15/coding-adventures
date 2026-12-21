@@ -669,7 +669,7 @@ fn an_internal_export_slip_that_keeps_a_miter_output_at_zero_is_refused() {
     for k in 0..gates - 1 {
         let (r0, r1) = good.gates[k];
         for cand in [(r0 ^ 1, r1), (r0, r1 ^ 1)] {
-            if cand.0 < cand.1 || cand.0 == cand.1 {
+            if cand.0 <= cand.1 {
                 continue;
             }
             let slipped = with_gate(&good, k, cand);
