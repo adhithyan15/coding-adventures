@@ -791,9 +791,12 @@ pub fn lower_iir_to_llvm(
         for (_, pty) in &f.params {
             params.push(llvm_type_for(pty, &f.name)?);
         }
+        let wraps = is_c_entry(module, &f.name) && c_main_return_extension(&f.return_type, ret).is_some();
+        let symbol = if wraps { C_ENTRY_BODY.to_string() } else { llvm_fn_ident(&f.name) };
         callee_sigs.insert(f.name.clone(), FnSig {
             param_types: params,
             return_type: ret,
+            symbol,
         });
     }
 
@@ -1343,7 +1346,7 @@ define internal void @__iir_windows_stdout_binary() {\n\
         let internal = module.entry_point.as_deref().is_some_and(|entry| entry != func.name);
         // The C start-up code calls the entry `main` and reads its result as
         // a C `int` exit status (see `c_main_return_extension`).
-        let c_entry = module.entry_point.as_deref() == Some(func.name.as_str()) && func.name == "main";
+        let c_entry = is_c_entry(module, &func.name);
         lower_function(
             func,
             internal,
@@ -1630,6 +1633,11 @@ struct FnSig {
     param_types: Vec<&'static str>,
     /// LLVM return type name.
     return_type: &'static str,
+    /// The LLVM symbol a call site names: the function's own name, except
+    /// for a narrow C entry `main`, whose body is emitted under
+    /// [`C_ENTRY_BODY`] behind an `i32 @main` wrapper (see
+    /// [`c_main_return_extension`]).
+    symbol: String,
 }
 
 /// Per-function lowering state.
@@ -1750,8 +1758,19 @@ impl FnState<'_> {
     }
 }
 
-/// The return attribute (`"zeroext "`, `"signext "` or `""`) for a program's
-/// C entry `main` whose return type is narrower than a C `int`.
+/// The symbol a narrow C entry `main`'s own body is emitted under; the
+/// exported `@main` is then a small `i32` wrapper around it.
+const C_ENTRY_BODY: &str = "__iir_c_entry_main";
+
+/// Whether `name` is the program's C entry: the module's entry point, named
+/// `main`, which the C start-up code calls.
+fn is_c_entry(module: &IIRModule, name: &str) -> bool {
+    module.entry_point.as_deref() == Some(name) && name == "main"
+}
+
+/// How a program's C entry `main` whose result is narrower than a C `int`
+/// must be widened to one: `Some("zext")`, `Some("sext")`, or `None` when the
+/// result already fills an `int` (or is wider, or `void`).
 ///
 /// The C start-up code calls `main` and uses all 32 bits of its result as the
 /// process exit status. The x86-64 calling conventions do **not** require a
@@ -1762,19 +1781,33 @@ impl FnState<'_> {
 /// | host    | exit status seen      | why                                        |
 /// |---------|-----------------------|--------------------------------------------|
 /// | Linux   | 1 (by luck)           | `waitpid` keeps only the low 8 bits        |
-/// | Windows | e.g. -194659583       | `GetExitCodeProcess` reports all 32 bits   |
+/// | Windows | e.g. 1827912449       | `GetExitCodeProcess` reports all 32 bits   |
 ///
-/// The `zeroext` / `signext` attribute makes the callee extend the value
-/// itself (`movzbl %al, %eax` / `movsbl %al, %eax`), so the exit status is the
-/// returned value on every host. `bool` and the unsigned widths zero-extend;
-/// the signed widths sign-extend, as a C `int main` would. Wider returns need
-/// nothing.
-fn c_main_return_extension(iir_return_type: &str, llvm_ret_ty: &str) -> &'static str {
+/// A `zeroext` / `signext` return attribute is **not** enough: off Darwin,
+/// LLVM's x86 back end widens such a result only to 8 bits
+/// (`getTypeForExtReturn`), so `define zeroext i1 @main()` still compiles to
+/// `movb $1, %al` and Windows still sees garbage. Instead the program's body
+/// is emitted as an internal function [`C_ENTRY_BODY`] and the exported
+/// `main` is a wrapper that widens the result explicitly in IR:
+///
+/// ```text
+/// define i32 @main() {
+///   %r = call i1 @__iir_c_entry_main()
+///   %w = zext i1 %r to i32
+///   ret i32 %w
+/// }
+/// ```
+///
+/// `bool` and the unsigned widths zero-extend; the signed widths
+/// sign-extend, as a C `int main` would. A call to `main` from inside the
+/// program goes to the body (its [`FnSig::symbol`]), so it still sees the
+/// narrow value.
+fn c_main_return_extension(iir_return_type: &str, llvm_ret_ty: &str) -> Option<&'static str> {
     match llvm_ret_ty {
-        "i1" => "zeroext ",
-        "i8" | "i16" if iir_return_type.starts_with('i') => "signext ",
-        "i8" | "i16" => "zeroext ",
-        _ => "",
+        "i1" => Some("zext"),
+        "i8" | "i16" if iir_return_type.starts_with('i') => Some("sext"),
+        "i8" | "i16" => Some("zext"),
+        _ => None,
     }
 }
 
@@ -1795,9 +1828,12 @@ fn lower_function(
 ) -> Result<(), IIRLlvmError> {
     // ── Header line: `define <ret> @<name>(<params>) {`
     let ret_ty = llvm_type_for(&func.return_type, &func.name)?;
-    let linkage = if internal { "internal " } else { "" };
-    let ret_ext = if c_entry { c_main_return_extension(&func.return_type, ret_ty) } else { "" };
-    out.push_str(&format!("define {linkage}{ret_ext}{ret_ty} @{}(", llvm_fn_ident(&func.name)));
+    // A narrow C entry `main` is emitted under `C_ENTRY_BODY` (internal)
+    // behind an `i32 @main` wrapper written after the body.
+    let widen = if c_entry { c_main_return_extension(&func.return_type, ret_ty) } else { None };
+    let linkage = if internal || widen.is_some() { "internal " } else { "" };
+    let symbol = if widen.is_some() { C_ENTRY_BODY.to_string() } else { llvm_fn_ident(&func.name) };
+    out.push_str(&format!("define {linkage}{ret_ty} @{symbol}("));
     for (i, (pname, pty)) in func.params.iter().enumerate() {
         if i > 0 {
             out.push_str(", ");
@@ -1903,6 +1939,25 @@ fn lower_function(
     }
 
     out.push_str("}\n");
+
+    // ── The `i32 @main` wrapper of a narrow C entry (see
+    // `c_main_return_extension`): call the body, widen its result in IR so
+    // every bit of the exit status is defined, and return that.
+    if let Some(ext) = widen {
+        let mut params = Vec::with_capacity(func.params.len());
+        let mut args = Vec::with_capacity(func.params.len());
+        for (pname, pty) in &func.params {
+            let llvm_pty = llvm_type_for(pty, &func.name)?;
+            params.push(format!("{llvm_pty} %{pname}"));
+            args.push(format!("{llvm_pty} %{pname}"));
+        }
+        out.push_str(&format!(
+            "\ndefine i32 @{}({}) {{\n  %r = call {ret_ty} @{C_ENTRY_BODY}({})\n  %w = {ext} {ret_ty} %r to i32\n  ret i32 %w\n}}\n",
+            llvm_fn_ident(&func.name),
+            params.join(", "),
+            args.join(", "),
+        ));
+    }
     Ok(())
 }
 
@@ -4928,7 +4983,7 @@ fn lower_call(
     let args_joined = arg_parts.join(", ");
 
     let ret_ty = sig.return_type;
-    let callee_ref = llvm_fn_ident(&callee);
+    let callee_ref = sig.symbol.clone();
     if let Some(dest) = &instr.dest {
         out.push_str(&format!(
             "  %{dest} = call {ret_ty} @{callee_ref}({args_joined})\n"
