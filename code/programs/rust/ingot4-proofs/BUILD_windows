@@ -16,6 +16,13 @@ cargo run --locked --release -q -- check
 # tests (tests/cpu*.rs, the gate-edit sweep included) run in the release test line above; cpu_layout
 # is also run in debug.  Regenerate with `cargo run --release -- gen-cpu`.
 cargo run --locked --release -q -- check-cpu
+# The flattener check (assumption tcb.hnl.from-netlist-correct; VER18 section 3.2, #22227).  The flat netlists the
+# receipts cite are built in memory by hnl_flat::from_netlist (no .hnlf file is committed).  check-flatten holds each
+# of the thirteen (eleven blocks, two CPU tops) against its hierarchical ingot4-netlist source with hnl-flat-check, a
+# second elaboration that does not call the converter, and requires every `netlist` and `module-sha` identity in
+# receipts/blocks.txt and receipts/cpu.txt to be one of them (the two *_dbg_cut netlists are derived, reported, and
+# not covered).  Rung: tested.  It does not discharge the assumption.
+cargo run --locked --release -q -- check-flatten
 # Release-gate evidence (VER18 8.8 and 14.6, #20808): every receipt row becomes one assurance claim row in
 # evidence/hw-claims.json (method, rung, cites, assumptions).  check-evidence regenerates the manifest from the
 # committed receipts and fails on any byte of difference, so a receipt change without

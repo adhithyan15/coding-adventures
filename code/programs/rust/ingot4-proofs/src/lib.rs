@@ -50,6 +50,7 @@ pub mod cpu_dbg;
 pub mod cpu_spec;
 pub mod decoder_spec;
 pub mod evidence;
+pub mod flatcheck;
 pub mod jcn_spec;
 pub mod pc_spec;
 pub mod regs_spec;
