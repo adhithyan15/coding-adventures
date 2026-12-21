@@ -14,6 +14,7 @@ Convention tested: F(ω) = ∫ f(t) e^{-iωt} dt
 
 from __future__ import annotations
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
 from symbolic_ir import (
     ADD,
     DIV,
@@ -680,3 +681,14 @@ class TestPackageExports:
     def test_build_table_exported(self):
         from cas_fourier import build_fourier_handler_table
         assert callable(build_fourier_handler_table)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all fourier tests into ``suite``."""
+    register_namespace(suite, "fourier", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
