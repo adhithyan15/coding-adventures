@@ -1,0 +1,19 @@
+{
+  "schema": "hnl-flat-votes 1",
+  "name": "reference",
+  "role": "a hand-written hierarchy with every flattening feature and every cell and flip-flop kind",
+  "hnlf_sha256": "a3d88ed7dab39623dd3073bbff6740c739687e70bfc949deca5a5120ff3dd8bc",
+  "hier_verilog_sha256": "94f9d35e9e77e733a08d23674cfb1246dea1cb8a4c65b0877d475aaf60a7da38",
+  "flat_verilog_sha256": "ec8f09d291803324a90662ef9557fd22e9a94c62c05b10d91dab7fb2172b36db",
+  "script_sha256": "5f18ef073e12476c3afd96b5bccc3e4dbf65f52504dd76b96df71e4ef1b964e5",
+  "mutants": "crossed_net swapped_binding dropped_cell",
+  "equiv_cells": "38",
+  "structural_check": "37 cells, 6 flops, 2 constants, 94 pins bound",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 38 matched pairs (output bits and 6 flip-flop states) proven equivalent by induction from a free initial state"},
+    "yosys_mutants": {"outcome": "pass", "detail": "3 of 3 mutants rejected by the same script: crossed_net swapped_binding dropped_cell"}
+  }
+}

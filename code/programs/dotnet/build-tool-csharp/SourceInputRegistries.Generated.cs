@@ -1834,6 +1834,7 @@ internal static class SourceInputRegistryProjection
           "code/programs/java/conduit-hello",
           "code/programs/mosaic/task-app/host/web",
           "code/programs/rust/brick-proofs",
+          "code/programs/rust/hnl-flat-votes",
           "code/programs/rust/hnl-verilog-votes",
           "code/programs/rust/ingot4-golden",
           "code/programs/rust/ingot4-proofs",

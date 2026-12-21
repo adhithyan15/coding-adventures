@@ -1,0 +1,19 @@
+{
+  "schema": "hnl-flat-votes 1",
+  "name": "cpu_w8",
+  "role": "an Ingot-4 netlist the committed proofs cite",
+  "hnlf_sha256": "4477791e8c53e85a1b1e532e74354a5bcd0a47e316a5709daec3966a0c6cc306",
+  "hier_verilog_sha256": "11e14f28ae8a80fd74cfb13d15e7e34538649aba938c3ff524b77193557b7c3d",
+  "flat_verilog_sha256": "12281b9648b4934a5c02ac8638339e53162a73d9818f255bf460edb6335e94d7",
+  "script_sha256": "68ed6313e15d8d1be797eb0aefda448cc59b281b23aa036e6be67ef74b0d3765",
+  "mutants": "crossed_net swapped_binding dropped_cell",
+  "equiv_cells": "128",
+  "structural_check": "686 cells, 113 flops, 4 constants, 2102 pins bound",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 128 matched pairs (output bits and 113 flip-flop states) proven equivalent by induction from a free initial state"},
+    "yosys_mutants": {"outcome": "pass", "detail": "3 of 3 mutants rejected by the same script: crossed_net swapped_binding dropped_cell"}
+  }
+}

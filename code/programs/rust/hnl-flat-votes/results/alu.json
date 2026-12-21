@@ -1,0 +1,19 @@
+{
+  "schema": "hnl-flat-votes 1",
+  "name": "alu",
+  "role": "an Ingot-4 netlist the committed proofs cite",
+  "hnlf_sha256": "3ef976c38ec377450d562f251ef1f0beaf3bdc78b1a5e6a42610053a89500b02",
+  "hier_verilog_sha256": "fab8e02b78c4cb8dd1ec23235d3db65f705848343fbea57a0d226d628f0e0b25",
+  "flat_verilog_sha256": "12435989800efbbf3a8a63608fdf0158e142dabf28049de6a06f96de55634f51",
+  "script_sha256": "f198cc6eae5d982d137049a9e9bebecac78439c97887659b5e5625cf64f7a4e0",
+  "mutants": "crossed_net dropped_cell",
+  "equiv_cells": "5",
+  "structural_check": "109 cells, 0 flops, 0 constants, 257 pins bound",
+  "tools": {
+    "yosys": "Yosys 0.33 (git sha1 2584903a060)"
+  },
+  "votes": {
+    "yosys_equiv": {"outcome": "pass", "detail": "all 5 matched pairs (output bits and 0 flip-flop states) proven equivalent by induction from a free initial state"},
+    "yosys_mutants": {"outcome": "pass", "detail": "2 of 2 mutants rejected by the same script: crossed_net dropped_cell"}
+  }
+}
