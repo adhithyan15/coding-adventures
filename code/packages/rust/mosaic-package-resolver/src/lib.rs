@@ -703,6 +703,11 @@ pub enum LayoutResolveError {
     CircularPackageReference {
         cycle: Vec<(String, String)>,
     },
+    /// Resolution would exceed its [`ResolveBudget`] (UI34 §5.1.1, #22272).
+    /// Fatal: never collected into [`Self::Multiple`], because the work
+    /// past the limit is what the budget exists to prevent. Boxed, as in
+    /// [`Self::VersionMismatch`].
+    BudgetExceeded(Box<BudgetExceeded>),
     InlineChildrenNotAccepted {
         package: String,
         component: String,
@@ -840,6 +845,213 @@ pub enum LayoutResolveError {
 /// help anyone, and the rest are only counted.
 pub const MAX_REPORTED_ERRORS: usize = 100;
 
+// ---------------------------------------------------------------------------
+// Composition budget (UI34 §5.1.1, #22272)
+// ---------------------------------------------------------------------------
+
+/// Limits on what resolving one layout may produce.
+///
+/// The parser caps each file's nesting, but inlining *composes* files. A
+/// dependency made of individually legal files could compose without bound:
+///
+/// | shape                                    | without a budget            |
+/// |------------------------------------------|-----------------------------|
+/// | 201 components × 40 nested `Column`s     | ~8,040 levels: stack overflow, the process aborts |
+/// | n components each mounting the next twice | 2^(n+1) − 1 nodes: n = 20 took 50 s, n ≈ 30 ran out of memory |
+///
+/// One budget is spent by both walks of a resolution (the required-binding
+/// check and the inlining), so the limits hold for the whole artefact, not
+/// per file or per pass.
+///
+/// | limit            | default | real need, measured 2026-12-21     |
+/// |------------------|---------|------------------------------------|
+/// | `max_depth`      | 64      | 20: TaskApp, the deepest real app  |
+/// | `max_nodes`      | 100,000 | 435: TaskApp, the largest          |
+/// | `max_components` | 1,024   | under 30 distinct components       |
+///
+/// The depth limit is a stack bound, for this crate and for every consumer
+/// of the tree it returns. Every walk here checks depth *before* it recurses,
+/// so no walk is ever more than `max_depth` + 1 frames deep. The limit is
+/// sized for a 1 MB stack (the Windows main-thread default) in an
+/// unoptimised build, where frames are largest:
+///
+/// - this resolver: about 1.2 KB per level, so 64 levels use about 80 KB
+///   (`tests/budget.rs` runs the deepest legal chain on a 1 MB thread);
+/// - `mosaic-emit-html`, which recurses over the result: about 8–10 KB per
+///   level. It overflowed 1 MB between 96 and 128 levels, which ruled out 128.
+///   Its own test emits a tree of this depth on a 1 MB thread.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ResolveBudget {
+    /// Deepest node of the composed output tree; the root is depth 1.
+    pub max_depth: usize,
+    /// Nodes in the composed output tree.
+    pub max_nodes: usize,
+    /// Distinct `(package, component)` pairs loaded.
+    pub max_components: usize,
+}
+
+impl ResolveBudget {
+    /// The defaults (see the table on [`ResolveBudget`]).
+    pub const DEFAULT: Self = Self {
+        max_depth: 64,
+        max_nodes: 100_000,
+        max_components: 1_024,
+    };
+}
+
+impl Default for ResolveBudget {
+    fn default() -> Self {
+        Self::DEFAULT
+    }
+}
+
+/// Which [`ResolveBudget`] limit was exceeded.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum BudgetLimit {
+    Depth,
+    Nodes,
+    Components,
+}
+
+impl std::fmt::Display for BudgetLimit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(match self {
+            Self::Depth => "depth",
+            Self::Nodes => "node",
+            Self::Components => "component",
+        })
+    }
+}
+
+/// The payload of [`LayoutResolveError::BudgetExceeded`].
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BudgetExceeded {
+    pub limit: BudgetLimit,
+    /// The limit's value, which the layout would have passed.
+    pub max: usize,
+    /// The components mounted, outermost first, on the way to the node that
+    /// passed the limit. Empty when the consumer's own layout passed it.
+    pub mount_chain: Vec<(String, String)>,
+}
+
+/// At most this many mount-chain entries are printed, half from each end.
+/// The chain can be `max_depth` long, and a diagnostic must stay readable.
+const MAX_PRINTED_CHAIN: usize = 16;
+
+impl std::fmt::Display for BudgetExceeded {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "resolving the layout exceeded its {} budget of {}",
+            self.limit, self.max
+        )?;
+        if self.mount_chain.is_empty() {
+            return f.write_str(" in the consumer's own layout");
+        }
+        let name = |(pkg, comp): &(String, String)| format!("pkg::{pkg}::{comp}");
+        let chain = &self.mount_chain;
+        let shown = if chain.len() <= MAX_PRINTED_CHAIN {
+            chain.iter().map(name).collect::<Vec<_>>().join(" > ")
+        } else {
+            let half = MAX_PRINTED_CHAIN / 2;
+            format!(
+                "{} > … {} more … > {}",
+                chain[..half]
+                    .iter()
+                    .map(name)
+                    .collect::<Vec<_>>()
+                    .join(" > "),
+                chain.len() - 2 * half,
+                chain[chain.len() - half..]
+                    .iter()
+                    .map(name)
+                    .collect::<Vec<_>>()
+                    .join(" > ")
+            )
+        };
+        write!(
+            f,
+            "; mount chain: {shown}. A component in this chain nests or repeats \
+             without bound; if the layout is trusted and really this large, \
+             raise the limit with `LayoutPackageResolver::with_budget`"
+        )
+    }
+}
+
+/// What one resolution has spent of its [`ResolveBudget`]. Created once per
+/// [`LayoutPackageResolver::resolve`] and handed from the binding check to
+/// the inlining walk, so both draw on the same counters.
+struct Spent {
+    budget: ResolveBudget,
+    /// Output nodes produced so far (inlining walk).
+    nodes: usize,
+    /// Distinct components loaded so far (both walks).
+    components: HashSet<(String, String)>,
+}
+
+impl Spent {
+    fn new(budget: ResolveBudget) -> Self {
+        Self {
+            budget,
+            nodes: 0,
+            components: HashSet::new(),
+        }
+    }
+
+    fn exceeded(limit: BudgetLimit, max: usize, chain: &[(String, String)]) -> LayoutResolveError {
+        LayoutResolveError::BudgetExceeded(Box::new(BudgetExceeded {
+            limit,
+            max,
+            mount_chain: chain.to_vec(),
+        }))
+    }
+
+    /// May a walk visit a node at `depth`? Checked before recursing, so
+    /// the walk's own stack is bounded by the limit.
+    fn depth(&self, depth: usize, chain: &[(String, String)]) -> Result<(), LayoutResolveError> {
+        if depth > self.budget.max_depth {
+            return Err(Self::exceeded(
+                BudgetLimit::Depth,
+                self.budget.max_depth,
+                chain,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Count one more output node.
+    fn node(&mut self, chain: &[(String, String)]) -> Result<(), LayoutResolveError> {
+        self.nodes += 1;
+        if self.nodes > self.budget.max_nodes {
+            return Err(Self::exceeded(
+                BudgetLimit::Nodes,
+                self.budget.max_nodes,
+                chain,
+            ));
+        }
+        Ok(())
+    }
+
+    /// Count `pkg::comp` if it has not been loaded before in this resolution.
+    fn component(
+        &mut self,
+        pkg: &str,
+        comp: &str,
+        chain: &[(String, String)],
+    ) -> Result<(), LayoutResolveError> {
+        if self.components.insert((pkg.to_string(), comp.to_string()))
+            && self.components.len() > self.budget.max_components
+        {
+            return Err(Self::exceeded(
+                BudgetLimit::Components,
+                self.budget.max_components,
+                chain,
+            ));
+        }
+        Ok(())
+    }
+}
+
 impl std::fmt::Display for LayoutResolveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -866,6 +1078,7 @@ impl std::fmt::Display for LayoutResolveError {
             Self::CircularPackageReference { cycle } => {
                 write!(f, "circular package reference: {cycle:?}")
             }
+            Self::BudgetExceeded(exceeded) => write!(f, "{exceeded}"),
             Self::InlineChildrenNotAccepted {
                 package,
                 component,
@@ -998,6 +1211,8 @@ pub struct LayoutPackageResolver {
     /// references inside package components are checked regardless, against
     /// each package's own manifest.
     consumer: Option<DeclaredDependencies>,
+    /// The limits every resolution spends against ([`Self::with_budget`]).
+    budget: ResolveBudget,
 }
 
 /// What one manifest lets its layouts reference: the package itself and
@@ -1055,6 +1270,8 @@ pub struct PartRename {
 /// detection), how many times each `(P, C)` has been mounted so far, and the
 /// renames made.
 struct ResolveState {
+    /// The budget, carried over from the binding check.
+    spent: Spent,
     visiting: Vec<(String, String)>,
     mounts: HashMap<(String, String), usize>,
     renames: Vec<PartRename>,
@@ -1085,7 +1302,16 @@ impl LayoutPackageResolver {
             located: Mutex::new(HashMap::new()),
             checked: Mutex::new(HashSet::new()),
             consumer: None,
+            budget: ResolveBudget::DEFAULT,
         }
+    }
+
+    /// Replace the [`ResolveBudget`] (default [`ResolveBudget::DEFAULT`]).
+    /// Raise it only for layouts you trust: it is what stops a hostile
+    /// dependency from exhausting the compiler's stack or memory.
+    pub fn with_budget(mut self, budget: ResolveBudget) -> Self {
+        self.budget = budget;
+        self
     }
 
     /// Name the package whose layouts this resolver resolves, so the
@@ -1195,57 +1421,80 @@ impl LayoutPackageResolver {
         // Every call site's required slots are checked before anything is
         // substituted: once substitution starts, an unbound callee slot is
         // indistinguishable from a reference to the consumer's own slot.
-        self.check_required_bindings(layout)?;
+        let mut spent = Spent::new(self.budget);
+        self.check_required_bindings(layout, &mut spent)?;
 
         let mut state = ResolveState {
+            spent,
             visiting: Vec::new(),
             mounts: HashMap::new(),
             renames: Vec::new(),
         };
-        self.resolve_node(&mut layout.root, &mut state)?;
+        self.resolve_node(&mut layout.root, &mut state, 1)?;
         Ok(state.renames)
     }
 
+    /// Inline every `pkg::` reference in `node`, which sits at `depth` of
+    /// the output tree, and below it. Each call is one output node, so this
+    /// is where depth and node count are spent.
+    ///
+    /// **Stack discipline.** This is the only recursive function of the
+    /// inlining walk, so its frame times `max_depth` is the walk's stack.
+    /// Everything with sizeable locals (substitution, cycle reports) lives
+    /// in [`Self::inline_at`], which returns before the recursion. That cut
+    /// this frame from 5,480 bytes to 1,192 in an unoptimised build (#22272):
+    /// before, about 90 levels filled a 1 MB stack.
     fn resolve_node(
         &self,
         node: &mut LayoutNode,
         state: &mut ResolveState,
+        depth: usize,
     ) -> Result<(), LayoutResolveError> {
-        let visiting = &mut state.visiting;
-        let pushed: Vec<(String, String)> = {
-            let mut pushed = Vec::new();
-            while let Some((pkg, comp)) = node
-                .package_ref()
-                .map(|(p, c)| (p.to_string(), c.to_string()))
-            {
-                if visiting.iter().any(|p| p == &(pkg.clone(), comp.clone())) {
-                    let mut cycle = visiting.clone();
-                    cycle.push((pkg, comp));
-                    return Err(LayoutResolveError::CircularPackageReference { cycle });
-                }
-                visiting.push((pkg.clone(), comp.clone()));
-                pushed.push((pkg.clone(), comp.clone()));
-                let resolved = self.resolve_component(&pkg, &comp)?;
-                let mount = {
-                    let count = state.mounts.entry((pkg.clone(), comp.clone())).or_insert(0);
-                    *count += 1;
-                    *count
-                };
-                self.substitute(node, resolved, &pkg, &comp, mount, &mut state.renames)?;
-            }
-            pushed
-        };
-
-        let mut i = 0;
-        while i < node.children.len() {
-            self.resolve_node(&mut node.children[i], state)?;
-            i += 1;
+        let pushed = self.inline_at(node, state, depth)?;
+        for child in node.children.iter_mut() {
+            self.resolve_node(child, state, depth + 1)?;
         }
-
-        for _ in &pushed {
-            state.visiting.pop();
-        }
+        let kept = state.visiting.len() - pushed;
+        state.visiting.truncate(kept);
         Ok(())
+    }
+
+    /// The non-recursive part of [`Self::resolve_node`]: spend the budget for
+    /// this node, then substitute while `node` is a `pkg::` reference (a
+    /// component's root may itself be one). Returns how many components it
+    /// pushed onto `state.visiting`; the caller pops them after the subtree.
+    #[inline(never)]
+    fn inline_at(
+        &self,
+        node: &mut LayoutNode,
+        state: &mut ResolveState,
+        depth: usize,
+    ) -> Result<usize, LayoutResolveError> {
+        state.spent.depth(depth, &state.visiting)?;
+        state.spent.node(&state.visiting)?;
+        let mut pushed = 0;
+        while let Some((pkg, comp)) = node
+            .package_ref()
+            .map(|(p, c)| (p.to_string(), c.to_string()))
+        {
+            let visiting = &mut state.visiting;
+            if visiting.iter().any(|p| p == &(pkg.clone(), comp.clone())) {
+                let mut cycle = visiting.clone();
+                cycle.push((pkg, comp));
+                return Err(LayoutResolveError::CircularPackageReference { cycle });
+            }
+            visiting.push((pkg.clone(), comp.clone()));
+            pushed += 1;
+            state.spent.component(&pkg, &comp, &state.visiting)?;
+            let resolved = self.resolve_component(&pkg, &comp)?;
+            let mount = {
+                let count = state.mounts.entry((pkg.clone(), comp.clone())).or_insert(0);
+                *count += 1;
+                *count
+            };
+            self.substitute(node, resolved, &pkg, &comp, mount, &mut state.renames)?;
+        }
+        Ok(pushed)
     }
 
     fn substitute(
@@ -1591,8 +1840,15 @@ impl LayoutPackageResolver {
     /// binds every required slot of `C`, and that `P` is declared by the
     /// manifest governing the layout it appears in. Returns all misses (and
     /// any package that could not be loaded along the way) as one error.
-    fn check_required_bindings(&self, layout: &LayoutDef) -> Result<(), LayoutResolveError> {
+    fn check_required_bindings(
+        &self,
+        layout: &LayoutDef,
+        spent: &mut Spent,
+    ) -> Result<(), LayoutResolveError> {
         let mut walk = BindingCheck {
+            spent,
+            chain: Vec::new(),
+            fatal: None,
             errors: Vec::new(),
             omitted: 0,
             loads_reported: HashSet::new(),
@@ -1605,8 +1861,11 @@ impl LayoutPackageResolver {
             declared: self.consumer.clone(),
         };
         let mut path = Vec::new();
-        self.check_tree(&layout.root, None, &scope, &mut path, &mut walk);
+        self.check_tree(&layout.root, None, 1, &scope, &mut path, &mut walk);
 
+        if let Some(fatal) = walk.fatal {
+            return Err(fatal);
+        }
         match combine_errors(walk.errors, walk.omitted) {
             None => Ok(()),
             Some(error) => Err(error),
@@ -1615,53 +1874,105 @@ impl LayoutPackageResolver {
 
     /// Visit `node` (the `position`-th child of its parent; `None` for a
     /// layout root) and its subtree, in the scope of `scope.consumer`.
+    ///
+    /// `depth` is where `node` lands in the output tree: a callee's root
+    /// takes its call site's depth. The walk stops at the first budget
+    /// failure ([`BindingCheck::fatal`]) and never recurses past
+    /// `max_depth`. As in [`Self::resolve_node`], the per-node work lives
+    /// in a helper ([`Self::check_call_site`]) so this recursive frame stays
+    /// small (#22272).
     fn check_tree(
         &self,
         node: &LayoutNode,
         position: Option<usize>,
+        depth: usize,
         scope: &CallScope,
         path: &mut Vec<String>,
         walk: &mut BindingCheck,
     ) {
-        path.push(call_site_segment(node, position));
-
-        if let Some((pkg, comp)) = scope.call_target(node) {
-            self.check_declared(&pkg, &comp, scope, path, walk);
-            match self.resolve_component(&pkg, &comp) {
-                Ok(resolved) => {
-                    let missing = missing_required_slots(
-                        &resolved.slots,
-                        resolved.child_mount.as_deref(),
-                        &node.props,
-                    );
-                    for slot in missing {
-                        walk.push(LayoutResolveError::SlotBindingMissing {
-                            consumer: scope.consumer.clone(),
-                            package: pkg.clone(),
-                            component: comp.clone(),
-                            slot: slot.name.clone(),
-                            call_site: path.join(" > "),
-                            defaultable: is_defaultable(&slot.r#type),
-                        });
-                    }
-                    // The callee's own layout is checked once, however many
-                    // times it is mounted: its call sites, and so its
-                    // misses, are the same every time. The set also ends the
-                    // walk on a cycle, which substitution then reports.
-                    if walk.checked.insert((pkg.clone(), comp.clone())) {
-                        self.check_component_layout(&pkg, &comp, &resolved.layout, walk);
-                    }
-                }
-                Err(error) => walk.push_load(error, &pkg, &comp),
-            }
+        let Some(callee) = self.check_call_site(node, position, depth, scope, path, walk) else {
+            return;
+        };
+        if let Some((pkg, comp, layout)) = callee {
+            self.check_component_layout(&pkg, &comp, &layout, depth, walk);
+            walk.chain.pop();
         }
-
         // Children written at the call site are the consumer's, so they stay
         // in this scope even though they will be spliced into the callee.
         for (index, child) in node.children.iter().enumerate() {
-            self.check_tree(child, Some(index), scope, path, walk);
+            self.check_tree(child, Some(index), depth + 1, scope, path, walk);
         }
         path.pop();
+    }
+
+    /// The non-recursive part of [`Self::check_tree`] for `node`.
+    ///
+    /// | returns              | meaning                                       |
+    /// |----------------------|-----------------------------------------------|
+    /// | `None`               | stop: a budget failure is recorded            |
+    /// | `Some(None)`         | checked; nothing new to descend into          |
+    /// | `Some(Some(callee))` | descend into `callee`'s layout, which was pushed onto `walk.chain` |
+    ///
+    /// Unless it returns `None`, it has pushed `node`'s segment onto `path`.
+    #[inline(never)]
+    fn check_call_site(
+        &self,
+        node: &LayoutNode,
+        position: Option<usize>,
+        depth: usize,
+        scope: &CallScope,
+        path: &mut Vec<String>,
+        walk: &mut BindingCheck,
+    ) -> Option<Option<(String, String, LayoutDef)>> {
+        if walk.fatal.is_some() {
+            return None;
+        }
+        if let Err(error) = walk.spent.depth(depth, &walk.chain) {
+            walk.fatal = Some(error);
+            return None;
+        }
+        path.push(call_site_segment(node, position));
+
+        let Some((pkg, comp)) = scope.call_target(node) else {
+            return Some(None);
+        };
+        self.check_declared(&pkg, &comp, scope, path, walk);
+        let resolved = match self.resolve_component(&pkg, &comp) {
+            Ok(resolved) => resolved,
+            Err(error) => {
+                walk.push_load(error, &pkg, &comp);
+                return Some(None);
+            }
+        };
+        let missing = missing_required_slots(
+            &resolved.slots,
+            resolved.child_mount.as_deref(),
+            &node.props,
+        );
+        for slot in missing {
+            walk.push(LayoutResolveError::SlotBindingMissing {
+                consumer: scope.consumer.clone(),
+                package: pkg.clone(),
+                component: comp.clone(),
+                slot: slot.name.clone(),
+                call_site: path.join(" > "),
+                defaultable: is_defaultable(&slot.r#type),
+            });
+        }
+        // The callee's own layout is checked once, however many times it is
+        // mounted: its call sites, and so its misses, are the same every
+        // time. The set also ends the walk on a cycle, which substitution
+        // then reports.
+        if !walk.checked.insert((pkg.clone(), comp.clone())) {
+            return Some(None);
+        }
+        walk.chain.push((pkg.clone(), comp.clone()));
+        if let Err(error) = walk.spent.component(&pkg, &comp, &walk.chain) {
+            walk.fatal = Some(error);
+            walk.chain.pop();
+            return Some(None);
+        }
+        Some(Some((pkg, comp, resolved.layout)))
     }
 
     /// Report the call site at `path`, which mounts `pkg::comp`, if the
@@ -1713,13 +2024,29 @@ impl LayoutPackageResolver {
     /// package's exports is a call site too: the inliner qualifies it
     /// (`qualify_local_refs`) only after substitution. Every call site is
     /// checked against `pkg`'s own `[dependencies]`.
+    ///
+    /// Part of the recursion (`check_tree` → here → `check_tree`), so the
+    /// manifest work is in [`Self::component_scope`] to keep this frame small.
     fn check_component_layout(
         &self,
         pkg: &str,
         comp: &str,
         layout: &LayoutDef,
+        depth: usize,
         walk: &mut BindingCheck,
     ) {
+        let Some(scope) = self.component_scope(pkg, comp, walk) else {
+            return;
+        };
+        let mut path = Vec::new();
+        self.check_tree(&layout.root, None, depth, &scope, &mut path, walk);
+    }
+
+    /// The scope `pkg::comp`'s layout is checked in: its package's exports
+    /// and `[dependencies]`. `None`, with the load failure recorded, when the
+    /// package's manifest cannot be read.
+    #[inline(never)]
+    fn component_scope(&self, pkg: &str, comp: &str, walk: &mut BindingCheck) -> Option<CallScope> {
         let (manifest, pkg_root) = match self
             .locate_package(pkg)
             .and_then(|root| Ok((self.read_manifest(pkg, &root)?, root)))
@@ -1727,18 +2054,16 @@ impl LayoutPackageResolver {
             Ok(found) => found,
             Err(error) => {
                 walk.push_load(error, pkg, comp);
-                return;
+                return None;
             }
         };
         let declared =
             DeclaredDependencies::from_manifest(&manifest, &pkg_root.join("mosaic-package.toml"));
-        let scope = CallScope {
+        Some(CallScope {
             consumer: format!("pkg::{pkg}::{comp}"),
             local_package: Some((pkg.to_string(), manifest.components.exports)),
             declared: Some(declared),
-        };
-        let mut path = Vec::new();
-        self.check_tree(&layout.root, None, &scope, &mut path, walk);
+        })
     }
 
     fn package_exports(&self, pkg: &str) -> Result<Vec<String>, LayoutResolveError> {
@@ -1906,7 +2231,14 @@ fn build_default_binding_map(
 }
 
 /// What the required-binding walk has found so far.
-struct BindingCheck {
+struct BindingCheck<'a> {
+    /// The resolution's budget, shared with the inlining walk.
+    spent: &'a mut Spent,
+    /// Components whose layouts are being checked, outermost first: the
+    /// mount chain a budget failure reports.
+    chain: Vec<(String, String)>,
+    /// The budget failure that stopped the walk, if any.
+    fatal: Option<LayoutResolveError>,
     /// The errors kept, in walk order, at most [`MAX_REPORTED_ERRORS`].
     errors: Vec<LayoutResolveError>,
     /// How many more were found past the cap.
@@ -1921,7 +2253,7 @@ struct BindingCheck {
     undeclared_reported: HashSet<(PathBuf, String)>,
 }
 
-impl BindingCheck {
+impl BindingCheck<'_> {
     /// Record `error`, or count it once the cap is reached. A `Multiple`
     /// is flattened so the result is never nested.
     ///
@@ -6896,7 +7228,9 @@ version = "1"
                     );
                     resolved_layouts += 1;
                     call_sites += count_package_refs(&out.def.root);
-                    if let Err(e) = resolver.check_required_bindings(&out.def) {
+                    if let Err(e) = resolver
+                        .check_required_bindings(&out.def, &mut Spent::new(ResolveBudget::DEFAULT))
+                    {
                         failures.push(format!("{}:\n  {e}", layout_path.display()));
                     }
                 }

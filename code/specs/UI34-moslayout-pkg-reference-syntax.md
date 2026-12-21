@@ -318,6 +318,51 @@ The resolver is purely additive — when `--package-search-path` is
 not set and no `pkg::` references are present, the compile path is
 unchanged from today.
 
+### 5.1.1 Composition budget (#22272)
+
+The parser caps each file's nesting, but inlining composes files. A
+dependency made of individually legal files could compose without bound:
+
+- 201 tiny components, each nesting 40 `Column`s and mounting the next,
+  compose to about 8,040 levels and overflowed the compiler's stack;
+- a chain of n components that each mount the next twice produces
+  2^(n+1) − 1 nodes. 21 files of 60 bytes produced two million nodes,
+  and n ≈ 30 exhausted memory.
+
+So one resolution, both the required-binding walk and the inlining walk,
+spends a single `ResolveBudget`:
+
+| limit            | default | measured need (2026-12-21)          |
+|------------------|---------|-------------------------------------|
+| `max_depth`      | 64      | 20 (TaskApp, the deepest real app)  |
+| `max_nodes`      | 100,000 | 435 (TaskApp, the largest)          |
+| `max_components` | 1,024   | under 30 distinct components        |
+
+- **Depth** is the depth of the composed output tree (root = 1). A mounted
+  component's root takes its call site's depth. Every walk checks depth
+  *before* it recurses, so its stack is bounded by `max_depth` frames
+  whatever the input. The limit protects the consumers of the resolved tree
+  too, so it is sized for the hungriest measured one. Measured in an
+  unoptimised build on a 1 MB stack (the Windows main-thread default),
+  where frames are largest:
+  - the resolver costs about 1.2 KB per level;
+  - `mosaic-emit-html` costs about 8–10 KB per level and overflowed
+    between 96 and 128 levels.
+  64 fits both with room to spare. Each crate has a test that runs the
+  default depth on a 1 MB thread. The other emitters are not yet measured.
+- **Nodes** counts the output tree as it is produced, so an exponential
+  composition is refused after `max_nodes` steps. The work done is
+  O(`max_nodes` × largest component), not O(2^n).
+- **Components** counts distinct `(package, component)` pairs loaded,
+  bounding how many files one resolution reads and compiles.
+
+Exceeding a limit stops resolution with `BudgetExceeded`, which names the
+limit, its value and the mount chain that reached it. The error is fatal
+and is not collected into `Multiple`: work past the limit is exactly what
+the budget exists to prevent. A caller that needs more (a generated layout
+it trusts) passes a larger budget with
+`LayoutPackageResolver::with_budget`. There is no unlimited setting.
+
 ### 5.2 Cache & build-graph integration
 
 Each resolved package compilation is keyed by
@@ -422,6 +467,7 @@ The resolver surfaces precise, fixable errors:
 | `ComponentNotExported { package, component }` | Manifest's `[components].exports` does not list the component | Add the component to the manifest, or re-check the PascalCase name. |
 | `ComponentSourceMissing { package, component, file }` | `src/<C>.mil` (or `.mll`/`.msl`) is missing | Add the missing file to the package. |
 | `CircularPackageReference { cycle }` | `pkg::A::X → pkg::B::Y → pkg::A::X` | Refactor the cycle out; package graphs must be DAGs. |
+| `BudgetExceeded(BudgetExceeded { limit, max, mount_chain })` | The composed tree passed `max_depth` levels, `max_nodes` nodes or `max_components` components (§5.1.1) | Find the component in `mount_chain` that nests or repeats without bound. If the layout is trusted and really this large, raise the limit with `with_budget`. |
 | `SlotBindingMissing { package, component, slot }` | Call site did not supply a required slot | Bind the slot at the call site, or give it a default in the component's `.mil` (`slot x : text = "" ;`). |
 | `UndeclaredPackageReference { consumer, package, component, call_site, manifest_path, found_version }` | `pkg::P::C` names a package that is neither the referencing package nor in its `mosaic-package.toml` `[dependencies]` | Add `P = "<version>"` to `[dependencies]` in the named manifest (mosaic-package-publishing-v1 §10 Phase 1b). |
 
