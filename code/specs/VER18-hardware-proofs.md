@@ -1406,8 +1406,8 @@ proposed in VER13's entry schema form; the text below is the content, not an edi
 | `tcb.warrant.lowering-agrees` | The lowering of VER04y (aggregates, wiring, `DomainBackend`) computes what the Warrant evaluator computes. Added by VER04y (#21626). | a `refine` of a Warrant machine (VER04y) | the agreement argument of VER04w 8.3 extended to aggregates by the differential of VER04y 14 |
 | `gate.isa-model.matches-oracles` | The Rust ISA model agrees with `intel4004-simulator` and `intel4004-gatelevel` on the corpus (PF46 section 10.1) | `refine` | lock-step differential, exhaustive per instruction footprint, sampled elsewhere (#20805) |
 | `gate.rom.latency-zero` | Program memory returns its byte in the same clock as the address, and answers every address. (Split out of `gate.memory.abstraction` for the ROM case.) | `refine` | declared model |
-| `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check, `hw_proof::boundary::check_async_controls` (section 14.8; `hnl-aig` also rejects with `HW01`); discharged per netlist |
-| `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check, `hw_proof::boundary::check_single_clock` (section 14.8); discharged per netlist |
+| `gate.reset.async-controls-state-independent` | The asynchronous controls of every flip-flop are functions of primary inputs only (section 3.5) | `reset`, all sequential | structural check, `hw_proof::boundary::check_async_controls` (section 14.9; `hnl-aig` also rejects with `HW01`); discharged per netlist |
+| `gate.single-clock-domain` | one clock, rising edge only | all sequential | structural check, `hw_proof::boundary::check_single_clock` (section 14.9); discharged per netlist |
 | `tcb.hnl.from-netlist-correct` | `from_netlist` (including the `flatten()` it calls) preserves behaviour | any claim that relates an HNLF file to its HNL source, including composition condition 10 | lock-step differential of the HNLF file against the hierarchical HNL (HNLF section 5.3); a flattening path independent of `flatten()`, when one exists |
 | `tcb.hw-proof.control-faithful` | the control uses the real pipeline (section 7.2 rule 3) | every row | a test: the control path and the claim path share the builder |
 
@@ -2306,7 +2306,7 @@ Readings taken where VER04y 7 is silent, all the conservative choice:
 * The VER04y 7.1 `iface` line and the Warrant labels of 7.5 belong to slice 6b; this slice adds only
   the labels `LABEL_REFINE_SYSTEM` and `LABEL_INIT_SYSTEM`, and `warrant:<hex64>` system ids.
 
-### 14.8 The physical boundary: structural clock and reset claims (A5, #22228)
+### 14.9 The physical boundary: structural clock and reset claims (A5, #22228)
 
 `gate.single-clock-domain` and `gate.reset.async-controls-state-independent` (section 9.2) were *declared*. They are now
 **checked per netlist**: `hw_proof::boundary` (`check_single_clock`, `check_async_controls`, `check_boundary`) decides them on
