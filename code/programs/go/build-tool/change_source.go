@@ -23,6 +23,7 @@ package main
 import (
 	"context"
 	"io"
+	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
@@ -69,43 +70,144 @@ func newChangeSource(repoRoot string, diagnostics io.Writer) gitdiff.Source {
 	}
 }
 
-// resolveGit finds git once, as an absolute path, and refuses a git that
-// lives inside the repository being built: a checked-in or planted "git"
-// would otherwise answer the question about its own repository (issue
-// #21855, "Windows program lookup").
+// resolveGit finds git once and refuses a git that lives inside the
+// repository being built: a checked-in or planted "git" would otherwise
+// answer the question about its own repository (issue #21855, "Windows
+// program lookup"). It returns the program with every symlink resolved,
+// so what runs is the very file that was checked (issue #22197).
 //
-//	PATH has /usr/bin/git, repo is /work/repo    → /usr/bin/git, true
-//	PATH has /work/repo/tools/git                 → "", false
-//	no git on PATH                                → "", false
+//	PATH has /usr/bin/git, repo is /work/repo     → /usr/bin/git, true
+//	PATH has /work/repo/tools/git                  → "", false
+//	PATH has /bin/git → /work/repo/tools/git       → "", false (a symlinked git)
+//	PATH has /work/link/git, /work/link → /work/repo
+//	                                               → "", false (a symlinked parent)
+//	repo is /work/link, /work/link → /work/repo, PATH has /work/repo/git
+//	                                               → "", false (a symlinked root)
+//	git or the root cannot be resolved             → "", false (fail closed)
+//	no git on PATH                                 → "", false
 //
 // exec.LookPath already refuses a match found through a relative PATH
 // entry such as "." (exec.ErrDot), so a git in the current directory is
 // never picked up by accident.
+//
+// # Comparing places, not spellings
+//
+// A path string is only one spelling of a place. Symlinks, Windows
+// junctions and 8.3 short names (C:\PROGRA~1), letter case, Unicode
+// normalisation, bind mounts and Windows subst drives all give one
+// directory several spellings, and the old check compared spellings. So
+// the check now works in three layers, and refuses if any one says
+// "inside":
+//
+//  1. Spellings, case ignored (insideDir): the program as found and as
+//     resolved, against the root as given and as resolved. Cheap, and it
+//     refuses a git found through the repository even when the file it
+//     reaches lies outside.
+//  2. Resolved paths: filepath.EvalSymlinks follows every symlink and
+//     junction in the program and in the root. On Windows it also expands
+//     8.3 short names and corrects letter case, so C:\WORK\REPO~1 and
+//     c:\work\repository compare equal.
+//  3. Identity (sharesDirWith): the program's resolved path and each
+//     directory above it are stat'ed and compared with the root by
+//     os.SameFile (device and inode; volume serial and file index on
+//     Windows). This sees through what no path string shows: a
+//     case-insensitive filesystem (macOS, Windows), a different Unicode
+//     normalisation of the same name, a bind mount, a subst drive.
+//
+// Every step that cannot answer (an unresolvable path, a failed stat)
+// refuses: no trustworthy git means no provider, and the run builds more.
+//
+// What it cannot see, and why that is acceptable:
+//
+//   - A hard link to a file in the repository, placed outside it. Finding
+//     one means searching the repository for the program's inode. Planting
+//     it needs write access outside the checkout, which is outside this
+//     check's threat (a build step that can write the checkout).
+//   - A directory on the resolved path replaced by a symlink after this
+//     check and before git starts. That too needs write access to a
+//     directory outside the checkout.
 func resolveGit(repoRoot string) (string, bool) {
 	found, err := lookPath(gitProgram)
 	if err != nil {
 		return "", false
 	}
-	program, err := filepath.Abs(found)
-	if err != nil || insideDir(program, repoRoot) {
+	spelled, err := filepath.Abs(found)
+	if err != nil {
+		return "", false
+	}
+	program, err := filepath.EvalSymlinks(spelled)
+	if err != nil {
+		return "", false
+	}
+	root, err := filepath.EvalSymlinks(repoRoot)
+	if err != nil {
+		return "", false
+	}
+	// EvalSymlinks keeps an absolute path absolute; Abs is belt and braces
+	// for the adapter, which refuses a relative program.
+	if program, err = filepath.Abs(program); err != nil {
+		return "", false
+	}
+	if root, err = filepath.Abs(root); err != nil {
+		return "", false
+	}
+	for _, p := range []string{spelled, program} {
+		for _, dir := range []string{repoRoot, root} {
+			if insideDir(p, dir) {
+				return "", false
+			}
+		}
+	}
+	if inside, err := sharesDirWith(program, root); err != nil || inside {
 		return "", false
 	}
 	return program, true
 }
 
-// insideDir reports whether path is dir or lies under it. Both are
-// absolute and clean. File names on Windows and macOS usually compare
-// without case, so this compares without case everywhere: refusing a git
-// that merely looks inside is the safe mistake.
+// insideDir reports whether path is dir or lies under it, comparing the
+// spellings. Both are absolute and clean. File names on Windows and macOS
+// usually compare without case, so this compares without case everywhere:
+// refusing a git that merely looks inside is the safe mistake. It is a
+// path-prefix check on whole components, never a bare string prefix.
 //
 //	/work/repo/tools/git   /work/repo   true
 //	/work/Repo/git         /work/repo   true  (case ignored)
 //	/work/repo2/git        /work/repo   false (a sibling, not a child)
+//	/work/repo2            /work/repo   false
 //	/usr/bin/git           /work/repo   false
 func insideDir(path, dir string) bool {
 	p, d := strings.ToLower(path), strings.ToLower(dir)
 	sep := string(filepath.Separator)
 	return p == d || strings.HasPrefix(p, strings.TrimSuffix(d, sep)+sep)
+}
+
+// sharesDirWith reports whether program, or any directory above it, is the
+// same file-system object as root (see resolveGit, layer 3). An error from
+// any stat is returned, and the caller refuses.
+//
+//	/usr/bin/git        /work/repo   stat /usr/bin/git, /usr/bin, /usr, /
+//	                                 none is /work/repo → false
+//	/Work/Repo/git      /work/repo   on a case-insensitive disk, /Work/Repo
+//	                                 is /work/repo → true
+func sharesDirWith(program, root string) (bool, error) {
+	rootInfo, err := os.Stat(root)
+	if err != nil {
+		return false, err
+	}
+	for dir := program; ; {
+		info, err := os.Stat(dir)
+		if err != nil {
+			return false, err
+		}
+		if os.SameFile(info, rootInfo) {
+			return true, nil
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			return false, nil
+		}
+		dir = parent
+	}
 }
 
 // detectChanges asks gitdiff for the change list against diffBase, within

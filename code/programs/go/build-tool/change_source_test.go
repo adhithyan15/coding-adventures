@@ -25,14 +25,43 @@ func withLookPath(t *testing.T, fake func(string) (string, error)) {
 	t.Cleanup(func() { lookPath = saved })
 }
 
+// realTemp is a fresh temporary directory with every symlink in its path
+// resolved. macOS's /var is a link to /private/var, and Windows runners
+// spell the temp directory with an 8.3 short name; resolveGit returns
+// resolved paths, so tests compare against resolved paths.
+func realTemp(t *testing.T) string {
+	t.Helper()
+	dir, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	return dir
+}
+
+// touch creates an empty file, and its directories, at path.
+func touch(t *testing.T, path string) string {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, nil, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
 // The composer picks the git adapter, an absolute git and the build tool's
 // Runner; gitdiff sees only the port.
 func TestNewChangeSourceAssemblesTheGitAdapter(t *testing.T) {
-	repo := filepath.Join(t.TempDir(), "repo")
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	// An absolute path outside the repo on every platform: a POSIX
 	// spelling such as /opt/tools/git is relative to the current drive on
 	// Windows, and filepath.Abs turns it into D:\opt\tools\git there.
-	git := filepath.Join(t.TempDir(), "tools", "git")
+	git := touch(t, filepath.Join(tmp, "tools", "git"))
 	withLookPath(t, func(string) (string, error) { return git, nil })
 	var diag bytes.Buffer
 	src := newChangeSource(repo, &diag)
@@ -51,13 +80,18 @@ func TestNewChangeSourceAssemblesTheGitAdapter(t *testing.T) {
 
 // No trustworthy git means no provider: detection reports "no provider"
 // and the run falls back to building more, as a failed git diff always did.
+// The files exist, so each case is refused by the inside check, not by a
+// path that fails to resolve.
 func TestNoTrustworthyGitMeansNoProvider(t *testing.T) {
-	repo := filepath.Join(t.TempDir(), "repo")
+	repo := filepath.Join(realTemp(t), "repo")
+	inside := touch(t, filepath.Join(repo, "tools", "git"))
 	cases := map[string]func(string) (string, error){
-		"git not on PATH":         func(string) (string, error) { return "", exec.ErrNotFound },
-		"git inside the repo":     func(string) (string, error) { return filepath.Join(repo, "tools", "git"), nil },
-		"the repo root itself":    func(string) (string, error) { return repo, nil },
-		"case-folded inside":      func(string) (string, error) { return strings.ToUpper(repo) + string(filepath.Separator) + "git", nil },
+		"git not on PATH":      func(string) (string, error) { return "", exec.ErrNotFound },
+		"git inside the repo":  func(string) (string, error) { return inside, nil },
+		"the repo root itself": func(string) (string, error) { return repo, nil },
+		// Refused on every disk: on a case-insensitive one it is the
+		// planted git; on a case-sensitive one it does not resolve.
+		"case-folded inside":      func(string) (string, error) { return strings.ToUpper(inside), nil },
 		"relative PATH entry (.)": func(string) (string, error) { return "", exec.ErrDot },
 	}
 	for name, fake := range cases {
@@ -75,6 +109,139 @@ func TestNoTrustworthyGitMeansNoProvider(t *testing.T) {
 	}
 }
 
+// resolveGitWith runs resolveGit with lookPath answering found.
+func resolveGitWith(t *testing.T, found, repoRoot string) (string, bool) {
+	t.Helper()
+	withLookPath(t, func(string) (string, error) { return found, nil })
+	return resolveGit(repoRoot)
+}
+
+// Issue #22197: a git that is a symlink into the repository is refused.
+// Its spelling lies outside the repository; the file it reaches does not.
+func TestResolveGitRefusesASymlinkIntoTheRepository(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	planted := touch(t, filepath.Join(repo, "tools", "git"))
+	link := filepath.Join(tmp, "bin", "git")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkOrSkip(t, planted, link)
+	if insideDir(link, repo) {
+		t.Fatal("the link's spelling is inside the repository; the test proves nothing")
+	}
+	if program, ok := resolveGitWith(t, link, repo); ok {
+		t.Fatalf("resolveGit accepted %s, a symlink to %s", program, planted)
+	}
+}
+
+// Issue #22197: a git reached through a PATH entry whose parent is a
+// symlink into the repository is refused.
+func TestResolveGitRefusesASymlinkedParentDirectory(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	touch(t, filepath.Join(repo, "tools", "git"))
+	alias := filepath.Join(tmp, "alias")
+	symlinkOrSkip(t, repo, alias)
+	found := filepath.Join(alias, "tools", "git")
+	if program, ok := resolveGitWith(t, found, repo); ok {
+		t.Fatalf("resolveGit accepted %s, inside the repository through a symlinked parent", program)
+	}
+}
+
+// The repository root may itself be spelled through a symlink. A git
+// inside the place it names is still refused.
+func TestResolveGitRefusesAGitInsideASymlinkedRoot(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	planted := touch(t, filepath.Join(repo, "tools", "git"))
+	rootLink := filepath.Join(tmp, "checkout")
+	symlinkOrSkip(t, repo, rootLink)
+	if program, ok := resolveGitWith(t, planted, rootLink); ok {
+		t.Fatalf("resolveGit accepted %s inside %s (a link to %s)", program, rootLink, repo)
+	}
+}
+
+// Every path that cannot be resolved refuses: a git that is not there, a
+// dangling symlink, a repository root that is not there.
+func TestResolveGitFailsClosedWhenAPathCannotBeResolved(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	outside := touch(t, filepath.Join(tmp, "bin", "git"))
+	if program, ok := resolveGitWith(t, filepath.Join(tmp, "missing", "git"), repo); ok {
+		t.Errorf("missing git accepted as %s", program)
+	}
+	if program, ok := resolveGitWith(t, outside, filepath.Join(tmp, "no-such-repo")); ok {
+		t.Errorf("unresolvable repository root accepted, with git %s", program)
+	}
+	dangling := filepath.Join(tmp, "dangling-git")
+	symlinkOrSkip(t, filepath.Join(tmp, "nowhere"), dangling)
+	if program, ok := resolveGitWith(t, dangling, repo); ok {
+		t.Errorf("dangling symlink accepted as %s", program)
+	}
+}
+
+// /work/repo2 is a sibling of /work/repo, not inside it: the check is on
+// whole path components, not a bare string prefix. And a git outside the
+// repository is returned resolved, so what runs is what was checked.
+func TestResolveGitSiblingAndResolvedProgram(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	sibling := touch(t, filepath.Join(tmp, "repo2", "git"))
+	if program, ok := resolveGitWith(t, sibling, repo); !ok || program != sibling {
+		t.Errorf("resolveGit(%s) beside %s = %q, %v; want the sibling's git", sibling, repo, program, ok)
+	}
+	// And the other way round: /work/repo is not inside /work/repo2.
+	inRepo := touch(t, filepath.Join(repo, "git"))
+	if program, ok := resolveGitWith(t, inRepo, filepath.Join(tmp, "repo2")); !ok || program != inRepo {
+		t.Errorf("resolveGit(%s) for repo2 = %q, %v", inRepo, program, ok)
+	}
+	link := filepath.Join(tmp, "bin", "git")
+	if err := os.MkdirAll(filepath.Dir(link), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkOrSkip(t, sibling, link)
+	if program, ok := resolveGitWith(t, link, repo); !ok || program != sibling {
+		t.Errorf("resolveGit(%s → %s) = %q, %v; want the resolved target", link, sibling, program, ok)
+	}
+}
+
+// sharesDirWith compares file-system objects, not spellings: an alias of
+// the repository that no string comparison recognises is still the
+// repository. (A symlink stands in here for what a test cannot make
+// without privileges: a bind mount, a subst drive, another case or
+// Unicode spelling on a case-insensitive disk.)
+func TestSharesDirWithComparesIdentity(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	touch(t, filepath.Join(repo, "tools", "git"))
+	outside := touch(t, filepath.Join(tmp, "bin", "git"))
+	alias := filepath.Join(tmp, "alias")
+	symlinkOrSkip(t, repo, alias)
+	aliased := filepath.Join(alias, "tools", "git")
+	if insideDir(aliased, repo) {
+		t.Fatal("the alias's spelling is inside the repository; the test proves nothing")
+	}
+	if inside, err := sharesDirWith(aliased, repo); err != nil || !inside {
+		t.Errorf("sharesDirWith(%s, %s) = %v, %v; want inside", aliased, repo, inside, err)
+	}
+	if inside, err := sharesDirWith(outside, repo); err != nil || inside {
+		t.Errorf("sharesDirWith(%s, %s) = %v, %v; want outside", outside, repo, inside, err)
+	}
+	if _, err := sharesDirWith(filepath.Join(tmp, "missing", "git"), repo); err == nil {
+		t.Error("sharesDirWith answered for a missing program")
+	}
+	if _, err := sharesDirWith(outside, filepath.Join(tmp, "missing")); err == nil {
+		t.Error("sharesDirWith answered for a missing root")
+	}
+}
+
 func TestInsideDir(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("POSIX spellings")
@@ -87,6 +254,8 @@ func TestInsideDir(t *testing.T) {
 		{"/work/repo", "/work/repo", true},
 		{"/work/Repo/git", "/work/repo", true},
 		{"/work/repo2/git", "/work/repo", false},
+		{"/work/repo2", "/work/repo", false},
+		{"/work/repo", "/work/repo2", false},
 		{"/usr/bin/git", "/work/repo", false},
 		{"/work/git", "/work/repo", false},
 		{"/anything", "/", true},
