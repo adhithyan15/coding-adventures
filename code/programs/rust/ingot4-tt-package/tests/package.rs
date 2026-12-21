@@ -1,0 +1,251 @@
+//! The committed package is current, `gen` and `check` agree, and the
+//! generated files say what the spec says (no external tool needed).
+
+use std::fs;
+use std::path::PathBuf;
+
+use ingot4_tt_package::{check, default_golden, default_out, gen, package};
+
+fn scratch(name: &str) -> PathBuf {
+    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(name);
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn text(name: &str) -> String {
+    let files = package(&default_golden()).unwrap();
+    let (_, b) = files
+        .iter()
+        .find(|(n, _)| n == name)
+        .unwrap_or_else(|| panic!("{name}"));
+    String::from_utf8(b.clone()).unwrap()
+}
+
+/// What CI runs: the committed `package/` equals what `gen` writes now.
+#[test]
+fn the_committed_package_is_current() {
+    let lines = check(&default_golden(), &default_out()).unwrap_or_else(|e| panic!("{e:?}"));
+    assert_eq!(lines.len(), package(&default_golden()).unwrap().len());
+}
+
+#[test]
+fn gen_then_check_round_trips_and_names_every_file() {
+    let out = scratch("roundtrip");
+    let names = gen(&default_golden(), &out).unwrap();
+    assert_eq!(names.len(), 8 + 2 * 9);
+    for n in &names {
+        assert!(out.join(n).is_file(), "{n}");
+    }
+    assert_eq!(check(&default_golden(), &out).unwrap().len(), names.len());
+}
+
+#[test]
+fn check_reports_a_changed_a_missing_and_a_stray_file() {
+    let out = scratch("tamper");
+    gen(&default_golden(), &out).unwrap();
+    fs::write(out.join("test/G1.exp"), "00\n").unwrap();
+    fs::remove_file(out.join("LICENSE")).unwrap();
+    fs::write(out.join("test/requirements.txt"), "cocotb\n").unwrap();
+    let err = check(&default_golden(), &out).unwrap_err().0;
+    assert!(err.contains("test/G1.exp: differs"), "{err}");
+    assert!(err.contains("LICENSE: missing"), "{err}");
+    assert!(
+        err.contains("test/requirements.txt: not a file of the package"),
+        "{err}"
+    );
+}
+
+#[test]
+fn local_build_output_is_not_a_stray_file() {
+    let out = scratch("buildout");
+    gen(&default_golden(), &out).unwrap();
+    fs::create_dir_all(out.join("test/sim_build")).unwrap();
+    fs::write(out.join("test/sim_build/sim.vvp"), "x").unwrap();
+    fs::write(out.join("test/results.xml"), "x").unwrap();
+    check(&default_golden(), &out).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn a_symlink_is_refused_by_gen_and_check() {
+    use std::os::unix::fs::symlink;
+    let real = scratch("symreal");
+    let link = scratch("symlinkdir").join("l");
+    symlink(&real, &link).unwrap();
+    assert!(gen(&default_golden(), &link).is_err());
+    gen(&default_golden(), &real).unwrap();
+    symlink(real.join("LICENSE"), real.join("test/evil")).unwrap();
+    assert!(check(&default_golden(), &real).is_err());
+}
+
+#[test]
+fn an_unreadable_golden_directory_is_an_error_not_a_panic() {
+    let out = scratch("nogolden");
+    assert!(gen(&out.join("missing"), &out).is_err());
+    assert!(check(&out.join("missing"), &out).is_err());
+}
+
+/// The core is the committed `hnl-verilog` golden, byte for byte.
+#[test]
+fn the_core_is_the_committed_hnl_verilog_golden() {
+    let golden =
+        fs::read_to_string("../../../packages/rust/hnl-verilog/golden/ingot4_top_w8.v").unwrap();
+    assert_eq!(text("src/ingot4_top_w8.v"), golden);
+}
+
+#[test]
+fn the_wrapper_has_the_template_port_list_and_the_pin_map() {
+    let w = text("src/tt_um_ingot4.v");
+    assert!(w.contains("module tt_um_ingot4 ("));
+    for p in [
+        "input  wire [7:0] ui_in",
+        "output wire [7:0] uo_out",
+        "input  wire [7:0] uio_in",
+        "output wire [7:0] uio_out",
+        "output wire [7:0] uio_oe",
+        "input  wire       ena",
+        "input  wire       clk",
+        "input  wire       rst_n",
+    ] {
+        assert!(w.contains(p), "{p}");
+    }
+    assert!(w.contains("assign uio_out = {1'b0, phase, halted, cy, dbg};"));
+    assert!(w.contains("assign uio_oe  = 8'b0111_1111;"));
+    assert!(w.contains(".test    (uio_in[7])"));
+    assert!(w.contains(".rom_data(ui_in)"));
+    assert!(w.contains(".rom_addr(uo_out)"));
+    assert_eq!(ingot4_tt_package::wrapper::UIO_OE, 0b0111_1111);
+    // two flops, asynchronous assert, D chain from constant 1, reset = NOT q2
+    assert!(w.contains("always @(posedge clk or negedge rst_n)"));
+    assert!(w.contains("sync_q1 <= 1'b1;"));
+    assert!(w.contains("sync_q2 <= sync_q1;"));
+    assert!(w.contains("wire core_rst = ~sync_q2;"));
+    assert!(w.contains("wire _unused = &{ena, uio_in[6:0], 1'b0};"));
+}
+
+#[test]
+fn info_yaml_is_version_6_with_all_24_pins_and_existing_sources() {
+    let y = text("info.yaml");
+    assert!(y.contains("yaml_version: 6"));
+    assert!(y.contains("language: \"Verilog\""));
+    assert!(y.contains("top_module: \"tt_um_ingot4\""));
+    assert!(y.contains("tiles: \"1x1\""));
+    assert!(y.contains("clock_hz: 1000"));
+    for bank in ["ui", "uo", "uio"] {
+        for i in 0..8 {
+            assert!(y.contains(&format!("  {bank}[{i}]: \"")), "{bank}[{i}]");
+        }
+    }
+    let files = package(&default_golden()).unwrap();
+    for src in ["ingot4_top_w8.v", "tt_um_ingot4.v"] {
+        assert!(y.contains(&format!("- \"{src}\"")));
+        assert!(files.iter().any(|(n, _)| *n == format!("src/{src}")));
+    }
+    // every src/ file is listed
+    for (n, _) in files.iter().filter(|(n, _)| n.starts_with("src/")) {
+        assert!(y.contains(&format!("- \"{}\"", &n[4..])), "{n}");
+    }
+}
+
+#[test]
+fn no_person_is_named_and_the_owner_fields_are_placeholders() {
+    for (n, b) in package(&default_golden()).unwrap() {
+        let t = String::from_utf8(b).unwrap();
+        assert!(!t.contains("@users.noreply"), "{n}");
+        assert!(!t.to_lowercase().contains("adhithya"), "{n}");
+    }
+    assert!(text("info.yaml").contains("OWNER-TODO: author name"));
+    assert!(text("LICENSE").contains("OWNER-TODO"));
+    assert!(text("LICENSE").starts_with("MIT License"));
+}
+
+/// The gate-level action installs cocotb when `test/requirements.txt` exists
+/// and a Python workflow would need Python: neither may appear.
+#[test]
+fn there_is_no_python_and_no_requirements_file() {
+    let files = package(&default_golden()).unwrap();
+    assert!(!files
+        .iter()
+        .any(|(n, _)| n.ends_with("requirements.txt") || n.ends_with(".py")));
+    let wf = text(".github/workflows/test.yaml");
+    for bad in ["cocotb", "python", "pip", "pytest"] {
+        assert!(!wf.to_lowercase().contains(bad), "{bad}");
+    }
+    assert!(wf.contains("make clean"));
+    assert!(wf.contains("results.xml"));
+}
+
+#[test]
+fn the_makefile_has_tabs_writes_a_failing_result_first_and_supports_gates() {
+    let m = text("test/Makefile");
+    assert!(!m.contains(">>"));
+    assert!(m.contains("\n\techo '<?xml"));
+    let first_echo = m.find("failures=\"1\"").unwrap();
+    let first_sim = m.find("iverilog $(IVFLAGS)").unwrap();
+    assert!(
+        first_echo < first_sim,
+        "the failing results.xml comes before the simulation"
+    );
+    for flag in [
+        "-DGL_TEST",
+        "-DFUNCTIONAL",
+        "-DUSE_POWER_PINS",
+        "-DSIM",
+        "-DUNIT_DELAY=\\#1",
+    ] {
+        assert!(m.contains(flag), "{flag}");
+    }
+    assert!(m.contains("primitives.v") && m.contains("sky130_fd_sc_hd.v"));
+    assert!(m.contains("gate_level_netlist.v"));
+    assert!(m.contains("clean:"));
+}
+
+#[test]
+fn the_testbench_runs_every_program_and_connects_power_pins_under_gl_test() {
+    let t = text("test/tb.v");
+    assert!(t.contains("`ifdef GL_TEST"));
+    assert!(t.contains(".VPWR   (VPWR)"));
+    assert!(t.contains("wire VGND = 1'b0;"));
+    for (i, n) in ["G1", "G2", "G3", "G4", "G5", "G5e", "G6", "G7", "U1"]
+        .iter()
+        .enumerate()
+    {
+        assert!(
+            t.contains(&format!("$readmemh(\"{n}.hex\", rom, 0, ")),
+            "{n}"
+        );
+        assert!(t.contains(&format!("run_program({}, ", i + 1)), "{n}");
+        assert!(t.contains(&format!("name=\\\"{n}\\\"")), "{n}");
+    }
+    assert!(!t.contains('@'), "an unfilled template mark");
+    assert!(t.contains("localparam NPROG  = 9;"));
+}
+
+#[test]
+fn hex_and_exp_files_are_the_golden_corpus() {
+    // G1 = 500301d5b2d7b3f1a283b4c0; R2=5, R3=7, R4=12, pc 3.
+    let hex = text("test/G1.hex");
+    assert_eq!(
+        hex.lines().collect::<Vec<_>>().join(""),
+        "500301d5b2d7b3f1a283b4c0"
+    );
+    let exp: Vec<_> = text("test/G1.exp").lines().map(str::to_string).collect();
+    assert_eq!(exp.len(), 19);
+    assert_eq!(exp[2], "05");
+    assert_eq!(exp[3], "07");
+    assert_eq!(exp[4], "0c");
+    assert_eq!(exp[16], "00"); // ACC
+    assert_eq!(exp[17], "00"); // CY
+    assert_eq!(exp[18], "03"); // PC
+}
+
+#[test]
+fn the_docs_state_the_conditions_and_do_not_say_proved() {
+    let d = text("docs/info.md");
+    assert!(d.contains("gate.rom.latency-zero"));
+    assert!(d.contains("provisional"));
+    assert!(d.contains("OWNER-TODO"));
+    assert!(d.contains("Nothing here is called proved"));
+    assert!(!d.contains(" proved "));
+}
