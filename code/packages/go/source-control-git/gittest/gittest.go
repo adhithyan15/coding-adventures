@@ -23,6 +23,12 @@ var ErrTooMuchOutput error = gitadapter.ProblemOutputTooLarge
 //   - Stdout and ExitCode answer the diff.
 //   - Shallow and ShallowExitCode answer the shallow check that runs first.
 //     A nil Shallow answers as git does for a full repository.
+//   - SharedPoint and SharedPointExitCode answer the shared-point check,
+//     which runs only after the diff exits non-zero. A nil SharedPoint with
+//     exit code 0 answers as git does when the revisions share a point
+//     (SharedPointFound); use NoSharedPoint for unrelated histories.
+//   - Direct and DirectExitCode answer the direct diff, which runs only
+//     when the revisions share no point.
 //   - Err fails every command.
 //   - Hang makes Run block until the context ends, like a stuck git.
 //   - IgnoreLimit returns output even when it is too large, to test that
@@ -32,9 +38,15 @@ type Runner struct {
 	ExitCode        int
 	Shallow         []byte
 	ShallowExitCode int
-	Err             error
-	Hang            bool
-	IgnoreLimit     bool
+	// SharedPoint, SharedPointExitCode, Direct and DirectExitCode answer
+	// the two steps that run only after a failed diff (see above).
+	SharedPoint         []byte
+	SharedPointExitCode int
+	Direct              []byte
+	DirectExitCode      int
+	Err                 error
+	Hang                bool
+	IgnoreLimit         bool
 
 	mu       sync.Mutex
 	commands []gitadapter.Command
@@ -43,6 +55,14 @@ type Runner struct {
 // FullRepository is git's answer to the shallow check in a repository
 // with its whole history.
 var FullRepository = []byte("false\n")
+
+// SharedPointFound is git's answer to the shared-point check when the two
+// revisions have a merge base: its object id and a newline.
+var SharedPointFound = []byte("0123456789abcdef0123456789abcdef01234567\n")
+
+// NoSharedPoint is git's exit status for the shared-point check when the
+// revisions share no history; it prints nothing.
+const NoSharedPoint = 1
 
 // Run returns the scripted result for the command's step.
 func (r *Runner) Run(ctx context.Context, cmd gitadapter.Command) (gitadapter.Result, error) {
@@ -57,11 +77,19 @@ func (r *Runner) Run(ctx context.Context, cmd gitadapter.Command) (gitadapter.Re
 		return gitadapter.Result{}, r.Err
 	}
 	out, code := r.Stdout, r.ExitCode
-	if cmd.Step == gitadapter.StepShallowCheck {
+	switch cmd.Step {
+	case gitadapter.StepShallowCheck:
 		out, code = r.Shallow, r.ShallowExitCode
 		if out == nil {
 			out = FullRepository
 		}
+	case gitadapter.StepSharedPoint:
+		out, code = r.SharedPoint, r.SharedPointExitCode
+		if out == nil && code == 0 {
+			out = SharedPointFound
+		}
+	case gitadapter.StepDirectDiff:
+		out, code = r.Direct, r.DirectExitCode
 	}
 	if len(out) > cmd.MaxStdoutBytes && !r.IgnoreLimit {
 		return gitadapter.Result{}, ErrTooMuchOutput

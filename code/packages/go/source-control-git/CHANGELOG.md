@@ -2,6 +2,33 @@
 
 ## [Unreleased]
 
+### Added
+
+- Revisions with no common ancestor are answered, not refused (issue
+  #21781, KILN19 §3 and §6.1).
+  - Git refuses `FROM...TO` when the two share no history, such as an
+    orphan base. The port's answer for that case is "compare with From
+    itself", the same as for a store without ancestry.
+  - Only after the diff exits non-zero, the adapter runs
+    `merge-base --end-of-options FROM TO` (new `StepSharedPoint`). Only
+    git's exact "no merge base" answer (exit 1, no output) leads to the
+    direct comparison `diff … --end-of-options FROM TO --` (new
+    `StepDirectDiff`). Every other answer keeps the original failure, so an
+    unknown revision or a missing object still falls back to "everything
+    changed".
+  - Both commands carry the same global options and environment as the
+    diff; the direct diff differs from it only in the range argument.
+  - The shallow check still runs first, so a shallow repository is refused
+    before git is asked about a merge base.
+  - This replaces the Go build tool's own retry of any failed three-dot
+    diff as a two-dot diff, which `gitdiff` dropped when it moved onto the
+    port.
+- `SharedPointCheck` and `DirectCommand` return the exact commands, like
+  `Command` and `ShallowCheck`.
+- `gittest.Runner` answers the two new steps (`SharedPoint`,
+  `SharedPointExitCode`, `Direct`, `DirectExitCode`), with
+  `SharedPointFound` and `NoSharedPoint`.
+
 ### Security
 
 - `.git/info/grafts` can no longer rewrite the parents git sees.

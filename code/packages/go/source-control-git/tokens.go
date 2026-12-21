@@ -136,6 +136,26 @@ const (
 // valid answer, so a longer answer is seen and refused.
 const shallowMaxStdout = len(shallowNo) + 1
 
+// # The shared-point check
+//
+// Only after the diff exits non-zero, the adapter asks whether the two
+// revisions share any point in history:
+//
+//	merge-base --end-of-options FROM TO
+//
+// Git exits 1 and prints nothing when they share none (an orphan branch, an
+// unrelated import), prints one object id and exits 0 when they do, and
+// exits 128 when it cannot tell (an unknown revision, a missing object).
+// Only the first answer lets the adapter compare To with From directly.
+var sharedPointArgs = []string{"merge-base", "--end-of-options"}
+
+// noSharedPointExit is git merge-base's exit status for "no merge base".
+const noSharedPointExit = 1
+
+// sharedPointMaxStdout gives the check one byte beyond its longest valid
+// answer: a SHA-256 object id (64 hex digits) and a newline.
+const sharedPointMaxStdout = 64 + 1 + 1
+
 // rangeSeparator asks git for changes on the second revision since the
 // point it shares with the first (their merge base).
 const rangeSeparator = "..."

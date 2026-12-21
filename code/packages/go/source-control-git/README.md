@@ -27,6 +27,14 @@ repository. `.git/shallow` cuts history in a way no setting turns off, and
 the cut can make committed changes vanish from `FROM...TO`. A CI checkout
 with a fetch depth is shallow too, so fetch full history to get a diff.
 
+If the diff fails, the adapter checks whether the two revisions share any
+history at all, with `git merge-base --end-of-options FROM TO`. Only when
+git answers "no merge base" (exit 1, no output) does it compare the two
+directly, with the same diff options and `--end-of-options FROM TO --`. The
+port's question is "what changed since the point the two share?", and two
+unrelated histories share no point but From itself. Any other answer keeps
+the diff's own failure.
+
 It then translates git's statuses into the port's three neutral kinds:
 
 | git status | port changes |
