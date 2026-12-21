@@ -518,19 +518,13 @@ pub fn run_boundary(
         Ok(t) => t,
         Err(e) => return (2, vec![], vec![e]),
     };
-    match evidence::compare(&committed, &text) {
+    match evidence::compare_named("boundary receipt", "gen-boundary", &committed, &text) {
         Ok(()) => (
             0,
             vec![format!("{} is current ({rows} claim rows)", show(path))],
             vec![],
         ),
-        Err(e) => (
-            1,
-            vec![],
-            vec![e
-                .replace("evidence manifest", "boundary receipt")
-                .replace("gen-evidence", "gen-boundary")],
-        ),
+        Err(e) => (1, vec![], vec![e]),
     }
 }
 
