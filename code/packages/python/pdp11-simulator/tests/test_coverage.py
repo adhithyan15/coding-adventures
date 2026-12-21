@@ -7,7 +7,7 @@ flag helpers, state properties, and the flags module doctests.
 
 from __future__ import annotations
 
-from _support import raises
+from coding_adventures_test_bootstrap import raises
 
 from pdp11_simulator import PDP11Simulator, PDP11State
 from pdp11_simulator.flags import (
