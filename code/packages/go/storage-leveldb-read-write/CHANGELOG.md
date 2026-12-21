@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add `CreateLockedRootWithReceipt` to expose lower directory-lock acquisition,
+  bootstrap publication, failed OpenRoot recovery, and helper-owned resource
+  Close/transfer observations while preserving legacy error and receipt
+  behavior.
 - Add `OpenLockedRootWithRecoveryBudgetReceipt` to report helper-owned
   adapter and lease close attempts separately from the legacy WAL receipt
   and exact primary open error.
