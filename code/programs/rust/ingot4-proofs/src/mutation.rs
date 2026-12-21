@@ -11,7 +11,7 @@
 //!   Blocks (11 netlists) + Cpus (W = 8, 12)
 //!        |   for each: the claims that run on it, in receipt order  (jobs / cpu::jobs_at)
 //!        v
-//!   hw_proof::mutants(net)  --stride/offset sample-->  judge_mutant(...)   on every thread
+//!   hw_proof::mutants(net)  --stride/offset sample-->  judge_mutant(...)   one after the other
 //!        |                                              (tier 1 concrete, tier 2 SAT, justify)
 //!        v
 //!   TargetReport (one per netlist)  +  vacuity rows  -->  receipts/mutation.txt
@@ -50,8 +50,6 @@ use hw_proof::{
     MutantResult, Quick, Refinement, TargetReport,
 };
 use std::fmt::Write as _;
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::Mutex;
 
 /// The full receipt, relative to the program directory.
 pub const RECEIPT_FULL: &str = "receipts/mutation.txt";
@@ -129,7 +127,7 @@ struct Target<'a> {
     deps: Vec<Dep>,
 }
 
-/// The CPU specifications a thread borrows: the boundary claims (`cpu.txt`) and the first-byte
+/// The CPU specifications the audit borrows: the boundary claims (`cpu.txt`) and the first-byte
 /// frame claims (`cpu-frame.txt`), each with its refinements.
 struct Cx<'a> {
     cspecs: &'a CpuSpecs,
@@ -152,7 +150,7 @@ fn with_cx<R>(cpus: &Cpus, f: impl FnOnce(&Cx<'_>) -> R) -> Result<R, String> {
     }))
 }
 
-/// Everything a thread needs to build its targets.
+/// Everything the audit needs to build its targets.
 struct World<'a> {
     blocks: &'a Blocks,
     cpus: &'a Cpus,
@@ -321,118 +319,39 @@ fn identity_of(net: &FlatNetlist) -> Result<String, String> {
     Ok(hnl_flat::identity(&bytes))
 }
 
-/// Run the mutation audit on `threads` threads. The result does not depend on the thread count.
-pub fn run_audit(
-    blocks: &Blocks,
-    cpus: &Cpus,
-    mode: Mode,
-    threads: usize,
-) -> Result<Vec<TargetReport>, String> {
-    const CHUNK: usize = 8;
+/// Run the mutation audit, one mutant after the other, in the stable order of 7.6.1.
+///
+/// The work is a pure function of the netlists and the claims; it uses one thread, so the
+/// program asks for no thread capability. (A parallel version measured about 4x faster on four
+/// cores; it is not used because the capability declaration of this program is unchanged by
+/// this slice.)
+pub fn run_audit(blocks: &Blocks, cpus: &Cpus, mode: Mode) -> Result<Vec<TargetReport>, String> {
     let world = World { blocks, cpus };
-    // The lists are pure functions of the netlists: the main thread builds them once.
-    let probe_specs = Specs::default();
-    type Info = (String, String, usize, usize, Vec<String>, String);
-    let (lists, cones, infos): (Vec<Vec<hw_proof::Mutant>>, Vec<Vec<bool>>, Vec<Info>) =
-        with_cx(cpus, |cx| -> Result<_, String> {
-            let probe = build_targets(&world, &probe_specs, cx);
-            let lists = probe
+    let specs = Specs::default();
+    with_cx(cpus, |cx| -> Result<Vec<TargetReport>, String> {
+        let targets = build_targets(&world, &specs, cx);
+        let mut reports = Vec::new();
+        for target in &targets {
+            let list = hw_proof::sample(&mutants(target.net), mode.stride, mode.offset);
+            let cone = hw_proof::mutate::cone_cells(target.net);
+            let dets: Vec<&dyn Detector> = target.dets.iter().map(|d| d as &dyn Detector).collect();
+            let ctx = context(target);
+            let results: Vec<MutantResult> = list
                 .iter()
-                .map(|t| hw_proof::sample(&mutants(t.net), mode.stride, mode.offset))
+                .map(|m| hw_proof::judge_mutant(target.net, m, &cone, &dets, &ctx, &target.limits))
                 .collect();
-            let cones = probe
-                .iter()
-                .map(|t| hw_proof::mutate::cone_cells(t.net))
-                .collect();
-            let infos = probe
-                .iter()
-                .map(|t| {
-                    Ok((
-                        t.name.clone(),
-                        t.net.top.clone(),
-                        t.net.cells.len(),
-                        t.net.flops.len(),
-                        t.dets.iter().map(|d| d.id().to_string()).collect(),
-                        identity_of(t.net)?,
-                    ))
-                })
-                .collect::<Result<Vec<Info>, String>>()?;
-            Ok((lists, cones, infos))
-        })??;
-
-    let total_chunks: Vec<usize> = lists.iter().map(|l| l.len().div_ceil(CHUNK)).collect();
-    let n_chunks: usize = total_chunks.iter().sum();
-    let next = AtomicUsize::new(0);
-    let slots: Vec<Mutex<Vec<Option<MutantResult>>>> = lists
-        .iter()
-        .map(|l| Mutex::new(vec![None; l.len()]))
-        .collect();
-    let failed: Mutex<Option<String>> = Mutex::new(None);
-
-    std::thread::scope(|scope| {
-        for _ in 0..threads.max(1) {
-            scope.spawn(|| {
-                let specs = Specs::default();
-                let run = with_cx(cpus, |cx| {
-                    let targets = build_targets(&world, &specs, cx);
-                    loop {
-                        let c = next.fetch_add(1, Ordering::SeqCst);
-                        if c >= n_chunks {
-                            return;
-                        }
-                        // Which target, which chunk of it.
-                        let (mut t, mut rest) = (0usize, c);
-                        while rest >= total_chunks[t] {
-                            rest -= total_chunks[t];
-                            t += 1;
-                        }
-                        let target = &targets[t];
-                        let dets: Vec<&dyn Detector> =
-                            target.dets.iter().map(|d| d as &dyn Detector).collect();
-                        let ctx = context(target);
-                        let from = rest * CHUNK;
-                        let to = (from + CHUNK).min(lists[t].len());
-                        for (k, mutant) in lists[t].iter().enumerate().take(to).skip(from) {
-                            let r = hw_proof::judge_mutant(
-                                target.net,
-                                mutant,
-                                &cones[t],
-                                &dets,
-                                &ctx,
-                                &target.limits,
-                            );
-                            slots[t].lock().unwrap_or_else(|p| p.into_inner())[k] = Some(r);
-                        }
-                    }
-                });
-                if let Err(e) = run {
-                    *failed.lock().unwrap_or_else(|p| p.into_inner()) = Some(e);
-                }
+            reports.push(TargetReport {
+                target: target.name.clone(),
+                module: target.net.top.clone(),
+                netlist: identity_of(target.net)?,
+                cells: target.net.cells.len(),
+                flops: target.net.flops.len(),
+                claims: target.dets.iter().map(|d| d.id().to_string()).collect(),
+                results,
             });
         }
-    });
-    if let Some(e) = failed.into_inner().unwrap_or_else(|p| p.into_inner()) {
-        return Err(e);
-    }
-    let mut reports = Vec::new();
-    for (t, (name, module, cells, flops, claims, netlist)) in infos.into_iter().enumerate() {
-        let results: Vec<MutantResult> = slots[t]
-            .lock()
-            .unwrap_or_else(|p| p.into_inner())
-            .iter()
-            .map(|r| r.clone().ok_or_else(|| "a mutant was not run".to_string()))
-            .collect::<Result<_, String>>()?;
-        reports.push(TargetReport {
-            target: name,
-            module,
-            netlist,
-            cells,
-            flops,
-            claims,
-            results,
-        });
-    }
-    Ok(reports)
+        Ok(reports)
+    })?
 }
 
 /// One output-dependence row: how many bits of a group the claim notices being cut loose.
@@ -695,10 +614,10 @@ pub struct Audit {
 }
 
 /// Run the audit and render the receipt.
-pub fn audit(mode: Mode, threads: usize) -> Result<Audit, String> {
+pub fn audit(mode: Mode) -> Result<Audit, String> {
     let blocks = Blocks::build()?;
     let cpus = Cpus::build()?;
-    let reports = run_audit(&blocks, &cpus, mode, threads)?;
+    let reports = run_audit(&blocks, &cpus, mode)?;
     let mut text = String::new();
     let _ = writeln!(text, "hw-adequacy 1");
     let _ = writeln!(text, "chip {CHIP}");
@@ -731,11 +650,6 @@ pub fn audit(mode: Mode, threads: usize) -> Result<Audit, String> {
     })??;
     let _ = writeln!(text, "end {}", sha256_hex(text.as_bytes()));
     Ok(Audit { text, ok, reports })
-}
-
-/// The number of threads: the machine's, at most 8.
-pub fn default_threads() -> usize {
-    std::thread::available_parallelism().map_or(1, |n| n.get().min(8))
 }
 
 /// The schema name of the adequacy manifest.

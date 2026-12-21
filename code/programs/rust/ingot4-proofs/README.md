@@ -548,8 +548,8 @@ the claims lean on are satisfiable and depend on the outputs they name.
 
 | Receipt or manifest | Verb | What it holds | Cost |
 |---|---|---|---|
-| `receipts/mutation.txt` | `gen-mutation`, `check-mutation` | every mutant of every target: counts, who killed how many, every equivalent with its justification, vacuity rows | 4 m 20 s on 4 cores (16 min of CPU) |
-| `receipts/mutation-sample.txt` | `gen-mutation --sample`, `check-mutation --sample` | every 16th mutant: the same rows, the part BUILD re-runs | 40 s on 4 cores (84 s of CPU) |
+| `receipts/mutation.txt` | `gen-mutation`, `check-mutation` | every mutant of every target: counts, who killed how many, every equivalent with its justification, vacuity rows | about 16 min on one core |
+| `receipts/mutation-sample.txt` | `gen-mutation --sample`, `check-mutation --sample` | every 16th mutant: the same rows, the part BUILD re-runs | about 85 s on one core |
 | `evidence/hw-adequacy.json` | `gen-adequacy-evidence`, `check-adequacy-evidence` | schema `hw-adequacy-v1`: one row per target and per vacuity row, translated from the full receipt | instant |
 | `receipts/cpu-frame.txt` | `gen-cpu-frame`, `check-cpu-frame` | the first-byte frame claims (below), the claim the audit made necessary | 3 s |
 
@@ -618,7 +618,7 @@ frame claim kills it.
 These are statements about the claims, not about the design: a mutation score bounds how blind the suite
 is to a single faulty gate, it does not enumerate faults of other shapes.
 
-BUILD runs `check-mutation --sample` (40 s on 4 cores) and `check-adequacy-evidence`; the full audit is
+BUILD runs `check-mutation --sample` (about 90 s on one core) and `check-adequacy-evidence`; the full audit is
 `cargo run --release -- check-mutation`, run before a release and when a netlist or a claim changes.
 
 ## Honest status words

@@ -279,7 +279,7 @@ pub fn report(g: &Generated) -> Vec<String> {
 /// Run a command on the real blocks. Returns `(exit code, stdout lines, stderr lines)`.
 pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
     if let Cmd::GenMutation(..) | Cmd::CheckMutation(..) = cmd {
-        return run_mutation(cmd, mutation::default_threads());
+        return run_mutation(cmd);
     }
     if let Cmd::GenAdequacyEvidence(_) | Cmd::CheckAdequacyEvidence(_) = cmd {
         return run_adequacy_evidence(cmd);
@@ -570,11 +570,11 @@ fn mutation_summary(a: &mutation::Audit) -> Vec<String> {
     out
 }
 
-/// `gen-mutation` and `check-mutation`: run the audit on `threads` threads. Exit 0: the audit
+/// `gen-mutation` and `check-mutation`: run the audit. Exit 0: the audit
 /// has no gap and no unknown mutant and every vacuity row passes (and, for `check`, the
 /// committed receipt is byte for byte what the run wrote). Exit 1: a gap, an unknown mutant, a
 /// failed vacuity row or a stale receipt. Exit 2: a bad path or a file problem.
-pub fn run_mutation(cmd: &Cmd, threads: usize) -> (u8, Vec<String>, Vec<String>) {
+pub fn run_mutation(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
     let (mode, path, check) = match cmd {
         Cmd::GenMutation(m, p) => (*m, p, false),
         Cmd::CheckMutation(m, p) => (*m, p, true),
@@ -594,7 +594,7 @@ pub fn run_mutation(cmd: &Cmd, threads: usize) -> (u8, Vec<String>, Vec<String>)
     } else {
         None
     };
-    let a = match mutation::audit(mode, threads) {
+    let a = match mutation::audit(mode) {
         Ok(a) => a,
         Err(e) => return (2, vec![], vec![format!("cannot run the audit: {e}")]),
     };

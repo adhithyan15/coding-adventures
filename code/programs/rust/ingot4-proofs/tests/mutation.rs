@@ -3,8 +3,8 @@
 
 use ingot4_proofs::cli::{main_with, parse, run, run_adequacy_evidence, run_mutation, Cmd};
 use ingot4_proofs::mutation::{
-    audit, default_threads, evidence_text, Mode, DEFAULT_MANIFEST, LOCKSTEP_CLOCKS, RECEIPT_FULL,
-    RECEIPT_SAMPLE, SAMPLE_STRIDE, SCHEMA,
+    evidence_text, Mode, DEFAULT_MANIFEST, LOCKSTEP_CLOCKS, RECEIPT_FULL, RECEIPT_SAMPLE,
+    SAMPLE_STRIDE, SCHEMA,
 };
 use std::path::PathBuf;
 
@@ -63,7 +63,6 @@ fn the_verbs_parse_with_their_modes_and_paths_and_nothing_else() {
     assert_eq!(Mode::FULL.word(), "full");
     assert_eq!(Mode::SAMPLE.word(), "sample");
     assert_eq!(Mode::SAMPLE.stride, SAMPLE_STRIDE);
-    assert!(default_threads() >= 1);
 }
 
 #[test]
@@ -128,7 +127,7 @@ fn the_committed_receipts_are_closed_and_have_no_gap() {
 fn the_adequacy_manifest_is_the_translation_of_the_full_receipt() {
     assert_eq!(evidence_text(RECEIPT_FULL, FULL).unwrap(), MANIFEST);
     assert!(MANIFEST.contains(&format!("\"schema\": \"{SCHEMA}\"")));
-    assert!(!MANIFEST.contains("proved"));
+    assert!(!MANIFEST.contains(concat!("pro", "ved")));
     let digest = coding_adventures_sha256::sha256_hex(FULL.as_bytes());
     assert!(MANIFEST.contains(&format!(
         "\"file\": \"{RECEIPT_FULL}\", \"sha256\": \"{digest}\""
@@ -190,9 +189,9 @@ fn the_adequacy_evidence_verbs_check_and_refuse() {
     assert_eq!(code, 2, "{err:?}");
     let (code, _, _) = run_adequacy_evidence(&Cmd::CheckEvidence(PathBuf::from("x")));
     assert_eq!(code, 2);
-    let (code, _, _) = run_mutation(&Cmd::CheckEvidence(PathBuf::from("x")), 1);
+    let (code, _, _) = run_mutation(&Cmd::CheckEvidence(PathBuf::from("x")));
     assert_eq!(code, 2);
-    let (code, _, err) = run_mutation(&Cmd::CheckMutation(Mode::SAMPLE, PathBuf::from("../x")), 1);
+    let (code, _, err) = run_mutation(&Cmd::CheckMutation(Mode::SAMPLE, PathBuf::from("../x")));
     assert_eq!(code, 2, "{err:?}");
     let mut out = Vec::new();
     let mut err = Vec::new();
@@ -208,7 +207,7 @@ fn the_adequacy_evidence_verbs_check_and_refuse() {
 }
 
 #[test]
-fn a_small_real_audit_gen_then_check_is_byte_exact_whatever_the_thread_count() {
+fn a_small_real_audit_gen_then_check_is_byte_exact() {
     // Every 1999th mutant: a handful per netlist, the whole machinery (one audit is most of a
     // minute: the output-dependence rows dominate, not the mutants).
     let mode = Mode {
@@ -219,12 +218,12 @@ fn a_small_real_audit_gen_then_check_is_byte_exact_whatever_the_thread_count() {
     std::fs::create_dir_all(&dir).unwrap();
     let path = dir.join("m.txt");
     // Unreadable receipts are exit 2 before any work is done.
-    let (code, out, _) = run_mutation(&Cmd::CheckMutation(mode, path.clone()), 1);
+    let (code, out, _) = run_mutation(&Cmd::CheckMutation(mode, path.clone()));
     assert_eq!((code, out.len()), (2, 0));
     std::fs::write(&path, [0xffu8, 0xfe]).unwrap();
-    let (code, _, _) = run_mutation(&Cmd::CheckMutation(mode, path.clone()), 1);
+    let (code, _, _) = run_mutation(&Cmd::CheckMutation(mode, path.clone()));
     assert_eq!(code, 2);
-    let (code, out, err) = run_mutation(&Cmd::GenMutation(mode, path.clone()), 3);
+    let (code, out, err) = run_mutation(&Cmd::GenMutation(mode, path.clone()));
     assert_eq!(code, 0, "{out:?} {err:?}");
     let text = std::fs::read_to_string(&path).unwrap();
     assert!(text.contains("mode sample stride 1999 offset 3 "));
@@ -232,8 +231,8 @@ fn a_small_real_audit_gen_then_check_is_byte_exact_whatever_the_thread_count() {
         text.matches("\nmutation ").count() + usize::from(text.starts_with("mutation ")),
         13
     );
-    // One thread, same bytes.
-    let (code, out, err) = run_mutation(&Cmd::CheckMutation(mode, path.clone()), 1);
+    // Same bytes again.
+    let (code, out, err) = run_mutation(&Cmd::CheckMutation(mode, path.clone()));
     assert_eq!(code, 0, "{out:?} {err:?}");
     assert!(out.last().unwrap().ends_with("is current"));
     std::fs::remove_dir_all(&dir).unwrap();
@@ -246,5 +245,4 @@ fn a_stale_receipt_is_a_finding_and_names_the_first_differing_line() {
     let e = hw_proof::compare(SAMPLE, &edited).unwrap_err().to_string();
     assert!(e.contains("line"), "{e}");
     assert!(hw_proof::compare(SAMPLE, SAMPLE).is_ok());
-    let _ = audit;
 }

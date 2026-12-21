@@ -40,9 +40,9 @@ cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p codin
 # Narrow capability declaration (one receipt file), re-checked every build.
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_capability_analyzer -- --dir .
 # Mutation adequacy and vacuity (VER18 7.6, #22224): every 16th single-gate mutant of every netlist is
-# re-run against the claim set (cheapest claim first) and the receipt compared byte for byte (about 40 s on
-# four cores).  A mutant no claim kills and no argument justifies is a gap and fails the build.  The FULL
-# audit (every mutant, 4 minutes on four cores, receipts/mutation.txt) is
+# re-run against the claim set (cheapest claim first) and the receipt compared byte for byte (about 90 s on
+# one core).  A mutant no claim kills and no argument justifies is a gap and fails the build.  The FULL
+# audit (every mutant, about 16 minutes on one core, receipts/mutation.txt) is
 # `cargo run --release -- check-mutation`: run it when a netlist or a claim changes.
 cargo run --locked --release -q -- check-mutation --sample
 # The adequacy manifest is the translation of the committed full receipt (it runs no proof).

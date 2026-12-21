@@ -19,6 +19,9 @@
   `receipts/cpu.txt`, `receipts/blocks.txt` and `evidence/hw-claims.json` are byte for byte unchanged.
 - Result of the full run: 0 gaps, 0 unknown. CPU W = 8: 6707 mutants, 6243 killed, 464 equivalent; W = 12:
   7191, 6727, 464. Six equivalents per CPU rest on the `tested` form `abs-equal`.
+- The audit runs on one thread (a threaded version needs a `thread:spawn` capability declaration; the
+  receipts were byte-identical in both): sample about 90 s, full about 16 min. `required_capabilities.json`
+  is unchanged.
 - `tests/cpu_frame.rs`, `tests/mutation.rs`; README sections with the tables; `BUILD` and `BUILD_windows` run
   `check-cpu-frame`, `check-mutation --sample` and `check-adequacy-evidence`.
 
