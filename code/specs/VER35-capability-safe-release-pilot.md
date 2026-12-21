@@ -179,3 +179,19 @@ tracks the scoped consumer; [#21163](https://github.com/adhithyan15/coding-adven
 tracks hardware artifact approval. These are references, not a duplicate status
 ledger. Coordinate shared generation with existing #21007, sandbox work with
 #132, and stale report regeneration with #21061.
+
+
+## Consumer context design follow-up
+
+[VER35et](VER35et-consumer-context-before-execution.md) records #21286's
+pre-build/pre-install/pre-import consumer boundary. It preserves VER00's
+coverage of every consumer-enableable cfg/feature/extra and the separate
+source/trait/dependency/effect/origin obligations. A source archive signature,
+matching context DTO or finite runtime observation cannot silently qualify a
+different consumer rebuild or an unrestricted native process.
+
+This is a design reference only: the qualified consumer-context set established
+by this work is empty; no verifier, installer, SDK/provider, policy or activation
+is implemented. Existing F13 and VER00 section12.1 deferred-flow restrictions
+remain unchanged. Source/evidence production and exact context/enforcement
+qualification precede owner hardware approval and any publication operation.
