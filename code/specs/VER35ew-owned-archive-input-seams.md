@@ -210,3 +210,42 @@ review. Generated host interfaces, attenuation/sealing, native ownership/races,
 effects, source/tool/origin, consumers, F8/F13 and release eligibility remain open.
 No candidate/private source/artifact/native SDK/device/key/account/signing/registry
 action or observer backend is activated.
+
+
+## Actual merged archive-budget dependency and fresh delivery context
+
+Archive-budget PR #22301 is actually merged at
+9d951f65437b545dacb890acb03e4cd35016414a. Its final reviewed source and original
+shelf are archived remotely with explicit fetched reachability; the clean owned
+worktree was removed only after output custody. This design refresh normally
+merges actual main 95170cf394d828887791deaf6fb64eb3a7f19bea into reviewed
+898138fff539dc7513a2704728b0c5a53acc5046. Preserve this entire 212-line reviewed
+contract as a byte-exact prefix; earlier statements about open dependencies are
+historical checkpoints, not current main availability.
+
+Retain all three non-spec own mode/blob identities, every newer actual-main
+path and the whole current shrink-only policy ledger. The actual main archive
+allowance is three; do not restore its old seven count, other removed rows or
+older caps. All five original production/CAS/pin contract inputs and thirteen
+other non-ledger archive-budget blobs remain exact. Preserve the entire current
+3572-byte budget guide as an exact prefix before the original 698-byte design
+tail. Resolve their overlapping append conflict using those complete original
+bytes, with no dropped or normalized text. The prior 27 fixture controls and
+18 pure policy controls carry only by exact source/test/input identity; the
+three legacy host-patched fault methods remain excluded and are not a pass.
+
+This increment stays documentation-only: no collaborator API, backend/provider,
+parser, open/close path, native operation, test or policy code changes. Preserve
+pin-before-readable-open, exact file/descriptor identity and ownership rules.
+Proposed owned fault seams and injected native bridges remain future reviewed
+implementation work; fake sequences do not qualify a real host or concurrency,
+ABA, failed-close, provider trust or platform availability guarantees.
+
+Require fresh complete current documentation and whitespace checks, explicit
+mode/blob/prefix/known-path preservation and independent exact-head review before
+a named verified private shelf. Keep the two-main-PR limit while #22331 and
+#22344 queue; actual merges, failures and conflicts interrupt this work. Recheck
+the independent root changelog rank at actual push time. Preserve all owned
+outputs and all 354 observed shared ignored entries, then restore the borrowed
+checkout clean without removing it. No actual source/capture factory, native
+SDK/candidate/container, registry/key/signing, F8/F13 or release qualification.
