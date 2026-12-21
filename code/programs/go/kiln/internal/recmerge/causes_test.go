@@ -7,6 +7,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/adhithyan15/coding-adventures/code/programs/go/kiln/internal/recfmt"
 )
 
 // # The void causes are the same bytes they were under fmt
@@ -254,6 +256,29 @@ func TestCauseBytesGolden(t *testing.T) {
 	} {
 		if c.got != c.want {
 			t.Errorf("got  %q\nwant %q", c.got, c.want)
+		}
+	}
+}
+
+// TestManifestReasonBytes pins the reasons emit adds (tokens.go) to the
+// literals merge.go used before they moved, and checks that each is still
+// an intra-action kind (the "manifest-" prefix), so moving them changed
+// neither the histogram nor the M-3 allow-list.
+func TestManifestReasonBytes(t *testing.T) {
+	for _, c := range []struct{ got, want string }{
+		{reasonManifestInvalid, "manifest-invalid:"},
+		{reasonManifestTooLarge, "manifest-too-large"},
+		{reasonManifestNoRecord, "manifest-invalid:no record in the assigned shard"},
+		{reasonManifestNoOwnEntry, "manifest-invalid:no pkg entry for the action itself"},
+		{reasonManifestWeakKey, "manifest-invalid:weak key"},
+		{reasonManifestStrongKey, "manifest-invalid:strong key: "},
+	} {
+		if c.got != c.want {
+			t.Errorf("got %q, want %q", c.got, c.want)
+		}
+		kind := recfmt.ReasonKind(c.got)
+		if !intraActionKind(kind) {
+			t.Errorf("%q: kind %q is not intra-action", c.got, kind)
 		}
 	}
 }
