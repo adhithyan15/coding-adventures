@@ -8,13 +8,16 @@
    `CreateLockedRootWithReceipt`, their signatures, and their unbounded
    behavior unchanged. Do not raise any storage or engine cap.
 
-2. **Audit and reused contract.** The sole unbounded enumeration in locked
-   creation is `checkFreshCreateDirectory`, which currently calls
+2. **Audit and reused contract.** The sole unbounded pre-bootstrap freshness
+   enumeration in locked creation is `checkFreshCreateDirectory`, which calls
    `fs.ReadDir(root.FS(), ".")` before checking allowed names. The bootstrap
    Linux adapter uses individual `Lstat` calls for fixed reserved names. The
    Linux retry assessment already requests `ReadDir(6)` after acquiring LOCK,
    accepts at most five entries, and uses one extra entry to refuse overflow;
-   retry remains unchanged.
+   retry remains unchanged. The later `OpenRoot` recovery performs its
+   existing single discovery/listing snapshot after bootstrap publication.
+   That later enumeration is not covered by this new initial-freshness budget
+   and remains unchanged.
 
    Reuse `storage-bounded-directory-listing.Collect` over a stream opened by
    `root.Open(".")` after lease acquisition. Preserve any nonnil stream
