@@ -9849,6 +9849,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "lighting2d-visibility"
+version = "0.1.0"
+dependencies = [
+ "capability-runtime-conformance",
+ "coding_adventures_sha256",
+ "coding_adventures_test_bootstrap",
+]
+
+[[package]]
 name = "linux-job-backend-systemd-files"
 version = "0.1.0"
 dependencies = [
@@ -16558,6 +16567,7 @@ dependencies = [
 name = "twig-type-checker"
 version = "0.10.0"
 dependencies = [
+ "coding_adventures_warrant_grammar",
  "grammar-type-checker",
  "lang-refined-types",
  "lang-refinement-protocol",

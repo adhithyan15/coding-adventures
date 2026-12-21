@@ -36,7 +36,7 @@ use adj_lang::{
     compile_with_imports, decide, run_state_machine, FormulaAbstention, ImportLimits,
     LoweredRangeLookup, LoweredStateMachine, StateMachineOutcome, StateMachineRun, YieldValue,
 };
-use adj_lang_cli::{esc, payload, query_echo, sensitive_input, FsProvider};
+use adj_lang_cli::{contains_var, esc, payload, query_echo, sensitive_input, FsProvider};
 use logic_core::{atom, compound, var, LogicVar, Term};
 use logic_engine::govern::Standing;
 use logic_engine::{
@@ -1461,16 +1461,6 @@ fn yield_json(y: &YieldValue, kb: &KnowledgeBase) -> String {
         YieldValue::Symbol(s) => {
             format!("{{\"kind\":\"symbol\",\"symbol\":\"{}\"}}", esc(s))
         }
-    }
-}
-
-/// True if a query goal contains a logic variable — i.e. it is a relational
-/// recall *binding* query rather than a ground hypothesis query.
-fn contains_var(t: &Term) -> bool {
-    match t {
-        Term::Var(_) => true,
-        Term::Compound { args, .. } => args.iter().any(contains_var),
-        _ => false,
     }
 }
 

@@ -14,3 +14,7 @@ remembered test filename or summary is not evidence of its directory, and a
 mixed search with one valid target is not a complete scan. Keep the read-only
 failure distinct from CI or implementation failures and do not repeat guessed
 locations in a dependent command.
+
+The same rule covers generated lesson shards: a guessed filename glob missed
+the tool's truncated filename and stopped a read-only follow-up. Use the exact
+returned path, then rerun the inspections that never executed.

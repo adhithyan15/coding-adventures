@@ -99,6 +99,18 @@ type RunReceipt struct {
 	CleanupError error
 }
 
+// OpenReceipt preserves cleanup facts from one OpenWithReceipt admission.
+// HandleAcquired means Backend.Open returned a nonnil handle. CloseAttempted
+// records the one close attempt made after a later admission refusal; a nil
+// CloseError then means that attempt returned nil. A nonnil CloseError does
+// not prove that the backend released the handle.
+type OpenReceipt struct {
+	ID             ID
+	HandleAcquired bool
+	CloseAttempted bool
+	CloseError     error
+}
+
 type runState uint8
 
 const (
@@ -256,50 +268,65 @@ func (store *Store) Begin() (*Writer, Attempt, error) {
 // It checks the backend's advertised extent before constructing the codec;
 // terminal Next must verify an identical receipt before clean EOF is exposed.
 func (store *Store) Open(id ID) (*RunReader, error) {
+	reader, _, err := store.OpenWithReceipt(id)
+	return reader, err
+}
+
+// OpenWithReceipt admits one reader and reports whether a backend handle was
+// acquired and whether failed admission attempted to close it. Its returned
+// error is the unchanged primary admission error; close refusal remains
+// separate in the receipt. A successfully admitted handle is owned by the
+// returned RunReader and is not closed by this method.
+func (store *Store) OpenWithReceipt(id ID) (*RunReader, OpenReceipt, error) {
+	receipt := OpenReceipt{ID: id}
 	if store == nil {
-		return nil, ErrNilBackend
+		return nil, receipt, ErrNilBackend
 	}
 	if store.closed {
-		return nil, ErrStoreClosed
+		return nil, receipt, ErrStoreClosed
 	}
 	record := store.records[id]
 	if record == nil {
-		return nil, ErrUnknownID
+		return nil, receipt, ErrUnknownID
 	}
 	if record.state != runSealed {
-		return nil, ErrRunUnsealed
+		return nil, receipt, ErrRunUnsealed
 	}
 	if store.readers[id] != nil {
-		return nil, ErrRunOpen
+		return nil, receipt, ErrRunOpen
 	}
 	if uint64(len(store.readers)) >= store.limits.MaxOpenReaders {
-		return nil, ErrReaderLimit
+		return nil, receipt, ErrReaderLimit
 	}
 	file, size, err := store.backend.Open(id)
 	if absent(file) {
 		file = nil
 	}
+	receipt.HandleAcquired = file != nil
 	if err != nil {
 		if file != nil {
-			_ = file.Close()
+			receipt.CloseAttempted = true
+			receipt.CloseError = file.Close()
 		}
-		return nil, err
+		return nil, receipt, err
 	}
 	if file == nil {
-		return nil, ErrNilFile
+		return nil, receipt, ErrNilFile
 	}
 	if size < 0 || uint64(size) != record.receipt.FileBytes {
-		_ = file.Close()
-		return nil, ErrExtentMismatch
+		receipt.CloseAttempted = true
+		receipt.CloseError = file.Close()
+		return nil, receipt, ErrExtentMismatch
 	}
 	codec, err := orderedrun.Open(file, size, store.limits.Run)
 	if err != nil {
-		_ = file.Close()
-		return nil, err
+		receipt.CloseAttempted = true
+		receipt.CloseError = file.Close()
+		return nil, receipt, err
 	}
 	reader := &RunReader{store: store, id: id, record: record, file: file, codec: codec}
 	store.readers[id] = reader
-	return reader, nil
+	return reader, receipt, nil
 }
 
 // Remove retries cleanup for one known-created ID. It never removes Unknown
@@ -373,6 +400,25 @@ func (store *Store) RetainedBytes() uint64 {
 		return 0
 	}
 	return store.retained
+}
+
+// RemainingAttempts reports remaining MaxAttempts quota only. Other admission
+// conditions can still refuse Begin; the snapshot lets a serialized scheduler
+// reject a plan that cannot fit this quota before it starts.
+func (store *Store) RemainingAttempts() uint64 {
+	if store == nil || store.attempts >= store.limits.MaxAttempts {
+		return 0
+	}
+	return store.limits.MaxAttempts - store.attempts
+}
+
+// MaxRunBytes reports the Store's full reservation for one in-progress output.
+// Schedulers can use it to reserve aggregate temporary space before Begin.
+func (store *Store) MaxRunBytes() uint64 {
+	if store == nil {
+		return 0
+	}
+	return store.limits.Run.MaxRunBytes
 }
 
 // Attempts returns the number of IDs consumed, including known-no-effect
