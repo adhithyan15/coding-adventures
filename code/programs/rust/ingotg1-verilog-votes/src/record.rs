@@ -337,7 +337,7 @@ fn vote_problems(b: &Built, v: &Vote, generic_comb: Option<u64>) -> Vec<String> 
                     Some(total) if total == c => {
                         // Yosys can only merge and split HNL cells, never invent a design twice
                         // the size.
-                        let limit = (f.cells as u64 + flops).saturating_mul(2);
+                        let limit = (f.cells as u64).saturating_add(flops).saturating_mul(2);
                         if c > limit {
                             p.push(format!("cells={c} is implausibly large"));
                         }
