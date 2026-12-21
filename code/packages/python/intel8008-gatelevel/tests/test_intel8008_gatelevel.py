@@ -12,7 +12,7 @@ run the same program on both and compare instruction-by-instruction.
 
 from __future__ import annotations
 
-from _support import raises
+from coding_adventures_test_bootstrap import raises
 from intel8008_simulator import Intel8008Simulator
 
 from intel8008_gatelevel import Intel8008GateLevel
@@ -87,7 +87,7 @@ class TestBits:
 class TestGateALU8:
     """Tests for the 8-bit gate-level ALU."""
 
-    def setup_method(self) -> None:
+    def setup_method(self, method: object = None) -> None:
         self.alu = GateALU8()
 
     def test_add_basic(self) -> None:
@@ -223,7 +223,7 @@ class TestGateALU8:
 class TestRegisterFile:
     """Tests for the 7-register file."""
 
-    def setup_method(self) -> None:
+    def setup_method(self, method: object = None) -> None:
         self.rf = RegisterFile()
 
     def test_initial_all_zero(self) -> None:
@@ -416,7 +416,7 @@ class TestDecoder:
 class TestPushDownStack:
     """Tests for the 8-level push-down stack."""
 
-    def setup_method(self) -> None:
+    def setup_method(self, method: object = None) -> None:
         self.stack = PushDownStack()
 
     def test_initial_pc_zero(self) -> None:
