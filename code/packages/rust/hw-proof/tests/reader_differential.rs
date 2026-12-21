@@ -204,13 +204,14 @@ fn corpus() -> Vec<Cnf> {
     ];
     // pigeonhole 3 pigeons, 2 holes: variable p*2+h+1
     let mut php: Vec<Vec<i32>> = Vec::new();
+    let var = |p: i32, h: i32| p * 2 + h + 1;
     for p in 0..3 {
-        php.push((0..2).map(|h| (p * 2 + h + 1) as i32).collect());
+        php.push((0..2).map(|h| var(p, h)).collect());
     }
     for h in 0..2 {
         for a in 0..3 {
             for b in a + 1..3 {
-                php.push(vec![-((a * 2 + h + 1) as i32), -((b * 2 + h + 1) as i32)]);
+                php.push(vec![-var(a, h), -var(b, h)]);
             }
         }
     }
