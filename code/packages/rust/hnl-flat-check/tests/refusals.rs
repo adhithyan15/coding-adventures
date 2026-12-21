@@ -40,7 +40,11 @@ fn an_input_port_that_differs_is_refused() {
         }
     ));
     let text = r.to_string();
-    assert!(text.contains("input ports differ") && text.contains("a[1]") && text.contains("aa[1]"));
+    assert!(
+        text.contains("input ports differ")
+            && text.contains("\"a\"[1]")
+            && text.contains("\"aa\"[1]")
+    );
 }
 
 #[test]
@@ -66,6 +70,17 @@ fn a_symbol_with_another_id_bit_or_count_is_refused() {
     assert!(matches!(r, Refusal::SymbolCount { .. }));
     assert!(r.to_string().contains("one per flip-flop"));
 
+    // A symbol that sits on a cell id is a valid HNLF value (symbols only have to lie at or above
+    // Q0 and ascend), but it is not where the flip-flop is.
+    let mut f = flat.clone();
+    let last = f.first_cell_id() as u32 + f.cells.len() as u32 - 1;
+    f.symbols.last_mut().unwrap().id = last;
+    assert!(f.validate().is_ok());
+    assert!(matches!(
+        check(&nl, &f),
+        Err(Refusal::Symbol { field: "id", .. })
+    ));
+
     let mut f = flat.clone();
     f.symbols[0].id += 1;
     assert!(matches!(
@@ -79,7 +94,7 @@ fn a_symbol_with_another_id_bit_or_count_is_refused() {
         .iter()
         .position(|s| s.name == "st" && s.bit == 1)
         .unwrap();
-    f.symbols[k].bit = 0;
+    f.symbols[k].bit = 7;
     let r = check(&nl, &f).unwrap_err();
     assert!(matches!(r, Refusal::Symbol { field: "bit", .. }));
     assert!(r.to_string().contains("bit must be 1"));
@@ -87,50 +102,74 @@ fn a_symbol_with_another_id_bit_or_count_is_refused() {
 
 #[test]
 fn a_flop_of_the_wrong_kind_in_place_is_refused() {
+    // `R` and `S` flops have the same shape, so turning one into the other is a *valid* value that
+    // reads the same id: only the kind says it is wrong.
     let (nl, mut flat) = reference();
     let a = flat
         .flops
         .iter()
-        .position(|f| f.r.is_none() && f.s.is_none())
+        .position(|f| f.r.is_some() && f.s.is_none())
         .unwrap();
     let b = flat
         .flops
         .iter()
-        .position(|f| f.r.is_some() && f.s.is_none())
+        .position(|f| f.s.is_some() && f.r.is_none())
         .unwrap();
-    let (ka, kb) = (flat.flops[a].kind, flat.flops[b].kind);
-    flat.flops[a].kind = kb;
-    flat.flops[b].kind = ka;
+    flat.flops[a].kind = hnl_flat::FlopKind::DffS;
+    flat.flops[a].s = flat.flops[a].r.take();
+    flat.flops[b].kind = hnl_flat::FlopKind::DffR;
+    flat.flops[b].r = flat.flops[b].s.take();
+    assert!(flat.validate().is_ok());
     let r = check(&nl, &flat).unwrap_err();
     assert!(matches!(r, Refusal::KindAt { what: "flop", .. }));
     assert!(r.to_string().contains("must be"));
 }
 
 #[test]
-fn a_flop_that_lost_its_reset_pin_is_refused() {
-    // The kind is right, the pin list is not: `R` is absent where the source binds one.
-    let (nl, mut flat) = reference();
-    let k = flat.flops.iter().position(|f| f.r.is_some()).unwrap();
-    flat.flops[k].r = None;
-    let r = check(&nl, &flat).unwrap_err();
-    assert!(matches!(r, Refusal::CrossedNet { pin: "R", .. }));
-    assert!(r.to_string().contains("no id"));
-}
+fn primitives_of_the_wrong_shape_are_refused_before_any_comparison() {
+    // A flop that lost its reset pin, a cell with a pin missing, a cell with a trailing id and a
+    // plain flip-flop with a reset pin have no shape that HNLF allows.
+    let (nl, flat) = reference();
+    let refused = |f: &FlatNetlist| matches!(check(&nl, f), Err(Refusal::Invalid(_)));
 
-#[test]
-fn a_cell_with_a_pin_missing_is_refused() {
-    let (nl, mut flat) = reference();
-    let j = flat.cells.iter().position(|c| c.ins.len() == 2).unwrap();
-    flat.cells[j].ins.pop();
-    assert!(check(&nl, &flat).is_err());
+    let mut f = flat.clone();
+    let k = f.flops.iter().position(|f| f.r.is_some()).unwrap();
+    f.flops[k].r = None;
+    assert!(refused(&f));
+
+    let mut f = flat.clone();
+    let j = f.cells.iter().position(|c| c.ins.len() == 2).unwrap();
+    f.cells[j].ins.pop();
+    assert!(refused(&f));
+
+    let mut f = flat.clone();
+    f.cells[j].ins.push(0);
+    assert!(refused(&f));
+
+    let mut f = flat.clone();
+    let k = f
+        .flops
+        .iter()
+        .position(|f| f.r.is_none() && f.s.is_none())
+        .unwrap();
+    f.flops[k].r = Some(0);
+    let r = check(&nl, &f).unwrap_err();
+    assert!(matches!(r, Refusal::Invalid(_)));
+    assert!(r.to_string().contains("the flat value is malformed"));
+
+    // An id outside the design is a wrong pin, not a malformed shape.
+    let mut f = flat.clone();
+    f.cells[0].ins[0] = 9_999;
+    let r = check(&nl, &f).unwrap_err();
+    assert!(r.to_string().contains("no such id in the source"), "{r}");
 }
 
 #[test]
 fn an_id_outside_the_design_is_described_as_such() {
-    let (nl, mut flat) = reference();
-    flat.cells[0].ins[0] = 9_999;
-    let r = check(&nl, &flat).unwrap_err();
-    assert!(r.to_string().contains("no such id in the source"), "{r}");
+    let (nl, _) = reference();
+    let e = elaborate(&nl).unwrap();
+    let num = number(&e).unwrap();
+    assert!(num.describe(&e, 9_999).contains("no such id in the source"));
 }
 
 #[test]

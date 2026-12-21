@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/hnl-flat-check",
-  "source_digest": "5cd49a3f17f5b1e4db4f9c0feb7b4258b63122c98dc070d15bd8d2027861276c",
+  "source_digest": "8f56e445b2183315f5ef11698d8cd54cfd2126cd70e6352868f720eca614f04a",
   "manifest_digest": "ef9ca13fa8c89327790260d735efea659fd3e118862e83abc6fe65cffe70f81a",
   "declared_effects": [],
   "entry_points": [],

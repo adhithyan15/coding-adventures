@@ -42,6 +42,10 @@ pub enum Refusal {
     Source(SourceDefect),
     /// The flat file is not a valid HNLF file (only [`check_bytes`]).
     Unreadable(String),
+    /// The flat value has a primitive of the wrong shape (a cell with the wrong number of inputs,
+    /// a flip-flop with a pin its kind does not have or without one it needs), so no comparison
+    /// is attempted.
+    Invalid(String),
     /// The design names differ.
     TopName {
         /// The source's top module.
@@ -169,6 +173,7 @@ impl std::fmt::Display for Refusal {
         match self {
             Refusal::Source(d) => write!(f, "the source has no flattening: {d}"),
             Refusal::Unreadable(e) => write!(f, "the flat file does not read: {e}"),
+            Refusal::Invalid(e) => write!(f, "the flat value is malformed: {e}"),
             Refusal::TopName { expected, found } => {
                 write!(f, "design name: the source's top is `{expected}`, the flat file says `{found}`")
             }
@@ -272,7 +277,7 @@ impl std::error::Error for Refusal {}
 
 /// What a successful check covered, for the line the BUILD prints.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Verified {
+pub struct Checked {
     /// Primitive instances found by walking the hierarchy (flops, cells and constants).
     pub leaves: usize,
     /// Combinational cells matched one for one.
@@ -287,11 +292,19 @@ pub struct Verified {
     pub output_bits: usize,
     /// Individual pin bindings compared.
     pub pins: usize,
+    /// Primitives that sit below at least one module instance.  A flattener that only ever sees
+    /// a flat input has nothing to rename or bind; this says how much hierarchy was exercised.
+    pub nested: usize,
+    /// The deepest instance path of any primitive (0: every primitive is in the top module).
+    pub depth: usize,
 }
 
-fn port_list(ports: impl Iterator<Item = (String, usize)>) -> String {
+/// A port list for a message.  Names are quoted, so a name with a space or a bracket in it cannot
+/// read as two ports; the comparison itself is on the `(name, width)` pairs, never on this text.
+fn port_list(ports: &[(String, u32)]) -> String {
     ports
-        .map(|(n, w)| format!("{n}[{w}]"))
+        .iter()
+        .map(|(n, w)| format!("{n:?}[{w}]"))
         .collect::<Vec<_>>()
         .join(" ")
 }
@@ -299,7 +312,8 @@ fn port_list(ports: impl Iterator<Item = (String, usize)>) -> String {
 /// Hold a flat netlist against the hierarchical source it claims to flatten.
 ///
 /// `Ok` means: the flat file is exactly what the source's flattening must be, by an elaboration
-/// that shares no code with the converter.  `Err` says which part differs, and how.
+/// that shares no code with the flattener or the converter (it shares their specification, see the
+/// module documentation of `elab`.  `Err` says which part differs, and how.
 ///
 /// ```
 /// use gate_netlist_format::{Direction, Instance, Module, NetSlice, Netlist, Port};
@@ -331,9 +345,15 @@ fn port_list(ports: impl Iterator<Item = (String, usize)>) -> String {
 /// flat.cells.clear();
 /// assert!(matches!(check(&nl, &flat), Err(Refusal::CellMissing { .. })));
 /// ```
-pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Verified, Refusal> {
+pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Checked, Refusal> {
     let elab = elaborate(source).map_err(Refusal::Source)?;
     let num = number(&elab).map_err(Refusal::Source)?;
+    // A flat value whose primitives have the wrong *shape* (an extra trailing id on a cell, a
+    // reset pin on a plain flip-flop, ...) is refused before anything is compared with it, so that
+    // the comparison below can index pins without guessing.  A source with no flattening is
+    // reported first: that is the more useful answer.  Ids out of range and the like are not
+    // refused here: they are wrong pins, and the comparison says which.
+    check_shape(flat)?;
     let mut pins = 0usize;
 
     // ---- 1: the design name ------------------------------------------------
@@ -345,17 +365,17 @@ pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Verified, Refusal> 
     }
 
     // ---- 2: the top-level ports --------------------------------------------
-    let want_in = port_list(num.inputs.iter().map(|(n, w)| (n.clone(), *w as usize)));
-    let have_in = port_list(
-        flat.inputs
-            .iter()
-            .map(|p| (p.name.clone(), p.width as usize)),
-    );
+    let want_in: Vec<(String, u32)> = num.inputs.clone();
+    let have_in: Vec<(String, u32)> = flat
+        .inputs
+        .iter()
+        .map(|p| (p.name.clone(), p.width))
+        .collect();
     if want_in != have_in {
         return Err(Refusal::Ports {
             direction: "input",
-            expected: want_in,
-            found: have_in,
+            expected: port_list(&want_in),
+            found: port_list(&have_in),
         });
     }
     let outs: Vec<_> = elab
@@ -363,15 +383,24 @@ pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Verified, Refusal> 
         .iter()
         .filter(|p| p.dir == Direction::Output)
         .collect();
-    let want_out = port_list(outs.iter().map(|p| (p.name.clone(), p.wires.len())));
-    let have_out = port_list(flat.outputs.iter().map(|p| (p.name.clone(), p.bits.len())));
+    let want_out: Vec<(String, u32)> = outs
+        .iter()
+        .map(|p| (p.name.clone(), p.wires.len() as u32))
+        .collect();
+    let have_out: Vec<(String, u32)> = flat
+        .outputs
+        .iter()
+        .map(|p| (p.name.clone(), p.bits.len() as u32))
+        .collect();
     if want_out != have_out {
         return Err(Refusal::Ports {
             direction: "output",
-            expected: want_out,
-            found: have_out,
+            expected: port_list(&want_out),
+            found: port_list(&have_out),
         });
     }
+    // The two lists are equal, so `outs` and `flat.outputs` pair up one for one, bit for bit.
+    debug_assert_eq!(outs.len(), flat.outputs.len());
 
     // ---- 3: cell for cell, by kind -----------------------------------------
     count_kinds(&elab, &num, flat)?;
@@ -393,13 +422,15 @@ pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Verified, Refusal> 
                 found: f.kind.name(),
             });
         }
-        let found: Vec<Option<u32>> = input_pins(leaf.class)
+        // `validate` has run and the kind is the source's, so exactly the pins of the kind are set;
+        // a missing one would read as an id that exists nowhere.
+        let found: Vec<u32> = input_pins(leaf.class)
             .iter()
             .map(|&pin| match pin {
-                "D" => Some(f.d),
-                "CLK" => Some(f.clk),
-                "R" => f.r,
-                _ => f.s,
+                "D" => f.d,
+                "CLK" => f.clk,
+                "R" => f.r.unwrap_or(u32::MAX),
+                _ => f.s.unwrap_or(u32::MAX),
             })
             .collect();
         pins += compare_pins(&elab, &num, leaf_ix, kind.name(), &found)?;
@@ -422,8 +453,8 @@ pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Verified, Refusal> 
                 found: c.kind.name(),
             });
         }
-        let found: Vec<Option<u32>> = (0..leaf.pins.len())
-            .map(|i| c.ins.get(i).copied())
+        let found: Vec<u32> = (0..leaf.pins.len())
+            .map(|i| c.ins.get(i).copied().unwrap_or(u32::MAX))
             .collect();
         pins += compare_pins(&elab, &num, leaf_ix, kind.name(), &found)?;
     }
@@ -434,7 +465,13 @@ pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Verified, Refusal> 
         for (bit, &w) in port.wires.iter().enumerate() {
             output_bits += 1;
             let want = num.wire_id(w).unwrap_or(u32::MAX);
-            let have = flat_port.bits[bit];
+            let Some(&have) = flat_port.bits.get(bit) else {
+                return Err(Refusal::Ports {
+                    direction: "output",
+                    expected: format!("{:?} with bit {bit}", port.name),
+                    found: format!("{:?} with {} bits", flat_port.name, flat_port.bits.len()),
+                });
+            };
             if want != have {
                 return Err(Refusal::OutputBit {
                     port: port.name.clone(),
@@ -449,7 +486,7 @@ pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Verified, Refusal> 
     // ---- 7: symbols --------------------------------------------------------
     check_symbols(&elab, &num, flat)?;
 
-    Ok(Verified {
+    Ok(Checked {
         leaves: elab.leaves.len(),
         cells: num.cells.len(),
         flops: num.flops.len(),
@@ -457,12 +494,37 @@ pub fn check(source: &Netlist, flat: &FlatNetlist) -> Result<Verified, Refusal> 
         input_bits: num.input_bits,
         output_bits,
         pins,
+        nested: elab.leaves.iter().filter(|l| !l.path.is_empty()).count(),
+        depth: elab.leaves.iter().map(|l| l.path.len()).max().unwrap_or(0),
     })
+}
+
+/// Every cell has the arity of its kind, and every flip-flop exactly the pins of its kind.
+fn check_shape(flat: &FlatNetlist) -> Result<(), Refusal> {
+    for (j, c) in flat.cells.iter().enumerate() {
+        if c.ins.len() != c.kind.arity() {
+            return Err(Refusal::Invalid(format!(
+                "cell {j} ({}) has {} inputs, its kind has {}",
+                c.kind.name(),
+                c.ins.len(),
+                c.kind.arity()
+            )));
+        }
+    }
+    for (k, f) in flat.flops.iter().enumerate() {
+        if f.r.is_some() != f.kind.has_r() || f.s.is_some() != f.kind.has_s() {
+            return Err(Refusal::Invalid(format!(
+                "flip-flop {k} ({}) has the wrong set of R and S pins for its kind",
+                f.kind.name()
+            )));
+        }
+    }
+    Ok(())
 }
 
 /// [`check`] on the bytes of an HNLF file: the file is read first (with the format's ceilings),
 /// and an unreadable file is a refusal.
-pub fn check_bytes(source: &Netlist, bytes: &[u8]) -> Result<Verified, Refusal> {
+pub fn check_bytes(source: &Netlist, bytes: &[u8]) -> Result<Checked, Refusal> {
     let flat = hnl_flat::read(bytes, &Limits::CEILING)
         .map_err(|e: HnlfError| Refusal::Unreadable(e.to_string()))?;
     check(source, &flat)
@@ -524,7 +586,7 @@ fn compare_pins(
     num: &Numbering,
     leaf_ix: usize,
     kind: &'static str,
-    found: &[Option<u32>],
+    found: &[u32],
 ) -> Result<usize, Refusal> {
     let leaf = &elab.leaves[leaf_ix];
     let want: Vec<u32> = leaf
@@ -532,12 +594,10 @@ fn compare_pins(
         .iter()
         .map(|&(_, w)| num.wire_id(w).unwrap_or(u32::MAX))
         .collect();
-    let bad: Vec<usize> = (0..want.len())
-        .filter(|&i| found[i] != Some(want[i]))
-        .collect();
+    let bad: Vec<usize> = (0..want.len()).filter(|&i| found[i] != want[i]).collect();
     // Two pins that hold each other's ids: swapped.
     if let [a, b] = bad[..] {
-        if found[a] == Some(want[b]) && found[b] == Some(want[a]) {
+        if found[a] == want[b] && found[b] == want[a] {
             return Err(Refusal::SwappedPins {
                 instance: leaf.name.clone(),
                 kind,
@@ -552,7 +612,7 @@ fn compare_pins(
             kind,
             pin: leaf.pins[i].0,
             expected: num.describe(elab, want[i]),
-            found: found[i].map_or("no id".to_string(), |id| num.describe(elab, id)),
+            found: num.describe(elab, found[i]),
         });
     }
     Ok(want.len())

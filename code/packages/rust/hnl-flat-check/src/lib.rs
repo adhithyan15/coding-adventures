@@ -21,16 +21,23 @@
 //!                                                                                          v
 //!   flat netlist (HNLF) ---------------------------------------------------------------> check
 //!                                                                                          |
-//!                                                                  Ok(Verified) | Err(Refusal)
+//!                                                                  Ok(Checked) | Err(Refusal)
 //! ```
 //!
 //! ## What it is and is not
 //!
-//! * It **is** an independent, second implementation of the specification of the flat form
-//!   (HNLF 5.1, HNL naming scheme).  It shares no code with `hnl-flat`'s converter or with
-//!   `gate-netlist-format`'s `flatten`; `tests/independence.rs` fails if the names of either
-//!   appear in this crate's sources.  It shares the two *data models*, and `CellKind` /
-//!   `FlopKind`.
+//! * It **is** a second implementation of the specification of the flat form (HNLF 5.1, HNL
+//!   naming scheme), with a different shape: the instance tree first, then names from paths, then
+//!   wires resolved upward on demand, where the flattener pushes scopes down a single walk.  It
+//!   shares **no code** with `hnl-flat`'s converter or with `gate-netlist-format`'s `flatten`
+//!   (`tests/independence.rs` fails if their names appear in this crate's sources, and
+//!   `tests/random.rs` runs it against `flatten()` on seeded random hierarchies).
+//! * It **shares**: the *specification text* (a misreading of it would be made twice), the data
+//!   models (`Netlist`, `FlatNetlist`), and `CellKind::from_name` / `FlopKind::from_name`, which
+//!   say what a primitive type name is.  That those two map names correctly falls under
+//!   `gate.primitives.correct`, not under this check.
+//! * It is **not a validity oracle for the source**: the clock and reset rules of HNLF 5.1 step 8
+//!   are not checked here (the converter refuses such a source, so no flat file exists to check).
 //! * It is **not** a proof.  Its strength is that of a differential test against a second
 //!   reading of the same document: it catches a wrong implementation, not a wrong document, and
 //!   a slip both readings share.  In the evidence ladder of VER31 (tested < bounded < exhaustive
@@ -57,11 +64,13 @@ mod elab;
 mod expected;
 
 pub use capabilities::PureCapabilities;
-pub use compare::{check, check_bytes, Refusal, Verified};
+pub use compare::{check, check_bytes, Checked, Refusal};
 pub use elab::{elaborate, Class, Elab, Leaf, SourceDefect, TopPort, Wire};
 
 /// The size bounds of the elaboration (the specification's own), for callers and tests.
 pub mod elab_limits {
-    pub use crate::elab::{MAX_DEPTH, MAX_LEAVES, MAX_WIRES};
+    pub use crate::elab::{
+        MAX_DEPTH, MAX_INSTANCES, MAX_LEAVES, MAX_NAME_LEN, MAX_PROBES, MAX_WIRES,
+    };
 }
 pub use expected::{number, Driver, Numbering};

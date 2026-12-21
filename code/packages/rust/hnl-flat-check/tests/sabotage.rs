@@ -277,7 +277,8 @@ fn a_rename_that_reorders_the_flops_is_refused() {
         .find(|i| i.name == "r_dff")
         .unwrap()
         .name = "zz_dff".to_string();
-    assert!(check(&nl, &flat).is_err());
+    let r = check(&nl, &flat).unwrap_err();
+    assert!(matches!(r, Refusal::KindAt { what: "flop", .. }), "{r:?}");
 }
 
 #[test]
@@ -291,7 +292,11 @@ fn a_clash_suffix_that_is_wrong_is_refused() {
     top.instances.swap(ia, ib);
     // Both leaves are NOT cells fed by `a`; the flat file cannot tell which of y1, y2 each drives
     // unless the outputs differ, and they do.
-    assert!(check(&nl, &flat).is_err());
+    let r = check(&nl, &flat).unwrap_err();
+    assert!(
+        matches!(r, Refusal::OutputBit { ref port, .. } if port == "y1"),
+        "{r:?}"
+    );
 }
 
 #[test]
@@ -411,6 +416,7 @@ fn no_single_id_edit_of_any_cell_pin_goes_unnoticed() {
 fn no_single_id_edit_of_any_flop_or_output_goes_unnoticed() {
     let (nl, flat) = reference();
     let ids = flat.id_count() as u32;
+    let mut swept_rs = 0;
     for k in 0..flat.flops.len() {
         for id in 0..ids {
             let mut f = flat.clone();
@@ -423,8 +429,24 @@ fn no_single_id_edit_of_any_flop_or_output_goes_unnoticed() {
                 f.flops[k].clk = id;
                 assert!(check(&nl, &f).is_err(), "flop {k} CLK := {id}");
             }
+            for pin in ["R", "S"] {
+                let mut f = flat.clone();
+                let slot = if pin == "R" {
+                    &mut f.flops[k].r
+                } else {
+                    &mut f.flops[k].s
+                };
+                if let Some(old) = *slot {
+                    if old != id {
+                        *slot = Some(id);
+                        assert!(check(&nl, &f).is_err(), "flop {k} {pin} := {id}");
+                        swept_rs += 1;
+                    }
+                }
+            }
         }
     }
+    assert!(swept_rs > 50, "R and S must be swept too, was {swept_rs}");
     for o in 0..flat.outputs.len() {
         for b in 0..flat.outputs[o].bits.len() {
             for id in 0..ids {
