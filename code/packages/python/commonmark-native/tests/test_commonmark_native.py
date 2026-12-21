@@ -8,9 +8,9 @@ the CommonMark spec: headings, emphasis, strong, links, images, code spans,
 fenced code blocks, blockquotes, lists, hard breaks, and raw HTML handling.
 """
 
-import pytest
-from commonmark_native import markdown_to_html, markdown_to_html_safe
+from coding_adventures_test_bootstrap import Suite, raises, register_namespace, run_main
 
+from commonmark_native import markdown_to_html, markdown_to_html_safe
 
 # ===========================================================================
 # markdown_to_html -- basic block elements
@@ -237,15 +237,15 @@ class TestMarkdownToHtmlErrors:
     """Type errors and edge cases."""
 
     def test_raises_value_error_on_none(self):
-        with pytest.raises((TypeError, ValueError)):
+        with raises((TypeError, ValueError)):
             markdown_to_html(None)  # type: ignore[arg-type]
 
     def test_raises_value_error_on_int(self):
-        with pytest.raises((TypeError, ValueError)):
+        with raises((TypeError, ValueError)):
             markdown_to_html(42)  # type: ignore[arg-type]
 
     def test_raises_on_no_args(self):
-        with pytest.raises(TypeError):
+        with raises(TypeError):
             markdown_to_html()  # type: ignore[call-arg]
 
 
@@ -289,7 +289,7 @@ class TestMarkdownToHtmlSafe:
         assert '<a href="https://github.com">' in result
 
     def test_raises_on_non_string(self):
-        with pytest.raises((TypeError, ValueError)):
+        with raises((TypeError, ValueError)):
             markdown_to_html_safe(42)  # type: ignore[arg-type]
 
 
@@ -317,3 +317,14 @@ class TestSafeVsUnsafe:
     def test_markdown_identical_when_no_raw_html(self):
         md = "# Title\n\n**Bold** and *italic*.\n"
         assert markdown_to_html(md) == markdown_to_html_safe(md)
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every test in this module into ``suite``."""
+    register_namespace(suite, "commonmark-native", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
