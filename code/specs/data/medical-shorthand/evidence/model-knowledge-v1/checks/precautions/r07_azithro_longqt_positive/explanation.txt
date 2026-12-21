@@ -1,0 +1,21 @@
+Argument for finding(Subject, Predicate, Value, Polarity, Certainty, Time):
+  premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+  premise finding(patient, medication, azithromycin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"azithromycin\"}" @139]
+  premise finding(patient, condition, long_qt_syndrome, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"long_qt_syndrome\"}" @284]
+Argument for asked(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for uninterpreted(Fragment):
+  abstained: no grounded chain derives this
+Argument for needs_clarification(Subject, Predicate, Value, Polarity, Time):
+  abstained: no grounded chain derives this
+Argument for open_question(Subject, Predicate, Value, Time):
+  abstained: no grounded chain derives this
+Argument for needs_review(Fragment):
+  abstained: no grounded chain derives this
+Argument for abx_precautions__review_flag(Rule, Drug):
+  abx_precautions__review_flag(r07_azithro_longqt, azithromycin)  <= inference [source "abx_precautions:model_draft" trust inferred quote "{\"id\":\"r07_azithro_longqt\",\"group\":\"precautions\",\"title\":\"Azithromycin and long-QT syndrome\",\"drug\":\"azithromycin\",\"risks\":[{\"predicate\":\"condition\",\"value\":\"long_qt_syndrome\",\"times\":[\"current\"]}],\"claim\":\"Proposed azithromycin in an adult with an established current long-QT syndrome warrants review of arrhythmia risk.\",\"review_focus\":\"Confirm the phenotype, ECG/electrolyte context, co-medications and current label guidance; define how the input concept is established.\",\"exceptions\":\"This is not a complete QT-risk score or a numerical QTc check and does not infer that absent documentation means absence of risk.\",\"source_status\":\"model_draft_unverified\"}" @4151]
+    premise finding(patient, demographic, adult, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"demographic\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"adult\"}" @0]
+    premise finding(patient, medication, azithromycin, affirmed, certain, planned)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"medication\",\"subject\":\"patient\",\"time\":\"planned\",\"value\":\"azithromycin\"}" @139]
+    premise finding(patient, condition, long_qt_syndrome, affirmed, certain, current)  [source "local medical note" trust inferred quote "{\"certainty\":\"certain\",\"kind\":\"fact\",\"polarity\":\"affirmed\",\"predicate\":\"condition\",\"subject\":\"patient\",\"time\":\"current\",\"value\":\"long_qt_syndrome\"}" @284]
+Argument for abx_precautions__hypothetical_review_flag(Rule, Drug):
+  abstained: no grounded chain derives this

@@ -21,6 +21,16 @@ owners that honor LOCK, creation also requires the directory to contain no
 entries other than LOCK; it refuses orphan WALs, old tables, and unrelated
 names before creating bootstrap files.
 
+`OpenLockedRootWithRecoveryBudget` opts into a maximum number of directory
+entries for recovery while retaining the existing selected-WAL and active-WAL
+budget. It acquires LOCK first, then discovers catalogs from one sorted
+directory snapshot. LOCK counts toward the entry maximum, including when a
+zero maximum refuses the open. The same snapshot seeds the file-number cursor
+and selects WALs, so recognized orphan `.dbtmp` entries still reserve their
+numbers. Referenced tables are admitted before selected WAL recovery begins.
+On success, the returned DB owns the lease and keeps the same rotation, flush,
+and close behavior as the other locked opens.
+
 `RetryLockedRoot` resumes an admitted initial bootstrap projection under the
 same LOCK lease, then opens the writable DB and transfers that retained
 assessment session into DB ownership. Its `RetryReceipt` keeps both the
