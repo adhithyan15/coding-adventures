@@ -54,7 +54,8 @@ jobs:
           key: ${{ runner.os }}-mycin-session-v1-${{ hashFiles('code/packages/rust/Cargo.lock', 'code/packages/rust/Cargo.toml') }}
       - name: Install the inference-only numeric dependency
         timeout-minutes: 3
-        run: python -m pip install --only-binary=:all: numpy==2.2.6
+        run: |
+          python -m pip install --only-binary=:all: numpy==2.2.6
       - name: Build runner-local native binaries
         timeout-minutes: 15
         working-directory: code/packages/rust
