@@ -1,4 +1,4 @@
-## [Unreleased] — Portfolio checks disable child bytecode
+### [Unreleased] — Portfolio checks disable child bytecode
 
 - Pass explicit `-B` to script and unittest check children while preserving
   script isolation, registry validation, ordering and failure aggregation.
