@@ -39,7 +39,17 @@
    func (s *Session) FinalizePendingUnknown(pending OperationIdentity) (AppendReceipt, error)
    ```
 
-   The caller serializes methods, supplies a stable ReaderAt view and writer
+   `Outcome` and `OperationIdentity` are aliases of the existing semantic
+   replay types. `RecoveryReceipt` contains detached `Observations`, an
+   optional detached `Pending` tuple, ReaderAt call/byte counts, decoded
+   record count, and charged work. `AppendReceipt` contains detached
+   `OperationIdentity`, `LowerCallAttempted`, the exact lower append Receipt,
+   optional detached Observation, per-call work, and Advanced/Poisoned flags.
+   On failed OpenSession, RecoveryReceipt may contain progress counters but
+   has no observations or pending tuple.
+
+   OpenSession rejects nil and typed-nil ReaderAt/SyncWriter collaborators
+   before any read or write. The caller serializes methods, supplies a stable ReaderAt view and writer
    for the same intended log, holds exclusive append-position access, and
    prevents concurrent mutation. These are preconditions, not physical
    identity checks. The caller supplies a nonzero namespace token; the
@@ -74,7 +84,9 @@
 
    Cold scan observes complete bytes but does not prove the last event's
    earlier append returned StageDurable. Recovered results are evidence, not
-   new durability receipts or host permissions. A successfully synced new
+   new durability receipts or host permissions. The successful
+   RecoveryReceipt exposes only the semantic observations of admitted bytes;
+   its counters do not say which historical appends were acknowledged. A successfully synced new
    Intent acknowledges the current prefix and new Intent under the caller's
    same-file precondition. It does not authorize an old pending operation.
    An absent result is never synthesized as NoEffect or Acknowledged.
@@ -87,7 +99,8 @@
    WriteAt occurred.
 
    StageDurable advances planned end, counts, semantic state, and pending
-   identity. StageNoEffects leaves state unchanged; retry at the same position
+   identity. StageNoEffects leaves cursor, event/operation admission,
+   semantic state, and pending identity unchanged; retry at the same position
    is allowed if the refusal is corrected. Earlier work is not refunded.
    StageWriteAttempted and StageSyncUncertain poison the Session. A known end
    in a Sync-uncertain Receipt is not adopted for continuation. No append or
@@ -115,8 +128,12 @@
    already have been read before its event count is observable. Do not
    preallocate an event slice from a configured maximum.
 
-   MaxWorkUnits is deterministic accounting, not a CPU-time claim. Charge
-   one unit per underlying ReaderAt call, DBRI Encode/Decode, event visited by
+   MaxWorkUnits is deterministic accounting, not a CPU-time claim. It is
+   cumulative across a successful OpenSession and all later calls on that
+   Session, including aliases sharing its private state. A failed OpenSession
+   returns only its per-call RecoveryReceipt; no Session or carried work state
+   exists. Charge one unit per underlying ReaderAt call, DBRI Encode/Decode,
+   event visited by
    each semantic Replay invocation, and logical lower append submitted.
    Reserve units before each corresponding call or proportional allocation.
    Each candidate Replay charges all candidate events, including prior
