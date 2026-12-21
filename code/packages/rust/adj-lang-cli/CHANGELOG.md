@@ -2,6 +2,12 @@
 
 ## [Unreleased]
 
+- Route variable-binding queries through SLD verification only, matching the
+  execution CLI. Previously the LR pass added empty placeholder proofs, so even
+  fully byte-anchored recall could not report `fully_verified:true`. Share the
+  recursive variable detector between binaries; mixed-query regression tests
+  preserve ground-hypothesis verification and missing-snapshot failures.
+
 - `facts_mitosisphaseordinalposition_e2e` now pins each proof step's citation
   individually (#14745). The rule carries an inline copy of
   `ordinal-numbers.adj`'s citation, so whole-output `contains` needles were

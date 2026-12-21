@@ -1,0 +1,73 @@
+{
+  "artifact_files_verified": 754,
+  "cas_objects_verified": 50,
+  "students": [
+    {
+      "run": 1,
+      "parameters": 113436,
+      "strict_f1": 0.0
+    },
+    {
+      "run": 2,
+      "parameters": 655260,
+      "strict_f1": 0.0341880341880342
+    },
+    {
+      "run": 3,
+      "parameters": 655260,
+      "strict_f1": 0.08695652173913045
+    }
+  ],
+  "bank": {
+    "collection_sha256": "e8decce0f36bb781ae71ca2ffb0d1e32913d36e80c63e91067b53861144d74ad",
+    "accepted_silver": 52,
+    "rejected": 12,
+    "families": {
+      "train": 40,
+      "dev": 6,
+      "test": 6
+    }
+  },
+  "scope_controls": 13,
+  "exact_replays": 5,
+  "offline_reader_absent": true,
+  "security_review": "passed after reserved namespace correction; defensive read-only review",
+  "disclosure": "Only synthetic local-teacher prose, test-only structural fixtures and inherited guideline quote; no real patient records",
+  "validation_runs": {
+    "pointer_suite": {
+      "tests": 63,
+      "passed": true,
+      "skipped": 0
+    },
+    "parent_suite": {
+      "tests": 52,
+      "passed": true
+    },
+    "lightweight_portfolio": {
+      "parent_tests": 27,
+      "pointer_tests": 46,
+      "passed": true
+    },
+    "ci_registry_tests": {
+      "tests": 21,
+      "passed": true
+    },
+    "ruff": "passed for current pointer source and CI wrapper",
+    "capability_schema": "both application manifests valid",
+    "lessons": "3019 shards; zero problems after merging current main",
+    "coverage": {
+      "percent": 85,
+      "scope": "Combined unit/integration tests plus actual v3 gradient updates and showcase; native child code not traced",
+      "report": "coverage.txt"
+    },
+    "global_monkey_patch_audit": {
+      "passed": false,
+      "findings": 17,
+      "files": 10,
+      "all_finding_files_identical_to_origin_main": true,
+      "base_commit": "9ed67e2dfea20c89d83fa586b2a1a8a1526f0839",
+      "no_findings_in_changed_medical_adj_code": true,
+      "report": "inherited-policy-findings.txt"
+    }
+  }
+}

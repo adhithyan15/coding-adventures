@@ -1,0 +1,4 @@
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"demographic","subject":"mother","time":"current","value":"adult"}
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"medication","subject":"patient","time":"planned","value":"ceftriaxone"}
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"condition","subject":"patient","time":"current","value":"hepatic_impairment"}
+{"certainty":"certain","kind":"fact","polarity":"affirmed","predicate":"condition","subject":"patient","time":"current","value":"significant_renal_impairment"}

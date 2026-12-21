@@ -49,6 +49,12 @@ code/specs/data/adj-stdlib-provenance/cas/objects/** binary
 # manifest; no checkout may rewrite a line ending or normalise a file.
 code/specs/fixtures/trig-reference-v1/** -text whitespace=-trailing-space,-blank-at-eof
 
+# Licensed clinical evidence is hashed and addressed by original UTF-8 bytes.
+# Upstream canonical tables retain empty trailing cells; stripping their spaces
+# would change source identities and invalidate all paragraph maps.
+code/specs/data/medical-shorthand/evidence/clinical-review-pilot-v1/** -text
+code/specs/data/medical-shorthand/evidence/clinical-review-pilot-v1/articles/*.txt whitespace=-trailing-space
+
 # PF-005: mark generated content so GitHub language statistics and diffs reflect
 # hand-written source. linguist-generated collapses these files in PR diffs and
 # excludes them from the language bar; it does not change checkout or merge
@@ -83,3 +89,8 @@ code/learning/human-languages/core/generated-*-hashes/** linguist-generated=true
 # VER04z: Warrant layout fixtures are byte-exact inputs (CRLF, bare CR, NUL,
 # invalid UTF-8, trailing spaces). Normalizing any of them would test nothing.
 code/specs/fixtures/warrant-layout-v1/inputs/** binary
+
+# Saved draft-rulebook evidence is byte-addressed; label excerpt whitespace is retained.
+code/specs/data/medical-shorthand/evidence/model-knowledge-v1/** -text
+code/specs/data/medical-shorthand/evidence/model-knowledge-v1/corroboration/*-excerpt.txt whitespace=-trailing-space
+code/specs/data/medical-shorthand/evidence/synthetic-bootstrap-v1/** -text
