@@ -123,6 +123,10 @@ on:
   push:
   workflow_dispatch:
 
+# The job only reads the repository; the token gets nothing more.
+permissions:
+  contents: read
+
 jobs:
   test:
     runs-on: ubuntu-26.04
@@ -155,7 +159,8 @@ jobs:
           fi
 
       - name: Test Summary
-        uses: test-summary/action@v2.6
+        # Third-party action: pinned to the commit of tag v2.6, not the movable tag.
+        uses: test-summary/action@37b508cfee6d4d080eedd00b5bb240a6a784a6a5 # v2.6
         with:
           paths: "test/results.xml"
           show: "fail, skip"

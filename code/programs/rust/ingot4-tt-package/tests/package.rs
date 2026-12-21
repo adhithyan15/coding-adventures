@@ -277,11 +277,21 @@ fn the_workflow_uses_the_current_template_versions() {
     for v in [
         "runs-on: ubuntu-26.04",
         "actions/checkout@v7",
-        "test-summary/action@v2.6",
+        "test-summary/action@37b508cfee6d4d080eedd00b5bb240a6a784a6a5 # v2.6",
         "actions/upload-artifact@v7",
     ] {
         assert!(wf.contains(v), "{v}");
     }
+}
+
+/// The workflow's token can only read the repository, and the one third-party
+/// action is pinned to a commit, so a moved tag cannot change what runs.
+#[test]
+fn the_workflow_is_read_only_and_pins_the_third_party_action() {
+    let wf = text(".github/workflows/test.yaml");
+    assert!(wf.contains("permissions:\n  contents: read\n"));
+    assert!(!wf.contains("test-summary/action@v"));
+    assert!(!wf.contains("pull_request_target"));
 }
 
 /// The two `TEST`-pin programs differ, are driven by `uio_in[7]` only, and say where
