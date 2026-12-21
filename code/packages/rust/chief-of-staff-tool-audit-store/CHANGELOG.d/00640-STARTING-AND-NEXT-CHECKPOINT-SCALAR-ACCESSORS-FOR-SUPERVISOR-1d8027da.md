@@ -1,0 +1,1 @@
+- Starting and next checkpoint scalar accessors for supervisor drain plan pages.

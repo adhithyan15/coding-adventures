@@ -1,0 +1,1 @@
+- `LaunchedBroker::discard`: kill and reap a broker that will not be used.

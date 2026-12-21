@@ -1,0 +1,3 @@
+- **Launch probes (S-P4)**:
+  - `readlinkat` must return seccomp's `EACCES`;
+  - opening `/` must return Landlock's.

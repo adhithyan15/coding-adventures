@@ -1,0 +1,1 @@
+- Add CAS-protected durable next-sequence and pending-header state.

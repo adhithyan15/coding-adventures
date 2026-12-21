@@ -1,0 +1,1 @@
+- Preserve binary payloads and 64-bit metadata without JSON-number loss.

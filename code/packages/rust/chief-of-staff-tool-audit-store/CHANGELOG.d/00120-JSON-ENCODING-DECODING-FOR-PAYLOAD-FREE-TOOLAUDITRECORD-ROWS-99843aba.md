@@ -1,0 +1,1 @@
+- JSON encoding/decoding for payload-free `ToolAuditRecord` rows.

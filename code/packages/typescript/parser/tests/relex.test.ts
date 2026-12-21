@@ -373,7 +373,9 @@ describe("cost", () => {
       "rest = item { item } ;",
       "item = NAME | QA ;",
     ].join("\n"));
-    const source = "q ".repeat(200) + "z ".repeat(5000);
+    // 150 levels stays under the frame limit (7 frames a level, 1,280
+    // frames), so the work budget, not the depth limit, is what stops it.
+    const source = "q ".repeat(150) + "z ".repeat(7000);
     const start = performance.now();
     expect(() => GrammarParser.withLexer(new GrammarLexer(source, tokens), grammar).parse())
       .toThrow(/Re-lex work budget exceeded/);
@@ -498,7 +500,11 @@ describe("cost", () => {
       };
       return { wrapped, calls };
     };
-    const k = 4000;
+    // k growths of a left-recursive rule build a tree k + 1 nodes tall, and
+    // the parser refuses a tree taller than DEFAULT_MAX_RULE_DEPTH (256), so
+    // k stays under it. (This test used k = 4000 before the depth limit.)
+    // The whitespace run, not k, is what made each retry expensive.
+    const k = 250;
 
     const triviaTokens = parseTokenGrammar(
       ["X = /x/", "STOP = /!/", "Y = /y/", "group q:", "  Q = /x/", "group r:", "  R = /x/"].join("\n"),

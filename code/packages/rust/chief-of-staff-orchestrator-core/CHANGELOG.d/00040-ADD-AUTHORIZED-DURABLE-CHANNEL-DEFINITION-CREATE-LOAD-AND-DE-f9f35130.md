@@ -1,0 +1,1 @@
+- Add authorized durable channel-definition create, load, and destroy operations.

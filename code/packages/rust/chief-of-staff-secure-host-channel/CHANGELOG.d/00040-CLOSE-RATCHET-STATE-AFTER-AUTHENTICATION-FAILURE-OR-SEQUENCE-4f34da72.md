@@ -1,0 +1,1 @@
+- Close ratchet state after authentication failure or sequence exhaustion.

@@ -1,0 +1,1 @@
+- Delivery receipts are per broker, capped at 4096.

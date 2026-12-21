@@ -1,0 +1,1 @@
+- Flattened row-count delta direction flags for supervisor drain run summaries.

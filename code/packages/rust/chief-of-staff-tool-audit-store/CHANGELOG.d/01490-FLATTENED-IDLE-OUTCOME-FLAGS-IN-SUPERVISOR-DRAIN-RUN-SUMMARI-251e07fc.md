@@ -1,0 +1,1 @@
+- Flattened idle outcome flags in supervisor drain run summaries.

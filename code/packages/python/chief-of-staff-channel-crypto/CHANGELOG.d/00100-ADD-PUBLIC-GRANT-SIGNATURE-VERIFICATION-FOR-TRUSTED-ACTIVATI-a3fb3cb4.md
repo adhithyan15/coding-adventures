@@ -1,0 +1,1 @@
+- Add public grant-signature verification for trusted activation-plan validation.

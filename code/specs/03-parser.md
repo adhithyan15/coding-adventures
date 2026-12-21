@@ -213,6 +213,38 @@ stack. Tree walkers (`WalkAST`, `FindNodes`, `CollectTokens`) are iterative.
 default limit the Go wrappers refuse JSON arrays at about 5,000 nested levels,
 Python parentheses at about 3,300 and TypeScript call arguments at about 500.
 
+**TypeScript engine** (#21928). `GrammarParser` refuses to open more than
+`DEFAULT_MAX_RULE_DEPTH` (256) rules at once, to hold more than
+`DEFAULT_MAX_RULE_DEPTH * FRAMES_PER_RULE` (1,280) of its own stack frames,
+and to build a node taller than 256 (a left-recursive match grows in a loop, so its height is
+checked in `buildNode`, not by the depth count). Either throws a
+`GrammarParseError` with `depthExceeded: true` and the message
+`input nests deeper than the supported limit (256)` (`DEPTH_EXCEEDED_MESSAGE`,
+the Rust port's wording). The frame count is what bounds the stack: a rule
+level holds a frame for every grammar element between one rule reference and
+the next, so how much stack it costs depends on the grammar, and no rule count
+is safe for every grammar. Every recursive path passes through `matchElement`,
+which counts 2 frames (itself and the per-kind method it calls); an open rule
+counts 1, and so does a left-recursive match while it grows. The refusal is thrown rather than returned as a
+failed match, so it is never memoized, unwinds past every alternative,
+optional, repetition and lookahead, and is rethrown by a second `parse()`.
+The check comes after the memo lookup, so a memo hit or left-recursion seed is
+replayed at any depth. `GrammarParserOptions.maxRuleDepth` may lower the limit
+but not raise it; the frame limit scales with it. The defaults come from
+measurement rather than a guess, because JavaScript has no recoverable stack
+check of its own. With only the rule limit, Node's default 984 KB stack
+overflowed at 79 to 272 open rules for synthetic grammars with 20 or 40
+wrapper elements per rule level, 943 for a left-recursive grammar, and 774 for
+q's `if` nesting. Counted in frames, every grammar measured overflowed at
+6,783 or more on x64 Linux and 5,819 or more on a macOS arm64 runner, so 1,280
+(5 frames per rule) leaves 4.5 times headroom on the smaller; a test
+re-measures this on each run for synthetic, left-recursive and the widest
+in-repo grammars, and fails below four times. (6 frames per rule, 1,536, left
+3.8 times on arm64.) Grammars spending more than 5 frames per rule stop short
+of 256 rules on deep nesting (JSON arrays at 184 rules, 90 nested arrays; q's
+`if` at 104; csharp 7.0 and ruby parentheses at 226 and 232). The element matcher is split into one small method per element kind,
+which halved the stack per rule level.
+
 The Go engine builds the tree during a parse in pooled flat `int32` arrays
 (token indexes and node indexes) and materialises `*ASTNode`s only for what is
 reachable from the root, once the parse has succeeded. This is invisible
