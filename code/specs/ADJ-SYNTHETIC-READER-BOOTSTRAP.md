@@ -54,6 +54,16 @@ passes actual model predictions (never reference substitutions) through the
 existing ADJ CPU engine and exact replay. Record failures/abstentions too.
 No physician labels, network inference or cloud model endpoint are prerequisites.
 
+Development refinement: the first 2,000-step checkpoint improved synthetic dev
+F1 but still failed plain shorthand diagnostics. Retain that checkpoint and
+stop its longer requested run before final test evaluation. Increase plain
+subject/time-defaulted clauses in training only, including explicitly reported
+weekly methotrexate wording; keep original dev/test JSONL bytes unchanged.
+Allow local checkpoint continuation via the existing validated head-remapping
+adapter, recording parent manifest/weights and a fresh optimizer. This is a
+data/model software update, not an exact optimizer resume or a blind diagnostic
+benchmark. Retain all earlier failed diagnostics and interrupted-run records.
+
 ## Verification and host boundary
 
 Pure generation/validation receives explicit catalog/seed/settings. Filesystem,
