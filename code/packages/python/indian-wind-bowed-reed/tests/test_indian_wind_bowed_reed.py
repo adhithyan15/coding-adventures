@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from indian_wind_bowed_reed import (
     MAX_BLOCK_SAMPLES,
     MAX_FREQ_HZ,
@@ -437,3 +443,18 @@ def test_long_horizon_sustained_oscillation_and_pitch_accuracy() -> None:
         f"sarangi must not octave-lock: mag_f0={mag_f0}, mag_2f0={mag_2f0}"
     )
     assert sar_cents <= 25.0, f"sarangi pitch drift {sar_cents}c"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(
+        suite,
+        "indian-wind-bowed-reed/test_indian_wind_bowed_reed",
+        globals(),
+    )
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))

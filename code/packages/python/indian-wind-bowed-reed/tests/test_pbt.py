@@ -4,6 +4,12 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import (
+    Suite,
+    register_namespace,
+    run_main,
+)
+
 from indian_wind_bowed_reed import (
     MAX_TARAF_STRINGS,
     MAX_VOICES,
@@ -200,3 +206,14 @@ def test_pbt_sarangi_sympathetic_taraf_and_passive_decay() -> None:
         assert e_late <= e_early + 1e-12, (
             f"passive sarangi energy grew after unbowing: {e_early} -> {e_late}"
         )
+
+
+def register_tests(suite: Suite) -> None:
+    """Register every ``test_*`` function of this module into ``suite``."""
+    register_namespace(suite, "indian-wind-bowed-reed/test_pbt", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
