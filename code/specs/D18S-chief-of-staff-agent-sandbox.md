@@ -1996,6 +1996,9 @@ through S-I3 before two weeks are spent on Windows.
           bytes that are parsed for `PT_INTERP`, given the Landlock rule,
           and executed. The launcher re-verifies before each launch, as in
           2a.
+          The descriptor is read positionally (`pread`, never `read`), so
+          its shared file offset is untouched and one verified program can
+          be prepared any number of times.
         - **Inherited descriptors.** `apply` with a list of descriptors
           places them at 3..3+n in the child, and only there:
           - the parent first duplicates each one close-on-exec to a high

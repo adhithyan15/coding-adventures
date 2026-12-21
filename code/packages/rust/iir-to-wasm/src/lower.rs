@@ -1408,6 +1408,7 @@ fn emit_instr(
     reg_map: &HashMap<String, u32>,
     local_type_hints: &HashMap<u32, String>,
     fn_map: &HashMap<String, u32>,
+    callee_bool_params: &HashMap<String, Vec<bool>>,
     fn_name: &str,
     dispatch_reg: u32,
     label_to_block: &HashMap<String, u32>,
@@ -2900,6 +2901,16 @@ fn emit_instr(
             if ty == "bool" && slot_is_i64(r) && !slot_is_i64(rd) {
                 code.extend(encode_i32_wrap_i64());
             }
+            // The converse: a `bool` value (an `i32` local — a `bool` call
+            // result, a `bool` parameter) copied into a word-width slot, as a
+            // short-circuit `a() && b()` does with each operand.
+            if ty != "bool"
+                && !slot_is_i64(r)
+                && slot_is_i64(rd)
+                && local_type_hints.get(&r).map(String::as_str) == Some("bool")
+            {
+                code.extend(encode_i64_extend_i32_u());
+            }
             code.extend(encode_local_set(rd));
         }
 
@@ -2928,11 +2939,19 @@ fn emit_instr(
             })?;
 
             // Remaining sources are the arguments.
-            for src in instr.srcs.iter().skip(1) {
+            let bool_params = callee_bool_params.get(callee_name);
+            for (arg_idx, src) in instr.srcs.iter().skip(1).enumerate() {
                 match src {
                     Operand::Var(name) => {
                         let r = get_reg(name)?;
                         code.extend(encode_local_get(r));
+                        // A `bool` parameter is an `i32`; narrow a comparison
+                        // result that is held in an `i64` local.
+                        if bool_params.and_then(|p| p.get(arg_idx)).copied().unwrap_or(false)
+                            && slot_is_i64(r)
+                        {
+                            code.extend(encode_i32_wrap_i64());
+                        }
                     }
                     Operand::Int(v) => {
                         code.extend(encode_i32_const(*v as i32));
@@ -2981,6 +3000,11 @@ fn emit_instr(
                     Operand::Var(name) => {
                         let r = get_reg(name)?;
                         code.extend(encode_local_get(r));
+                        // A `bool` return is an `i32`; a comparison result may
+                        // be held in an `i64` local (see `widen_bool_to_slot`).
+                        if ty == "bool" && slot_is_i64(r) {
+                            code.extend(encode_i32_wrap_i64());
+                        }
                     }
                     Operand::Int(v) => {
                         if is_i64_hint(ty) {
@@ -3517,6 +3541,15 @@ fn emit_instr(
             })?;
             let val_slot = get_reg(val_var)?;
             code.extend(encode_local_get(val_slot));
+            // A `bool` static lives in the default `i64` global (only `str`,
+            // `f32` and `f64` globals get another type), but a bool value is
+            // an `i32` local: widen it.  A comparison result already held in
+            // an `i64` local needs nothing.
+            if local_type_hints.get(&val_slot).map(String::as_str) == Some("bool")
+                && !slot_is_i64(val_slot)
+            {
+                code.extend(encode_i64_extend_i32_u());
+            }
             code.extend(encode_global_set(global_idx));
         }
 
@@ -3552,6 +3585,11 @@ fn emit_instr(
             })?;
             let dest_slot = get_reg(dest)?;
             code.extend(encode_global_get(global_idx));
+            // The mirror of `global_store`: a `bool` destination is an `i32`
+            // local, the global holding it is an `i64`.
+            if local_type_hints.get(&dest_slot).map(String::as_str) == Some("bool") {
+                code.extend(encode_i32_wrap_i64());
+            }
             code.extend(encode_local_set(dest_slot));
         }
 
@@ -4672,6 +4710,7 @@ fn get_src_reg(
 fn lower_function(
     fn_: &IIRFunction,
     fn_map: &HashMap<String, u32>,
+    callee_bool_params: &HashMap<String, Vec<bool>>,
     lispy_pair_type_idx: Option<u32>,
     global_map: &HashMap<String, u32>,
     string_literals: &FunctionStringLiterals,
@@ -4789,6 +4828,7 @@ fn lower_function(
                     &reg_map,
                     &local_type_hints,
                     fn_map,
+                    callee_bool_params,
                     &fn_.name,
                     dispatch_reg,
                     &label_to_block,
@@ -4884,6 +4924,7 @@ fn lower_function(
                 &reg_map,
                 &local_type_hints,
                 fn_map,
+                callee_bool_params,
                 &fn_.name,
                 dispatch_reg,
                 &label_to_block,
@@ -6200,6 +6241,16 @@ pub fn lower_iir_to_wasm(
         .map(|(i, f)| (f.name.clone(), i as u32 + fn_idx_base))
         .collect();
 
+    // Which parameters of each function are `bool`?  A `bool` parameter is an
+    // `i32` in the WASM signature, but the argument at a call site may sit in
+    // an `i64` local (a comparison over `i64`-modelled operands leaves its
+    // 0/1 result widened).  The `call` lowering consults this to narrow it.
+    let callee_bool_params: HashMap<String, Vec<bool>> = module
+        .functions
+        .iter()
+        .map(|f| (f.name.clone(), f.params.iter().map(|(_, t)| t == "bool").collect()))
+        .collect();
+
     // The `$__str_eq` helper (if needed) is appended after every IIR-defined
     // function, so its index is the next defined-function slot.  Computed here so
     // the `str_eq` lowering can `call` it; the body/type/entry are added below.
@@ -6597,7 +6648,7 @@ pub fn lower_iir_to_wasm(
             .get(&fn_.name)
             .unwrap_or(&empty_runtime_blocks);
         let body = lower_function(
-            fn_, &fn_map, lispy_pair_type_idx, &global_map, fn_string_literals,
+            fn_, &fn_map, &callee_bool_params, lispy_pair_type_idx, &global_map, fn_string_literals,
             fn_runtime_str_vars, fn_runtime_str_blocks,
             print_fn_idx, print_str_fn_idx, putchar_fn_idx, getchar_fn_idx,
             input_i64_fn_idx, input_more_fn_idx, input_str_fn_idx,

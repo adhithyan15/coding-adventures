@@ -1,7 +1,9 @@
 package javascriptlexer
 
 import (
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/adhithyan15/coding-adventures/code/packages/go/lexer"
 )
@@ -240,5 +242,148 @@ func TestTokenizeJavascriptUnknownVersion(t *testing.T) {
 	_, err := TokenizeJavascript("let x = 1;", "es99")
 	if err == nil {
 		t.Fatal("Expected error for unknown version, got nil")
+	}
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Unterminated template substitutions (issue #21923)
+//
+// In es2015–es2025, TEMPLATE_HEAD (`${`) switches the lexer into the flat
+// `template` mode. There a `}` is first tried as TEMPLATE_MIDDLE or
+// TEMPLATE_TAIL, and both patterns scan forward for a backtick or another `${`.
+// In an unterminated template neither exists, so each attempt reads to the end
+// of the input, fails, and the `}` falls back to RBRACE.
+//
+// The grammars answer that bare RBRACE with `set-mode div`, which leaves the
+// template modes. Without that transition the lexer stayed in `template` and
+// repeated the forward scan at every later `}`, so `${ followed by n braces
+// cost O(n²): es2025 took 1.25 s for 8,000 braces before the fix and 3 ms after.
+//
+//	input:  `${ } } } ... }        (n closing braces)
+//	tokens: TEMPLATE_HEAD, RBRACE × n, EOF
+//
+// The deterministic check is the mode after the bare RBRACE. In `div` a `/`
+// lexes as SLASH; had the lexer stayed in `template` (which inherits the
+// default patterns, where REGEX precedes SLASH) `/x/` would lex as one REGEX.
+// The timing check backs it up with bounds far from both complexity classes.
+// ─────────────────────────────────────────────────────────────────────────────
+
+// esModeVersions lists the editions whose embedded grammar applies lexer-mode
+// transitions. Only those can reach the `template` modes at all.
+func esModeVersions(t *testing.T) []string {
+	t.Helper()
+	var versions []string
+	for _, v := range []string{"es2015", "es2016", "es2017", "es2018", "es2019", "es2020", "es2021", "es2022", "es2023", "es2024", "es2025"} {
+		if len(VersionedTokenGrammars[v].Transitions) > 0 {
+			versions = append(versions, v)
+		}
+	}
+	if len(versions) == 0 {
+		t.Fatal("no embedded ES grammar carries lexer-mode transitions")
+	}
+	return versions
+}
+
+// tokenTypes renders a token stream as its effective type names.
+func tokenTypes(tokens []lexer.Token) string {
+	names := make([]string, len(tokens))
+	for i, tok := range tokens {
+		names[i] = tok.EffectiveTypeName()
+	}
+	return strings.Join(names, " ")
+}
+
+// TestTokenizeJavascriptBareRbraceLeavesTemplateMode checks, without a clock,
+// that a `}` which is not a TEMPLATE_MIDDLE/TAIL moves the lexer to `div`.
+func TestTokenizeJavascriptBareRbraceLeavesTemplateMode(t *testing.T) {
+	for _, v := range esModeVersions(t) {
+		for _, src := range []string{"`${ } /x/", "`${ a } /x/"} {
+			tokens, err := TokenizeJavascript(src, v)
+			if err != nil {
+				t.Fatalf("%s %q: %v", v, src, err)
+			}
+			want := "TEMPLATE_HEAD RBRACE SLASH NAME SLASH EOF"
+			if src == "`${ a } /x/" {
+				want = "TEMPLATE_HEAD NAME RBRACE SLASH NAME SLASH EOF"
+			}
+			if got := tokenTypes(tokens); got != want {
+				t.Errorf("%s %q:\n got  %s\n want %s (a REGEX here means the bare RBRACE stayed in a template mode)", v, src, got, want)
+			}
+		}
+	}
+}
+
+// TestTokenizeJavascriptValidTemplatesStillLex is the positive control: the
+// transition must not change templates whose `}` closes a substitution.
+func TestTokenizeJavascriptValidTemplatesStillLex(t *testing.T) {
+	cases := []struct{ src, want string }{
+		{"`${a}`", "TEMPLATE_HEAD NAME TEMPLATE_TAIL EOF"},
+		{"`${}`", "TEMPLATE_HEAD TEMPLATE_TAIL EOF"},
+		{"`x${a}y${b}z`", "TEMPLATE_HEAD NAME TEMPLATE_MIDDLE NAME TEMPLATE_TAIL EOF"},
+		{"`${a}${b}`", "TEMPLATE_HEAD NAME TEMPLATE_MIDDLE NAME TEMPLATE_TAIL EOF"},
+		{"`${a}` / 2", "TEMPLATE_HEAD NAME TEMPLATE_TAIL SLASH NUMBER EOF"},
+		{"x = `${a}`; y = /re/g", "NAME EQUALS TEMPLATE_HEAD NAME TEMPLATE_TAIL SEMICOLON NAME EQUALS REGEX EOF"},
+		{"f`x${a}y`", "NAME TEMPLATE_HEAD NAME TEMPLATE_TAIL EOF"},
+	}
+	for _, v := range esModeVersions(t) {
+		for _, c := range cases {
+			tokens, err := TokenizeJavascript(c.src, v)
+			if err != nil {
+				t.Fatalf("%s %q: %v", v, c.src, err)
+			}
+			if got := tokenTypes(tokens); got != c.want {
+				t.Errorf("%s %q:\n got  %s\n want %s", v, c.src, got, c.want)
+			}
+		}
+	}
+}
+
+// lexUnterminatedSubstitution lexes `${ followed by n braces, checks the
+// token stream, and returns how long the lexing took.
+func lexUnterminatedSubstitution(t *testing.T, version string, n int) time.Duration {
+	t.Helper()
+	src := "`${" + strings.Repeat("}", n)
+	start := time.Now()
+	tokens, err := TokenizeJavascript(src, version)
+	elapsed := time.Since(start)
+	if err != nil {
+		t.Fatalf("%s n=%d: %v", version, n, err)
+	}
+	if len(tokens) != n+2 {
+		t.Fatalf("%s n=%d: want %d tokens (TEMPLATE_HEAD, %d RBRACE, EOF), got %d", version, n, n+2, n, len(tokens))
+	}
+	if got := tokens[0].EffectiveTypeName(); got != "TEMPLATE_HEAD" || tokens[0].Value != "`${" {
+		t.Fatalf("%s: want TEMPLATE_HEAD \"`${\" first, got %s %q", version, got, tokens[0].Value)
+	}
+	for i := 1; i <= n; i++ {
+		if got := tokens[i].EffectiveTypeName(); got != "RBRACE" {
+			t.Fatalf("%s: want RBRACE at token %d, got %s %q", version, i, got, tokens[i].Value)
+		}
+	}
+	if tokens[n+1].Type != lexer.TokenEOF {
+		t.Fatalf("%s: want EOF last, got %v", version, tokens[n+1].Type)
+	}
+	return elapsed
+}
+
+// TestTokenizeJavascriptUnterminatedSubstitutionIsLinear lexes `${ followed by
+// 100,000 braces in every edition and requires it to finish in linear time.
+//
+// Linear lexing of 100,000 braces takes about 35 ms here; the quadratic retry
+// would take minutes. A 20,000-brace probe runs first so a regression fails in
+// seconds rather than running into the test timeout: linear is about 7 ms
+// there and quadratic about 8 s, against a 2 s bound. The 100,000-brace bound
+// of 10 s is roughly 300× linear and 20× below quadratic.
+func TestTokenizeJavascriptUnterminatedSubstitutionIsLinear(t *testing.T) {
+	for _, v := range []string{"es2015", "es2016", "es2017", "es2018", "es2019", "es2020", "es2021", "es2022", "es2023", "es2024", "es2025"} {
+		probe := lexUnterminatedSubstitution(t, v, 20_000)
+		if probe > 2*time.Second {
+			t.Fatalf("%s: 20,000 braces took %v; want under 2s (quadratic template retry?)", v, probe)
+		}
+		full := lexUnterminatedSubstitution(t, v, 100_000)
+		t.Logf("%s: 20,000 braces %v, 100,000 braces %v", v, probe, full)
+		if full > 10*time.Second {
+			t.Errorf("%s: 100,000 braces took %v; want under 10s (quadratic template retry?)", v, full)
+		}
 	}
 }

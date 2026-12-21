@@ -1218,23 +1218,33 @@ pub(crate) mod elf {
     //! Landlock therefore has to allow.
 
     use super::*;
-    use std::io::Read;
+    use std::os::unix::fs::FileExt;
 
     const PT_INTERP: u32 = 3;
+    /// How much of the file is searched for the program headers.
+    const MAX_HEADER_BYTES: usize = 1 << 20;
 
     pub(crate) fn interpreter(
         executable: &std::fs::File,
     ) -> Result<Option<PathBuf>, ConfinementError> {
         let bad = |why: &str| ConfinementError::Executable(why.to_string());
+        // Read positionally from offset 0. A duplicated descriptor shares
+        // its open file description, and so its offset, with the original:
+        // a plain `read` would move that offset, and the next preparation of
+        // the same verified executable would start mid-file or at its end.
+        // `read_at` (pread) neither uses nor moves the offset, so the same
+        // program can be prepared any number of times.
         let mut bytes = Vec::new();
-        // Read through a duplicate of the descriptor. The offset it moves is
-        // shared, and irrelevant: the exec does not read through it.
-        executable
-            .try_clone()
-            .map_err(|_| bad("cannot read"))?
-            .take(1 << 20)
-            .read_to_end(&mut bytes)
-            .map_err(|_| bad("cannot read"))?;
+        let mut chunk = [0u8; 8192];
+        while bytes.len() < MAX_HEADER_BYTES {
+            let want = chunk.len().min(MAX_HEADER_BYTES - bytes.len());
+            match executable.read_at(&mut chunk[..want], bytes.len() as u64) {
+                Ok(0) => break,
+                Ok(n) => bytes.extend_from_slice(&chunk[..n]),
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return Err(bad("cannot read")),
+            }
+        }
         // ELF64, little-endian: the only kind x86_64 and aarch64 run.
         if bytes.len() < 64 || &bytes[..4] != b"\x7fELF" || bytes[4] != 2 || bytes[5] != 1 {
             return Err(bad("not a 64-bit little-endian ELF file"));
