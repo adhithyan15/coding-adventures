@@ -19,6 +19,7 @@ MUTATIONS = [
     {"name": "record-cleanup-attempt", "file": "acquisition.go", "old": "receipt.CloseAttempted = true", "new": "receipt.CloseAttempted = false", "test": "TestAcquisitionReceiptFailureMatrixPreservesPrimaryAndCleanup", "witness": "receipt="},
     {"name": "preserve-close-error-and-call", "file": "acquisition.go", "old": "receipt.CloseError = lifecycle.close(file)", "new": "receipt.CloseError = nil", "test": "TestAcquisitionReceiptFailureMatrixPreservesPrimaryAndCleanup", "witness": "cleanup error="},
     {"name": "close-once", "file": "acquisition.go", "old": "receipt.CloseError = lifecycle.close(file)", "new": "receipt.CloseError = lifecycle.close(file)\n\t_ = lifecycle.close(file)", "test": "TestAcquisitionReceiptFailureMatrixPreservesPrimaryAndCleanup", "witness": "calls open="},
+    {"name": "reject-typed-nil-stat-info", "file": "acquisition.go", "old": "if nilFileInfo(info) {", "new": "if info == nil {", "test": "TestAcquisitionReceiptRejectsNilInfoWithOneCleanupAttempt", "witness": "typed-nil-info"},
     {"name": "require-regular-lock-file", "file": "acquisition.go", "old": "if !info.Mode().IsRegular() {", "new": "if false {", "test": "TestAcquisitionReceiptFailureMatrixPreservesPrimaryAndCleanup", "witness": "primary error="},
 ]
 

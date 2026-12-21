@@ -218,18 +218,26 @@ func TestAcquisitionReceiptRejectsNilAndTypedNilBeforeUse(t *testing.T) {
 }
 
 func TestAcquisitionReceiptRejectsNilInfoWithOneCleanupAttempt(t *testing.T) {
-	file := &acquisitionTestFile{}
 	closeErr := errors.New("close refused")
-	script := &acquisitionTestLifecycle{file: file, nilInfo: true, closeErr: closeErr}
-	lease, receipt, err := acquireWithLifecycle(nil, script.lifecycle())
-	if lease.state != nil || err != errAcquiredInfoMissing {
-		t.Fatalf("acquire=(%v,%+v,%v)", lease.state, receipt, err)
-	}
-	if receipt != (AcquisitionReceipt{HandleAcquired: true, CloseAttempted: true, CloseError: closeErr}) {
-		t.Fatalf("receipt=%+v", receipt)
-	}
-	if script.lockCalls != 0 || script.closeCalls != 1 {
-		t.Fatalf("nil-info callbacks=%+v", script)
+	var typedNil *acquisitionTestInfo
+	for _, test := range []struct {
+		name string
+		info fs.FileInfo
+		nil  bool
+	}{{name: "nil-info", nil: true}, {name: "typed-nil-info", info: typedNil}} {
+		t.Run(test.name, func(t *testing.T) {
+			script := &acquisitionTestLifecycle{file: &acquisitionTestFile{}, info: test.info, nilInfo: test.nil, closeErr: closeErr}
+			lease, receipt, err := acquireWithLifecycle(nil, script.lifecycle())
+			if lease.state != nil || err != errAcquiredInfoMissing {
+				t.Fatalf("acquire=(%v,%+v,%v)", lease.state, receipt, err)
+			}
+			if receipt != (AcquisitionReceipt{HandleAcquired: true, CloseAttempted: true, CloseError: closeErr}) {
+				t.Fatalf("receipt=%+v", receipt)
+			}
+			if script.lockCalls != 0 || script.closeCalls != 1 {
+				t.Fatalf("nil-info callbacks=%+v", script)
+			}
+		})
 	}
 }
 

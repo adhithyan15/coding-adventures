@@ -49,7 +49,7 @@ func acquireWithLifecycle(root *os.Root, lifecycle acquisitionLifecycle) (Lease,
 	if err != nil {
 		return Lease{}, closeAfterAcquisitionRefusal(file, receipt, lifecycle), err
 	}
-	if info == nil {
+	if nilFileInfo(info) {
 		return Lease{}, closeAfterAcquisitionRefusal(file, receipt, lifecycle), errAcquiredInfoMissing
 	}
 	if !info.Mode().IsRegular() {
@@ -73,13 +73,21 @@ func closeAfterAcquisitionRefusal(file acquisitionFile, receipt AcquisitionRecei
 // normalizes *os.File before conversion; this check also makes the private
 // seam refuse typed-nil fakes before any Stat, lock, or Close callback.
 func nilAcquisitionFile(file acquisitionFile) bool {
-	if file == nil {
+	return nilInterface(file)
+}
+
+func nilFileInfo(info fs.FileInfo) bool {
+	return nilInterface(info)
+}
+
+func nilInterface(value any) bool {
+	if value == nil {
 		return true
 	}
-	value := reflect.ValueOf(file)
-	switch value.Kind() {
+	reflected := reflect.ValueOf(value)
+	switch reflected.Kind() {
 	case reflect.Chan, reflect.Func, reflect.Interface, reflect.Map, reflect.Pointer, reflect.Slice:
-		return value.IsNil()
+		return reflected.IsNil()
 	default:
 		return false
 	}
