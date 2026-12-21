@@ -1,4 +1,23 @@
-# Changelog: `hnl-flat-votes`
+# Changelog
+
+## 0.1.0, round 2 (review fixes for A4)
+
+- Three more mutant classes (`wrong_kind`, `crossed_flop_d`, `flop_kind`), two of them on flip-flops;
+  a design now gets every class that applies, so the accumulator has five mutants instead of one.
+  Selection now includes cells that drive flip-flop inputs. Each record binds the Verilog and script
+  hash of every mutant (`mut_<m>_verilog_sha256`, `mut_<m>_script_sha256`).
+- Re-run with Yosys 0.33: 15 of 15 designs reported equivalent; 72 of 72 mutants rejected. Records
+  regenerated.
+- `check` now says what it checks (binding fields), not "byte for byte". Two tests tie the records to
+  the `ingot4-proofs` receipts from both sides (see the README).
+- README: what is independent (the hierarchical writer, Yosys's flattening) and what is not (the plan
+  uses `hnl-flat-check`'s elaboration for the flip-flop pairing; symbol names are not voted on).
+- `votes.sh`: the work-directory permission test no longer uses GNU `find -perm /mode` (it parses
+  `ls -ldn` and `id -u` and refuses what it cannot parse); records are written to `results/` next to
+  the script whatever the current directory is; the work directory's path is printed.
+- `hier.rs`: an output connection with no bit is an error, not a panic. Test scratch directories are
+  removed.
+: `hnl-flat-votes`
 
 ## 0.1.0
 
@@ -18,6 +37,6 @@
 - `record`, `check`: `results/<name>.json` binds every outcome to the SHA-256 of the hierarchical file,
   the flat file, the script and the netlist identity; `check` regenerates all of it, runs
   `hnl-flat-check` on each pair, and refuses a stale hash or a vote that is not `pass`.
-- First local run (Yosys 0.33): 15 of 15 designs proven equivalent (128 matched pairs on the W = 8 CPU:
+- First local run (Yosys 0.33): 15 of 15 designs reported equivalent by Yosys (128 matched pairs on the W = 8 CPU:
   15 output bits and 113 flip-flop states), 40 of 40 mutants rejected.
 - The vote is an external witness; it raises no rung.

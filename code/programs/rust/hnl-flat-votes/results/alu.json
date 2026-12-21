@@ -6,14 +6,20 @@
   "hier_verilog_sha256": "fab8e02b78c4cb8dd1ec23235d3db65f705848343fbea57a0d226d628f0e0b25",
   "flat_verilog_sha256": "12435989800efbbf3a8a63608fdf0158e142dabf28049de6a06f96de55634f51",
   "script_sha256": "f198cc6eae5d982d137049a9e9bebecac78439c97887659b5e5625cf64f7a4e0",
-  "mutants": "crossed_net dropped_cell",
+  "mutants": "crossed_net dropped_cell wrong_kind",
   "equiv_cells": "5",
   "structural_check": "109 cells, 0 flops, 0 constants, 257 pins bound",
+  "mut_crossed_net_verilog_sha256": "605092da41d7d57f235ce41afa29319620d26f3e0990b27c04ad557a4fb49b89",
+  "mut_crossed_net_script_sha256": "0feaccaea0b09128c974708cc1e5dcecf01a91dede17d11dc78711addc9fdc69",
+  "mut_dropped_cell_verilog_sha256": "1c1f84521921aa4894359f7722de8752111ddcc557f32c1a3f03dfdf33406156",
+  "mut_dropped_cell_script_sha256": "fc24b2a088eef6b027f5e18cab67907af5f3ee41d5ad410ea2beb76cbfe74a88",
+  "mut_wrong_kind_verilog_sha256": "8464641df3cb8934c2ec32b3feb90e4acb96d9d0940beb07b2286e90235ddb17",
+  "mut_wrong_kind_script_sha256": "b0b8167b674ba9179c638df2f96239f96e71cc4a1a2df04e53a9fc14993688b7",
   "tools": {
     "yosys": "Yosys 0.33 (git sha1 2584903a060)"
   },
   "votes": {
-    "yosys_equiv": {"outcome": "pass", "detail": "all 5 matched pairs (output bits and 0 flip-flop states) proven equivalent by induction from a free initial state"},
-    "yosys_mutants": {"outcome": "pass", "detail": "2 of 2 mutants rejected by the same script: crossed_net dropped_cell"}
+    "yosys_equiv": {"outcome": "pass", "detail": "all 5 matched pairs (output bits and 0 flip-flop states) reported equivalent by induction from a free initial state"},
+    "yosys_mutants": {"outcome": "pass", "detail": "3 of 3 mutants rejected by the same script: crossed_net dropped_cell wrong_kind"}
   }
 }

@@ -24,7 +24,7 @@
 //! in Verilog they do not).  After Yosys flattens, that register is `<path>.<instance>__q` with
 //! every path component suffixed `__u`; the vote renames it to the name
 //! the flat Verilog gives the same flip-flop (`<flat net name>#<bit>`, from the HNLF symbol), so
-//! `equiv_make` can pair the two states.  A wrong pairing can only make the proof fail, never
+//! `equiv_make` can pair the two states.  A wrong pairing can only make the comparison fail, never
 //! succeed, so the map needs no trust.
 
 use std::collections::{BTreeSet, HashMap};
@@ -189,6 +189,13 @@ fn pin_ref(w: &HashMap<&str, u32>, inst: &Instance, pin: &str) -> Result<String,
     bit(w, &s.net, s.bits[0])
 }
 
+/// The bit of a one-bit connection; an empty slice is an error, not a panic.
+fn one_bit(net: &str, bits: &[u32]) -> Result<u32, String> {
+    bits.first()
+        .copied()
+        .ok_or_else(|| format!("a connection to `{net}` names no bit"))
+}
+
 fn instance_text(
     nl: &Netlist,
     inst: &Instance,
@@ -202,7 +209,7 @@ fn instance_text(
     match prim(&inst.cell_type) {
         Some(Prim::Const(v)) => {
             if let Some(s) = inst.connections.get("Y") {
-                let lhs = bit(w, &s.net, s.bits[0])?;
+                let lhs = bit(w, &s.net, one_bit(&s.net, &s.bits)?)?;
                 let _ = writeln!(out, "  assign {lhs}= 1'b{};", u8::from(v));
             }
         }
@@ -210,7 +217,7 @@ fn instance_text(
             let ins: Result<Vec<String>, String> =
                 pins(kind).iter().map(|p| pin_ref(w, inst, p)).collect();
             if let Some(s) = inst.connections.get("Y") {
-                let lhs = bit(w, &s.net, s.bits[0])?;
+                let lhs = bit(w, &s.net, one_bit(&s.net, &s.bits)?)?;
                 let _ = writeln!(out, "  assign {lhs}= {};", expr(kind, &ins?));
             }
         }
@@ -250,7 +257,11 @@ fn instance_text(
                 .connections
                 .get("Q")
                 .ok_or_else(|| format!("flip-flop `{}` has no Q net", inst.name))?;
-            let _ = writeln!(out, "  assign {}= {q};", bit(w, &sq.net, sq.bits[0])?);
+            let _ = writeln!(
+                out,
+                "  assign {}= {q};",
+                bit(w, &sq.net, one_bit(&sq.net, &sq.bits)?)?
+            );
         }
         None => {
             let child = nl

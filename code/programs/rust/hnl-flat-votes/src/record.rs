@@ -13,6 +13,7 @@
 //!   "flat_verilog_sha256": "...",
 //!   "script_sha256": "...",
 //!   "mutants": "crossed_net swapped_binding dropped_cell",
+//!   "mut_crossed_net_verilog_sha256": "...",     (and _script_sha256, for every mutant)
 //!   "equiv_cells": "109",
 //!   "structural_check": "109 cells, 0 flops, ...",
 //!   "tools": { "yosys": "Yosys 0.33 ..." },
@@ -83,7 +84,7 @@ pub fn fields(p: &Plan) -> Vec<(String, String)> {
         .iter()
         .filter_map(|v| v.tag.strip_prefix("mut_"))
         .collect();
-    vec![
+    let mut v = vec![
         ("schema".into(), SCHEMA.into()),
         ("name".into(), p.name.clone()),
         ("role".into(), p.role.clone()),
@@ -103,7 +104,20 @@ pub fn fields(p: &Plan) -> Vec<(String, String)> {
         ("mutants".into(), mutants.join(" ")),
         ("equiv_cells".into(), p.n_equiv.to_string()),
         ("structural_check".into(), p.structural.clone()),
-    ]
+    ];
+    // Every mutant is bound by the bytes Yosys read for it, so changing how mutants are made
+    // forces a new vote.
+    for var in p.variants.iter().skip(1) {
+        v.push((
+            format!("{}_verilog_sha256", var.tag),
+            sha256_hex(var.flat_v.as_bytes()),
+        ));
+        v.push((
+            format!("{}_script_sha256", var.tag),
+            sha256_hex(var.script.as_bytes()),
+        ));
+    }
+    v
 }
 
 impl Record {

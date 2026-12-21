@@ -12,11 +12,27 @@ use hnl_flat_votes::hier::write_hier;
 use hnl_flat_votes::plan::{mutants, plan, vars};
 use hnl_flat_votes::record::{clean, fields, problems, Record};
 
-fn scratch(tag: &str) -> PathBuf {
+/// A scratch directory that is removed again when the test is done with it.
+struct Scratch(PathBuf);
+
+impl std::ops::Deref for Scratch {
+    type Target = PathBuf;
+    fn deref(&self) -> &PathBuf {
+        &self.0
+    }
+}
+
+impl Drop for Scratch {
+    fn drop(&mut self) {
+        let _ = fs::remove_dir_all(&self.0);
+    }
+}
+
+fn scratch(tag: &str) -> Scratch {
     let d = std::env::temp_dir().join(format!("hnl-flat-votes-{tag}-{}", std::process::id()));
     let _ = fs::remove_dir_all(&d);
     fs::create_dir_all(&d).unwrap();
-    d
+    Scratch(d)
 }
 
 fn args(a: &[&str]) -> Vec<String> {
@@ -290,7 +306,7 @@ fn nested_flip_flop_names_carry_the_instance_path() {
 }
 
 #[test]
-fn each_mutant_edits_one_cell_of_the_flat_netlist() {
+fn each_mutant_edits_one_primitive_of_the_flat_netlist() {
     for e in corpus().unwrap() {
         let flat = hnl_flat::from_netlist(&e.source).unwrap();
         let ms = mutants(&flat);
@@ -304,11 +320,28 @@ fn each_mutant_edits_one_cell_of_the_flat_netlist() {
             assert_ne!(m, flat, "{}: {name} changed nothing", e.name);
             let changed = (0..flat.cells.len())
                 .filter(|&j| flat.cells[j] != m.cells[j])
-                .count();
-            assert_eq!(changed, 1, "{}: {name} edits {changed} cells", e.name);
+                .count()
+                + (0..flat.flops.len())
+                    .filter(|&k| flat.flops[k] != m.flops[k])
+                    .count();
+            assert_eq!(changed, 1, "{}: {name} edits {changed} primitives", e.name);
         }
     }
-    // The three classes all occur on the CPU.
+    // All six classes occur on the CPU, and every design with state has the two flip-flop classes.
+    for e in corpus().unwrap() {
+        let flat = hnl_flat::from_netlist(&e.source).unwrap();
+        let names: Vec<&str> = mutants(&flat).into_iter().map(|(n, _)| n).collect();
+        if !flat.flops.is_empty() {
+            assert!(
+                names.contains(&"crossed_flop_d") && names.contains(&"flop_kind"),
+                "{}: {names:?}",
+                e.name
+            );
+        }
+        if e.name == "acc" {
+            assert!(names.len() > 1, "acc has more than one mutant: {names:?}");
+        }
+    }
     let cpu = corpus()
         .unwrap()
         .into_iter()
@@ -318,7 +351,17 @@ fn each_mutant_edits_one_cell_of_the_flat_netlist() {
         .into_iter()
         .map(|(n, _)| n)
         .collect();
-    assert_eq!(names, ["crossed_net", "swapped_binding", "dropped_cell"]);
+    assert_eq!(
+        names,
+        [
+            "crossed_net",
+            "swapped_binding",
+            "dropped_cell",
+            "wrong_kind",
+            "crossed_flop_d",
+            "flop_kind"
+        ]
+    );
 }
 
 #[test]
@@ -353,7 +396,10 @@ fn committed() -> PathBuf {
 fn the_committed_record_matches_the_sources() {
     let (code, out, err) = run(&args(&["check"]));
     assert_eq!(code, 0, "{err:?}");
-    assert!(out[0].starts_with("15 records match"));
+    assert!(
+        out[0].starts_with("15 records: every binding field matches"),
+        "{out:?}"
+    );
 }
 
 #[test]
@@ -363,10 +409,15 @@ fn a_record_round_trips_and_clean_removes_quotes() {
     assert_eq!(rec.render(), text);
     assert_eq!(rec.votes.len(), 2);
     assert_eq!(clean("a\"b\\c\u{e9}"), "a'b/c");
-    assert_eq!(fields(&all_plans().unwrap()[0]).len(), 10);
+    // Ten binding fields, and two hashes (Verilog, script) for each of the design's mutants.
+    let p = &all_plans().unwrap()[0];
+    assert_eq!(fields(p).len(), 10 + 2 * (p.variants.len() - 1));
+    assert!(fields(p)
+        .iter()
+        .any(|(k, _)| k == "mut_crossed_net_script_sha256"));
 }
 
-fn copy_results(tag: &str) -> PathBuf {
+fn copy_results(tag: &str) -> Scratch {
     let d = scratch(tag);
     for e in fs::read_dir(committed()).unwrap() {
         let e = e.unwrap();
@@ -564,4 +615,121 @@ fn the_command_line() {
     assert!(err[0].contains("cannot read"));
     let (code, _, err) = run(&args(&["record", "--work", "no-such-dir"]));
     assert_eq!(code, 1, "{err:?}");
+}
+
+// ---- the tie to the proofs' receipts --------------------------------------------------------------
+
+const PROOF_RECEIPTS: [&str; 2] = [
+    include_str!("../../ingot4-proofs/receipts/blocks.txt"),
+    include_str!("../../ingot4-proofs/receipts/cpu.txt"),
+];
+
+/// Every `(identity, module)` a `claim` line of the proofs' receipts cites.
+fn cited_by_the_proofs() -> Vec<(String, String)> {
+    let mut out = Vec::new();
+    for text in PROOF_RECEIPTS {
+        for line in text.lines().filter(|l| l.starts_with("claim ")) {
+            let t: Vec<&str> = line.split_whitespace().collect();
+            let after = |k: &str| t.iter().position(|x| *x == k).map(|i| t[i + 1]).unwrap();
+            for key in ["netlist", "module-sha"] {
+                out.push((
+                    after(key).trim_start_matches("hnlf-sha256:").to_string(),
+                    after("module").to_string(),
+                ));
+            }
+        }
+    }
+    out
+}
+
+#[test]
+fn the_voted_netlists_are_the_netlists_the_proofs_cite() {
+    // The corpus builds its thirteen cited netlists with its own constructors (the two programs do
+    // not share code).  This test, and its twin in `ingot4-proofs/tests/flatten.rs`, which reads
+    // `results/*.json`, make the two sides check each other, so neither can drift alone.
+    let cited = cited_by_the_proofs();
+    let plans = all_plans().unwrap();
+    let voted: Vec<(&str, &str)> = plans
+        .iter()
+        .filter(|p| p.role.contains("the committed proofs cite"))
+        .map(|p| {
+            (
+                p.identity.trim_start_matches("hnlf-sha256:"),
+                p.name.as_str(),
+            )
+        })
+        .collect();
+    assert_eq!(voted.len(), 13);
+    for (id, name) in &voted {
+        assert!(
+            cited.iter().any(|(c, _)| c == id),
+            "design {name} ({id}) is voted on but no receipt of the proofs cites it"
+        );
+    }
+    // And the other way: everything the proofs cite, except the two derived dbg cuts, has a vote.
+    for (id, module) in &cited {
+        if module.ends_with("_dbg_cut") {
+            continue;
+        }
+        assert!(
+            voted.iter().any(|(v, _)| v == id),
+            "the proofs cite {id} ({module}), which has no Yosys vote"
+        );
+    }
+    // The committed records carry the same identities.
+    for (id, name) in &voted {
+        let text = fs::read_to_string(committed().join(format!("{name}.json"))).unwrap();
+        assert!(
+            text.contains(&format!("\"hnlf_sha256\": \"{id}\"")),
+            "{name}"
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn votes_sh_refuses_a_work_directory_others_can_write() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("perm");
+    let w = d.join("w");
+    fs::create_dir(&w).unwrap();
+    for mode in [0o770, 0o707, 0o777] {
+        fs::set_permissions(&w, fs::Permissions::from_mode(mode)).unwrap();
+        let out = std::process::Command::new("sh")
+            .arg("votes.sh")
+            .arg(&w)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(2), "mode {mode:o}");
+        assert!(String::from_utf8_lossy(&out.stderr).contains("refusing"));
+    }
+    // It never uses the non-portable `find` permission test, and it writes records next to itself.
+    let script = fs::read_to_string("votes.sh").unwrap();
+    assert!(!script.contains("-maxdepth"));
+    assert!(script.contains("--results \"$HERE/results\""));
+}
+
+#[test]
+fn an_output_connection_with_no_bit_is_an_error_not_a_panic() {
+    // `Y` names a net but no bit: the writer says so instead of indexing an empty slice.
+    for (ty, pin) in [("NOT", "Y"), ("CONST_1", "Y"), ("DFF", "Q")] {
+        let mut i = Instance::new("u0", ty);
+        if ty == "NOT" {
+            i = i.connect("A", NetSlice::single("a", 0));
+        }
+        if ty == "DFF" {
+            i = i
+                .connect("D", NetSlice::single("a", 0))
+                .connect("CLK", NetSlice::single("a", 0));
+        }
+        i = i.connect(
+            pin,
+            NetSlice {
+                net: "y".into(),
+                bits: vec![],
+            },
+        );
+        let e = write_hier(&one(module("t", &[("a", IN, 1), ("y", OUT, 1)], vec![i]))).unwrap_err();
+        assert!(e.contains("names no bit"), "{ty}: {e}");
+    }
 }

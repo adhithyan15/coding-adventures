@@ -18,8 +18,9 @@ of the specification, in Rust. This program asks a tool that shares no code with
               equiv_make, equiv_simple, equiv_induct, equiv_status -assert
 ```
 
-`equiv_induct` proves the matched pairs (output bits and flip-flop state) by induction with no
-initial-state constraint. The words are "checked" and "agree"; the vote is **external** and raises no
+`equiv_induct` settles the matched pairs (output bits and flip-flop state) by induction with no
+initial-state constraint; the vote's wording is "Yosys reports equivalent" (`equiv_status -assert`
+passes), never "proved". The words are "checked" and "agree"; the vote is **external** and raises no
 rung of the evidence ladder (VER31: tested < bounded < exhaustive < checked).
 
 ## Why a new program and not `hnl-verilog-votes`
@@ -45,7 +46,7 @@ port, clashing joined names, all four flip-flop kinds, constants, all 19 cell ki
 cargo run --locked -q -- check
 
 # local, with yosys installed
-sh votes.sh /some/work/dir
+sh votes.sh [/some/private/work/dir]   # records go to results/ next to the script
 ```
 
 `votes.sh` is orchestration only: `hnl-flat-votes gen` writes every file Yosys reads, `votes.sh` runs
@@ -55,18 +56,42 @@ outcomes were produced honestly; it guarantees only that they were produced for 
 
 ## Negative controls
 
-For every design the same script is pointed at up to three mutants of the **flat** file, each one edit
-of a cell that drives an output bit: `crossed_net` (an input read from another net),
-`swapped_binding` (the A and B pins of a multiplexer exchanged), `dropped_cell` (a cell replaced by a
-constant). Yosys must reject every mutant; a proof that cannot fail would say nothing.
+For every design the same script is pointed at mutants of the **flat** file, each one edit of one
+primitive: `crossed_net` (an input of a cell that drives an output bit or a flip-flop input is read
+from another net), `swapped_binding` (the A and B pins of a multiplexer exchanged), `dropped_cell` (such
+a cell replaced by a constant), `wrong_kind` (such a cell becomes its negation), `crossed_flop_d` (a
+flip-flop's D reads another net) and `flop_kind` (a flip-flop gains or loses its asynchronous reset).
+A design gets each class that applies to it (72 mutants over the 15 designs; the accumulator, which has
+no multiplexer, gets five). Yosys must reject every mutant, or the vote says nothing. Each record binds
+the Verilog and script hashes of every mutant, so changing how mutants are made forces a new vote.
+
+## What is independent, and what is not
+
+* **Independent of the flattener and of `hnl-flat-check`:** the hierarchical Verilog writer
+  (`src/hier.rs` never sees a flat netlist) and Yosys's own flattening, which is the gold side.
+* **Not independent of `hnl-flat-check`:** the plan takes the order and instance paths of the
+  flip-flops from `hnl-flat-check`'s elaboration, to pair registers by name. A slip there would make
+  the pairing fail loudly, not pass quietly, but the pairing is not an independent derivation.
+* **Not checked by the vote:** symbol names. The names the flat Verilog gives its registers are the
+  ones the renaming step pairs, so a wrong symbol name that matched the rename would pass; only
+  `hnl-flat-check` compares symbols.
 
 ## What the vote does not show
 
 That the two Verilog writers are right where they would agree on a mistake; that Yosys is; anything
-about state encodings that the pairing does not reach. The renaming step can only make a proof fail,
-never succeed. Whether a committed record's identities equal those in the `ingot4-proofs` receipts is
-not enforced by CI (it would be a cross-package file read); `ingot4-proofs check-flatten` binds the
-receipts to the netlists, and this program binds its records to the same netlists by construction.
+about state encodings that the pairing does not reach. The renaming step can only make the comparison
+fail, never succeed.
+
+## Tying the records to the proofs' receipts
+
+`check` is a no-tool check that every record's *binding fields* (the HNLF identity and the hashes of the
+Verilog and the scripts, the mutants' included) match what the current sources regenerate. This program
+builds its thirteen cited netlists with its own constructors, so two tests tie them to `ingot4-proofs`
+from both sides: `tests/votes.rs` here reads `ingot4-proofs/receipts/*.txt` (every voted cited netlist
+must be cited, and every cited non-derived identity must have a vote), and `tests/flatten.rs` there
+reads `results/*.json` (every netlist checked by `check-flatten` must have a record). The build tool
+has no way to declare a cross-package file input, so each test runs when its own package builds; an
+edit on one side that breaks the tie is caught by the next run of the other.
 
 ## Dependencies
 

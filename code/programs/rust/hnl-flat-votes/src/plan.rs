@@ -5,18 +5,26 @@
 //! * `<name>.hier.v`: the hierarchical Verilog of the source ([`crate::hier`]);
 //! * `<name>.flat.v`: `hnl-verilog`'s Verilog of `from_netlist` of the source;
 //! * `<name>.ys`: the Yosys script that flattens the first, renames its flip-flop registers to the
-//!   names the second gives them, and proves the two equivalent;
+//!   names the second gives them, and asks `equiv_make` / `equiv_induct` whether the two are equivalent;
 //! * for each **mutant**, `<name>.mut_<m>.v` and `<name>.mut_<m>.ys`: the flat file after one edit of
-//!   the kind a faulty flattener makes (a crossed net, a swapped binding, a dropped cell), and the
-//!   same script pointed at it.  Yosys must reject every mutant, or the vote means nothing.
+//!   the kind a faulty flattener makes (a crossed net, a swapped binding, a dropped cell, a wrong
+//!   cell kind, a crossed flip-flop input, a changed flip-flop kind), and the same script pointed at
+//!   it.  Yosys must reject every mutant, or the vote means nothing.
 //!
 //! The plan also holds the HNLF identity of the flat netlist, so the committed record is bound to
 //! the netlist the proofs cite (`ingot4-proofs` receipts name the same `hnlf-sha256`).
 //!
+//! **Independence.**  The *vote* is independent of the checker: the hierarchical Verilog
+//! ([`crate::hier`]) never sees a flat netlist and Yosys does the flattening.  The *plan* is not:
+//! it takes the order and instance paths of the flip-flops (to pair registers by name) from
+//! `hnl-flat-check`'s elaboration, so a slip there would make the pairing fail loudly, not pass
+//! quietly, but the pairing is not an independent derivation.  The vote also does not compare
+//! symbol names (the names Yosys sees are paired by that rename); only `hnl-flat-check` does.
+//!
 //! `plan` first runs `hnl-flat-check` on the pair.  A netlist the structural check refuses gets no
 //! vote: a vote on a file that is already known to be wrong would only waste Yosys's time.
 
-use hnl_flat::{identity, write, CellKind, FlatNetlist};
+use hnl_flat::{identity, write, CellKind, FlatNetlist, FlopKind};
 use hnl_flat_check::{check, elaborate, number};
 use hnl_verilog::write_verilog;
 
@@ -139,14 +147,20 @@ fn script(name: &str, top: &str, flat_file: &str, renames: &[(String, String)]) 
     s
 }
 
-/// The ids of the cells that drive an output bit directly.
+/// The indices of the cells that drive an output bit or a flip-flop input directly: the cells whose
+/// change shows at a port or in the state, not behind other logic.
 fn output_cells(net: &FlatNetlist) -> Vec<usize> {
     let c0 = net.first_cell_id();
     let mut v: Vec<usize> = net
         .outputs
         .iter()
-        .flat_map(|p| p.bits.iter())
-        .filter_map(|&id| u64::from(id).checked_sub(c0).map(|j| j as usize))
+        .flat_map(|p| p.bits.iter().copied())
+        .chain(
+            net.flops
+                .iter()
+                .flat_map(|f| [Some(f.d), f.r, f.s].into_iter().flatten()),
+        )
+        .filter_map(|id| u64::from(id).checked_sub(c0).map(|j| j as usize))
         .filter(|&j| j < net.cells.len())
         .collect();
     v.sort_unstable();
@@ -154,22 +168,54 @@ fn output_cells(net: &FlatNetlist) -> Vec<usize> {
     v
 }
 
+/// A non-clock input bit of the design, other than `not`; else a constant.
+fn other_input(net: &FlatNetlist, not: u32) -> u32 {
+    let clock = net.clock_id();
+    (2..2 + net.input_bits() as u32)
+        .find(|&id| id != not && Some(id) != clock)
+        .unwrap_or(u32::from(not == 0))
+}
+
+/// The same function negated (or un-negated): a cell of this kind with the other kind reads the
+/// same pins and drives the opposite value.
+fn opposite(kind: CellKind) -> Option<CellKind> {
+    use CellKind::*;
+    Some(match kind {
+        And2 => Nand2,
+        Nand2 => And2,
+        Or2 => Nor2,
+        Nor2 => Or2,
+        Xor2 => Xnor2,
+        Xnor2 => Xor2,
+        And3 => Nand3,
+        Nand3 => And3,
+        Or3 => Nor3,
+        Nor3 => Or3,
+        Xor3 => Xnor3,
+        Xnor3 => Xor3,
+        And4 => Nand4,
+        Nand4 => And4,
+        Or4 => Nor4,
+        Nor4 => Or4,
+        Not => Buf,
+        Buf => Not,
+        Mux2 => return None,
+    })
+}
+
 /// The edits of a faulty flattener, each as `(name, edited netlist)`; one is left out when the
-/// design has no cell it can apply to.  Each edit is on a cell that drives an output bit, so a
-/// behavioural change is not hidden behind dead logic.
+/// design has no cell or flip-flop it can apply to.  Each combinational edit is on a cell that
+/// drives an output bit, so a behavioural change is not hidden behind dead logic.  Two edits are on
+/// flip-flops (a crossed `D`, a changed kind), because a flattener that mishandled sequential
+/// instances would not be seen by edits of cells alone.
 pub fn mutants(net: &FlatNetlist) -> Vec<(&'static str, FlatNetlist)> {
     let mut out = Vec::new();
     let cells = output_cells(net);
     // crossed net: the first input of an output cell is read from another net (an input bit
     // that is not the clock, else a constant)
     if let Some(&j) = cells.iter().find(|&&j| !net.cells[j].ins.is_empty()) {
-        let clock = net.clock_id();
-        let was = net.cells[j].ins[0];
-        let other = (2..2 + net.input_bits() as u32)
-            .find(|&id| id != was && Some(id) != clock)
-            .unwrap_or(u32::from(was == 0));
         let mut m = net.clone();
-        m.cells[j].ins[0] = other;
+        m.cells[j].ins[0] = other_input(net, net.cells[j].ins[0]);
         out.push(("crossed_net", m));
     }
     // swapped binding: the A and B pins of a multiplexer exchange their nets
@@ -191,6 +237,42 @@ pub fn mutants(net: &FlatNetlist) -> Vec<(&'static str, FlatNetlist)> {
             ins: vec![0],
         };
         out.push(("dropped_cell", m));
+    }
+    // wrong kind: an output cell becomes its negation, pins unchanged
+    if let Some((j, kind)) = cells
+        .iter()
+        .find_map(|&j| opposite(net.cells[j].kind).map(|k| (j, k)))
+    {
+        let mut m = net.clone();
+        m.cells[j].kind = kind;
+        out.push(("wrong_kind", m));
+    }
+    // crossed flip-flop input: the D pin of a flip-flop reads another net
+    if let Some(k) = (0..net.flops.len()).next() {
+        let mut m = net.clone();
+        m.flops[k].d = other_input(net, net.flops[k].d);
+        out.push(("crossed_flop_d", m));
+    }
+    // flip-flop kind: a plain flip-flop gains an asynchronous reset, or one loses it
+    if let Some(k) = (0..net.flops.len()).next() {
+        let mut m = net.clone();
+        let f = &mut m.flops[k];
+        match f.kind {
+            FlopKind::Dff => {
+                f.kind = FlopKind::DffR;
+                f.r = Some(other_input(net, u32::MAX));
+            }
+            FlopKind::DffR | FlopKind::DffS => {
+                f.kind = FlopKind::Dff;
+                f.r = None;
+                f.s = None;
+            }
+            FlopKind::DffRs => {
+                f.kind = FlopKind::DffR;
+                f.s = None;
+            }
+        }
+        out.push(("flop_kind", m));
     }
     out
 }

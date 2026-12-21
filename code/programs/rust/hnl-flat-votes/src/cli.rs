@@ -3,8 +3,8 @@
 //! ```text
 //! gen --out DIR                          write every file Yosys reads (and the mutants)
 //! record --work DIR [--results DIR]      turn the script's outcomes into results/*.json
-//! check [--results DIR]                  no external tool: fail unless every record matches
-//!                                        what the current sources regenerate, byte for byte
+//! check [--results DIR]                  no external tool: fail unless every record's binding
+//!                                        fields match what the current sources regenerate
 //! list                                   print the design names
 //! ```
 //!
@@ -141,7 +141,7 @@ pub fn check(results: &Path) -> Result<Vec<String>, Failed> {
     }
     if bad.is_empty() {
         Ok(vec![format!(
-            "{} records match the current sources byte for byte and every vote passed",
+            "{} records: every binding field matches what the current sources regenerate (hashes of the hierarchical, flat and mutant Verilog and scripts, the HNLF identity) and every vote passed",
             plans.len()
         )])
     } else {

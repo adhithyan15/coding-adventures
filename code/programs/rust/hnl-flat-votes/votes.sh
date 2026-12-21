@@ -15,17 +15,39 @@ set -u
 umask 077
 HERE=$(cd "$(dirname "$0")" && pwd)
 
+# Is $1 a directory that belongs to us and that nobody else can write?  Portable (no GNU find
+# `-perm /mode`): the owner and the mode come from `ls -ldn`, and anything that cannot be parsed
+# is a refusal, never an acceptance.
+private_dir() {
+  line=$(ls -ldn -- "$1" 2>/dev/null) || return 1
+  # shellcheck disable=SC2086
+  set -- $line
+  [ $# -ge 4 ] || return 1
+  mode=$1
+  uid=$3
+  printf '%s\n' "$mode" | grep -Eq '^d[-rwxsStT]{9}[.+@]?$' || return 1
+  printf '%s\n' "$uid" | grep -Eq '^[0-9]+$' || return 1
+  me=$(id -u 2>/dev/null) || return 1
+  printf '%s\n' "$me" | grep -Eq '^[0-9]+$' || return 1
+  [ "$uid" = "$me" ] || return 1
+  [ "$(printf '%s' "$mode" | cut -c6)" = - ] || return 1
+  [ "$(printf '%s' "$mode" | cut -c9)" = - ] || return 1
+  return 0
+}
+
 # The work directory: a fresh private mktemp -d by default.  A directory passed in is refused
 # unless it is ours, not a symlink and not group/other-writable.
+MADE=0
 if [ $# -ge 1 ]; then
   W=$1
   mkdir -p -- "$W" || exit 1
-  if [ -L "$W" ] || [ ! -d "$W" ] || [ ! -O "$W" ] || [ -n "$(find "$W" -maxdepth 0 -perm /022 2>/dev/null)" ]; then
+  if [ -L "$W" ] || [ ! -d "$W" ] || ! private_dir "$W"; then
     echo "votes.sh: refusing $W: it must be a directory we own, not a symlink, and not group/other-writable" >&2
     exit 2
   fi
 else
   W=$(mktemp -d "${TMPDIR:-/tmp}/hnl-flat-votes.XXXXXX") || exit 1
+  MADE=1
 fi
 W=$(cd -- "$W" && pwd) || exit 1
 case $W in
@@ -63,7 +85,7 @@ emit() { # design vote outcome detail
 }
 
 # The script reads its Verilog files by relative name, so Yosys runs inside the work directory.
-# `equiv_induct` proves the matched pairs (ports and flip-flop state) by induction with NO
+# `equiv_induct` settles the matched pairs (ports and flip-flop state) by induction with NO
 # initial-state constraint; `equiv_status -assert` fails on any unproven cell.
 yosys_run() { # script log
   (cd "$W" && yosys -q -l "$2" -s "$1") >/dev/null 2>&1
@@ -77,9 +99,9 @@ vote_design() {
   if yosys_run "$n.equiv.ys" "$n.equiv.log"; then
     cells=$(sed -n 's/.*Found \([0-9]*\) \$equiv cells.*/\1/p' "$W/$n.equiv.log" | tail -1)
     if [ "$cells" = "$N_EQUIV" ]; then
-      emit "$n" yosys_equiv pass "all $cells matched pairs (output bits and $N_FLOPS flip-flop states) proven equivalent by induction from a free initial state"
+      emit "$n" yosys_equiv pass "all $cells matched pairs (output bits and $N_FLOPS flip-flop states) reported equivalent by induction from a free initial state"
     else
-      emit "$n" yosys_equiv fail "proven, but $cells equiv cells were matched, expected $N_EQUIV"
+      emit "$n" yosys_equiv fail "equiv_status passes, but $cells equiv cells were matched, expected $N_EQUIV"
     fi
   else
     emit "$n" yosys_equiv fail "equiv_status -assert failed, see $n.equiv.log"
@@ -92,7 +114,7 @@ vote_design() {
     for m in $MUTANTS; do
       total=$((total + 1))
       if yosys_run "$n.mut_$m.ys" "$n.mut_$m.log"; then
-        missed="$missed $m(proven)"
+        missed="$missed $m(equivalent)"
       elif grep -q 'are unproven' "$W/$n.mut_$m.log" && ! grep -q 'Equivalence successfully proven' "$W/$n.mut_$m.log"; then
         caught=$((caught + 1))
       else
@@ -119,5 +141,7 @@ for f in "$W"/*.results; do
     [ "$outcome" = pass ] || bad=1
   done < "$f"
 done
-run record --work "$W" || exit 1
+# The records always go next to this script, whatever the caller's current directory is.
+run record --work "$W" --results "$HERE/results" || exit 1
+[ $MADE = 0 ] || echo "votes.sh: work files (Verilog, scripts, Yosys logs) are in $W; delete them when done"
 [ $bad = 0 ] || { echo "votes.sh: a vote failed; the record was written with the failure and check will refuse it" >&2; exit 1; }

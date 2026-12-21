@@ -6,14 +6,26 @@
   "hier_verilog_sha256": "2ff1e3fc9d0154cb58d344c88614f912d0d046080b088add764ce4ade42e4b83",
   "flat_verilog_sha256": "fa090ca61c7b0b553c146cd642ccd582c83007bec8a2b1c3344944eba4cd9e71",
   "script_sha256": "f6aa90e9cc8ca8a588964444b4fa4319808d723b0c5e053ebdfb89b16c56a721",
-  "mutants": "crossed_net swapped_binding dropped_cell",
+  "mutants": "crossed_net swapped_binding dropped_cell wrong_kind crossed_flop_d flop_kind",
   "equiv_cells": "148",
   "structural_check": "734 cells, 129 flops, 4 constants, 2270 pins bound",
+  "mut_crossed_net_verilog_sha256": "81921d06ea5907bc02282e017435e605d525dc16073d054b1aeb26476bdf22e9",
+  "mut_crossed_net_script_sha256": "815b64cf0980ce1874f6970128681d48dc235d676b4536d0df748b78e8b45afe",
+  "mut_swapped_binding_verilog_sha256": "a68caeabc43a3389d03266db1030d087179c4c9cc66612b57f1c5f1ec9435597",
+  "mut_swapped_binding_script_sha256": "46a23cd6e29c23df5a033df89813ac4ae70d3afdf976edf3c36a86b1c0a557bc",
+  "mut_dropped_cell_verilog_sha256": "5a3a8190a41b1f851881b7b4389fe99f7b493242832c2b022b16cfd0e495e9e0",
+  "mut_dropped_cell_script_sha256": "8c370ae2087b3409a74c7ba80461d5f53cc14e82923c0d9fb3502051de6083cc",
+  "mut_wrong_kind_verilog_sha256": "a4e42377942b6b2c6d8a0181aa53e72f0aed78a38af7c010cbc73dd16e39cbee",
+  "mut_wrong_kind_script_sha256": "2e04f6a337624eb360e552a600282e3f6949920f14411b8d98c453428aedffe8",
+  "mut_crossed_flop_d_verilog_sha256": "3be2a282de8e6385611ad48e9dcbfa4fc88de08125814dbbb87b1bed6a7f7002",
+  "mut_crossed_flop_d_script_sha256": "435195ee6f0b3e7fa583c7987e75eda516e46e22639c30d14ae8e75900b3d97e",
+  "mut_flop_kind_verilog_sha256": "0d8400d442e25b6605b176e916e597ea05b26a7db530343ce0707f772ccac331",
+  "mut_flop_kind_script_sha256": "7e784a3e0a0f88da1144dfce6da36ddf357c4673226b25e371ac2dcdcddfc135",
   "tools": {
     "yosys": "Yosys 0.33 (git sha1 2584903a060)"
   },
   "votes": {
-    "yosys_equiv": {"outcome": "pass", "detail": "all 148 matched pairs (output bits and 129 flip-flop states) proven equivalent by induction from a free initial state"},
-    "yosys_mutants": {"outcome": "pass", "detail": "3 of 3 mutants rejected by the same script: crossed_net swapped_binding dropped_cell"}
+    "yosys_equiv": {"outcome": "pass", "detail": "all 148 matched pairs (output bits and 129 flip-flop states) reported equivalent by induction from a free initial state"},
+    "yosys_mutants": {"outcome": "pass", "detail": "6 of 6 mutants rejected by the same script: crossed_net swapped_binding dropped_cell wrong_kind crossed_flop_d flop_kind"}
   }
 }
