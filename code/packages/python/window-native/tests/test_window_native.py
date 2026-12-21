@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 import sys
 
 from coding_adventures_test_bootstrap import (
@@ -84,7 +85,7 @@ def test_create_window_raises_on_unsupported_platforms() -> None:
         # Platform skip: macOS supports windows, so the unsupported-platform
         # error is only checked on non-macOS hosts.
         return
-    with raises(WindowError, match="only wired for AppKit|only available on Apple"):
+    with raises(WindowError, match=re.compile("only wired for AppKit|only available on Apple")):
         create_window(title="unsupported")
 
 
