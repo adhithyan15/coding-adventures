@@ -49,19 +49,22 @@ func (execRunner) Run(ctx context.Context, c gitadapter.Command) (gitadapter.Res
 	cmd.Dir = c.Dir
 	cmd.Env = c.Env
 	out := &limitedBuffer{limit: c.MaxStdoutBytes}
-	cmd.Stdout = out
+	var stderr bytes.Buffer
+	cmd.Stdout, cmd.Stderr = out, &stderr
 	err := cmd.Run()
 	if out.over {
 		return gitadapter.Result{}, errors.New("output limit")
 	}
+	res := gitadapter.Result{Stdout: out.buf.Bytes(), Quiet: stderr.Len() == 0}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) {
-		return gitadapter.Result{ExitCode: exit.ExitCode()}, nil
+		res.ExitCode = exit.ExitCode()
+		return res, nil
 	}
 	if err != nil {
 		return gitadapter.Result{}, err
 	}
-	return gitadapter.Result{Stdout: out.buf.Bytes()}, nil
+	return res, nil
 }
 
 func gitOrSkip(t *testing.T) string {
