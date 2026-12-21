@@ -52,10 +52,10 @@ jobs:
             ~/.cargo/git
             code/packages/rust/target
           key: ${{ runner.os }}-mycin-session-v1-${{ hashFiles('code/packages/rust/Cargo.lock', 'code/packages/rust/Cargo.toml') }}
-      - name: Install the inference-only numeric dependency
+      - name: Install pinned local numeric and gradient-test dependencies
         timeout-minutes: 3
         run: |
-          python -m pip install --only-binary=:all: numpy==2.2.6
+          python -m pip install --only-binary=:all: -r code/specs/data/medical-shorthand/pointer/requirements-train.txt
       - name: Build runner-local native binaries
         timeout-minutes: 15
         working-directory: code/packages/rust
@@ -63,4 +63,6 @@ jobs:
       - name: Structural, native and socket-denied replay controls
         timeout-minutes: 8
         working-directory: code/specs/data/medical-shorthand
-        run: python -m unittest mycin_session.test_domain mycin_session.test_engine mycin_session.test_native -v
+        run: |
+          python -m unittest mycin_session.test_domain mycin_session.test_engine mycin_session.test_native -v
+          python -m unittest source_synth.test_source source_synth.test_training -v

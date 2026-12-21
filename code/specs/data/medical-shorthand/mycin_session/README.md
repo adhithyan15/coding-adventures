@@ -30,6 +30,9 @@ python -m mycin_session.app \
 ```
 
 Choose `--domain bacteremia` for bloodstream source identification. A source
+catalog can be installed explicitly with `--catalog source_synth/catalog.json`;
+its captured bytes/table are retained in the session CAS and checked in replay.
+A source
 event is at most **128 UTF-8 bytes**, the actual reader context; longer notes
 fail instead of being truncated. Add short subsequent notes as separate events.
 Automatic long-note segmentation and general medical diagnosis are not included.

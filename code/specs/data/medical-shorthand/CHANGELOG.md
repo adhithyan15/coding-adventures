@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+- Add source-informed million-note synthesis and CPU adaptation with captured
+  licensed linguistic sources, semantic/layout splits, global text uniqueness,
+  signed disk-backed batches and explicit custom MYCIN catalog installation.
+
 - Finish the bounded MYCIN research consultation before specialty expansion:
   actual compact inference, captured clinical assets, grouped follow-up questions,
   explicit corrections, native candidate coverage and zero-model offline replay.

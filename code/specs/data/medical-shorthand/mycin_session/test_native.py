@@ -30,8 +30,11 @@ class NativeConsultationTests(unittest.TestCase):
                                "profile.json": core.canonical({"age_band": "adult", "exclusions_complete": True,
                                 "exclusions": [], "risks_complete": True, "risks": [], "resistance_complete": True, "resistance": []})})
             app.main(common + ["create", str(root / "note.txt"), str(root / "initial"), str(student), str(here.parent / "mycin-2026"),
-                               "--domain", "bacteremia", "--profile", str(root / "profile.json")])
+                               "--domain", "bacteremia", "--profile", str(root / "profile.json"),
+                               "--catalog", str(here / "source_synth/catalog.json")])
             initial = json.loads((root / "initial/report.json").read_bytes())
+            config = json.loads((root / "initial/config.json").read_bytes())
+            self.assertEqual(config["catalog"], core.digest((here / "source_synth/catalog.json").read_bytes()))
             self.assertEqual(initial["therapy"]["status"], "withheld")
             question = next(q for q in initial["questions"] if q["field"] == "infection_source")
             app.main(common + ["add", str(root / "initial"), str(root / "answer.txt"), str(root / "answer"), "--question-id", question["id"]])

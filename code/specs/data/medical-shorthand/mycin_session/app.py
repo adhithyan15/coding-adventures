@@ -269,13 +269,14 @@ def finish(root, store, config, native):
     return report
 
 
-def create(note, output, student, native, *, clinical_root, domain_name="meningitis", profile_path=None, corrected=True):
+def create(note, output, student, native, *, clinical_root, domain_name="meningitis", profile_path=None, corrected=True, catalog_path=None):
     check_code()
     if domain_name not in FORMULARIES:
         raise core.Invalid("unsupported MYCIN domain")
     source = read(note)
-    catalog_raw = read(HERE / "catalog.json")
+    catalog_raw = read(catalog_path if catalog_path is not None else HERE / "catalog.json")
     catalog = decode(catalog_raw)
+    domain.validate_catalog_bindings(catalog)
     read_source = source_adapter(clinical_root)
     output.mkdir(parents=True, exist_ok=False, mode=0o700)
     store = Store(output / "cas")
@@ -414,6 +415,7 @@ def main(argv=None):
         make.add_argument(name, type=Path)
     make.add_argument("--domain", choices=list(FORMULARIES), default="meningitis", dest="domain_name")
     make.add_argument("--profile", type=Path, dest="profile_path")
+    make.add_argument("--catalog", type=Path, dest="catalog_path")
     again = commands.add_parser("replay")
     again.add_argument("root", type=Path)
     add = commands.add_parser("add")
