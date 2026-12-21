@@ -108,7 +108,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use mosaic_package_manifest::{MosaicPackage, Version, VersionReq};
 use moslayout_compiler::{LayoutDef, LayoutNode, LayoutProp, LayoutPropValue};
@@ -870,8 +870,18 @@ pub const MAX_REPORTED_ERRORS: usize = 100;
 /// | `max_components` | 1,024   | under 30 distinct components       |
 ///
 /// The depth limit is a stack bound, for this crate and for every consumer
-/// of the tree it returns. Every walk here checks depth *before* it recurses,
-/// so no walk is ever more than `max_depth` + 1 frames deep. The limit is
+/// of the tree it returns. It bounds two things, because a component can be
+/// inlined without adding depth (an alias, `layout A { B }`, or content
+/// forwarded to another component as its children):
+///
+/// - the composed tree's depth, checked *before* a walk recurses into a
+///   level, and before a substitution builds a subtree that would pass it;
+/// - the mount chain, the components inlined one inside another, checked
+///   before a walk descends into one more.
+///
+/// So each walk recurses at most `max_depth` levels plus `max_depth` links,
+/// whatever the input, and no subtree past the limit is ever built. The
+/// limit is
 /// sized for a 1 MB stack (the Windows main-thread default) in an
 /// unoptimised build, where frames are largest:
 ///
@@ -882,11 +892,13 @@ pub const MAX_REPORTED_ERRORS: usize = 100;
 ///   Its own test emits a tree of this depth on a 1 MB thread.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ResolveBudget {
-    /// Deepest node of the composed output tree; the root is depth 1.
+    /// Deepest node of the composed output tree (the root is depth 1), and
+    /// the longest mount chain: components inlined one inside another.
     pub max_depth: usize,
     /// Nodes in the composed output tree.
     pub max_nodes: usize,
-    /// Distinct `(package, component)` pairs loaded.
+    /// Distinct `(package, component)` pairs loaded or attempted, and the
+    /// most distinct components one layout may mount.
     pub max_components: usize,
 }
 
@@ -938,6 +950,24 @@ pub struct BudgetExceeded {
 /// The chain can be `max_depth` long, and a diagnostic must stay readable.
 const MAX_PRINTED_CHAIN: usize = 16;
 
+/// `pkg::P::A > pkg::P::B > …`, at most [`MAX_PRINTED_CHAIN`] entries, half
+/// from each end, so a diagnostic stays one readable line however long the
+/// chain it describes.
+fn print_chain(chain: &[(String, String)]) -> String {
+    let name = |(pkg, comp): &(String, String)| format!("pkg::{pkg}::{comp}");
+    let join = |part: &[(String, String)]| part.iter().map(name).collect::<Vec<_>>().join(" > ");
+    if chain.len() <= MAX_PRINTED_CHAIN {
+        return join(chain);
+    }
+    let half = MAX_PRINTED_CHAIN / 2;
+    format!(
+        "{} > … {} more … > {}",
+        join(&chain[..half]),
+        chain.len() - 2 * half,
+        join(&chain[chain.len() - half..])
+    )
+}
+
 impl std::fmt::Display for BudgetExceeded {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
@@ -948,27 +978,7 @@ impl std::fmt::Display for BudgetExceeded {
         if self.mount_chain.is_empty() {
             return f.write_str(" in the consumer's own layout");
         }
-        let name = |(pkg, comp): &(String, String)| format!("pkg::{pkg}::{comp}");
-        let chain = &self.mount_chain;
-        let shown = if chain.len() <= MAX_PRINTED_CHAIN {
-            chain.iter().map(name).collect::<Vec<_>>().join(" > ")
-        } else {
-            let half = MAX_PRINTED_CHAIN / 2;
-            format!(
-                "{} > … {} more … > {}",
-                chain[..half]
-                    .iter()
-                    .map(name)
-                    .collect::<Vec<_>>()
-                    .join(" > "),
-                chain.len() - 2 * half,
-                chain[chain.len() - half..]
-                    .iter()
-                    .map(name)
-                    .collect::<Vec<_>>()
-                    .join(" > ")
-            )
-        };
+        let shown = print_chain(&self.mount_chain);
         write!(
             f,
             "; mount chain: {shown}. A component in this chain nests or repeats \
@@ -1013,6 +1023,47 @@ impl Spent {
             return Err(Self::exceeded(
                 BudgetLimit::Depth,
                 self.budget.max_depth,
+                chain,
+            ));
+        }
+        Ok(())
+    }
+
+    /// May one more component be inlined inside those of `chain`, which
+    /// already holds it? The mount chain is held to `max_depth` as well as
+    /// the tree, because a component need not add depth: an alias
+    /// (`layout A { B }`) adds none, so a chain of 1,000 aliases is one
+    /// node deep, and every walk here recurses once per link.
+    fn chain(&self, chain: &[(String, String)]) -> Result<(), LayoutResolveError> {
+        if chain.len() > self.budget.max_depth {
+            return Err(Self::exceeded(
+                BudgetLimit::Depth,
+                self.budget.max_depth,
+                chain,
+            ));
+        }
+        Ok(())
+    }
+
+    /// May the node at `depth`, already counted, gain a subtree `height`
+    /// levels tall holding `nodes` more nodes? Asked before a substitution
+    /// builds that subtree (see [`Shape`]), so a refused one is never built.
+    ///
+    /// Both are lower bounds on what the subtree finally holds: inlining
+    /// only ever replaces a node with at least one node, so the walk that
+    /// follows would refuse the same tree, later and after building it.
+    fn room(
+        &self,
+        depth: usize,
+        height: usize,
+        nodes: usize,
+        chain: &[(String, String)],
+    ) -> Result<(), LayoutResolveError> {
+        self.depth(depth.saturating_add(height), chain)?;
+        if self.nodes.saturating_add(nodes) > self.budget.max_nodes {
+            return Err(Self::exceeded(
+                BudgetLimit::Nodes,
+                self.budget.max_nodes,
                 chain,
             ));
         }
@@ -1076,7 +1127,7 @@ impl std::fmt::Display for LayoutResolveError {
                 file.display()
             ),
             Self::CircularPackageReference { cycle } => {
-                write!(f, "circular package reference: {cycle:?}")
+                write!(f, "circular package reference: {}", print_chain(cycle))
             }
             Self::BudgetExceeded(exceeded) => write!(f, "{exceeded}"),
             Self::InlineChildrenNotAccepted {
@@ -1202,6 +1253,10 @@ pub struct LayoutPackageResolver {
     /// lookup otherwise re-scans and re-parses every manifest on the search
     /// path, and version checks add one lookup per declared dependency.
     located: Mutex<HashMap<String, PathBuf>>,
+    /// Every manifest read so far, by path: parsed once per resolver, not
+    /// once per mount. Failures are kept too, so a broken manifest on the
+    /// search path is read once however many lookups pass it.
+    manifests: Mutex<HashMap<PathBuf, Result<Arc<MosaicPackage>, ManifestFailure>>>,
     /// Packages whose own `[dependencies]` have already been checked, so a
     /// package inlined from many times is checked once.
     checked: Mutex<HashSet<String>>,
@@ -1277,6 +1332,14 @@ struct ResolveState {
     renames: Vec<PartRename>,
 }
 
+/// Where a substitution lands, for its budget check: the depth of the
+/// node it replaces, what has been spent, and the mount chain to report.
+struct Fit<'a> {
+    depth: usize,
+    spent: &'a Spent,
+    chain: &'a [(String, String)],
+}
+
 #[derive(Clone)]
 struct ResolvedComponent {
     layout: LayoutDef,
@@ -1290,6 +1353,9 @@ struct ResolvedComponent {
     /// The slot its layout's `slot: <name>` child mount names, if it has
     /// one. The only slot a call site fills with children instead of a prop.
     child_mount: Option<String>,
+    /// The distinct components its layout mounts. Loading it loaded their
+    /// interfaces, so the binding walk counts them as soon as it loads it.
+    mounts: Vec<(String, String)>,
 }
 
 impl LayoutPackageResolver {
@@ -1300,6 +1366,7 @@ impl LayoutPackageResolver {
             failed: Mutex::new(HashMap::new()),
             interfaces: Mutex::new(HashMap::new()),
             located: Mutex::new(HashMap::new()),
+            manifests: Mutex::new(HashMap::new()),
             checked: Mutex::new(HashSet::new()),
             consumer: None,
             budget: ResolveBudget::DEFAULT,
@@ -1485,18 +1552,49 @@ impl LayoutPackageResolver {
             }
             visiting.push((pkg.clone(), comp.clone()));
             pushed += 1;
+            // Every pass of this loop inlines one more component at this one
+            // node, so the loop is where the mount chain grows without the
+            // depth growing (an alias, or content forwarded as children).
+            state.spent.chain(&state.visiting)?;
             state.spent.component(&pkg, &comp, &state.visiting)?;
-            let resolved = self.resolve_component(&pkg, &comp)?;
+            let resolved = self
+                .resolve_component(&pkg, &comp)
+                .map_err(|error| with_mount_chain(error, &state.visiting))?;
             let mount = {
                 let count = state.mounts.entry((pkg.clone(), comp.clone())).or_insert(0);
                 *count += 1;
                 *count
             };
-            self.substitute(node, resolved, &pkg, &comp, mount, &mut state.renames)?;
+            let fit = Fit {
+                depth,
+                spent: &state.spent,
+                chain: &state.visiting,
+            };
+            self.substitute(node, resolved, &pkg, &comp, mount, &mut state.renames, fit)?;
         }
         Ok(pushed)
     }
 
+    /// Replace the `pkg::comp` call site `target` with `resolved`'s layout.
+    ///
+    /// **The budget is checked here, before the splice.** When `target`'s
+    /// replacement is itself a call site, [`Self::inline_at`] loops at the
+    /// same node, and each pass carries everything built so far into the
+    /// next component as children:
+    ///
+    /// ```text
+    /// layout C0 { C1 { Column { slot: children } } }    pass 1: C1 { Column }
+    /// layout C1 { C2 { Column { slot: children } } }    pass 2: C2 { Column { Column } }
+    /// …                                                 pass k: k columns, one node
+    /// ```
+    ///
+    /// The walk counts that node once and reaches the carried children only
+    /// after the loop, so without this check a chain of 60 such components
+    /// carried 3,600 levels (#22272 review), deep enough that the recursive
+    /// visitors below and dropping the tree overflowed the stack. `fit`
+    /// refuses a pass whose result could not fit, measured on the folded
+    /// layout, before the carried children are spliced into it.
+    #[allow(clippy::too_many_arguments)]
     fn substitute(
         &self,
         target: &mut LayoutNode,
@@ -1505,6 +1603,7 @@ impl LayoutPackageResolver {
         comp: &str,
         mount: usize,
         renames: &mut Vec<PartRename>,
+        fit: Fit<'_>,
     ) -> Result<(), LayoutResolveError> {
         let call_props = std::mem::take(&mut target.props);
         let consumer_part = target.part_name.take();
@@ -1538,7 +1637,7 @@ impl LayoutPackageResolver {
         for child in &call_children {
             names_in_tree(child, &mut children_names);
         }
-        self.rename_capturing_binders(target, pkg, &bindings, &children_names)?;
+        self.rename_capturing_binders(target, pkg, comp, &bindings, &children_names)?;
         rewrite_bindings(target, &bindings, &one_of, &HashSet::new());
         fold_constant_expressions(target);
         fold_constant_conditionals(target);
@@ -1572,6 +1671,10 @@ impl LayoutPackageResolver {
                 visit_nodes_mut(child, &mut rename);
             }
         }
+
+        let (height, nodes) =
+            Shape::of(&target.children, true).with_carried(Shape::of(&call_children, false));
+        fit.spent.room(fit.depth, height, nodes, fit.chain)?;
 
         let child_count = call_children.len();
         let accepted = splice_default_children(target, call_children);
@@ -1661,40 +1764,59 @@ impl LayoutPackageResolver {
         let slots = self
             .component_paths(pkg, comp)
             .ok()
-            .and_then(|(mil_path, _)| std::fs::read_to_string(mil_path).ok())
+            .and_then(|(mil_path, _)| read_bounded(&mil_path, MAX_SOURCE_BYTES).ok())
             .and_then(|mil| mosmodel_compiler::compile(&mil).ok())
             .map(|model| model.component.slots);
         self.interfaces.lock().unwrap().insert(key, slots.clone());
         slots
     }
 
-    /// The interfaces of every component `root` mounts, for
-    /// `check_callee_scope`.
+    /// The interfaces of every component `root` (the layout of `pkg::comp`)
+    /// mounts, for `check_callee_scope`.
+    ///
+    /// Each one is a load (manifest, `.mil`, compile) that happens before
+    /// the walks reach those call sites and spend the budget on them, so the
+    /// distinct targets are counted first: a layout that mounts more of them
+    /// than `max_components` is refused before any is loaded. The walks
+    /// would refuse it anyway, since each target is a call site they count;
+    /// 4,000 of them took 17 s to reach that refusal (#22272 review).
     fn nested_interfaces(
         &self,
         pkg: &str,
+        comp: &str,
         root: &LayoutNode,
     ) -> Result<NestedInterfaces, LayoutResolveError> {
         let mut nested = NestedInterfaces {
             pkg: pkg.to_string(),
             exports: self.package_exports(pkg)?,
             slots: HashMap::new(),
+            mounted: Vec::new(),
         };
         let mut targets = Vec::new();
+        let mut distinct = HashSet::new();
         let mut collect = |node: &LayoutNode| {
             if let Some(target) = nested.target(node) {
-                targets.push(target);
+                if distinct.insert(target.clone()) {
+                    targets.push(target);
+                }
             }
         };
         visit_nodes(root, &mut collect);
-        for target in targets {
-            if let std::collections::hash_map::Entry::Vacant(entry) = nested.slots.entry(target) {
-                let (pkg, comp) = entry.key();
-                if let Some(slots) = self.interface_slots(pkg, comp) {
-                    entry.insert(slots);
-                }
+        let max = self.budget.max_components;
+        if targets.len() > max {
+            return Err(Spent::exceeded(
+                BudgetLimit::Components,
+                max,
+                &[(pkg.to_string(), comp.to_string())],
+            ));
+        }
+        for target in &targets {
+            let (pkg, comp) = target;
+            if let Some(slots) = self.interface_slots(pkg, comp) {
+                nested.slots.insert(target.clone(), slots);
             }
         }
+        nested.mounted = targets;
         Ok(nested)
     }
 
@@ -1710,6 +1832,7 @@ impl LayoutPackageResolver {
         &self,
         root: &mut LayoutNode,
         pkg: &str,
+        comp: &str,
         bindings: &HashMap<String, LayoutPropValue>,
         children_names: &HashSet<String>,
     ) -> Result<(), LayoutResolveError> {
@@ -1717,7 +1840,7 @@ impl LayoutPackageResolver {
         if !any_capture(root, &no_loops, bindings, children_names) {
             return Ok(());
         }
-        let nested = self.nested_interfaces(pkg, root)?;
+        let nested = self.nested_interfaces(pkg, comp, root)?;
         let mut taken = HashSet::new();
         names_in_tree(root, &mut taken);
         for value in bindings.values() {
@@ -1766,7 +1889,7 @@ impl LayoutPackageResolver {
         // three are checked here, once per component, before the layout is
         // ever inlined.
         let child_mount = find_child_mount(&layout_out.def.root);
-        let nested = self.nested_interfaces(pkg, &layout_out.def.root)?;
+        let nested = self.nested_interfaces(pkg, comp, &layout_out.def.root)?;
         let (scope_errors, omitted) = check_callee_scope(
             pkg,
             comp,
@@ -1790,6 +1913,7 @@ impl LayoutPackageResolver {
                 .map(|emit| emit.name.clone())
                 .collect(),
             child_mount,
+            mounts: nested.mounted,
         };
         Ok(resolved)
     }
@@ -1937,13 +2061,48 @@ impl LayoutPackageResolver {
             return Some(None);
         };
         self.check_declared(&pkg, &comp, scope, path, walk);
-        let resolved = match self.resolve_component(&pkg, &comp) {
+        // Spend before loading: the mount chain this call site extends, and
+        // the component, which counts even when its load fails, so a layout
+        // naming thousands of missing components cannot buy thousands of
+        // package scans. `walk.chain` holds `pkg::comp` from here on, and is
+        // popped again unless this returns its layout to descend into.
+        walk.chain.push((pkg.clone(), comp.clone()));
+        let spend = walk
+            .spent
+            .chain(&walk.chain)
+            .and_then(|()| walk.spent.component(&pkg, &comp, &walk.chain));
+        let resolved = spend.and_then(|()| {
+            self.resolve_component(&pkg, &comp)
+                .map_err(|error| with_mount_chain(error, &walk.chain))
+        });
+        let resolved = match resolved {
             Ok(resolved) => resolved,
+            Err(error @ LayoutResolveError::BudgetExceeded(_)) => {
+                walk.fatal = Some(error);
+                walk.chain.pop();
+                path.pop();
+                return None;
+            }
             Err(error) => {
+                walk.chain.pop();
                 walk.push_load(error, &pkg, &comp);
                 return Some(None);
             }
         };
+        // Loading `comp` loaded the interface of every component it mounts,
+        // so they are counted now, not when the walk reaches them. Otherwise
+        // each of `max_components` loads could load `max_components`
+        // interfaces before the count caught up: a million file reads. The
+        // walk visits every call site of a layout it loads, so these would
+        // all be counted anyway; this only refuses before the cost.
+        for (mounted_pkg, mounted_comp) in &resolved.mounts {
+            if let Err(error) = walk.spent.component(mounted_pkg, mounted_comp, &walk.chain) {
+                walk.fatal = Some(error);
+                walk.chain.pop();
+                path.pop();
+                return None;
+            }
+        }
         let missing = missing_required_slots(
             &resolved.slots,
             resolved.child_mount.as_deref(),
@@ -1964,11 +2123,6 @@ impl LayoutPackageResolver {
         // time. The set also ends the walk on a cycle, which substitution
         // then reports.
         if !walk.checked.insert((pkg.clone(), comp.clone())) {
-            return Some(None);
-        }
-        walk.chain.push((pkg.clone(), comp.clone()));
-        if let Err(error) = walk.spent.component(&pkg, &comp, &walk.chain) {
-            walk.fatal = Some(error);
             walk.chain.pop();
             return Some(None);
         }
@@ -2006,7 +2160,7 @@ impl LayoutPackageResolver {
             .locate_package(pkg)
             .and_then(|root| self.read_manifest(pkg, &root))
             .ok()
-            .map(|manifest| manifest.package.version);
+            .map(|manifest| manifest.package.version.clone());
         walk.push(LayoutResolveError::UndeclaredPackageReference(Box::new(
             UndeclaredPackageReference {
                 consumer: scope.consumer.clone(),
@@ -2061,7 +2215,7 @@ impl LayoutPackageResolver {
             DeclaredDependencies::from_manifest(&manifest, &pkg_root.join("mosaic-package.toml"));
         Some(CallScope {
             consumer: format!("pkg::{pkg}::{comp}"),
-            local_package: Some((pkg.to_string(), manifest.components.exports)),
+            local_package: Some((pkg.to_string(), manifest.components.exports.clone())),
             declared: Some(declared),
         })
     }
@@ -2069,7 +2223,7 @@ impl LayoutPackageResolver {
     fn package_exports(&self, pkg: &str) -> Result<Vec<String>, LayoutResolveError> {
         let pkg_root = self.locate_package(pkg)?;
         let manifest = self.read_manifest(pkg, &pkg_root)?;
-        Ok(manifest.components.exports)
+        Ok(manifest.components.exports.clone())
     }
 
     fn locate_package(&self, pkg: &str) -> Result<PathBuf, LayoutResolveError> {
@@ -2085,6 +2239,9 @@ impl LayoutPackageResolver {
     }
 
     fn scan_for_package(&self, pkg: &str) -> Result<PathBuf, LayoutResolveError> {
+        // A manifest refused unread (too large, not a file) might have been
+        // the one wanted; if nothing else matches, say so, not "not found".
+        let mut oversized = None;
         for search_root in &self.search_paths {
             let candidate_dirs = match std::fs::read_dir(search_root) {
                 Ok(it) => it,
@@ -2096,38 +2253,146 @@ impl LayoutPackageResolver {
                 if !manifest_path.exists() {
                     continue;
                 }
-                if let Ok(src) = std::fs::read_to_string(&manifest_path) {
-                    if let Ok(m) = mosaic_package_manifest::parse(&src) {
-                        if m.package.name == pkg {
-                            return Ok(candidate);
-                        }
+                match self.manifest_at(&manifest_path) {
+                    Ok(manifest) if manifest.package.name == pkg => return Ok(candidate),
+                    Err(ManifestFailure::Refused(detail)) if oversized.is_none() => {
+                        oversized = Some((manifest_path, detail));
                     }
+                    _ => {}
                 }
             }
         }
-        Err(LayoutResolveError::PackageNotFound {
-            package: pkg.to_string(),
-        })
+        match oversized {
+            Some((path, detail)) => Err(LayoutResolveError::IoError {
+                package: pkg.to_string(),
+                component: String::new(),
+                path,
+                detail: format!("{detail}; no other package on the search path is `{pkg}`"),
+            }),
+            None => Err(LayoutResolveError::PackageNotFound {
+                package: pkg.to_string(),
+            }),
+        }
     }
 
+    /// The manifest at `pkg_root`, which `pkg` was found in.
     fn read_manifest(
         &self,
         pkg: &str,
         pkg_root: &Path,
-    ) -> Result<MosaicPackage, LayoutResolveError> {
+    ) -> Result<Arc<MosaicPackage>, LayoutResolveError> {
         let manifest_path = pkg_root.join("mosaic-package.toml");
-        let src =
-            std::fs::read_to_string(&manifest_path).map_err(|e| LayoutResolveError::IoError {
-                package: pkg.to_string(),
-                component: String::new(),
-                path: manifest_path.clone(),
-                detail: e.to_string(),
-            })?;
-        mosaic_package_manifest::parse(&src).map_err(|e| LayoutResolveError::ManifestParseError {
-            package: pkg.to_string(),
-            path: manifest_path,
-            detail: format!("{e:?}"),
-        })
+        self.manifest_at(&manifest_path)
+            .map_err(|failure| match failure {
+                ManifestFailure::Io(detail) | ManifestFailure::Refused(detail) => {
+                    LayoutResolveError::IoError {
+                        package: pkg.to_string(),
+                        component: String::new(),
+                        path: manifest_path,
+                        detail,
+                    }
+                }
+                ManifestFailure::Parse(detail) => LayoutResolveError::ManifestParseError {
+                    package: pkg.to_string(),
+                    path: manifest_path,
+                    detail,
+                },
+            })
+    }
+
+    /// The manifest at `manifest_path`, read and parsed at most once per
+    /// resolver. Before this cache every mount re-read its package's
+    /// manifest (for the package's exports): a manifest with a 1 MB
+    /// description made one resolution take over 120 s (#22272 review).
+    fn manifest_at(&self, manifest_path: &Path) -> Result<Arc<MosaicPackage>, ManifestFailure> {
+        if let Some(known) = self.manifests.lock().unwrap().get(manifest_path) {
+            return known.clone();
+        }
+        let parsed = match read_bounded(manifest_path, MAX_MANIFEST_BYTES) {
+            Ok(src) => mosaic_package_manifest::parse(&src)
+                .map(Arc::new)
+                .map_err(|e| ManifestFailure::Parse(format!("{e:?}"))),
+            Err(Unread::Refused(detail)) => Err(ManifestFailure::Refused(detail)),
+            Err(Unread::Io(e)) => Err(ManifestFailure::Io(e.to_string())),
+        };
+        self.manifests
+            .lock()
+            .unwrap()
+            .insert(manifest_path.to_path_buf(), parsed.clone());
+        parsed
+    }
+}
+
+/// Why a manifest could not be used, independent of which package was
+/// being looked for (the cache serves every lookup).
+#[derive(Debug, Clone)]
+enum ManifestFailure {
+    Io(String),
+    /// Not a regular file, or over [`MAX_MANIFEST_BYTES`].
+    Refused(String),
+    Parse(String),
+}
+
+/// The largest `mosaic-package.toml` read: 256 KiB. The largest in the
+/// repository is 2.6 KB (measured 2026-12-21).
+pub const MAX_MANIFEST_BYTES: u64 = 256 * 1024;
+
+/// The largest component source (`.mil`, `.mll`) read: 1 MiB. The largest
+/// in the repository is 40 KB (measured 2026-12-21).
+pub const MAX_SOURCE_BYTES: u64 = 1024 * 1024;
+
+/// Why [`read_bounded`] read nothing.
+enum Unread {
+    /// Not a regular file, or more than the limit: the detail says which.
+    Refused(String),
+    Io(std::io::Error),
+}
+
+/// The UTF-8 text of `path`, if it is a regular file of at most `max`
+/// bytes. At most `max + 1` bytes are ever read, so a huge or endless file
+/// (a device, `/dev/zero` behind a link) costs no more than a legal one;
+/// a FIFO is refused before it is opened, since opening one blocks.
+fn read_bounded(path: &Path, max: u64) -> Result<String, Unread> {
+    use std::io::Read;
+    let metadata = std::fs::metadata(path).map_err(Unread::Io)?;
+    if !metadata.is_file() {
+        return Err(Unread::Refused(format!(
+            "{} is not a regular file",
+            path.display()
+        )));
+    }
+    let too_large = || {
+        Unread::Refused(format!(
+            "{} is larger than the {max}-byte limit for this kind of file",
+            path.display()
+        ))
+    };
+    if metadata.len() > max {
+        return Err(too_large());
+    }
+    let mut bytes = Vec::new();
+    std::fs::File::open(path)
+        .and_then(|file| file.take(max + 1).read_to_end(&mut bytes))
+        .map_err(Unread::Io)?;
+    if bytes.len() as u64 > max {
+        return Err(too_large());
+    }
+    String::from_utf8(bytes)
+        .map_err(|e| Unread::Io(std::io::Error::new(std::io::ErrorKind::InvalidData, e)))
+}
+
+/// `error` with its mount chain replaced by `chain`, when it is a budget
+/// failure. A component's load can fail its budget (too many distinct
+/// mounts) but knows only itself; the walk that asked knows how it got
+/// there. The failure is cached per component, so the chain is the asking
+/// walk's to fill in, each time.
+fn with_mount_chain(error: LayoutResolveError, chain: &[(String, String)]) -> LayoutResolveError {
+    match error {
+        LayoutResolveError::BudgetExceeded(mut exceeded) => {
+            exceeded.mount_chain = chain.to_vec();
+            LayoutResolveError::BudgetExceeded(exceeded)
+        }
+        other => other,
     }
 }
 
@@ -2150,6 +2415,76 @@ fn visit_nodes_mut(node: &mut LayoutNode, f: &mut impl FnMut(&mut LayoutNode)) {
     f(node);
     for child in &mut node.children {
         visit_nodes_mut(child, f);
+    }
+}
+
+/// The size of a forest: the children of one node.
+///
+/// `height` counts levels below that node (a leaf child is 1); `mount` is
+/// the level of the child mount [`splice_default_children`] would replace,
+/// the first in pre-order, which is then counted in neither `height` nor
+/// `nodes`, because the splice removes it.
+///
+/// ```text
+/// Column              forest of Column's children, skipping the mount:
+///   Text                height 2, nodes 3, mount Some(2)
+///   Box
+///     Text
+///     slot: children   ← level 2
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct Shape {
+    height: usize,
+    nodes: usize,
+    mount: Option<usize>,
+}
+
+impl Shape {
+    /// Measure `children`, iteratively: a forest handed here may be deeper
+    /// than the stack allows a recursive walk to go. With `skip_mount`, the
+    /// first child mount is located and left out (a callee's own layout);
+    /// without, every node counts (the children a call site passes).
+    fn of(children: &[LayoutNode], skip_mount: bool) -> Self {
+        let mut shape = Shape {
+            height: 0,
+            nodes: 0,
+            mount: None,
+        };
+        // Reversed, so the stack pops in pre-order, the order the splice
+        // searches in.
+        let mut stack: Vec<(&LayoutNode, usize)> = children.iter().rev().map(|c| (c, 1)).collect();
+        while let Some((node, level)) = stack.pop() {
+            if skip_mount && shape.mount.is_none() && node.is_child_slot_mount() {
+                shape.mount = Some(level);
+                continue;
+            }
+            shape.nodes += 1;
+            shape.height = shape.height.max(level);
+            stack.extend(node.children.iter().rev().map(|c| (c, level + 1)));
+        }
+        shape
+    }
+
+    /// The forest a substitution leaves below its node: the callee's own
+    /// children (`self`, measured with `skip_mount`) with the call site's
+    /// `carried` children spliced in at the mount.
+    ///
+    /// ```text
+    /// height = max(callee height, mount level − 1 + carried height)
+    /// nodes  = callee nodes + carried nodes
+    /// ```
+    ///
+    /// Without a mount the carried children go nowhere (the substitution
+    /// then fails with `InlineChildrenNotAccepted`), so the callee's own
+    /// forest is all that is certain.
+    fn with_carried(self, carried: Shape) -> (usize, usize) {
+        match self.mount {
+            Some(level) if carried.nodes > 0 => (
+                self.height.max(level - 1 + carried.height),
+                self.nodes + carried.nodes,
+            ),
+            _ => (self.height, self.nodes),
+        }
     }
 }
 
@@ -2177,21 +2512,25 @@ fn splice_default_children_inner(
     false
 }
 
+/// A component's `.mil` or `.mll`, at most [`MAX_SOURCE_BYTES`] of it.
 fn read_component_source(pkg: &str, comp: &str, path: &Path) -> Result<String, LayoutResolveError> {
-    std::fs::read_to_string(path).map_err(|e| {
-        if e.kind() == std::io::ErrorKind::NotFound {
-            LayoutResolveError::ComponentSourceMissing {
-                package: pkg.to_string(),
-                component: comp.to_string(),
-                file: path.to_path_buf(),
+    read_bounded(path, MAX_SOURCE_BYTES).map_err(|unread| {
+        let detail = match unread {
+            Unread::Io(e) if e.kind() == std::io::ErrorKind::NotFound => {
+                return LayoutResolveError::ComponentSourceMissing {
+                    package: pkg.to_string(),
+                    component: comp.to_string(),
+                    file: path.to_path_buf(),
+                };
             }
-        } else {
-            LayoutResolveError::IoError {
-                package: pkg.to_string(),
-                component: comp.to_string(),
-                path: path.to_path_buf(),
-                detail: e.to_string(),
-            }
+            Unread::Io(e) => e.to_string(),
+            Unread::Refused(detail) => detail,
+        };
+        LayoutResolveError::IoError {
+            package: pkg.to_string(),
+            component: comp.to_string(),
+            path: path.to_path_buf(),
+            detail,
         }
     })
 }
@@ -3518,6 +3857,9 @@ struct NestedInterfaces {
     pkg: String,
     exports: Vec<String>,
     slots: HashMap<(String, String), Vec<mosmodel_compiler::SlotDecl>>,
+    /// Every distinct component the layout mounts, in pre-order, whether
+    /// or not its interface loaded.
+    mounted: Vec<(String, String)>,
 }
 
 impl NestedInterfaces {
