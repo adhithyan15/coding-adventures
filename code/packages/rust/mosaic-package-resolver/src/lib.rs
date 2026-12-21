@@ -108,7 +108,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use mosaic_package_manifest::{MosaicPackage, Version, VersionReq};
 use moslayout_compiler::{LayoutDef, LayoutNode, LayoutProp, LayoutPropValue};
@@ -1415,10 +1415,11 @@ pub struct LayoutPackageResolver {
     failed: Mutex<HashMap<(String, String), LayoutResolveError>>,
     /// Interfaces (`.mil` slots) loaded for `check_callee_scope`.
     interfaces: Mutex<HashMap<(String, String), Option<Interface>>>,
-    /// Package name → the directory `locate_package` found it in. Every
-    /// lookup otherwise re-scans and re-parses every manifest on the search
-    /// path, and version checks add one lookup per declared dependency.
-    located: Mutex<HashMap<String, PathBuf>>,
+    /// Every package on the search path, by name, read on the first lookup.
+    /// A miss is a lookup too: before, each one rescanned the whole path,
+    /// and each declared dependency is a lookup (#22355). The path is read
+    /// once per resolver, so one build sees one consistent set of packages.
+    index: OnceLock<SearchIndex>,
     /// Every manifest read so far, by path: parsed once per resolver, not
     /// once per mount. Failures are kept too, so a broken manifest on the
     /// search path is read once however many lookups pass it.
@@ -1502,6 +1503,18 @@ struct ResolveState {
     renames: Vec<PartRename>,
 }
 
+/// The packages on a resolver's search path (see
+/// [`LayoutPackageResolver::scan_search_path`]).
+#[derive(Default)]
+struct SearchIndex {
+    /// Package name → its directory: the first to declare the name, in
+    /// search-path order.
+    by_name: HashMap<String, PathBuf>,
+    /// The first manifest refused unread, and why: it might have been the
+    /// package a failed lookup wanted.
+    refused: Option<(PathBuf, String)>,
+}
+
 /// A package's `[components].exports`, as a set shared by every lookup.
 type Exports = Arc<HashSet<String>>;
 
@@ -1539,7 +1552,7 @@ impl LayoutPackageResolver {
             cache: Mutex::new(HashMap::new()),
             failed: Mutex::new(HashMap::new()),
             interfaces: Mutex::new(HashMap::new()),
-            located: Mutex::new(HashMap::new()),
+            index: OnceLock::new(),
             manifests: Mutex::new(HashMap::new()),
             exports: Mutex::new(HashMap::new()),
             checked: Mutex::new(HashSet::new()),
@@ -2437,47 +2450,22 @@ impl LayoutPackageResolver {
         Ok(exports)
     }
 
+    /// Where package `pkg` is: a lookup in the search index, which is built
+    /// on the first call. A miss costs a lookup too, so a manifest declaring
+    /// 15,000 missing dependencies no longer rescans the path 15,000 times
+    /// (#22355).
     fn locate_package(&self, pkg: &str) -> Result<PathBuf, LayoutResolveError> {
-        if let Some(found) = self.located.lock().unwrap().get(pkg) {
+        let index = self.index.get_or_init(|| self.scan_search_path());
+        if let Some(found) = index.by_name.get(pkg) {
             return Ok(found.clone());
         }
-        let found = self.scan_for_package(pkg)?;
-        self.located
-            .lock()
-            .unwrap()
-            .insert(pkg.to_string(), found.clone());
-        Ok(found)
-    }
-
-    fn scan_for_package(&self, pkg: &str) -> Result<PathBuf, LayoutResolveError> {
         // A manifest refused unread (too large, not a file) might have been
         // the one wanted; if nothing else matches, say so, not "not found".
-        let mut oversized = None;
-        for search_root in &self.search_paths {
-            let candidate_dirs = match std::fs::read_dir(search_root) {
-                Ok(it) => it,
-                Err(_) => continue,
-            };
-            for entry in candidate_dirs.flatten() {
-                let candidate = entry.path();
-                let manifest_path = candidate.join("mosaic-package.toml");
-                if !manifest_path.exists() {
-                    continue;
-                }
-                match self.manifest_at(&manifest_path) {
-                    Ok(manifest) if manifest.package.name == pkg => return Ok(candidate),
-                    Err(ManifestFailure::Refused(detail)) if oversized.is_none() => {
-                        oversized = Some((manifest_path, detail));
-                    }
-                    _ => {}
-                }
-            }
-        }
-        match oversized {
+        match &index.refused {
             Some((path, detail)) => Err(LayoutResolveError::IoError {
                 package: pkg.to_string(),
                 component: String::new(),
-                path,
+                path: path.clone(),
                 detail: bounded_detail(format!(
                     "{detail}; no other package on the search path is `{pkg}`"
                 )),
@@ -2486,6 +2474,42 @@ impl LayoutPackageResolver {
                 package: pkg.to_string(),
             }),
         }
+    }
+
+    /// Read every manifest on the search path, once, into a [`SearchIndex`].
+    ///
+    /// Each search root is listed and each entry holding a
+    /// `mosaic-package.toml` is parsed (through the manifest cache). The
+    /// first directory to declare a name, in search-path order, owns it, as
+    /// the per-lookup scan did. Entries whose manifest fails to parse
+    /// declare no name; the first refused unread is kept for the error.
+    fn scan_search_path(&self) -> SearchIndex {
+        let mut index = SearchIndex::default();
+        for search_root in &self.search_paths {
+            let Ok(entries) = std::fs::read_dir(search_root) else {
+                continue;
+            };
+            for entry in entries.flatten() {
+                let candidate = entry.path();
+                let manifest_path = candidate.join("mosaic-package.toml");
+                if !manifest_path.exists() {
+                    continue;
+                }
+                match self.manifest_at(&manifest_path) {
+                    Ok(manifest) => {
+                        index
+                            .by_name
+                            .entry(manifest.package.name.clone())
+                            .or_insert(candidate);
+                    }
+                    Err(ManifestFailure::Refused(detail)) if index.refused.is_none() => {
+                        index.refused = Some((manifest_path, detail));
+                    }
+                    Err(_) => {}
+                }
+            }
+        }
+        index
     }
 
     /// The manifest at `pkg_root`, which `pkg` was found in.

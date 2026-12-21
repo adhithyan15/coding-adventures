@@ -284,10 +284,14 @@ their slot ten times in one expression built 152 MB in a seven-node tree
   wrote it. Backends parse expressions recursively; the XAML one
   overflowed 1 MB between 800 and 1,600 levels.
 
-Bookkeeping is bounded as well: each package's exports are read into a
-shared set once per resolver, so a manifest listing 20,000 names costs
-a lookup per check, not a copy and a scan per mount (#22353,
-`tests/exports.rs`).
+Bookkeeping is bounded as well:
+- each package's exports are read into a shared set once per resolver,
+  so a manifest listing 20,000 names costs a lookup per check, not a copy
+  and a scan per mount (#22353, `tests/exports.rs`);
+- the search path is read once per resolver into a name → directory
+  index, so a missing package is a lookup, not a rescan of the path
+  (#22355, `tests/search_index.rs`). A package added during a resolver's
+  lifetime is seen by the next resolver.
 
 Errors are bounded and safe to log (#22354, `tests/error_bounds.rs`).
 An error keeps at most 8 of a package's exports plus a count, and at
