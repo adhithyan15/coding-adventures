@@ -1092,11 +1092,13 @@ class GrammarParser:
             ast = parser.parse()   # the guess REGEX "/ b /" is read as SLASH
 
         ``lexer`` must be at the start of its input and used by nothing
-        else. With no relex rules the parse gives exactly what
-        ``GrammarParser(lexer.tokenize(), grammar)`` gives, tree and errors
-        alike, wherever the input lexes. Where the lexer finds text it cannot
-        lex, the parse fails only if it needs that text, and never succeeds
-        on the end the lexer reports after it.
+        else; both are checked here, and the lexer is claimed for good, so
+        a lexer left part-way by an earlier parse can never make this one
+        succeed on the rest of its input. With no relex rules the parse
+        gives exactly what ``GrammarParser(lexer.tokenize(), grammar)``
+        gives, tree and errors alike, wherever the input lexes. Where the
+        lexer finds text it cannot lex, the parse fails only if it needs
+        that text, and never succeeds on the end the lexer reports after it.
 
         The parser is single-use (a second ``parse()`` raises
         ``LazyParserReusedError``) and refuses pre-parse hooks
@@ -1109,6 +1111,10 @@ class GrammarParser:
                 never have produced (a hand-built grammar must not get past
                 what a .grammar file cannot), or more than
                 ``MAX_RELEX_PAIRS`` (target, from) pairs.
+            LexerInUseError: ``lexer`` is not at offset 0, or another lazy
+                parser (or token source) already claimed it. A
+                ``ValueError`` too.
+            TokenSourceError: The lexer failed while its offset was read.
         """
         alts, relexable = _compile_relex(grammar.relex)
         parser = cls([], grammar)

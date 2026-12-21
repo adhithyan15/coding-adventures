@@ -121,7 +121,11 @@ How it stays correct:
 
 The lexer is injected: anything with `snapshot()`, `restore(state)`,
 `next_token(mode=None)` and an `offset` property works (`ResumableLexer`);
-`lexer.GrammarLexer` is one. A lazy parser is single-use
+`lexer.GrammarLexer` is one. It must be fresh: `with_lexer` refuses a lexer
+that is not at offset 0, or that another lazy parser has already claimed
+(`LexerInUseError`, a `ValueError`), so a lexer left part-way by a failed
+parse can never make a second parse succeed on the rest of the input. Build
+a new lexer for each lazy parse. A lazy parser is single-use
 (`LazyParserReusedError`), refuses pre-parse hooks, which need the whole
 token list (`LazyPreParseHooksError`), and runs post-parse hooks as usual. A
 lexer that raises or breaks the contract ends the parse with

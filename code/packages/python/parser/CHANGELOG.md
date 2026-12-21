@@ -84,11 +84,24 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   as `token_has_type` because `TokenType` is a plain `Enum` with no aliases
   (a test pins it). Hand-built grammars are held to grammar-tools' new
   `MAX_RELEX_PAIRS` (4096 (target, from) pairs; `ValueError`).
+- **A lazy parser needs a fresh lexer.** `with_lexer` accepted a lexer
+  part-way through its input, so after a first lazy parse of
+  `"evil admin 42 ok"` failed, a second parser over the same lexer accepted
+  `42 ok`. `LexerTokenSource` now requires `lexer.offset == 0` and claims
+  the lexer for the life of the lexer object; a lexer not at the start, or
+  already claimed by another source, is refused at construction with the
+  new `LexerInUseError` (a `ValueError`, exported). The claim is kept in a
+  weak, identity-keyed table rather than written onto the lexer, so the
+  source never mutates an object it was lent; the offset is checked first,
+  so a refused lexer stays unclaimed. A lexer must therefore support weak
+  references (every ordinary class does).
 - Tests: `tests/test_relex_hardening.py`. The cost tests count comparisons
   with a counting `str` subclass as the token type, rather than timing:
   the same handful with 1 kind and with 4096, where a scan made at least
-  one per kind. Negative controls (each guard broken in turn, the
+  one per kind. 15 negative controls (each guard broken in turn, the
   original file restored by sha256) each fail at least one test.
+- Two existing tests now give their scripted lexer an offset of 0 for the
+  construction check before the bad offsets they exercise.
 
 ### Notes
 - Unlike the Go port, this engine runs a growth attempt after every

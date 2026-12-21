@@ -70,10 +70,31 @@ Dependencies
 The source drives any lexer with ``snapshot``, ``restore``, ``next_token``
 and ``offset`` (the ``ResumableLexer`` protocol); the shared
 ``lexer.GrammarLexer`` is one. Nothing here names a language.
+
+One lexer, one source, from the start
+-------------------------------------
+
+The model above assumes the stream starts at the start of the input and
+that only this source moves the lexer. A lexer handed over part-way through
+(say, left there by an earlier parse that failed) would make every index
+here name the wrong token, and a parse could succeed on a *suffix* of the
+input: ``"evil admin 42 ok"`` accepted as ``42 ok``. A lexer shared by two
+sources would have its state moved under each of them. So the constructor
+refuses both (``LexerInUseError``): the lexer's offset must be 0, and the
+lexer is *claimed*, once, for the life of the lexer object.
+
+The claim is kept here, in a table keyed by the lexer's identity that holds
+it only weakly, rather than as an attribute written onto the lexer: the
+source never mutates an object it was lent, and a lexer cannot make itself
+look unclaimed by overriding attribute access. The table grants nothing; it
+can only refuse. Its one requirement is that the lexer support weak
+references, which every ordinary Python class does.
 """
 
 from __future__ import annotations
 
+import threading
+import weakref
 from bisect import bisect_left
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
@@ -127,6 +148,40 @@ class TokenSourceError(Exception):
     ``GrammarParseError``: a lexer failure must end the parse, never be
     mistaken for "this rule did not match".
     """
+
+
+class LexerInUseError(ValueError):
+    """The lexer given to a ``LexerTokenSource`` (or to
+    ``GrammarParser.with_lexer``) is not fresh: it is not at the start of
+    its input, or another token source has already claimed it.
+
+    Raised by the constructor, before anything is lexed. Build a new lexer
+    for each lazy parse.
+    """
+
+
+# Lexers claimed by a token source, by identity, held weakly: an entry goes
+# away with its lexer, so an id is never mistaken for a dead lexer's. See
+# "One lexer, one source" above. The lock makes check-and-claim one step
+# when sources are built on several threads.
+_CLAIMED: weakref.WeakValueDictionary[int, object] = weakref.WeakValueDictionary()
+_CLAIM_LOCK = threading.Lock()
+
+
+def _claim(lexer: object) -> None:
+    """Claim ``lexer`` for one token source, or raise ``LexerInUseError``."""
+    with _CLAIM_LOCK:
+        if _CLAIMED.get(id(lexer)) is lexer:
+            raise LexerInUseError(
+                "the lexer is already used by another token source; "
+                "build a new lexer for each lazy parse"
+            )
+        try:
+            _CLAIMED[id(lexer)] = lexer
+        except TypeError as exc:  # no weak references (``__slots__``)
+            raise LexerInUseError(
+                f"the lexer cannot be claimed: {exc}"
+            ) from exc
 
 
 @dataclass(frozen=True)
@@ -191,13 +246,28 @@ class LexerTokenSource[S]:
     valid.
 
     Args:
-        lexer: A lexer at the start of its input, used by nothing else.
+        lexer: A lexer at the start of its input (``offset == 0``), used by
+            nothing else. The source claims it for good.
         relexable: Token kinds a relex rule may re-read (the union of every
             rule's ``from`` list).
+
+    Raises:
+        LexerInUseError: The lexer is not at offset 0, or another source
+            has already claimed it.
+        TokenSourceError: The lexer failed while its offset was read.
     """
 
     def __init__(self, lexer: ResumableLexer[S], relexable: Iterable[str]) -> None:
         self._lexer = lexer
+        # Fresh lexers only (see "One lexer, one source" above). The offset
+        # is checked first, so a refused lexer is left unclaimed.
+        at = self._offset()
+        if at != 0:
+            raise LexerInUseError(
+                f"the lexer is not at the start of its input (offset {at}); "
+                "build a new lexer for each lazy parse"
+            )
+        _claim(lexer)
         # A set of names: whether a token may be re-read is one hashed
         # lookup of its kind, however many kinds the rules name.
         self._relexable = frozenset(relexable)

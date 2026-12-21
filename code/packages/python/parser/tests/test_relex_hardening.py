@@ -1,7 +1,7 @@
-"""F12 hardening: what a hostile grammar cannot do.
-=================================================
+"""F12 hardening: what a hostile grammar or a misused lexer cannot do.
+=================================================================
 
-A finding of the security review of the Python port, pinned here.
+Two findings of the security review of the Python port, each pinned here.
 
 **Relex tables are hashed.** A ``relex:`` section may name thousands of
 ``from`` kinds. If the parser scanned them, every token lexed and every
@@ -16,17 +16,25 @@ tells exactly how many comparisons a lookup made. A scan makes one or more
 per kind; a hashed lookup makes a fixed few, so the tests assert the count
 is the same with one kind and with 4096.
 
+**A lazy parser reads from the start, alone.** A lexer handed to
+``GrammarParser.with_lexer`` part-way through its input, or already used by
+another lazy parser, would let a parse succeed on a *suffix* of the input:
+after a first parse of ``"evil admin 42 ok"`` failed, a second parser given
+the same lexer once accepted ``42 ok``. The token source now refuses such a
+lexer (``LexerInUseError``) before anything is lexed.
+
 Every refusal has its negative control: the same thing done right works.
 """
 
 from __future__ import annotations
 
+import gc
 from collections.abc import Callable
 from enum import Enum
 from typing import Any
 
 from _harness import raises
-from _relex_support import RELEX_RULES, CharLexer, lexer_for
+from _relex_support import RELEX_RULES, CharLexer, leaves, lexer_for
 from grammar_tools import (
     MAX_RELEX_FROM,
     MAX_RELEX_PAIRS,
@@ -35,7 +43,16 @@ from grammar_tools import (
 )
 from lexer import Token, TokenType
 
-from lang_parser import GrammarParser, LexerTokenSource
+import lang_parser
+from lang_parser import (
+    GrammarParseError,
+    GrammarParser,
+    LexerInUseError,
+    LexerTokenSource,
+    ResumableLexer,
+    TokenSourceError,
+)
+from lang_parser import token_source as token_source_module
 from lang_parser.grammar_parser import _compile_relex
 from lang_parser.token_source import LEX_ERROR_TYPE_NAME, token_has_type
 
@@ -230,3 +247,139 @@ class TestRelexTables:
         for token in tokens:
             scan = any(token_has_type(token, k) for k in odd)
             assert source._is_relexable(token) is scan, token
+
+
+# ---------------------------------------------------------------------------
+# One lexer, one lazy parser, from the start of the input
+# ---------------------------------------------------------------------------
+
+SUFFIX_TOKENS = "NAME = /[a-z]+/\nNUMBER = /[0-9]+/\nskip:\n  WS = /[ ]+/\n"
+SUFFIX_GRAMMAR = "prog = NUMBER NAME ;"
+
+
+def suffix_parser(lx: ResumableLexer[Any]) -> GrammarParser:
+    return GrammarParser.with_lexer(lx, parse_parser_grammar(SUFFIX_GRAMMAR))
+
+
+class BareLexer:
+    """A ResumableLexer with a settable offset and no tokens."""
+
+    def __init__(self, offset: object = 0) -> None:
+        self.at = offset
+
+    def snapshot(self) -> object:
+        return self.at
+
+    def restore(self, state: object) -> None:
+        self.at = state
+
+    @property
+    def offset(self) -> object:
+        return self.at
+
+    def next_token(self, mode: str | None = None) -> Token:
+        return Token(TokenType.EOF, "", 1, 1)
+
+
+class TestFreshLexer:
+    def test_the_suffix_is_only_reachable_with_a_used_lexer(self) -> None:
+        # The parse the attack would have produced is a real one: a fresh
+        # lexer over the suffix alone parses.
+        lx = lexer_for("42 ok", SUFFIX_TOKENS)
+        assert leaves(suffix_parser(lx).parse()) == ["NUMBER:42", "NAME:ok"]
+        # And the whole input does not.
+        lx = lexer_for("evil admin 42 ok", SUFFIX_TOKENS)
+        with raises(GrammarParseError):
+            suffix_parser(lx).parse()
+
+    def test_refuses_the_lexer_a_failed_parse_left_part_way(self) -> None:
+        # The reviewer's case: a first lazy parse fails part-way; a second
+        # lazy parser over the same lexer must not parse what is left.
+        lx = lexer_for("evil admin 42 ok", SUFFIX_TOKENS)
+        with raises(GrammarParseError):
+            suffix_parser(lx).parse()
+        assert lx.offset > 0
+        with raises(LexerInUseError) as info:
+            suffix_parser(lx)
+        assert "not at the start of its input" in str(info.value)
+
+    def test_refuses_a_lexer_advanced_by_hand(self) -> None:
+        # Only the offset check applies here: nothing has claimed this one.
+        lx = lexer_for("evil admin 42 ok", SUFFIX_TOKENS)
+        lx.next_token()
+        lx.next_token()
+        with raises(LexerInUseError) as info:
+            suffix_parser(lx)
+        assert str(info.value) == (
+            "the lexer is not at the start of its input (offset 10); "
+            "build a new lexer for each lazy parse"
+        )
+        with raises(LexerInUseError):
+            LexerTokenSource(lx, [])
+
+    def test_refuses_a_lexer_claimed_by_another_parser(self) -> None:
+        # Only the claim applies here: the lexer is back at offset 0.
+        lx = lexer_for("evil admin 42 ok", SUFFIX_TOKENS)
+        start = lx.snapshot()
+        with raises(GrammarParseError):
+            suffix_parser(lx).parse()
+        lx.restore(start)
+        assert lx.offset == 0
+        with raises(LexerInUseError) as info:
+            suffix_parser(lx)
+        assert str(info.value) == (
+            "the lexer is already used by another token source; "
+            "build a new lexer for each lazy parse"
+        )
+        # Two parsers built before either parses are refused the same way.
+        shared = lexer_for("42 ok", SUFFIX_TOKENS)
+        first = suffix_parser(shared)
+        with raises(LexerInUseError):
+            suffix_parser(shared)
+        with raises(LexerInUseError):
+            LexerTokenSource(shared, [])
+        # Negative control: the first parser is unharmed and parses.
+        assert leaves(first.parse()) == ["NUMBER:42", "NAME:ok"]
+
+    def test_a_refused_lexer_is_left_unclaimed(self) -> None:
+        # The offset is checked before the claim is taken, so a lexer
+        # refused for its position (or for a bad offset) can still be used
+        # once it is at the start.
+        lx = BareLexer(offset=3)
+        with raises(LexerInUseError):
+            LexerTokenSource(lx, [])
+        for bad in (-1, "0", 1.5, True):
+            lx.at = bad
+            with raises(TokenSourceError) as info:
+                LexerTokenSource(lx, [])
+            assert "not an int >= 0" in str(info.value), bad
+        lx.at = 0
+        source: LexerTokenSource[Any] = LexerTokenSource(lx, [])
+        assert source.token_at(0).type == TokenType.EOF
+
+    def test_the_claim_lasts_as_long_as_the_lexer(self) -> None:
+        gc.collect()
+        before = len(token_source_module._CLAIMED)
+        lx = BareLexer()
+        LexerTokenSource(lx, [])
+        assert len(token_source_module._CLAIMED) == before + 1
+        del lx
+        gc.collect()
+        assert len(token_source_module._CLAIMED) == before
+
+    def test_a_lexer_without_weak_references_is_refused(self) -> None:
+        class Slotted:
+            __slots__ = ()
+
+            @property
+            def offset(self) -> int:
+                return 0
+
+        with raises(LexerInUseError) as info:
+            LexerTokenSource(Slotted(), [])  # type: ignore[arg-type]
+        assert str(info.value).startswith("the lexer cannot be claimed: ")
+
+    def test_the_error_is_a_value_error_and_exported(self) -> None:
+        assert issubclass(LexerInUseError, ValueError)
+        assert not issubclass(LexerInUseError, GrammarParseError)
+        assert "LexerInUseError" in lang_parser.__all__

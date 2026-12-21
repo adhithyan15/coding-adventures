@@ -91,6 +91,7 @@ from lang_parser.relex import (
     RelexStats,
 )
 from lang_parser.token_source import (
+    LexerInUseError,
     LexerTokenSource,
     RelexUndo,
     ResumableLexer,
@@ -128,6 +129,7 @@ __all__ = [
     "LazyParserReusedError",
     "LazyPreParseHooksError",
     "LexerFailedError",
+    "LexerInUseError",
     "LexerTokenSource",
     "RelexBudgetError",
     "RelexLimitError",
