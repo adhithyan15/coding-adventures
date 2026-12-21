@@ -25,6 +25,7 @@ from __future__ import annotations
 
 import math
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
 from symbolic_ir import (
     ADD,
     COS,
@@ -798,3 +799,14 @@ class TestPhase18_Regressions:
         bad = IRApply(ODE2, (Y_PRIME, Y))  # only 2 args instead of 3
         res = vm.eval(bad)
         assert res == bad
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all phase18 tests into ``suite``."""
+    register_namespace(suite, "phase18", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
