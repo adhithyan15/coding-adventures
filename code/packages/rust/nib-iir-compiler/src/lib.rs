@@ -3351,7 +3351,10 @@ mod tests {
     fn bool_literals_lower_to_bool_consts() {
         for (src, want) in [
             ("fn main() -> u8 { if true { return 1; } return 0; }", true),
-            ("fn main() -> u8 { let b: bool = false; if b { return 1; } return 0; }", false),
+            (
+                "fn main() -> u8 { let b: bool = false; if b { return 1; } return 0; }",
+                false,
+            ),
         ] {
             let m = compile_source(src, "test").unwrap_or_else(|e| panic!("{src}: {e}"));
             assert!(

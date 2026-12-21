@@ -2060,10 +2060,7 @@ mod tests {
         ] {
             assert_accepted(src);
         }
-        assert_refused(
-            "fn main() { let b: u8 = true; }",
-            "nib.E02-type-mismatch",
-        );
+        assert_refused("fn main() { let b: u8 = true; }", "nib.E02-type-mismatch");
     }
 
     #[test]
