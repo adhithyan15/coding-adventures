@@ -134,23 +134,31 @@ func newChangeSource(git gitexec.Git, repoRoot string, diagnostics io.Writer) gi
 // junctions and 8.3 short names (C:\PROGRA~1), letter case, Unicode
 // normalisation, bind mounts and Windows subst drives all give one
 // directory several spellings, and the old check compared spellings. So
-// the check now works in three layers, and refuses if any one says
+// the check now works in four layers, and refuses if any one says
 // "inside":
 //
 //  1. Spellings, case ignored (insideDir): the program as found and as
 //     resolved, against the root as given and as resolved. Cheap, and it
 //     refuses a git found through the repository even when the file it
 //     reaches lies outside.
-//  2. Resolved paths: filepath.EvalSymlinks follows every symlink and
-//     junction in the program and in the root. On Windows it also expands
-//     8.3 short names and corrects letter case, so C:\WORK\REPO~1 and
-//     c:\work\repository compare equal.
+//  2. Resolved paths: filepath.EvalSymlinks follows every symlink in the
+//     program and in the root. (Since Go 1.23 it leaves Windows junctions
+//     in place; layers 3 and 4 still see through them.) On Windows it also
+//     expands 8.3 short names and corrects letter case, so
+//     C:\WORK\REPO~1 and c:\work\repository compare equal.
 //  3. Identity (sharesDirWith): the program's resolved path and each
 //     directory above it are stat'ed and compared with the root by
 //     os.SameFile (device and inode; volume serial and file index on
 //     Windows). This sees through what no path string shows: a
 //     case-insensitive filesystem (macOS, Windows), a different Unicode
 //     normalisation of the same name, a bind mount, a subst drive.
+//  4. The walk (walksOutside): the found path is resolved as the kernel
+//     resolves it, one name and one symlink hop at a time, and every
+//     directory a name is read from must pass layers 1 and 3. A chain that
+//     passes through the repository part-way, or a PATH directory under an
+//     alias that the repository turns into a symlink out, ends outside but
+//     was chosen by the repository, and is refused. A Windows junction,
+//     which the walk cannot follow hop by hop, refuses.
 //
 // Every step that cannot answer (an unresolvable path, a failed stat)
 // refuses: no trustworthy git means no provider, and the run builds more.
@@ -216,7 +224,102 @@ func resolveGit(repoRoot string) (string, bool) {
 			return "", false
 		}
 	}
+	// Layer 4: every directory the lookup reads a name from, one symlink
+	// hop at a time. A chain may pass through the repository part-way
+	// (/opt/bin/git → /work/repo/tools/git → /tmp/x) and end outside it;
+	// the repository then chose the program, so it is refused too.
+	insideRoot := func(dir string) (bool, error) {
+		if insideDir(dir, givenRoot) || insideDir(dir, root) {
+			return true, nil
+		}
+		return sharesDirWith(dir, root)
+	}
+	if !walksOutside(spelled, insideRoot) {
+		return "", false
+	}
 	return program, true
+}
+
+// maxSymlinkHops bounds walksOutside, as the kernel bounds a lookup (Linux
+// allows 40).
+const maxSymlinkHops = 40
+
+// walksOutside resolves an absolute path the way the kernel does, one
+// component and one symlink hop at a time, and reports whether every
+// directory a name is read from, and the file reached, lies outside the
+// root by inside. A symlink is a name read from its directory, so a hop
+// that passes through the repository is seen even when the chain ends
+// outside it:
+//
+//	/x/link → /work/repo, PATH /x/link/out, /work/repo/out → /tmp
+//	  reads "out" from /work/repo                      → false
+//	/opt/bin/git → /work/repo/tools/git → /tmp/x
+//	  reads "git" from /work/repo/tools                → false
+//	/usr/bin/git (no links)                            → true
+//
+// Anything it cannot follow hop by hop refuses: a failed lstat or
+// readlink, too many hops, a Windows reparse point that is not a symlink
+// (Go reports junctions as irregular files), or a drive-relative target
+// such as C:foo.
+func walksOutside(path string, inside func(dir string) (bool, error)) bool {
+	sep := string(filepath.Separator)
+	volume := filepath.VolumeName(path)
+	resolved := volume + sep
+	pending := splitPath(path[len(volume):])
+	hops := 0
+	for len(pending) > 0 {
+		name := pending[0]
+		pending = pending[1:]
+		switch name {
+		case "", ".":
+			continue
+		case "..":
+			// resolved holds no symlinks, so its parent is the real one.
+			resolved = filepath.Dir(resolved)
+			continue
+		}
+		if in, err := inside(resolved); err != nil || in {
+			return false
+		}
+		next := filepath.Join(resolved, name)
+		info, err := os.Lstat(next)
+		if err != nil {
+			return false
+		}
+		switch mode := info.Mode(); {
+		case mode&os.ModeSymlink != 0:
+			hops++
+			if hops > maxSymlinkHops {
+				return false
+			}
+			target, err := os.Readlink(next)
+			if err != nil {
+				return false
+			}
+			targetVolume := filepath.VolumeName(target)
+			switch {
+			case filepath.IsAbs(target):
+				resolved = targetVolume + sep
+				target = target[len(targetVolume):]
+			case targetVolume != "":
+				return false // C:foo: relative to a drive's current directory
+			case strings.HasPrefix(target, sep) || strings.HasPrefix(target, "/"):
+				resolved = filepath.VolumeName(resolved) + sep // \foo on Windows
+			}
+			pending = append(splitPath(target), pending...)
+		case mode&os.ModeIrregular != 0:
+			return false
+		default:
+			resolved = next
+		}
+	}
+	in, err := inside(resolved)
+	return err == nil && !in
+}
+
+// splitPath splits a path at either separator into its names.
+func splitPath(path string) []string {
+	return strings.FieldsFunc(path, func(r rune) bool { return r == '/' || r == filepath.Separator })
 }
 
 // insideDir reports whether path is dir or lies under it, comparing the

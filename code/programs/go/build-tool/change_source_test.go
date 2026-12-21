@@ -210,6 +210,89 @@ func TestResolveGitRefusesAnOutsideAliasIntoTheRepository(t *testing.T) {
 	}
 }
 
+// The PATH directory under an outside alias is itself a symlink out:
+// /x/link → repo, PATH /x/link/out, repo/out → /tmp/elsewhere holding git.
+// The found directory resolves outside; the name "out" is read from the
+// repository, so the repository chose it.
+func TestResolveGitRefusesASymlinkedDirectoryUnderAnAlias(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(repo, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	elsewhere := filepath.Join(tmp, "elsewhere")
+	real := touch(t, filepath.Join(elsewhere, "git"))
+	symlinkOrSkip(t, elsewhere, filepath.Join(repo, "out"))
+	symlinkOrSkip(t, repo, filepath.Join(tmp, "link"))
+	symlinkOrSkip(t, filepath.Join(tmp, "link"), filepath.Join(tmp, "link2"))
+	for _, found := range []string{
+		filepath.Join(tmp, "link", "out", "git"),
+		filepath.Join(tmp, "link2", "out", "git"), // two hops on the alias
+	} {
+		if program, ok := resolveGitWith(t, found, repo); ok {
+			t.Errorf("resolveGit accepted %s, found as %s", program, found)
+		}
+	}
+	if program, ok := resolveGitWith(t, real, repo); !ok || program != real {
+		t.Fatalf("control: resolveGit(%s) = %q, %v", real, program, ok)
+	}
+}
+
+// A chain that passes through the repository part-way and ends outside it:
+// /opt/bin/git → repo/tools/git → /tmp/elsewhere/git. The middle hop is the
+// repository's, so it chose the program.
+func TestResolveGitRefusesAChainThroughTheRepository(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	real := touch(t, filepath.Join(tmp, "elsewhere", "git"))
+	if err := os.MkdirAll(filepath.Join(repo, "tools"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	symlinkOrSkip(t, real, filepath.Join(repo, "tools", "git"))
+	if err := os.MkdirAll(filepath.Join(tmp, "opt", "bin"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	found := filepath.Join(tmp, "opt", "bin", "git")
+	symlinkOrSkip(t, filepath.Join(repo, "tools", "git"), found)
+	if program, ok := resolveGitWith(t, found, repo); ok {
+		t.Fatalf("resolveGit accepted %s through a hop in the repository", program)
+	}
+}
+
+func TestWalksOutside(t *testing.T) {
+	tmp := realTemp(t)
+	repo := filepath.Join(tmp, "repo")
+	if err := os.MkdirAll(filepath.Join(repo, "sub"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	real := touch(t, filepath.Join(tmp, "opt", "git"))
+	inside := func(dir string) (bool, error) { return insideDir(dir, repo), nil }
+	if !walksOutside(real, inside) {
+		t.Error("a plain outside path was refused")
+	}
+	// ".." after a hop climbs from the link's target, not its spelling:
+	// /tmp/up → repo/sub, so /tmp/up/../../opt/git is tmp/opt/git, read
+	// through repo (refused), not /opt/git.
+	symlinkOrSkip(t, filepath.Join(repo, "sub"), filepath.Join(tmp, "up"))
+	if walksOutside(filepath.Join(tmp, "up", "..", "..", "opt", "git"), inside) {
+		t.Error("a path climbing out of the repository through .. was accepted")
+	}
+	// A loop never ends: refused at the hop limit.
+	symlinkOrSkip(t, filepath.Join(tmp, "b"), filepath.Join(tmp, "a"))
+	symlinkOrSkip(t, filepath.Join(tmp, "a"), filepath.Join(tmp, "b"))
+	if walksOutside(filepath.Join(tmp, "a", "git"), inside) {
+		t.Error("a symlink loop was accepted")
+	}
+	// Errors refuse.
+	if walksOutside(filepath.Join(tmp, "missing", "git"), inside) {
+		t.Error("a missing path was accepted")
+	}
+	failing := func(string) (bool, error) { return false, os.ErrPermission }
+	if walksOutside(real, failing) {
+		t.Error("an inside check that cannot answer was accepted")
+	}
+}
+
 // A relative repository root still compares: the root as given is made
 // absolute before the spelling checks.
 func TestResolveGitRelativeRootSeesAPlantedSymlinkOut(t *testing.T) {
