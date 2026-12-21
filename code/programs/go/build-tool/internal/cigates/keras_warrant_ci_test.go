@@ -10,13 +10,26 @@ import (
 	"testing"
 )
 
-// This extraction makes the existing inherited environment observable as data.
-// The regression below never starts these commands. Both real fixture sites
-// share this boundary so its eventual filtering cannot protect only one route.
+// Only the command receives this attenuated environment: the caller and the
+// process-global environment remain unchanged. Both fixture routes share the
+// boundary; Dir alone cannot prevent inherited Git routing/configuration.
 func kerasFixtureGitCommand(root string, ambient []string, args ...string) *exec.Cmd {
-	command := exec.Command("git", args...)
+	local := []string{"-c", "core.hooksPath=" + os.DevNull, "-c", "protocol.allow=never"}
+	command := exec.Command("git", append(local, args...)...)
 	command.Dir = root
-	command.Env = append([]string{}, ambient...)
+	environment := make([]string, 0, len(ambient)+8)
+	for _, entry := range ambient {
+		key, _, _ := strings.Cut(entry, "=")
+		if !strings.HasPrefix(strings.ToUpper(key), "GIT_") {
+			environment = append(environment, entry)
+		}
+	}
+	command.Env = append(environment,
+		"GIT_CONFIG_NOSYSTEM=1", "GIT_CONFIG_SYSTEM="+os.DevNull,
+		"GIT_CONFIG_GLOBAL="+os.DevNull, "GIT_ATTR_NOSYSTEM=1",
+		"GIT_NO_REPLACE_OBJECTS=1", "GIT_NO_LAZY_FETCH=1",
+		"GIT_TERMINAL_PROMPT=0", "GIT_CEILING_DIRECTORIES="+root,
+	)
 	return command
 }
 

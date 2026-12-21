@@ -45,3 +45,11 @@ Git-sensitive observations made during the contaminated context are invalid or
 provisional, not passes. Resume independent checks only after source/artifact
 proof, correct default worktree context, clean status and a stopped-owner
 handoff. Keep private configuration values and secrets out of incident lessons.
+
+A later Keras fixture still set only Cmd.Dir at both the helper and final diff
+launch sites. A private temporary directory did not attenuate inherited Git
+variables. Extract one narrow constructor with an explicit ambient-data seam;
+first retain a pure command-environment failure, without starting redirected
+commands, then filter every inherited GIT_* key and bind only fixed local Git
+policy on the returned command. Exercise both routes through that constructor,
+preserve non-Git PATH/proxy/CA/TLS data, and keep global environment untouched.
