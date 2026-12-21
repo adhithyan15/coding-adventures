@@ -1,0 +1,54 @@
+# The template's `test` job with a plain Verilog testbench in place of its scripted tests:
+# the test is test/tb.v, run with Icarus Verilog.  The other workflows of
+# the Tiny Tapeout template (gds.yaml, docs.yaml, fpga.yaml, ...) stay exactly as
+# the template ships them; the gate-level test they run uses test/Makefile
+# with GATES=yes.
+name: test
+on:
+  push:
+  workflow_dispatch:
+
+jobs:
+  test:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout repo
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Install Icarus Verilog
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y iverilog
+
+      # `make` writes a failing results.xml first, so a crashed simulation is
+      # never green.  The checks below are `if`s, not a bare `grep` or `!`:
+      # the default `bash -e` does not stop on either of those.
+      - name: Test
+        run: |
+          cd test
+          make clean
+          make
+          if [ ! -f results.xml ]; then
+            echo "results.xml is missing"
+            exit 1
+          fi
+          if grep -q -E '<(failure|error)' results.xml; then
+            echo "results.xml reports a failure"
+            exit 1
+          fi
+
+      - name: Test Summary
+        uses: test-summary/action@v2.3
+        with:
+          paths: "test/results.xml"
+          show: "fail, skip"
+        if: always()
+
+      - name: Upload results
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: test-results
+          path: test/results.xml
