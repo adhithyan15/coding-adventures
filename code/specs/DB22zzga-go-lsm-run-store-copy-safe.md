@@ -11,8 +11,9 @@
 
    Fix the owner boundary without changing public method signatures, removing
    safe value-copy behavior, weakening quotas, or adding engine integration.
-   Store operations remain caller-serialized. Batch and multipass keep using
-   the same public Store API.
+   Calls through every alias remain serialized and non-overlapping, including
+   Backend callbacks; reentry from a Backend callback is unsupported. Batch
+   and multipass keep using the same public Store API.
 
 2. **One private owner.** Store contains one pointer to an unexported owner
    state. `New` validates its arguments and creates an independent state
