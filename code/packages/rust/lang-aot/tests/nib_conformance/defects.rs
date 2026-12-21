@@ -76,6 +76,13 @@ const FOUND: &[Found] = &[
     // #21507: the frontend's nesting limit (200) is below the guaranteed minimum.
     Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-04", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
     Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-07", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
+    // -06 was hidden behind #21479 (it uses `true`) until bool literals lowered.
+    Found { issue: 21507, program: "spec-guaranteed-minimums-are-accepted-06", backends: ANY, classes: &[CompileError], detail: Some("frontend") },
+    // #22212: `==` / `!=` on `bool` operands emit i64-typed code on LLVM and WASM.
+    // These programs were hidden behind #21479 until bool literals lowered.
+    Found { issue: 22212, program: "spec-n5-comparisons-and-logic-01", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "spec-n5-comparisons-and-logic-02", backends: &["llvm"], classes: &[CompileError], detail: None },
+    Found { issue: 22212, program: "spec-n6-precedence-08", backends: &["llvm", "wasm"], classes: &[CompileError], detail: None },
 ];
 
 /// The issues that explain a failing run cell, or `["NEW"]`.

@@ -18903,56 +18903,56 @@
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "clr": {
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "jit": {
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "jvm": {
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "llvm": {
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "native": {
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "vm": {
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         },
         "wasm": {
           "class": "compile-error",
           "detail": "stage frontend: FrontendError { language: Nib, message: <path> Parse error at 1:1: input nests deeper than... (static observer variant only)",
           "issues": [
-            "NEW"
+            "#21507"
           ]
         }
       },
@@ -20974,7 +20974,7 @@
           "class": "compile-error",
           "detail": "stage llvm-clang: <path> error: '%_n13' defined with type 'i64' but expected 'i1'",
           "issues": [
-            "NEW"
+            "#22212"
           ]
         },
         "native": {
@@ -21014,7 +21014,7 @@
           "class": "compile-error",
           "detail": "stage llvm-clang: <path> error: '%__ld4' defined with type 'i64' but expected 'i1'",
           "issues": [
-            "NEW"
+            "#22212"
           ]
         },
         "native": {
@@ -21893,7 +21893,7 @@
           "class": "compile-error",
           "detail": "stage llvm-clang: <path> error: '%_n8' defined with type 'i64' but expected 'i1'",
           "issues": [
-            "NEW"
+            "#22212"
           ]
         },
         "native": {
@@ -21906,7 +21906,7 @@
           "class": "compile-error",
           "detail": "stage wasm-validate: ValidationError: TypeMismatch: expected I64, found I32",
           "issues": [
-            "NEW"
+            "#22212"
           ]
         }
       },

@@ -3345,7 +3345,7 @@ mod tests {
             .collect()
     }
 
-    /// #21479: `true` / `false` lower to a `bool`-typed `const` of 1 / 0 instead
+    /// #21479: `true` / `false` lower to a `bool`-typed `const` holding `Operand::Bool` instead
     /// of failing with `primary: primary`.
     #[test]
     fn bool_literals_lower_to_bool_consts() {
