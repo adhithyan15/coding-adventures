@@ -1169,6 +1169,39 @@ def test_resolve_git_refuses_through_a_symlinked_root(tmp_path):
     assert gitexec.resolve_git(alias, str(repo / "tools")) is None
 
 
+def test_resolve_git_sees_an_outside_alias_into_the_repository(tmp_path, monkeypatch):
+    # /x/link -> repo, PATH /x/link/bin, and repo/bin/git a symlink to a
+    # program outside: neither the found spelling nor the resolved file is
+    # inside, but the found file's directory is.
+    repo, outside = _layout(tmp_path)
+    real = _fake_git(outside)
+    (repo / "bin").mkdir()
+    _symlink_or_skip(repo / "bin" / real.name, real)
+    _symlink_or_skip(tmp_path / "link", repo)
+    entry = str(tmp_path / "link" / "bin")
+    assert gitexec.resolve_git(repo, entry) is None
+    # Each layer refuses on its own.
+    inside = gitexec._inside
+    monkeypatch.setattr(gitexec, "_inside", lambda path, directory: False)
+    assert gitexec.resolve_git(repo, entry) is None
+    monkeypatch.setattr(gitexec, "_inside", inside)
+    monkeypatch.setattr(gitexec, "_shares_dir_with", lambda program, root: False)
+    assert gitexec.resolve_git(repo, entry) is None
+    # Control: the outside git on its own is accepted.
+    assert gitexec.resolve_git(repo, str(outside)) == os.path.realpath(real)
+
+
+def test_resolve_git_relative_root_sees_a_planted_symlink_out(tmp_path, monkeypatch):
+    repo, outside = _layout(tmp_path)
+    real = _fake_git(outside)
+    (repo / "bin").mkdir()
+    _symlink_or_skip(repo / "bin" / real.name, real)
+    monkeypatch.chdir(repo)
+    path = os.pathsep.join([str(repo / "bin"), str(outside)])
+    assert gitexec.resolve_git(".", path) is None
+    assert gitexec.resolve_git(".", str(outside)) == os.path.realpath(real)
+
+
 def test_resolve_git_runs_the_resolved_file(tmp_path):
     repo, outside = _layout(tmp_path)
     real = _fake_git(tmp_path / "real" / "bin")

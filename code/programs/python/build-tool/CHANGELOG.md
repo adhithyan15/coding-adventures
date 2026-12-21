@@ -2,6 +2,12 @@
 
 ## Unreleased - which git, and with what environment (#22382)
 
+- The inside checks also look at the found file's directory, with its
+  symlinks resolved, both by spelling and by identity. Suppose a `PATH`
+  entry reaches the checkout through an alias outside it (`/x/link` points
+  to the repository), and its git is itself a symlink back out. Before,
+  that passed: neither the found spelling nor the resolved file was inside.
+  The Perl port's security review found this (#22401).
 - `gitexec` now finds git itself, and only in absolute `PATH` entries.
   Before, it started a bare `"git"`. On Windows, process start searches
   the current directory first, which is usually the repository root.

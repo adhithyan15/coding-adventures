@@ -362,13 +362,17 @@ def resolve_git(repo_root: Path | str, path_value: str | None = None) -> str | N
     try:
         spelled = os.path.abspath(found)
         program = os.path.realpath(spelled, strict=True)
+        # Where the found file lives, its directory's symlinks resolved: a
+        # PATH entry that reaches the checkout through an alias outside it,
+        # its git a symlink out again, is still a file in the checkout.
+        home = os.path.realpath(os.path.dirname(spelled), strict=True)
         given_root = os.path.abspath(repo_root)
         root = os.path.realpath(given_root, strict=True)
-        for p in (spelled, program):
+        for p in (spelled, program, home):
             for d in (given_root, root):
                 if _inside(p, d):
                     return None
-        if _shares_dir_with(program, root):
+        if _shares_dir_with(program, root) or _shares_dir_with(home, root):
             return None
     except (OSError, ValueError):
         return None
