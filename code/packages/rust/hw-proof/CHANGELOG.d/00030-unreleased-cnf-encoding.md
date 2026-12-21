@@ -15,3 +15,7 @@
     exactly the truth table, one model per row. The real claim path (`obligation_aigs` replayed
     through `Tseitin`, equal to `obligation_cnf`) is checked on all 19 cells. The judge is itself
     tested against a missing, a wrong, an extra and an OR-for-AND clause. Rung: `exhaustive`.
+  * `tests/obligation_aigs.rs`: for a comb, reset, invariant (base and step per conjunct), bmc and
+    step-under-invariant claim, the SHA-256 of the DIMACS of the replayed CNF equals the `cnf` field of the row
+    `prove` writes, id for id; `refine` and second-form `reset` claims, unimportable netlists and bad limits are
+    refused.
