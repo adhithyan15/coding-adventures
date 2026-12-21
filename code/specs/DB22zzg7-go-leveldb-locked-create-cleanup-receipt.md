@@ -83,10 +83,13 @@
    concrete adapters. Do not use globals or fabricate host handles. Preserve
    the collaborator postconditions: acquisition returns a usable lease only
    with nil error; bootstrap Open returns a usable nonnil adapter only with
-   nil error; typed-nil resources are missing resources. Invalid nil-success
-   results are rejected before the next callback and cannot publish a DB.
-   Adapter Open errors retain their current primary behavior. Keep this seam
-   private and do not widen required capabilities.
+   nil error; typed-nil resources are missing resources. Rotation Open may
+   return a nil adapter with a nonnil error, which remains the existing
+   optional-adapter case; nil adapter plus nil error is an invalid private
+   seam result and refuses before `OpenRoot`. Invalid nil-success results are
+   rejected before the next callback and cannot publish a DB. Adapter Open
+   errors retain their current primary behavior. Keep this seam private and
+   do not widen required capabilities.
 
 5. **Legacy projection.** `CreateLockedRoot` delegates to the same creation
    path, discards the additive-only observations, and returns the existing
