@@ -15,10 +15,10 @@ ENV = os.environ.copy()
 ENV.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS": "-p=1 -mod=readonly", "GOMAXPROCS": "2"})
 MUTATIONS = [
     {"name": "reject-cleanup-for-no-effect-and-unknown", "old": "if record.CreateOutcome != CreateCreated {", "new": "if false {", "test": "TestNoEffectAndUnknownNeverAcceptCleanup", "witness": "cleanup non-created"},
-    {"name": "bind-cleanup-to-exact-namespace", "old": "if identity.NamespaceToken != model.namespaceToken {", "new": "if false {", "test": "TestIdentityValidationAndWrongNamespaceDoNotChangeState", "witness": "foreign create="},
-    {"name": "refuse-create-id-gaps", "old": "if identity.RunID != model.highWater+1 {", "new": "if false {", "test": "TestCreateOutcomesConsumeContiguousIDsAndRefusalsAreAtomic", "witness": "create gap="},
+    {"name": "bind-cleanup-to-exact-namespace", "old": "if identity.NamespaceToken != model.state.namespaceToken {", "new": "if false {", "test": "TestIdentityValidationAndWrongNamespaceDoNotChangeState", "witness": "foreign create="},
+    {"name": "refuse-create-id-gaps", "old": "if identity.RunID != state.highWater+1 {", "new": "if false {", "test": "TestCreateOutcomesConsumeContiguousIDsAndRefusalsAreAtomic", "witness": "create gap="},
     {"name": "keep-cleanup-acknowledgment-tombstone", "old": "if record.CleanupOutcome == CleanupAcknowledged {", "new": "if false {", "test": "TestCleanupRefusalUncertaintyAcknowledgmentAndStaleRefusal", "witness": "stale cleanup outcome"},
-    {"name": "enforce-record-capacity", "old": "if len(model.records) >= model.limits.MaxRecords {", "new": "if false {", "test": "TestConstructorNilValuesAndZeroRecordCap", "witness": "zero-cap create="},
+    {"name": "enforce-record-capacity", "old": "if len(state.records) >= state.limits.MaxRecords {", "new": "if false {", "test": "TestConstructorNilValuesAndZeroRecordCap", "witness": "zero-cap create="},
 ]
 
 selected = set(sys.argv[1:])
