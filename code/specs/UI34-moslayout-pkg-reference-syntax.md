@@ -429,6 +429,32 @@ spends a single `ResolveBudget`:
     opens. A file swapped between the two in a writable package directory
     could still be read (bounded by the byte cap) or, if swapped to a FIFO,
     block the open. Static package files are not affected.
+- **What the required-binding walk may cost (#22372).** The walk visits
+  the consumer's layout and, once each, the layout of every component it
+  reaches, so its visits are linear in what it has read. The total read
+  has no cap of its own yet (#22377). What had no bound was the work at
+  each call site. It scanned every slot of its callee and built a complete
+  `SlotBindingMissing` (with the whole call-site path joined) for every
+  missing slot, and discarded the error only afterwards, if the report was
+  full. A component with 38,000 required slots, mounted 5,000 times with
+  none bound, built 190 million errors in 67 s.
+
+  Now:
+  - A loaded component keeps the names of its required slots as a set
+    (the child-mount slot excluded). A call site counts how many of its
+    props name one, so finding how many are missing costs O(props), not
+    O(slots).
+  - An error is built only while the report has room
+    (`MAX_REPORTED_ERRORS`). A call site builds at most that many errors,
+    taking the missing slots in declaration order. It joins its path at
+    most once. Every miss past the cap is only counted, in `omitted`. The
+    same goes for `UndeclaredPackageReference`, which is not built past
+    the cap either.
+  - The report is unchanged: the same errors, in the same order, with the
+    same `omitted` count.
+  - Visits do not spend `max_nodes`. A forwarding component (`layout A { B }`)
+    is two visits but one output node, so a visit count held to
+    `max_nodes` would refuse output that fits.
 
 Exceeding a limit stops resolution with `BudgetExceeded`, which names the
 limit, its value and the mount chain that reached it. The error is fatal
