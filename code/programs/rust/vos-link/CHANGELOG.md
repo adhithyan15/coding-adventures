@@ -1,5 +1,17 @@
 # Changelog
 
+## Unreleased — panic hook removed from the paired fixture harness (CI-S16)
+
+- The d171b paired fixture's generated runner no longer installs the
+  silent `std::panic::set_hook` from the shared evidence prelude
+  (issue #21974), so `d171b_paired_writer` no longer saves and
+  restores the test process hook around it. Both BUILD fronts now
+  run the monkey-patch policy scoped to this program, and the
+  fixture CI-S16 allowlist entry is deleted. The paired-writer
+  entry remains tracked, because the test still points the
+  generated runner at its output file through the environment.
+  Verdicts and the emitted manifest are unchanged.
+
 ## Unreleased
 
 - **VER04w slice 2:** `warrant_type` renders `TypeExpr::Bits` (the match is exhaustive); a test shows a `profile hardware` document is refused with W0809 before it reaches the linker.
