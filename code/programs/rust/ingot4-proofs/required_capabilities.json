@@ -7,7 +7,7 @@
       "category": "fs",
       "action": "read",
       "target": "*",
-      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt, or receipts/cpu.txt for check-cpu); gen-evidence and check-evidence read both committed receipts and (check-evidence) the claim manifest evidence/hw-claims.json. Each is a regular file, never a symlink, at most 1 MiB. A path containing .. is refused; any other path, absolute ones included, is the caller's choice (no directory confinement)."
+      "justification": "check reads the one receipt file the caller names (default receipts/blocks.txt, or receipts/cpu.txt for check-cpu); gen-evidence, check-evidence, gen-boundary and check-boundary read both committed proof receipts, check-boundary the boundary receipt and (check-evidence) the claim manifest evidence/hw-claims.json. Each is a regular file, never a symlink, at most 1 MiB. A path containing .. is refused; any other path, absolute ones included, is the caller's choice (no directory confinement)."
     },
     {
       "category": "fs",
@@ -19,13 +19,13 @@
       "category": "fs",
       "action": "create",
       "target": "*",
-      "justification": "gen and gen-evidence create the directory that holds the receipt or the manifest (create_dir_all) when it does not exist yet."
+      "justification": "gen, gen-evidence and gen-boundary create the directory that holds the receipt or the manifest (create_dir_all) when it does not exist yet."
     },
     {
       "category": "fs",
       "action": "write",
       "target": "*",
-      "justification": "gen writes the receipt, and gen-evidence the claim manifest, into a create_new temporary beside the target and renames it over the target, so a link planted at the target is replaced and never written through; check never writes."
+      "justification": "gen writes the receipt, gen-evidence the claim manifest, and gen-boundary the boundary receipt, into a create_new temporary beside the target and renames it over the target, so a link planted at the target is replaced and never written through; check never writes."
     },
     {
       "category": "fs",

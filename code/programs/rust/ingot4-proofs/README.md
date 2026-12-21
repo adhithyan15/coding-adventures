@@ -539,6 +539,51 @@ The certificate is the digest of the obligation's CNF, not of the DRAT file: the
 `cdcl-sat`'s source (VER18 8.1), so a committed file holding it would go red on every solver edit. That a DRAT
 proof of that CNF was accepted is what `check` and `check-cpu` establish on every build.
 
+## The physical boundary: one clock, reset from `rst` (A5, #22228)
+
+`gate.single-clock-domain` and `gate.reset.async-controls-state-independent` were declared. They are now `checked` per netlist.
+`hw_proof::boundary` (the generic checker, in `hw-proof` so every chip inherits it) is run by `src/boundary.rs` on **every
+netlist the two proof receipts cite**: the eleven blocks, the two CPUs (`cpu-w8`, `cpu-w12`) and their two state-cut copies
+(`cpu-w8-dbg`, `cpu-w12-dbg`), fifteen in all. `gen-boundary` writes `receipts/boundary.txt` (two rows a netlist, `method
+structural`, `rung checked`); `check-boundary` regenerates it, compares byte for byte, and requires the set of `hnlf-sha256` ids it checked to
+equal the set `blocks.txt` and `cpu.txt` cite, in both directions. BUILD runs it after `check` and `check-cpu`.
+
+What it says: one `clk` input reaches every flop's CLK pin and nothing else reads it (no gated, derived, ripple or second clock); every
+asynchronous reset or set pin is a combinational function of `rst` alone, no flop and no data input in its cone. In the
+committed netlists every flop has such a pin (113 in `cpu-w8`, 129 in `cpu-w12`). The five state-free netlists (the ALU, decoder,
+JCN condition and the two cut CPUs) pass vacuously, and their rows say `vacuous yes`.
+
+Sabotage controls (`tests/boundary.rs`, on copies of the real netlists, ten sequential ones, each must be refused):
+a gated clock (an AND on `clk`), a second clock input, a flop clocked from another flop's Q, an async reset driven from a flop, an async reset
+driven from a data input; and the generic ones in `hw-proof/tests/boundary.rs` (constant clock, clock read as data, reset from the clock, a
+flop hidden in the reset cone, the set pin, malformed values).
+
+What it does not say: a statement about the netlist value, not the physical chip. The clock tree and its skew
+(`gate.sequential.ideal-dff`), the board's reset timing (`gate.reset.single-clock`) and the Tiny Tapeout wrapper's 2-flop reset
+synchroniser (hand-written Verilog, tested only) stay declared. `evidence/hw-claims.json` is unchanged: the release-gate reader's
+tables are closed, so those rows still list both ids as open assumptions, and the boundary receipt is the evidence for them.
+
+### The ROM latency condition (`gate.rom.latency-zero`)
+
+Still a declared floor, not discharged. The documented condition for the demo board: the board reads the address the core presents,
+presents the byte for it on the data pins, and only then drives `clk`; the byte is stable across the rising edge and the hold time, `clk` stays low
+until then, and every address is answered. No firmware enforces this yet.
+
+### The max-slew warnings
+
+They do not come from `hnl-verilog-votes`: its `sky130_postmap` vote is a Yosys technology-mapping equivalence check with no timing
+or slew analysis, and none of its records mentions slew. They come from a Tiny Tapeout GDS CI run of the wrapper `tt_um_ingot4`
+(sky130A, OpenLane 2 / OpenROAD, 2026-12-21; the log is not committed). In it: global-placement `repair_design` found 15 slew and 21 fanout
+violations and fixed them by inserting 55 buffers in 24 nets; `repair_timing` inserted 99 hold buffers for 103 hold-violating endpoints; the
+final checkers report **no setup violation, no hold violation and no max-capacitance violation**, but `Checker.MaxSlewViolations` warns of
+residual max-slew violations in the ss_100C_1v60 and tt_025C_1v80 corners (min, nom and max variants), none in the ff corners. The Tiny Tapeout flow
+treats it as a warning, not an error. A max-slew violation means a net's transition time exceeds the library's `max_transition`:
+a slow edge on a clock or an asynchronous reset pin is the case that matters for the ideal-flip-flop model (`gate.sequential.ideal-dff`), a slow data
+edge only costs timing margin that STA already counted. **Unresolved:** the log does not name the nets or the size of the excess (the `max_slew` reports were not
+kept), so it is not known whether `clk`/`rst` (each fans out to 113 flops) or a data net is involved. If it is `clk` or `rst`, the fix is
+in the layout flow (clock-tree or buffering configuration), not in the netlist; no design change is indicated by what is known. Keep the run's
+`55-openroad-stapostpnr/*/max_slew.rpt` with the STA evidence in the wrapper slice (A5b).
+
 ## Honest status words
 
 The strongest words a row can carry are `checked` (a SAT miter whose DRAT certificate our own
@@ -562,6 +607,8 @@ cargo run --release -- gen-cpu                   # the whole-CPU refinement, rec
 cargo run --release -- check-cpu                 # ... and the byte-for-byte check of it
 cargo run --release -- gen-evidence              # receipts -> evidence/hw-claims.json (assurance claim rows)
 cargo run --release -- check-evidence            # ... and the byte-for-byte check of it (no proof is re-run)
+cargo run --release -- gen-boundary              # clock/reset structural checks, receipts/boundary.txt
+cargo run --release -- check-boundary            # ... regenerated, compared byte for byte, and bound to the cited netlists
 ```
 
 Exit 0: every gate passed (and the receipt is current). Exit 1: a finding (`HW03` counterexample,

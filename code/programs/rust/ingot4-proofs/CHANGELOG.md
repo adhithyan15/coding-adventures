@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased (A5 part 1, #22228)
+
+- `gen-boundary` and `check-boundary` verbs, `src/boundary.rs` and `receipts/boundary.txt`: `hw_proof::check_boundary` (one clock, asynchronous
+  controls from `rst` alone) on all fifteen netlists the proof receipts cite, 30 rows (`method structural`, `rung checked`, `vacuous yes` for the five
+  without a flop). `check-boundary` regenerates the receipt byte for byte and requires the checked netlist set to equal the cited set.
+  BUILD and BUILD_windows run it after `check-cpu`; `required_capabilities.json` mentions the new verbs.
+- `tests/boundary.rs`: the committed receipt is current and covers every cited netlist; the five sabotages (gated clock, second clock, flop-clocked flop,
+  flop-driven reset, data-driven reset) refused on each of the ten sequential real netlists; coverage in both directions; the verbs and their exit codes.
+- README: the physical-boundary section, the documented ROM latency condition and the account of the max-slew warnings (from the Tiny Tapeout GDS run, not from
+  `hnl-verilog-votes`). `receipts/blocks.txt`, `receipts/cpu.txt` and `evidence/hw-claims.json` are byte-identical.
+
 ## 0.6.0 (review fixes, round 3)
 
 Second security review of the evidence path (#20808). No verb and no byte of `receipts/` or `evidence/` changes.

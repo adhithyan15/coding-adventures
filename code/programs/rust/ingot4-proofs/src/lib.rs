@@ -44,6 +44,7 @@
 pub mod acc_spec;
 pub mod alu_spec;
 pub mod blocks;
+pub mod boundary;
 pub mod cli;
 pub mod cpu;
 pub mod cpu_dbg;

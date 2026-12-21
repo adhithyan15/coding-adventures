@@ -7,7 +7,13 @@
 //! ingot4-proofs check-cpu [--receipt <path>]
 //! ingot4-proofs gen-evidence   [--manifest <path>]  receipts -> evidence/hw-claims.json (evidence.rs)
 //! ingot4-proofs check-evidence [--manifest <path>]  regenerate from the receipts, compare byte for byte
+//! ingot4-proofs gen-boundary   [--receipt <path>]   clock/reset structural checks (boundary.rs)
+//! ingot4-proofs check-boundary [--receipt <path>]   run them again, compare byte for byte
 //! ```
+//!
+//! The two boundary verbs run `hw_proof::boundary` on every netlist the proof receipts cite,
+//! and `check-boundary` also requires the cited set (read from `receipts/blocks.txt` and
+//! `receipts/cpu.txt`) to equal the checked set. Run them after `check` and `check-cpu`.
 //!
 //! The two evidence verbs read `receipts/blocks.txt` and `receipts/cpu.txt` and prove nothing
 //! themselves: they translate what `check` and `check-cpu` establish into the claim rows the
@@ -29,6 +35,7 @@
 //! process is followed (without `libc`, and no `unsafe`, there is no `O_NOFOLLOW`); the handle
 //! check and the size cap bound what such a swap can do, they do not prevent it.
 
+use crate::boundary;
 use crate::cpu::{self, CpuSpecs, Cpus};
 use crate::{check_bytes, evidence, generate, Blocks, Specs};
 use hw_proof::{Failure, Generated};
@@ -56,6 +63,10 @@ pub enum Cmd {
     GenEvidence(PathBuf),
     /// Translate the committed receipts and compare with the committed manifest.
     CheckEvidence(PathBuf),
+    /// Check the clock and reset structure of every cited netlist and write the receipt.
+    GenBoundary(PathBuf),
+    /// The same, compared with the committed receipt.
+    CheckBoundary(PathBuf),
 }
 
 /// Parse the arguments after the program name; `None` is a usage error.
@@ -65,6 +76,7 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         "gen" | "check" => (DEFAULT_RECEIPT, "--receipt"),
         "gen-cpu" | "check-cpu" => (cpu::DEFAULT_RECEIPT, "--receipt"),
         "gen-evidence" | "check-evidence" => (evidence::DEFAULT_MANIFEST, "--manifest"),
+        "gen-boundary" | "check-boundary" => (boundary::DEFAULT_RECEIPT, "--receipt"),
         _ => return None,
     };
     let path = match rest {
@@ -78,6 +90,8 @@ pub fn parse(args: &[String]) -> Option<Cmd> {
         "gen-cpu" => Some(Cmd::GenCpu(path)),
         "check-cpu" => Some(Cmd::CheckCpu(path)),
         "gen-evidence" => Some(Cmd::GenEvidence(path)),
+        "gen-boundary" => Some(Cmd::GenBoundary(path)),
+        "check-boundary" => Some(Cmd::CheckBoundary(path)),
         _ => Some(Cmd::CheckEvidence(path)),
     }
 }
@@ -234,6 +248,15 @@ pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
         let receipts: Vec<PathBuf> = evidence::RECEIPTS.iter().map(PathBuf::from).collect();
         return run_evidence(cmd, &receipts);
     }
+    if let Cmd::GenBoundary(_) | Cmd::CheckBoundary(_) = cmd {
+        let proofs: Vec<PathBuf> = evidence::RECEIPTS.iter().map(PathBuf::from).collect();
+        return match (Blocks::build(), Cpus::build()) {
+            (Ok(b), Ok(c)) => run_boundary(cmd, &boundary::netlists(&b, &c), &proofs),
+            (Err(e), _) | (_, Err(e)) => {
+                (2, vec![], vec![format!("cannot build the netlists: {e}")])
+            }
+        };
+    }
     if let Cmd::GenCpu(_) | Cmd::CheckCpu(_) = cmd {
         return run_cpu_built(
             cmd,
@@ -261,6 +284,11 @@ pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, 
             2,
             vec![],
             vec!["an evidence command needs run_evidence".to_string()],
+        ),
+        Cmd::GenBoundary(_) | Cmd::CheckBoundary(_) => (
+            2,
+            vec![],
+            vec!["a boundary command needs run_boundary".to_string()],
         ),
         Cmd::Gen(path) => {
             if let Err(e) = validate_path(path) {
@@ -434,6 +462,78 @@ pub fn run_evidence(cmd: &Cmd, receipts: &[PathBuf]) -> (u8, Vec<String>, Vec<St
     }
 }
 
+/// Run a boundary command (`gen-boundary`, `check-boundary`) on given netlists, against the proof
+/// receipts at `proofs` (the committed ones in [`evidence::RECEIPTS`] order). Exit 0: the receipt
+/// was written or is current; 1: a finding (a netlist is refused, the cited and checked sets
+/// differ, or the committed receipt is stale); 2: a bad path or an unreadable or unwritable file.
+/// The structural check is deterministic and cheap, so `check` simply regenerates and compares.
+pub fn run_boundary(
+    cmd: &Cmd,
+    nets: &[boundary::Labelled<'_>],
+    proofs: &[PathBuf],
+) -> (u8, Vec<String>, Vec<String>) {
+    let (Cmd::GenBoundary(path) | Cmd::CheckBoundary(path)) = cmd else {
+        return (
+            2,
+            vec![],
+            vec!["a proof command needs run_with or run_cpu_with".to_string()],
+        );
+    };
+    if let Err(e) = validate_path(path) {
+        return (2, vec![], vec![e]);
+    }
+    let mut texts = Vec::new();
+    for p in proofs {
+        match read_receipt(p).map(String::from_utf8) {
+            Ok(Ok(t)) => texts.push(t),
+            Ok(Err(_)) => {
+                return (
+                    2,
+                    vec![],
+                    vec![format!("the receipt {} is not UTF-8", show(p))],
+                )
+            }
+            Err(e) => return (2, vec![], vec![e]),
+        }
+    }
+    let refs: Vec<&str> = texts.iter().map(String::as_str).collect();
+    let text = match boundary::generate_covering(nets, &refs) {
+        Ok(t) => t,
+        Err(e) => return (1, vec![], vec![e]),
+    };
+    let rows = text.matches("\nclaim ").count();
+    if let Cmd::GenBoundary(_) = cmd {
+        return match write_receipt(path, &text) {
+            Ok(()) => (
+                0,
+                vec![format!("wrote {} ({rows} claim rows)", show(path))],
+                vec![],
+            ),
+            Err(e) => (2, vec![], vec![e]),
+        };
+    }
+    let committed = match read_receipt(path).and_then(|b| {
+        String::from_utf8(b).map_err(|_| "the boundary receipt is not UTF-8".to_string())
+    }) {
+        Ok(t) => t,
+        Err(e) => return (2, vec![], vec![e]),
+    };
+    match evidence::compare(&committed, &text) {
+        Ok(()) => (
+            0,
+            vec![format!("{} is current ({rows} claim rows)", show(path))],
+            vec![],
+        ),
+        Err(e) => (
+            1,
+            vec![],
+            vec![e
+                .replace("evidence manifest", "boundary receipt")
+                .replace("gen-evidence", "gen-boundary")],
+        ),
+    }
+}
+
 /// The whole program: arguments in, two writers out, exit code back. `main` only calls this,
 /// so every path is testable. An argument that is not UTF-8 arrives as `None` and is a usage
 /// error (exit 2), and a failed write to standard output is exit 2, never a panic.
@@ -442,7 +542,7 @@ pub fn main_with(args: &[Option<String>], out: &mut dyn Write, err: &mut dyn Wri
     let Some(cmd) = text.as_deref().and_then(parse) else {
         let _ = writeln!(
             err,
-            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu> [--receipt <path>] | <gen-evidence|check-evidence> [--manifest <path>]"
+            "usage: ingot4-proofs <gen|check|gen-cpu|check-cpu|gen-boundary|check-boundary> [--receipt <path>] | <gen-evidence|check-evidence> [--manifest <path>]"
         );
         return 2;
     };

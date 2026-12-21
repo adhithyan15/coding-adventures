@@ -31,6 +31,13 @@ cargo run --locked --release -q -- check-cpu
 # any row above `checked`.  The trust root is the explicit, mandatory --repo-root (the signed catalogue and the
 # unsigned proposal are read only from there; it must be strictly above --package-dir, and a copy in or below
 # this package is refused).  None of the three flags has a default.
+# Physical-boundary evidence (A5, #22228): hw_proof::boundary checks gate.single-clock-domain and
+# gate.reset.async-controls-state-independent on the flat netlist of EVERY netlist the two proof receipts cite
+# (one clock input reaches every flop and nothing else reads it; every async reset/set pin is a combinational
+# function of the reset input alone).  check-boundary regenerates receipts/boundary.txt byte for byte and requires
+# its set of netlist ids to equal the set cited by receipts/blocks.txt and receipts/cpu.txt, so it runs after
+# check and check-cpu.  Regenerate with `cargo run --release -- gen-boundary`.
+cargo run --locked --release -q -- check-boundary
 cargo run --locked --release -q -- check-evidence
 cargo run --locked -q --manifest-path ../../../packages/rust/Cargo.toml -p coding_adventures_ca_assurance_report -- --check-hw-claims evidence/hw-claims.json --repo-root ../../../.. --package-dir . --receipts receipts/blocks.txt,receipts/cpu.txt
 # Narrow capability declaration (one receipt file), re-checked every build.
