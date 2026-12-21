@@ -1045,3 +1045,22 @@ count 3, source/API inventories 13/13, compatibility inventory 1, receipt
 additions, all other profile semantics, and the partial-coverage limit. The
 full 46-input identity reconciliation must succeed before running the profile;
 earlier receipts do not qualify the changed source or test.
+
+### Scalar source-frame receipt input closure
+
+The current profile input closure additionally includes
+`code/specs/SAFEX09-source-bound-helper-receipts.md` and
+`code/packages/rust/regex-engine/tests/safex_scalar_receipt.rs`, bringing the
+explicit identity-bearing input count to 48. The fixed identity slots remain
+14, with current AST and test-only checked.rs source identities in their
+existing slots; source/API/curated diagnostic inventories remain 13/13/1 and
+the fixed command count remains 3. These two added files bind the source-frame
+contract and its native receipt test as profile inputs, but do not add a
+command or selector. The 16 `safex_scalar_receipt` tests are package-BUILD
+evidence and must be reported separately from selected command-1/2/3 profile
+results.
+
+The existing SafeX CI gate's `code/packages/rust/regex-engine/**` package path
+already covers the scalar receipt test. Add SAFEX09 to the gate's explicit
+external path list so a change to that normative spec alone also selects the
+existing gate. No workflow or gate-ID change is required.
