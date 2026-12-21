@@ -41,6 +41,13 @@
 //	MaxStdoutBytes                        that would exceed the limit, and Run
 //	                                      returns ErrTooMuchOutput, never a
 //	                                      truncated answer
+//	return stdout whatever the exit       a failed run's (bounded) output is
+//	status                                returned with its exit status: the
+//	                                      adapter checks that "no merge base"
+//	                                      printed nothing, and dropping the
+//	                                      output would pass that vacuously
+//	Quiet only when stderr was empty      headBuffer records whether git wrote
+//	                                      a single byte to standard error
 //
 // Standard input is the null device, so a configuration include of
 // /dev/stdin cannot read the build tool's input.
@@ -107,10 +114,12 @@ func (r Runner) Run(ctx context.Context, cmd gitadapter.Command) (gitadapter.Res
 	if stdout.over {
 		return gitadapter.Result{}, ErrTooMuchOutput
 	}
+	res := gitadapter.Result{Stdout: stdout.Bytes(), Quiet: !stderr.wrote}
 	var exit *exec.ExitError
 	if errors.As(err, &exit) && ctx.Err() == nil {
 		r.report(stderr.Bytes())
-		return gitadapter.Result{ExitCode: exit.ExitCode()}, nil
+		res.ExitCode = exit.ExitCode()
+		return res, nil
 	}
 	if err != nil {
 		if ctx.Err() != nil {
@@ -118,7 +127,7 @@ func (r Runner) Run(ctx context.Context, cmd gitadapter.Command) (gitadapter.Res
 		}
 		return gitadapter.Result{}, err
 	}
-	return gitadapter.Result{Stdout: stdout.Bytes()}, nil
+	return res, nil
 }
 
 // report passes a failed git's standard error to Diagnostics.
@@ -161,9 +170,13 @@ func (b *boundedBuffer) Bytes() []byte { return b.buf.Bytes() }
 type headBuffer struct {
 	buf   bytes.Buffer
 	limit int
+	wrote bool // git wrote at least one byte, kept or not
 }
 
 func (b *headBuffer) Write(p []byte) (int, error) {
+	if len(p) > 0 {
+		b.wrote = true
+	}
 	if room := b.limit - b.buf.Len(); room > 0 {
 		b.buf.Write(p[:min(len(p), room)])
 	}

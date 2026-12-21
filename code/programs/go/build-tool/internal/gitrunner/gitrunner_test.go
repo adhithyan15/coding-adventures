@@ -113,8 +113,21 @@ func TestExitStatusAndDiagnostics(t *testing.T) {
 	var diag bytes.Buffer
 	cmd := command(sh, `echo out; echo 'fatal: bad revision' >&2; exit 128`)
 	res, err := Runner{Diagnostics: &diag}.Run(context.Background(), cmd)
-	if err != nil || res.ExitCode != 128 || res.Stdout != nil {
+	// A failed run still returns its (bounded) output: the adapter checks
+	// that "no merge base" printed nothing, which an empty Stdout would
+	// otherwise pass vacuously. It also says git was not quiet.
+	if err != nil || res.ExitCode != 128 || string(res.Stdout) != "out\n" || res.Quiet {
 		t.Fatalf("failure = %+v, %v", res, err)
+	}
+	cmd = command(sh, `echo out; exit 1`)
+	if res, err := (Runner{}).Run(context.Background(), cmd); err != nil || res.ExitCode != 1 ||
+		string(res.Stdout) != "out\n" || !res.Quiet {
+		t.Fatalf("a quiet failure with output = %+v, %v", res, err)
+	}
+	cmd = command(sh, `printf 0123456789; exit 1`)
+	cmd.MaxStdoutBytes = 9
+	if res, err := (Runner{}).Run(context.Background(), cmd); !errors.Is(err, ErrTooMuchOutput) || res.Stdout != nil {
+		t.Fatalf("a failure over the limit = %+v, %v; want ErrTooMuchOutput", res, err)
 	}
 	if diag.String() != "fatal: bad revision\n" {
 		t.Fatalf("diagnostics = %q", diag.String())
@@ -139,8 +152,17 @@ func TestExitStatusAndDiagnostics(t *testing.T) {
 	// A successful run's standard error is dropped; nil Diagnostics is fine.
 	diag.Reset()
 	cmd = command(sh, `echo warning >&2; echo ok`)
-	if res, err := (Runner{Diagnostics: &diag}).Run(context.Background(), cmd); err != nil || string(res.Stdout) != "ok\n" || diag.Len() != 0 {
-		t.Fatalf("success = %q %v, diagnostics %q", res.Stdout, err, diag.String())
+	if res, err := (Runner{Diagnostics: &diag}).Run(context.Background(), cmd); err != nil || string(res.Stdout) != "ok\n" ||
+		diag.Len() != 0 || res.Quiet {
+		t.Fatalf("success = %+v %v, diagnostics %q", res, err, diag.String())
+	}
+	// Quiet means not one byte reached standard error, even past the bound.
+	if res, err := (Runner{}).Run(context.Background(), command(sh, `echo ok`)); err != nil || !res.Quiet {
+		t.Fatalf("a quiet success = %+v, %v", res, err)
+	}
+	cmd = command(sh, `printf %0600d 0 >&2; head -c 1 /dev/zero >&2`)
+	if res, err := (Runner{}).Run(context.Background(), cmd); err != nil || res.Quiet {
+		t.Fatalf("stderr past the bound = %+v, %v; want not quiet", res, err)
 	}
 	if _, err := (Runner{}).Run(context.Background(), command(sh, `echo x >&2; exit 3`)); err != nil {
 		t.Fatal(err)
