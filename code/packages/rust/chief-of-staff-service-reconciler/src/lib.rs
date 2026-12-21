@@ -10,8 +10,8 @@
 use chief_of_staff_channel_crypto::ChannelId;
 use chief_of_staff_service_registry::{
     DesiredState, HostEntry, HostName, HostObservation, HostRegistration, HostStatus, LoadedHost,
-    QuarantineDeadline, RegistryError, RestartLedger, RestartPolicy, RestartWindow,
-    ServiceRegistry,
+    QuarantineDeadline, RegistryError, RegistryListEntry, RestartLedger, RestartPolicy,
+    RestartWindow, ServiceRegistry,
 };
 use core::fmt::{self, Display, Formatter};
 
@@ -436,7 +436,7 @@ pub enum ReconcileAction {
 pub struct HostReconcileOutcome {
     host_name: HostName,
     action: ReconcileAction,
-    status: HostStatus,
+    status: Option<HostStatus>,
     failure: Option<String>,
 }
 
@@ -445,7 +445,7 @@ impl HostReconcileOutcome {
         Self {
             host_name,
             action,
-            status,
+            status: Some(status),
             failure: None,
         }
     }
@@ -454,7 +454,22 @@ impl HostReconcileOutcome {
         Self {
             host_name,
             action: ReconcileAction::Failed,
-            status,
+            status: Some(status),
+            failure: Some(failure),
+        }
+    }
+
+    /// Outcome for a record that could not be decoded.
+    ///
+    /// No status: the stored status is precisely what could not be read, and
+    /// reporting a guess would assert something about a host we know nothing
+    /// about.
+    fn corrupt(host_name: HostName, diagnostic: &str) -> Self {
+        let failure = format!("registry record for {host_name} is unreadable: {diagnostic}");
+        Self {
+            host_name,
+            action: ReconcileAction::Failed,
+            status: None,
             failure: Some(failure),
         }
     }
@@ -481,8 +496,11 @@ impl HostReconcileOutcome {
     /// One exception, and it is the fallback rather than the rule: if the
     /// re-read needed to establish that status itself fails, this is the
     /// pre-tick status, because there is nothing better to say.
-    pub fn status(&self) -> &HostStatus {
-        &self.status
+    ///
+    /// `None` when the host's registry record could not be decoded: there is
+    /// no stored status to report (D18R R2a).
+    pub fn status(&self) -> Option<&HostStatus> {
+        self.status.as_ref()
     }
 
     /// Return why this host could not be reconciled, if it could not be.
@@ -495,6 +513,26 @@ impl HostReconcileOutcome {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ReconcileReport {
     outcomes: Vec<HostReconcileOutcome>,
+    unreadable: Vec<UnreadableRecord>,
+}
+
+/// A registry record whose key is itself unusable, so it cannot be attributed
+/// to any host and has no [`HostReconcileOutcome`].
+///
+/// It is reported rather than dropped: a record that vanished from the report
+/// would look exactly like a record that was never there. The diagnostic is a
+/// bounded fixed phrase; neither the key nor the body is echoed, because both
+/// are whatever the corruption left behind.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct UnreadableRecord {
+    diagnostic: String,
+}
+
+impl UnreadableRecord {
+    /// Why the record could not be attributed to a host.
+    pub fn diagnostic(&self) -> &str {
+        &self.diagnostic
+    }
 }
 
 impl ReconcileReport {
@@ -502,12 +540,21 @@ impl ReconcileReport {
     pub fn empty() -> Self {
         Self {
             outcomes: Vec::new(),
+            unreadable: Vec::new(),
         }
     }
 
     /// Borrow every per-host outcome in registry order.
     pub fn outcomes(&self) -> &[HostReconcileOutcome] {
         &self.outcomes
+    }
+
+    /// Borrow the records whose key was unusable, so they have no host.
+    ///
+    /// Always check this beside [`Self::outcomes`]: an empty outcomes list with
+    /// a non-empty one here means the registry is damaged, not empty.
+    pub fn unreadable_records(&self) -> &[UnreadableRecord] {
+        &self.unreadable
     }
 }
 
@@ -601,9 +648,32 @@ impl<'a> ServiceReconciler<'a> {
         supervisor: &mut S,
         now_ns: u64,
     ) -> Result<ReconcileReport, ReconcileError<S::Error>> {
-        let loaded = self.registry.list()?;
-        let mut outcomes = Vec::with_capacity(loaded.len());
-        for host in loaded {
+        // Per-record listing, not the strict `list`: one undecodable record must
+        // not stop the daemon from coming up (D18R R2a, #12137). Only a
+        // store-wide failure ends the tick.
+        let entries = self.registry.list_entries()?;
+        let mut outcomes = Vec::with_capacity(entries.len());
+        let mut unreadable = Vec::new();
+        for entry in entries {
+            let host = match entry {
+                RegistryListEntry::Loaded(host) => *host,
+                // Desired state is unknown, and unknown means hands off: we
+                // never start or stop on a record we could not read, and do
+                // not even ask the supervisor. A process already running is
+                // left running.
+                RegistryListEntry::Corrupt(corrupt) => {
+                    match corrupt.host_name() {
+                        Some(name) => outcomes.push(HostReconcileOutcome::corrupt(
+                            name.clone(),
+                            corrupt.diagnostic(),
+                        )),
+                        None => unreadable.push(UnreadableRecord {
+                            diagnostic: corrupt.diagnostic().to_string(),
+                        }),
+                    }
+                    continue;
+                }
+            };
             // Capture the identity before the host is moved, so a failure can
             // still be attributed.
             let host_name = host.entry().registration().host_name().clone();
@@ -644,7 +714,10 @@ impl<'a> ServiceReconciler<'a> {
                 }
             }
         }
-        Ok(ReconcileReport { outcomes })
+        Ok(ReconcileReport {
+            outcomes,
+            unreadable,
+        })
     }
 
     fn reconcile_one<S: HostSupervisor>(
@@ -1452,7 +1525,7 @@ mod tests {
         assert_eq!(report.outcomes().len(), 3);
         assert_eq!(report.outcomes()[0].host_name().as_str(), "alpha-host");
         assert_eq!(report.outcomes()[0].action(), ReconcileAction::Started);
-        assert_eq!(report.outcomes()[0].status(), &HostStatus::Starting);
+        assert_eq!(report.outcomes()[0].status(), Some(&HostStatus::Starting));
     }
 
     #[test]
@@ -1594,6 +1667,99 @@ mod tests {
         let failure = outcome.failure().unwrap();
         assert!(failure.contains("supervisor inspect failed"));
         assert!(failure.contains("mail-host"));
+    }
+
+    /// Store raw bytes under a registry key, bypassing the codec, as bit rot or
+    /// a restored backup would leave them.
+    fn put_raw(backend: &InMemoryStorageBackend, key: &str, body: &[u8]) {
+        use storage_core::{StorageBackend, StoragePutInput};
+        backend
+            .put(
+                StoragePutInput::new(
+                    "chief-service-registry",
+                    key,
+                    "application/vnd.coding-adventures.chief-host-v1",
+                    storage_core::StorageMetadata::Object(Vec::new()),
+                    body.to_vec(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+    }
+
+    #[test]
+    fn a_corrupt_record_is_one_hosts_failure_and_the_others_still_reconcile() {
+        let backend = InMemoryStorageBackend::new();
+        for host in ["alpha-host", "zeta-host"] {
+            register(
+                &backend,
+                host,
+                RestartPolicy::Always,
+                DesiredState::Running,
+                HostObservation::stopped(),
+            );
+        }
+        // Sorts between the two good hosts, so the walk must continue past it.
+        put_raw(&backend, "hosts/middle-host", b"SECRET-body");
+        let mut supervisor = FakeSupervisor::default();
+        let report = reconciler(&backend)
+            .reconcile_all(&mut supervisor, NOW)
+            .expect("one undecodable record must not fail the tick");
+
+        assert_eq!(supervisor.starts, vec!["alpha-host", "zeta-host"]);
+        assert!(supervisor.stops.is_empty());
+        let outcomes = report.outcomes();
+        assert_eq!(outcomes.len(), 3);
+        assert_eq!(outcomes[0].action(), ReconcileAction::Started);
+        assert_eq!(outcomes[2].action(), ReconcileAction::Started);
+        let corrupt = &outcomes[1];
+        assert_eq!(corrupt.host_name().as_str(), "middle-host");
+        assert_eq!(corrupt.action(), ReconcileAction::Failed);
+        assert_eq!(corrupt.status(), None, "the stored status is unreadable");
+        let failure = corrupt.failure().unwrap();
+        assert!(failure.contains("middle-host"));
+        assert!(!failure.contains("SECRET"));
+        assert!(report.unreadable_records().is_empty());
+    }
+
+    #[test]
+    fn a_corrupt_record_never_stops_a_running_process() {
+        let backend = InMemoryStorageBackend::new();
+        put_raw(&backend, "hosts/mail-host", b"garbage");
+        let observed = SupervisorObservation::running([7; 32], 42, 800, 950, channel(1)).unwrap();
+        let mut supervisor = FakeSupervisor::with("mail-host", observed);
+        let report = reconciler(&backend)
+            .reconcile_all(&mut supervisor, NOW)
+            .unwrap();
+        assert_eq!(only_outcome(&report).action(), ReconcileAction::Failed);
+        assert!(supervisor.starts.is_empty());
+        assert!(
+            supervisor.stops.is_empty(),
+            "unknown desired state means hands off"
+        );
+    }
+
+    #[test]
+    fn a_record_with_an_unusable_key_is_reported_not_dropped() {
+        let backend = InMemoryStorageBackend::new();
+        register(
+            &backend,
+            "alpha-host",
+            RestartPolicy::Always,
+            DesiredState::Running,
+            HostObservation::stopped(),
+        );
+        put_raw(&backend, "hosts/Bad_KEY-leak", b"x");
+        let mut supervisor = FakeSupervisor::default();
+        let report = reconciler(&backend)
+            .reconcile_all(&mut supervisor, NOW)
+            .expect("an unattributable record must not fail the tick");
+        assert_eq!(supervisor.starts, vec!["alpha-host"]);
+        assert_eq!(report.outcomes().len(), 1);
+        let unreadable = report.unreadable_records();
+        assert_eq!(unreadable.len(), 1);
+        assert!(!unreadable[0].diagnostic().is_empty());
+        assert!(!unreadable[0].diagnostic().contains("leak"));
     }
 
     #[test]
@@ -2709,12 +2875,12 @@ mod tests {
         assert_eq!(outcome.action(), ReconcileAction::Failed);
         assert_eq!(
             outcome.status(),
-            load(&backend, "mail-host").observation().status(),
+            Some(load(&backend, "mail-host").observation().status()),
             "the reported status must be the stored one"
         );
         assert_eq!(
             outcome.status(),
-            &HostStatus::Crashed { exit_code: None },
+            Some(&HostStatus::Crashed { exit_code: None }),
             "and the failed start did write a crash record"
         );
     }

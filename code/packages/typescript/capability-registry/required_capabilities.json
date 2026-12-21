@@ -1,0 +1,6 @@
+{
+  "version": 1,
+  "package": "typescript/capability-registry",
+  "capabilities": [],
+  "justification": "Private memory-only registry logic copies explicitly supplied data and acquires no host services."
+}

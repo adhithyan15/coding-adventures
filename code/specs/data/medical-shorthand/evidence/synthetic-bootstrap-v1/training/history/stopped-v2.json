@@ -1,0 +1,11 @@
+{
+  "status": "development_early_stop_before_test",
+  "requested_steps": 6000,
+  "last_saved_checkpoint_steps": 2000,
+  "last_logged_steps": 2100,
+  "reason": "Template dev F1 improved to0.854812398 but six fixed plain shorthand diagnostics still had zero exact notes. Refine training-only realizations; do not use final test results.",
+  "parent_weights_sha256": "460ac12d3d5e363a6219da7de25718c026fd3c2eeef5659465ba2fb938a2b19a",
+  "dev_test_unchanged_in_next_corpus": true,
+  "test_evaluated": false,
+  "diagnostics_are_development_not_blind": true
+}
