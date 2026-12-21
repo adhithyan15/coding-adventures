@@ -54,3 +54,26 @@ pub fn replays(faulty: &FlatNetlist, good: &FlatNetlist, c: &Counterexample) {
         "the counterexample does not replay: the netlists agree there"
     );
 }
+
+/// The index of bit `bit` of the input port `name` in the AIG input vector of a counterexample
+/// (`Counterexample::i`): the sum of the widths of the ports before it, **not** counting the
+/// clock, which is not a variable (the position in the port list is not the position in `i`).
+pub fn aig_input_index(net: &FlatNetlist, name: &str, bit: u32) -> usize {
+    let mut at = 0usize;
+    for (k, p) in net.inputs.iter().enumerate() {
+        let is_clock = net
+            .clock_id()
+            .is_some_and(|c| c == 2 + net.inputs[..k].iter().map(|q| q.width).sum::<u32>());
+        if p.name == name {
+            assert!(
+                !is_clock && bit < p.width,
+                "{name}[{bit}] is not an AIG input bit"
+            );
+            return at + bit as usize;
+        }
+        if !is_clock {
+            at += p.width as usize;
+        }
+    }
+    panic!("no input {name}");
+}

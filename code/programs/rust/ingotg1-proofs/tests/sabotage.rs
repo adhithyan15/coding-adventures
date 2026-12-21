@@ -155,6 +155,37 @@ fn every_lead_sabotage_is_rejected_and_replays() {
     }
 }
 
+/// The f-counter claim has a control of its own: the counter that ignores `hold`.
+#[test]
+fn the_f_counter_sabotage_is_rejected_by_the_f_counter_claim_and_replays() {
+    let good = LeadCuts::of(&lead_with(None).unwrap()).unwrap();
+    let bad = LeadCuts::of(&lead_with(Some(LeadFault::FIgnoresHold)).unwrap()).unwrap();
+    let spec = lead_spec::FcntSpec::new(&bad.fcnt.net).unwrap();
+    let c = rejected(&Claim::step(LEAD_F_ID, "t", &spec), &bad.fcnt.net);
+    replays(&bad.fcnt.net, &good.fcnt.net, &c);
+    // It breaks no other claim: its decode piece and its strobe registers are the glue's.
+    prove(
+        &Claim::comb(LEAD_DECODE_ID, "t", &specs().lead_decode),
+        &bad.decode.net,
+        &limits(),
+    )
+    .expect("the decode is untouched");
+}
+
+/// The strobes claim rests on two structural facts the cut reads off the module: `dload` is the
+/// `D` pin of the `grp` flop, and `tick_raw` (the `D` pin of `frm`) is a net of the decode logic
+/// alone. A glue that breaks either is refused by `LeadCuts::of`, before any proof is run.
+#[test]
+fn the_strobe_sabotages_are_refused_by_the_structural_check_of_the_cut() {
+    let e = LeadCuts::of(&lead_with(Some(LeadFault::GrpFromStart)).unwrap()).unwrap_err();
+    assert!(
+        e.contains("dload output is not the D pin of the grp flop"),
+        "{e}"
+    );
+    let e = LeadCuts::of(&lead_with(Some(LeadFault::FrmRespectsHold)).unwrap()).unwrap_err();
+    assert!(e.contains("neither kept, cut nor tied"), "{e}");
+}
+
 #[test]
 fn the_reset_sabotages_are_rejected_and_replay() {
     let b = blocks();
@@ -164,7 +195,11 @@ fn the_reset_sabotages_are_rejected_and_replay() {
         let claim = Claim::reset(TOP_RESET_ID, "t", &reset_spec::TOP_RST_N, &init);
         let c = rejected(&claim, &bad);
         // Replay: with rst_n low the faulty chip's next state is not the all-zero image.
-        assert!(!c.i[3], "the counterexample has reset asserted");
+        // rst_n is bit 16 of the AIG inputs (ui_in 8, uio_in 8; the clock is not a variable),
+        // and not the port number 3 or the bit `ui_in[3]`.
+        let rst_n = common::aig_input_index(&bad, "rst_n", 0);
+        assert_eq!(rst_n, 16);
+        assert!(!c.i[rst_n], "the counterexample has reset asserted");
         let (_, d) = common::step_at(&bad, &c.i, &c.s);
         assert!(
             d.iter().any(|&x| x),

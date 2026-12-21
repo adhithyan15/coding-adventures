@@ -17,8 +17,8 @@
 //! The default receipt is `receipts/blocks.txt` for the block claims and `receipts/top.txt` for
 //! the whole chip (relative to the working directory, which is the program directory in the
 //! BUILD). Exit 0: every gate passed (and, for `check`, the committed receipt is current). Exit 1:
-//! a finding (`HW01` to `HW10`, or an internal error of the engine). Exit 2: bad arguments or an
-//! unreadable, unwritable or oversized file.
+//! a finding (`HW01` to `HW10`, or an internal error of the engine; a netlist that a structural
+//! check refuses is `HW10`). Exit 2: bad arguments or an unreadable, unwritable or oversized file.
 //!
 //! `check` never trusts the committed file: it regenerates the receipt in memory, which re-runs
 //! the SAT miters, the DRAT checks, the enumerations and the controls, and then compares text.
@@ -229,6 +229,22 @@ pub fn report(g: &Generated) -> Vec<String> {
     out
 }
 
+/// A failure as the result of a command: exit 1, the finding on standard error.
+fn finding_of(f: Failure) -> (u8, Vec<String>, Vec<String>) {
+    (1u8, vec![], vec![f.to_string()])
+}
+
+/// A netlist the structural checks refuse (a cut that reaches a flop it should not, a glue whose
+/// strobe is not the `D` pin it should be, a lane with the wrong flop count) is a finding about
+/// the chip, `HW10`, exit 1: the same class as a failed claim, and not a usage or file error
+/// (exit 2).
+pub fn structural_refusal(why: &str) -> (u8, Vec<String>, Vec<String>) {
+    finding_of(Failure::finding(
+        hw_proof::Code::Hw10,
+        format!("a structural check of the netlists refused them, so no claim was run: {why}"),
+    ))
+}
+
 /// Run a command on the real netlists. Returns `(exit code, stdout lines, stderr lines)`.
 pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
     if let Cmd::GenEvidence(_) | Cmd::CheckEvidence(_) = cmd {
@@ -238,7 +254,7 @@ pub fn run(cmd: &Cmd) -> (u8, Vec<String>, Vec<String>) {
     let built = Blocks::build().and_then(|b| Specs::new(&b).map(|s| (b, s)));
     match built {
         Ok((blocks, specs)) => run_with(cmd, &blocks, &specs),
-        Err(e) => (2, vec![], vec![format!("cannot build the netlists: {e}")]),
+        Err(e) => structural_refusal(&e),
     }
 }
 
@@ -255,7 +271,7 @@ fn proof_target(cmd: &Cmd) -> Option<(Receipt, &Path, bool)> {
 
 /// [`run`] on given netlists and specifications (a test hands it a sabotaged netlist).
 pub fn run_with(cmd: &Cmd, blocks: &Blocks, specs: &Specs) -> (u8, Vec<String>, Vec<String>) {
-    let finding = |f: Failure| (1u8, vec![], vec![f.to_string()]);
+    let finding = finding_of;
     let Some((which, path, writing)) = proof_target(cmd) else {
         return (
             2,

@@ -18,7 +18,9 @@
 //!                    LaneIdHighZero, Alu(..)}                  "wire OUT to the wrong register field"
 //!   P4   MaskFault::{ReplaceNotAnd, MnotReadsRawM, DoneNeverCleared, SlotZeroEndIgnored,
 //!                    ForcingMissing, WriteIgnoresMask}, PipeFault::{OutNotFrozen, DoneClearsLate}
-//!   P6b  LeadFault::{FEveryLine, GWithoutPlusOne, YWithoutNextLine}
+//!   P6b  LeadFault::{FEveryLine, GWithoutPlusOne, YWithoutNextLine}     the decode claim
+//!        LeadFault::FIgnoresHold                                         the f-counter claim
+//!        LeadFault::{FrmRespectsHold, GrpFromStart}                      the strobes claim (structural)
 //!   P3/P4 on the REAL chip's wiring
 //!        WiringFault::{CrossedMaskLines, LaneGetsAnotherX, LaneIdOffByOne}
 //!                                                           faults in `build_top`'s own instances
@@ -135,7 +137,7 @@ pub enum PipeFault {
 
 /// The harness with one fault, built inline from the chip's own functions (`decode`,
 /// `done_gate`, `done_next`, `lane`); with `None` it is the same circuit as [`crate::blocks::pipe_net`]
-/// (the test `an_unfaulted_inline_build_passes_the_same_claims` runs the claims on it).
+/// (the test `the_unfaulted_inline_pipe_passes_the_same_claims` in `tests/sabotage.rs` runs the claims on it).
 pub fn pipe_with(fault: Option<PipeFault>) -> Result<FlatNetlist, String> {
     let mut b = NetlistBuilder::new("ig1_pipe");
     let p = PipeIo::declare(&mut b);
@@ -393,6 +395,20 @@ pub enum LeadFault {
     GWithoutPlusOne,
     /// `y` without the next-line step: no `v + 1` during the pre-roll.
     YWithoutNextLine,
+    /// The frame counter ignores `hold`: `f` advances on `tick_raw` whether or not the held
+    /// synchroniser says to stop. It breaks the property the **f-counter** claim states
+    /// (`f' = f + (tick_raw AND NOT hold_s)`), and no other claim of the glue.
+    FIgnoresHold,
+    /// `frm` respects `hold` (its `D` pin is `tick_raw AND NOT hold_s`), where the glue specifies
+    /// that the frame strobe ignores it (spec 4.6). `tick_raw` is no longer a net of the decode
+    /// logic alone, so [`crate::blocks::LeadCuts::of`] refuses to cut the module: the **strobes**
+    /// claim's structural check (`tick_raw` is the `D` pin of `frm`) is what rejects it.
+    FrmRespectsHold,
+    /// `grp` is registered from `start` (`t == 0`) and not from `dload` (`t == 15`): the group
+    /// strobe is high in slot 1, not in slot 0. [`crate::blocks::LeadCuts::of`] refuses it: the
+    /// `dload` output must be the `D` pin of the `grp` flop (the **strobes** claim's structural
+    /// check).
+    GrpFromStart,
 }
 
 /// `a + cin` modulo `2^len`, the glue's own incrementer.
@@ -413,7 +429,7 @@ fn increment(b: &mut NetlistBuilder, a: &Bus, cin: Sig) -> Bus {
 
 /// `ig1_lead_l4_w8` rebuilt from the recipe of `ingotg1-netlist/src/lead.rs` with one fault (the
 /// ports are the module's). With `None` it is the module's circuit again; the test
-/// `an_unfaulted_lead_rebuild_passes_the_same_claims` runs the three claims on it.
+/// `the_lead_rebuild_without_a_fault_matches_the_chip_modules_cuts` in `tests/sabotage.rs` runs the three claims on it.
 pub fn lead_with(fault: Option<LeadFault>) -> Result<FlatNetlist, String> {
     let mut b = NetlistBuilder::new("ig1_lead_l4_w8");
     let h = b.input("h", 10);
@@ -426,7 +442,12 @@ pub fn lead_with(fault: Option<LeadFault>) -> Result<FlatNetlist, String> {
     let nstart = b.cell("OR4", &t);
     let start = b.not(nstart);
     let dload = b.cell("AND4", &t);
-    let grp = b.dff_r(dload, clk, rst);
+    let grp_d = if fault == Some(LeadFault::GrpFromStart) {
+        start
+    } else {
+        dload
+    };
+    let grp = b.dff_r(grp_d, clk, rst);
     let hi: Bus = h[4..].to_vec();
     let pre = equals_const(&mut b, &hi, 49);
     let one = b.konst(true);
@@ -471,11 +492,22 @@ pub fn lead_with(fault: Option<LeadFault>) -> Result<FlatNetlist, String> {
     } else {
         b.and(h_783, v_last)
     };
-    let frm = b.dff_r(tick_raw, clk, rst);
+    // The synchroniser is made before `frm` so that the fault `FrmRespectsHold` can read it.
     let hold_a = b.dff_r(hold, clk, rst);
     let hold_s = b.dff_r(hold_a, clk, rst);
     let go_on = b.not(hold_s);
     let tick = b.and(tick_raw, go_on);
+    let frm_d = if fault == Some(LeadFault::FrmRespectsHold) {
+        tick
+    } else {
+        tick_raw
+    };
+    let frm = b.dff_r(frm_d, clk, rst);
+    let tick = if fault == Some(LeadFault::FIgnoresHold) {
+        tick_raw
+    } else {
+        tick
+    };
     let f = b.wires("f", w);
     let f_next = increment(&mut b, &f, tick);
     b.dff_r_bus_into(&f_next, clk, rst, &f);
