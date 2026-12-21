@@ -18,7 +18,7 @@ fn scratch(name: &str) -> PathBuf {
 fn check_passes_on_the_committed_package() {
     let o = bin().arg("check").output().unwrap();
     assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
-    assert!(String::from_utf8_lossy(&o.stdout).starts_with("ok: 26 files"));
+    assert!(String::from_utf8_lossy(&o.stdout).starts_with("ok: 30 files"));
 }
 
 #[test]
@@ -26,7 +26,7 @@ fn gen_writes_and_check_accepts_then_rejects_a_change() {
     let out = scratch("cli");
     let o = bin().args(["gen", "--out"]).arg(&out).output().unwrap();
     assert!(o.status.success());
-    assert!(String::from_utf8_lossy(&o.stdout).contains("wrote 26 files"));
+    assert!(String::from_utf8_lossy(&o.stdout).contains("wrote 30 files"));
     assert!(bin()
         .args(["check", "--out"])
         .arg(&out)

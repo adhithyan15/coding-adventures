@@ -31,6 +31,7 @@
 //! | Module | Role |
 //! |---|---|
 //! | [`corpus`] | read the golden programs and their expected final states |
+//! | [`testpin`] | the two `TEST`-pin programs, expectation from the ISA model |
 //! | [`wrapper`] | the core's Verilog and the `tt_um_ingot4` wrapper |
 //! | [`tb`] | the testbench |
 //! | [`files`] | the fixed files: `info.yaml`, `docs/info.md`, `LICENSE`, Makefile, workflow |
@@ -43,6 +44,7 @@
 pub mod corpus;
 pub mod files;
 pub mod tb;
+pub mod testpin;
 pub mod wrapper;
 
 use std::fs;
@@ -76,7 +78,8 @@ pub fn default_out() -> PathBuf {
 /// Every file of the package: `(path relative to the package root, bytes)`,
 /// in a fixed order.
 pub fn package(golden: &Path) -> Result<Vec<(String, Vec<u8>)>, Failed> {
-    let programs = corpus::load(golden)?;
+    let mut programs = corpus::load(golden)?;
+    programs.extend(testpin::programs()?);
     let mut v: Vec<(String, String)> = vec![
         ("info.yaml".into(), files::INFO_YAML.into()),
         ("LICENSE".into(), files::LICENSE.into()),
@@ -136,6 +139,24 @@ fn is_build_output(path: &str) -> bool {
     path == "test/results.xml" || path.starts_with("test/sim_build/")
 }
 
+/// Refuse a symlink at any directory level between `out` and the file `name`
+/// (levels that do not exist yet are fine: `gen` creates them as real directories).
+fn refuse_symlinked_parents(out: &Path, name: &str) -> Result<(), Failed> {
+    let mut dir = out.to_path_buf();
+    let mut parts: Vec<&str> = name.split('/').collect();
+    parts.pop();
+    for part in parts {
+        dir.push(part);
+        if fs::symlink_metadata(&dir).is_ok_and(|m| m.file_type().is_symlink()) {
+            return Err(Failed(format!(
+                "{}: refusing a symlinked directory",
+                dir.display()
+            )));
+        }
+    }
+    Ok(())
+}
+
 /// `gen`: write the package under `out` (created if needed).  Returns the
 /// paths written.  `out` must not be a symlink.
 pub fn gen(golden: &Path, out: &Path) -> Result<Vec<String>, Failed> {
@@ -146,6 +167,7 @@ pub fn gen(golden: &Path, out: &Path) -> Result<Vec<String>, Failed> {
     let mut names = Vec::new();
     for (name, bytes) in files {
         let path = out.join(&name);
+        refuse_symlinked_parents(out, &name)?;
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)
                 .map_err(|e| Failed(format!("cannot create {}: {e}", parent.display())))?;

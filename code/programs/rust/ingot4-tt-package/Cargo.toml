@@ -27,3 +27,7 @@ ingot4-netlist = { path = "../../../packages/rust/ingot4-netlist" }
 hnl-flat = { path = "../../../packages/rust/hnl-flat", features = ["hnl"] }
 # ... and written as Verilog by the writer.
 hnl-verilog = { path = "../../../packages/rust/hnl-verilog" }
+# The `TEST` pin programs (src/testpin.rs): the expectation comes from the ISA
+# model and is cross-checked on the netlist simulator.
+ingot4-isa = { path = "../../../packages/rust/ingot4-isa" }
+cpu-lockstep = { path = "../../../packages/rust/cpu-lockstep", default-features = false }

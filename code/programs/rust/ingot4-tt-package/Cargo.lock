@@ -3,6 +3,17 @@
 version = 4
 
 [[package]]
+name = "bit-blaster"
+version = "0.2.0"
+dependencies = [
+ "cdcl-sat",
+]
+
+[[package]]
+name = "cdcl-sat"
+version = "0.3.2"
+
+[[package]]
 name = "coding_adventures_sha256"
 version = "0.1.0"
 dependencies = [
@@ -12,6 +23,14 @@ dependencies = [
 [[package]]
 name = "coding_adventures_zeroize"
 version = "0.1.1"
+
+[[package]]
+name = "cpu-lockstep"
+version = "0.1.0"
+
+[[package]]
+name = "drat-check"
+version = "0.1.0"
 
 [[package]]
 name = "gate-netlist-format"
@@ -35,6 +54,14 @@ version = "0.1.0"
 dependencies = [
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "hnl-aig"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "hnl-flat",
 ]
 
 [[package]]
@@ -75,6 +102,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "hw-proof"
+version = "0.3.0"
+dependencies = [
+ "bit-blaster",
+ "cdcl-sat",
+ "coding_adventures_sha256",
+ "drat-check",
+ "hnl-aig",
+ "hnl-flat",
+]
+
+[[package]]
+name = "ingot4-isa"
+version = "0.1.0"
+dependencies = [
+ "bit-blaster",
+ "cpu-lockstep",
+ "hw-proof",
+]
+
+[[package]]
 name = "ingot4-netlist"
 version = "0.2.0"
 dependencies = [
@@ -89,8 +137,10 @@ dependencies = [
 name = "ingot4-tt-package"
 version = "0.1.0"
 dependencies = [
+ "cpu-lockstep",
  "hnl-flat",
  "hnl-verilog",
+ "ingot4-isa",
  "ingot4-netlist",
 ]
 

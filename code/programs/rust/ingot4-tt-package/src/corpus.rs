@@ -39,6 +39,11 @@ pub struct Program {
     pub carry: u8,
     /// Expected `PC` after `HLT` (the byte after the `HLT`, modulo 256).
     pub pc: u8,
+    /// What the testbench drives on `uio_in` (bit 7 is the `TEST` pin): `00` for
+    /// the golden programs, whose 4004 oracles tie `TEST` low.
+    pub uio_in: u8,
+    /// Where the expectation comes from, written into the `.exp` file as a comment.
+    pub source: String,
 }
 
 impl Program {
@@ -56,7 +61,10 @@ impl Program {
 
     /// The expectation as `$readmemh` text, 19 lines: `R0..R15`, `ACC`, `CY`, `PC`.
     pub fn exp_text(&self) -> String {
-        let mut s = String::new();
+        let mut s = format!(
+            "// expected final state of {}: R0..R15, ACC, CY, PC\n// source: {}\n",
+            self.name, self.source
+        );
         for r in self.regs {
             s.push_str(&format!("{r:02x}\n"));
         }
@@ -137,6 +145,10 @@ pub fn parse(name: &str, text: &str) -> Result<Program, String> {
         carry,
         // The PC is 8 bits wide on this profile.
         pc: (number(text, "pc")? & 0xFF) as u8,
+        uio_in: 0,
+        source: format!(
+            "code/specs/data/ingot4/golden/{name}.expect.json (lock step of the two 4004 oracles and the Ingot-4 netlist; TEST low)"
+        ),
     })
 }
 

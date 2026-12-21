@@ -23,7 +23,13 @@ fn parses_a_golden_record() {
     assert_eq!(p.regs[4], 12);
     assert_eq!((p.acc, p.carry, p.pc), (0, 0, 3));
     assert_eq!(p.cycle_budget(), 26);
-    assert_eq!(p.exp_text().lines().count(), 19);
+    assert_eq!(
+        p.exp_text()
+            .lines()
+            .filter(|l| !l.starts_with("//"))
+            .count(),
+        19
+    );
     assert_eq!(p.hex_text().lines().count(), 12);
 }
 

@@ -33,7 +33,7 @@ fn the_committed_package_is_current() {
 fn gen_then_check_round_trips_and_names_every_file() {
     let out = scratch("roundtrip");
     let names = gen(&default_golden(), &out).unwrap();
-    assert_eq!(names.len(), 8 + 2 * 9);
+    assert_eq!(names.len(), 8 + 2 * 11);
     for n in &names {
         assert!(out.join(n).is_file(), "{n}");
     }
@@ -219,7 +219,7 @@ fn the_testbench_runs_every_program_and_connects_power_pins_under_gl_test() {
         assert!(t.contains(&format!("name=\\\"{n}\\\"")), "{n}");
     }
     assert!(!t.contains('@'), "an unfilled template mark");
-    assert!(t.contains("localparam NPROG  = 9;"));
+    assert!(t.contains("localparam NPROG  = 11;"));
 }
 
 #[test]
@@ -230,7 +230,13 @@ fn hex_and_exp_files_are_the_golden_corpus() {
         hex.lines().collect::<Vec<_>>().join(""),
         "500301d5b2d7b3f1a283b4c0"
     );
-    let exp: Vec<_> = text("test/G1.exp").lines().map(str::to_string).collect();
+    let exp: Vec<_> = text("test/G1.exp")
+        .lines()
+        .filter(|l| !l.starts_with("//"))
+        .map(str::to_string)
+        .collect();
+    assert!(text("test/G1.exp").starts_with("// expected final state of G1"));
+    assert!(text("test/G1.exp").contains("source: code/specs/data/ingot4/golden/G1.expect.json"));
     assert_eq!(exp.len(), 19);
     assert_eq!(exp[2], "05");
     assert_eq!(exp[3], "07");
@@ -245,7 +251,78 @@ fn the_docs_state_the_conditions_and_do_not_say_proved() {
     let d = text("docs/info.md");
     assert!(d.contains("gate.rom.latency-zero"));
     assert!(d.contains("provisional"));
-    assert!(d.contains("OWNER-TODO"));
+    assert!(
+        !d.contains("OWNER-TODO"),
+        "owner actions live in the README, not the public datasheet"
+    );
+    assert!(!d.contains("Owner actions"));
+    assert!(d.is_ascii(), "no box-drawing characters");
+    assert!(d.contains("at least one clock period"));
+    assert!(d.contains("drive the clock itself"));
+    assert!(!d.to_lowercase().contains("verified"));
     assert!(d.contains("Nothing here is called proved"));
     assert!(!d.contains(" proved "));
+}
+
+#[test]
+fn the_title_does_not_claim_more_than_the_evidence() {
+    let y = text("info.yaml");
+    assert!(y.contains("title: \"Ingot-4: a 4-bit CPU built from gate-level netlists\""));
+    assert!(!y.to_lowercase().contains("verified"));
+}
+
+#[test]
+fn the_workflow_uses_the_current_template_versions() {
+    let wf = text(".github/workflows/test.yaml");
+    for v in [
+        "runs-on: ubuntu-26.04",
+        "actions/checkout@v7",
+        "test-summary/action@v2.6",
+        "actions/upload-artifact@v7",
+    ] {
+        assert!(wf.contains(v), "{v}");
+    }
+}
+
+/// The two `TEST`-pin programs differ, are driven by `uio_in[7]` only, and say where
+/// their expectation comes from.
+#[test]
+fn the_test_pin_programs_are_in_the_package() {
+    let a = text("test/T1a.exp");
+    let b = text("test/T1b.exp");
+    assert_ne!(a, b);
+    assert!(a.contains("ingot4-isa model") && a.contains("TEST"));
+    assert!(a.contains("4004 oracles tie TEST low"));
+    let tb = text("test/tb.v");
+    assert!(tb.contains("uio_in = 8'h80;"));
+    assert!(tb.contains("uio_in = 8'h7f;"));
+    assert_eq!(text("test/T1a.hex").lines().count(), 10);
+}
+
+#[test]
+fn the_testbench_checks_the_fixed_pins_phase_and_a_halted_chip() {
+    let tb = text("test/tb.v");
+    for needle in [
+        "uio_oe !== 8'h7F",
+        "uio_out[7] !== 1'b0",
+        "phase_cycles !== cycles - 2 - steps",
+        "expv[k] = 8'hxx",
+        "check_halted_state(idx, 200)",
+        "peek_hi = 4'h5;",
+        "#SETTLE;\n      if (uio_out[6] !== 1'b0) fail(idx, 22",
+    ] {
+        assert!(tb.contains(needle), "{needle}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn gen_refuses_a_symlinked_subdirectory() {
+    use std::os::unix::fs::symlink;
+    let real = scratch("symsub_real");
+    let out = scratch("symsub_out");
+    symlink(&real, out.join("test")).unwrap();
+    let e = gen(&default_golden(), &out).unwrap_err().0;
+    assert!(e.contains("symlinked directory"), "{e}");
+    assert!(!real.join("tb.v").exists());
 }
