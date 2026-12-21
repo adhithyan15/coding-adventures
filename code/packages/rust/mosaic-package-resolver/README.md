@@ -289,6 +289,12 @@ shared set once per resolver, so a manifest listing 20,000 names costs
 a lookup per check, not a copy and a scan per mount (#22353,
 `tests/exports.rs`).
 
+Errors are bounded and safe to log (#22354, `tests/error_bounds.rs`).
+An error keeps at most 8 of a package's exports plus a count, and at
+most `MAX_ERROR_DETAIL_BYTES` (4 KiB) of compiler, manifest or I/O
+detail. It prints paths, details and expressions with control and bidi
+characters escaped as `\u{…}`.
+
 The files a package supplies are bounded too: each manifest is parsed
 once per resolver (not once per mount), and a manifest over
 `MAX_MANIFEST_BYTES` (256 KiB), a component source over `MAX_SOURCE_BYTES`

@@ -302,8 +302,8 @@ impl std::fmt::Display for VersionMismatch {
             self.requirement.range(),
             self.dependency,
             self.found,
-            self.found_at.display(),
-            self.dependent_manifest.display()
+            ShownPath(&self.found_at),
+            ShownPath(&self.dependent_manifest)
         )
     }
 }
@@ -343,7 +343,7 @@ impl std::fmt::Display for UndeclaredPackageReference {
             self.package,
             self.package,
             self.found_version.as_deref().unwrap_or("<version>"),
-            self.manifest_path.display()
+            ShownPath(&self.manifest_path)
         )
     }
 }
@@ -442,7 +442,8 @@ impl std::fmt::Display for ResolveError {
             Self::BadDependencyManifest { package, error } => {
                 write!(
                     f,
-                    "dependency `{package}` has a malformed manifest: {error}"
+                    "dependency `{package}` has a malformed manifest: {}",
+                    Shown(&bounded_detail(error.to_string()))
                 )
             }
             Self::VersionMismatch(mismatch) => write!(f, "{mismatch}"),
@@ -456,7 +457,7 @@ impl std::fmt::Display for ResolveError {
                     "component `{component}` is exported by both `{package_a}` and `{package_b}`"
                 )
             }
-            Self::Io(e) => write!(f, "io error: {e}"),
+            Self::Io(e) => write!(f, "io error: {}", Shown(e)),
         }
     }
 }
@@ -693,7 +694,12 @@ pub enum LayoutResolveError {
     ComponentNotExported {
         package: String,
         component: String,
+        /// The first [`MAX_LISTED_EXPORTS`] exports, each cut to 128 bytes:
+        /// a manifest can list ~20,000, and every failure holds its own copy
+        /// (#22354).
         available: Vec<String>,
+        /// How many components the package exports in all.
+        exported: usize,
     },
     ComponentSourceMissing {
         package: String,
@@ -1150,6 +1156,106 @@ impl Spent {
     }
 }
 
+// ---------------------------------------------------------------------------
+// What an error may hold and print (#22354)
+// ---------------------------------------------------------------------------
+//
+// An error is built from what a package supplies: its export list, its
+// compiler's messages, its manifest, the names of its files. A package is
+// untrusted input, so an error holds a bounded amount of it, and prints it
+// escaped:
+//
+//   supplied                      held                      printed
+//   ────────────────────────────  ────────────────────────  ─────────────────
+//   20,000 exports                the first 8, and a count  `{:?}` (escaped)
+//   a 50 MB compiler dump         4 KiB and the bytes cut   control/bidi escaped
+//   a path named `x<ESC>[2J\n…`   as is                     `x\u{1b}[2J\u{a}…`
+//
+// Escaping (CWE-150): a terminal acts on ESC sequences, a newline forges a
+// new log line, and U+202E reverses the text after it. Each such character
+// is printed as `\u{…}`, so a reader still sees exactly what the name holds.
+
+/// The most exports a [`LayoutResolveError::ComponentNotExported`] lists.
+pub const MAX_LISTED_EXPORTS: usize = 8;
+
+/// The most bytes of a package's text one error detail holds (a compiler's
+/// messages, a manifest error), before the `… (N bytes omitted)` marker.
+pub const MAX_ERROR_DETAIL_BYTES: usize = 4096;
+
+/// The most bytes of one listed export name, before its `…`.
+const MAX_LISTED_NAME_BYTES: usize = 128;
+
+/// The longest prefix of `text` of at most `max` bytes that ends on a
+/// character boundary.
+fn prefix(text: &str, max: usize) -> &str {
+    if text.len() <= max {
+        return text;
+    }
+    let mut end = max;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    &text[..end]
+}
+
+/// `detail`, cut to [`MAX_ERROR_DETAIL_BYTES`] with a note of what was cut.
+fn bounded_detail(detail: String) -> String {
+    if detail.len() <= MAX_ERROR_DETAIL_BYTES {
+        return detail;
+    }
+    let kept = prefix(&detail, MAX_ERROR_DETAIL_BYTES);
+    format!("{kept}… ({} bytes omitted)", detail.len() - kept.len())
+}
+
+/// The first [`MAX_LISTED_EXPORTS`] of `exports`, each cut to
+/// [`MAX_LISTED_NAME_BYTES`].
+fn listed_exports(exports: &[String]) -> Vec<String> {
+    exports
+        .iter()
+        .take(MAX_LISTED_EXPORTS)
+        .map(|name| match prefix(name, MAX_LISTED_NAME_BYTES) {
+            whole if whole.len() == name.len() => name.clone(),
+            cut => format!("{cut}…"),
+        })
+        .collect()
+}
+
+/// Text a package supplied, printed with control and bidi characters
+/// escaped as `\u{…}`.
+struct Shown<'a>(&'a str);
+
+impl std::fmt::Display for Shown<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        use std::fmt::Write;
+        for c in self.0.chars() {
+            if c.is_control() || is_bidi_control(c) {
+                write!(f, "{}", c.escape_unicode())?;
+            } else {
+                f.write_char(c)?;
+            }
+        }
+        Ok(())
+    }
+}
+
+/// A path, printed as [`Shown`] text (lossily, if it is not UTF-8).
+struct ShownPath<'a>(&'a Path);
+
+impl std::fmt::Display for ShownPath<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", Shown(&self.0.to_string_lossy()))
+    }
+}
+
+/// The Unicode bidirectional formatting characters (UAX #9), which reorder
+/// the text around them when displayed (CVE-2021-42574, "Trojan Source").
+fn is_bidi_control(c: char) -> bool {
+    matches!(
+        c,
+        '\u{061C}' | '\u{200E}' | '\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}'
+    )
+}
+
 impl std::fmt::Display for LayoutResolveError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -1160,10 +1266,17 @@ impl std::fmt::Display for LayoutResolveError {
                 package,
                 component,
                 available,
-            } => write!(
-                f,
-                "package `{package}` does not export `{component}`; available exports: {available:?}"
-            ),
+                exported,
+            } => {
+                write!(f, "package `{package}` does not export `{component}`; ")?;
+                // `{:?}` escapes what a name holds; manifest validation
+                // already allows only PascalCase.
+                if *exported > available.len() {
+                    write!(f, "{exported} exports, the first {}: {available:?}", available.len())
+                } else {
+                    write!(f, "available exports: {available:?}")
+                }
+            }
             Self::ComponentSourceMissing {
                 package,
                 component,
@@ -1171,7 +1284,7 @@ impl std::fmt::Display for LayoutResolveError {
             } => write!(
                 f,
                 "package `{package}` component `{component}` is missing {}",
-                file.display()
+                ShownPath(file)
             ),
             Self::CircularPackageReference { cycle } => {
                 write!(f, "circular package reference: {}", print_chain(cycle))
@@ -1191,8 +1304,9 @@ impl std::fmt::Display for LayoutResolveError {
                 detail,
             } => write!(
                 f,
-                "package `{package}` manifest {} could not be parsed: {detail}",
-                path.display()
+                "package `{package}` manifest {} could not be parsed: {}",
+                ShownPath(path),
+                Shown(detail)
             ),
             Self::NestedCompileError {
                 package,
@@ -1200,7 +1314,8 @@ impl std::fmt::Display for LayoutResolveError {
                 detail,
             } => write!(
                 f,
-                "package `{package}` component `{component}` failed to compile: {detail}"
+                "package `{package}` component `{component}` failed to compile: {}",
+                Shown(detail)
             ),
             Self::IoError {
                 package,
@@ -1209,8 +1324,9 @@ impl std::fmt::Display for LayoutResolveError {
                 detail,
             } => write!(
                 f,
-                "io error while resolving `{package}`/`{component}` at {}: {detail}",
-                path.display()
+                "io error while resolving `{package}`/`{component}` at {}: {}",
+                ShownPath(path),
+                Shown(detail)
             ),
             Self::SymlinkEscape {
                 package,
@@ -1220,8 +1336,8 @@ impl std::fmt::Display for LayoutResolveError {
             } => write!(
                 f,
                 "package `{package}` component `{component}` source {} resolves outside the package root at {}",
-                attempted.display(),
-                canonical.display()
+                ShownPath(attempted),
+                ShownPath(canonical)
             ),
             Self::SlotBindingMissing {
                 consumer,
@@ -1252,7 +1368,8 @@ impl std::fmt::Display for LayoutResolveError {
                 expression,
             } => write!(
                 f,
-                "package `{package}` component `{component}` uses `{identifier}` in the expression `{expression}`, but `{identifier}` is neither a slot declared in {component}.mil nor a `For` binding in scope; declare the slot, or use a name that is one"
+                "package `{package}` component `{component}` uses `{identifier}` in the expression `{}`, but `{identifier}` is neither a slot declared in {component}.mil nor a `For` binding in scope; declare the slot, or use a name that is one",
+                Shown(expression)
             ),
             Self::ChildMountSlotReferenced {
                 package,
@@ -1505,7 +1622,7 @@ impl LayoutPackageResolver {
                 RequirementFailure::Invalid(detail) => LayoutResolveError::ManifestParseError {
                     package: dependent.package.name.clone(),
                     path: dependent_manifest.to_path_buf(),
-                    detail,
+                    detail: bounded_detail(detail),
                 },
             })?;
         }
@@ -1811,7 +1928,8 @@ impl LayoutPackageResolver {
             return Err(LayoutResolveError::ComponentNotExported {
                 package: pkg.to_string(),
                 component: comp.to_string(),
-                available: manifest.components.exports.clone(),
+                available: listed_exports(&manifest.components.exports),
+                exported: manifest.components.exports.len(),
             });
         }
 
@@ -1948,7 +2066,7 @@ impl LayoutPackageResolver {
             LayoutResolveError::NestedCompileError {
                 package: pkg.to_string(),
                 component: comp.to_string(),
-                detail: format!("{errs:?}"),
+                detail: bounded_detail(format!("{errs:?}")),
             }
         })?;
         let mut layout_out =
@@ -1956,7 +2074,7 @@ impl LayoutPackageResolver {
                 |errs| LayoutResolveError::NestedCompileError {
                     package: pkg.to_string(),
                     component: comp.to_string(),
-                    detail: format!("{errs:?}"),
+                    detail: bounded_detail(format!("{errs:?}")),
                 },
             )?;
 
@@ -2360,7 +2478,9 @@ impl LayoutPackageResolver {
                 package: pkg.to_string(),
                 component: String::new(),
                 path,
-                detail: format!("{detail}; no other package on the search path is `{pkg}`"),
+                detail: bounded_detail(format!(
+                    "{detail}; no other package on the search path is `{pkg}`"
+                )),
             }),
             None => Err(LayoutResolveError::PackageNotFound {
                 package: pkg.to_string(),
@@ -2404,8 +2524,8 @@ impl LayoutPackageResolver {
         let parsed = match read_bounded(manifest_path, MAX_MANIFEST_BYTES) {
             Ok(src) => mosaic_package_manifest::parse(&src)
                 .map(Arc::new)
-                .map_err(|e| ManifestFailure::Parse(format!("{e:?}"))),
-            Err(Unread::Refused(detail)) => Err(ManifestFailure::Refused(detail)),
+                .map_err(|e| ManifestFailure::Parse(bounded_detail(format!("{e:?}")))),
+            Err(Unread::Refused(detail)) => Err(ManifestFailure::Refused(bounded_detail(detail))),
             Err(Unread::Io(e)) => Err(ManifestFailure::Io(e.to_string())),
         };
         self.manifests
@@ -2617,7 +2737,7 @@ fn read_component_source(pkg: &str, comp: &str, path: &Path) -> Result<String, L
                 };
             }
             Unread::Io(e) => e.to_string(),
-            Unread::Refused(detail) => detail,
+            Unread::Refused(detail) => bounded_detail(detail),
         };
         LayoutResolveError::IoError {
             package: pkg.to_string(),
@@ -4545,6 +4665,43 @@ pub fn first_qualified_tag(root: &LayoutNode) -> Option<&str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // -- #22354: what an error holds and prints --------------------------
+
+    #[test]
+    fn a_detail_is_cut_exactly_past_the_cap_and_on_a_character_boundary() {
+        let at = "d".repeat(MAX_ERROR_DETAIL_BYTES);
+        assert_eq!(bounded_detail(at.clone()), at);
+        let past = format!("{at}e");
+        let cut = bounded_detail(past);
+        assert_eq!(cut, format!("{at}… (1 bytes omitted)"));
+        // A 3-byte character straddling the cap is dropped whole.
+        let straddling = format!("{}€tail", "d".repeat(MAX_ERROR_DETAIL_BYTES - 1));
+        let cut = bounded_detail(straddling);
+        assert!(cut.starts_with(&"d".repeat(MAX_ERROR_DETAIL_BYTES - 1)));
+        assert!(cut.ends_with("… (7 bytes omitted)"), "{cut}");
+        assert_eq!(prefix("€", 2), "");
+    }
+
+    #[test]
+    fn build_time_errors_print_a_package_s_text_escaped_and_bounded() {
+        let hostile = format!("X\u{1b}[2J\n\u{202E}{}", "a".repeat(10_000));
+        let bad = ResolveError::BadDependencyManifest {
+            package: "mosaic-pkg-x".into(),
+            error: hostile.clone(),
+        }
+        .to_string();
+        let io = ResolveError::Io(hostile).to_string();
+        for text in [&bad, &io] {
+            assert!(
+                !text.chars().any(|c| c.is_control() || is_bidi_control(c)),
+                "{text:.200}"
+            );
+            assert!(text.contains(r"\u{1b}[2J\u{a}\u{202e}"), "{text:.200}");
+        }
+        assert!(bad.len() < MAX_ERROR_DETAIL_BYTES + 200, "{}", bad.len());
+        assert!(bad.contains("bytes omitted"));
+    }
     use std::fs;
     use tempfile::TempDir;
 
