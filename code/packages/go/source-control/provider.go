@@ -40,7 +40,12 @@ func (r Revision) Text() string { return r.text }
 // IsZero reports whether the revision was never set.
 func (r Revision) IsZero() bool { return r.text == "" }
 
-// Query asks what changed from From to To.
+// Query asks what changed on To since the point it shares with From.
+//
+// For a store with ancestry that point is the common ancestor; for a store
+// without ancestry, or for two revisions whose histories share no point at
+// all, it is From itself (KILN19 §3). Either way the caller asks the same
+// question and reads the same kind of answer.
 type Query struct {
 	From Revision
 	To   Revision

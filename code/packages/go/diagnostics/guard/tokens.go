@@ -1,0 +1,33 @@
+package guard
+
+// # Stable tokens
+//
+// Every fixed string a machine reads: file names the guards recognise,
+// field keys, and problem codes. Never translated.
+
+// The two files that may hold sentence-like literals (KILN19 §5).
+const (
+	messagesFile = "messages.go"
+	tokensFile   = "tokens.go"
+)
+
+// Go source naming.
+const (
+	goSuffix   = ".go"
+	testSuffix = "_test.go"
+	currentDir = "."
+)
+
+// Field keys on this package's errors.
+const (
+	keyDir  = "dir"
+	keyFile = "file"
+)
+
+// Problem codes, used by Problem.String and in log records.
+var problemCodes = [problemEnd]string{
+	ProblemNone:       "none",
+	ProblemUnlistable: "unlistable",
+	ProblemUnreadable: "unreadable",
+	ProblemUnparsable: "unparsable",
+}

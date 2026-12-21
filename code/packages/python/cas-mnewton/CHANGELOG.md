@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Ported the test suite (26 tests, unchanged) off `pytest` / `pytest-cov` onto the
+  zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_mnewton.py`;
+  the shared `raises` / `approx` / `register_namespace` helpers come from `coding_adventures_test_bootstrap`). Dropped the
+  pytest dev dependencies and `[tool.pytest.ini_options]`.
+
 ## 0.1.0 — 2026-04-27
 
 Initial release.
