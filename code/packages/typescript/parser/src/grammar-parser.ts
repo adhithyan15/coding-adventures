@@ -50,11 +50,6 @@ import type {
   GrammarRule,
   ParserGrammar,
 } from "@coding-adventures/grammar-tools";
-import {
-  MAX_RELEX_FROM,
-  MAX_RELEX_PAIRS,
-  MAX_RELEX_RULES,
-} from "@coding-adventures/grammar-tools";
 
 import { PackratMemo } from "./packrat-memo.js";
 import {
@@ -71,22 +66,30 @@ import {
  * `.grammar` file allows (#22384). Checked before the grammar is used, and
  * before the lexer is claimed.
  */
+//
+// The caps are grammar-tools' values, repeated here rather than imported:
+// this package imports grammar-tools for types only, so consumers that never
+// build grammar-tools keep working. A test pins them to grammar-tools' own.
+export const RELEX_MAX_RULES = 4096;
+export const RELEX_MAX_FROM = 64;
+export const RELEX_MAX_PAIRS = 4096;
+
 function checkRelexSize(grammar: ParserGrammar): void {
   const rules = grammar.relex ?? [];
-  if (rules.length > MAX_RELEX_RULES) {
-    throw new GrammarParseError(`Too many relex rules: ${rules.length} (max ${MAX_RELEX_RULES})`);
+  if (rules.length > RELEX_MAX_RULES) {
+    throw new GrammarParseError(`Too many relex rules: ${rules.length} (max ${RELEX_MAX_RULES})`);
   }
   let pairs = 0;
   for (const rule of rules) {
-    if (rule.from.length > MAX_RELEX_FROM) {
+    if (rule.from.length > RELEX_MAX_FROM) {
       throw new GrammarParseError(
-        `Relex rule (line ${rule.lineNumber}) has ${rule.from.length} sources (max ${MAX_RELEX_FROM})`,
+        `Relex rule (line ${rule.lineNumber}) has ${rule.from.length} sources (max ${RELEX_MAX_FROM})`,
       );
     }
     pairs += rule.from.length;
   }
-  if (pairs > MAX_RELEX_PAIRS) {
-    throw new GrammarParseError(`Too many relex (target, from) pairs: ${pairs} (max ${MAX_RELEX_PAIRS})`);
+  if (pairs > RELEX_MAX_PAIRS) {
+    throw new GrammarParseError(`Too many relex (target, from) pairs: ${pairs} (max ${RELEX_MAX_PAIRS})`);
   }
 }
 

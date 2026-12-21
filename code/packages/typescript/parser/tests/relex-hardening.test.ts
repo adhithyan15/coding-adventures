@@ -31,6 +31,7 @@ import {
   collectTokens,
   type ResumableLexer,
 } from "../src/index.js";
+import { RELEX_MAX_FROM, RELEX_MAX_PAIRS, RELEX_MAX_RULES } from "../src/grammar-parser.js";
 
 const TOKENS = parseTokenGrammar([
   "NAME = /[a-z]+/",
@@ -65,6 +66,11 @@ function rules(count: number, sources: number): RelexRule[] {
 }
 
 describe("hand-built grammars are held to the relex caps", () => {
+  it("uses grammar-tools' caps (repeated, not imported, at runtime)", () => {
+    expect([RELEX_MAX_RULES, RELEX_MAX_FROM, RELEX_MAX_PAIRS])
+      .toEqual([MAX_RELEX_RULES, MAX_RELEX_FROM, MAX_RELEX_PAIRS]);
+  });
+
   it("accepts a grammar at the pair cap", () => {
     const g = withRelex(rules(MAX_RELEX_PAIRS / MAX_RELEX_FROM, MAX_RELEX_FROM));
     expect(() => GrammarParser.withLexer(lexerFor("a;"), g)).not.toThrow();
