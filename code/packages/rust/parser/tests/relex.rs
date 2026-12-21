@@ -335,18 +335,32 @@ fn timed<T>(f: impl FnOnce() -> T) -> (T, Duration) {
 
 #[test]
 fn stays_linear_with_one_correction_per_statement() {
-    // Each `/ b /` is first lexed as REGEX and corrected. 4x the input is
-    // about 4x the time when linear, 16x when quadratic.
+    // Each `/ b /` is first lexed as REGEX and corrected, so n statements
+    // make n re-reads. Linear: 8x the input costs about 8x. Quadratic: 64x.
+    //
+    // Two checks. The charged work is deterministic and must grow exactly
+    // like the input. Wall-clock time also catches costs the meter does
+    // not see (the packrat cache's index, the lexer's scans), but a shared
+    // CI runner is noisy: a loaded macOS runner once measured 12.5x for a
+    // 4x input that is 4.1x on a quiet machine. So the timed sizes are 8x
+    // apart and the bound, 24x, sits 3x above linear and well under 64x.
     let run = |n: usize| {
-        let (ast, time) = timed(|| parse_lazily(&"a / b / c;\n".repeat(n), &format!("{DIV}{RULES}")).unwrap());
+        let source = "a / b / c;\n".repeat(n);
+        let mut parser = lazy_with(&source, &tokens(), &format!("{DIV}{RULES}"));
+        let (ast, time) = timed(|| parser.parse().unwrap());
         assert_eq!(collect_tokens(&ast, Some("SLASH")).len(), 2 * n);
-        time
+        (parser.relex_stats(), time)
     };
     run(100);
-    let best = |n| (0..3).map(|_| run(n)).min().unwrap();
-    let (small, large) = (best(500), best(2000));
-    eprintln!("linear: 500 statements {small:?}, 2000 statements {large:?}");
-    assert!(large < small.max(Duration::from_millis(5)) * 9, "{small:?} -> {large:?}");
+    let (small_stats, _) = run(500);
+    let (large_stats, _) = run(4000);
+    eprintln!("linear work: 500 statements {small_stats:?}, 4000 statements {large_stats:?}");
+    assert_eq!(small_stats.attempts * 8, large_stats.attempts, "{small_stats:?} -> {large_stats:?}");
+    assert!(large_stats.work <= small_stats.work * 9, "{small_stats:?} -> {large_stats:?}");
+    let best = |n| (0..3).map(|_| run(n).1).min().unwrap();
+    let (small, large) = (best(500), best(4000));
+    eprintln!("linear time: 500 statements {small:?}, 4000 statements {large:?}");
+    assert!(large < small.max(Duration::from_millis(5)) * 24, "{small:?} -> {large:?}");
 }
 
 #[test]
