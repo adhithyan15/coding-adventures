@@ -26,5 +26,5 @@ modules.
   allowlist without `fmt`, and no sentence outside `messages.go` and
   `tokens.go`) through `go/diagnostics/guard`.
 
-The fmt ratchet's baseline (PR #22270) lists `internal/policyfix` at 1.
-Whichever of the two changes lands second removes that line.
+`internal/policyfix` leaves the fmt ratchet's baseline (added in PR
+#22270): 1,495 references in 17 directories become 1,494 in 16.
