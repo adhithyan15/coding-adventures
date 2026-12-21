@@ -1,12 +1,15 @@
 # storage-lsm-run-intent-journal
 
-This package will store bounded run-operation evidence as one typed DBRI frame
+This package stores bounded run-operation evidence as one typed DBRI frame
 per LevelDB logical log record. Its run IDs are journal-evidence IDs local to
 the transcript. The package has no Store binding and proves no mapping to a
 future Store ID; a later adapter must qualify identity, refusal, and recovery
 alignment.
 
-The journal performs a strict cold scan and a serialized append session. It
+The journal performs a strict cold scan and a serialized append session. The
+caller must keep one live Session owner for an intended log lifetime and retire
+all aliases before reopening; the package does not detect independently opened
+cursors. It
 does not acquire locks, discover or repair files, remove runs, prove physical
 file identity, or establish Store cleanup authority. Complete readable bytes
 are evidence, not proof that a historical Sync returned success.

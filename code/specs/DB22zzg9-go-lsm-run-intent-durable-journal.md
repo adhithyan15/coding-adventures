@@ -49,11 +49,15 @@
    has no observations or pending tuple.
 
    OpenSession rejects nil and typed-nil ReaderAt/SyncWriter collaborators
-   before any read or write. The caller serializes methods, supplies a stable ReaderAt view and writer
-   for the same intended log, holds exclusive append-position access, and
-   prevents concurrent mutation. These are preconditions, not physical
-   identity checks. The caller supplies a nonzero namespace token; the
-   package checks equality but cannot prove freshness or physical binding.
+   before any read or write. The caller serializes methods, supplies a stable
+   ReaderAt view and writer for the same intended log, holds exclusive
+   append-position access, and prevents concurrent mutation. The caller keeps
+   exactly one live Session owner for that intended log; before reopening, it
+   retires or discards every alias of the old Session so independent cursors
+   cannot alternate appends. These are preconditions, not physical identity
+   checks, and no global registry enforces them. The caller supplies a nonzero
+   namespace token; the package checks equality but cannot prove freshness or
+   physical binding.
 
    Session copies share one private state pointer containing cursor, counts,
    pending identity, poison state, retained history, and work budget; they
