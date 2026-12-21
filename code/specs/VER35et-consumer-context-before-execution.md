@@ -200,3 +200,20 @@ VER00 deferred approval/enrollment flows remain unimplemented. No candidate
 entry path, installer/loader, native tool, key/registry or qualification action
 is introduced. Validate these three Markdown paths with source preservation,
 docs/whitespace and independent exact-head review; no runtime tests are needed.
+
+## Current-main warehouse refresh
+
+This documentation-only refresh normal-merges fetched main
+ef785f4e2cbfccc7363b23d031c4a4d927e4dfe4 into reviewed shelf
+5560ed4f9b452a410db2321879abe1900a60f55b. The entire prior design is retained as the
+prefix of this file, while the original pilot append and changelog remain
+byte/mode exact. All nine original main reference inputs remain exact; every
+other main path is unchanged. At preparation time, SDK design PR #22116 is
+still open and context-role DATA #22108 is a reviewed warehouse shelf. Neither
+is an available dynamic SDK, authenticated origin or consumer enforcement.
+The qualified consumer-context set remains EMPTY. Universal shipped scope and
+the trusted pre-build/pre-install/pre-import/loader gate remain requirements,
+not implementations. VER00 deferred approval/enrollment restrictions remain
+in force. Validate source-reference preservation, docs/shards/whitespace and
+independent exact-head review; no runtime test or candidate/native/SDK/tool,
+private-artifact, device, key, registry or account action is involved.
