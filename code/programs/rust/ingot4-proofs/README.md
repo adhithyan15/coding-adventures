@@ -575,12 +575,22 @@ which fails `gen` and `check`; nothing is relabelled):
 | `dead` | the edited gate reaches no output and no flop | checked (structural) |
 | `exhaustive` | mutant and original agree on every input and state (small netlists) | checked |
 | `sat-equal` | the same, as a SAT miter with a DRAT certificate our checker accepted | checked |
-| `inv-equal` | the same on the states that satisfy the CPU's stack-pointer invariant | checked |
-| `abs-equal` | a seeded lockstep run of 20,000 clocks from reset, every output and flop compared each clock, only the instruction register tolerated | **tested**, not checked |
+| `inv-equal` | the same wherever `Inv(s)` holds **or** the input asserts reset (`Inv OR Rst`), for the CPU's stack-pointer invariant or its frame invariant, named with the digest of the predicate asserted | checked |
+| `abs-equal` | a seeded lockstep run from reset, every output and flop compared each clock, only declared don't-care flops tolerated | **tested**, not checked |
 
-Each CPU has 6 `abs-equal` and 2 `inv-equal` equivalents; the rest are `dead` (20) or `sat-equal` (436). The
-rows that rest on `abs-equal` say so in the label (`some equivalents are tested, not checked`) and the
-manifest ranks them `tested`.
+Every `equivalent` line prints its rung (`exhaustive`, `checked` or `tested`). Each CPU has 464 equivalents: 20
+`dead`, 436 `sat-equal` and 8 `inv-equal` (2 under the stack-pointer invariant, 6 under the frame invariant),
+and **no `abs-equal`**: the first run had six per CPU, and the frame claim (below) retires them, because the
+frame invariant makes them DRAT-checked `inv-equal`. The audit offers no lockstep to any Ingot-4 netlist (the
+CPU has no don't-care flop now that the frame claim compares the instruction register), so a survivor that no
+checked form justifies is a gap and not a sample. Every row of the full receipt, CPU rows included, is
+`checked` (blocks: `dead`, `exhaustive`, `sat-equal`).
+
+| Target | Equivalents by form |
+|---|---|
+| ALU, decoder | 10 and 7 `exhaustive` |
+| stack W = 8 / 12 / depth 3 W = 3 | 20 `dead` + 5 `sat-equal` each |
+| CPU, W = 8 and W = 12 | 20 `dead`, 436 `sat-equal`, 2 `inv-equal` (stack pointer), 6 `inv-equal` (frame) |
 
 ### What the audit found: the first-byte frame
 
@@ -592,13 +602,19 @@ the claim set, not an equivalent mutant. It is closed by one more claim, not by 
 
 ```text
 gate/ingot4/cpu-w{8,12}/frame     refine, K = 1, over ANY fetch phase
-   Inv:  stack pointer != 3  and  (phase = 1  ->  IR is a two-byte first byte and not halted)
+   Inv:  stack pointer != 3  and  (phase = 1  ->  IR is a two-byte first byte and not halted)   (gate/ingot4/cpu-w{8,12}/frame/inv)
    one clock from any state satisfying Inv, for any ROM byte, equals
        phase 0, two-byte first byte, not halted : pc := PC + 1, phase := 1, ir := byte, everything else unchanged
        phase 0, otherwise                       : the ISA step, phase := 0, ir held
        phase 1                                  : the ISA step of (IR, byte) from PC - 1, phase := 0
 ```
 
+`FrameMachine` is a one-clock wrapper **written in this crate** around `Isa::step_with`; the ISA model has no
+state between the two bytes, so the first-byte frame is stated here, not by the model. Its rows say so
+(`LABEL_REFINE_WRAPPED`: "one-clock step refinement of the netlist to a machine built on the ISA model ... the
+first-byte frame is stated by the client, not by the ISA model") and are not a basis for
+`gate.isa-equivalence`. The instruction length is the ISA's own `done_1`, not a local table (a test compares
+the local table with the ISA over all 256 bytes; the table remains only for the wrong-rule tests of the test).
 The frame is read off the ISA model and the design (`top.rs`: phase 0 of `JCN FIM JUN JMS` is `IR <- rom_data,
 phase <- 1, PC <- PC + 1` and nothing else, and `IR` is loaded only when `next_phase` is high). It has its own
 receipt so `cpu.txt` and `evidence/hw-claims.json` do not change; `ca-assurance-report` reads neither the
@@ -610,16 +626,25 @@ frame claim kills it.
 
 | Row | Checks | Result |
 |---|---|---|
-| `vacuity inv` | the invariant is satisfiable, falsifiable, holds at the reset image and along a 4096-clock walk | pass for the 4 stack-pointer invariants and the 2 frame invariants |
+| `vacuity inv` | the invariant is satisfiable, **each conjunct** is falsifiable, `Rst` is satisfiable, the invariant holds at the reset image and along a 4096-clock walk that visits at least two states; a clock with no input inside the environment is skipped and counted (`skipped`), never run on an excluded input | pass for the 4 stack-pointer invariants and the 2 frame invariants |
 | `vacuity rst` | the reset predicate is satisfiable | pass for every reset claim |
-| `vacuity start-set` | the start set of each refinement is non-empty: reset and not-reset, boundary, invariant, premise | pass for the 4 CPU refinements and reset claims |
-| `vacuity dependence` | tying any named output bit or flop `D` to a constant fails the claim for at least one constant | pass for every claim and port group |
+| `vacuity start-set` | every start-set witness is non-empty: reset and not-reset, boundary, invariant, premise, each specification class (`case-first-byte-two-byte`, `case-first-byte-one-byte`, and `case-second-byte`, the `phase = 1` start, for the frame claim) and each clock count (`clock-1`, `clock-2` for the boundary claim) | pass for the 4 CPU refinements and 4 reset claims |
+| `vacuity dependence` | for each claim (looked up **by id**) and each group it names: tying a named output bit or flop `D` to a constant fails the claim for at least one constant; for every reset claim (blocks, CPU, frame), dropping a flop's reset pin fails it; a group with no bits tested fails | pass for every claim and group, reset and reset-all claims included |
 
 These are statements about the claims, not about the design: a mutation score bounds how blind the suite
 is to a single faulty gate, it does not enumerate faults of other shapes.
 
-BUILD runs `check-mutation --sample` (about 90 s on one core) and `check-adequacy-evidence`; the full audit is
-`cargo run --release -- check-mutation`, run before a release and when a netlist or a claim changes.
+**What BUILD re-derives, and what is by hand.** BUILD runs `check-mutation --sample` (about 90 s on one core),
+which regenerates the sample receipt (every 16th mutant and all the vacuity rows), byte-compares it, and then
+cross-checks it against the committed **full** receipt: the same `module`/`netlist`/`cells`/`flops`/`claims` per
+target, a `mutants` count equal to the size of the netlist's whole mutant list as derived now, `killed + equivalent`
+accounting for all of them with 0 gaps and 0 unknown, every `equivalent` line of the sample (form, rung, invariant
+digest) present in the full receipt, and a **byte-equal** vacuity section. A sample row says "every sampled mutant
+(1 in 16)", never "every single-site mutant". BUILD also runs `check-adequacy-evidence`, and the manifest is
+written only from a complete full receipt (`mode full stride 1 offset 0`, a verifying `end` digest, 0 gaps, 0
+unknown, no failed vacuity row, the full-run labels). What BUILD does **not** re-derive is the verdict of each
+mutant outside the sample: the full audit is by hand, `cargo run --release -- check-mutation` (about 16 minutes on
+one core), run before a release and whenever a netlist or a claim changes.
 
 ## Honest status words
 
@@ -674,8 +699,8 @@ about 1 s each; the `dbg` miter 1,363 / 1,471 ANDs, about 40 ms. The debug build
   replayed independently; a specification with one op's carry inverted (every op, 1 to 12) is
   caught by SAT and by enumeration, which agree on the failing pattern and on exactly 512 failing
   patterns; the same for a decoder with `halt` inverted; a wrong native form is `HW08`.
-* `tests/cpu_frame.rs`: the frame receipt is current and every row is UNSAT with a control; a wrong frame (ACC cleared, PC kept) and three wrong length rules are counterexamples; every claim of `cpu.txt` holds on the mutant `c96/in0-const1` and the frame claim kills it.
-* `tests/mutation.rs`: the verbs parse; the committed mutation receipts are closed (their `end` digest), have no gap or unknown, add up per target and name the frame claim among the killers; the adequacy manifest is the translation of the full receipt, tested for the CPUs and checked for the blocks; malformed receipts do not translate; a small real audit is byte-identical at one and three threads and `check` refuses a stale or non-UTF-8 receipt.
+* `tests/cpu_frame.rs`: the frame receipt is current and every row is UNSAT with a control; a wrong frame (ACC cleared, PC kept, the second byte stepped from PC instead of PC - 1 in phase 1) and three wrong length rules are counterexamples; the weak invariant (stack pointer only) breaks the claim; every class, the clock and the `phase = 1` start are witnessed; the local length table agrees with the ISA over all 256 bytes; the frame rows carry the wrapped-machine label; every claim of `cpu.txt` holds on the mutant `c96/in0-const1` and the frame claim kills it.
+* `tests/mutation.rs`: the verbs parse; the committed mutation receipts are closed (their `end` digest), have no gap or unknown, add up per target and name the frame claim among the killers; the adequacy manifest is the translation of the full receipt, tested for the CPUs and checked for the blocks; malformed receipts do not translate; only a complete full receipt translates (a sample, a bad `end` digest, a gap, an unknown, a failed vacuity row or a sample label is refused); the sample is cross-checked against the full receipt and every kind of staleness is refused; and a small real audit (`gen`, then `check`, which also cross-checks against the committed full receipt) is byte-exact and `check` refuses a stale or non-UTF-8 receipt.
 * `tests/evidence.rs`: the committed manifest is exactly the translation of the committed receipts; every row is a claim row in receipt order; a changed receipt makes the manifest stale; no forbidden word and no rung above `checked`; the method and rung of every row against its receipt line; citations rank a row with its weakest cited row; the assumption groups of VER18 9.3; hostile receipt lines, truncated receipts and inconsistent citations are refused; the two command-line verbs, their exit codes and the usage line.
 * `tests/differential.rs`: the ALU native form against `intel4004-gatelevel` (the whole CPU as the
   oracle, one instruction per ALU op) on all 8192 inputs; the decoder's `next_phase` against the

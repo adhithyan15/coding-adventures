@@ -1172,14 +1172,20 @@ dropped: it is justified by the first of these that applies, and the receipt nam
 | `dead` | the edited cell has no path to an output bit or a flop pin (the cone of 7.2 rule 2 excludes it) | structural; a test walks the cone |
 | `exhaustive` | on every state and input the mutant and the original agree on every output and every next-state bit (at most `enum_bits` AIG input bits) | enumeration of both |
 | `sat-equal` | the same statement, as a SAT miter of original against mutant over the cut AIGs: UNSAT with a DRAT certificate accepted by `drat-check` | rung `checked` |
-| `inv-equal` | the same statement restricted to the states that satisfy the **established invariant** of the netlist (the invariant claim's own rows, cited by id): UNSAT with an accepted DRAT | rung `checked`, and no higher than the cited rows |
-| `abs-equal` | the claim-set argument plus a lockstep run: the original and the mutant run side by side on the cycle model E1 from the reset image under seeded random inputs (the reset predicate held false, the environment true when a draw allows) for `N` clocks, comparing **every output bit and every flop each clock**; only differences in the declared don't-care flops of the abstraction (for the Ingot-4 CPU: the instruction register `IR`) are tolerated and counted, and the receipt records `N` and the number tolerated | rung `tested`: a run is a sample, not a check |
+| `inv-equal` | the same statement restricted to the states and inputs where **`Inv(s)` holds or `Rst(i)` is asserted** (a state outside the invariant is allowed only where the input resets the machine), for the invariant claim cited by id: UNSAT with an accepted DRAT. The row records the id and the **digest of the predicate asserted** (`under=<id>,inv-digest=<hex>`). An invariant with no model (`Inv` unsatisfiable) is refused: it would make every comparison vacuous. A netlist may offer several invariants; they are tried in order and the first under which the mutant is equal is cited | rung `checked`: the invariant's own rows are `checked` rows of their own receipt |
+| `abs-equal` | the claim-set argument plus a lockstep run: the original and the mutant run side by side on the cycle model E1 from the reset image under seeded random inputs (the reset predicate held false: 64 draws are tried per clock, and a clock on which none avoids reset applies the reset and is counted) for `N` clocks, comparing **every output bit and every flop each clock**; only differences in the declared don't-care flops of the abstraction are tolerated and counted. The row records `N`, the distinct states visited, the resets applied and the differences tolerated (`lockstep-clocks=N,distinct-states=D,resets=R,dont-care-diffs=I`) | rung `tested`: a run is a sample, not a check |
+
+Every `equivalent` row also prints its **rung**: `exhaustive` for `exhaustive`; `checked` for
+`dead`, `sat-equal` and `inv-equal`; `tested` for `abs-equal`.
 
 A survivor of `abs-equal` is the weakest form and the one to shrink: it means "the product miter
 finds a difference only in states the run does not reach". It is tried **last**, after `sat-equal`
 and `inv-equal`, and **a lockstep difference in any flop or output that is not declared don't-care
 makes the survivor a gap, not an equivalent**: no relabelled, weaker comparison (for example, one
-that compared only at instruction boundaries) is accepted in its place.
+that compared only at instruction boundaries) is accepted in its place. A client offers the lockstep
+only for a netlist that has declared don't-care state: the Ingot-4 audit offers it to **no**
+netlist (the frame claim of 7.6.6 compares the instruction register, so the CPU has no don't-care
+flop), so for Ingot-4 a survivor that no checked form justifies is a gap, never a sample.
 
 If none applies, the survivor is a **gap**: the claim set accepts a design the original is not
 equivalent to. A gap is a finding to be closed by strengthening a claim or adding one (and
@@ -1190,17 +1196,16 @@ gaps, or it is not committed.
 
 A claim that cannot fail says nothing. The kit checks, per claim, and writes a row for each:
 
-| Check | Statement | Method |
-|---|---|---|
-| `inv-sat` | every invariant conjunct set `Inv` is **satisfiable** | SAT on `Inv` alone, the model replayed on the concrete predicate |
-| `inv-falsifiable` | `Inv` excludes some state (its negation is satisfiable), so it is not the constant true | SAT on `NOT Inv`, replayed |
-| `inv-reset` | the **reset image** satisfies `Inv`: one clock with an input that satisfies `Rst`, from the all-zero state, reaches a state where `Inv` holds | cycle model E1, then the concrete predicate |
-| `inv-walk` | `Inv` holds at every state of a seeded random walk of `N` clocks from the reset image (a count of distinct states visited is recorded, so a walk that never moves is visible) | cycle model E1; `tested` |
-| `start-set` | for a `refine` claim, the **start set** (`Boundary`, `Inv`, the environment with `NOT Rst`, and each specification class and clock count) is non-empty | SAT on each, the model replayed (the same witnesses the engine already requires before a refine row, now reported) |
-| `rst-sat` | for a `reset`, `invariant` or `bmc` claim, `Rst` is satisfiable | SAT, replayed |
-| `output-dependence` | for each compared output group and flop `D` bit, tying that bit to a constant makes the claim fail for **at least one** of the two constants | the `const0`/`const1` mutants of 7.6.1, run against that claim alone |
+The row names are the receipt's (`vacuity <check> <id> ...`).
 
-`output-dependence` is the answer to "does the property depend on the outputs it names": a bit that
+| Row | Statement | Method |
+|---|---|---|
+| `inv` | `satisfiable`: `Inv` has a model. `falsifiable`: **each conjunct** has a falsifying model, so none is the constant true inside a larger conjunction. `rst`: `Rst` (with the environment) has a model. `reset-image`: one clock with an input that satisfies `Rst`, from the all-zero state, reaches a state where `Inv` holds. `walk N distinct D skipped K violations V`: `Inv` holds at every state of a seeded random walk of `N` clocks from the reset image; `D`, the distinct states visited, must be at least 2 (a walk that never moves fails); a clock for which 64 draws find no input with `Rst` false and the environment true is **skipped and counted** (`K`), never run on an input outside the environment | SAT, models replayed on the concrete predicates; the walk is the cycle model E1 and is `tested` |
+| `rst` | for a `reset` claim, `Rst` is satisfiable | SAT, replayed |
+| `start-set` | for a `refine` claim (and the second form of `reset`), every non-vacuity witness has a model, reported by name: `rst`, `not-rst`, `boundary`, `inv`, `premise`; `case-<name>` for each specification class the machine declares (`Machine::cases`: the frame machine declares three, one of them the `phase = 1` start; the CPU boundary machine declares none); and, for a netlist claim, `clock-<k>` for each clock count `k <= K` (**reported, not required**: a netlist claim may name a bound larger than the machine needs, so a `NO` there is information, and the engine's own required witnesses are the rest) | SAT, models replayed (`refine_prove::start_set`) |
+| `dependence` | for each compared output group and flop group of a claim, **looked up by claim id**: `bits B depends P both-polarities Q unknown U`; the row passes when `B > 0`, `P = B` and `U = 0`. A group with no bits tested fails (a claim that names no bit of the group it is listed for is shown to depend on nothing). For a `step` or `comb` claim the groups are the output ports and the next-state bits (tying a flop's `D` or an output bit to a constant must make the claim fail for at least one of the two constants); for a `reset` claim (first form of a block or of the CPU, and the second forms) the group is `reset-image`, over the flops' `drop-reset`/`drop-set` mutants (tying `D` cannot show in the image of a reset clock, because the reset overrides it) | the mutants of 7.6.1, run against that claim alone |
+
+`dependence` is the answer to "does the property depend on the outputs it names": a bit that
 is cut loose and tied to both constants without any change of verdict is not compared by the claim.
 (A bit that is genuinely constant on the claim's domain fails for one polarity only.)
 
@@ -1209,15 +1214,20 @@ is cut loose and tied to both constants without any change of verdict is not com
 The adequacy receipt (`receipts/mutation.txt` for Ingot-4) is line-based like 8.2 and is
 regenerated and compared byte for byte by `check`. It does not carry one line per mutant: it
 carries, per netlist, the totals, the kills per claim and method, **every** equivalent mutant with
-its justification, and the SHA-256 of the full sorted per-mutant table (`id TAB verdict TAB claim TAB
-method`), so that a single changed verdict anywhere changes a committed byte.
+its justification, and the SHA-256 of the per-mutant table, **sorted bytewise** (one line per mutant:
+`id TAB killed TAB claim TAB method`, or `id TAB equivalent TAB form TAB detail`, or `id TAB gap|unknown TAB - TAB why`), so
+that a single changed verdict anywhere changes a committed byte and the order the mutants are run in
+does not.
 
 | Row | Fields |
 |---|---|
 | `mutation <target>` | `module`, `netlist` (HNLF identity), `cells`, `flops`, `mutants`, `killed`, `equivalent`, `unknown`, `gaps`, `table` (SHA-256), `label` |
 | `kill <target> <claim>` | `killed`, then `enumerated`, `sampled`, `sat` counts |
-| `equivalent <target> <mutant id>` | `form` of 7.6.3, `detail`, `rung` |
+| `equivalent <target> <mutant id>` | `form` of 7.6.3, `rung`, `detail` (the invariant id and digest for `inv-equal`) |
 | `vacuity <check> <claim id>` | the fields of the check in 7.6.4, `verdict`, `label` |
+
+The header says `mode full stride 1 offset 0` or `mode sample stride N offset O`, and the last line is
+`end <SHA-256 of every line before it>`.
 
 The labels are exact strings, `labels.rs` asserts each, and none uses a forbidden word (8.6):
 
@@ -1225,15 +1235,31 @@ The labels are exact strings, `labels.rs` asserts each, and none uses a forbidde
 |---|---|
 | `mutation`, all equivalents of form `dead`, `exhaustive`, `sat-equal` or `inv-equal` | `mutation adequacy: every single-site mutant was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; equivalents are structural, exhaustive or DRAT-checked; assumes the encoder and the checker` |
 | `mutation`, any equivalent of form `abs-equal` | the row above with `; some equivalents are tested, not checked` |
+| `mutation` of a **sample** (`stride N > 1`) | `mutation adequacy of a sample: every sampled mutant (1 in N) was killed by a claim of the set or justified equivalent; kills are replayed counterexamples; all equivalents are structural, exhaustive or DRAT-checked; the other mutants were not examined; assumes the encoder and the checker` (`some ... tested, not checked` as above). A sample row **never** says "every single-site mutant" |
+| the frame `refine` row | `one-clock step refinement of the netlist to a machine built on the ISA model, including memory-port observations, DRAT certificate checked; the first-byte frame is stated by the client, not by the ISA model; model is Rust, not Warrant; not a basis for gate.isa-equivalence` (`LABEL_REFINE_WRAPPED`, set by `Refinement::wrapped`) |
 | `vacuity` | `vacuity check: the constraint or start set is satisfiable and the claim depends on its outputs; a statement about the claim, not about the design` |
 
 The rung of a `mutation` row is `checked` when every kill is a SAT counterexample that replays or a
 failed enumeration and every equivalent is `dead`, `exhaustive`, `sat-equal` or `inv-equal`; one
-`abs-equal` equivalent or one walk-only vacuity row caps it at `tested`. **No row ever says
+`abs-equal` equivalent caps it at `tested`. (The `vacuity` rows are `tested` in the manifest: the walk is a sample, and a vacuity row is a statement about the claim.) **No row ever says
 `proved`**, and a mutation score is the count `(killed + equivalent) / mutants`, never a statement
 that the design is correct: mutation adequacy bounds how blind the claim set is to single-site
 faults, it does not enumerate faults of other shapes (two gates, a wrong spec shared by both
 specification forms, the physical boundary of 3.6).
+
+**What BUILD re-derives, and what is by hand.** The full audit (`check-mutation`, about 16 minutes on
+one core) is run by hand: `cargo run --release -- check-mutation`. Every build runs
+`check-mutation --sample`, which regenerates the sample receipt (every 16th mutant and **all** the
+vacuity rows) and byte-compares it, and then **cross-checks it against the committed full receipt**:
+for every target the full receipt has the same `module`, `netlist`, `cells`, `flops` and `claims`; its
+`mutants` equals the size of the netlist's whole mutant list as derived now, and `killed + equivalent`
+accounts for all of them with `gaps 0 unknown 0`; every `equivalent` line of the sample (form, rung,
+detail, digest) is present in the full receipt; and the full receipt's `vacuity` section is
+byte-equal to the freshly derived one. What the build does **not** re-derive is the verdict of the
+mutants outside the sample: a stale full table is found only by the by-hand run. The adequacy
+manifest is written only from a full receipt that says `mode full stride 1 offset 0`, whose `end`
+digest verifies, with `gaps 0 unknown 0` on every target and no failed vacuity row, and whose labels
+are the full-run labels; a sample receipt is refused.
 
 **The adequacy manifest.** `evidence/hw-adequacy.json` (schema `hw-adequacy-v1`) translates the
 committed mutation receipt into one row per target (`gate/<chip>/<target>/mutation`: counts, table
@@ -1250,8 +1276,8 @@ two-byte instruction differs, and neither a boundary state nor any output ever s
 clock rewrites the same pair), so the boundary-to-boundary refinement of `cpu.txt` could not fail.
 It was a gap, not an equivalent: the lockstep run differs in flops `u_regs_r10_q_*` at the first
 byte. It was closed by adding a claim, not by weakening a justification. The claim
-(`gate/ingot4/cpu-w{8,12}/frame`, receipt `receipts/cpu-frame.txt`, rows invariant, second-form
-reset and refinement) is a **one-clock refinement over any fetch phase**, with the invariant
+(`gate/ingot4/cpu-w{8,12}/frame`, receipt `receipts/cpu-frame.txt`, rows invariant `.../frame/inv`,
+second-form reset and refinement) is a **one-clock refinement over any fetch phase**, with the invariant
 "stack pointer is not 3, and if the phase flop is 1 then `IR` holds the first byte of a two-byte
 instruction and the machine is not halted". Its specification is, for the first byte of a live
 two-byte instruction, the frame "`pc` becomes the second-byte address (from the ISA model),
@@ -1261,6 +1287,18 @@ halted machine, the one-clock ISA step with `phase` 0 and `ir` held; and for pha
 of the instruction `(IR, byte)` from `PC - 1`. It states the same of every clock that
 `cpu.txt` states of the end of an instruction, so the two together cover each clock of an
 instruction, not only its end.
+
+The specification machine of the frame claim (`FrameMachine`) is a one-clock wrapper **written in
+`ingot4-proofs` around the ISA step**; the frame ("the first byte changes nothing architectural") is
+stated there, not by the ISA model. Its rows therefore carry `LABEL_REFINE_WRAPPED` and not the
+label of a refinement to the ISA model, and they are not a basis for `gate.isa-equivalence`. The
+instruction length is the ISA's own (`done_1` of the step), not a local table. The frame invariant
+is also offered to the equivalence ladder as an `inv-equal` invariant, after the stack-pointer
+invariant of `cpu.txt`; under it the six mutants that were `abs-equal` in the first run
+(`c68/in1-const0`, `c85`, `c87`, `c91/in0-const1`, `c204`, `c205/in1-const1` at `W = 8`) are
+DRAT-checked `inv-equal`, so no CPU equivalent is a sample any more and the CPU rows are `checked`.
+The claim has tests of the test for a fault in the first byte's frame, in the second byte's step
+(from `PC` instead of `PC - 1`), and for the weak invariant (stack pointer only), which breaks it.
 
 **Cost control.** A receipt for a chip may cover the full mutant set (`mode full`) or a seeded,
 deterministic sample (`mode sample`, every `stride`-th mutant of the stable list starting at

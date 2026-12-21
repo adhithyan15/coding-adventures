@@ -18,12 +18,32 @@
   a live two-byte first byte in IR". Both widths, 8 rows, UNSAT with DRAT certificates and controls.
   `receipts/cpu.txt`, `receipts/blocks.txt` and `evidence/hw-claims.json` are byte for byte unchanged.
 - Result of the full run: 0 gaps, 0 unknown. CPU W = 8: 6707 mutants, 6243 killed, 464 equivalent; W = 12:
-  7191, 6727, 464. Six equivalents per CPU rest on the `tested` form `abs-equal`.
+  7191, 6727, 464. The 464 are 20 `dead`, 436 `sat-equal` and 8 `inv-equal` (no `abs-equal`: see round two).
 - The audit runs on one thread (a threaded version needs a `thread:spawn` capability declaration; the
   receipts were byte-identical in both): sample about 90 s, full about 16 min. `required_capabilities.json`
   is unchanged.
 - `tests/cpu_frame.rs`, `tests/mutation.rs`; README sections with the tables; `BUILD` and `BUILD_windows` run
   `check-cpu-frame`, `check-mutation --sample` and `check-adequacy-evidence`.
+- **Round two (independent soundness review of A1)**:
+  * The full receipt is now re-derived by BUILD as far as it can be: `check-mutation --sample` cross-checks the
+    fresh sample against `receipts/mutation.txt` (identity, claims, whole mutant count, every sampled
+    equivalent, byte-equal vacuity section). The manifest is written only from a complete full receipt (`mode
+    full stride 1 offset 0`, valid `end` digest, `gaps 0 unknown 0`, no `FAIL`, full-run labels); a sample
+    receipt is refused. A sample row carries its own label ("every sampled mutant (1 in N)").
+  * `inv-equal` asserts `Inv OR Rst` and records the digest of the predicate; the CPU offers the stack-pointer
+    invariant and then the frame invariant. The six mutants per CPU that were `abs-equal` are DRAT-checked
+    `inv-equal` under the frame invariant, the CPU has no don't-care flop (the frame claim compares `IR`), no
+    lockstep is offered to any netlist, and **every** row of the full receipt is `checked`. Every `equivalent`
+    line prints its rung.
+  * Frame claim: the invariant id is `.../frame/inv`; the rows carry `LABEL_REFINE_WRAPPED` (the machine is
+    built here on the ISA model); the instruction length is the ISA's `done_1`; three specification classes
+    (the `phase = 1` start among them); new tests (a phase-1 fault, the weak invariant, class and clock
+    witnesses, 256-byte length agreement).
+  * Vacuity: per-conjunct falsifiability, a walk must move, skipped clocks are counted, claims are looked up by
+    id, dependence rows for every reset and reset-all claim (flops' `drop-reset`/`drop-set`), a group with no
+    bits fails, `clock-<k>` and `case-*` witnesses are reported.
+  * The per-mutant table digest is over the sorted lines. README and VER18 7.6 say what BUILD re-derives and
+    what is by hand; the check names of 7.6.4 are the receipt's.
 
 ## 0.6.0 (review fixes, round 3)
 
