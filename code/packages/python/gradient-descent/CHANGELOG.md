@@ -8,6 +8,7 @@ in this file.
 ### Changed
 
 - Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_optimizers.py`).
+- Update README validation instructions to run the standalone test-bootstrap file instead of the retired runner; drop the leftover cache exclude from `pyproject.toml`.
 
 ## [1.1.0] - 2026-10-25
 
