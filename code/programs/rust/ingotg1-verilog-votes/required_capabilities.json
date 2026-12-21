@@ -1,0 +1,44 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/ingotg1-verilog-votes",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "gen/record/check read regular files from directories named on the command line (the work directory written by gen and votes.sh, the committed results directory and the committed allowed-warnings directory). File names are a fixed grammar: a design name ([a-z0-9_]+, g1 or g1_2l) plus a fixed suffix, or tools.txt and entries.txt; no file name comes from the command line."
+    },
+    {
+      "category": "fs",
+      "action": "write",
+      "target": "*",
+      "justification": "gen writes the generated Verilog, allowed-warnings list and expectations into the --out directory; record writes results/<design>.json. Same fixed file-name grammar; nothing is written outside those two directories and no existing file is read back and executed."
+    },
+    {
+      "category": "fs",
+      "action": "create",
+      "target": "*",
+      "justification": "gen and record create the --out, per-design and --results directories (create_dir_all) when they do not exist."
+    },
+    {
+      "category": "fs",
+      "action": "list",
+      "target": "*",
+      "justification": "check lists the results and allowed directories only to refuse a stray file next to the records; it reads no listed file that is not a record or allowed list of a design."
+    },
+    {
+      "category": "env",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the command line (std::env::args): the subcommand and the --out, --work, --results and --allowed directories. No environment variable is read."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Prints one line per design and any error."
+    }
+  ],
+  "justification": "A host gen/record/check program: generates Verilog for the two in-source Ingot-G1 designs and checks committed SHA-256 records. No network, no subprocess (votes.sh, which runs Yosys and Verilator, is a separate POSIX script, not part of this crate), no unsafe code."
+}
