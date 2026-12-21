@@ -37,6 +37,7 @@ from grammar_tools.parser_grammar import (
 from grammar_tools.relex import (
     MAX_RELEX_FROM,
     MAX_RELEX_LINE,
+    MAX_RELEX_PAIRS,
     MAX_RELEX_RULES,
     RelexRule,
     extract_relex_section,
@@ -86,6 +87,7 @@ __all__ = [
     # F12 relex rules
     "MAX_RELEX_FROM",
     "MAX_RELEX_LINE",
+    "MAX_RELEX_PAIRS",
     "MAX_RELEX_RULES",
     "RelexRule",
     "extract_relex_section",

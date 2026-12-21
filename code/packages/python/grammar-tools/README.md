@@ -110,7 +110,9 @@ before the rules are read, so line numbers stay right.
 - Refused, with the same messages as the TypeScript, Rust and Go ports:
   malformed lines, a second section, a target among its sources, `EOF` or
   `LEX_ERROR` in a rule, a `(target, source)` pair declared twice, more than
-  4096 rules, 64 sources or 4096 characters per line.
+  4096 rules, 64 sources or 4096 characters per line. Python also caps the
+  section at 4096 (target, source) pairs in all (`MAX_RELEX_PAIRS`), since
+  the first two caps multiply to 262,144.
 - `validate_parser_grammar(g, token_names)` reports relex terminals missing
   from `token_names`; `cross_validate` also reports modes that are neither
   `default` nor a group of the `.tokens` file.

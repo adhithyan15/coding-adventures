@@ -104,6 +104,20 @@ MAX_RELEX_LINE = 4096
 """The longest relex line accepted, in characters, checked before the line
 is split."""
 
+MAX_RELEX_PAIRS = 4096
+"""The most distinct (TARGET, FROM) pairs one section may declare, summed
+over all its rules.
+
+The two caps above multiply: 4096 rules of 64 sources each would be 262,144
+pairs, and the parser keeps one table entry per pair and one set member per
+distinct FROM. Its lookups are hashed, so a big table costs memory rather
+than time per token, but nothing a grammar needs comes near this many (the
+ECMAScript sketch in the spec has three), so the total is capped too, at the
+same 4096 as the rule count. A section of 4096 one-source rules still fits.
+
+This cap is Python's alone for now; the reference ports (TypeScript, Rust,
+Go) cap the rules and the sources per rule but not their product."""
+
 # ---------------------------------------------------------------------------
 # Messages. Each error reads "Line N: " followed by one of these.
 # ---------------------------------------------------------------------------
@@ -118,6 +132,7 @@ RELEX_EXPECTED_SHAPE = "expected 'TARGET from A | B in mode MODE'"
 RELEX_DUPLICATE_SECTION_MESSAGE = "Duplicate 'relex:' section"
 RELEX_LINE_TOO_LONG_MESSAGE = "Relex rule longer than {} characters"
 RELEX_TOO_MANY_RULES_MESSAGE = "Too many relex rules (max {})"
+RELEX_TOO_MANY_PAIRS_MESSAGE = "Too many relex (target, from) pairs (max {})"
 RELEX_DUPLICATE_PAIR_MESSAGE = (
     "Relex rule for {} from {} already declared on line {}"
 )
@@ -256,6 +271,13 @@ def extract_relex_section(
         if len(rules) >= MAX_RELEX_RULES:
             raise RelexSectionError(
                 RELEX_TOO_MANY_RULES_MESSAGE.format(MAX_RELEX_RULES),
+                line_number,
+            )
+        if len(seen_pairs) + len(rule.sources) > MAX_RELEX_PAIRS:
+            # Checked before the pairs are recorded, so the dictionary
+            # never holds more than MAX_RELEX_PAIRS entries.
+            raise RelexSectionError(
+                RELEX_TOO_MANY_PAIRS_MESSAGE.format(MAX_RELEX_PAIRS),
                 line_number,
             )
         for source_name in rule.sources:

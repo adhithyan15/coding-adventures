@@ -20,6 +20,7 @@ from _harness import raises
 from grammar_tools import (
     MAX_RELEX_FROM,
     MAX_RELEX_LINE,
+    MAX_RELEX_PAIRS,
     MAX_RELEX_RULES,
     ParserGrammarError,
     RelexRule,
@@ -197,6 +198,33 @@ def test_enforces_the_caps() -> None:
     exact = head + "m" * (MAX_RELEX_LINE - len(head))
     g = parse_parser_grammar("relex:\n  " + exact + "\n" + RULES)
     assert g.relex is not None and len(g.relex[0].mode) == MAX_RELEX_LINE - len(head)
+
+
+def test_caps_the_total_number_of_pairs() -> None:
+    # The rule cap and the per-rule source cap multiply to 262,144 pairs;
+    # the parser keeps a table entry per pair, so the total is capped too.
+    # 64 rules of 64 sources is exactly MAX_RELEX_PAIRS, and is accepted ...
+    width = MAX_RELEX_FROM
+    full = MAX_RELEX_PAIRS // width
+    sources = " | ".join(f"S{k}" for k in range(width))
+    lines = [f"  X{i} from {sources} in mode m\n" for i in range(full)]
+    g = parse_parser_grammar("relex:\n" + "".join(lines) + RULES)
+    assert g.relex is not None
+    assert sum(len(r.sources) for r in g.relex) == MAX_RELEX_PAIRS
+    # ... and one pair more is refused, on the line that brings it, long
+    # before the rule cap (64 + 1 rules) is anywhere near.
+    got = _error(
+        "relex:\n" + "".join(lines) + f"  X{full} from S0 in mode m\n" + RULES
+    )
+    assert got == (
+        f"Line {full + 2}: Too many relex (target, from) pairs (max 4096)"
+    )
+    # A rule that would overflow part-way is refused whole, too.
+    got = _error(
+        "relex:\n" + "".join(lines[:-1]) + "  Y from S0 in mode m\n"
+        + lines[-1] + RULES
+    )
+    assert got == f"Line {full + 2}: Too many relex (target, from) pairs (max 4096)"
 
 
 def test_long_hostile_line_is_refused_cheaply() -> None:

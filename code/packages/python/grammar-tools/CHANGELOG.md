@@ -40,6 +40,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
     extended EBNF forms and transition-rule refusals. Package coverage
     88% -> 97%.
 
+### Security (review of the T2 branch)
+- `MAX_RELEX_PAIRS = 4096` (exported): a `relex:` section may declare at
+  most 4096 distinct (target, from) pairs in all, refused with
+  `Line N: Too many relex (target, from) pairs (max 4096)` on the line
+  that would pass it. The rule cap and the per-rule source cap multiply to
+  262,144 pairs, and the parser keeps a table entry per pair; a section of
+  4096 one-source rules still fits. The reference ports have no such cap
+  yet, so this message is Python's alone for now.
+
 ### Known gap (not changed here)
 - `compile_token_grammar` does not emit `context_keywords` or
   `soft_keywords` (17 and 2 repository grammars use them); the new
