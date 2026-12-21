@@ -72,4 +72,13 @@ export {
   walkAST,
   findNodes,
   collectTokens,
+  RELEX_CAP_FACTOR,
+  RELEX_CAP_BASE,
+  RELEX_WORK_FACTOR,
+  RELEX_CHAR_FACTOR,
+  RELEX_WORK_BASE,
 } from "./grammar-parser.js";
+
+// F12: tokens on demand, re-readable in another lexer mode
+export { LexerTokenSource } from "./token-source.js";
+export type { TokenSource, ResumableLexer, RelexUndo } from "./token-source.js";

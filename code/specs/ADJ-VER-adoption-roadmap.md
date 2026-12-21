@@ -44,11 +44,12 @@ is the VER ladder above examples, and the VER backlog never mentions ADJ.
   adjudication-rulebook) in one mechanical PR. Done when 17/17 parse
   against the schema and state only what the code does.
 - S2 warrants bottom-up: one `.warrant` per package stating its claims
-  in the VER00 §4 form, dependencies first (adj-lang, then
-  logic-engine, then rulebook/pipeline/ir, then surfaces, then CLI and
-  demos). One package per PR. Each PR re-verifies order against
-  Cargo.toml dependencies and reorders on mismatch. Done when 17/17
-  packages carry a warrant the tooling accepts.
+  in the VER00 §4 form, dependencies first (logic-core, then
+  logic-engine, then adj-lang, then rulebook/pipeline/ir, then
+  surfaces, then CLI and demos). One package per PR. Each PR
+  re-verifies order against Cargo.toml dependencies and reorders on
+  mismatch. Done when 18/18 packages carry a warrant the tooling
+  accepts (18 counting logic-core).
 - S3 property plus fuzz: per package, property tests over the repo pbt
   lanes and hostile-input fuzz harnesses over parser surfaces and
   engine entry points (no crates.io proptest/quickcheck, per
@@ -84,3 +85,7 @@ evidence; a red existing test is a contract to satisfy.
   nearly every ADJ crate (ir, engine, all checkers, rulebook, demos) —
   the trust root. S2 done = 18/18 counting logic-core. The VER-BACKLOG.d
   ADJ shard (S0) is still missing; seed it when slice 3 merges.
+- 2026-12-17 (slice 4): S2 order corrected to logic-core,
+  logic-engine, adj-lang. The text listed adj-lang before
+  logic-engine, but adj-lang depends on logic-engine (Cargo.toml);
+  the engine is the deeper trust root and ships first.

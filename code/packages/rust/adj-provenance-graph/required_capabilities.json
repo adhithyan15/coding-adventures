@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/adj-provenance-graph",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "The pgraph binary only: reads the files named by --schema, --doc and --graph, each through a size-capped reader (the schema 1 MiB plus one byte, the graph Limits::max_bytes plus one byte, the document Limits::max_doc plus one byte). No writes, creates, deletes or directory listing. The library opens no files: it takes byte slices."
+    },
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "the JSON lines of `pgraph batch`, each capped at 64 MiB",
+      "justification": "The pgraph binary only: batch mode reads one JSON object per line from stdin; an over-long line is skipped to its end and answered with an error line."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "The pgraph binary only: writes reports, canonical PG-JSON, lowered facts and batch result lines to stdout, and diagnostics to stderr (no stderr category exists in schema v1)."
+    }
+  ],
+  "justification": "The library (verify, json, lower, compare, batch, schema, values) is pure: it takes bytes and returns values, with no filesystem, network, process, clock, randomness or environment access, and the value reader is injected. The pgraph binary is the application boundary and holds the only host I/O; argv carries file names (no argv category exists). Tests-only I/O (the CLI tests write inputs under the system temp directory) is not declared."
+}

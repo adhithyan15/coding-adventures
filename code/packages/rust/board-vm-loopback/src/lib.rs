@@ -528,10 +528,15 @@ impl<const MAX_PROGRAM_BYTES: usize, const MAX_STACK: usize, const MAX_HANDLES: 
         request: Frame<'_>,
         frame_out: &mut [u8],
     ) -> Result<usize, BoardError> {
-        if !request.payload.is_empty() {
+        if !matches!(request.payload.len(), 0 | 4) {
             return Err(BoardError::InvalidFrame);
         }
-        write_response(MessageType::PONG, request.request_id, &[], frame_out)
+        write_response(
+            MessageType::PONG,
+            request.request_id,
+            request.payload,
+            frame_out,
+        )
     }
 
     fn write_error_response(
@@ -781,12 +786,13 @@ mod tests {
     use board_vm_host::{write_blink_module, BlinkProgram, HostSession, DEFAULT_PROGRAM_ID};
     use board_vm_protocol::{
         decode_caps_report_header, decode_error_payload, decode_frame, decode_hello_ack,
-        decode_run_report_header, encode_hello, encode_program_begin, encode_program_chunk,
-        encode_program_end, encode_run_request, Hello, ProgramBegin, ProgramChunk, ProgramEnd,
-        ProgramFormat, RunRequest,
+        decode_run_report_header, decode_wire_frame, encode_hello, encode_program_begin,
+        encode_program_chunk, encode_program_end, encode_run_request, encode_wire_frame, Hello,
+        ProgramBegin, ProgramChunk, ProgramEnd, ProgramFormat, RunRequest,
     };
 
     type Board = LoopbackBoard<256, 8, 8>;
+    const HALT: &[u8] = b"BVM1\x01\0\x01\0\x01\0\0";
 
     #[test]
     fn observer_capacity_preserves_first_events_and_drops_newest() {
@@ -1950,5 +1956,201 @@ mod tests {
         let error = decode_error_payload(frame.payload).unwrap();
         assert_eq!(error.code, ERROR_INVALID_PROGRAM);
         assert_eq!(error.request_id, end.request_id);
+    }
+
+    fn ping_fixture_row(case: &str) -> Vec<&'static str> {
+        const TSV: &str =
+            include_str!("../../../../fixtures/board-vm/protocol/v1/ping-session.tsv");
+        TSV.lines()
+            .skip(1)
+            .map(|line| line.split('\t').collect::<Vec<_>>())
+            .find(|columns| columns[0] == case)
+            .expect("fixture case exists")
+    }
+
+    fn ping_hex(value: &str) -> Vec<u8> {
+        if value == "-" || value.is_empty() {
+            return Vec::new();
+        }
+        let (pairs, remainder) = value.as_bytes().as_chunks::<2>();
+        assert!(remainder.is_empty(), "odd-length fixture hex");
+        pairs
+            .iter()
+            .map(|pair| {
+                let digit = |b: u8| match b {
+                    b'0'..=b'9' => b - b'0',
+                    b'a'..=b'f' => b - b'a' + 10,
+                    b'A'..=b'F' => b - b'A' + 10,
+                    _ => panic!("non-hex fixture byte"),
+                };
+                digit(pair[0]) << 4 | digit(pair[1])
+            })
+            .collect()
+    }
+
+    #[test]
+    fn ping_session_fixture_drives_loopback_wire_endpoint_and_state_controls() {
+        for case in [
+            "legacy_empty",
+            "nonce_nonzero",
+            "nonce_zero",
+            "invalid_len_1",
+            "invalid_len_2",
+            "invalid_len_3",
+            "invalid_len_5",
+            "zero_id_invalid_payload",
+            "response_flag_invalid_payload",
+        ] {
+            let row = ping_fixture_row(case);
+            assert_eq!(row.len(), 16, "{case}: fixture column count");
+            assert_eq!(row[1], "device+loopback", "{case}: endpoint");
+            let request_wire = ping_hex(row[3]);
+            let mut board = Board::default();
+            board.program[..HALT.len()].copy_from_slice(HALT);
+            board.program_len = HALT.len();
+            board.program_id = 0x1234;
+            let program_before = board.program;
+            let program_len_before = board.program_len;
+            let program_id_before = board.program_id;
+            let hal_before = board.fake_hal().clone();
+            let mut raw_request = [0u8; 512];
+            let request_len = decode_wire_frame(&request_wire, &mut raw_request).unwrap();
+            let mut payload = [0u8; 512];
+            let mut raw_response = [0u8; 768];
+            let result = board.handle_raw_frame(
+                &raw_request[..request_len],
+                &mut payload,
+                &mut raw_response,
+            );
+            if row[4].is_empty() {
+                assert!(
+                    result.is_err(),
+                    "{case}: envelope rejection must not respond"
+                );
+            } else {
+                let response_len = result.expect("admitted PING response");
+                let mut wire_response = [0u8; 1024];
+                let wire_len =
+                    encode_wire_frame(&raw_response[..response_len], &mut wire_response).unwrap();
+                assert_eq!(
+                    &wire_response[..wire_len],
+                    ping_hex(row[8]).as_slice(),
+                    "{case}: literal response wire"
+                );
+                let frame = decode_frame(&raw_response[..response_len]).unwrap();
+                assert_eq!(frame.request_id, 0x2140, "{case}: response id");
+                if row[4] == "PONG" {
+                    assert_eq!(frame.flags, 0x02);
+                    assert_eq!(frame.message_type, MessageType::PONG);
+                    assert_eq!(frame.payload, ping_hex(row[7]).as_slice());
+                } else {
+                    assert_eq!(frame.flags, 0x06);
+                    assert_eq!(frame.message_type, MessageType::ERROR);
+                    let error = decode_error_payload(frame.payload).unwrap();
+                    assert_eq!(error.request_id, 0x2140);
+                    assert_eq!(error.code, ERROR_INVALID_FRAME);
+                    assert_eq!(error.program_id, NO_PROGRAM_ID);
+                    assert_eq!(error.bytecode_offset, NO_BYTECODE_OFFSET);
+                    assert_eq!(error.message, "invalid frame");
+                }
+            }
+            assert_eq!(
+                board.program, program_before,
+                "{case}: complete program buffer"
+            );
+            assert_eq!(
+                board.program_len, program_len_before,
+                "{case}: program length"
+            );
+            assert_eq!(board.program_id, program_id_before, "{case}: program id");
+            assert_eq!(board.fake_hal(), &hal_before, "{case}: full fake HAL state");
+        }
+    }
+
+    #[test]
+    fn loopback_ping_admitted_lengths_are_exactly_empty_or_four() {
+        let mut board = Board::default();
+        board.program[..HALT.len()].copy_from_slice(HALT);
+        board.program_len = HALT.len();
+        board.program_id = 0x1234;
+        let program_before = board.program;
+        let program_len_before = board.program_len;
+        let hal_before = board.fake_hal().clone();
+        for len in 0..=256 {
+            let payload: Vec<u8> = (0..len).map(|i| 0xA0u8.wrapping_add(i as u8)).collect();
+            let mut request = [0u8; 512];
+            let request_len = encode_frame(
+                &Frame {
+                    flags: 0x01,
+                    message_type: MessageType::PING,
+                    request_id: 0x2140,
+                    payload: &payload,
+                },
+                &mut request,
+            )
+            .unwrap();
+            let mut payload_out = [0u8; 512];
+            let mut response = [0u8; 768];
+            let response_len = board
+                .handle_raw_frame(&request[..request_len], &mut payload_out, &mut response)
+                .unwrap();
+            let frame = decode_frame(&response[..response_len]).unwrap();
+            if len == 0 || len == 4 {
+                assert_eq!(
+                    frame.message_type,
+                    MessageType::PONG,
+                    "payload length {len}: expected PONG"
+                );
+                assert_eq!(frame.flags, 0x02);
+                assert_eq!(frame.payload, payload.as_slice());
+            } else {
+                assert_eq!(
+                    frame.message_type,
+                    MessageType::ERROR,
+                    "payload length {len}: expected ERROR"
+                );
+                assert_eq!(frame.flags, 0x06);
+                let error = decode_error_payload(frame.payload).unwrap();
+                assert_eq!(error.code, ERROR_INVALID_FRAME);
+                assert_eq!(error.program_id, NO_PROGRAM_ID);
+                assert_eq!(error.bytecode_offset, NO_BYTECODE_OFFSET);
+                assert_eq!(error.message, "invalid frame");
+            }
+            assert_eq!(board.program, program_before);
+            assert_eq!(board.program_len, program_len_before);
+            assert_eq!(board.program_id, 0x1234);
+            assert_eq!(board.fake_hal(), &hal_before);
+        }
+        let mut nonce = [0x12, 0x34, 0x56, 0x78];
+        for position in 0..4 {
+            for value in u8::MIN..=u8::MAX {
+                nonce[position] = value;
+                let mut request = [0u8; 128];
+                let request_len = encode_frame(
+                    &Frame {
+                        flags: 0x01,
+                        message_type: MessageType::PING,
+                        request_id: 0x2140,
+                        payload: &nonce,
+                    },
+                    &mut request,
+                )
+                .unwrap();
+                let mut payload_out = [0u8; 512];
+                let mut response = [0u8; 768];
+                let response_len = board
+                    .handle_raw_frame(&request[..request_len], &mut payload_out, &mut response)
+                    .unwrap();
+                let frame = decode_frame(&response[..response_len]).unwrap();
+                assert_eq!(frame.message_type, MessageType::PONG);
+                assert_eq!(frame.flags, 0x02);
+                assert_eq!(frame.payload, nonce.as_slice());
+                assert_eq!(board.program, program_before);
+                assert_eq!(board.program_len, program_len_before);
+                assert_eq!(board.program_id, 0x1234);
+                assert_eq!(board.fake_hal(), &hal_before);
+            }
+            nonce[position] = [0x12, 0x34, 0x56, 0x78][position];
+        }
     }
 }

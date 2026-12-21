@@ -16,6 +16,16 @@ Specialised text adds value nodes and semantic edges. The format stays the same:
     n2 Fact(troponin_test) ──result_of──▶ n3 Quantity(0.04 ng_per_ml)   cue "was"
     n4 Quantity(0.03 ng_per_ml) ──limit_of──▶ n2                           cue "ref <"
 
+A document made of several fields (a VAERS report's narrative, lab data, history and
+current illness; ADJ110 5.3) adds one level, the ``Section`` (PG-1.1). Its span is the
+field's bytes; the header line before it belongs to no node::
+
+    bytes  "SYMPTOM_TEXT:\\n" "Chest pain." "\\n\\nLAB_DATA:\\n" "Troponin 2.3 ng/mL." "\\n"
+            header           field         header           field                 end
+
+    n0 Document ─▶ n1 Section(symptom_text) ─▶ n2 Sentence ─▶ n3 Fact(chest_pain)
+               └─▶ n4 Section(lab_data)     ─▶ n5 Sentence ─▶ n6 Fact(troponin_test) ...
+
 What this module does and does not do
 -------------------------------------
 * It defines the record types (``Node``, ``Edge``, ``Graph``), the task ``Schema``
@@ -57,8 +67,12 @@ from typing import Any
 # Closed vocabularies shared by every task (adjudication-ir's enums, spec 3.2-3.3)
 # ---------------------------------------------------------------------------------------
 
-#: adjudication-ir NodeKind values a PG may use.
-KINDS = ("Document", "Sentence", "Fact", "Quantity", "TimeRef", "Entity", "Uncertainty", "Discarded")
+#: adjudication-ir NodeKind values a PG may use. ``Section`` (PG-1.1) is one field of a
+#: multi-field document, such as a VAERS report's ``LAB_DATA``: Document -> Section ->
+#: Sentence -> mention. Like a Sentence it is structural: it carries a span (the field's
+#: bytes, never its header line), but it is not a mention, so V2 does not test its
+#: edges for word boundaries and V9 does not count its bytes as accounted for.
+KINDS = ("Document", "Section", "Sentence", "Fact", "Quantity", "TimeRef", "Entity", "Uncertainty", "Discarded")
 #: Mention kinds: nodes the extractor emits over bytes (V2 and V9 read these).
 MENTION_KINDS = frozenset({"Fact", "Quantity", "TimeRef", "Entity", "Uncertainty", "Discarded"})
 #: Kinds whose spans must sit on word boundaries (V2: fragments are errors).
@@ -81,6 +95,12 @@ WORD = re.compile(r"[a-z][a-z0-9_]{0,63}")          # a task type, task relation
 SHA256 = re.compile(r"[0-9a-f]{64}")
 DECIMAL = re.compile(r"(0|[1-9][0-9]{0,11})(\.[0-9]{1,12})?")
 SCORE = re.compile(r"0|1|0\.[0-9]{0,5}[1-9]")       # no trailing zeros: one spelling per score
+ID_DIGITS = re.compile(r"[0-9]+")                   # the number in an id, for ordering (see id_number)
+
+#: Every integer in PG-JSON fits a signed 64-bit word. Offsets past it cannot be inside
+#: any document, and the Rust implementation (PG-3) reads integers as ``i64``; a bigger
+#: integer is refused at parse time (V8) by both, so they agree on every input.
+INT_MIN, INT_MAX = -(1 << 63), (1 << 63) - 1
 
 NODE_KEYS = frozenset({"id", "kind", "type", "spans", "polarity", "modality", "origin"})
 NODE_OPTIONAL = frozenset({"value", "score"})
@@ -120,6 +140,16 @@ class Limits:
     e_max: int = 40000                # edges per document
 
 
+SCHEMA_MAX_BYTES = 1 << 20     # a schema file; the Rust reader has the same caps
+SCHEMA_MAX_DEPTH = 8
+# Size caps on a schema (PG-3 security review), the Rust crate's too, far above the real
+# schemas (adj109: 16 type words, 4 relations, 54 pairs, 3 groups; adj110: 62, 8, 381, 3).
+SCHEMA_MAX_TYPE_WORDS = 4096
+SCHEMA_MAX_RELATIONS = 1024
+SCHEMA_MAX_RELATION_PAIRS = 65536
+SCHEMA_MAX_FUNCTIONAL_GROUPS = 64
+
+
 @dataclass(frozen=True)
 class Schema:
     """A task's closed vocabulary.
@@ -134,14 +164,28 @@ class Schema:
     ``functional`` lists groups of relations of which a node may have at most one
     outgoing edge in total: an attribute with one value, such as timing (``Before`` or
     ``After``, not both). A view reading the attribute is then a function, not a guess.
+    The groups are non-empty and disjoint, so each relation is in at most one group
+    (``group_of``) and V5 counts single-valued edges in one walk over the edges.
+
+    Sizes are capped (``SCHEMA_MAX_*``), so no schema can make V5 slow.
     """
 
     name: str
     types: dict[str, frozenset[str]]
     rels: dict[str, frozenset[tuple[str, str]]]
     functional: tuple[frozenset[str], ...] = ()
+    #: relation -> index of its functional group; derived, so not compared.
+    group_of: dict[str, int] = field(init=False, repr=False, compare=False)
 
     def __post_init__(self):
+        if not WORD.fullmatch(self.name):
+            raise ValueError(f"schema name {self.name!r} is not a lowercase word")
+        for what, n, cap in (("type words", sum(len(w) for w in self.types.values()), SCHEMA_MAX_TYPE_WORDS),
+                             ("relations", len(self.rels), SCHEMA_MAX_RELATIONS),
+                             ("relation pairs", sum(len(p) for p in self.rels.values()), SCHEMA_MAX_RELATION_PAIRS),
+                             ("functional groups", len(self.functional), SCHEMA_MAX_FUNCTIONAL_GROUPS)):
+            if n > cap:
+                raise ValueError(f"schema {self.name}: {n} {what}; at most {cap} are allowed")
         seen: dict[str, str] = {}
         for kind, words in self.types.items():
             if kind not in KINDS:
@@ -158,16 +202,125 @@ class Schema:
                 raise ValueError(f"schema {self.name}: Contains is structural (V4), not a schema relation")
             if rel not in IR_RELATIONS and (not WORD.fullmatch(rel) or rel in lowered_ir):
                 raise ValueError(f"schema {self.name}: relation {rel!r} is neither an IR relation nor a free word")
-        for group in self.functional:
-            for rel in group:
+        group_of: dict[str, int] = {}
+        for i, group in enumerate(self.functional):
+            if not group:
+                raise ValueError(f"schema {self.name}: functional group {i} is empty")
+            for rel in sorted(group):
                 if rel not in self.rels:
                     raise ValueError(f"schema {self.name}: functional relation {rel} is not in rels")
+                if rel in group_of:
+                    raise ValueError(f"schema {self.name}: functional relation {rel} is in groups {group_of[rel]} "
+                                     f"and {i}; groups must be disjoint")
+                group_of[rel] = i
+        object.__setattr__(self, "group_of", group_of)
 
     def kind_of(self, type_word: str) -> str | None:
         for kind, words in self.types.items():
             if type_word in words:
                 return kind
         return None
+
+    # -- the schema file (PG-3, spec 10.1) ------------------------------------------------
+    #
+    # A task schema is written once as JSON and read by both implementations, so neither
+    # keeps its own copy. ``to_json`` writes one canonical text (sorted, one relation pair
+    # per line, so a diff of a schema change reads as a list of pairs); ``from_json`` reads
+    # it strictly and runs the same checks as the constructor:
+    #
+    #     {"name": "adj110",
+    #      "types": {"Fact": ["chest_pain", ...], ...},
+    #      "rels": {"result_of": [["result_value", "troponin_test"], ...], ...},
+    #      "functional": [["about_subject"], ["result_of"], ["limit_of"]]}
+
+    def to_json(self) -> str:
+        def words(ws) -> str:
+            return "[" + ", ".join(json.dumps(w) for w in sorted(ws)) + "]"
+
+        lines = ["{", f' "name": {json.dumps(self.name)},', ' "types": {']
+        kinds = sorted(self.types)
+        lines += [f"  {json.dumps(k)}: {words(self.types[k])}{',' if i < len(kinds) - 1 else ''}"
+                  for i, k in enumerate(kinds)]
+        lines += [" },", ' "rels": {']
+        rels = sorted(self.rels)
+        for i, r in enumerate(rels):
+            pairs = sorted(self.rels[r])
+            lines.append(f"  {json.dumps(r)}: [")
+            lines += [f"   [{json.dumps(a)}, {json.dumps(b)}]{',' if j < len(pairs) - 1 else ''}"
+                      for j, (a, b) in enumerate(pairs)]
+            lines.append(f"  ]{',' if i < len(rels) - 1 else ''}")
+        lines += [" },", f' "functional": [{", ".join(words(g) for g in self.functional)}]', "}"]
+        return "\n".join(lines) + "\n"
+
+    @staticmethod
+    def from_json(text: str) -> Schema:
+        """Read a schema file. Raises ``ValueError`` on anything but exactly the shape
+        ``to_json`` writes (whitespace aside): unknown or missing keys, duplicate keys or
+        list entries, non-string words, or a schema the constructor refuses."""
+        def no_dups(pairs):
+            keys = [k for k, _ in pairs]
+            if len(set(keys)) != len(keys):
+                raise ValueError("schema file: duplicate key")
+            return dict(pairs)
+
+        def strings(x, what: str) -> list[str]:
+            if not isinstance(x, list) or not all(isinstance(w, str) for w in x) or len(set(x)) != len(x):
+                raise ValueError(f"schema file: {what} must be a list of distinct strings")
+            return x
+
+        # The same caps as the Rust reader (1 MiB, nesting 8), checked before parsing, so
+        # a hostile file cannot reach a RecursionError; every failure is a ValueError.
+        try:
+            raw = text.encode("utf-8")
+        except UnicodeError as e:
+            raise ValueError("schema file: not UTF-8 text") from e
+        if len(raw) > SCHEMA_MAX_BYTES or nesting_depth(raw, SCHEMA_MAX_DEPTH) > SCHEMA_MAX_DEPTH:
+            raise ValueError("schema file: over the size or nesting cap")
+        obj = json.loads(text, object_pairs_hook=no_dups, parse_float=_reject_float, parse_constant=_reject_constant)
+        try:                                   # a lone surrogate escape (\ud800): Rust refuses it too
+            json.dumps(obj, ensure_ascii=False).encode("utf-8")
+        except UnicodeError as e:
+            raise ValueError("schema file: a string is not valid Unicode") from e
+        if not isinstance(obj, dict) or set(obj) != {"name", "types", "rels", "functional"}:
+            raise ValueError("schema file: the keys are name, types, rels and functional")
+        if not isinstance(obj["name"], str) or not isinstance(obj["types"], dict) or not isinstance(obj["rels"], dict) \
+                or not isinstance(obj["functional"], list):
+            raise ValueError("schema file: name is a string, types and rels are objects, functional is a list")
+        types = {k: frozenset(strings(v, f"types[{k}]")) for k, v in obj["types"].items()}
+        rels = {}
+        for r, pairs in obj["rels"].items():
+            if not isinstance(pairs, list):
+                raise ValueError(f"schema file: rels[{r}] must be a list of pairs")
+            got = [tuple(p) if isinstance(p, list) else () for p in pairs]
+            if any(len(p) != 2 or not all(isinstance(w, str) for w in p) for p in got) or len(set(got)) != len(got):
+                raise ValueError(f"schema file: rels[{r}] must be distinct [from_type, to_type] pairs")
+            rels[r] = frozenset(got)
+        functional = tuple(frozenset(strings(g, "a functional group")) for g in obj["functional"])
+        return Schema(name=obj["name"], types=types, rels=rels, functional=functional)
+
+
+def id_number(ident: str) -> int:
+    """The ``k`` of an id ``n<k>`` or ``e<k>``, the numeric part of the canonical order.
+
+    Only ASCII digits count, leading zeros allowed (``n05`` sorts as 5; V3 rejects it
+    separately). Anything else raises ``ValueError``, and ``dumps`` then has no canonical
+    form, so V10 fails. (PG-1 used ``int(id[1:])``, which also accepts signs, spaces,
+    underscores and non-ASCII decimal digits. That changed only which
+    already-invalid graphs also failed V10, but no second implementation could match
+    it without Python's Unicode tables, so PG-3 pinned the rule down.)
+
+        id       id_number
+        -------  -----------------
+        n12      12
+        e0       0
+        n05      5
+        n        ValueError
+        n-1      ValueError
+    """
+    digits = ident[1:]
+    if not ID_DIGITS.fullmatch(digits):
+        raise ValueError(f"id {ident!r} has no decimal number")
+    return int(digits)
 
 
 def _snake(name: str) -> str:
@@ -196,7 +349,7 @@ class Node:
 
     def sort_key(self) -> tuple:
         first = self.spans[0] if self.spans else (-1, -1)
-        return (first[0], first[1], int(self.id[1:]))
+        return (first[0], first[1], id_number(self.id))
 
 
 @dataclass(frozen=True)
@@ -247,7 +400,7 @@ def dumps(g: Graph) -> bytes:
     may build nodes in any order."""
     obj = {"pg": 1, "doc_sha256": g.doc_sha256, "doc_len": g.doc_len,
            "nodes": [_node_obj(n) for n in sorted(g.nodes, key=Node.sort_key)],
-           "edges": [_edge_obj(e) for e in sorted(g.edges, key=lambda e: int(e.id[1:]))]}
+           "edges": [_edge_obj(e) for e in sorted(g.edges, key=lambda e: id_number(e.id))]}
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=True,
                       allow_nan=False).encode("ascii")
 
@@ -311,6 +464,14 @@ def _reject_constant(s):
     raise PGError("V8", f"constant {s} is not allowed")
 
 
+def _bounded_int(s: str) -> int:
+    """``json.loads``'s integer hook: an integer outside ``[INT_MIN, INT_MAX]`` is V8."""
+    v = int(s)
+    if not INT_MIN <= v <= INT_MAX:
+        raise PGError("V8", "an integer outside the signed 64-bit range")
+    return v
+
+
 def _is_int(x) -> bool:
     return isinstance(x, int) and not isinstance(x, bool)
 
@@ -320,6 +481,12 @@ def _str(x, lim: Limits, what: str) -> str:
         raise PGError("V8", f"{what} must be a string")
     if len(x) > lim.max_str:
         raise PGError("V8", f"{what} is longer than {lim.max_str} characters")
+    try:
+        x.encode("utf-8")
+    except UnicodeEncodeError:
+        # json.loads turns an escaped lone surrogate ("\\ud800") into a str that is not
+        # Unicode text. PG-JSON is UTF-8, so such a string is malformed input (PG-3).
+        raise PGError("V8", f"{what} is not Unicode text (a lone surrogate escape)") from None
     return x
 
 
@@ -373,7 +540,7 @@ def loads(raw: bytes, lim: Limits = Limits()) -> Graph:
     try:
         text = bytes(raw).decode("utf-8")
         obj = json.loads(text, object_pairs_hook=_no_duplicates, parse_float=_reject_float,
-                         parse_constant=_reject_constant)
+                         parse_int=_bounded_int, parse_constant=_reject_constant)
     except PGError:
         raise
     except (UnicodeDecodeError, json.JSONDecodeError, ValueError) as e:

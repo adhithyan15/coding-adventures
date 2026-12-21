@@ -39,6 +39,28 @@ pub enum EquivalenceMiterKind {
     BitBlasted,
 }
 
+/// Solver-free canonical Boolean obligation reconstructed from caller-owned WIR inputs.
+///
+/// This uses the crate's existing executor and encoding implementation. It is
+/// independent of any retained artifact, but is not an independently authored
+/// encoding algorithm.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ExpectedEquivalenceObligation {
+    /// Canonical DIMACS bytes for the mismatch formula.
+    pub dimacs: String,
+    /// Structural encoding class of the mismatch formula.
+    pub miter_kind: EquivalenceMiterKind,
+}
+
+/// Result of reconstructing an equivalence obligation without running SAT.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ExpectedObligationResult {
+    /// A complete, canonical mismatch obligation was constructed.
+    Built(ExpectedEquivalenceObligation),
+    /// Reconstruction was refused or could not complete.
+    Unknown(String),
+}
+
 /// Result from producing a retained equivalence proof.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum EquivalenceProofResult {
@@ -111,7 +133,7 @@ const EQUIVALENCE_ARTIFACT_SCHEMA: &str = "wir-equivalence-proof-v1";
 /// Maximum WIR blocks admitted by the retained-artifact complete-path preflight.
 const MAX_ARTIFACT_CFG_BLOCKS: usize = 4_096;
 
-/// Reject artifact queries whose entry-reachable WIR graph has a non-returning
+/// Reject obligation queries whose entry-reachable WIR graph has a non-returning
 /// terminal or an invalid edge. Branch edges are both considered reachable;
 /// this is deliberately conservative and does not try to solve path conditions.
 fn artifact_cfg_preflight(func: &Function) -> Result<(), String> {
@@ -170,9 +192,12 @@ fn artifact_cfg_preflight(func: &Function) -> Result<(), String> {
         }
         let block = &func.blocks[index];
         match &block.terminator {
-            WirTerminator::Return(Some(_)) | WirTerminator::Trap(_) => {}
+            WirTerminator::Return(Some(_)) => {}
             WirTerminator::Return(None) => {
                 return Err(format!("reachable block {id} returns without a value"));
+            }
+            WirTerminator::Trap(_) => {
+                return Err(format!("reachable block {id} terminates with a trap"));
             }
             WirTerminator::Unreachable => {
                 return Err(format!("reachable block {id} terminates as unreachable"));
@@ -1378,6 +1403,54 @@ pub struct Prover {
     pub executor: SymbolicExecutor,
 }
 
+fn symval_matches_type(value: &SymVal, ty: &WirType) -> bool {
+    match (value, ty) {
+        (SymVal::Unit, WirType::Unit) => true,
+        (SymVal::Bool(_), WirType::Bool) => true,
+        (SymVal::Bits(bits), WirType::Bool) => bits.width() == 1,
+        (SymVal::Bits(bits), ty) if ty.bit_width().is_some() => {
+            ty.bit_width().and_then(|width| usize::try_from(width).ok()) == Some(bits.width())
+        }
+        (SymVal::Ptr(_, offset), WirType::Ptr(_)) => offset.width() == 64,
+        (SymVal::Tuple(values), WirType::Tuple(types)) => {
+            values.len() == types.len()
+                && values
+                    .iter()
+                    .zip(types)
+                    .all(|(value, ty)| symval_matches_type(value, ty))
+        }
+        _ => false,
+    }
+}
+
+fn symval_edges_within_aig(value: &SymVal, node_count: usize) -> bool {
+    match value {
+        SymVal::Unit => true,
+        SymVal::Bool(edge) => edge.node() < node_count,
+        SymVal::Bits(bits) | SymVal::Ptr(_, bits) => {
+            bits.bits.iter().all(|edge| edge.node() < node_count)
+        }
+        SymVal::Tuple(values) => values
+            .iter()
+            .all(|value| symval_edges_within_aig(value, node_count)),
+    }
+}
+
+fn memory_edges_within_aig(memory: &SymMemory, node_count: usize) -> bool {
+    memory.allocations.values().all(|allocation| {
+        allocation
+            .bytes
+            .iter()
+            .all(|byte| byte.bits.iter().all(|edge| edge.node() < node_count))
+    })
+}
+
+struct BuiltEquivalenceObligation {
+    cnf: Cnf,
+    miter_kind: EquivalenceMiterKind,
+    tseitin: Tseitin,
+}
+
 impl Default for Prover {
     fn default() -> Self {
         Self::new()
@@ -1399,75 +1472,74 @@ impl Prover {
         }
     }
 
-    /// Prove equivalence and retain exact DIMACS and DRAT proof bytes.
-    ///
-    /// Structurally false miters are represented by an explicit contradictory
-    /// CNF and labeled separately. Every `Proved` result contains a proof that
-    /// has already passed the independent `drat-check` kernel.
-    pub fn prove_equivalence_with_artifact<F>(
+    fn build_equivalence_obligation<F>(
         &mut self,
         func: &Function,
         args: Vec<SymVal>,
         initial_memory: SymMemory,
         spec_builder: F,
-    ) -> EquivalenceProofResult
+    ) -> Result<BuiltEquivalenceObligation, String>
     where
         F: FnOnce(&mut Aig, &[SymVal], &SymMemory) -> Result<SymVal, SymbolicError>,
     {
-        if let Err(reason) = artifact_cfg_preflight(func) {
-            return EquivalenceProofResult::Unknown(format!(
-                "Artifact CFG preflight failed: {reason}"
+        artifact_cfg_preflight(func)?;
+        if args.len() != func.params.len() {
+            return Err(format!(
+                "argument count mismatch: function has {}, received {}",
+                func.params.len(),
+                args.len()
             ));
         }
-        let specification = match spec_builder(&mut self.executor.aig, &args, &initial_memory) {
-            Ok(value) => value,
-            Err(error) => {
-                return EquivalenceProofResult::Unknown(format!("Spec builder error: {error}"))
+        for ((name, ty, _), value) in func.params.iter().zip(&args) {
+            if !symval_matches_type(value, ty) {
+                return Err(format!("argument {name:?} does not match WIR type {ty:?}"));
             }
-        };
-        let outcomes = match self.executor.execute_function(func, args, initial_memory) {
-            Ok(value) => value,
-            Err(error) => {
-                return EquivalenceProofResult::Unknown(format!(
-                    "Symbolic execution error: {error}"
-                ))
-            }
-        };
+        }
+        let aig_node_count = self.executor.aig.num_nodes();
+        if args
+            .iter()
+            .any(|value| !symval_edges_within_aig(value, aig_node_count))
+        {
+            return Err("argument contains an edge outside the current AIG".into());
+        }
+        if !memory_edges_within_aig(&initial_memory, aig_node_count) {
+            return Err("initial memory contains an edge outside the current AIG".into());
+        }
+
+        // The callback is caller-supplied and may grow the AIG without a general
+        // pre-growth quota. Callers requiring a bound must constrain that model.
+        let specification = spec_builder(&mut self.executor.aig, &args, &initial_memory)
+            .map_err(|error| format!("Spec builder error: {error}"))?;
+        let outcomes = self
+            .executor
+            .execute_function(func, args, initial_memory)
+            .map_err(|error| format!("Symbolic execution error: {error}"))?;
         if outcomes
             .iter()
             .any(|outcome| outcome.bounded || outcome.return_val.is_none())
         {
-            return EquivalenceProofResult::Unknown(
+            return Err(
                 "A path was loop-bounded or did not return; this API certifies complete paths only"
                     .into(),
             );
         }
+
         let mut mismatch_paths = Vec::new();
         for outcome in outcomes {
             let Some(returned) = outcome.return_val else {
-                continue;
+                return Err("A path did not return a value".into());
             };
             let equal = match (&returned, &specification) {
                 (SymVal::Bool(left), SymVal::Bool(right)) => self.executor.aig.xnor(*left, *right),
                 _ => {
-                    let left = match returned.to_bits() {
-                        Ok(value) => value,
-                        Err(error) => {
-                            return EquivalenceProofResult::Unknown(format!(
-                                "Return value error: {error}"
-                            ))
-                        }
-                    };
-                    let right = match specification.to_bits() {
-                        Ok(value) => value,
-                        Err(error) => {
-                            return EquivalenceProofResult::Unknown(format!(
-                                "Specification error: {error}"
-                            ))
-                        }
-                    };
+                    let left = returned
+                        .to_bits()
+                        .map_err(|error| format!("Return value error: {error}"))?;
+                    let right = specification
+                        .to_bits()
+                        .map_err(|error| format!("Specification error: {error}"))?;
                     if left.width() != right.width() {
-                        return EquivalenceProofResult::Unknown(format!(
+                        return Err(format!(
                             "Return width mismatch: implementation {}, specification {}",
                             left.width(),
                             right.width()
@@ -1481,7 +1553,7 @@ impl Prover {
             mismatch_paths.push(self.executor.aig.and_all(&path));
         }
         if mismatch_paths.is_empty() {
-            return EquivalenceProofResult::Unknown("No executable paths returned".into());
+            return Err("No executable paths returned".into());
         }
         let mismatch = self.executor.aig.or_all(&mismatch_paths);
         let miter_kind = if mismatch == Edge::FALSE {
@@ -1498,6 +1570,62 @@ impl Prover {
         } else {
             tseitin.assert_true(&self.executor.aig, mismatch, &mut cnf);
         }
+        Ok(BuiltEquivalenceObligation {
+            cnf,
+            miter_kind,
+            tseitin,
+        })
+    }
+
+    /// Reconstruct the canonical mismatch obligation without invoking SAT or DRAT.
+    ///
+    /// Use a fresh `Prover` and create the symbolic arguments through its executor
+    /// in parameter order. Generic model callbacks are trusted: this method does
+    /// not impose a universal pre-growth AIG budget or prove source-to-WIR fidelity.
+    pub fn build_expected_equivalence_obligation<F>(
+        &mut self,
+        func: &Function,
+        args: Vec<SymVal>,
+        initial_memory: SymMemory,
+        spec_builder: F,
+    ) -> ExpectedObligationResult
+    where
+        F: FnOnce(&mut Aig, &[SymVal], &SymMemory) -> Result<SymVal, SymbolicError>,
+    {
+        let built =
+            match self.build_equivalence_obligation(func, args, initial_memory, spec_builder) {
+                Ok(built) => built,
+                Err(reason) => return ExpectedObligationResult::Unknown(reason),
+            };
+        ExpectedObligationResult::Built(ExpectedEquivalenceObligation {
+            dimacs: cdcl_sat::write_dimacs(&built.cnf),
+            miter_kind: built.miter_kind,
+        })
+    }
+
+    /// Prove equivalence and retain exact DIMACS and DRAT proof bytes.
+    ///
+    /// Structurally false miters are represented by an explicit contradictory
+    /// CNF and labeled separately. Every `Proved` result contains a proof that
+    /// has already passed the independent `drat-check` kernel.
+    pub fn prove_equivalence_with_artifact<F>(
+        &mut self,
+        func: &Function,
+        args: Vec<SymVal>,
+        initial_memory: SymMemory,
+        spec_builder: F,
+    ) -> EquivalenceProofResult
+    where
+        F: FnOnce(&mut Aig, &[SymVal], &SymMemory) -> Result<SymVal, SymbolicError>,
+    {
+        let BuiltEquivalenceObligation {
+            cnf,
+            miter_kind,
+            tseitin,
+        } = match self.build_equivalence_obligation(func, args, initial_memory, spec_builder) {
+            Ok(built) => built,
+            Err(reason) => return EquivalenceProofResult::Unknown(reason),
+        };
         let mut solver = Solver::from_cnf_with_proof(&cnf);
         if let Some(budget) = self.executor.config.solver_conflict_budget {
             solver.set_conflict_budget(Some(budget));

@@ -71,6 +71,11 @@ const crossIssues = crossValidate(tokenGrammar, parserGrammar);
 - `parseTokenGrammar(source: string): TokenGrammar` -- Parse a `.tokens` file
 - `validateTokenGrammar(grammar: TokenGrammar): string[]` -- Lint a parsed token grammar
 - `tokenNames(grammar: TokenGrammar): Set<string>` -- Get all defined token names
+- F10 `transitions:` actions: `set-mode M`, `push G`, `pop`, `enable-skip`,
+  `disable-skip`, and the bracket-scoped regions `open-region G on
+  paren|bracket|brace` and `close-region` (parsed as `open_region` with a
+  `bracket` key, and `close_region`). `REGION_BRACKETS` lists the kinds;
+  `MAX_REGION_FRAMES` (256) is the nesting cap lexers enforce.
 
 ### Parser Grammar
 
@@ -99,6 +104,26 @@ grammar-tools compile-grammar path/to/lang.grammar --out src/generated/parser-gr
 `compile` infers the grammar kind from `.tokens` or `.grammar`. Use
 `--kind tokens` or `--kind grammar` when compiling from a non-standard file
 extension.
+
+### Relex rules (F12)
+
+A `.grammar` file may carry a `relex:` section: grammar data that tells the
+parser how to correct the lexer's first guess for context-dependent tokens.
+
+```text
+relex:
+  SLASH from REGEX                in mode div
+  REGEX from SLASH | SLASH_EQUALS in mode default
+```
+
+"When the grammar expects SLASH and finds a REGEX, lex that token again in
+mode `div`." Modes are the lexer's pattern groups. `parseParserGrammar`
+puts the rules in `grammar.relex` (absent when there is no section, so other
+grammars are unchanged), `crossValidate` checks every token and mode against
+the `.tokens` file, and `compileParserGrammar` emits them. The parser
+applies them only when built with `GrammarParser.withLexer`. Limits:
+`MAX_RELEX_RULES` rules, `MAX_RELEX_FROM` sources per rule, and one rule per
+(expected, found) pair. See `code/specs/F12-parser-driven-lexical-goals.md`.
 
 ## Grammar Element Types
 

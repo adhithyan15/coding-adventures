@@ -1,0 +1,26 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "rust/spice-netlist-parser",
+  "capabilities": [
+    {
+      "category": "fs",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the caller-named deck file (fs::read_to_string on the argv path). No writes, creates, deletes, or directory listing. The library itself is pure computation."
+    },
+    {
+      "category": "stdin",
+      "action": "read",
+      "target": "*",
+      "justification": "Reads the deck from stdin when the path argument is '-'."
+    },
+    {
+      "category": "stdout",
+      "action": "write",
+      "target": "*",
+      "justification": "Emits the canonical JSON result to stdout, SPICE_CLI_ERROR diagnostics to stderr (no stderr category exists in schema v1)."
+    }
+  ],
+  "justification": "CLI driver plus pure library: argv carries the subcommand, flags, and deck path (no argv category exists); no network, process spawning (ExitCode only), clock, randomness, or environment reads. Tests-only I/O is not declared."
+}

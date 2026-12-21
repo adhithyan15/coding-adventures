@@ -4,6 +4,7 @@
 
 ### Changed
 
+- Port test suite from `pytest` / `pytest-cov` to zero-dependency `coding_adventures_test_bootstrap` TAP v14 runner (`tests/test_deflate.py`).
 - Pin the canonical and Windows BUILD environments to Python 3.13 so the
   heap, Huffman Tree, and LZSS prerequisite closure is standalone-clean.
 

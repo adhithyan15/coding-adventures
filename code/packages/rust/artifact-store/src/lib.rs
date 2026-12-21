@@ -1108,6 +1108,7 @@ fn optional_string(
 fn required_u64(object: &[(String, JsonValue)], field: &str) -> Result<u64, StorageError> {
     match required_value(object, field)? {
         JsonValue::Number(JsonNumber::Integer(value)) if *value >= 0 => Ok(*value as u64),
+        JsonValue::Number(JsonNumber::UInteger(value)) => Ok(*value),
         _ => Err(validation(field, "field must be a non-negative integer")),
     }
 }

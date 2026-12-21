@@ -1,0 +1,22 @@
+# Warrant binding manifest (VER04 section 6) for code/specs/logic-engine.warrant.
+#
+# Slice 4 (logic-engine slice 1): SLD enumeration case families only (see the
+# warrant header for the stated gaps). Every op is total over u64 (remainder
+# selection), so refinements pin case tables, not panic domains; there is
+# no Result twin (limit abstention is an in-domain flag byte plus zero
+# proofs) and hence no missing-error fault. Byte faults are caught by
+# full-equality claims in /exhaustive/.
+package logic_engine
+revision 0.56.0
+spec code/specs/logic-engine.warrant
+output code/packages/rust/logic-engine/tests/generated/warrant_evidence.rs
+seed 0x4C4F4749435F454E
+property_cases 4096
+fuzz_iterations 5000
+negctl_fuzz_iterations 1000
+
+op sld_facts_bytes export=sld_facts_bytes args=u64 faults=drop-last-result-byte,flip-result-bit
+op sld_rules_bytes export=sld_rules_bytes args=u64 faults=drop-last-result-byte,flip-result-bit
+op sld_negation_bytes export=sld_negation_bytes args=u64 faults=drop-last-result-byte,flip-result-bit
+op sld_limits_bytes export=sld_limits_bytes args=u64 faults=drop-last-result-byte,flip-result-bit
+op dag_queries_bytes export=dag_queries_bytes args=u64 faults=drop-last-result-byte,flip-result-bit

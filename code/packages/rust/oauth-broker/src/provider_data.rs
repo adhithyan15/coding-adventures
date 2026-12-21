@@ -315,6 +315,11 @@ fn integer(fields: &[(String, JsonValue)], name: &str) -> Result<i64, BrokerErro
 }
 
 fn nonnegative_integer(fields: &[(String, JsonValue)], name: &str) -> Result<u64, BrokerError> {
+    // The big-integer arm bypasses `integer` (i64 cannot hold it) but
+    // is non-negative by construction.
+    if let JsonValue::Number(JsonNumber::UInteger(value)) = member(fields, name)? {
+        return Ok(*value);
+    }
     u64::try_from(integer(fields, name)?).map_err(|_| BrokerError::InvalidProviderData)
 }
 

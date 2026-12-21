@@ -48,6 +48,8 @@
 //! valid JSON numbers. However, for practical use, we distinguish them:
 //!
 //! - `42` (no decimal point, no exponent) --> `JsonNumber::Integer(42)`
+//! - `18446744073709551615` (past `i64::MAX`, still exact) -->
+//!   `JsonNumber::UInteger(18446744073709551615)`
 //! - `3.14` (has decimal point) --> `JsonNumber::Float(3.14)`
 //! - `1e10` (has exponent) --> `JsonNumber::Float(10000000000.0)`
 //!
@@ -426,13 +428,17 @@ fn token_to_json_value(
                     ))
                 })?;
                 Ok(Some(JsonValue::Number(JsonNumber::Float(f))))
-            } else {
-                let i: i64 = text.parse().map_err(|e| {
-                    JsonValueError::new(format!(
-                        "cannot parse number '{text}' as i64: {e}"
-                    ))
-                })?;
+            } else if let Ok(i) = text.parse::<i64>() {
                 Ok(Some(JsonValue::Number(JsonNumber::Integer(i))))
+            } else {
+                // Past `i64::MAX` the value is still exact: the
+                // `u64` parse rejects the leading `-`, so only
+                // genuinely big positive integers land here
+                // (canonical, matching `bounded-json`).
+                let u: u64 = text.parse().map_err(|e| {
+                    JsonValueError::new(format!("cannot parse number '{text}' as u64: {e}"))
+                })?;
+                Ok(Some(JsonValue::Number(JsonNumber::UInteger(u))))
             }
         }
 
@@ -572,6 +578,18 @@ mod tests {
     fn test_float_number() {
         let val = parse_ok("3.14");
         assert_eq!(val, JsonValue::Number(JsonNumber::Float(3.14)));
+    }
+
+    /// Past `i64::MAX` an integer literal stays exact in the
+    /// `UInteger` arm (canonical with `bounded-json`); past
+    /// `u64::MAX` it still rejects.
+    #[test]
+    fn test_big_integer_number() {
+        let val = parse_ok("18446744073709551615");
+        assert_eq!(val, JsonValue::Number(JsonNumber::UInteger(u64::MAX)));
+        let val = parse_ok("9223372036854775807");
+        assert_eq!(val, JsonValue::Number(JsonNumber::Integer(i64::MAX)));
+        assert!(parse("18446744073709551616").is_err());
     }
 
     // -----------------------------------------------------------------

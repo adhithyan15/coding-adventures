@@ -203,9 +203,8 @@ and they are not MedDRA:
 | `LAB_DATA` | Troponin values and reference limits, ECG, echo and MRI results are often written here rather than in the narrative. |
 | `HISTORY`, `CUR_ILL` | Alternative causes (a prior myocarditis, a current viral illness, coronary disease). |
 
-How these fields join the document is decided before the G0 builder is written (phase
-1b). They will be separate `Section` nodes over one byte string with a fixed layout, so
-every span still cites exact bytes. The builder reports how many screened reports have
+How these fields join the document is decided in 5.3: separate `Section` nodes over one
+byte string with a fixed layout, so every span still cites exact bytes. The builder reports how many screened reports have
 each field non-empty and how many have a troponin mention only in `LAB_DATA`. Structured
 fields kept: `AGE_YRS` (the child alternative applies under 12), `SEX`, `VAX_DATE`,
 `ONSET_DATE`, `NUMDAYS`, and from the vaccine CSV the manufacturer and `VAX_DOSE_SERIES`.
@@ -289,6 +288,108 @@ computes (3.4 there).
 
 Negation and uncertainty are the node's `polarity`, set by deterministic cue rules as in
 ADJ109 5.1. History and family history are its `modality`.
+
+### 5.3 The G0 builder (phase 1b)
+
+G0 is the deterministic arm (8). It turns a report into a verified graph with no learned
+part, and it is the baseline the learned extractor must beat. The design follows ADJ109's
+arm A0. The patterns are code written by Claude, never training text. They are developed
+and audited on the train split only, and dev is not read until G0 is frozen.
+
+**The document.** Each report becomes one byte string `D` with a fixed layout. The four
+free-text fields always appear in the same order, each under an ASCII header line:
+
+```
+SYMPTOM_TEXT:\n<narrative>\n\nLAB_DATA:\n<lab data>\n\nHISTORY:\n<history>\n\nCUR_ILL:\n<current illness>\n
+```
+
+* A field's bytes are copied unchanged from the build (`reports.jsonl`).
+* An empty field keeps its header, so the layout never moves.
+* Each field is cut on a character boundary to a fixed cap. On train these caps keep
+  94–99% of each field whole:
+
+  | Field | Cap (bytes) | Cut on train (of 4,881) |
+  |---|---|---|
+  | `SYMPTOM_TEXT` | 4,000 | 280 (5.7%) |
+  | `LAB_DATA` | 1,500 | 151 (3.1%) |
+  | `HISTORY` | 500 | 71 (1.5%) |
+  | `CUR_ILL` | 300 | 39 (0.8%) |
+
+  The build reports the exact counts. With headers, `D` is at most 6,360 bytes.
+* Every arm reads the same `D`, so the arms are compared on the same text, as in
+  ADJ107 6.2a.
+
+**Sections (a provenance-graph format addition; ADJ-PROVENANCE-GRAPH 3.2, V4).**
+* **The nodes.** Each non-empty field becomes a `Section` node. Its type is the field
+  name in snake case (`symptom_text`, `lab_data`, `history`, `cur_ill`) and its span is
+  the field's bytes.
+* **The tree.** The `Contains` tree becomes Document → Section → Sentence → mention.
+* **Headers.** Header lines and separators are structural bytes that no mention covers.
+  The V9 measure counts them, and G0 reports them separately.
+* **Gate.** No rule reads Section membership until the layout check (ADJ-PROVENANCE-GRAPH
+  PG-1.2) proves each Section is the field it names.
+* **Why.** A mention's section is then a path in the graph. "Troponin only in
+  `LAB_DATA`" and "the alternative is in `HISTORY`" become queries, not string tests.
+* **Rollout.** The format change is made in the Rust crate and the Python reference in
+  one PR, and the PG-3 cross-check gains mutation classes for sections. *(Done, PG-1.1:
+  ADJ-PROVENANCE-GRAPH 10.2. Sections may not overlap, and an empty field gets no
+  Section node. Rust and Python agree on all 24,012 cross-check graphs.)*
+
+**Mentions.** Each node type of 5.1 has one regular expression. Values (`Quantity`,
+`TimeRef`) come from the PG-1 readers (`pgraph/values.py`). Candidate variants are found
+by deterministic counts on train:
+* the tokens next to seed terms, such as the words before a number in a troponin
+  sentence;
+* the spellings of each test and finding.
+
+Only the counts and the chosen patterns are committed. No narrative text is committed.
+**Precision audit:** a seeded sample of 20 train matches per type is read, as evaluation
+only. A type below 0.9 precision has its pattern revised, and the sample is redrawn with
+a new seed.
+
+**Attributes.**
+* Polarity, modality and subject come from ADJ109's cue rules (`facts/cues.py`, unchanged).
+* History becomes `Past`, and family history `FamilyHistory`.
+* Another person's mention gets an `about_subject` edge to an `Entity(other_person)`.
+
+**Edges.** Each edge is written only when its cue bytes are found, and it cites them as
+`extracted`. G0 writes no `inferred` semantic edge.
+
+| `rel` | Rule (within one sentence) |
+|---|---|
+| `result_of` | a `result_value` Quantity after the nearest preceding test mention. Only connector bytes may come between them: whitespace, `:`, `=`, `of`, `was`, `is`, `level`, `value`, a test subtype. |
+| `limit_of` | a Quantity introduced by `ref`, `reference`, `normal`, `nl`, `range`, `<` or `upper limit`, inside brackets or right after a result Quantity, points to that result |
+| `finding_of` | a finding after an `ecg`, `echo`, `cardiac_mri` or `biopsy` mention, joined by `showed`, `revealed`, `with`, `consistent with`, `demonstrated` or `:` |
+| `qualifies` | an `elevated_word` within 3 tokens of a `troponin_test` |
+| `excludes` | a test or `normal_result`, then `no`, `without` or `negative for`, then an alternative |
+| `dose_of` | "dose 2", "second dose" or "2nd dose" next to a `vaccine_dose` mention |
+| `about_subject` | ADJ109's subject cue (above) |
+
+`at_time` is left for a later version: the rulebook (6.4a) does not read time yet.
+
+**The age band.** It is read from `AGE_YRS`: under 12 is `under_12`, 12 or over is
+`twelve_plus`, and a missing age is `unknown`. Its provenance is the CSV field.
+
+**Outputs and gates.**
+* Per-report graphs go through `open_private` and are never committed.
+* `results/g0_train.json` holds counts only:
+  * mentions per type;
+  * edges per relation;
+  * the V0–V10 pass rate;
+  * structural bytes;
+  * the rulebook's output distribution on train;
+  * cut counts.
+* G0 is frozen when all of these hold:
+  1. every graph verifies (100%);
+  2. every type passes the precision audit;
+  3. the counts are committed.
+
+  Only then is dev read.
+
+**Python first, then Rust.** G0 is written in Python first, because lexicon work
+iterates quickly on train. Once frozen it is ported to the Rust crate, as PG-3 was. An
+equivalence check over every train and dev graph must agree byte for byte, and the Rust
+builder becomes the one that ships.
 
 ## 6. The rulebook
 

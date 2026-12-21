@@ -14,6 +14,8 @@ import {
   validateTokenGrammar,
   tokenNames,
   effectiveTokenNames,
+  MAX_REGION_FRAMES,
+  REGION_BRACKETS,
 } from "../src/token-grammar.js";
 
 // ---------------------------------------------------------------------------
@@ -992,6 +994,90 @@ describe("F10 declarative lexer mode transitions", () => {
     );
     const issues = validateTokenGrammar(g);
     expect(issues.some((s) => s.includes("'in ghost'"))).toBe(true);
+  });
+
+  // -- F10 regions amendment: open-region / close-region --
+
+  it("parses open-region and close-region", () => {
+    const g = parseTokenGrammar(
+      "NAME = /[a-z]+/\n" +
+        'group template:\n  TAIL = "}`"\n' +
+        "transitions:\n" +
+        "  on HEAD -> open-region template on brace, set-mode default\n" +
+        "  on TAIL -> close-region, set-mode div\n",
+    );
+    expect(g.transitions![0].actions).toEqual([
+      { kind: "open_region", target: "template", bracket: "brace" },
+      { kind: "set_mode", target: "default" },
+    ]);
+    expect(g.transitions![1].actions).toEqual([
+      { kind: "close_region" },
+      { kind: "set_mode", target: "div" },
+    ]);
+  });
+
+  it("accepts every bracket kind and extra spaces between words", () => {
+    for (const kind of REGION_BRACKETS) {
+      const g = parseTokenGrammar(
+        `transitions:\n  on X -> open-region   r   on   ${kind}\n`,
+      );
+      expect(g.transitions![0].actions).toEqual([
+        { kind: "open_region", target: "r", bracket: kind },
+      ]);
+    }
+  });
+
+  it.each([
+    "open-region",
+    "open-region template",
+    "open-region template on",
+    "open-region template on curly",
+    "open-region template in brace",
+    "open-region template on brace extra",
+    "open-region template on Brace",
+  ])("rejects the malformed region action '%s'", (act) => {
+    expect(() => parseTokenGrammar(`transitions:\n  on X -> ${act}\n`)).toThrow(
+      /Malformed region action/,
+    );
+  });
+
+  it("names the region actions in the unknown-action error", () => {
+    expect(() =>
+      parseTokenGrammar("transitions:\n  on NAME -> close-region now\n"),
+    ).toThrow(/open-region\/close-region/);
+  });
+
+  it("flags an open-region group that is not declared", () => {
+    const g = parseTokenGrammar(
+      "NAME = /[a-z]+/\ntransitions:\n  on NAME -> open-region ghost on paren\n",
+    );
+    const issues = validateTokenGrammar(g);
+    expect(issues.some((s) => s.includes("undeclared group 'ghost'"))).toBe(true);
+  });
+
+  it("accepts an open-region group that is declared", () => {
+    const g = parseTokenGrammar(
+      "NAME = /[a-z]+/\n" +
+        'group interp:\n  CLOSE = ")"\n' +
+        "transitions:\n  on NAME -> open-region interp on paren\n",
+    );
+    expect(validateTokenGrammar(g).some((s) => s.includes("undeclared"))).toBe(false);
+  });
+
+  it("flags an open_region action with no valid bracket kind", () => {
+    // Only a hand-built grammar can carry one; the parser never makes it.
+    const g = parseTokenGrammar('group r:\n  X = "x"\ntransitions:\n  on X -> open-region r on brace\n');
+    const bad = {
+      ...g,
+      transitions: [{ ...g.transitions![0], actions: [{ kind: "open_region", target: "r", bracket: "toString" }] }],
+    } as unknown as typeof g;
+    expect(validateTokenGrammar(bad).some((s) => s.includes("no valid bracket kind"))).toBe(true);
+    expect(validateTokenGrammar(g).some((s) => s.includes("bracket"))).toBe(false);
+  });
+
+  it("exports the region limits", () => {
+    expect(MAX_REGION_FRAMES).toBe(256);
+    expect(REGION_BRACKETS).toEqual(["paren", "bracket", "brace"]);
   });
 
   it("accepts a transitions table targeting a declared group", () => {

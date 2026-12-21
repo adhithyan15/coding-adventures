@@ -119,6 +119,12 @@ EXPECTED_SOURCE_MIGRATIONS = {
         "987974f57dfd8f9a4bf841c342babf03916b2127",
         "AF-04c1 public DSP campaign ledger assertions",
     ),
+    "code/packages/rust/dsp-filters/tests/biquad_sos.rs": (
+        "56675007a65110692428ef702a73e509bd59adce",
+        "56675007a65110692428ef702a73e509bd59adce",
+        "938462d0d94aa6d918af53835d39f6c0b404dba3",
+        "serde Phase 0: accept JsonNumber::UInteger in the finite_f64 fixture reader (f64 widening, same rule as Integer)",
+    ),
 }
 INVENTORY_PATH = "code/specs/assurance/dsp-filters-inventory-v1.json"
 SHARED_FIXTURE_PATH = "code/specs/fixtures/biquad-sos-v1/cases.json"

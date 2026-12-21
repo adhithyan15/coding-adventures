@@ -1,5 +1,5 @@
 {
-  "description": "VER35ci pure complete projected external FnDef catalog: nested MIR context, exact referenced pairs, typed callable/hash fields, structural collision/order/budget/privacy/immutability/no-host controls with all instance/effect/source authority unresolved.",
+  "description": "VER35ci pure projected external FnDef catalog: nested MIR context, exact referenced pairs, typed structural labels, complete/nested/defensive budget witnesses and privacy/immutability/closed API controls; no host-isolation, instance/effect/source or authority claim.",
   "commands": [
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_mir_callees.py"]
   ]

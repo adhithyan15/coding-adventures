@@ -1,0 +1,26 @@
+[package]
+name = "adj-provenance-graph"
+version = "0.1.0"
+edition = "2021"
+description = "Provenance graphs over document bytes (ADJ-PROVENANCE-GRAPH, PG-3): the canonical PG-JSON reader and writer, the fail-closed V0-V10 verifier, lowering to Adj-Lang facts and the exact-decimal comparison stage, plus the pgraph executable."
+
+[lib]
+name = "adj_provenance_graph"
+path = "src/lib.rs"
+
+[[bin]]
+name = "pgraph"
+path = "src/bin/pgraph.rs"
+
+[dependencies]
+adjudication-ir = { path = "../adjudication-ir" }
+coding_adventures_bounded_json = { path = "../bounded-json" }
+coding_adventures_sha256 = { path = "../sha256" }
+
+[features]
+default = []
+# TEST-ONLY negative control for the PG-3 cross-check: a build with this
+# feature skips check V5, so the cross-check must report disagreements with
+# the Python reference. Never ship a binary built with it; `pgraph` prints a
+# warning on every run when it is on.
+control-skip-v5 = []

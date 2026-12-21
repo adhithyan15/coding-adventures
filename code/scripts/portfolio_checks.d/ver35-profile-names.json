@@ -1,0 +1,6 @@
+{
+  "description": "VER35ea original-ELF profile-name blocks: unchanged envelope admission, canonical wire/aggregate plans, bounded exact literal/zlib streams, all-population checks before name slicing, immutable binary labels and combined real limits; no resolved function universe, path authority, source/effect/origin/eligibility proof.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_profile_names.py"]
+  ]
+}

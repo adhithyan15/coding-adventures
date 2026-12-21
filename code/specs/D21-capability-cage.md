@@ -35,6 +35,11 @@ The key insight from studying successful models (Deno, Apple entitlements, WASI)
 auditable grants enforced below the application layer**. Failed systems started from full
 authority and tried to subtract permissions via complex, optional, application-layer policy.
 
+**TypeScript lane.** [D21a](D21a-typescript-capability-lane.md) specifies how the TypeScript
+lane turns this manifest into generated, injected ports, a test-only simulated host, fault
+plans and generated failure suites, with no process-global backend. It also lists the taxonomy
+gaps (a parameter-scoped `arg:` target, `rename`, `watch`, and others) that need D21 review.
+
 ```
                     How Capability Cage avoids Java/CAS failures
 ┌────────────────────┬──────────────────────────┬──────────────────────────┐

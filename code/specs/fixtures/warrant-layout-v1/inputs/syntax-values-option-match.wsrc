@@ -1,0 +1,6 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  model unwrap(x: Option<Int>) -> Int = match x with None -> 0 | Some(y) -> y

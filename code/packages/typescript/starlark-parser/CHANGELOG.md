@@ -2,6 +2,17 @@
 
 All notable changes to the Starlark Parser (TypeScript) package will be documented in this file.
 
+## Unreleased
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage --test-coverage-lines=80`).
+- Removed `vitest.config.ts`; added `tests/resolve-ts.mjs` and refreshed
+  `package-lock.json`. BUILD/BUILD_windows now run `npm run build` and `npm test`.
+
 ## [0.1.1] - 2026-08-17
 
 ### Fixed

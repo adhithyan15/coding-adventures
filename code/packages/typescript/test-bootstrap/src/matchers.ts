@@ -563,6 +563,18 @@ export const expect: ExpectFunction = Object.assign(
   },
 );
 
+// CI-S16 R5: the owner defends its public objects.  A consumer that assigns
+// `Expectation.prototype.x = ...` or `expect.x = ...` now fails at the patch
+// site (TypeError in strict mode) instead of breaking later when this file
+// changes.  Add the matcher here, or write a standalone helper.  Constructors
+// AND prototypes are frozen explicitly: `Object.freeze(Ctor)` does not freeze
+// `Ctor.prototype`.
+Object.freeze(AssertionError.prototype);
+Object.freeze(AssertionError);
+Object.freeze(Expectation.prototype);
+Object.freeze(Expectation);
+Object.freeze(expect);
+
 /**
  * Assert that the spies were first called in the given order, using the
  * process-wide invocation counter recorded by `fn()`/`spyOn()`.  This is the

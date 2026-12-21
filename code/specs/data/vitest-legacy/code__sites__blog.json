@@ -1,0 +1,8 @@
+{
+  "manifest": "code/sites/blog/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "happy-dom",
+    "vitest"
+  ]
+}

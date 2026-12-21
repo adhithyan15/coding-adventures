@@ -55,6 +55,7 @@ import type {
   GrammarElement,
   GrammarRule,
   ParserGrammar,
+  RelexRule,
 } from "./parser-grammar.js";
 
 // ---------------------------------------------------------------------------
@@ -154,9 +155,25 @@ export function compileParserGrammar(
     "export const PARSER_GRAMMAR: ParserGrammar = {",
     `  version: ${grammar.version},`,
     `  rules: ${rulesLit},`,
+    ...(grammar.relex === undefined ? [] : [`  relex: ${relexLit(grammar.relex)},`]),
     "};",
     "",
   ].join("\n");
+}
+
+/**
+ * Render the F12 relex rules. Names were checked against strict patterns
+ * when parsed, but every string still goes through JSON.stringify so the
+ * generated file never depends on that.
+ */
+function relexLit(rules: readonly RelexRule[]): string {
+  if (rules.length === 0) return "[]";
+  const items = rules.map((r) =>
+    `    { target: ${JSON.stringify(r.target)}, ` +
+    `from: [${r.from.map((f) => JSON.stringify(f)).join(", ")}], ` +
+    `mode: ${JSON.stringify(r.mode)}, lineNumber: ${Number(r.lineNumber)} }`
+  );
+  return "[\n" + items.join(",\n") + ",\n  ]";
 }
 
 // ---------------------------------------------------------------------------
@@ -225,11 +242,14 @@ function transitionsLit(transitions: TokenGrammar["transitions"]): string {
     // Same shape as parseTransition: both keys present, undefined when unset.
     fields.push(`onValue: ${t.onValue !== undefined ? JSON.stringify(t.onValue) : "undefined"}`);
     fields.push(`inMode: ${t.inMode !== undefined ? JSON.stringify(t.inMode) : "undefined"}`);
-    const actions = t.actions.map((a) =>
-      a.target === undefined
-        ? `{ kind: ${JSON.stringify(a.kind)} }`
-        : `{ kind: ${JSON.stringify(a.kind)}, target: ${JSON.stringify(a.target)} }`,
-    );
+    // Only the keys the action has, so the compiled object equals the
+    // parsed one (an open-region action also carries its bracket kind).
+    const actions = t.actions.map((a) => {
+      const parts = [`kind: ${JSON.stringify(a.kind)}`];
+      if (a.target !== undefined) parts.push(`target: ${JSON.stringify(a.target)}`);
+      if (a.bracket !== undefined) parts.push(`bracket: ${JSON.stringify(a.bracket)}`);
+      return `{ ${parts.join(", ")} }`;
+    });
     fields.push(`actions: [${actions.join(", ")}]`);
     fields.push(`lineNumber: ${Number(t.lineNumber)}`);
     return `    { ${fields.join(", ")} }`;

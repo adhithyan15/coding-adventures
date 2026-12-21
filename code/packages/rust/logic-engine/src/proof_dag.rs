@@ -21,16 +21,18 @@ use crate::{
 
 /// Why a particular step succeeded.
 ///
-/// The first two variants — [`FromFact`](Self::FromFact) and
-/// [`FromRule`](Self::FromRule) — describe SLD-resolution-style steps
-/// produced by [`crate::enumerate_all`].
+/// Three variants — [`FromFact`](Self::FromFact),
+/// [`FromRule`](Self::FromRule), and [`FromNegation`](Self::FromNegation)
+/// — describe SLD-resolution-style steps produced by
+/// [`crate::enumerate_all`].
 ///
-/// The remaining three — [`FromPrior`](Self::FromPrior),
-/// [`FromContribution`](Self::FromContribution), and
-/// [`FromJointContribution`](Self::FromJointContribution) — describe
-/// likelihood-ratio aggregation steps produced by
+/// The remaining four — [`FromPrior`](Self::FromPrior),
+/// [`FromContribution`](Self::FromContribution),
+/// [`FromJointContribution`](Self::FromJointContribution), and
+/// [`FromPredicateContribution`](Self::FromPredicateContribution) —
+/// describe likelihood-ratio aggregation steps produced by
 /// [`crate::lr_aggregate`] (LP19e). They are *additive*: the
-/// pre-existing two variants continue to mean exactly what they
+/// pre-existing SLD variants continue to mean exactly what they
 /// always have. The LR variants carry the *running log-odds delta*
 /// the step contributed, so an audit reader can reconstruct the
 /// posterior arithmetic by walking the proof in evaluation order.

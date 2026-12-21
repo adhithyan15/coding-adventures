@@ -3925,19 +3925,19 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `TEMPLATE_NO_SUB`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `TEMPLATE_HEAD`, IsToken: true},
-				gt.Repetition{Element: gt.RuleReference{Name: `template_span`, IsToken: false}},
+				gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
+					gt.RuleReference{Name: `expression`, IsToken: false},
+					gt.RuleReference{Name: `TEMPLATE_MIDDLE`, IsToken: true},
+				}}},
+				gt.RuleReference{Name: `expression`, IsToken: false},
 				gt.RuleReference{Name: `TEMPLATE_TAIL`, IsToken: true},
 			}},
 		}}, LineNumber: 513},
-		{Name: `template_span`, Body: gt.Sequence{Elements: []gt.GrammarElement{
-			gt.RuleReference{Name: `expression`, IsToken: false},
-			gt.RuleReference{Name: `TEMPLATE_MIDDLE`, IsToken: true},
-		}}, LineNumber: 516},
 		{Name: `type_annotation`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `COLON`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 541},
-		{Name: `type_expression`, Body: gt.RuleReference{Name: `conditional_type`, IsToken: false}, LineNumber: 554},
+		}}, LineNumber: 539},
+		{Name: `type_expression`, Body: gt.RuleReference{Name: `conditional_type`, IsToken: false}, LineNumber: 552},
 		{Name: `conditional_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `union_type`, IsToken: false},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -3949,28 +3949,28 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}},
-		}}, LineNumber: 567},
+		}}, LineNumber: 565},
 		{Name: `union_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `intersection_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `PIPE`, IsToken: true},
 				gt.RuleReference{Name: `intersection_type`, IsToken: false},
 			}}},
-		}}, LineNumber: 574},
+		}}, LineNumber: 572},
 		{Name: `intersection_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `array_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `AMPERSAND`, IsToken: true},
 				gt.RuleReference{Name: `array_type`, IsToken: false},
 			}}},
-		}}, LineNumber: 581},
+		}}, LineNumber: 579},
 		{Name: `array_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `primary_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 				gt.RuleReference{Name: `RBRACKET`, IsToken: true},
 			}}},
-		}}, LineNumber: 587},
+		}}, LineNumber: 585},
 		{Name: `primary_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `predefined_type`, IsToken: false},
 			gt.RuleReference{Name: `type_reference`, IsToken: false},
@@ -4006,7 +4006,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 				gt.RuleReference{Name: `RPAREN`, IsToken: true},
 			}},
-		}}, LineNumber: 593},
+		}}, LineNumber: 591},
 		{Name: `predefined_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `any`},
 			gt.Literal{Value: `string`},
@@ -4020,13 +4020,13 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.Literal{Value: `undefined`},
 			gt.Literal{Value: `null`},
 			gt.Literal{Value: `unknown`},
-		}}, LineNumber: 630},
+		}}, LineNumber: 628},
 		{Name: `literal_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `NUMBER`, IsToken: true},
 			gt.RuleReference{Name: `STRING`, IsToken: true},
 			gt.Literal{Value: `true`},
 			gt.Literal{Value: `false`},
-		}}, LineNumber: 638},
+		}}, LineNumber: 636},
 		{Name: `type_reference`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
@@ -4034,31 +4034,31 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}}},
 			gt.Optional{Element: gt.RuleReference{Name: `type_arguments`, IsToken: false}},
-		}}, LineNumber: 643},
+		}}, LineNumber: 641},
 		{Name: `type_arguments`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LESS_THAN`, IsToken: true},
 			gt.RuleReference{Name: `type_argument_list`, IsToken: false},
 			gt.RuleReference{Name: `GREATER_THAN`, IsToken: true},
-		}}, LineNumber: 644},
+		}}, LineNumber: 642},
 		{Name: `type_argument_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 645},
+		}}, LineNumber: 643},
 		{Name: `type_parameters`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LESS_THAN`, IsToken: true},
 			gt.RuleReference{Name: `type_parameter_list`, IsToken: false},
 			gt.RuleReference{Name: `GREATER_THAN`, IsToken: true},
-		}}, LineNumber: 651},
+		}}, LineNumber: 649},
 		{Name: `type_parameter_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `type_parameter`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_parameter`, IsToken: false},
 			}}},
-		}}, LineNumber: 652},
+		}}, LineNumber: 650},
 		{Name: `type_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `in`},
@@ -4078,12 +4078,12 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 653},
+		}}, LineNumber: 651},
 		{Name: `object_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `type_member`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 673},
+		}}, LineNumber: 671},
 		{Name: `type_member`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `construct_signature`, IsToken: false},
@@ -4105,7 +4105,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `property_signature`, IsToken: false},
 				gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
 			}},
-		}}, LineNumber: 675},
+		}}, LineNumber: 673},
 		{Name: `property_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Literal{Value: `readonly`}},
 			gt.RuleReference{Name: `property_name`, IsToken: false},
@@ -4114,7 +4114,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 684},
+		}}, LineNumber: 682},
 		{Name: `index_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -4123,7 +4123,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `RBRACKET`, IsToken: true},
 			gt.RuleReference{Name: `COLON`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 690},
+		}}, LineNumber: 688},
 		{Name: `method_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `property_name`, IsToken: false},
 			gt.Optional{Element: gt.RuleReference{Name: `QUESTION`, IsToken: true}},
@@ -4135,7 +4135,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 692},
+		}}, LineNumber: 690},
 		{Name: `call_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.RuleReference{Name: `LPAREN`, IsToken: true},
@@ -4145,7 +4145,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 695},
+		}}, LineNumber: 693},
 		{Name: `construct_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `new`},
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
@@ -4156,19 +4156,19 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 697},
+		}}, LineNumber: 695},
 		{Name: `tuple_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `tuple_element_list`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACKET`, IsToken: true},
-		}}, LineNumber: 709},
+		}}, LineNumber: 707},
 		{Name: `tuple_element_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `tuple_element`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `tuple_element`, IsToken: false},
 			}}},
-		}}, LineNumber: 710},
+		}}, LineNumber: 708},
 		{Name: `tuple_element`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -4178,7 +4178,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `ELLIPSIS`, IsToken: true}},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.Optional{Element: gt.RuleReference{Name: `QUESTION`, IsToken: true}},
-		}}, LineNumber: 711},
+		}}, LineNumber: 709},
 		{Name: `function_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.RuleReference{Name: `LPAREN`, IsToken: true},
@@ -4186,7 +4186,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `RPAREN`, IsToken: true},
 			gt.RuleReference{Name: `ARROW`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 725},
+		}}, LineNumber: 723},
 		{Name: `constructor_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `abstract`},
@@ -4207,7 +4207,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `ARROW`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}},
-		}}, LineNumber: 727},
+		}}, LineNumber: 725},
 		{Name: `mapped_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `readonly_modifier`, IsToken: false}},
@@ -4226,7 +4226,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 745},
+		}}, LineNumber: 743},
 		{Name: `readonly_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `readonly`},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -4237,7 +4237,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `MINUS`, IsToken: true},
 				gt.Literal{Value: `readonly`},
 			}},
-		}}, LineNumber: 749},
+		}}, LineNumber: 747},
 		{Name: `question_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `QUESTION`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -4248,7 +4248,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `MINUS`, IsToken: true},
 				gt.RuleReference{Name: `QUESTION`, IsToken: true},
 			}},
-		}}, LineNumber: 750},
+		}}, LineNumber: 748},
 		{Name: `template_literal_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `TEMPLATE_NO_SUB`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -4260,7 +4260,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 				gt.RuleReference{Name: `TEMPLATE_TAIL`, IsToken: true},
 			}},
-		}}, LineNumber: 765},
+		}}, LineNumber: 763},
 		{Name: `typed_parameter_list`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `typed_parameter`, IsToken: false},
@@ -4274,7 +4274,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				}}},
 			}},
 			gt.RuleReference{Name: `rest_typed_parameter`, IsToken: false},
-		}}, LineNumber: 783},
+		}}, LineNumber: 781},
 		{Name: `typed_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `public`},
@@ -4296,7 +4296,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 786},
+		}}, LineNumber: 784},
 		{Name: `rest_typed_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `ELLIPSIS`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -4304,14 +4304,14 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 790},
+		}}, LineNumber: 788},
 		{Name: `interface_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `interface`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `interface_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `object_type`, IsToken: false},
-		}}, LineNumber: 806},
+		}}, LineNumber: 804},
 		{Name: `interface_heritage`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `extends`},
 			gt.RuleReference{Name: `type_reference`, IsToken: false},
@@ -4319,7 +4319,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_reference`, IsToken: false},
 			}}},
-		}}, LineNumber: 808},
+		}}, LineNumber: 806},
 		{Name: `type_alias_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `type`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -4327,7 +4327,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `EQUALS`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 819},
+		}}, LineNumber: 817},
 		{Name: `enum_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Literal{Value: `const`}},
 			gt.Literal{Value: `enum`},
@@ -4335,7 +4335,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `enum_body`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 834},
+		}}, LineNumber: 832},
 		{Name: `enum_body`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `enum_member`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
@@ -4343,14 +4343,14 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `enum_member`, IsToken: false},
 			}}},
 			gt.Optional{Element: gt.RuleReference{Name: `COMMA`, IsToken: true}},
-		}}, LineNumber: 836},
+		}}, LineNumber: 834},
 		{Name: `enum_member`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `property_name`, IsToken: false},
 			gt.Optional{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 838},
+		}}, LineNumber: 836},
 		{Name: `namespace_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Group{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `namespace`},
@@ -4360,14 +4360,14 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 855},
+		}}, LineNumber: 853},
 		{Name: `qualified_name`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `DOT`, IsToken: true},
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}}},
-		}}, LineNumber: 857},
+		}}, LineNumber: 855},
 		{Name: `namespace_element`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `namespace_declaration`, IsToken: false},
 			gt.RuleReference{Name: `interface_declaration`, IsToken: false},
@@ -4381,13 +4381,13 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `export_assignment`, IsToken: false},
 			gt.RuleReference{Name: `export_namespace_element`, IsToken: false},
 			gt.RuleReference{Name: `statement`, IsToken: false},
-		}}, LineNumber: 859},
+		}}, LineNumber: 857},
 		{Name: `export_assignment`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `export`},
 			gt.RuleReference{Name: `EQUALS`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 864},
+		}}, LineNumber: 862},
 		{Name: `export_namespace_element`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `export`},
 			gt.Group{Element: gt.Alternation{Choices: []gt.GrammarElement{
@@ -4400,11 +4400,11 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `lexical_declaration`, IsToken: false},
 				gt.RuleReference{Name: `variable_statement`, IsToken: false},
 			}}},
-		}}, LineNumber: 866},
+		}}, LineNumber: 864},
 		{Name: `ambient_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `declare`},
 			gt.RuleReference{Name: `ambient_declaration_body`, IsToken: false},
-		}}, LineNumber: 882},
+		}}, LineNumber: 880},
 		{Name: `ambient_declaration_body`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `variable_statement`, IsToken: false},
 			gt.RuleReference{Name: `ambient_function_declaration`, IsToken: false},
@@ -4420,14 +4420,14 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 				gt.RuleReference{Name: `RBRACE`, IsToken: true},
 			}},
-		}}, LineNumber: 884},
+		}}, LineNumber: 882},
 		{Name: `ambient_module_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `module`},
 			gt.RuleReference{Name: `STRING`, IsToken: true},
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 889},
+		}}, LineNumber: 887},
 		{Name: `ambient_function_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `function`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -4440,7 +4440,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 893},
+		}}, LineNumber: 891},
 		{Name: `ts_class_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_modifiers`, IsToken: false}},
@@ -4449,7 +4449,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `ts_class_body`, IsToken: false},
-		}}, LineNumber: 917},
+		}}, LineNumber: 915},
 		{Name: `ts_class_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_modifiers`, IsToken: false}},
@@ -4458,11 +4458,11 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `ts_class_body`, IsToken: false},
-		}}, LineNumber: 920},
+		}}, LineNumber: 918},
 		{Name: `ts_class_modifiers`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `abstract`},
 			gt.Literal{Value: `declare`},
-		}}, LineNumber: 923},
+		}}, LineNumber: 921},
 		{Name: `ts_class_heritage`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `extends`},
@@ -4484,23 +4484,23 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 					gt.RuleReference{Name: `type_reference`, IsToken: false},
 				}}},
 			}},
-		}}, LineNumber: 925},
+		}}, LineNumber: 923},
 		{Name: `ts_class_body`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_class_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 928},
+		}}, LineNumber: 926},
 		{Name: `ts_class_element`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `ts_class_member`, IsToken: false},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 930},
+		}}, LineNumber: 928},
 		{Name: `ts_class_member`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `ts_constructor_declaration`, IsToken: false},
 			gt.RuleReference{Name: `ts_method_declaration`, IsToken: false},
 			gt.RuleReference{Name: `ts_property_declaration`, IsToken: false},
 			gt.RuleReference{Name: `ts_accessor_declaration`, IsToken: false},
 			gt.RuleReference{Name: `index_signature`, IsToken: false},
-		}}, LineNumber: 933},
+		}}, LineNumber: 931},
 		{Name: `ts_constructor_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `accessibility_modifier`, IsToken: false}},
 			gt.Literal{Value: `constructor`},
@@ -4514,7 +4514,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.RuleReference{Name: `function_body`, IsToken: false},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 939},
+		}}, LineNumber: 937},
 		{Name: `ts_constructor_params`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `ts_constructor_param`, IsToken: false},
@@ -4528,23 +4528,23 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				}}},
 			}},
 			gt.RuleReference{Name: `rest_typed_parameter`, IsToken: false},
-		}}, LineNumber: 943},
+		}}, LineNumber: 941},
 		{Name: `ts_constructor_param`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `accessibility_modifier`, IsToken: false}},
 			gt.Optional{Element: gt.Literal{Value: `override`}},
 			gt.Optional{Element: gt.Literal{Value: `readonly`}},
 			gt.RuleReference{Name: `typed_parameter`, IsToken: false},
-		}}, LineNumber: 946},
+		}}, LineNumber: 944},
 		{Name: `accessibility_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `public`},
 			gt.Literal{Value: `private`},
 			gt.Literal{Value: `protected`},
-		}}, LineNumber: 948},
+		}}, LineNumber: 946},
 		{Name: `ts_method_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
 			gt.RuleReference{Name: `ts_method_body`, IsToken: false},
-		}}, LineNumber: 950},
+		}}, LineNumber: 948},
 		{Name: `ts_member_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `public`},
 			gt.Literal{Value: `private`},
@@ -4554,7 +4554,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 			gt.Literal{Value: `readonly`},
 			gt.Literal{Value: `override`},
 			gt.Literal{Value: `declare`},
-		}}, LineNumber: 952},
+		}}, LineNumber: 950},
 		{Name: `ts_method_body`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `property_name`, IsToken: false},
@@ -4627,7 +4627,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `function_body`, IsToken: false},
 				gt.RuleReference{Name: `RBRACE`, IsToken: true},
 			}},
-		}}, LineNumber: 955},
+		}}, LineNumber: 953},
 		{Name: `ts_property_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
@@ -4642,7 +4642,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 969},
+		}}, LineNumber: 967},
 		{Name: `ts_accessor_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
@@ -4658,22 +4658,22 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 974},
+		}}, LineNumber: 972},
 		{Name: `decorator`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `AT`, IsToken: true},
 			gt.RuleReference{Name: `decorator_expression`, IsToken: false},
-		}}, LineNumber: 991},
-		{Name: `decorator_expression`, Body: gt.RuleReference{Name: `left_hand_side_expression`, IsToken: false}, LineNumber: 993},
+		}}, LineNumber: 989},
+		{Name: `decorator_expression`, Body: gt.RuleReference{Name: `left_hand_side_expression`, IsToken: false}, LineNumber: 991},
 		{Name: `ts_as_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `conditional_expression`, IsToken: false},
 			gt.Literal{Value: `as`},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 1010},
+		}}, LineNumber: 1008},
 		{Name: `ts_satisfies_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `conditional_expression`, IsToken: false},
 			gt.Literal{Value: `satisfies`},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 1021},
+		}}, LineNumber: 1019},
 		{Name: `type_predicate`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Optional{Element: gt.Literal{Value: `asserts`}},
@@ -4685,7 +4685,7 @@ var parserGrammarTs30 = &gt.ParserGrammar{
 				gt.Literal{Value: `asserts`},
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}},
-		}}, LineNumber: 1031},
+		}}, LineNumber: 1029},
 	},
 }
 
@@ -5882,19 +5882,19 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `TEMPLATE_NO_SUB`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `TEMPLATE_HEAD`, IsToken: true},
-				gt.Repetition{Element: gt.RuleReference{Name: `template_span`, IsToken: false}},
+				gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
+					gt.RuleReference{Name: `expression`, IsToken: false},
+					gt.RuleReference{Name: `TEMPLATE_MIDDLE`, IsToken: true},
+				}}},
+				gt.RuleReference{Name: `expression`, IsToken: false},
 				gt.RuleReference{Name: `TEMPLATE_TAIL`, IsToken: true},
 			}},
 		}}, LineNumber: 520},
-		{Name: `template_span`, Body: gt.Sequence{Elements: []gt.GrammarElement{
-			gt.RuleReference{Name: `expression`, IsToken: false},
-			gt.RuleReference{Name: `TEMPLATE_MIDDLE`, IsToken: true},
-		}}, LineNumber: 523},
 		{Name: `type_annotation`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `COLON`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 529},
-		{Name: `type_expression`, Body: gt.RuleReference{Name: `conditional_type`, IsToken: false}, LineNumber: 531},
+		}}, LineNumber: 527},
+		{Name: `type_expression`, Body: gt.RuleReference{Name: `conditional_type`, IsToken: false}, LineNumber: 529},
 		{Name: `conditional_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `union_type`, IsToken: false},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -5906,28 +5906,28 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}},
-		}}, LineNumber: 537},
+		}}, LineNumber: 535},
 		{Name: `union_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `intersection_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `PIPE`, IsToken: true},
 				gt.RuleReference{Name: `intersection_type`, IsToken: false},
 			}}},
-		}}, LineNumber: 540},
+		}}, LineNumber: 538},
 		{Name: `intersection_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `array_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `AMPERSAND`, IsToken: true},
 				gt.RuleReference{Name: `array_type`, IsToken: false},
 			}}},
-		}}, LineNumber: 542},
+		}}, LineNumber: 540},
 		{Name: `array_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `primary_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 				gt.RuleReference{Name: `RBRACKET`, IsToken: true},
 			}}},
-		}}, LineNumber: 544},
+		}}, LineNumber: 542},
 		{Name: `primary_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `predefined_type`, IsToken: false},
 			gt.RuleReference{Name: `type_reference`, IsToken: false},
@@ -5967,7 +5967,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 				gt.RuleReference{Name: `RPAREN`, IsToken: true},
 			}},
-		}}, LineNumber: 550},
+		}}, LineNumber: 548},
 		{Name: `predefined_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `any`},
 			gt.Literal{Value: `string`},
@@ -5981,14 +5981,14 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.Literal{Value: `undefined`},
 			gt.Literal{Value: `null`},
 			gt.Literal{Value: `unknown`},
-		}}, LineNumber: 566},
+		}}, LineNumber: 564},
 		{Name: `literal_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `NUMBER`, IsToken: true},
 			gt.RuleReference{Name: `BIGINT`, IsToken: true},
 			gt.RuleReference{Name: `STRING`, IsToken: true},
 			gt.Literal{Value: `true`},
 			gt.Literal{Value: `false`},
-		}}, LineNumber: 569},
+		}}, LineNumber: 567},
 		{Name: `type_reference`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
@@ -5996,31 +5996,31 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}}},
 			gt.Optional{Element: gt.RuleReference{Name: `type_arguments`, IsToken: false}},
-		}}, LineNumber: 571},
+		}}, LineNumber: 569},
 		{Name: `type_arguments`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LESS_THAN`, IsToken: true},
 			gt.RuleReference{Name: `type_argument_list`, IsToken: false},
 			gt.RuleReference{Name: `GREATER_THAN`, IsToken: true},
-		}}, LineNumber: 572},
+		}}, LineNumber: 570},
 		{Name: `type_argument_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 573},
+		}}, LineNumber: 571},
 		{Name: `type_parameters`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LESS_THAN`, IsToken: true},
 			gt.RuleReference{Name: `type_parameter_list`, IsToken: false},
 			gt.RuleReference{Name: `GREATER_THAN`, IsToken: true},
-		}}, LineNumber: 577},
+		}}, LineNumber: 575},
 		{Name: `type_parameter_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `type_parameter`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_parameter`, IsToken: false},
 			}}},
-		}}, LineNumber: 578},
+		}}, LineNumber: 576},
 		{Name: `type_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `in`},
@@ -6040,12 +6040,12 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 579},
+		}}, LineNumber: 577},
 		{Name: `object_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `type_member`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 586},
+		}}, LineNumber: 584},
 		{Name: `type_member`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `construct_signature`, IsToken: false},
@@ -6067,7 +6067,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `property_signature`, IsToken: false},
 				gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
 			}},
-		}}, LineNumber: 588},
+		}}, LineNumber: 586},
 		{Name: `property_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Literal{Value: `readonly`}},
 			gt.RuleReference{Name: `property_name`, IsToken: false},
@@ -6076,7 +6076,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 594},
+		}}, LineNumber: 592},
 		{Name: `index_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -6085,7 +6085,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `RBRACKET`, IsToken: true},
 			gt.RuleReference{Name: `COLON`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 596},
+		}}, LineNumber: 594},
 		{Name: `method_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `property_name`, IsToken: false},
 			gt.Optional{Element: gt.RuleReference{Name: `QUESTION`, IsToken: true}},
@@ -6097,7 +6097,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 598},
+		}}, LineNumber: 596},
 		{Name: `call_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.RuleReference{Name: `LPAREN`, IsToken: true},
@@ -6107,7 +6107,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 601},
+		}}, LineNumber: 599},
 		{Name: `construct_signature`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `abstract`},
@@ -6130,19 +6130,19 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 					gt.RuleReference{Name: `type_expression`, IsToken: false},
 				}}},
 			}},
-		}}, LineNumber: 606},
+		}}, LineNumber: 604},
 		{Name: `tuple_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `tuple_element_list`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACKET`, IsToken: true},
-		}}, LineNumber: 618},
+		}}, LineNumber: 616},
 		{Name: `tuple_element_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `tuple_element`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `tuple_element`, IsToken: false},
 			}}},
-		}}, LineNumber: 619},
+		}}, LineNumber: 617},
 		{Name: `tuple_element`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -6178,7 +6178,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 				gt.Optional{Element: gt.RuleReference{Name: `QUESTION`, IsToken: true}},
 			}},
-		}}, LineNumber: 620},
+		}}, LineNumber: 618},
 		{Name: `function_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.RuleReference{Name: `LPAREN`, IsToken: true},
@@ -6186,7 +6186,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `RPAREN`, IsToken: true},
 			gt.RuleReference{Name: `ARROW`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 631},
+		}}, LineNumber: 629},
 		{Name: `constructor_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `abstract`},
@@ -6207,7 +6207,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `ARROW`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}},
-		}}, LineNumber: 633},
+		}}, LineNumber: 631},
 		{Name: `mapped_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `readonly_modifier`, IsToken: false}},
@@ -6226,7 +6226,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 646},
+		}}, LineNumber: 644},
 		{Name: `readonly_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `readonly`},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -6237,7 +6237,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `MINUS`, IsToken: true},
 				gt.Literal{Value: `readonly`},
 			}},
-		}}, LineNumber: 650},
+		}}, LineNumber: 648},
 		{Name: `question_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `QUESTION`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -6248,7 +6248,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `MINUS`, IsToken: true},
 				gt.RuleReference{Name: `QUESTION`, IsToken: true},
 			}},
-		}}, LineNumber: 651},
+		}}, LineNumber: 649},
 		{Name: `template_literal_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `TEMPLATE_NO_SUB`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -6260,7 +6260,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 				gt.RuleReference{Name: `TEMPLATE_TAIL`, IsToken: true},
 			}},
-		}}, LineNumber: 666},
+		}}, LineNumber: 664},
 		{Name: `typed_parameter_list`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `typed_parameter`, IsToken: false},
@@ -6274,7 +6274,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				}}},
 			}},
 			gt.RuleReference{Name: `rest_typed_parameter`, IsToken: false},
-		}}, LineNumber: 673},
+		}}, LineNumber: 671},
 		{Name: `typed_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `public`},
@@ -6296,7 +6296,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 676},
+		}}, LineNumber: 674},
 		{Name: `rest_typed_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `ELLIPSIS`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -6304,14 +6304,14 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 680},
+		}}, LineNumber: 678},
 		{Name: `interface_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `interface`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `interface_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `object_type`, IsToken: false},
-		}}, LineNumber: 686},
+		}}, LineNumber: 684},
 		{Name: `interface_heritage`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `extends`},
 			gt.RuleReference{Name: `type_reference`, IsToken: false},
@@ -6319,7 +6319,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_reference`, IsToken: false},
 			}}},
-		}}, LineNumber: 688},
+		}}, LineNumber: 686},
 		{Name: `type_alias_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `type`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -6327,7 +6327,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `EQUALS`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 690},
+		}}, LineNumber: 688},
 		{Name: `enum_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Literal{Value: `const`}},
 			gt.Literal{Value: `enum`},
@@ -6335,7 +6335,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `enum_body`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 692},
+		}}, LineNumber: 690},
 		{Name: `enum_body`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `enum_member`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
@@ -6343,14 +6343,14 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `enum_member`, IsToken: false},
 			}}},
 			gt.Optional{Element: gt.RuleReference{Name: `COMMA`, IsToken: true}},
-		}}, LineNumber: 694},
+		}}, LineNumber: 692},
 		{Name: `enum_member`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `property_name`, IsToken: false},
 			gt.Optional{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 696},
+		}}, LineNumber: 694},
 		{Name: `namespace_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Group{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `namespace`},
@@ -6360,14 +6360,14 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 698},
+		}}, LineNumber: 696},
 		{Name: `qualified_name`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `DOT`, IsToken: true},
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}}},
-		}}, LineNumber: 700},
+		}}, LineNumber: 698},
 		{Name: `namespace_element`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `namespace_declaration`, IsToken: false},
 			gt.RuleReference{Name: `interface_declaration`, IsToken: false},
@@ -6381,13 +6381,13 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `export_assignment`, IsToken: false},
 			gt.RuleReference{Name: `export_namespace_element`, IsToken: false},
 			gt.RuleReference{Name: `statement`, IsToken: false},
-		}}, LineNumber: 702},
+		}}, LineNumber: 700},
 		{Name: `export_assignment`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `export`},
 			gt.RuleReference{Name: `EQUALS`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 707},
+		}}, LineNumber: 705},
 		{Name: `export_namespace_element`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `export`},
 			gt.Group{Element: gt.Alternation{Choices: []gt.GrammarElement{
@@ -6400,11 +6400,11 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `lexical_declaration`, IsToken: false},
 				gt.RuleReference{Name: `variable_statement`, IsToken: false},
 			}}},
-		}}, LineNumber: 709},
+		}}, LineNumber: 707},
 		{Name: `ambient_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `declare`},
 			gt.RuleReference{Name: `ambient_declaration_body`, IsToken: false},
-		}}, LineNumber: 713},
+		}}, LineNumber: 711},
 		{Name: `ambient_declaration_body`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `variable_statement`, IsToken: false},
 			gt.RuleReference{Name: `ambient_function_declaration`, IsToken: false},
@@ -6420,14 +6420,14 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 				gt.RuleReference{Name: `RBRACE`, IsToken: true},
 			}},
-		}}, LineNumber: 715},
+		}}, LineNumber: 713},
 		{Name: `ambient_module_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `module`},
 			gt.RuleReference{Name: `STRING`, IsToken: true},
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 720},
+		}}, LineNumber: 718},
 		{Name: `ambient_function_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `function`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -6440,7 +6440,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 724},
+		}}, LineNumber: 722},
 		{Name: `ts_class_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_modifiers`, IsToken: false}},
@@ -6449,7 +6449,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `ts_class_body`, IsToken: false},
-		}}, LineNumber: 739},
+		}}, LineNumber: 737},
 		{Name: `ts_class_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_modifiers`, IsToken: false}},
@@ -6458,11 +6458,11 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `ts_class_body`, IsToken: false},
-		}}, LineNumber: 742},
+		}}, LineNumber: 740},
 		{Name: `ts_class_modifiers`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `abstract`},
 			gt.Literal{Value: `declare`},
-		}}, LineNumber: 745},
+		}}, LineNumber: 743},
 		{Name: `ts_class_heritage`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `extends`},
@@ -6484,23 +6484,23 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 					gt.RuleReference{Name: `type_reference`, IsToken: false},
 				}}},
 			}},
-		}}, LineNumber: 747},
+		}}, LineNumber: 745},
 		{Name: `ts_class_body`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_class_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 750},
+		}}, LineNumber: 748},
 		{Name: `ts_class_element`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `ts_class_member`, IsToken: false},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 752},
+		}}, LineNumber: 750},
 		{Name: `ts_class_member`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `ts_constructor_declaration`, IsToken: false},
 			gt.RuleReference{Name: `ts_method_declaration`, IsToken: false},
 			gt.RuleReference{Name: `ts_property_declaration`, IsToken: false},
 			gt.RuleReference{Name: `ts_accessor_declaration`, IsToken: false},
 			gt.RuleReference{Name: `index_signature`, IsToken: false},
-		}}, LineNumber: 755},
+		}}, LineNumber: 753},
 		{Name: `ts_constructor_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `accessibility_modifier`, IsToken: false}},
 			gt.Literal{Value: `constructor`},
@@ -6514,7 +6514,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.RuleReference{Name: `function_body`, IsToken: false},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 761},
+		}}, LineNumber: 759},
 		{Name: `ts_constructor_params`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `ts_constructor_param`, IsToken: false},
@@ -6528,23 +6528,23 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				}}},
 			}},
 			gt.RuleReference{Name: `rest_typed_parameter`, IsToken: false},
-		}}, LineNumber: 765},
+		}}, LineNumber: 763},
 		{Name: `ts_constructor_param`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `accessibility_modifier`, IsToken: false}},
 			gt.Optional{Element: gt.Literal{Value: `override`}},
 			gt.Optional{Element: gt.Literal{Value: `readonly`}},
 			gt.RuleReference{Name: `typed_parameter`, IsToken: false},
-		}}, LineNumber: 768},
+		}}, LineNumber: 766},
 		{Name: `accessibility_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `public`},
 			gt.Literal{Value: `private`},
 			gt.Literal{Value: `protected`},
-		}}, LineNumber: 770},
+		}}, LineNumber: 768},
 		{Name: `ts_method_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
 			gt.RuleReference{Name: `ts_method_body`, IsToken: false},
-		}}, LineNumber: 772},
+		}}, LineNumber: 770},
 		{Name: `ts_member_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `public`},
 			gt.Literal{Value: `private`},
@@ -6554,7 +6554,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 			gt.Literal{Value: `readonly`},
 			gt.Literal{Value: `override`},
 			gt.Literal{Value: `declare`},
-		}}, LineNumber: 774},
+		}}, LineNumber: 772},
 		{Name: `ts_method_body`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `property_name`, IsToken: false},
@@ -6627,7 +6627,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `function_body`, IsToken: false},
 				gt.RuleReference{Name: `RBRACE`, IsToken: true},
 			}},
-		}}, LineNumber: 777},
+		}}, LineNumber: 775},
 		{Name: `ts_property_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
@@ -6642,7 +6642,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 791},
+		}}, LineNumber: 789},
 		{Name: `ts_accessor_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
@@ -6658,22 +6658,22 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 794},
+		}}, LineNumber: 792},
 		{Name: `decorator`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `AT`, IsToken: true},
 			gt.RuleReference{Name: `decorator_expression`, IsToken: false},
-		}}, LineNumber: 801},
-		{Name: `decorator_expression`, Body: gt.RuleReference{Name: `left_hand_side_expression`, IsToken: false}, LineNumber: 803},
+		}}, LineNumber: 799},
+		{Name: `decorator_expression`, Body: gt.RuleReference{Name: `left_hand_side_expression`, IsToken: false}, LineNumber: 801},
 		{Name: `ts_as_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `conditional_expression`, IsToken: false},
 			gt.Literal{Value: `as`},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 809},
+		}}, LineNumber: 807},
 		{Name: `ts_satisfies_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `conditional_expression`, IsToken: false},
 			gt.Literal{Value: `satisfies`},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 812},
+		}}, LineNumber: 810},
 		{Name: `type_predicate`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Optional{Element: gt.Literal{Value: `asserts`}},
@@ -6685,7 +6685,7 @@ var parserGrammarTs40 = &gt.ParserGrammar{
 				gt.Literal{Value: `asserts`},
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}},
-		}}, LineNumber: 814},
+		}}, LineNumber: 812},
 	},
 }
 
@@ -7938,19 +7938,19 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `TEMPLATE_NO_SUB`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `TEMPLATE_HEAD`, IsToken: true},
-				gt.Repetition{Element: gt.RuleReference{Name: `template_span`, IsToken: false}},
+				gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
+					gt.RuleReference{Name: `expression`, IsToken: false},
+					gt.RuleReference{Name: `TEMPLATE_MIDDLE`, IsToken: true},
+				}}},
+				gt.RuleReference{Name: `expression`, IsToken: false},
 				gt.RuleReference{Name: `TEMPLATE_TAIL`, IsToken: true},
 			}},
 		}}, LineNumber: 527},
-		{Name: `template_span`, Body: gt.Sequence{Elements: []gt.GrammarElement{
-			gt.RuleReference{Name: `expression`, IsToken: false},
-			gt.RuleReference{Name: `TEMPLATE_MIDDLE`, IsToken: true},
-		}}, LineNumber: 530},
 		{Name: `type_annotation`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `COLON`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 536},
-		{Name: `type_expression`, Body: gt.RuleReference{Name: `conditional_type`, IsToken: false}, LineNumber: 538},
+		}}, LineNumber: 534},
+		{Name: `type_expression`, Body: gt.RuleReference{Name: `conditional_type`, IsToken: false}, LineNumber: 536},
 		{Name: `conditional_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `union_type`, IsToken: false},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -7962,28 +7962,28 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}},
-		}}, LineNumber: 540},
+		}}, LineNumber: 538},
 		{Name: `union_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `intersection_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `PIPE`, IsToken: true},
 				gt.RuleReference{Name: `intersection_type`, IsToken: false},
 			}}},
-		}}, LineNumber: 543},
+		}}, LineNumber: 541},
 		{Name: `intersection_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `array_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `AMPERSAND`, IsToken: true},
 				gt.RuleReference{Name: `array_type`, IsToken: false},
 			}}},
-		}}, LineNumber: 545},
+		}}, LineNumber: 543},
 		{Name: `array_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `primary_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 				gt.RuleReference{Name: `RBRACKET`, IsToken: true},
 			}}},
-		}}, LineNumber: 547},
+		}}, LineNumber: 545},
 		{Name: `primary_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `predefined_type`, IsToken: false},
 			gt.RuleReference{Name: `type_reference`, IsToken: false},
@@ -8023,7 +8023,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 				gt.RuleReference{Name: `RPAREN`, IsToken: true},
 			}},
-		}}, LineNumber: 553},
+		}}, LineNumber: 551},
 		{Name: `predefined_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `any`},
 			gt.Literal{Value: `string`},
@@ -8037,14 +8037,14 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.Literal{Value: `undefined`},
 			gt.Literal{Value: `null`},
 			gt.Literal{Value: `unknown`},
-		}}, LineNumber: 569},
+		}}, LineNumber: 567},
 		{Name: `literal_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `NUMBER`, IsToken: true},
 			gt.RuleReference{Name: `BIGINT`, IsToken: true},
 			gt.RuleReference{Name: `STRING`, IsToken: true},
 			gt.Literal{Value: `true`},
 			gt.Literal{Value: `false`},
-		}}, LineNumber: 572},
+		}}, LineNumber: 570},
 		{Name: `type_reference`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
@@ -8052,31 +8052,31 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}}},
 			gt.Optional{Element: gt.RuleReference{Name: `type_arguments`, IsToken: false}},
-		}}, LineNumber: 574},
+		}}, LineNumber: 572},
 		{Name: `type_arguments`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LESS_THAN`, IsToken: true},
 			gt.RuleReference{Name: `type_argument_list`, IsToken: false},
 			gt.RuleReference{Name: `GREATER_THAN`, IsToken: true},
-		}}, LineNumber: 575},
+		}}, LineNumber: 573},
 		{Name: `type_argument_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 576},
+		}}, LineNumber: 574},
 		{Name: `type_parameters`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LESS_THAN`, IsToken: true},
 			gt.RuleReference{Name: `type_parameter_list`, IsToken: false},
 			gt.RuleReference{Name: `GREATER_THAN`, IsToken: true},
-		}}, LineNumber: 580},
+		}}, LineNumber: 578},
 		{Name: `type_parameter_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `type_parameter`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_parameter`, IsToken: false},
 			}}},
-		}}, LineNumber: 581},
+		}}, LineNumber: 579},
 		{Name: `type_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `in`},
@@ -8096,12 +8096,12 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 582},
+		}}, LineNumber: 580},
 		{Name: `object_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `type_member`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 589},
+		}}, LineNumber: 587},
 		{Name: `type_member`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `construct_signature`, IsToken: false},
@@ -8123,7 +8123,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `property_signature`, IsToken: false},
 				gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
 			}},
-		}}, LineNumber: 591},
+		}}, LineNumber: 589},
 		{Name: `property_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Literal{Value: `readonly`}},
 			gt.RuleReference{Name: `property_name`, IsToken: false},
@@ -8132,7 +8132,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 597},
+		}}, LineNumber: 595},
 		{Name: `index_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -8141,7 +8141,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `RBRACKET`, IsToken: true},
 			gt.RuleReference{Name: `COLON`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 599},
+		}}, LineNumber: 597},
 		{Name: `method_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `property_name`, IsToken: false},
 			gt.Optional{Element: gt.RuleReference{Name: `QUESTION`, IsToken: true}},
@@ -8153,7 +8153,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 601},
+		}}, LineNumber: 599},
 		{Name: `call_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.RuleReference{Name: `LPAREN`, IsToken: true},
@@ -8163,7 +8163,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 604},
+		}}, LineNumber: 602},
 		{Name: `construct_signature`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `abstract`},
@@ -8186,19 +8186,19 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 					gt.RuleReference{Name: `type_expression`, IsToken: false},
 				}}},
 			}},
-		}}, LineNumber: 606},
+		}}, LineNumber: 604},
 		{Name: `tuple_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `tuple_element_list`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACKET`, IsToken: true},
-		}}, LineNumber: 613},
+		}}, LineNumber: 611},
 		{Name: `tuple_element_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `tuple_element`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `tuple_element`, IsToken: false},
 			}}},
-		}}, LineNumber: 614},
+		}}, LineNumber: 612},
 		{Name: `tuple_element`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -8208,7 +8208,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `ELLIPSIS`, IsToken: true}},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.Optional{Element: gt.RuleReference{Name: `QUESTION`, IsToken: true}},
-		}}, LineNumber: 615},
+		}}, LineNumber: 613},
 		{Name: `function_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.RuleReference{Name: `LPAREN`, IsToken: true},
@@ -8216,7 +8216,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `RPAREN`, IsToken: true},
 			gt.RuleReference{Name: `ARROW`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 621},
+		}}, LineNumber: 619},
 		{Name: `constructor_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `abstract`},
@@ -8237,7 +8237,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `ARROW`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}},
-		}}, LineNumber: 623},
+		}}, LineNumber: 621},
 		{Name: `mapped_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `readonly_modifier`, IsToken: false}},
@@ -8256,7 +8256,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 630},
+		}}, LineNumber: 628},
 		{Name: `readonly_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `readonly`},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -8267,7 +8267,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `MINUS`, IsToken: true},
 				gt.Literal{Value: `readonly`},
 			}},
-		}}, LineNumber: 634},
+		}}, LineNumber: 632},
 		{Name: `question_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `QUESTION`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -8278,7 +8278,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `MINUS`, IsToken: true},
 				gt.RuleReference{Name: `QUESTION`, IsToken: true},
 			}},
-		}}, LineNumber: 635},
+		}}, LineNumber: 633},
 		{Name: `template_literal_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `TEMPLATE_NO_SUB`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -8290,7 +8290,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 				gt.RuleReference{Name: `TEMPLATE_TAIL`, IsToken: true},
 			}},
-		}}, LineNumber: 641},
+		}}, LineNumber: 639},
 		{Name: `typed_parameter_list`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `typed_parameter`, IsToken: false},
@@ -8304,7 +8304,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				}}},
 			}},
 			gt.RuleReference{Name: `rest_typed_parameter`, IsToken: false},
-		}}, LineNumber: 648},
+		}}, LineNumber: 646},
 		{Name: `typed_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `public`},
@@ -8326,7 +8326,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 651},
+		}}, LineNumber: 649},
 		{Name: `rest_typed_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `ELLIPSIS`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -8334,14 +8334,14 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 655},
+		}}, LineNumber: 653},
 		{Name: `interface_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `interface`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `interface_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `object_type`, IsToken: false},
-		}}, LineNumber: 661},
+		}}, LineNumber: 659},
 		{Name: `interface_heritage`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `extends`},
 			gt.RuleReference{Name: `type_reference`, IsToken: false},
@@ -8349,7 +8349,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_reference`, IsToken: false},
 			}}},
-		}}, LineNumber: 663},
+		}}, LineNumber: 661},
 		{Name: `type_alias_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `type`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -8357,7 +8357,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `EQUALS`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 665},
+		}}, LineNumber: 663},
 		{Name: `enum_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Literal{Value: `const`}},
 			gt.Literal{Value: `enum`},
@@ -8365,7 +8365,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `enum_body`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 667},
+		}}, LineNumber: 665},
 		{Name: `enum_body`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `enum_member`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
@@ -8373,14 +8373,14 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `enum_member`, IsToken: false},
 			}}},
 			gt.Optional{Element: gt.RuleReference{Name: `COMMA`, IsToken: true}},
-		}}, LineNumber: 669},
+		}}, LineNumber: 667},
 		{Name: `enum_member`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `property_name`, IsToken: false},
 			gt.Optional{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 671},
+		}}, LineNumber: 669},
 		{Name: `namespace_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Group{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `namespace`},
@@ -8390,14 +8390,14 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 673},
+		}}, LineNumber: 671},
 		{Name: `qualified_name`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `DOT`, IsToken: true},
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}}},
-		}}, LineNumber: 675},
+		}}, LineNumber: 673},
 		{Name: `namespace_element`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `namespace_declaration`, IsToken: false},
 			gt.RuleReference{Name: `interface_declaration`, IsToken: false},
@@ -8411,13 +8411,13 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `export_assignment`, IsToken: false},
 			gt.RuleReference{Name: `export_namespace_element`, IsToken: false},
 			gt.RuleReference{Name: `statement`, IsToken: false},
-		}}, LineNumber: 677},
+		}}, LineNumber: 675},
 		{Name: `export_assignment`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `export`},
 			gt.RuleReference{Name: `EQUALS`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 682},
+		}}, LineNumber: 680},
 		{Name: `export_namespace_element`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `export`},
 			gt.Group{Element: gt.Alternation{Choices: []gt.GrammarElement{
@@ -8430,11 +8430,11 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `lexical_declaration`, IsToken: false},
 				gt.RuleReference{Name: `variable_statement`, IsToken: false},
 			}}},
-		}}, LineNumber: 684},
+		}}, LineNumber: 682},
 		{Name: `ambient_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `declare`},
 			gt.RuleReference{Name: `ambient_declaration_body`, IsToken: false},
-		}}, LineNumber: 688},
+		}}, LineNumber: 686},
 		{Name: `ambient_declaration_body`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `variable_statement`, IsToken: false},
 			gt.RuleReference{Name: `ambient_function_declaration`, IsToken: false},
@@ -8450,14 +8450,14 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 				gt.RuleReference{Name: `RBRACE`, IsToken: true},
 			}},
-		}}, LineNumber: 690},
+		}}, LineNumber: 688},
 		{Name: `ambient_module_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `module`},
 			gt.RuleReference{Name: `STRING`, IsToken: true},
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 695},
+		}}, LineNumber: 693},
 		{Name: `ambient_function_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `function`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -8470,7 +8470,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 699},
+		}}, LineNumber: 697},
 		{Name: `ts_class_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_modifiers`, IsToken: false}},
@@ -8479,7 +8479,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `ts_class_body`, IsToken: false},
-		}}, LineNumber: 719},
+		}}, LineNumber: 717},
 		{Name: `ts_class_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_modifiers`, IsToken: false}},
@@ -8488,11 +8488,11 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `ts_class_body`, IsToken: false},
-		}}, LineNumber: 722},
+		}}, LineNumber: 720},
 		{Name: `ts_class_modifiers`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `abstract`},
 			gt.Literal{Value: `declare`},
-		}}, LineNumber: 725},
+		}}, LineNumber: 723},
 		{Name: `ts_class_heritage`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `extends`},
@@ -8514,17 +8514,17 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 					gt.RuleReference{Name: `type_reference`, IsToken: false},
 				}}},
 			}},
-		}}, LineNumber: 727},
+		}}, LineNumber: 725},
 		{Name: `ts_class_body`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_class_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 730},
+		}}, LineNumber: 728},
 		{Name: `ts_class_element`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `ts_class_member`, IsToken: false},
 			gt.RuleReference{Name: `static_block`, IsToken: false},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 732},
+		}}, LineNumber: 730},
 		{Name: `ts_class_member`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `ts_constructor_declaration`, IsToken: false},
 			gt.RuleReference{Name: `ts_method_declaration`, IsToken: false},
@@ -8533,13 +8533,13 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `ts_private_method_declaration`, IsToken: false},
 			gt.RuleReference{Name: `ts_accessor_declaration`, IsToken: false},
 			gt.RuleReference{Name: `index_signature`, IsToken: false},
-		}}, LineNumber: 736},
+		}}, LineNumber: 734},
 		{Name: `static_block`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `static`},
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `statement`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 745},
+		}}, LineNumber: 743},
 		{Name: `ts_private_field_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Literal{Value: `static`}},
 			gt.RuleReference{Name: `PRIVATE_NAME`, IsToken: true},
@@ -8552,7 +8552,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 748},
+		}}, LineNumber: 746},
 		{Name: `ts_private_method_declaration`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Optional{Element: gt.Literal{Value: `static`}},
@@ -8609,7 +8609,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `function_body`, IsToken: false},
 				gt.RuleReference{Name: `RBRACE`, IsToken: true},
 			}},
-		}}, LineNumber: 753},
+		}}, LineNumber: 751},
 		{Name: `ts_constructor_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `accessibility_modifier`, IsToken: false}},
 			gt.Literal{Value: `constructor`},
@@ -8623,7 +8623,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.RuleReference{Name: `function_body`, IsToken: false},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 768},
+		}}, LineNumber: 766},
 		{Name: `ts_constructor_params`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `ts_constructor_param`, IsToken: false},
@@ -8637,23 +8637,23 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				}}},
 			}},
 			gt.RuleReference{Name: `rest_typed_parameter`, IsToken: false},
-		}}, LineNumber: 772},
+		}}, LineNumber: 770},
 		{Name: `ts_constructor_param`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `accessibility_modifier`, IsToken: false}},
 			gt.Optional{Element: gt.Literal{Value: `override`}},
 			gt.Optional{Element: gt.Literal{Value: `readonly`}},
 			gt.RuleReference{Name: `typed_parameter`, IsToken: false},
-		}}, LineNumber: 775},
+		}}, LineNumber: 773},
 		{Name: `accessibility_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `public`},
 			gt.Literal{Value: `private`},
 			gt.Literal{Value: `protected`},
-		}}, LineNumber: 777},
+		}}, LineNumber: 775},
 		{Name: `ts_method_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
 			gt.RuleReference{Name: `ts_method_body`, IsToken: false},
-		}}, LineNumber: 779},
+		}}, LineNumber: 777},
 		{Name: `ts_member_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `public`},
 			gt.Literal{Value: `private`},
@@ -8663,7 +8663,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 			gt.Literal{Value: `readonly`},
 			gt.Literal{Value: `override`},
 			gt.Literal{Value: `declare`},
-		}}, LineNumber: 781},
+		}}, LineNumber: 779},
 		{Name: `ts_method_body`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `property_name`, IsToken: false},
@@ -8736,7 +8736,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `function_body`, IsToken: false},
 				gt.RuleReference{Name: `RBRACE`, IsToken: true},
 			}},
-		}}, LineNumber: 784},
+		}}, LineNumber: 782},
 		{Name: `ts_property_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
@@ -8751,7 +8751,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 798},
+		}}, LineNumber: 796},
 		{Name: `ts_accessor_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
@@ -8767,22 +8767,22 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 804},
+		}}, LineNumber: 802},
 		{Name: `decorator`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `AT`, IsToken: true},
 			gt.RuleReference{Name: `decorator_expression`, IsToken: false},
-		}}, LineNumber: 818},
-		{Name: `decorator_expression`, Body: gt.RuleReference{Name: `left_hand_side_expression`, IsToken: false}, LineNumber: 820},
+		}}, LineNumber: 816},
+		{Name: `decorator_expression`, Body: gt.RuleReference{Name: `left_hand_side_expression`, IsToken: false}, LineNumber: 818},
 		{Name: `ts_as_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `conditional_expression`, IsToken: false},
 			gt.Literal{Value: `as`},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 826},
+		}}, LineNumber: 824},
 		{Name: `ts_satisfies_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `conditional_expression`, IsToken: false},
 			gt.Literal{Value: `satisfies`},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 828},
+		}}, LineNumber: 826},
 		{Name: `type_predicate`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Optional{Element: gt.Literal{Value: `asserts`}},
@@ -8794,7 +8794,7 @@ var parserGrammarTs50 = &gt.ParserGrammar{
 				gt.Literal{Value: `asserts`},
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}},
-		}}, LineNumber: 830},
+		}}, LineNumber: 828},
 	},
 }
 
@@ -10125,19 +10125,19 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `TEMPLATE_NO_SUB`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `TEMPLATE_HEAD`, IsToken: true},
-				gt.Repetition{Element: gt.RuleReference{Name: `template_span`, IsToken: false}},
+				gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
+					gt.RuleReference{Name: `expression`, IsToken: false},
+					gt.RuleReference{Name: `TEMPLATE_MIDDLE`, IsToken: true},
+				}}},
+				gt.RuleReference{Name: `expression`, IsToken: false},
 				gt.RuleReference{Name: `TEMPLATE_TAIL`, IsToken: true},
 			}},
 		}}, LineNumber: 600},
-		{Name: `template_span`, Body: gt.Sequence{Elements: []gt.GrammarElement{
-			gt.RuleReference{Name: `expression`, IsToken: false},
-			gt.RuleReference{Name: `TEMPLATE_MIDDLE`, IsToken: true},
-		}}, LineNumber: 603},
 		{Name: `type_annotation`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `COLON`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 609},
-		{Name: `type_expression`, Body: gt.RuleReference{Name: `conditional_type`, IsToken: false}, LineNumber: 611},
+		}}, LineNumber: 607},
+		{Name: `type_expression`, Body: gt.RuleReference{Name: `conditional_type`, IsToken: false}, LineNumber: 609},
 		{Name: `conditional_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `union_type`, IsToken: false},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -10149,28 +10149,28 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}},
-		}}, LineNumber: 620},
+		}}, LineNumber: 618},
 		{Name: `union_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `intersection_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `PIPE`, IsToken: true},
 				gt.RuleReference{Name: `intersection_type`, IsToken: false},
 			}}},
-		}}, LineNumber: 623},
+		}}, LineNumber: 621},
 		{Name: `intersection_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `array_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `AMPERSAND`, IsToken: true},
 				gt.RuleReference{Name: `array_type`, IsToken: false},
 			}}},
-		}}, LineNumber: 625},
+		}}, LineNumber: 623},
 		{Name: `array_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `primary_type`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 				gt.RuleReference{Name: `RBRACKET`, IsToken: true},
 			}}},
-		}}, LineNumber: 627},
+		}}, LineNumber: 625},
 		{Name: `primary_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `predefined_type`, IsToken: false},
 			gt.RuleReference{Name: `type_reference`, IsToken: false},
@@ -10210,7 +10210,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 				gt.RuleReference{Name: `RPAREN`, IsToken: true},
 			}},
-		}}, LineNumber: 633},
+		}}, LineNumber: 631},
 		{Name: `predefined_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `any`},
 			gt.Literal{Value: `string`},
@@ -10224,14 +10224,14 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.Literal{Value: `undefined`},
 			gt.Literal{Value: `null`},
 			gt.Literal{Value: `unknown`},
-		}}, LineNumber: 649},
+		}}, LineNumber: 647},
 		{Name: `literal_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `NUMBER`, IsToken: true},
 			gt.RuleReference{Name: `BIGINT`, IsToken: true},
 			gt.RuleReference{Name: `STRING`, IsToken: true},
 			gt.Literal{Value: `true`},
 			gt.Literal{Value: `false`},
-		}}, LineNumber: 652},
+		}}, LineNumber: 650},
 		{Name: `type_reference`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
@@ -10239,31 +10239,31 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}}},
 			gt.Optional{Element: gt.RuleReference{Name: `type_arguments`, IsToken: false}},
-		}}, LineNumber: 654},
+		}}, LineNumber: 652},
 		{Name: `type_arguments`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LESS_THAN`, IsToken: true},
 			gt.RuleReference{Name: `type_argument_list`, IsToken: false},
 			gt.RuleReference{Name: `GREATER_THAN`, IsToken: true},
-		}}, LineNumber: 655},
+		}}, LineNumber: 653},
 		{Name: `type_argument_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 656},
+		}}, LineNumber: 654},
 		{Name: `type_parameters`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LESS_THAN`, IsToken: true},
 			gt.RuleReference{Name: `type_parameter_list`, IsToken: false},
 			gt.RuleReference{Name: `GREATER_THAN`, IsToken: true},
-		}}, LineNumber: 658},
+		}}, LineNumber: 656},
 		{Name: `type_parameter_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `type_parameter`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_parameter`, IsToken: false},
 			}}},
-		}}, LineNumber: 659},
+		}}, LineNumber: 657},
 		{Name: `type_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `in`},
@@ -10283,12 +10283,12 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 660},
+		}}, LineNumber: 658},
 		{Name: `object_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `type_member`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 667},
+		}}, LineNumber: 665},
 		{Name: `type_member`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `construct_signature`, IsToken: false},
@@ -10310,7 +10310,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `property_signature`, IsToken: false},
 				gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
 			}},
-		}}, LineNumber: 669},
+		}}, LineNumber: 667},
 		{Name: `property_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Literal{Value: `readonly`}},
 			gt.RuleReference{Name: `property_name`, IsToken: false},
@@ -10319,7 +10319,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 675},
+		}}, LineNumber: 673},
 		{Name: `index_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -10328,7 +10328,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `RBRACKET`, IsToken: true},
 			gt.RuleReference{Name: `COLON`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 677},
+		}}, LineNumber: 675},
 		{Name: `method_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `property_name`, IsToken: false},
 			gt.Optional{Element: gt.RuleReference{Name: `QUESTION`, IsToken: true}},
@@ -10340,7 +10340,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 679},
+		}}, LineNumber: 677},
 		{Name: `call_signature`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.RuleReference{Name: `LPAREN`, IsToken: true},
@@ -10350,7 +10350,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 682},
+		}}, LineNumber: 680},
 		{Name: `construct_signature`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `abstract`},
@@ -10373,19 +10373,19 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 					gt.RuleReference{Name: `type_expression`, IsToken: false},
 				}}},
 			}},
-		}}, LineNumber: 684},
+		}}, LineNumber: 682},
 		{Name: `tuple_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACKET`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `tuple_element_list`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACKET`, IsToken: true},
-		}}, LineNumber: 698},
+		}}, LineNumber: 696},
 		{Name: `tuple_element_list`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `tuple_element`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `tuple_element`, IsToken: false},
 			}}},
-		}}, LineNumber: 699},
+		}}, LineNumber: 697},
 		{Name: `tuple_element`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -10395,7 +10395,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `ELLIPSIS`, IsToken: true}},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.Optional{Element: gt.RuleReference{Name: `QUESTION`, IsToken: true}},
-		}}, LineNumber: 700},
+		}}, LineNumber: 698},
 		{Name: `function_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.RuleReference{Name: `LPAREN`, IsToken: true},
@@ -10403,7 +10403,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `RPAREN`, IsToken: true},
 			gt.RuleReference{Name: `ARROW`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 706},
+		}}, LineNumber: 704},
 		{Name: `constructor_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `abstract`},
@@ -10424,7 +10424,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `ARROW`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}},
-		}}, LineNumber: 708},
+		}}, LineNumber: 706},
 		{Name: `mapped_type`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `readonly_modifier`, IsToken: false}},
@@ -10443,7 +10443,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 715},
+		}}, LineNumber: 713},
 		{Name: `readonly_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `readonly`},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -10454,7 +10454,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `MINUS`, IsToken: true},
 				gt.Literal{Value: `readonly`},
 			}},
-		}}, LineNumber: 719},
+		}}, LineNumber: 717},
 		{Name: `question_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `QUESTION`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -10465,7 +10465,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `MINUS`, IsToken: true},
 				gt.RuleReference{Name: `QUESTION`, IsToken: true},
 			}},
-		}}, LineNumber: 720},
+		}}, LineNumber: 718},
 		{Name: `template_literal_type`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `TEMPLATE_NO_SUB`, IsToken: true},
 			gt.Sequence{Elements: []gt.GrammarElement{
@@ -10477,7 +10477,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 				gt.RuleReference{Name: `TEMPLATE_TAIL`, IsToken: true},
 			}},
-		}}, LineNumber: 726},
+		}}, LineNumber: 724},
 		{Name: `typed_parameter_list`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `typed_parameter`, IsToken: false},
@@ -10491,7 +10491,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				}}},
 			}},
 			gt.RuleReference{Name: `rest_typed_parameter`, IsToken: false},
-		}}, LineNumber: 733},
+		}}, LineNumber: 731},
 		{Name: `typed_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `public`},
@@ -10513,7 +10513,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 736},
+		}}, LineNumber: 734},
 		{Name: `rest_typed_parameter`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `ELLIPSIS`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -10521,14 +10521,14 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COLON`, IsToken: true},
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 740},
+		}}, LineNumber: 738},
 		{Name: `interface_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `interface`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `interface_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `object_type`, IsToken: false},
-		}}, LineNumber: 746},
+		}}, LineNumber: 744},
 		{Name: `interface_heritage`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `extends`},
 			gt.RuleReference{Name: `type_reference`, IsToken: false},
@@ -10536,7 +10536,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `COMMA`, IsToken: true},
 				gt.RuleReference{Name: `type_reference`, IsToken: false},
 			}}},
-		}}, LineNumber: 748},
+		}}, LineNumber: 746},
 		{Name: `type_alias_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `type`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -10544,7 +10544,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `EQUALS`, IsToken: true},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 750},
+		}}, LineNumber: 748},
 		{Name: `enum_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Literal{Value: `const`}},
 			gt.Literal{Value: `enum`},
@@ -10552,7 +10552,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Optional{Element: gt.RuleReference{Name: `enum_body`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 752},
+		}}, LineNumber: 750},
 		{Name: `enum_body`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `enum_member`, IsToken: false},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
@@ -10560,14 +10560,14 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `enum_member`, IsToken: false},
 			}}},
 			gt.Optional{Element: gt.RuleReference{Name: `COMMA`, IsToken: true}},
-		}}, LineNumber: 754},
+		}}, LineNumber: 752},
 		{Name: `enum_member`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `property_name`, IsToken: false},
 			gt.Optional{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `EQUALS`, IsToken: true},
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
-		}}, LineNumber: 756},
+		}}, LineNumber: 754},
 		{Name: `namespace_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Group{Element: gt.Alternation{Choices: []gt.GrammarElement{
 				gt.Literal{Value: `namespace`},
@@ -10577,14 +10577,14 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 758},
+		}}, LineNumber: 756},
 		{Name: `qualified_name`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.Repetition{Element: gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `DOT`, IsToken: true},
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}}},
-		}}, LineNumber: 760},
+		}}, LineNumber: 758},
 		{Name: `namespace_element`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `namespace_declaration`, IsToken: false},
 			gt.RuleReference{Name: `interface_declaration`, IsToken: false},
@@ -10598,13 +10598,13 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `export_assignment`, IsToken: false},
 			gt.RuleReference{Name: `export_namespace_element`, IsToken: false},
 			gt.RuleReference{Name: `statement`, IsToken: false},
-		}}, LineNumber: 762},
+		}}, LineNumber: 760},
 		{Name: `export_assignment`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `export`},
 			gt.RuleReference{Name: `EQUALS`, IsToken: true},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 767},
+		}}, LineNumber: 765},
 		{Name: `export_namespace_element`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `export`},
 			gt.Group{Element: gt.Alternation{Choices: []gt.GrammarElement{
@@ -10617,11 +10617,11 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `lexical_declaration`, IsToken: false},
 				gt.RuleReference{Name: `variable_statement`, IsToken: false},
 			}}},
-		}}, LineNumber: 769},
+		}}, LineNumber: 767},
 		{Name: `ambient_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `declare`},
 			gt.RuleReference{Name: `ambient_declaration_body`, IsToken: false},
-		}}, LineNumber: 773},
+		}}, LineNumber: 771},
 		{Name: `ambient_declaration_body`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `variable_statement`, IsToken: false},
 			gt.RuleReference{Name: `ambient_function_declaration`, IsToken: false},
@@ -10637,14 +10637,14 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 				gt.RuleReference{Name: `RBRACE`, IsToken: true},
 			}},
-		}}, LineNumber: 775},
+		}}, LineNumber: 773},
 		{Name: `ambient_module_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `module`},
 			gt.RuleReference{Name: `STRING`, IsToken: true},
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `namespace_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 780},
+		}}, LineNumber: 778},
 		{Name: `ambient_function_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `function`},
 			gt.RuleReference{Name: `NAME`, IsToken: true},
@@ -10657,7 +10657,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `type_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 784},
+		}}, LineNumber: 782},
 		{Name: `ts_class_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_modifiers`, IsToken: false}},
@@ -10666,7 +10666,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `ts_class_body`, IsToken: false},
-		}}, LineNumber: 800},
+		}}, LineNumber: 798},
 		{Name: `ts_class_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_modifiers`, IsToken: false}},
@@ -10675,11 +10675,11 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.Optional{Element: gt.RuleReference{Name: `type_parameters`, IsToken: false}},
 			gt.Optional{Element: gt.RuleReference{Name: `ts_class_heritage`, IsToken: false}},
 			gt.RuleReference{Name: `ts_class_body`, IsToken: false},
-		}}, LineNumber: 803},
+		}}, LineNumber: 801},
 		{Name: `ts_class_modifiers`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `abstract`},
 			gt.Literal{Value: `declare`},
-		}}, LineNumber: 806},
+		}}, LineNumber: 804},
 		{Name: `ts_class_heritage`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Literal{Value: `extends`},
@@ -10701,17 +10701,17 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 					gt.RuleReference{Name: `type_reference`, IsToken: false},
 				}}},
 			}},
-		}}, LineNumber: 808},
+		}}, LineNumber: 806},
 		{Name: `ts_class_body`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_class_element`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 811},
+		}}, LineNumber: 809},
 		{Name: `ts_class_element`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `ts_class_member`, IsToken: false},
 			gt.RuleReference{Name: `static_block`, IsToken: false},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 813},
+		}}, LineNumber: 811},
 		{Name: `ts_class_member`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.RuleReference{Name: `ts_constructor_declaration`, IsToken: false},
 			gt.RuleReference{Name: `ts_method_declaration`, IsToken: false},
@@ -10720,13 +10720,13 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `ts_private_method_declaration`, IsToken: false},
 			gt.RuleReference{Name: `ts_accessor_declaration`, IsToken: false},
 			gt.RuleReference{Name: `index_signature`, IsToken: false},
-		}}, LineNumber: 817},
+		}}, LineNumber: 815},
 		{Name: `static_block`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Literal{Value: `static`},
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.Repetition{Element: gt.RuleReference{Name: `statement`, IsToken: false}},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 825},
+		}}, LineNumber: 823},
 		{Name: `ts_private_field_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.Literal{Value: `static`}},
 			gt.RuleReference{Name: `PRIVATE_NAME`, IsToken: true},
@@ -10739,7 +10739,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 827},
+		}}, LineNumber: 825},
 		{Name: `ts_private_method_declaration`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Optional{Element: gt.Literal{Value: `static`}},
@@ -10796,7 +10796,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `function_body`, IsToken: false},
 				gt.RuleReference{Name: `RBRACE`, IsToken: true},
 			}},
-		}}, LineNumber: 831},
+		}}, LineNumber: 829},
 		{Name: `ts_constructor_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `accessibility_modifier`, IsToken: false}},
 			gt.Literal{Value: `constructor`},
@@ -10810,7 +10810,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.RuleReference{Name: `LBRACE`, IsToken: true},
 			gt.RuleReference{Name: `function_body`, IsToken: false},
 			gt.RuleReference{Name: `RBRACE`, IsToken: true},
-		}}, LineNumber: 846},
+		}}, LineNumber: 844},
 		{Name: `ts_constructor_params`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `ts_constructor_param`, IsToken: false},
@@ -10824,23 +10824,23 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				}}},
 			}},
 			gt.RuleReference{Name: `rest_typed_parameter`, IsToken: false},
-		}}, LineNumber: 850},
+		}}, LineNumber: 848},
 		{Name: `ts_constructor_param`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Optional{Element: gt.RuleReference{Name: `accessibility_modifier`, IsToken: false}},
 			gt.Optional{Element: gt.Literal{Value: `override`}},
 			gt.Optional{Element: gt.Literal{Value: `readonly`}},
 			gt.RuleReference{Name: `typed_parameter`, IsToken: false},
-		}}, LineNumber: 853},
+		}}, LineNumber: 851},
 		{Name: `accessibility_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `public`},
 			gt.Literal{Value: `private`},
 			gt.Literal{Value: `protected`},
-		}}, LineNumber: 855},
+		}}, LineNumber: 853},
 		{Name: `ts_method_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
 			gt.RuleReference{Name: `ts_method_body`, IsToken: false},
-		}}, LineNumber: 857},
+		}}, LineNumber: 855},
 		{Name: `ts_member_modifier`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Literal{Value: `public`},
 			gt.Literal{Value: `private`},
@@ -10850,7 +10850,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 			gt.Literal{Value: `readonly`},
 			gt.Literal{Value: `override`},
 			gt.Literal{Value: `declare`},
-		}}, LineNumber: 859},
+		}}, LineNumber: 857},
 		{Name: `ts_method_body`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.RuleReference{Name: `property_name`, IsToken: false},
@@ -10923,7 +10923,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `function_body`, IsToken: false},
 				gt.RuleReference{Name: `RBRACE`, IsToken: true},
 			}},
-		}}, LineNumber: 862},
+		}}, LineNumber: 860},
 		{Name: `ts_property_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
@@ -10938,7 +10938,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 876},
+		}}, LineNumber: 874},
 		{Name: `ts_accessor_declaration`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.Repetition{Element: gt.RuleReference{Name: `decorator`, IsToken: false}},
 			gt.Repetition{Element: gt.RuleReference{Name: `ts_member_modifier`, IsToken: false}},
@@ -10954,17 +10954,17 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.RuleReference{Name: `assignment_expression`, IsToken: false},
 			}}},
 			gt.RuleReference{Name: `SEMICOLON`, IsToken: true},
-		}}, LineNumber: 879},
+		}}, LineNumber: 877},
 		{Name: `ts_as_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `conditional_expression`, IsToken: false},
 			gt.Literal{Value: `as`},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 886},
+		}}, LineNumber: 884},
 		{Name: `ts_satisfies_expression`, Body: gt.Sequence{Elements: []gt.GrammarElement{
 			gt.RuleReference{Name: `conditional_expression`, IsToken: false},
 			gt.Literal{Value: `satisfies`},
 			gt.RuleReference{Name: `type_expression`, IsToken: false},
-		}}, LineNumber: 888},
+		}}, LineNumber: 886},
 		{Name: `type_predicate`, Body: gt.Alternation{Choices: []gt.GrammarElement{
 			gt.Sequence{Elements: []gt.GrammarElement{
 				gt.Optional{Element: gt.Literal{Value: `asserts`}},
@@ -10976,7 +10976,7 @@ var parserGrammarTs58 = &gt.ParserGrammar{
 				gt.Literal{Value: `asserts`},
 				gt.RuleReference{Name: `NAME`, IsToken: true},
 			}},
-		}}, LineNumber: 893},
+		}}, LineNumber: 891},
 	},
 }
 

@@ -1,5 +1,25 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+
+- Migrated test runner from Vitest (`vitest`, `@vitest/coverage-v8`) to
+  `@coding-adventures/test-bootstrap` and Node's native test runner
+  (`node --test --experimental-transform-types` with
+  `--experimental-test-coverage --test-coverage-lines=80`).
+- Added `BUILD` and `BUILD_windows` (the package had none and was invisible to
+  CI); they install and build the `file:` closure leaf-to-root (`cas-factor`,
+  `symbolic-ir`, `cas-pattern-matching`, `cas-simplify` export from `dist/`),
+  then run `npm run build` and `npm test`. Added `tests/resolve-ts.mjs`;
+  refreshed `package-lock.json`.
+- Type-only imports (`IRApply`, `IRNode`, `IRSymbol` and test imports) are now
+  marked `type`; Node's type stripping does not elide unused value imports the
+  way Vitest's esbuild did.
+- Replaced 7 `not.toMatchObject({ head: INTEGRATE })` assertions with
+  `expect(result.head).not.toEqual(INTEGRATE)` (test-bootstrap has no
+  `toMatchObject`).
+
 ## [0.20.0] — 2026-05-29
 
 **Track K2 — n-variate Hensel factor bridge (TypeScript port).**

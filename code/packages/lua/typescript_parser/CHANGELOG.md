@@ -6,6 +6,17 @@ All notable changes to this package are documented here.
 
 ### Fixed
 
+- ts3.0, ts4.0, ts5.0 and ts5.8 templates with a substitution now parse
+  (compiled `_grammar_ts*.lua` regenerated; #21919). The shared rule was
+  `TEMPLATE_HEAD { template_span } TEMPLATE_TAIL` with
+  `template_span = expression TEMPLATE_MIDDLE`, which dropped the
+  expression before the closing `TEMPLATE_TAIL`, so `` `a${b}c` `` failed.
+  It is now
+  `TEMPLATE_HEAD { expression TEMPLATE_MIDDLE } expression TEMPLATE_TAIL`,
+  and `template_span` is gone.
+
+### Fixed
+
 - Eliminated runtime grammar loading. Previously, `get_grammar(version)`
   read `code/grammars/typescript/<version>.grammar` (or the unversioned
   `code/grammars/typescript/typescript.grammar`) off disk at runtime using

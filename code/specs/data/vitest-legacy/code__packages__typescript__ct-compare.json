@@ -1,0 +1,7 @@
+{
+  "manifest": "code/packages/typescript/ct-compare/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "vitest"
+  ]
+}

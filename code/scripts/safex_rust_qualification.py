@@ -161,25 +161,28 @@ EXPECTED_INPUT_IDENTITIES = {
         "git_blob": "6b53cd6d9ef3528fd84858546ad4a6effdb797b3",
     },
     "code/packages/rust/regex-engine/src/checked/runtime.rs": {
-        "git_blob": "c890fba1b6c980523da1169271ee027255b67485",
+        "git_blob": "b37f8d4ed592248f7c9cae8d577d7f40134b0d97",
     },
     "code/packages/rust/regex-engine/src/lib.rs": {
-        "git_blob": "6d06c369c1fbe3e26c6b9123dd038d7b0d7d40d0",
+        "git_blob": "ad976088b74a0c0f0168b2f1fa37f66712858f08",
     },
     "code/packages/rust/regex-engine/src/program.rs": {
-        "git_blob": "b572611ec5db86cc0e119df53567087cee4c1698",
+        "git_blob": "2fd9c4dbe0e5674e6bf44dd3b2ca0f9d6a153680",
+    },
+    "code/packages/rust/regex-engine/src/scalar.rs": {
+        "git_blob": "448cbc1408977511b1077ed573b1dd9eee160d32",
     },
     "code/packages/rust/regex-engine/src/unicode_tables.rs": {
         "git_blob": "403b146de2e53a441117b62a317eadea0d474045",
     },
     "code/packages/rust/Cargo.toml": {
-        "git_blob": "6ee996e4c53a7d338a15b3bfdb9d64b8f8e9e55e",
+        "git_blob": "ac011633f286a507a8473fbf5e98c776e907b68e",
     },
     "code/packages/rust/Cargo.lock": {
-        "git_blob": "53c7e8b737ee3fe831ebb706f5ea8e9eac6cf552",
+        "git_blob": "3c04476270754a333fde89fd38e2830dabf5bf91",
     },
     "code/packages/rust/regex-engine/Cargo.toml": {
-        "git_blob": "aa9dc2ed2cfe82dc328a887b81ab402db00c3500",
+        "git_blob": "1a63365d36311fa7885ccc88be1c8962c5b34cc9",
     },
     "mise.toml": {
         "git_blob": "b73baf2f475dbe21cc2b9ccd2d31929be4aaad5e",
@@ -225,6 +228,7 @@ PROFILE_INPUTS = [
     "code/packages/rust/regex-engine/src/checked.rs",
     "code/packages/rust/regex-engine/src/checked/runtime.rs",
     "code/packages/rust/regex-engine/src/program.rs",
+    "code/packages/rust/regex-engine/src/scalar.rs",
     "code/packages/rust/regex-engine/src/unicode_tables.rs",
     "code/packages/rust/regex-engine/tests/support/safex_model.rs",
     "code/packages/rust/regex-engine/tests/support/safex_source.rs",

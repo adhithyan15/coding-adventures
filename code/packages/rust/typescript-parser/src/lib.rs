@@ -111,6 +111,114 @@ mod tests {
     }
 
     // -------------------------------------------------------------------
+    // ts5.8 template literals
+    //
+    // The ts5.8 lexer uses lexer modes to split a template literal at each
+    // `${ ... }` substitution:
+    //
+    //   source           tokens
+    //   ---------------  ----------------------------------------------------
+    //   `plain`          TEMPLATE_NO_SUB
+    //   `a${b}c`         TEMPLATE_HEAD  b  TEMPLATE_TAIL
+    //   `a${b}c${d}e`    TEMPLATE_HEAD  b  TEMPLATE_MIDDLE  d  TEMPLATE_TAIL
+    //   `${a}${b}`       TEMPLATE_HEAD  a  TEMPLATE_MIDDLE  b  TEMPLATE_TAIL
+    //
+    // Every substitution is followed by MIDDLE or TAIL, so the grammar has
+    // to read one more expression before the closing TEMPLATE_TAIL:
+    //
+    //   template_literal = TEMPLATE_NO_SUB
+    //                    | TEMPLATE_HEAD { expression TEMPLATE_MIDDLE }
+    //                      expression TEMPLATE_TAIL ;
+    //
+    // The old rule (`TEMPLATE_HEAD { template_span } TEMPLATE_TAIL`, with
+    // `template_span = expression TEMPLATE_MIDDLE`) dropped that last
+    // expression, so every template with a substitution failed to parse.
+    // -------------------------------------------------------------------
+
+    use parser::grammar_parser::ASTNodeOrToken;
+
+    /// Every node in the tree whose rule is `rule_name`.
+    fn find_nodes<'a>(node: &'a GrammarASTNode, rule_name: &str) -> Vec<&'a GrammarASTNode> {
+        let mut found = Vec::new();
+        if node.rule_name == rule_name {
+            found.push(node);
+        }
+        for child in &node.children {
+            if let ASTNodeOrToken::Node(sub) = child {
+                found.extend(find_nodes(sub, rule_name));
+            }
+        }
+        found
+    }
+
+    /// The type names of every token under `node`, in source order.
+    fn token_types(node: &GrammarASTNode) -> Vec<String> {
+        let mut types = Vec::new();
+        for child in &node.children {
+            match child {
+                ASTNodeOrToken::Node(sub) => types.extend(token_types(sub)),
+                ASTNodeOrToken::Token(token) => types.push(token.effective_type_name().to_string()),
+            }
+        }
+        types
+    }
+
+    /// Parse `source` with ts5.8 and return the token types of its single
+    /// `template_literal` node.
+    fn ts58_template_tokens(source: &str) -> Vec<String> {
+        let ast = parse_typescript(source, "ts5.8")
+            .unwrap_or_else(|e| panic!("ts5.8 parse of {source:?} failed: {e}"));
+        assert_eq!(ast.rule_name, "program");
+        let templates = find_nodes(&ast, "template_literal");
+        assert_eq!(templates.len(), 1, "template_literal nodes in {source:?}");
+        token_types(templates[0])
+    }
+
+    #[test]
+    fn ts58_template_with_one_substitution() {
+        assert_eq!(
+            ts58_template_tokens("let x = `a${b}c`;"),
+            ["TEMPLATE_HEAD", "NAME", "TEMPLATE_TAIL"]
+        );
+    }
+
+    #[test]
+    fn ts58_template_with_two_substitutions() {
+        assert_eq!(
+            ts58_template_tokens("let y = `a${b}c${d}e`;"),
+            [
+                "TEMPLATE_HEAD",
+                "NAME",
+                "TEMPLATE_MIDDLE",
+                "NAME",
+                "TEMPLATE_TAIL"
+            ]
+        );
+    }
+
+    #[test]
+    fn ts58_template_with_no_substitution() {
+        assert_eq!(
+            ts58_template_tokens("let z = `plain`;"),
+            ["TEMPLATE_NO_SUB"]
+        );
+    }
+
+    #[test]
+    fn ts58_template_made_only_of_substitutions() {
+        assert_eq!(
+            ts58_template_tokens("let w = `${a}${b}`;"),
+            [
+                "TEMPLATE_HEAD",
+                "NAME",
+                "TEMPLATE_MIDDLE",
+                "NAME",
+                "TEMPLATE_TAIL"
+            ]
+        );
+    }
+
+    // -------------------------------------------------------------------
     // Recursion-depth guard (DoS hardening) -- see MAX_RULE_DEPTH's own
     // doc comment for the measurement.
     // -------------------------------------------------------------------

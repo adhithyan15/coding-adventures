@@ -7,6 +7,16 @@ and edge cases.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
+from coding_adventures_test_bootstrap import (
+    PASS,
+    Ctx,
+    HarnessVerdict,
+    Suite,
+    run_main,
+)
+
 from display.driver import DisplayDriver
 from display.framebuffer import (
     BYTES_PER_CELL,
@@ -16,15 +26,14 @@ from display.framebuffer import (
     COLOR_LIGHT_GRAY,
     COLOR_RED,
     COLOR_WHITE,
-    COMPACT_40x10,
     DEFAULT_ATTRIBUTE,
     Cell,
+    COMPACT_40x10,
     CursorPosition,
     DisplayConfig,
     VGA_80x25,
     make_attribute,
 )
-
 
 # ============================================================
 # Test helpers
@@ -581,3 +590,54 @@ class TestStandard80x25:
         d.put_char(ord("\n"))
         cell = d.get_cell(0, 0)
         assert cell.character == ord("B")
+
+
+def _wrap(fn: Callable[[], None]) -> Callable[[Ctx], HarnessVerdict]:
+    def _run(_ctx: Ctx) -> HarnessVerdict:
+        try:
+            fn()
+        except AssertionError as exc:
+            return HarnessVerdict.fail("not-deep-equal", str(exc) or "assertion failed")
+        return PASS
+
+    return _run
+
+
+def build_suite() -> Suite:
+    """Register all display tests into a deterministic TAP v14 Suite."""
+    suite = Suite()
+    test_classes: tuple[type[object], ...] = (
+        TestConfig,
+        TestConstructor,
+        TestPutChar,
+        TestPutCharAt,
+        TestPuts,
+        TestLineWrap,
+        TestScroll,
+        TestClear,
+        TestSnapshot,
+        TestAttributes,
+        TestCursorManagement,
+        TestEdgeCases,
+        TestStandard80x25,
+    )
+    for cls in test_classes:
+        cls_name = cls.__name__
+        for name in sorted(dir(cls)):
+            if not name.startswith("test_"):
+                continue
+
+            def _make_fn(
+                _cls: type[object] = cls, _name: str = name
+            ) -> Callable[[], None]:
+                def _call() -> None:
+                    getattr(_cls(), _name)()
+
+                return _call
+
+            suite.add(f"display/{cls_name}/{name}", _wrap(_make_fn()))
+    return suite
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_main(build_suite()))

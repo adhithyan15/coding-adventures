@@ -346,8 +346,18 @@ hostile 'git gets no descriptor the build tool inherited' => sub {
     like($err, qr/bad config|config/i, 'negative control: it failed on the inherited line');
     seek($inherited, 0, 0);
     my $result = CodingAdventures::BuildTool::GitExec::run_git(
-        $h->dir, 'rev-parse', ['--git-dir'], timeout => 5);
-    ok($result->{ok}, "the build tool's git never saw descriptor $fd: $result->{stderr}");
+        $h->dir, 'rev-parse', ['--git-dir'], timeout => 20);
+    # What git does with an include it cannot open depends on the errno.
+    # On Linux /dev/fd/N of a closed descriptor is ENOENT, which git skips
+    # silently, so rev-parse answers. On macOS fdescfs answers EBADF, which
+    # git treats as fatal ("unable to access '/dev/fd/5': Bad file
+    # descriptor"). Either proves the descriptor was closed. Only reading the
+    # inherited line ("bad config") or blocking on it would mean git saw it.
+    ok(!$result->{timed_out}, "the build tool's git did not block on descriptor $fd");
+    unlike($result->{stderr}, qr/bad config/i,
+        "the build tool's git never read the contents of descriptor $fd");
+    ok($result->{ok} || $result->{stderr} =~ /Bad file descriptor/,
+        "it answered, or refused a descriptor it does not have: $result->{stderr}");
     close($inherited);
 };
 

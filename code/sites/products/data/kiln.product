@@ -215,7 +215,8 @@
     "code/packages/python/content_addressable_storage"
   ],
   "builtFrom": [
-    "grammar-engine"
+    "grammar-engine",
+    "cas02-object-store"
   ],
   "usedBy": [],
   "posts": ["2026-12-03-swapping-the-engine-kiln"],

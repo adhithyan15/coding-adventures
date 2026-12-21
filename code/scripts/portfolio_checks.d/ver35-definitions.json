@@ -1,5 +1,5 @@
 {
-  "description": "VER35ag bounded typed definition structure, closed external context, exact canonical bytes, immutable host-free core and separate explicit CLI; no semantic certificate or authorization.",
+  "description": "VER35ag bounded typed definition structure, closed external context, exact canonical bytes, real populations/structure budgets, immutable data/closed APIs and explicit trusted Python CLI functional checks; no host-isolation, semantic certificate or authorization claim.",
   "commands": [
     ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_definitions.py"]
   ]

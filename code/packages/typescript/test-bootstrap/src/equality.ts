@@ -125,6 +125,14 @@ export const asymmetric = {
   stringMatching: (pattern: string | RegExp): AsymmetricMatcher => new StringMatching(pattern),
 };
 
+// CI-S16 R5: freeze the asymmetric matcher classes and the constructor table
+// (`expect.any` & friends are copied from `asymmetric` into `expect`).
+for (const ctor of [AsymmetricMatcher, AnyOf, Anything, ObjectContaining, ArrayContaining, StringContaining, StringMatching]) {
+  Object.freeze(ctor.prototype);
+  Object.freeze(ctor);
+}
+Object.freeze(asymmetric);
+
 function isPlainObject(v: unknown): v is Record<string, unknown> {
   if (typeof v !== "object" || v === null) return false;
   const proto = Object.getPrototypeOf(v);

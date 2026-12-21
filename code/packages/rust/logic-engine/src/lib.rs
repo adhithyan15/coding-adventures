@@ -38,6 +38,7 @@ pub mod datetime;
 pub mod differential;
 pub mod dimension;
 pub mod enumerate;
+mod enumerate_evidence;
 pub mod govern;
 pub mod lr_aggregate;
 pub mod proof_dag;
@@ -66,6 +67,9 @@ pub use differential::{differential, Differential, DifferentialDecision, RankedH
 pub use dimension::{dimensioned_value, DimError, DimOp, Dimension, Dimensioned};
 pub use enumerate::{
     enumerate_all, ResolutionLimitExceeded, MAX_RESOLVER_FRAMES, MAX_SLD_DEPTH,
+};
+pub use enumerate_evidence::{
+    dag_queries_bytes, sld_facts_bytes, sld_limits_bytes, sld_negation_bytes, sld_rules_bytes,
 };
 pub use govern::{
     enumerate_governing, ConflictStatus, GovernStatus, GovernedAnswer, GovernedResult,

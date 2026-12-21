@@ -15,6 +15,8 @@ npm ci --prefix ../cas-pattern-matching --silent
 npm run build --prefix ../cas-pattern-matching --silent
 npm ci --prefix ../cas-simplify --silent
 npm run build --prefix ../cas-simplify --silent
+npm ci --prefix ../cas-factor --silent
+npm run build --prefix ../cas-factor --silent
 npm ci --prefix ../symbolic-vm --silent
 npm run build --prefix ../symbolic-vm --silent
 npm ci --prefix ../excel-parser --silent

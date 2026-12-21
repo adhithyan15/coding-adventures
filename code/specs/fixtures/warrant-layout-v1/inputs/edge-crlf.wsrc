@@ -1,0 +1,2 @@
+warrant m v1
+  op f(a: U64) -> U64

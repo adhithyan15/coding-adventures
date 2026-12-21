@@ -29,6 +29,12 @@
       "reason": "forme-release-platform pins its own reviewed release toolchain; it moves only with a Forme release review."
     },
     {
+      "file": ".github/workflows/ci.yml",
+      "input": "dotnet-version",
+      "value": "10.0.404",
+      "reason": "The Board VM C# package pins SDK 10.0.404 in its package global.json, and this CI setup step runs only when the package selector requires that package. Keep the repository default .NET 9.0.319 setup unchanged."
+    },
+    {
       "file": ".github/workflows/human-language-data-macos-full.yml",
       "input": "node-version",
       "value": "22.23.2",

@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Added
+- First unit tests (Dart C-object union/array/object layouts, slot
+  constants, fail-closed dispatch with no slot leak, distinct
+  non-null exports, unknown-slot no-op), and the BUILD now runs
+  them so the suite gates in CI. Tests only; no behaviour change.
+
 ### Changed
 - Now built on Windows by the Dart recipes (`conduit` and `conduit-hello`
   `tools/run-tests.ps1`), which stage `conduit_dart_bridge.dll` and set

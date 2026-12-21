@@ -1,7 +1,7 @@
 {
   "schema_version": "ver24-effect-cert-v1",
   "package": "rust/ingot8-oracle-ledger",
-  "source_digest": "73efe94408c27d099ab8c86ccd6398fc4de2b0c266228fe0864d6327fef0daa9",
+  "source_digest": "158cc101066dafd426002a7ad73e63f227fc567d6b8dbb1109f8eadf38509998",
   "manifest_digest": "80a8110e40c2a7779b509f7ef12a89f8cf1ae27d9c7fe6d3d296be553a26ec6d",
   "declared_effects": [],
   "entry_points": [

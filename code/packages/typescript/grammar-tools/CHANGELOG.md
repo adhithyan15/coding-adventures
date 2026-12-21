@@ -4,6 +4,32 @@ All notable changes to this package will be documented in this file.
 
 ## [Unreleased]
 
+### Added
+
+- **F12 `relex:` section** (#21879). `.grammar` files may declare rules of
+  the form `TARGET from A | B in mode MODE`. `parseParserGrammar` cuts the
+  section out before the EBNF tokenizer runs (keeping line numbers) and
+  returns the rules as `ParserGrammar.relex`, which is absent when the file
+  has no section, so every existing grammar parses and compiles byte for
+  byte as before. The parser rejects malformed lines, a second section, a
+  target listed among its own sources, two rules for one (target, source)
+  pair (the mode would depend on rule order), and more than
+  `MAX_RELEX_RULES` (4096) rules, `MAX_RELEX_FROM` (64) sources or 4096
+  characters on a line. `EOF` and `LEX_ERROR` cannot appear in a rule.
+  Parsing splits on whitespace and `|` rather than
+  using a backtracking regex. `validateParserGrammar` reports undefined
+  tokens; `crossValidate` reports undefined tokens and modes (own groups
+  only, so `toString` is not a mode). `compileParserGrammar` emits the
+  rules with every string through `JSON.stringify`.
+- F10 bracket-scoped regions: `parseTokenGrammar` reads the transition
+  actions `open-region GROUP on paren|bracket|brace` (as
+  `{ kind: "open_region", target, bracket }`) and `close-region` (as
+  `{ kind: "close_region" }`). A malformed `open-region` (missing words, an
+  unknown bracket kind, trailing words) is an error naming the expected
+  form. `validateTokenGrammar` reports an `open-region` group that is not
+  declared, and an `open_region` action without a valid bracket kind. `compileTokenGrammar` writes the `bracket` key. New exports:
+  the `RegionBracket` type, `REGION_BRACKETS` and `MAX_REGION_FRAMES` (256).
+
 ### Fixed
 
 - `compileTokenGrammar` now emits `startMode` and `transitions` (F10).

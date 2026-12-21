@@ -139,8 +139,12 @@ describe("arguments and environment", () => {
       `const dir = ${JSON.stringify(dir)};`,
       'const control = spawnSync("git", ["rev-parse", "--git-dir"], {',
       '  cwd: dir, stdio: ["inherit", "pipe", "pipe"], timeout: 1500, killSignal: "SIGKILL" });',
-      'const hardened = runGit(dir, "rev-parse", ["--git-dir"], 5000);',
-      'process.stdout.write(JSON.stringify({ control: control.error?.code ?? control.status, timedOut: hardened.timedOut, ok: hardened.ok }));',
+      // 20 s, not 5: on the macOS runner the hardened git is /usr/bin/git
+      // (the xcrun shim; a user-owned Homebrew git is refused) and a loaded
+      // runner took longer than 5 s. A git that really read the held-open
+      // stdin blocks until killed, so the longer limit hides nothing.
+      'const hardened = runGit(dir, "rev-parse", ["--git-dir"], 20000);',
+      'process.stdout.write(JSON.stringify({ control: control.error?.code ?? control.status, timedOut: hardened.timedOut, ok: hardened.ok, stderr: hardened.stderr }));',
       "process.exit(0);",
     ].join("\n"));
     const child = spawn(process.execPath, [tsxCli(), script], {
@@ -157,8 +161,8 @@ describe("arguments and environment", () => {
     expect(code).toBe(0);
     const result = JSON.parse(out);
     expect(result.control, "negative control: a git that inherits stdin answered").not.toBe(0);
-    expect(result).toMatchObject({ timedOut: false, ok: true });
-  }, 30_000);
+    expect(result, `the build tool's git answered: ${result.stderr}`).toMatchObject({ timedOut: false, ok: true });
+  }, 60_000);
 
   it("refuses every subcommand but rev-parse and merge-base", () => {
     for (const subcommand of ["diff", "status", "ls-files", "add", "checkout", "fetch", "log"]) {

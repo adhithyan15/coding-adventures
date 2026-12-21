@@ -29,3 +29,4 @@ fi
 
 . "$HARNESS/lib/iso-lib.sh"
 iso_build_and_run c board_vm_protocol-tests tests/board_vm_protocol_test.c src/board_vm_protocol.c
+iso_build_and_run c board_vm_protocol-slice-tests tests/board_vm_protocol_slice_test.c src/board_vm_protocol.c

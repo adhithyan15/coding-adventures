@@ -1,0 +1,5 @@
+warrant m v1
+  op f(a: U64,
+        b: U64,
+   c: U64) -> U64
+  model z = 1

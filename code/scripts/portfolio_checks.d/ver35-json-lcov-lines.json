@@ -1,0 +1,6 @@
+{
+  "description": "VER35dv closed two-source JSON/LCOV data correspondence: original versus derived identities, all summary/role/record/type guards, exact ordered segment-derived rows and real bounded allocation controls; no native/source/origin/effect/capability authority.",
+  "commands": [
+    ["-m", "unittest", "discover", "-s", "code/scripts/tests", "-p", "test_ver35_json_lcov_lines.py"]
+  ]
+}

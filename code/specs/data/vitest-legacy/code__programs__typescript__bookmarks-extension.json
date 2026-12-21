@@ -1,0 +1,8 @@
+{
+  "manifest": "code/programs/typescript/bookmarks-extension/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "jsdom",
+    "vitest"
+  ]
+}

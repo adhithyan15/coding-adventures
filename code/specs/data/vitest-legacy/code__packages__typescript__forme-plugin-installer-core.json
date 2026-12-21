@@ -1,0 +1,7 @@
+{
+  "manifest": "code/packages/typescript/forme-plugin-installer-core/package.json",
+  "legacy_names": [
+    "@vitest/coverage-v8",
+    "vitest"
+  ]
+}

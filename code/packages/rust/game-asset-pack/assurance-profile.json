@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "game-asset-pack",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no encryption keys, symmetric ciphers, or key-exchange material; FIPS 180-4 SHA-256 is used solely for unkeyed content-addressed AssetId digests and GAP1 pack integrity trailers"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure integer asset pack transform with SHA-256 integrity: package implements canonical path validation, deterministic sorted manifest packing, and GAP1 wire encoding/decoding using FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: pack entry capacity is capped at MAX_ASSETS (1024), total payload at MAX_PAYLOAD_BYTES (1048576), path length at MAX_PATH_LEN (128), and GAP1 wire frames at MAX_WIRE_BYTES (1222704) with linear-time validation, binary search lookup, and bounded codec passes"
+    }
+  }
+}

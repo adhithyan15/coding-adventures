@@ -2,6 +2,13 @@
 
 All notable changes to this package will be documented in this file.
 
+## Unreleased
+
+### Added
+
+- Document C++ zero-length slice behavior and add separate deterministic tests,
+  leaving the fuzz-bearing test main and assertions unchanged.
+
 ## [0.1.0] - 2026-07-13
 
 ### Added

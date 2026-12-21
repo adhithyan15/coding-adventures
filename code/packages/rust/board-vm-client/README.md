@@ -66,3 +66,13 @@ or consume another response after that refusal.
 The crate has no direct operating-system, network, process, clock, or hardware
 capabilities. Those belong to the `RawFrameTransport` implementation supplied
 by the application.
+
+upload_program() validates that the PROGRAM_BEGIN acknowledgement echoes
+the requested program ID, BVM format, module length, and CRC32. It validates
+the PROGRAM_CHUNK acknowledgement against the exact uploaded bytes before
+sending PROGRAM_END, and the PROGRAM_END acknowledgement against the requested
+program ID. A literal wrong-ID PROGRAM_END reply is covered by the regression
+oracle after the valid HELLO, CAPS, BEGIN, and CHUNK exchanges. A supported
+identity mismatch returns the existing same-tag
+ClientError::UnexpectedMessage; unsupported format values keep their protocol
+decoding error. A refusal stops the upload without sending the next request.

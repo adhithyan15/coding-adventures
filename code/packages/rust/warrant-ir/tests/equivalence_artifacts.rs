@@ -1,12 +1,161 @@
+use bit_blaster::{aig::Aig, bv::BitVec};
 use coding_adventures_warrant_ir::sym::{
     verify_equivalence_artifact, verify_equivalence_artifact_with_limits, EquivalenceArtifactError,
-    EquivalenceArtifactLimits, EquivalenceMiterKind, EquivalenceProofResult, Prover, SymMemory,
-    SymVal,
+    EquivalenceArtifactLimits, EquivalenceMiterKind, EquivalenceProofResult,
+    ExpectedObligationResult, Prover, SymAlloc, SymMemory, SymVal,
 };
 use coding_adventures_warrant_ir::{
-    BasicBlock, BinaryOp, BlockId, Function, Label, OverflowMode, VarId, WirExpr, WirInst,
-    WirTerminator, WirType,
+    BasicBlock, BinaryOp, BlockId, Function, Label, OverflowMode, ProvenanceId, VarId, WirExpr,
+    WirInst, WirTerminator, WirType,
 };
+use std::cell::Cell;
+use std::collections::HashMap;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+
+fn return_argument(name: &str, ty: WirType) -> Function {
+    Function {
+        name: "return_argument".into(),
+        params: vec![(VarId::from(name), ty.clone(), Label::PUBLIC)],
+        return_type: ty,
+        blocks: vec![BasicBlock {
+            id: BlockId(0),
+            instructions: vec![],
+            terminator: WirTerminator::Return(Some(WirExpr::Var(VarId::from(name)))),
+        }],
+        ranking_metric: None,
+    }
+}
+
+fn no_argument_constant() -> Function {
+    Function {
+        name: "constant_result".into(),
+        params: vec![],
+        return_type: WirType::U8,
+        blocks: vec![BasicBlock {
+            id: BlockId(0),
+            instructions: vec![],
+            terminator: WirTerminator::Return(Some(WirExpr::ConstInt {
+                val: 0,
+                ty: WirType::U8,
+            })),
+        }],
+        ranking_metric: None,
+    }
+}
+
+fn assert_foreign_argument_refused(function: Function, value: SymVal) {
+    let called = Cell::new(false);
+    let mut builder = Prover::new();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        builder.build_expected_equivalence_obligation(
+            &function,
+            vec![value.clone()],
+            SymMemory::new(),
+            |_aig, args, _memory| {
+                called.set(true);
+                Ok(args[0].clone())
+            },
+        )
+    }));
+    let expected_refused = matches!(result, Ok(ExpectedObligationResult::Unknown(_)));
+    let expected_called = called.get();
+
+    called.set(false);
+    let mut producer = Prover::new();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        producer.prove_equivalence_with_artifact(
+            &function,
+            vec![value],
+            SymMemory::new(),
+            |_aig, args, _memory| {
+                called.set(true);
+                Ok(args[0].clone())
+            },
+        )
+    }));
+    let producer_refused = matches!(result, Ok(EquivalenceProofResult::Unknown(_)));
+    let producer_called = called.get();
+    assert!(
+        expected_refused && !expected_called && producer_refused && !producer_called,
+        "foreign argument edge results: expected={expected_refused}, expected callback={expected_called}, producer={producer_refused}, producer callback={producer_called}"
+    );
+}
+
+#[test]
+fn expected_obligation_apis_reject_out_of_range_argument_edges_before_callback() {
+    let mut foreign = Aig::new();
+    for _ in 0..32 {
+        foreign.input();
+    }
+    let bool_edge = foreign.input();
+    assert_foreign_argument_refused(
+        return_argument("flag", WirType::Bool),
+        SymVal::Bool(bool_edge),
+    );
+
+    let mut foreign = Aig::new();
+    for _ in 0..32 {
+        foreign.input();
+    }
+    let bits = BitVec::input(&mut foreign, 8);
+    assert_foreign_argument_refused(return_argument("value", WirType::U8), SymVal::Bits(bits));
+}
+
+#[test]
+fn expected_obligation_apis_reject_out_of_range_initial_memory_edges_before_callback() {
+    let mut foreign = Aig::new();
+    for _ in 0..32 {
+        foreign.input();
+    }
+    let byte = BitVec::input(&mut foreign, 8);
+    let provenance = ProvenanceId(1);
+    let memory = SymMemory {
+        allocations: HashMap::from([(
+            provenance,
+            SymAlloc {
+                base: provenance,
+                size: 1,
+                bytes: vec![byte],
+            },
+        )]),
+        next_prov: 1,
+    };
+    let called = Cell::new(false);
+    let mut builder = Prover::new();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        builder.build_expected_equivalence_obligation(
+            &no_argument_constant(),
+            vec![],
+            memory.clone(),
+            |_aig, _args, _memory| {
+                called.set(true);
+                Ok(SymVal::constant_bits(8, 0))
+            },
+        )
+    }));
+    let expected_refused = matches!(result, Ok(ExpectedObligationResult::Unknown(_)));
+    let expected_called = called.get();
+
+    called.set(false);
+    let mut producer = Prover::new();
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        producer.prove_equivalence_with_artifact(
+            &no_argument_constant(),
+            vec![],
+            memory,
+            |_aig, _args, _memory| {
+                called.set(true);
+                Ok(SymVal::constant_bits(8, 0))
+            },
+        )
+    }));
+    let producer_refused = matches!(result, Ok(EquivalenceProofResult::Unknown(_)));
+    let producer_called = called.get();
+    assert!(
+        expected_refused && !expected_called && producer_refused && !producer_called,
+        "foreign memory edge results: expected={expected_refused}, expected callback={expected_called}, producer={producer_refused}, producer callback={producer_called}"
+    );
+}
 
 fn xor_cancel() -> Function {
     Function {
@@ -44,6 +193,274 @@ fn xor_cancel() -> Function {
         }],
         ranking_metric: None,
     }
+}
+
+#[test]
+fn solver_free_builder_matches_producer_formula_and_is_deterministic() {
+    let function = xor_cancel();
+    let config = coding_adventures_warrant_ir::SymbolicConfig {
+        solver_conflict_budget: Some(0),
+        ..coding_adventures_warrant_ir::SymbolicConfig::default()
+    };
+    let mut builder = Prover::with_config(config.clone());
+    let a = builder.executor.create_input_bits("a", 8);
+    let b = builder.executor.create_input_bits("b", 8);
+    let built = builder.build_expected_equivalence_obligation(
+        &function,
+        vec![SymVal::Bits(a), SymVal::Bits(b)],
+        SymMemory::new(),
+        |_aig, args, _memory| Ok(args[0].clone()),
+    );
+    let ExpectedObligationResult::Built(expected) = built else {
+        panic!("expected solver-free obligation: {built:?}");
+    };
+    assert_eq!(expected.miter_kind, EquivalenceMiterKind::BitBlasted);
+    // Zero solver conflicts would make the proof producer inconclusive. Building
+    // still succeeds, demonstrating this API stops before SAT/DRAT.
+
+    let mut producer = Prover::new();
+    let a = producer.executor.create_input_bits("a", 8);
+    let b = producer.executor.create_input_bits("b", 8);
+    let result = producer.prove_equivalence_with_artifact(
+        &function,
+        vec![SymVal::Bits(a), SymVal::Bits(b)],
+        SymMemory::new(),
+        |_aig, args, _memory| Ok(args[0].clone()),
+    );
+    let EquivalenceProofResult::Proved(artifact) = result else {
+        panic!("expected retained proof: {result:?}");
+    };
+    assert_eq!(expected.dimacs, artifact.dimacs);
+    assert_eq!(expected.miter_kind, artifact.miter_kind);
+    verify_equivalence_artifact(&function, &expected.dimacs, expected.miter_kind, &artifact)
+        .unwrap();
+
+    let mut fresh = Prover::new();
+    let a = fresh.executor.create_input_bits("a", 8);
+    let b = fresh.executor.create_input_bits("b", 8);
+    let again = fresh.build_expected_equivalence_obligation(
+        &function,
+        vec![SymVal::Bits(a), SymVal::Bits(b)],
+        SymMemory::new(),
+        |_aig, args, _memory| Ok(args[0].clone()),
+    );
+    assert_eq!(again, ExpectedObligationResult::Built(expected));
+}
+
+#[test]
+fn solver_free_builder_refuses_before_callback_on_invalid_or_incomplete_input() {
+    let mut function = xor_cancel();
+    function.blocks[0].terminator = WirTerminator::Unreachable;
+    let mut called = false;
+    let mut prover = Prover::new();
+    let a = prover.executor.create_input_bits("a", 8);
+    let b = prover.executor.create_input_bits("b", 8);
+    let result = prover.build_expected_equivalence_obligation(
+        &function,
+        vec![SymVal::Bits(a), SymVal::Bits(b)],
+        SymMemory::new(),
+        |_aig, _args, _memory| {
+            called = true;
+            Ok(SymVal::constant_bits(8, 0))
+        },
+    );
+    assert!(matches!(result, ExpectedObligationResult::Unknown(_)));
+    assert!(
+        !called,
+        "unreachable path must be rejected before model callback"
+    );
+
+    function.blocks[0].terminator = WirTerminator::Trap("bad path".into());
+    let mut called = false;
+    let mut prover = Prover::new();
+    let a = prover.executor.create_input_bits("a", 8);
+    let b = prover.executor.create_input_bits("b", 8);
+    let result = prover.build_expected_equivalence_obligation(
+        &function,
+        vec![SymVal::Bits(a), SymVal::Bits(b)],
+        SymMemory::new(),
+        |_aig, _args, _memory| {
+            called = true;
+            Ok(SymVal::constant_bits(8, 0))
+        },
+    );
+    assert!(matches!(result, ExpectedObligationResult::Unknown(_)));
+    assert!(
+        !called,
+        "reachable trap must be rejected before model callback"
+    );
+
+    let function = xor_cancel();
+    let mut prover = Prover::new();
+    let a = prover.executor.create_input_bits("a", 8);
+    let b = prover.executor.create_input_bits("b", 8);
+    let mut called = false;
+    let result = prover.build_expected_equivalence_obligation(
+        &function,
+        vec![
+            SymVal::Bits(a),
+            SymVal::Bits(b),
+            SymVal::constant_bits(8, 1),
+        ],
+        SymMemory::new(),
+        |_aig, _args, _memory| {
+            called = true;
+            Ok(SymVal::constant_bits(8, 0))
+        },
+    );
+    assert!(matches!(result, ExpectedObligationResult::Unknown(_)));
+    assert!(
+        !called,
+        "argument arity must be checked before model callback"
+    );
+}
+
+#[test]
+fn disconnected_blocks_require_global_edge_wellformedness_but_ignore_dead_behavior() {
+    let mut malformed = xor_cancel();
+    malformed.blocks.push(BasicBlock {
+        id: BlockId(7),
+        instructions: vec![],
+        terminator: WirTerminator::Jump(BlockId(8)),
+    });
+
+    let mut prover = Prover::new();
+    let a = prover.executor.create_input_bits("a", 8);
+    let b = prover.executor.create_input_bits("b", 8);
+    let mut callback_called = false;
+    let result = prover.build_expected_equivalence_obligation(
+        &malformed,
+        vec![SymVal::Bits(a), SymVal::Bits(b)],
+        SymMemory::new(),
+        |_aig, _args, _memory| {
+            callback_called = true;
+            Ok(SymVal::constant_bits(8, 0))
+        },
+    );
+    let ExpectedObligationResult::Unknown(reason) = result else {
+        panic!("disconnected missing target must be refused: {result:?}");
+    };
+    assert!(reason.contains("missing block id 8"), "{reason}");
+    assert!(
+        !callback_called,
+        "global structural errors must be rejected before the model callback"
+    );
+
+    let mut prover = Prover::new();
+    let a = prover.executor.create_input_bits("a", 8);
+    let b = prover.executor.create_input_bits("b", 8);
+    let mut callback_called = false;
+    let result = prover.prove_equivalence_with_artifact(
+        &malformed,
+        vec![SymVal::Bits(a), SymVal::Bits(b)],
+        SymMemory::new(),
+        |_aig, _args, _memory| {
+            callback_called = true;
+            Ok(SymVal::constant_bits(8, 0))
+        },
+    );
+    assert!(matches!(result, EquivalenceProofResult::Unknown(_)));
+    assert!(
+        !callback_called,
+        "artifact production must share the global structural guard"
+    );
+
+    let mut well_formed_dead_block = xor_cancel();
+    well_formed_dead_block.blocks.push(BasicBlock {
+        id: BlockId(7),
+        instructions: vec![],
+        terminator: WirTerminator::Unreachable,
+    });
+    let mut prover = Prover::new();
+    let a = prover.executor.create_input_bits("a", 8);
+    let b = prover.executor.create_input_bits("b", 8);
+    let result = prover.build_expected_equivalence_obligation(
+        &well_formed_dead_block,
+        vec![SymVal::Bits(a), SymVal::Bits(b)],
+        SymMemory::new(),
+        |_aig, args, _memory| Ok(args[0].clone()),
+    );
+    assert!(
+        matches!(result, ExpectedObligationResult::Built(_)),
+        "a structurally valid disconnected Unreachable block must be ignored: {result:?}"
+    );
+}
+
+#[test]
+fn solver_free_builder_refuses_bounded_loop_execution() {
+    let function = Function {
+        name: "bounded_loop_obligation".into(),
+        params: vec![(VarId::from("loop"), WirType::Bool, Label::PUBLIC)],
+        return_type: WirType::U8,
+        blocks: vec![
+            BasicBlock {
+                id: BlockId(0),
+                instructions: vec![],
+                terminator: WirTerminator::Branch {
+                    cond: WirExpr::Var(VarId::from("loop")),
+                    then_block: BlockId(0),
+                    else_block: BlockId(1),
+                },
+            },
+            BasicBlock {
+                id: BlockId(1),
+                instructions: vec![],
+                terminator: WirTerminator::Return(Some(WirExpr::ConstInt {
+                    val: 0,
+                    ty: WirType::U8,
+                })),
+            },
+        ],
+        ranking_metric: None,
+    };
+    let mut prover = Prover::with_config(coding_adventures_warrant_ir::SymbolicConfig {
+        unroll_bound: 1,
+        ..coding_adventures_warrant_ir::SymbolicConfig::default()
+    });
+    let input = SymVal::Bool(prover.executor.create_input_bool("loop"));
+    let result = prover.build_expected_equivalence_obligation(
+        &function,
+        vec![input],
+        SymMemory::new(),
+        |_aig, _args, _memory| Ok(SymVal::constant_bits(8, 0)),
+    );
+    assert!(matches!(result, ExpectedObligationResult::Unknown(_)));
+}
+
+#[test]
+fn solver_free_builder_rejects_type_and_specification_width_drift() {
+    let function = xor_cancel();
+    let mut prover = Prover::new();
+    let a = prover.executor.create_input_bits("a", 8);
+    let result = prover.build_expected_equivalence_obligation(
+        &function,
+        vec![SymVal::Bits(a), SymVal::constant_bits(16, 0)],
+        SymMemory::new(),
+        |_aig, _args, _memory| Ok(SymVal::constant_bits(8, 0)),
+    );
+    assert!(matches!(result, ExpectedObligationResult::Unknown(_)));
+
+    let make = |constant| {
+        let mut prover = Prover::new();
+        let a = prover.executor.create_input_bits("a", 8);
+        let b = prover.executor.create_input_bits("b", 8);
+        prover.build_expected_equivalence_obligation(
+            &function,
+            vec![SymVal::Bits(a), SymVal::Bits(b)],
+            SymMemory::new(),
+            |_aig, _args, _memory| Ok(SymVal::constant_bits(8, constant)),
+        )
+    };
+    let ExpectedObligationResult::Built(zero) = make(0) else {
+        panic!("expected first obligation");
+    };
+    let ExpectedObligationResult::Built(one) = make(1) else {
+        panic!("expected second obligation");
+    };
+    assert_ne!(
+        zero.dimacs, one.dimacs,
+        "model drift must alter the obligation"
+    );
 }
 
 #[test]
@@ -772,22 +1189,23 @@ fn malformed_artifact_cfg_targets_and_duplicate_ids_fail_closed() {
 }
 
 #[test]
-fn artifact_cfg_limit_is_checked_before_spec_builder() {
+fn cfg_limit_is_checked_before_spec_builder_for_both_apis() {
     const CFG_LIMIT: usize = 4_096;
-    let blocks = (0..=CFG_LIMIT)
-        .map(|id| BasicBlock {
-            id: BlockId(id),
-            instructions: vec![],
-            terminator: WirTerminator::Return(Some(WirExpr::ConstBool(true))),
-        })
-        .collect();
-    let function = Function {
-        name: "oversized_cfg_artifact".into(),
+    let make_cfg = |block_count| Function {
+        name: "cfg_limit_artifact".into(),
         params: vec![],
         return_type: WirType::Bool,
-        blocks,
+        blocks: (0..block_count)
+            .map(|id| BasicBlock {
+                id: BlockId(id),
+                instructions: vec![],
+                terminator: WirTerminator::Return(Some(WirExpr::ConstBool(true))),
+            })
+            .collect(),
         ranking_metric: None,
     };
+    let function = make_cfg(CFG_LIMIT + 1);
+
     let mut prover = Prover::new();
     let mut spec_called = false;
     let result = prover.prove_equivalence_with_artifact(
@@ -804,6 +1222,40 @@ fn artifact_cfg_limit_is_checked_before_spec_builder() {
         "got {result:?}"
     );
     assert!(!spec_called);
+
+    let mut expected_prover = Prover::new();
+    let mut expected_callback_called = false;
+    let expected = expected_prover.build_expected_equivalence_obligation(
+        &function,
+        vec![],
+        SymMemory::new(),
+        |_aig, _args, _memory| {
+            expected_callback_called = true;
+            Ok(SymVal::constant_bool(true))
+        },
+    );
+    assert!(
+        matches!(expected, ExpectedObligationResult::Unknown(_)),
+        "got {expected:?}"
+    );
+    assert!(!expected_callback_called);
+
+    let mut at_limit_prover = Prover::new();
+    let mut at_limit_callback_called = false;
+    let at_limit = at_limit_prover.build_expected_equivalence_obligation(
+        &make_cfg(CFG_LIMIT),
+        vec![],
+        SymMemory::new(),
+        |_aig, _args, _memory| {
+            at_limit_callback_called = true;
+            Ok(SymVal::constant_bool(true))
+        },
+    );
+    assert!(
+        matches!(at_limit, ExpectedObligationResult::Built(_)),
+        "the exact 4,096-block limit should be admitted: {at_limit:?}"
+    );
+    assert!(at_limit_callback_called);
 }
 
 #[test]

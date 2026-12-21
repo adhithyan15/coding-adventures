@@ -99,6 +99,34 @@ func TestRngCorpusSelectsEveryFixedLane(t *testing.T) {
 			t.Errorf("isRngCorpus(%q) != %v", path, want)
 		}
 	}
+	// The validator and its falsification tests run from python/rng's BUILD
+	// (issue #21974), so each selects only python/rng; lookalikes select
+	// nothing, and corpus lanes must not be selected by script edits.
+	for _, path := range []string{
+		"code/scripts/rng_conformance.py",
+		"code/scripts/tests/test_rng_conformance.py",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{path}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, map[string]bool{"python/rng": true}) {
+			t.Fatalf("%s selected %v, err %v, want only python/rng", path, got, err)
+		}
+		if isRngCorpus(path) {
+			t.Errorf("isRngCorpus(%q) must stay corpus-only", path)
+		}
+	}
+	for path, want := range map[string]bool{
+		"code/specs/fixtures/rng-v1/cases.json":       true,
+		"code/scripts/rng_conformance.py":             true,
+		"code/scripts/tests/test_rng_conformance.py":  true,
+		"code/scripts/rng_conformance.py.bak":         false,
+		"code/scripts/tests/test_rng_conformance.pyc": false,
+		"code/specs/fixtures/rng-v10/cases.json":      false,
+		"code/specs/rng.md":                           false,
+	} {
+		if isRngInput(path) != want {
+			t.Errorf("isRngInput(%q) != %v", path, want)
+		}
+	}
 }
 
 func TestMicrobenchmarkPairsFixtureSelectsThirtyNineConsumers(t *testing.T) {
@@ -1041,6 +1069,7 @@ func TestPbtV1CorpusSelectsTheCSharpEngine(t *testing.T) {
 		{Name: "haskell/test-bootstrap", Language: "haskell"},
 		{Name: "ocaml/test-bootstrap", Language: "ocaml"},
 		{Name: "dart/pbt", Language: "dart"},
+		{Name: "csharp/board-vm-protocol", Language: "csharp"},
 	}
 	corpus := []string{"code/specs/fixtures/pbt-v1/cases.json"}
 	got, err := repositoryInputConsumersForChange(corpus, packages, "all")
@@ -1061,13 +1090,18 @@ func TestPbtV1CorpusSelectsTheCSharpEngine(t *testing.T) {
 	if _, err := repositoryInputConsumersForChange(corpus, packages[1:], "csharp"); err == nil {
 		t.Fatal("a corpus change with the C# engine package missing must fail closed")
 	}
-	// A change to the C# package's own tests or sources is not a corpus change.
-	for _, own := range []string{
-		"code/packages/csharp/test-bootstrap/tests/CodingAdventures.TestBootstrap.Tests/CorpusConformanceTests.cs",
-		"code/packages/csharp/test-bootstrap/Pbt/Corpus.cs",
+	// Root tests are excluded from the shared source glob, while Pbt/Corpus.cs is
+	// a declared source input for the C# protocol package.
+	for _, tc := range []struct {
+		path string
+		want map[string]bool
+	}{
+		{"code/packages/csharp/test-bootstrap/tests/CodingAdventures.TestBootstrap.Tests/CorpusConformanceTests.cs", map[string]bool{}},
+		{"code/packages/csharp/test-bootstrap/Pbt/Corpus.cs", map[string]bool{"csharp/board-vm-protocol": true}},
 	} {
-		if got, err := repositoryInputConsumersForChange([]string{own}, packages, "all"); err != nil || len(got) != 0 {
-			t.Fatalf("an engine-source change is selected by its package, not the corpus row: %v %v", got, err)
+		got, err := repositoryInputConsumersForChange([]string{tc.path}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s selected %v, err %v; want %v", tc.path, got, err, tc.want)
 		}
 	}
 }
@@ -3889,6 +3923,7 @@ func TestFuzzV1CorpusAndGoVectorsSelectTheCSharpEngine(t *testing.T) {
 		{Name: "python/test-bootstrap", Language: "python"},
 		{Name: "rust/ct-compare", Language: "rust"},
 		{Name: "c/test-bootstrap", Language: "c"},
+		{Name: "csharp/board-vm-protocol", Language: "csharp"},
 	}
 	for _, change := range []string{
 		"code/specs/fixtures/fuzz-v1/cases.json",
@@ -3907,14 +3942,19 @@ func TestFuzzV1CorpusAndGoVectorsSelectTheCSharpEngine(t *testing.T) {
 			t.Fatalf("%s with the C# engine package missing must fail closed", change)
 		}
 	}
-	// The C# package's own sources are selected by the package, not by a corpus row.
-	for _, other := range []string{
-		"code/packages/csharp/test-bootstrap/Fuzz/FuzzEngine.cs",
-		"code/packages/csharp/test-bootstrap/tests/CodingAdventures.TestBootstrap.Tests/FuzzReferenceVectorsTests.cs",
-		"code/specs/fixtures/fuzz-v10/cases.json",
+	// The shared source glob selects the protocol package for FuzzEngine.cs;
+	// root tests and the neighboring fuzz-v10 corpus remain excluded.
+	for _, tc := range []struct {
+		path string
+		want map[string]bool
+	}{
+		{"code/packages/csharp/test-bootstrap/Fuzz/FuzzEngine.cs", map[string]bool{"csharp/board-vm-protocol": true}},
+		{"code/packages/csharp/test-bootstrap/tests/CodingAdventures.TestBootstrap.Tests/FuzzReferenceVectorsTests.cs", map[string]bool{}},
+		{"code/specs/fixtures/fuzz-v10/cases.json", map[string]bool{}},
 	} {
-		if got, err := repositoryInputConsumersForChange([]string{other}, packages, "all"); err != nil || len(got) != 0 {
-			t.Fatalf("%s must not select a corpus row: %v %v", other, got, err)
+		got, err := repositoryInputConsumersForChange([]string{tc.path}, packages, "all")
+		if err != nil || !reflect.DeepEqual(got, tc.want) {
+			t.Fatalf("%s selected %v, err %v; want %v", tc.path, got, err, tc.want)
 		}
 	}
 }
@@ -4791,5 +4831,42 @@ func TestPythonOpenFileDescriptionFixtureRoutesExactInputs(t *testing.T) {
 	sum := sha256.Sum256(fixture)
 	if got, want := hex.EncodeToString(sum[:]), "1e8492d9d3ed374d4d29b70b03f30ee40bc02d618f0381e098fd336d015126cb"; got != want {
 		t.Errorf("HOS04b descriptor fixture SHA-256 = %s, want %s", got, want)
+	}
+}
+
+// TestWarrantLayoutFixtureSelectsBothFrontEnds checks that VER04z's shared
+// source/layout fixtures re-run both readers: Rust, which regenerates
+// expected.json and checks it, and Go, which compares its own answers. The
+// Rust check lives in its own program so that warrant-grammar's many
+// dependents are not re-tested for a fixture change.
+func TestWarrantLayoutFixtureSelectsBothFrontEnds(t *testing.T) {
+	packages := []discovery.Package{
+		{Name: "rust/warrant-grammar", Language: "rust"},
+		{Name: "rust/programs/warrant-layout-dump", Language: "rust"},
+		{Name: "go/warrant-syntax", Language: "go"},
+		{Name: "go/warrant-corpus", Language: "go"},
+	}
+	for _, changed := range []string{
+		"code/specs/fixtures/warrant-layout-v1/expected.json",
+		"code/specs/fixtures/warrant-layout-v1/inputs/edge-bom.wsrc",
+	} {
+		got, err := repositoryInputConsumersForChange([]string{changed}, packages, "all")
+		want := map[string]bool{"rust/programs/warrant-layout-dump": true, "go/warrant-syntax": true}
+		if err != nil || !reflect.DeepEqual(got, want) {
+			t.Fatalf("%s selected %v, err %v; want %v", changed, got, err, want)
+		}
+		if got, err := repositoryInputConsumersForChange([]string{changed}, packages, "go"); err != nil || !reflect.DeepEqual(got, map[string]bool{"go/warrant-syntax": true}) {
+			t.Fatalf("go-only selection got %v, err %v", got, err)
+		}
+	}
+	for changed, shouldMatch := range map[string]bool{
+		"code/specs/fixtures/warrant-layout-v1/expected.json":  true,
+		"code/specs/fixtures/warrant-layout-v10/expected.json": false,
+		"code/specs/fixtures/warrant-layout-v1-old/x":          false,
+		"code/specs/fixtures/warrant-layout-v1":                false,
+	} {
+		if got := isWarrantLayoutFixture(changed); got != shouldMatch {
+			t.Errorf("isWarrantLayoutFixture(%q) = %v, want %v", changed, got, shouldMatch)
+		}
 	}
 }

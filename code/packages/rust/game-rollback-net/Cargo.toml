@@ -1,0 +1,38 @@
+[package]
+name = "game-rollback-net"
+version = "0.1.0"
+edition = "2021"
+description = "GBL-052: Pure Tier 0 deterministic bounded rollback, input-prediction state machine, and GRB1 desync checksum codec over game-replay-checkpoint and game-input-frame"
+license = "MIT"
+readme = "README.md"
+
+[lib]
+name = "game_rollback_net"
+path = "src/lib.rs"
+
+[dependencies]
+coding_adventures_sha256 = { path = "../sha256" }
+game-input-frame = { path = "../game-input-frame" }
+game-replay-checkpoint = { path = "../game-replay-checkpoint" }
+
+[dev-dependencies]
+coding_adventures_test_bootstrap = { path = "../test-bootstrap" }
+capability-runtime-conformance = { path = "../capability-runtime-conformance" }
+
+[[test]]
+name = "conformance"
+path = "tests/conformance.rs"
+
+[[test]]
+name = "hostile_inputs"
+path = "tests/hostile_inputs.rs"
+
+[[test]]
+name = "microbenchmarks"
+path = "tests/microbenchmarks.rs"
+harness = false
+
+[[test]]
+name = "runtime_capability"
+path = "tests/runtime_capability.rs"
+harness = false

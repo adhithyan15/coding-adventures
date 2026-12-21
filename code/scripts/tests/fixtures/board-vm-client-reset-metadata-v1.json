@@ -1,0 +1,431 @@
+{
+  "edge_keys": [
+    "alias",
+    "default_features",
+    "features",
+    "from",
+    "kind",
+    "optional",
+    "target",
+    "to",
+    "version_requirement"
+  ],
+  "package_keys": [
+    "features",
+    "manifest_sha256",
+    "name",
+    "version"
+  ],
+  "packages": [
+    [
+      "board-vm-client",
+      "0.1.0"
+    ],
+    [
+      "board-vm-device",
+      "0.1.0"
+    ],
+    [
+      "board-vm-host",
+      "0.1.0"
+    ],
+    [
+      "board-vm-ir",
+      "0.1.0"
+    ],
+    [
+      "board-vm-loopback",
+      "0.1.0"
+    ],
+    [
+      "board-vm-protocol",
+      "0.1.0"
+    ],
+    [
+      "board-vm-runtime",
+      "0.1.0"
+    ],
+    [
+      "coding_adventures_sha256",
+      "0.1.0"
+    ],
+    [
+      "coding_adventures_test_bootstrap",
+      "0.5.2"
+    ],
+    [
+      "coding_adventures_zeroize",
+      "0.1.1"
+    ]
+  ],
+  "projection": {
+    "cargo_config_path": "code/packages/rust/.cargo/config.toml",
+    "cargo_config_sha256": "335950d0f4365ccbedb8ed0b6ebd9f6166f127bf5bec2bf09196d163deba4684",
+    "edges": [
+      {
+        "alias": "board-vm-device",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-client",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-device",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-host",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-client",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-host",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-ir",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-client",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-ir",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-loopback",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-client",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-loopback",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-protocol",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-client",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-protocol",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-runtime",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-client",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-runtime",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-host",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-device",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-host",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-ir",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-device",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-ir",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-protocol",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-device",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-protocol",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-runtime",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-device",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-runtime",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-ir",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-host",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-ir",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-protocol",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-host",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-protocol",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "coding_adventures_sha256",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-ir",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "coding_adventures_sha256",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "coding_adventures_test_bootstrap",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-ir",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "coding_adventures_test_bootstrap",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-host",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-loopback",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-host",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-ir",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-loopback",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-ir",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-protocol",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-loopback",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-protocol",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-runtime",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-loopback",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-runtime",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "coding_adventures_sha256",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-protocol",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "coding_adventures_sha256",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "coding_adventures_test_bootstrap",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-protocol",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "coding_adventures_test_bootstrap",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "board-vm-ir",
+        "default_features": true,
+        "features": [],
+        "from": "board-vm-runtime",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "board-vm-ir",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "coding_adventures_test_bootstrap",
+        "default_features": true,
+        "features": [],
+        "from": "coding_adventures_sha256",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "coding_adventures_test_bootstrap",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "coding_adventures_zeroize",
+        "default_features": true,
+        "features": [],
+        "from": "coding_adventures_sha256",
+        "kind": "normal",
+        "optional": false,
+        "target": null,
+        "to": "coding_adventures_zeroize",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "coding_adventures_sha256",
+        "default_features": true,
+        "features": [],
+        "from": "coding_adventures_zeroize",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "coding_adventures_sha256",
+        "version_requirement": "*"
+      },
+      {
+        "alias": "coding_adventures_test_bootstrap",
+        "default_features": true,
+        "features": [],
+        "from": "coding_adventures_zeroize",
+        "kind": "dev",
+        "optional": false,
+        "target": null,
+        "to": "coding_adventures_test_bootstrap",
+        "version_requirement": "*"
+      }
+    ],
+    "lockfile_sha256": "1a3728572655c8a2ee631c5ee4e09268869c360fb846519b9f89ddbf1a67e9a3",
+    "packages": [
+      {
+        "features": [],
+        "manifest_sha256": "6426b60557af184cc705cebc2b04035c402fe0e088baa5a5fb740dbe14ec2717",
+        "name": "board-vm-client",
+        "version": "0.1.0"
+      },
+      {
+        "features": [],
+        "manifest_sha256": "f89b93e94e06e14f62297508d0c6db60030d306bd47c161a02955bfb88194d93",
+        "name": "board-vm-device",
+        "version": "0.1.0"
+      },
+      {
+        "features": [],
+        "manifest_sha256": "20e3f0da9e230a01bc05274289e78c6c48742821988a0e15b594d151f244788c",
+        "name": "board-vm-host",
+        "version": "0.1.0"
+      },
+      {
+        "features": [],
+        "manifest_sha256": "37bed6a6e583e3309489689a3265867250b0fc232810299cf392e76c5cedaf32",
+        "name": "board-vm-ir",
+        "version": "0.1.0"
+      },
+      {
+        "features": [],
+        "manifest_sha256": "7a91961bd5ee81a3ce2d4a2b3ee1de386e378ba4b6c2d6554594189e79e611bd",
+        "name": "board-vm-loopback",
+        "version": "0.1.0"
+      },
+      {
+        "features": [],
+        "manifest_sha256": "9d43847cf2d2229826343730023902afc364d8479f036c948b4dace425455613",
+        "name": "board-vm-protocol",
+        "version": "0.1.0"
+      },
+      {
+        "features": [],
+        "manifest_sha256": "763bd5fc264fea3a67ad5f16eae58926de5e27b605439b0c15695654669468a2",
+        "name": "board-vm-runtime",
+        "version": "0.1.0"
+      },
+      {
+        "features": [],
+        "manifest_sha256": "4cf9448af98fc14c48cf0864e9d7d27b730d1863fd58798be0c2346346217dc9",
+        "name": "coding_adventures_sha256",
+        "version": "0.1.0"
+      },
+      {
+        "features": [],
+        "manifest_sha256": "bcc75f2067e2ab3b2468eafa8d2fac8f833b7972148ba4eb9ebca49f2a756cb7",
+        "name": "coding_adventures_test_bootstrap",
+        "version": "0.5.2"
+      },
+      {
+        "features": [],
+        "manifest_sha256": "6ba8dafaa36cc363ee5fe8088bcc555e89fc63555ad3f0e77972f82aaf55720b",
+        "name": "coding_adventures_zeroize",
+        "version": "0.1.1"
+      }
+    ],
+    "resolver": "2",
+    "root_package": "board-vm-client",
+    "root_version": "0.1.0",
+    "workspace_manifest_sha256": "1ce199c00c303c3304e221c31325d5dd21a2a5144969108a359cf127b1ef6433"
+  },
+  "projection_keys": [
+    "cargo_config_path",
+    "cargo_config_sha256",
+    "edges",
+    "lockfile_sha256",
+    "packages",
+    "resolver",
+    "root_package",
+    "root_version",
+    "workspace_manifest_sha256"
+  ],
+  "projection_role": "frozen historical pre-pilot replay; not a live workspace authority",
+  "projection_sha256": "b4ff22cc07b62488bdf71a7b06ae399ad6b37b62cd7ff6e29333dab6550f3d80",
+  "root_package": "board-vm-client",
+  "utf8_identity": {
+    "bytes": 2,
+    "git_blob_oid": "4b04fff51468d8ab5201ab02b725dc477bc7cb45",
+    "mode": "100644",
+    "path": "fixture/utf8.txt",
+    "sha256": "4a99557e4033c3539de2eb65472017cad5f9557f7a0625a09f1c3f6e2ba69c4c",
+    "text": "\u00e9"
+  }
+}

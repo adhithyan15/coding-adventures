@@ -17,7 +17,8 @@
 //!
 //! These tests record **today's behaviour, including behaviour that is a bug**.  `OUT 3` encoding
 //! to `0x06` (which the oracles decode as `MVI B,imm`, #21760) and `RET = 0x07` being `RTC`
-//! (#21761) are *pinned*, not endorsed.  When an oracle is fixed on purpose, the matching test
+//! (#21761) were *pinned*, not endorsed; slice I8-06a has since fixed the encoder and assembler
+//! side of both, and those tests now assert the agreement (`fixed_` prefix).  When an oracle is fixed on purpose, the matching test
 //! fails, the person fixing it reads the finding id in the test's header, updates the spec's
 //! section 3.4 and the test together, and says why in the commit.  That is the whole point: a
 //! silent change to an oracle must not be able to slip past the Ingot-8 plan.
@@ -40,8 +41,8 @@
 //!
 //! | Finding | Test file | One-line statement of what is pinned |
 //! |---|---|---|
-//! | F4  | `tests/f04_out_encoding.rs`            | `OUT p` assembles to `p << 1`; only ports 17 and 21 decode to a writing `OUT` |
-//! | F7  | `tests/f07_return_halt_encodings.rs`   | `RET` is `0x07` (RTC), `0x03` (RFC) or `0x3F`; `HLT` is `0x76` or `0xFF` |
+//! | F4  | `tests/f04_out_encoding.rs`            | fixed by I8-06a: assembler encodes only `OUT 17`/`OUT 21`; oracle decode of the `p << 1` bytes pinned |
+//! | F7  | `tests/f07_return_halt_encodings.rs`   | fixed by I8-06a: `RET` is `0x3F` everywhere; `HLT` is `0x76` or `0xFF` |
 //! | F8  | `tests/f08_opcode_map.rs`              | 193 of 256 bytes defined, 63 not; `MOV r,r` has 37 slots |
 //! | F9  | `tests/f09_conditional_return_aliases.rs` | `00 DDD 011` and `00 DDD 111` use `DDD & 3`; 15 conditional bytes plus `0x3F` |
 //! | F10 | `tests/f10_port_decoding.rs`           | `IN` has 8 opcodes, `OUT` 4 (two write); latches are environment |

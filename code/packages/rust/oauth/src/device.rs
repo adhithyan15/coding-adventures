@@ -945,6 +945,7 @@ fn optional_unsigned(
         Some(JsonValue::Number(JsonNumber::Integer(value))) if *value >= 0 => {
             Ok(Some(*value as u64))
         }
+        Some(JsonValue::Number(JsonNumber::UInteger(value))) => Ok(Some(*value)),
         Some(_) => Err(invalid(DeviceAuthorizationResponseViolation::Timing)),
     }
 }

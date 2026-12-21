@@ -1,0 +1,6 @@
+{
+  "manifest": "code/sites/products/package.json",
+  "legacy_names": [
+    "vitest"
+  ]
+}

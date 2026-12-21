@@ -607,3 +607,165 @@ test("TCP transport rejects a chunk larger than its read queue and closes the so
   await assert.rejects(transport.read(), (error) => error instanceof BoardVmError && error.code === "PayloadTooLarge");
   await transport.close();
 });
+
+
+test("TCP transport rejects a second pending read and Uint16 write, then close resolves the first", { timeout: 5000 }, async (t) => {
+  let transport;
+  let peerBytes = 0;
+  let acceptPeer;
+  let observeData;
+  const acceptedPeer = new Promise((resolve) => { acceptPeer = resolve; });
+  const firstData = new Promise((resolve) => { observeData = resolve; });
+  const peers = new Set();
+  const server = createServer((socket) => {
+    peers.add(socket);
+    socket.on("data", (chunk) => {
+      peerBytes += chunk.length;
+      observeData(Array.from(chunk));
+    });
+    acceptPeer(socket);
+  });
+  t.after(async () => {
+    for (const peer of peers) peer.destroy();
+    if (transport) await transport.close().catch(() => undefined);
+    if (server.listening) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  });
+
+  await new Promise((resolve, reject) => {
+    const failed = (error) => { server.off("listening", listening); reject(error); };
+    const listening = () => { server.off("error", failed); resolve(); };
+    server.once("error", failed);
+    server.once("listening", listening);
+    server.listen(0, "127.0.0.1");
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  transport = await connectTcp({ host: "127.0.0.1", port: address.port, maxQueuedBytes: 16 });
+  const peer = await acceptedPeer;
+  const peerClosed = new Promise((resolve) => peer.once("close", resolve));
+
+  let settledA = false;
+  const pendingA = transport.read().then((value) => { settledA = true; return value; });
+  await assert.rejects(transport.read(), (error) => {
+    assert.ok(error instanceof BoardVmError);
+    assert.equal(error.code, "RequestInFlight");
+    return true;
+  });
+  await assert.rejects(transport.write(new Uint16Array([0x4142])), (error) => {
+    assert.ok(error instanceof BoardVmError);
+    assert.equal(error.code, "InvalidField");
+    return true;
+  });
+  assert.equal(peerBytes, 0);
+  await transport.write(Uint8Array.of(0x5a));
+  assert.deepEqual(await firstData, [0x5a]);
+  assert.equal(peerBytes, 1);
+  assert.equal(settledA, false);
+
+  const closeA = transport.close();
+  const closeB = transport.close();
+  await Promise.all([closeA, closeB]);
+  assert.equal(await pendingA, null);
+  assert.equal(await transport.read(), null);
+  await assert.rejects(transport.write(Uint8Array.of(0x51)), (error) => {
+    assert.ok(error instanceof BoardVmError);
+    assert.equal(error.code, "SessionClosed");
+    return true;
+  });
+  await peerClosed;
+  assert.equal(peerBytes, 1);
+});
+
+test("TCP transport resolves a pending read with null on clean EOF", { timeout: 5000 }, async (t) => {
+  let transport;
+  let acceptPeer;
+  const acceptedPeer = new Promise((resolve) => { acceptPeer = resolve; });
+  const peers = new Set();
+  const server = createServer((socket) => {
+    peers.add(socket);
+    acceptPeer(socket);
+  });
+  t.after(async () => {
+    for (const peer of peers) peer.destroy();
+    if (transport) await transport.close().catch(() => undefined);
+    if (server.listening) {
+      await new Promise((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      });
+    }
+  });
+
+  await new Promise((resolve, reject) => {
+    const failed = (error) => { server.off("listening", listening); reject(error); };
+    const listening = () => { server.off("error", failed); resolve(); };
+    server.once("error", failed);
+    server.once("listening", listening);
+    server.listen(0, "127.0.0.1");
+  });
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  transport = await connectTcp({ host: "127.0.0.1", port: address.port, maxQueuedBytes: 16 });
+  const peer = await acceptedPeer;
+  const peerClosed = new Promise((resolve) => peer.once("close", resolve));
+  const pendingRead = transport.read();
+  peer.resume();
+  peer.end();
+  assert.equal(await pendingRead, null);
+  assert.equal(await transport.read(), null);
+  await transport.close();
+  await peerClosed;
+});
+test("TCP transport rejects a pending read when peer resets", { timeout: 5000 }, async (t) => {
+  let transport;
+  let resolveAcceptedPeer;
+  const acceptedPeer = new Promise((resolve) => { resolveAcceptedPeer = resolve; });
+  const peers = new Set();
+  const fixtureErrors = [];
+  const server = createServer((socket) => {
+    peers.add(socket);
+    socket.on("error", (error) => fixtureErrors.push(error));
+    resolveAcceptedPeer(socket);
+  });
+  t.after(async () => {
+    for (const peer of peers) peer.destroy();
+    const serverClosing = server.listening
+      ? new Promise((resolve, reject) => {
+        server.close((error) => error ? reject(error) : resolve());
+      })
+      : Promise.resolve();
+    const transportClosing = transport ? transport.close() : Promise.resolve();
+    await Promise.all([serverClosing, transportClosing]);
+    assert.deepEqual(fixtureErrors, []);
+  }, { timeout: 5000 });
+  await new Promise((resolve, reject) => {
+    server.once("error", reject);
+    server.listen(0, "127.0.0.1", () => {
+      server.off("error", reject);
+      resolve();
+    });
+  });
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  transport = await connectTcp({ host: "127.0.0.1", port: address.port });
+  const peer = await acceptedPeer;
+  const peerClosed = new Promise((resolve) => peer.once("close", resolve));
+  const pendingReadFailure = assert.rejects(transport.read(), (error) => {
+    assert.ok(error instanceof BoardVmError);
+    assert.equal(error.code, "TransportFailure");
+    assert.equal(error.message, "TCP transport failed");
+    return true;
+  });
+  peer.resetAndDestroy();
+  await Promise.all([pendingReadFailure, peerClosed]);
+  assert.deepEqual(fixtureErrors, []);
+  await assert.rejects(transport.read(), (error) => {
+    assert.ok(error instanceof BoardVmError);
+    assert.equal(error.code, "TransportFailure");
+    assert.equal(error.message, "TCP transport failed");
+    return true;
+  });
+});

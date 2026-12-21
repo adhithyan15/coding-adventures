@@ -1,0 +1,19 @@
+name: coding_adventures_formatdoc
+description: Dart lane of the Rust format-doc crate.
+version: 0.1.0
+publish_to: none
+
+environment:
+  sdk: ^3.12.0
+
+dependencies:
+  coding_adventures_test_bootstrap:
+    path: ../test-bootstrap
+  coding_adventures_pbt:
+    path: ../pbt
+
+dev_dependencies:
+  coding_adventures_fuzz:
+    path: ../fuzz
+  coverage: ^1.15.0
+  test: ^1.25.0

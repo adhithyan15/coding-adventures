@@ -1,0 +1,7 @@
+warrant corpus
+  assume platform:
+    none
+  assume environment:
+    none
+  claim reflexive:
+    forall n: Nat | n < 4. n == n

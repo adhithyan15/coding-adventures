@@ -68,8 +68,9 @@ fn table_to_assembler_agrees_except_for_the_pinned_findings() {
             }
         }
     }
-    // 193 defined rows: 182 reproduced exactly (193 - 8 aliases - 3 disagreements) by the assembler's own mnemonic.
-    assert_eq!(exact, 182);
+    // 193 defined rows: 183 reproduced exactly (193 - 8 aliases - 2 unreachable) by the assembler's own mnemonic.
+    // (`RET` is exact since I8-06a: it was a disagreement, F7 / #21761.)
+    assert_eq!(exact, 183);
     // ALIASES. Eight conditional-return mnemonics own 15 bytes (F9: `00 DDD 011` and `00 DDD 111`
     // use `DDD & 3`), and `HLT` owns two (F9). The assembler emits one byte per mnemonic, so
     // the other byte of each pair never comes out of it. Same instruction, so not a defect.
@@ -85,14 +86,12 @@ fn table_to_assembler_agrees_except_for_the_pinned_findings() {
     ]
     .into();
     assert_eq!(alias, want_alias);
-    // DISAGREEMENTS, pinned.
+    // UNREACHABLE, pinned.  (F7 / #21761 is fixed: `RET` assembles to 0x3F, the oracles'
+    // unconditional return, and is no longer a disagreement.)
     let want_differs: BTreeMap<u8, Result<u8, ()>> = [
-        // F7 / #21761: the assembler's `RET` is 0x03, which both oracles decode as RFC
-        // (return if carry CLEAR). The oracles' own unconditional return is 0x3F.
-        (0x3F, Ok(0x03)),
-        // F4 / #21760: the assembler accepts OUT ports 0..=23 only, but the two oracle OUT
-        // opcodes that decode to ports 25 and 29 (0x32, 0x3A) are outside that range, so the
-        // assembler cannot produce them (they write no latch in the oracles either).
+        // F4 / #21760: the assembler encodes only OUT ports 17 and 21, so the two oracle OUT
+        // opcodes that decode to ports 25 and 29 (0x32, 0x3A) cannot be produced (they write
+        // no latch in the oracles either).
         (0x32, Err(())),
         (0x3A, Err(())),
     ]
@@ -138,7 +137,9 @@ fn assembler_inputs() -> Vec<(String, String)> {
         add(format!("IN {p}"), format!("IN {p}"));
         add(format!("RST {p}"), format!("RST {p}"));
     }
-    for p in 0..24 {
+    // F4 / #21760 (fixed by I8-06a): only these two ports assemble; the rest are refused
+    // (checked in `assembler_to_table_...` below).
+    for p in [17, 21] {
         add(format!("OUT {p}"), format!("OUT {p}"));
     }
     v
@@ -163,8 +164,8 @@ fn assembler_to_table_agrees_except_for_the_pinned_findings() {
         }
     }
     // 64 MOV + 8 MVI + 16 INR/DCR + 64 ALU + 8 ALUI + 6 (rotates, HLT, RET) + 8 returns + 16 jumps/calls
-    // + 2 (JMP, CAL) + 8 IN + 8 RST + 24 OUT.
-    assert_eq!(total, 232);
+    // + 2 (JMP, CAL) + 8 IN + 8 RST + 2 OUT.
+    assert_eq!(total, 210);
 
     let mut by_class: BTreeMap<String, usize> = BTreeMap::new();
     for (src, b, _) in &mismatches {
@@ -186,12 +187,19 @@ fn assembler_to_table_agrees_except_for_the_pinned_findings() {
     assert_eq!(by_class.get("MOV -> HLT"), Some(&1));
     assert_eq!(by_class.get("MOV -> JMP"), Some(&1));
     assert_eq!(by_class.get("MOV -> CAL"), Some(&1));
-    // F4 / #21760: `OUT p` is the byte `p << 1`. Only p = 17 (0x22) and p = 21 (0x2A) are an OUT
-    // in the oracles; the other 22 become INR, DCR, rotates, returns, RST, MVI or an undefined byte.
+    // F4 / #21760 (fixed by I8-06a): `OUT p` is the byte `p << 1`, and only p = 17 (0x22) and
+    // p = 21 (0x2A) are an OUT in the oracles. The assembler now emits exactly those two and
+    // refuses every other port, instead of emitting INR, DCR, rotates, returns, RST, MVI or an
+    // undefined byte. Nothing in the assembler's inputs mismatches on OUT any more.
     let out_ok: Vec<u8> = (0..24u8)
         .filter(|p| table.row(p << 1).mnemonic == format!("OUT {p}"))
         .collect();
     assert_eq!(out_ok, vec![17, 21]);
+    for p in 0..=40usize {
+        let accepted = assemble(&format!("OUT {p}")).is_ok();
+        assert_eq!(accepted, p == 17 || p == 21, "OUT {p}");
+    }
+    // What the refused ports' bytes (`p << 1`) are in the oracle table: the reason for refusing.
     let out_to: Vec<(u8, String)> = (0..24u8)
         .map(|p| {
             let r = table.row(p << 1);
@@ -233,14 +241,15 @@ fn assembler_to_table_agrees_except_for_the_pinned_findings() {
     ];
     let want: Vec<(u8, String)> = want.into_iter().map(|(p, m)| (p, m.to_string())).collect();
     assert_eq!(out_to, want);
-    // F7 / #21761: the assembler's RET is 0x03, which is RFC.
-    assert!(mismatches.contains(&("RET".to_string(), 0x03, "RFC".to_string())));
-    // Nothing else disagrees: 27 MOV + 22 OUT + RET.
-    assert_eq!(mismatches.len(), 27 + 22 + 1);
+    // F7 / #21761 (fixed by I8-06a): the assembler's RET is 0x3F, the table's RET.
+    assert_eq!(first_byte("RET"), Ok(0x3F));
+    assert_eq!(table.row(0x3F).mnemonic, "RET");
+    // Nothing else disagrees: only the 27 MOV (F8).
+    assert_eq!(mismatches.len(), 27);
 }
 
 #[test]
-fn the_encoder_agrees_with_the_table_except_for_ret() {
+fn the_encoder_agrees_with_the_table() {
     use intel8008_encoder::{encode_cal, encode_jmp, encode_mvi_a, CAL, HLT, JMP, MVI_A, RET};
     let table: IsaTable = committed();
     // Each constant is a first byte; its table row must be that mnemonic and length.
@@ -249,6 +258,7 @@ fn the_encoder_agrees_with_the_table_except_for_ret() {
         (MVI_A, "MVI A", 2),
         (JMP, "JMP", 3),
         (CAL, "CAL", 3),
+        (RET, "RET", 1),
     ] {
         let r = table.row(byte);
         assert!(r.defined, "{byte:#04x}");
@@ -258,11 +268,11 @@ fn the_encoder_agrees_with_the_table_except_for_ret() {
             "{byte:#04x}"
         );
     }
-    // F7 / #21761: the encoder's `RET` constant is 0x07, which both oracles decode as RTC,
-    // "return if carry SET". The unconditional return of the oracles is 0x3F.
-    assert_eq!(RET, 0x07);
-    assert_eq!(table.row(RET).mnemonic, "RTC");
-    assert_eq!(table.row(0x3F).mnemonic, "RET");
+    // F7 / #21761 (fixed by I8-06a): the encoder's `RET` was 0x07, which both oracles decode as
+    // RTC, "return if carry SET". It is now 0x3F, the oracles' unconditional return, and the
+    // same byte the assembler emits.
+    assert_eq!(RET, 0x3F);
+    assert_eq!(first_byte("RET"), Ok(RET));
     // The immediates and the 14-bit target: operand bytes follow the table's length.
     assert_eq!(encode_mvi_a(0x2A), [0x3E, 0x2A]);
     assert_eq!(encode_jmp(0x1234), [JMP, 0x34, 0x12]);

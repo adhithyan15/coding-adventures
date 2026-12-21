@@ -1,0 +1,19 @@
+{
+  "schema": "warrant-assurance-profile-v1",
+  "name": "lighting2d-visibility",
+  "kind": "transform",
+  "rows": {
+    "326": {
+      "applicability": "excluded",
+      "reason": "no keys: the package takes and generates no key material; operands are bounded 2D grid coordinates, cell opacities, integer FOV/light radii, light intensities, and unkeyed FIPS 180-4 SHA-256 state digests"
+    },
+    "327": {
+      "applicability": "excluded",
+      "reason": "pure deterministic 2D visibility and lighting transform with SHA-256 state digest: package implements integer symmetric shadowcasting FOV, fog-of-war, and multi-source BFS tile lighting using FIPS 180-4 SHA-256 via coding_adventures_sha256, with no legacy hash, cipher, or MAC"
+    },
+    "407": {
+      "applicability": "excluded",
+      "reason": "bounded work per call: grid dimensions are capped at MAX_WIDTH/MAX_HEIGHT (256), total cells at MAX_CELLS (65536), FOV radius at MAX_FOV_RADIUS (64), light count at MAX_LIGHT_SOURCES (128), and light radius at MAX_LIGHT_RADIUS (32)"
+    }
+  }
+}

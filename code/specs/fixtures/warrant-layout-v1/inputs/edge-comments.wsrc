@@ -1,0 +1,5 @@
+-- leading
+warrant m v1 -- trailing
+  -- indented comment
+  model x = 1 --no space
+-

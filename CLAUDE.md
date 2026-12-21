@@ -84,6 +84,20 @@
     safety claim. Roll out gates incrementally without calling missing checks
     passed. See [Spec 13](code/specs/13-capability-security.md) and
     [VER00 §8](code/specs/VER00-verified-shipping-program.md).
+20. **No monkey patching, in any language** — Code never changes, at
+    runtime, a module, class, prototype, global, built-in or another
+    package's state that it did not define: no `X.prototype.y =` on an
+    imported class, no `vi.mock`/`mock.patch`/`monkeypatch`/`:meck`/
+    `mockStatic`, no glob or `CORE::GLOBAL::` overrides, no reopening core
+    classes, no `string.x =` in Lua, no tests flipping another module's
+    variables or the process environment, no preload injection. Inject the
+    collaborator through a parameter and pass a fake or an `fn()` spy;
+    make test-only choices options with production defaults; add a missing
+    matcher to the framework that owns it or write a standalone helper.
+    Owners freeze or seal what they export. `monkey_patch_policy.py`
+    enforces this with a shrink-only count ratchet: a fix lowers its entry
+    in the same change. See
+    [CI-S16](code/specs/CI-S16-no-monkey-patching.md).
 
 ## Workflow
 

@@ -1,0 +1,25 @@
+{
+  "$schema": "https://raw.githubusercontent.com/adhithyan15/coding-adventures/main/code/specs/schemas/required_capabilities.schema.json",
+  "version": 1,
+  "package": "python/medical-shorthand",
+  "capabilities": [
+    {"category":"fs","action":"read","target":"*","justification":"Application CLI reads caller-selected note/weights/bundle/reviews, code and prompts. Static profile is broad because argv supplies paths; core.py receives bytes only and Native binds two exact executable paths."},
+    {"category":"fs","action":"create","target":"*","justification":"Application creates caller-selected output roots with 0700 modes and exclusive 0600 files, plus replay scratch directories inside the selected parent."},
+    {"category":"fs","action":"write","target":"*","justification":"Application writes only selected output artifacts and advisory locks; no default output directory or overwrite of an existing record."},
+    {"category":"fs","action":"list","target":"*","justification":"Synthetic CLI lists cases inside the selected run for integrity checking and reviewed export."},
+    {"category":"fs","action":"delete","target":"*","justification":"TemporaryDirectory removes scratch directories created by this process, not completed bundles or user-selected existing data."},
+    {"category":"proc","action":"exec","target":"adj-lang-cli","justification":"Explicitly selected, hash-pinned local CPU reasoner produces results and explanations."},
+    {"category":"proc","action":"exec","target":"adj-verify","justification":"Explicitly selected, hash-pinned local verifier rechecks proofs and original source bytes."},
+    {"category":"proc","action":"exec","target":"*","justification":"Optional offline.py test harness executes exactly the argv-selected command after denying socket syscalls. It is a command wrapper, not part of core interpretation/replay."},
+    {"category":"ffi","action":"load","target":"llama_cpp","justification":"Optional local inference adapter loads the pinned installed runtime and explicitly selected weight bytes; replay never imports it."},
+    {"category":"ffi","action":"call","target":"llama_cpp","justification":"Runs bounded local generation/extraction with configured threads and optional local GPU offload."},
+    {"category":"ffi","action":"load","target":"libseccomp.so.2","justification":"Optional Linux-only offline test harness loads the local syscall filter library."},
+    {"category":"ffi","action":"call","target":"libseccomp.so.2","justification":"Offline test installs network-denying rules and fails when enforcement cannot be installed."},
+    {"category":"thread","action":"spawn","target":"local-model-workers","justification":"Native inference uses the explicitly configured local CPU workers."},
+    {"category":"rand","action":"read","target":"*","justification":"Host temporary directory allocation uses random names; case specification generation is deterministic hashing."},
+    {"category":"time","action":"read","target":"*","justification":"Subprocess timeout uses host time; clock values do not enter replay outputs."},
+    {"category":"env","action":"read","target":"TMPDIR","justification":"Python tempfile may inspect the caller's temporary-directory setting before using the explicitly selected scratch parent."},
+    {"category":"stdout","action":"write","target":"*","justification":"Application emits summaries and diagnostics; sources and raw completions stay in selected local records."}
+  ],
+  "justification": "Experimental CLI/application adapter profile, not a grant to the pure core. Dynamic input/output path profiles are necessarily broad and documented for review; exact runtime binding, private files and digest checks do not constitute OS filesystem confinement. Generated Python capability interfaces and complete transitive native-effect analysis remain gaps. No network capability is requested."
+}

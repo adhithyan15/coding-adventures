@@ -1,8 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it } from "@coding-adventures/test-bootstrap";
 import {
   ADD,
   DIV,
-  IRNode,
+  type IRNode,
   MUL,
   NEG,
   POW,

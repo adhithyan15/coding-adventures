@@ -1,0 +1,3 @@
+-- A model file in `profile hardware`: not an algorithm-profile model module.
+warrant logic_gates_model v1 profile hardware
+  model nand_gate(a: Int, b: Int) -> Int = a

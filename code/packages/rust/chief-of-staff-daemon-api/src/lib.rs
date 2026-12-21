@@ -1197,6 +1197,7 @@ fn parse_level_one_model(
     };
     let temperature = match field(fields, "temperature") {
         Some(JsonValue::Number(JsonNumber::Integer(value))) => *value as f32,
+        Some(JsonValue::Number(JsonNumber::UInteger(value))) => *value as f32,
         Some(JsonValue::Number(JsonNumber::Float(value))) => *value as f32,
         _ => return Err(PublicError::InvalidParams),
     };

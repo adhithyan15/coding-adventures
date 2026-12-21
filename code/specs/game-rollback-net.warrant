@@ -1,0 +1,198 @@
+-- GBL-052 / ITEM-34 -- Game Rollback Net: Bounded Rollback & Input-Prediction State Machine
+-- and GRB1 Desync Checksum Codec (`game-rollback-net`).
+--
+-- Warrant document for game-rollback-net (VER04j and VER04m: state=explicit).
+-- Formal verification contract for player count bounds (1..=4), rollback window bounds (1..=16),
+-- input delay bounds (0..=8), snapshot state bounds (1..=65_536), per-tick resimulation bounds
+-- (1..=max_rollback_frames, CWE-400 / CWE-835), receive tick window checks (CWE-190 / CWE-400),
+-- player mask bounds (1..=15), and GRB1 packet wire size (79 bytes).
+
+warrant game_rollback_net v1
+  error RollbackError = InvalidPlayerCount | InvalidRollbackWindow | InvalidInputDelay | InvalidStateSize | InvalidResimLimit | InvalidPlayer | InvalidPlayerMask | InvalidAxisValue | FrameTooOld | FrameTooFarAhead | ConflictingConfirmedInput | TickOverflow | PendingRollback | MissingCheckpoint | StateTooLarge | BufferTooSmall | InvalidMagic | UnsupportedVersion | TruncatedPacket | TrailingBytes | ChecksumMismatch | DesyncDetected | ReplayCheckpointError
+
+  model Unit = Bool
+
+  -- Player count bounded to 1..=MAX_PLAYERS (4) (CWE-20 / CWE-400).
+  model valid_player_count(player_count: Nat) -> Result<Unit, RollbackError> = if player_count >= 1 and player_count <= 4 then Ok(true) else Err(RollbackError.InvalidPlayerCount)
+
+  -- Rollback window bounded to 1..=MAX_ROLLBACK_WINDOW (16) (CWE-400).
+  model valid_rollback_window(max_rollback_frames: Nat) -> Result<Unit, RollbackError> = if max_rollback_frames >= 1 and max_rollback_frames <= 16 then Ok(true) else Err(RollbackError.InvalidRollbackWindow)
+
+  -- Input delay bounded to 0..=MAX_INPUT_DELAY (8) (CWE-20 / CWE-400).
+  model valid_input_delay(input_delay_frames: Nat) -> Result<Unit, RollbackError> = if input_delay_frames <= 8 then Ok(true) else Err(RollbackError.InvalidInputDelay)
+
+  -- Snapshot buffer size bounded to 1..=MAX_STATE_BYTES (65_536) (CWE-400).
+  model valid_state_size(max_state_bytes: Nat) -> Result<Unit, RollbackError> = if max_state_bytes >= 1 and max_state_bytes <= 65536 then Ok(true) else Err(RollbackError.InvalidStateSize)
+
+  -- Per-tick resimulation limit bounded to 1..=max_rollback_frames (CWE-400 / CWE-835 anti-amplification).
+  model valid_resim_limit(max_resim_steps: Nat, max_rollback_frames: Nat) -> Result<Unit, RollbackError> = if max_rollback_frames == 0 or max_rollback_frames > 16 then Err(RollbackError.InvalidRollbackWindow) else if max_resim_steps == 0 or max_resim_steps > max_rollback_frames then Err(RollbackError.InvalidResimLimit) else Ok(true)
+
+  -- Remote tick acceptance window: [saturating_sub(current_tick, max_rollback_frames), current_tick + max_rollback_frames + MAX_FUTURE_SLACK (16)].
+  model valid_receive_tick(tick: Nat, current_tick: Nat, max_rollback_frames: Nat) -> Result<Unit, RollbackError> = if max_rollback_frames == 0 or max_rollback_frames > 16 then Err(RollbackError.InvalidRollbackWindow) else if current_tick >= max_rollback_frames and tick < current_tick - max_rollback_frames then Err(RollbackError.FrameTooOld) else if tick > current_tick + max_rollback_frames + 16 then Err(RollbackError.FrameTooFarAhead) else Ok(true)
+
+  -- GRB1 player bitmask covers 1..=4 players (bits 0..3, non-zero: 1..=15).
+  model valid_player_mask(player_mask: Nat) -> Result<Unit, RollbackError> = if player_mask >= 1 and player_mask <= 15 then Ok(true) else Err(RollbackError.InvalidPlayerMask)
+
+  -- GRB1 sync checksum packet is fixed at 79 bytes (4B magic + 2B ver + 8B tick + 1B mask + 32B state SHA-256 + 32B packet SHA-256).
+  model valid_sync_packet_len(byte_len: Nat) -> Result<Unit, RollbackError> = if byte_len < 79 then Err(RollbackError.TruncatedPacket) else if byte_len > 79 then Err(RollbackError.TrailingBytes) else Ok(true)
+
+  op validate_player_count(player_count: Nat) -> Result<Unit, RollbackError>
+  op validate_rollback_window(max_rollback_frames: Nat) -> Result<Unit, RollbackError>
+  op validate_input_delay(input_delay_frames: Nat) -> Result<Unit, RollbackError>
+  op validate_state_size(max_state_bytes: Nat) -> Result<Unit, RollbackError>
+  op validate_resim_limit(max_resim_steps: Nat, max_rollback_frames: Nat) -> Result<Unit, RollbackError>
+  op validate_receive_tick(tick: Nat, current_tick: Nat, max_rollback_frames: Nat) -> Result<Unit, RollbackError>
+  op validate_player_mask(player_mask: Nat) -> Result<Unit, RollbackError>
+  op validate_sync_packet_len(byte_len: Nat) -> Result<Unit, RollbackError>
+
+  assume platform:
+    none
+  assume environment:
+    none
+
+  labels validate_player_count:
+    player_count public
+  labels validate_rollback_window:
+    max_rollback_frames public
+  labels validate_input_delay:
+    input_delay_frames public
+  labels validate_state_size:
+    max_state_bytes public
+  labels validate_resim_limit:
+    max_resim_steps public
+    max_rollback_frames public
+  labels validate_receive_tick:
+    tick public
+    current_tick public
+    max_rollback_frames public
+  labels validate_player_mask:
+    player_mask public
+  labels validate_sync_packet_len:
+    byte_len public
+
+  input validate_player_count.player_count:
+    hostile
+    ensures no_panic, terminates
+  input validate_rollback_window.max_rollback_frames:
+    hostile
+    ensures no_panic, terminates
+  input validate_input_delay.input_delay_frames:
+    hostile
+    ensures no_panic, terminates
+  input validate_state_size.max_state_bytes:
+    hostile
+    ensures no_panic, terminates
+  input validate_resim_limit.max_resim_steps:
+    hostile
+    ensures no_panic, terminates
+  input validate_resim_limit.max_rollback_frames:
+    hostile
+    ensures no_panic, terminates
+  input validate_receive_tick.tick:
+    hostile
+    ensures no_panic, terminates
+  input validate_receive_tick.current_tick:
+    hostile
+    ensures no_panic, terminates
+  input validate_receive_tick.max_rollback_frames:
+    hostile
+    ensures no_panic, terminates
+  input validate_player_mask.player_mask:
+    hostile
+    ensures no_panic, terminates
+  input validate_sync_packet_len.byte_len:
+    hostile
+    ensures no_panic, terminates
+
+  bound validate_player_count:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_rollback_window:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_input_delay:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_state_size:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_resim_limit:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_receive_tick:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_player_mask:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+  bound validate_sync_packet_len:
+    steps <= 32
+    heap <= 0
+    depth <= 4
+
+  example player_count_min:
+    validate_player_count(1) == Ok(true)
+  example player_count_max:
+    validate_player_count(4) == Ok(true)
+  example player_count_zero:
+    validate_player_count(0) == Err(RollbackError.InvalidPlayerCount)
+  example player_count_over:
+    validate_player_count(5) == Err(RollbackError.InvalidPlayerCount)
+  example rollback_window_max:
+    validate_rollback_window(16) == Ok(true)
+  example rollback_window_over:
+    validate_rollback_window(17) == Err(RollbackError.InvalidRollbackWindow)
+  example input_delay_zero:
+    validate_input_delay(0) == Ok(true)
+  example input_delay_max:
+    validate_input_delay(8) == Ok(true)
+  example input_delay_over:
+    validate_input_delay(9) == Err(RollbackError.InvalidInputDelay)
+  example state_size_max:
+    validate_state_size(65536) == Ok(true)
+  example state_size_over:
+    validate_state_size(65537) == Err(RollbackError.InvalidStateSize)
+  example resim_limit_ok:
+    validate_resim_limit(8, 16) == Ok(true)
+  example resim_limit_exceeds_window:
+    validate_resim_limit(9, 8) == Err(RollbackError.InvalidResimLimit)
+  example receive_tick_underflow_near_zero:
+    validate_receive_tick(0, 5, 16) == Ok(true)
+  example receive_tick_too_old:
+    validate_receive_tick(3, 20, 16) == Err(RollbackError.FrameTooOld)
+  example receive_tick_too_far_ahead:
+    validate_receive_tick(53, 20, 16) == Err(RollbackError.FrameTooFarAhead)
+  example player_mask_max:
+    validate_player_mask(15) == Ok(true)
+  example player_mask_zero:
+    validate_player_mask(0) == Err(RollbackError.InvalidPlayerMask)
+  example sync_packet_exact:
+    validate_sync_packet_len(79) == Ok(true)
+  example sync_packet_short:
+    validate_sync_packet_len(78) == Err(RollbackError.TruncatedPacket)
+  example sync_packet_trailing:
+    validate_sync_packet_len(80) == Err(RollbackError.TrailingBytes)
+
+  claim validate_player_count_matches_model:
+    forall p: Nat. validate_player_count(p) == valid_player_count(p)
+  claim validate_rollback_window_matches_model:
+    forall w: Nat. validate_rollback_window(w) == valid_rollback_window(w)
+  claim validate_input_delay_matches_model:
+    forall d: Nat. validate_input_delay(d) == valid_input_delay(d)
+  claim validate_state_size_matches_model:
+    forall s: Nat. validate_state_size(s) == valid_state_size(s)
+  claim validate_resim_limit_matches_model:
+    forall r: Nat, w: Nat. validate_resim_limit(r, w) == valid_resim_limit(r, w)
+  claim validate_receive_tick_matches_model:
+    forall t: Nat, c: Nat, w: Nat. validate_receive_tick(t, c, w) == valid_receive_tick(t, c, w)
+  claim validate_player_mask_matches_model:
+    forall m: Nat. validate_player_mask(m) == valid_player_mask(m)
+  claim validate_sync_packet_len_matches_model:
+    forall n: Nat. validate_sync_packet_len(n) == valid_sync_packet_len(n)
