@@ -16,6 +16,14 @@ ENV.update({"GOWORK": "off", "GOTOOLCHAIN": "local", "GOPROXY": "off", "GOFLAGS"
 
 MUTATIONS = [
     {
+        "name": "retain-failed-open-close-refusal",
+        "file": "store.go",
+        "old": "receipt.CloseAttempted = true\n\t\t\treceipt.CloseError = file.Close()\n\t\t}\n\t\treturn nil, receipt, err",
+        "new": "receipt.CloseAttempted = true\n\t\t\t_ = file.Close()\n\t\t}\n\t\treturn nil, receipt, err",
+        "test": "TestOpenWithReceiptRetainsEveryFailedAdmissionClose",
+        "witness": "receipt=",
+    },
+    {
         "name": "never-remove-unknown-create-outcome",
         "file": "store.go",
         "old": "if record.state == runUnknown {\n\t\treturn ErrNotOwned",
