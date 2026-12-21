@@ -125,6 +125,9 @@ func (scenario *createReceiptScenario) lifecycle() lockedCreateLifecycle {
 		},
 		openBootstrap: func(*os.Root) (createBootstrapDirectory, error) {
 			scenario.events = append(scenario.events, "bootstrap.open")
+			if scenario.bootstrapErr != nil {
+				return nil, scenario.bootstrapErr
+			}
 			return scenario.bootstrap, scenario.bootstrapErr
 		},
 		publish: func(createBootstrapDirectory, int, uint32) (storageleveldbbootstrappublish.Receipt, error) {
@@ -137,6 +140,9 @@ func (scenario *createReceiptScenario) lifecycle() lockedCreateLifecycle {
 		},
 		openRoot: func(*os.Root, storageleveldbdirectoryrecovery.Limits) (DB, storageleveldbwaltailrestore.Receipt, error) {
 			scenario.events = append(scenario.events, "root.open")
+			if scenario.openErr != nil {
+				return DB{}, scenario.recovery, scenario.openErr
+			}
 			return DB{state: &state{}}, scenario.recovery, scenario.openErr
 		},
 		openFlushRoot: func(*os.Root) (*os.Root, error) {
