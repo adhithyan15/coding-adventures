@@ -368,3 +368,40 @@ Thirty existing projection/pin/fixture outputs are regenerated, including the
 current source-collection fixture after its fourteen owned candidate additions
 and nine expected registry files. These current measurements supersede the
 historical515/545 counts while retaining every current upstream scope.
+
+
+## Main delivery after actual guard and archive-budget merges
+
+Guard-format PR #22308 is actually merged at
+431480563f154f0488e8ea9a707e2dd13132a57d, after archive-budget PR #22301 at
+9d951f65437b545dacb890acb03e4cd35016414a. This delivery normally merges that
+actual main into reviewed c4d5cb04ec75d7f7a7edc298642285a34835558d, producing
+1013a3f10ceafa74ceec3b2187493098324d32e1. Preserve this document's entire
+370-line reviewed prefix as historical preparation evidence; its statements
+that those PRs were open describe that earlier checkpoint, not current status.
+
+All fifty-six reviewed own paths retain their exact modes and blobs at this
+integration, including all thirty derived outputs and the nine-input registry
+row. Keep all newer actual-main paths and its entire shrink-only policy ledger,
+including the archive-budget reduction and other upstream removals. The actual
+unchanged sync-boundary dispatcher confirms the integrated inputs are in sync.
+Use its existing versioned semantic digest function; formatted JSON file bytes
+are a different observation. This is delivery of the existing reviewed behavior,
+so preserve its original genuine expected-red evidence without manufacturing a
+new failure for an unchanged API.
+
+Before pushing, freshly run the fixed trusted TypeScript registry fixture and
+library controls, focused Go selector/internal-contract checks and vet, selected
+pure metadata Python fixtures, scoped policy, Ruff and complete documentation
+checks. Independently review the exact final head. Build the committed Go tool
+with explicit child-only linked Git/worktree binding and verify its embedded
+full revision and unmodified source before metadata-only exports. Retain each
+export schema's own invariants; do not dispatch package BUILD commands.
+
+Keep the two-PR limit and interrupt delivery for actual merges, failures or
+conflicts. Archive final and original reviewed shelves after a twice-observed
+actual merge with native required gates, preserve every owned output, and remove
+only the clean owned worktree. No Q execution/capture, native SDK, candidate,
+container, registry, signing, key or approval action is authorized. Source and
+fixture evidence still does not qualify origin, effects, confinement, consumers,
+Warrant, F8/F13 or any package release.
