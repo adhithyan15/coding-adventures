@@ -4,7 +4,7 @@ DESIGN ONLY #22111 under #22109/#21985/#21158. Baseline
 6f8a9430d4771aa56e05146cd5fd87b656a72727. Commit before companion docs or any
 future code. Current #22104/#22107 failures/conflicts/actual merges and two-PR
 limit interrupt local work. No production API, provider, native profile or
-policy allowance changes occur here. Qualified archive-host backend: NONE.
+policy allowance changes occur here. No additional archive-host qualification is established.
 
 ## 1. Existing source and reuse boundaries
 

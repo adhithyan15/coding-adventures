@@ -41,3 +41,13 @@ ruff check code/scripts/release_gate.py code/scripts/tests/test_release_gate.py 
 ```
 
 The archive regression suite is also registered through a portfolio-check shard.
+
+[VER35ew](../specs/VER35ew-owned-archive-input-seams.md) is a DESIGN-ONLY
+follow-up for the remaining three host fault controls: explicit owned pinned
+input leases, borrowed read/metadata views and private wrapper construction. It
+changes no production API/limit/policy or supported host and supplies no new
+backend. Preserve pin-before-readable-open, exact descriptor identity, owner
+cleanup and trusted procfs/staging assumptions. CAS02 storage profiles do not
+replace the stricter input pin. Actual interface/lifecycle/error contracts and
+meaningful owned failures must be committed/reviewed before implementation;
+generated Python host-interface enforcement remains an explicit migration gap.
