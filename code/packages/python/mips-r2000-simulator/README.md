@@ -65,7 +65,8 @@ J-type:  [op:6][target26:26]
 ## Development
 
 ```bash
-uv venv .venv --quiet --no-project
-uv pip install --python .venv -e ../simulator-protocol -e .[dev] --quiet
-.venv/bin/python -m pytest
+# Run from the package directory.  The test suite runs on the zero-dependency
+# coding_adventures_test_bootstrap TAP harness; add
+# `--seed N` to replay a specific shuffle order.
+PYTHONPATH="src:../test-bootstrap/src:../simulator-protocol/src" python3 tests/run_tests.py
 ```

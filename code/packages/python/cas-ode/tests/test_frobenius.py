@@ -17,6 +17,7 @@ from __future__ import annotations
 
 from fractions import Fraction
 
+from coding_adventures_test_bootstrap import Suite, register_namespace, run_main
 from symbolic_ir import (
     ADD,
     EQUAL,
@@ -381,3 +382,14 @@ def test_dispatcher_routes_to_frobenius_for_non_named_ode():
 
     walk(result)
     assert found_half_pow[0], "Result did not contain x^(1/2)"
+
+
+def register_tests(suite: Suite) -> None:
+    """Register all frobenius tests into ``suite``."""
+    register_namespace(suite, "frobenius", globals())
+
+
+if __name__ == "__main__":
+    _suite = Suite()
+    register_tests(_suite)
+    raise SystemExit(run_main(_suite))
