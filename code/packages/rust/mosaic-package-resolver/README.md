@@ -81,6 +81,7 @@ assert!(resolver.resolve("Definitely-Not-A-Real-Tag").is_none());
 | `VersionMismatch`              | dependency's `[package].version` fails the declared requirement |
 | `DuplicateExport`              | two dependencies export the same component name     |
 | `Io`                           | filesystem read error                                |
+| `BudgetExceeded`               | the composed tree would exceed its `ResolveBudget` (see below) |
 
 Unknown-tag-at-resolve-time is **not** an error — `resolve()` returns
 `None` and lets the *compiler* decide what to do (typically: emit a
@@ -233,6 +234,57 @@ version was never checked, and the build tool, which takes its edges from
 - `every_repository_layout_binds_every_required_slot` resolves every
   exported layout in the repository with its own manifest as the
   consumer, so an undeclared reference fails this crate's tests.
+
+## Composition budget (#22272)
+
+Inlining `pkg::P::C` call sites multiplies. A chain of packages that each
+nest 40 deep composes 8,000 levels. A diamond (each component mounting the
+next one twice) doubles the tree at every package. Before the budget, a
+small, valid-looking package set:
+- aborted the process on stack overflow (a 201-package chain), or
+- exhausted memory (a 30-level diamond).
+
+`ResolveBudget` caps what one resolution may build (UI34 §5.1.1):
+
+| limit            | default | what it counts                                   | real apps today |
+|------------------|---------|--------------------------------------------------|-----------------|
+| `max_depth`      | 64      | nesting depth of the *composed* tree             | 20              |
+| `max_nodes`      | 100,000 | nodes the composed tree would hold               | 435             |
+| `max_components` | 1,024   | distinct `pkg::P::C` mounted, each counted once  | —               |
+
+Going over a limit returns `LayoutResolveError::BudgetExceeded`. The error
+names the limit, its value and the mount chain that reached it, for
+example:
+`pkg::A::C0 > pkg::A::C1 > … 184 more … > pkg::A::C199`.
+The chain is capped at 16 entries, so the message stays bounded however
+deep the attack goes. The check stops before building anything over the
+limit, so neither memory nor stack is spent on a tree that will be refused.
+
+```rust
+use mosaic_package_resolver::{LayoutPackageResolver, ResolveBudget};
+
+let resolver = LayoutPackageResolver::new(search_paths)
+    .with_budget(ResolveBudget { max_depth: 32, ..ResolveBudget::DEFAULT });
+```
+
+Why 64: the composed tree is handed to the backends, which recurse over
+it. On a 1 MB stack (the Windows main thread, debug build):
+- the HTML emitter overflowed between depth 96 and 128;
+- the resolver now spends about 1.2 KB per level.
+
+`mosaic-emit-html`'s `tests/resolver_depth_contract.rs` emits a tree at
+exactly `DEFAULT.max_depth` on a 1 MB thread, so a default that outgrows a
+backend fails there. Each backend's own bound is tracked in #22326.
+
+`tests/budget.rs` checks each limit:
+- at its exact boundary (`max` passes, `max + 1` fails);
+- against the issue's chain and diamond;
+- on a 1 MB thread;
+- with 200 random package graphs checked against an independent model of
+  depth and node count.
+
+Seven mutants of the checks (off-by-one, missing guard, depth not
+threaded) are all killed.
 
 ## Kernel set
 
