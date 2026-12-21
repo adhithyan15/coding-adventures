@@ -7,7 +7,20 @@ and positive/negative pilot artifacts. It does not establish frontier-level
 medical accuracy, clinical validity, or dependency-indexed cross-case correction
 locality.
 
-## First task
+## Current engineering milestone: finish bounded MYCIN
+
+The current priority is the reproducible
+[MYCIN consultation](mycin_session/README.md): meningitis and bloodstream
+source-identification assets, a compact byte reader, typed CPU follow-up,
+candidate coverage constraints and immutable replay. This precedes wider
+specialty extraction. Its assistant-synthetic holdout and fixed development
+controls are engineering evidence, not the confirmatory medical study below.
+In particular, no frontier clinical comparison or physician-adjudicated
+real-text accuracy has yet been established. Clinical LR calibration and dose
+validation are not claimed. Review exact draft clauses and source populations
+before designing a medical accuracy study around them.
+
+## Proposed first confirmatory clinical task
 
 **Medication contraindication and dose-constraint screening for a small adult
 antibiotic formulary.** Given a short, messy chart and a proposed medication /

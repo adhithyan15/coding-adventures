@@ -24,6 +24,30 @@ class MemoryStore:
 
 
 class EngineTests(unittest.TestCase):
+    def test_meningitis_doses_and_unmapped_organisms(self):
+        source = app.source_adapter(Path(__file__).parents[2] / "mycin-2026")
+        store = MemoryStore()
+        registry = knowledge.capture(source, store.put)
+        draft = json.loads(source("treatment/antibiotics/formulary.json"))
+        root = json.loads(source("treatment/antibiotics/cas/registry.json"))["root"]
+        form = knowledge.prepare_formulary(draft, json.loads(source(f"treatment/antibiotics/cas/objects/{root}.json")))
+        self.assertNotIn("s_pneumoniae_resistant", form["drugs"]["vancomycin"]["covers"])
+        profile = {"age_band": "adult", "exclusions_complete": True, "exclusions": [], "risks_complete": True,
+                   "risks": [], "resistance_complete": True, "resistance": []}
+        observed = []
+        def run(name, program, verified):
+            observed.append(program)
+            organism = "bacterial_meningitis" if "meningitis" in name else "s_pneumoniae"
+            return {"ranked": [{"hypothesis": organism, "normalized_share": 1, "posterior": .9,
+                                 "proof": [{"kind": "contribution"}]}], "program_sha256": core.digest(program),
+                    "check": {"outcome": "unsat" if name == "dose_vancomycin" else "sat_real"},
+                    "optimize": {"outcome": "infeasible", "assignments": []}}
+        config = {"domain": "meningitis", "formulary": "f" * 64, "profile": "e" * 64}
+        report = engine.consultation(config, [event("fever", "obs_fever_present")], registry, CATALOG, form, profile, run, store.put)
+        self.assertEqual(report["therapy"]["status"], "infeasible")
+        self.assertEqual(report["therapy"]["dose_feasibility"]["vancomycin"]["status"], "unsat")
+        self.assertIn(b"constrain x_vancomycin <= 0", observed[-1])
+
     def test_bounded_assets_and_native_only_orchestration(self):
         source = app.source_adapter(Path(__file__).parents[2] / "mycin-2026")
         store = MemoryStore()

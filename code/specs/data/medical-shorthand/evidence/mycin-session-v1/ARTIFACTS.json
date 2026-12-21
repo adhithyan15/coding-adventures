@@ -1,0 +1,197 @@
+{
+  "files": {
+    "README.md": {
+      "bytes": 6929,
+      "sha256": "f27c87e8c36567dfadc481a0d4310488193adccf382791da3be4ed80711df8d0"
+    },
+    "consultations.zip": {
+      "bytes": 9454643,
+      "sha256": "5b235d88f937744a07f04231ca689dad34f926e1a88c9ea4b6837909f3c4b1d7"
+    },
+    "corpus-generation-source/mycin_session/build_catalog.py": {
+      "bytes": 5410,
+      "sha256": "529f04b090647a3391e657409f5fb30b151b87b4b4294ccb9f718e80d77520a7"
+    },
+    "corpus-generation-source/mycin_session/catalog.json": {
+      "bytes": 23378,
+      "sha256": "34032db9926d960f43c20a87e04c0857603459582bc8a8fb6e69b55ac6e68c95"
+    },
+    "corpus-generation-source/mycin_session/data.py": {
+      "bytes": 3368,
+      "sha256": "d39e3d41b1ba13b84ac2587b2e8b3a914979f20c78c7479c33bbe6aeb89ddcc0"
+    },
+    "corpus-generation-source/mycin_session/domain.py": {
+      "bytes": 7312,
+      "sha256": "a4f6cd6e52e615375f2d3b7d4153ce24c66a5d6c222b48024b5722fbf27012ae"
+    },
+    "corpus-manifest.json": {
+      "bytes": 3222,
+      "sha256": "31765a3a2de2f4da9d8a958fbc7aa74ae53150981b1d3a22f819cd0b5787155b"
+    },
+    "dev-sample.jsonl": {
+      "bytes": 22715,
+      "sha256": "983988cf052cdc0bc30fa4ff43a06d02185fab6d4c37b9425f8db391328b6a44"
+    },
+    "evaluation/alias-table.json": {
+      "bytes": 12157,
+      "sha256": "538715ec9b04f82318dc166a17bfacd6c077415fed69234d77e4f783aeab1eab"
+    },
+    "evaluation/predictions.json": {
+      "bytes": 1015504,
+      "sha256": "3b03c51435d0694df100888ae45848b7d9bcc8aafc8bbdc7c627c32ec1b762a9"
+    },
+    "evaluation/report.json": {
+      "bytes": 2444,
+      "sha256": "1a66227417c1a274e1393b7969e876b8428ab84df03b0dbbc172c6734995d109"
+    },
+    "frozen-runtime.zip": {
+      "bytes": 133612,
+      "sha256": "3622e14c5538d62774c328893ea56a981b6d369d299e25d499e980858bb68198"
+    },
+    "initial-development-predictions.json": {
+      "bytes": 11002,
+      "sha256": "7d4406efd3b7126ecc153e0d0dd9ec4feefa47e8acfc87f0e11270681a84cad5"
+    },
+    "reader/manifest.json": {
+      "bytes": 12093,
+      "sha256": "b4ea1b6ce2058258f414a355028c75c08d0f5fb114dde2a444f851f43ec8c65e"
+    },
+    "reader/weights.npz": {
+      "bytes": 944596,
+      "sha256": "5b858c35340f7d1b8f05bade588732efd964861836a2686217bfa986abd7bc91"
+    },
+    "selected-traces/bacteremia-report.json": {
+      "bytes": 23612,
+      "sha256": "c279a35bc288795e289bf30cb6c252af6533c37fe149ae16016ef759542a9a54"
+    },
+    "selected-traces/baseline-report.json": {
+      "bytes": 64508,
+      "sha256": "3caa575d9bce324e84d3dda24c450781410fd70b836fff6b2cda8e33843c9df8"
+    },
+    "selected-traces/conflict-report.json": {
+      "bytes": 31902,
+      "sha256": "e73419a638dcae345ab82f1f58df6363637e962e747cbf788071ffa156819a09"
+    },
+    "selected-traces/corrected-report.json": {
+      "bytes": 32645,
+      "sha256": "fc16a7f1ae23a76fb98a2fb5c40a0ec54f152a0d9498933176a1536edb46fcd0"
+    },
+    "selected-traces/coverage.adj": {
+      "bytes": 710,
+      "sha256": "3eb4aa1a36505949b3d6f80811cfbf7dd892147be9b7ba9522a7bb309b64d204"
+    },
+    "selected-traces/coverage.result.json": {
+      "bytes": 570,
+      "sha256": "7e0077b92e0e3b51983c27f044a8e32d224400bd69878da4bce7323e82f7d05f"
+    },
+    "selected-traces/dependency-report.json": {
+      "bytes": 38557,
+      "sha256": "7c21974b4272b6ba6f0b3a221a311f5252fb8e25fbfd522d68c789ac80eb2328"
+    },
+    "selected-traces/dose_vancomycin.adj": {
+      "bytes": 112,
+      "sha256": "26c7db79261f3f3a6eed93f25eae129f1df1432d0808be7a7b2081a339dcf477"
+    },
+    "selected-traces/dose_vancomycin.result.json": {
+      "bytes": 225,
+      "sha256": "745aa2dca6d14134258a5115ae83526959ba1f0a6f0fae5298ecba33983b6648"
+    },
+    "selected-traces/meningitis-report.json": {
+      "bytes": 60095,
+      "sha256": "6081f796606c419af0312f0e7f797bc124b7272e2967705d73ec292d4c7201a7"
+    },
+    "selected-traces/meningitis.adj": {
+      "bytes": 3216,
+      "sha256": "1530e12e93f4dbb4a73109edb95db1a74fcd498e9812e1ef1316f11dedeb8397"
+    },
+    "selected-traces/meningitis.explanation.txt": {
+      "bytes": 2682,
+      "sha256": "db2247d748e5dcf8abba0224b49afb43e863f57a33799551108657885932328b"
+    },
+    "selected-traces/meningitis.result.json": {
+      "bytes": 8269,
+      "sha256": "7b0c09e53ebeffdf1ecd4d0cfd9298700f3875ec7c60287d5563615bfd309579"
+    },
+    "selected-traces/meningitis.verification.json": {
+      "bytes": 2816,
+      "sha256": "7217dfe64fb668df171fe828408c438f5aeef175eeb4bd63522604901a04a2db"
+    },
+    "selected-traces/organisms.adj": {
+      "bytes": 3232,
+      "sha256": "74c0a8b9d964f884485695a02504370b29fdd535069abe1358dd879b69c7da37"
+    },
+    "selected-traces/organisms.explanation.txt": {
+      "bytes": 4178,
+      "sha256": "e602e875e52db9b2d23ef29b48d21b3fb0b1c235e4ca493e5af47d3e24f1f42e"
+    },
+    "selected-traces/organisms.result.json": {
+      "bytes": 10675,
+      "sha256": "688a04aff55d4374efcf698f955e71528b8dbf9435ac32e3bec0e1c857980b27"
+    },
+    "selected-traces/organisms.verification.json": {
+      "bytes": 4086,
+      "sha256": "18c61110de5d0dfb74b307c6446aeff9dc68ac7be5a3dba4d096f908d711583e"
+    },
+    "selected-traces/revised-report.json": {
+      "bytes": 38619,
+      "sha256": "537d4a793d32bc700153bd5f0527b0990bf0ac82081abc0e181b6a6fd5218a42"
+    },
+    "selected-traces/scope-report.json": {
+      "bytes": 34512,
+      "sha256": "3904da86a0f7f85a8f3d72d75ab29d58b0d570568af727b23875d2e84d23f989"
+    },
+    "selected-traces/unavailable-report.json": {
+      "bytes": 59391,
+      "sha256": "32d34970ce13a488bbe20e8fc7c5c811f8554479e3db5caaabc9d2c228483de4"
+    },
+    "summary.json": {
+      "bytes": 3218,
+      "sha256": "3269fe04e9744746242f7615e1befbaff7a1b24924d5409051c185058ca3f69c"
+    },
+    "superseded-draft-probe/README.md": {
+      "bytes": 359,
+      "sha256": "aff142eed1020385b3eb575448379c416116c303e6d96f4ce9a4a7e53f6222ec"
+    },
+    "superseded-draft-probe/coverage.adj": {
+      "bytes": 742,
+      "sha256": "90c42a8e7c75b1f120c96aaa2eee0071b1896a51d277f6bd2a9e9aea12b2e6b9"
+    },
+    "superseded-draft-probe/coverage.result.json": {
+      "bytes": 568,
+      "sha256": "228c3e4607b23d0535781b83f5a6251c99ee648734e95b875554928c753e7066"
+    },
+    "test-sample.jsonl": {
+      "bytes": 18239,
+      "sha256": "d5e7eb24ee70a4affdd1132bd8dd5850d16895dc2feb1ef9e834c07afd53f013"
+    },
+    "train-sample.jsonl": {
+      "bytes": 23898,
+      "sha256": "62a20ff17869582961e6a0d1396eae6230da9fc6aa561ee65d8d5f57f99c54df"
+    },
+    "training-report.json": {
+      "bytes": 9114,
+      "sha256": "acd46256d3041c20467d6f1274b0aeeab39dc9481faa0399488f3f84a3f67236"
+    },
+    "training.log": {
+      "bytes": 4377,
+      "sha256": "74b8e289876b289ea140d1b793eb78a0034b59573186f449ee07a48268643a69"
+    },
+    "validation/coverage.json": {
+      "bytes": 32076,
+      "sha256": "938c800e34dfe53bc22d6b96e3dd0b68fa33250ac4cae18574761194699bae20"
+    },
+    "validation/native-tests.log": {
+      "bytes": 4164,
+      "sha256": "1d851868362f8af96cf28478d8991219535509188ff6a45a6003384429756e85"
+    },
+    "validation/packaged-offline-replay.json": {
+      "bytes": 245,
+      "sha256": "fed127174279bef2458fc8bc45a3f5b1a8376c91f907d54b44559cf02f69bd22"
+    },
+    "validation/unit-tests.log": {
+      "bytes": 735,
+      "sha256": "65cf8008a7b4a5f2f48050bbe3ca2ca22a699faf33a99fdc7a60258423d9afec"
+    }
+  },
+  "format": "mycin_evidence_inventory_v1"
+}
