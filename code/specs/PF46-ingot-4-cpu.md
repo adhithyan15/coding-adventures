@@ -944,6 +944,14 @@ can never look green. The same testbench runs on the RTL (default) and on the
 hardened gate-level netlist (`GATES=yes`, power pins connected under `GL_TEST`).
 The program images and expectations in `test/` are generated from
 `code/specs/data/ingot4/golden/` by `gen`, never typed.
+It also checks the fixed pins (`uio_oe = 0111_1111`, `uio_out[7] = 0`), `PHASE`
+(0 after reset and at halt; 1 for exactly the cycles that fetch a second byte),
+that a halted chip clocked further with a non-zero `ui_in[7:4]` keeps `HALTED`,
+`PC` and every register, and the `TEST` pin: two small `JCN` programs (`T1a`,
+`uio_in` = `80`; `T1b`, `uio_in` = `7F`) land in different places. Their
+expectation is not in the golden corpus (the 4004 oracles tie `TEST` low): it
+comes from the `ingot4-isa` model and is cross-checked on the netlist simulator
+by `gen`. An expectation file that is short or missing fails by construction.
 
 Template facts this relies on, verified 2026-12-21 against
 `TinyTapeout/ttsky-verilog-template` (main) and `tt-gds-action@ttsky27a`. They
@@ -967,8 +975,11 @@ move; re-verify (owner action 6):
 - The gate-level test action is not ours and cannot be changed: it copies the
   hardened netlist to `test/gate_level_netlist.v`, runs `make clean` then
   `GATES=yes make` in `test/`, and requires `test/results.xml` to exist with no
-  `<failure` and no `<error`. With no `test/requirements.txt` it installs
-  cocotb 1.8.0 and uses that grep check, so **we ship no `test/requirements.txt`**.
+  `<failure` and no `<error`. The action installs cocotb 1.8.0
+  whether or not `test/requirements.txt` exists (with no such file it applies
+  that grep check), so cocotb is installed but unused: we ship no
+  `test/requirements.txt` and no Python, and our Makefile's exit code and the
+  `results.xml` written by `tb.v` decide.
   With `GATES=yes` the template Makefile adds `-DGL_TEST -DFUNCTIONAL
   -DUSE_POWER_PINS -DSIM -DUNIT_DELAY=#1` and compiles the sky130 `primitives.v`
   and `sky130_fd_sc_hd.v` with `gate_level_netlist.v`; the testbench therefore
@@ -989,9 +1000,11 @@ chain starts from constant 1, so release reaches the core only on a `clk` edge
 clock-edge-only release.
 
 **ROM operating condition.** The program memory is outside the chip (7.2,
-Option B). The board's microcontroller reads the address on `uo_out` and must
-present the byte on `ui_in` before the *next* rising `clk` edge. The chip is
-therefore run at a slow clock (info.yaml says `clock_hz: 1000`, provisional;
+Option B). The recommended board set-up is for the microcontroller to step `clk`
+itself (set `ui_in`, then raise `clk`), which removes the timing condition at
+the cost of speed. With a free-running clock instead, the board's
+microcontroller reads the address on `uo_out` and must present the byte on
+`ui_in` before the *next* rising `clk` edge, so the chip is run at a slow clock (info.yaml says `clock_hz: 1000`, provisional;
 owner action 7). This is exactly the declared assumption
 `gate.rom.latency-zero` (VER18): the byte for `PC` is available in the same
 clock as the address. It is a stated, still **open** condition of the
@@ -999,7 +1012,10 @@ silicon demo, not something the simulation discharges: the testbench's ROM is
 combinational, so it satisfies the condition by construction.
 
 **Evidence words.** Package generation is *checked* (`check` byte-compares).
-The testbench *tests* nine programs on the RTL; the netlist-to-Verilog step is
+The testbench *tests* eleven programs on the RTL (the nine golden programs and
+two `TEST`-pin programs whose expectation comes from the `ingot4-isa` model,
+cross-checked on the netlist simulator, because the 4004 oracles tie `TEST` low),
+and also the pins `uio_oe`, `uio_out[7]` and `PHASE`; the netlist-to-Verilog step is
 *read back and simulated* (hnl-verilog); the gate-level run is *tested* only
 once the owner's hardening run has produced a netlist. The package makes no
 "proved" claim; the proofs of the core are those of `ingot4-proofs` and cover
@@ -1020,8 +1036,18 @@ the netlist, not this Verilog, the wrapper, or the ROM condition.
    `tt_um_ingot4` may already be taken; rename the module, `top_module` and the
    source file together); the real `tiles` count (the package says `1x1`,
    provisional until a hardening run reports the area) and the `clock_hz`.
+9. Copying the package over a fresh template leaves three template files that
+   must be deleted: `src/project.v`, `test/test.py` and `test/requirements.txt`
+   (the first would be compiled next to our sources, the others select the
+   template's scripted tests).
 8. Run the hardening (GDS) action and the gate-level test, and send back the
    area and the result.
+10. Watch the escaped net names: the flattened core has identifiers containing
+   `#` and `@` (Verilog escaped identifiers). They are untested through
+   hardening and the gate-level netlist; if the flow or the gate-level test
+   chokes on them, say so.  Also confirm whether the board microcontroller
+   steps `clk` itself (no ROM-latency condition) or a free-running clock is used
+   (the `gate.rom.latency-zero` condition applies).
 
 Claude's role ends at "a lint-clean, simulated, hardened-in-CI-ready package".
 
