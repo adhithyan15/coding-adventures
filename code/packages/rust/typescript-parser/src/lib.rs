@@ -5,6 +5,9 @@ use parser::grammar_parser::{GrammarASTNode, GrammarParser};
 
 mod _grammar;
 
+#[cfg(test)]
+mod assignment_order_tests;
+
 /// Recursion-depth cap for the TypeScript [`GrammarParser`] — see
 /// [`GrammarParser::with_max_depth`] for why this guard exists at all (deep
 /// recursion through `parse_rule` can overflow the *native* thread stack —
@@ -39,8 +42,11 @@ mod _grammar;
 /// `MAX_RULE_DEPTH` is set to **190** — about 31% below the binding 275
 /// floor (comparable margin to `apl-parser`'s own ~26.5%, `j-parser`'s
 /// ~30%, `reduce-parser`'s ~28.5%). Measured real-input headroom at `190`
-/// (against `"ts5.8"`): plain parenthesised nesting parses cleanly to 7
-/// levels (8 trips) — thinner than the simpler grammars measured
+/// (against `"ts5.8"`): plain parenthesised nesting parses cleanly to 28
+/// levels (29 trips). It was 7 (8 trips) until #22207 put the short
+/// `left_hand_side_expression` path first in `assignment_expression`, so an
+/// inner group is now parsed (and memoised) at a shallower depth. Still
+/// thinner than the simpler grammars measured
 /// elsewhere in this repo, a direct consequence of how long TypeScript's
 /// real type/expression precedence cascade is, but still enough for
 /// ordinary hand-written nesting.
