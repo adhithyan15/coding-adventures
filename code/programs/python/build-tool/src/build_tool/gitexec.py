@@ -72,8 +72,19 @@ right after ``diff``::
                                     lines between them into context a hunk
                                     classifier reads as the hunk's toolchain
 
-The environment is the inherited one, overridden by::
+The environment is built from nothing (issue #22382), not inherited: a
+caller's ``GIT_DIR``, ``GIT_WORK_TREE``, ``GIT_INDEX_FILE``,
+``GIT_CONFIG_PARAMETERS`` or ``GIT_EXEC_PATH`` cannot redirect a pass or
+start a program. It holds exactly::
 
+    GIT_CONFIG_NOSYSTEM=1      skip /etc/gitconfig
+    GIT_CONFIG_GLOBAL=/dev/null
+                               skip ~/.gitconfig
+    GIT_PAGER=cat              never start a pager
+    GIT_CEILING_DIRECTORIES=<parent of the repository root>
+                               git never walks above the root looking for
+                               a repository: a root that is not one fails,
+                               and the caller builds more
     GIT_NO_LAZY_FETCH=1        never fetch a missing object (git 2.44+)
     GIT_ALLOW_PROTOCOL=        (empty) no transport at all, which also stops
                                older gits; repository config cannot widen it
@@ -83,8 +94,12 @@ The environment is the inherited one, overridden by::
     GIT_GRAFT_FILE=/dev/null   .git/info/grafts cannot rewrite ancestry,
                                which would move the merge base forward and
                                hide committed changes from the change list
-    GIT_TEST_COMMIT_GRAPH=0    an inherited truthy value would turn the
-                               commit-graph back on over core.commitGraph
+    GIT_TEST_COMMIT_GRAPH=0    the commit-graph stays off over
+                               core.commitGraph
+    SYSTEMROOT                 on Windows only, copied from the build
+                               tool's own environment: Windows sockets and
+                               crypto need it, and Go's os/exec adds it the
+                               same way for the Go build tool's git
 
 These cover what repository configuration and info files can do. They are
 not a defence against someone who can rewrite ``.git`` outright: refs,
@@ -102,9 +117,41 @@ hold the blobs a patch diff needs (CI's detect job fetches them first). When
 a blob is missing the diff fails, and every caller falls back to building
 more, never less.
 
-The user's own system and global configuration are still read: they belong
-to whoever runs the build tool (for example ``safe.directory``), not to the
-repository being built.
+Neither the system nor the user's global configuration is read, so the
+operator's ``safe.directory`` is not either: a checkout owned by another
+user makes git refuse, and the caller builds more. This matches the Go
+build tool (#22197, #22381).
+
+Which git
+---------
+
+``resolve_git`` finds git on ``PATH`` itself, only in absolute ``PATH``
+entries (``subprocess`` on Windows, and ``shutil.which``, would also search
+the current directory, which is usually the repository root), and only
+``git.exe`` on Windows (a ``.bat`` or ``.cmd`` would run through
+``cmd.exe``). It runs the file with every symlink resolved, and refuses a
+git inside the repository being built: a checked-in or planted ``git``
+would otherwise answer questions about its own repository. The inside check
+has three layers, and any one saying "inside" refuses:
+
+1. Spellings, case ignored: the program as found and as resolved, against
+   the root as given and as resolved, compared on whole path components
+   (``/work/repo2`` is not inside ``/work/repo``).
+2. Resolved paths: ``os.path.realpath(strict=True)`` follows every symlink
+   and junction; on Windows it also expands 8.3 short names.
+3. Identity: the resolved program and each directory above it are compared
+   with the root by ``os.stat`` (device and inode; volume serial and file
+   index on Windows), which sees through case-insensitive file systems,
+   Unicode normalisation and bind mounts.
+
+Every step that cannot answer refuses. With no trustworthy git, ``run_git``
+and ``diff_commits`` raise ``FileNotFoundError``, exactly as when git is
+not installed, and every caller already falls back to building more.
+
+Out of scope, as for Go: a hard link to a file in the repository placed
+outside it, and a directory on the resolved path swapped for a symlink
+between the check and the start. Both need write access outside the
+checkout.
 
 Diffs go only through ``diff_commits``, never ``run_git``: a diff against
 the working tree or the index runs ``filter.<driver>.clean`` for files
@@ -130,6 +177,8 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 # The empty hooks directory. Git for Windows maps this spelling to NUL, so
@@ -169,6 +218,9 @@ DIFF_ARGS: tuple[str, ...] = (
 )
 
 HARDENED_ENV: dict[str, str] = {
+    "GIT_CONFIG_NOSYSTEM": "1",
+    "GIT_CONFIG_GLOBAL": _NULL_DEVICE,
+    "GIT_PAGER": "cat",
     "GIT_NO_LAZY_FETCH": "1",
     "GIT_ALLOW_PROTOCOL": "",
     "GIT_TERMINAL_PROMPT": "0",
@@ -188,11 +240,145 @@ def git_args(subcommand: str, *args: str) -> list[str]:
     return out
 
 
-def git_env() -> dict[str, str]:
-    """Return the inherited environment overridden by the hardening."""
-    env = dict(os.environ)
-    env.update(HARDENED_ENV)
+_CEILING = "GIT_CEILING_DIRECTORIES"
+
+# The one variable copied from the build tool's own environment, on Windows
+# only (see the module docstring).
+_WINDOWS_KEPT = "SYSTEMROOT"
+
+
+def git_env(repo_root: Path | str) -> dict[str, str] | None:
+    """Return the environment git runs with in ``repo_root``, or None.
+
+    Built from nothing: HARDENED_ENV, the ceiling above the resolved root,
+    and on Windows SYSTEMROOT. None when the root cannot be resolved or is
+    a file-system root (there is nothing above it to stop at).
+
+        git_env("/work/repo")
+        -> {"GIT_CONFIG_NOSYSTEM": "1", ..., "GIT_CEILING_DIRECTORIES": "/work"}
+    """
+    try:
+        root = os.path.realpath(os.path.abspath(repo_root), strict=True)
+    except (OSError, ValueError):
+        return None
+    parent = os.path.dirname(root)
+    if parent == root:
+        return None
+    env = dict(HARDENED_ENV)
+    env[_CEILING] = parent
+    if sys.platform == "win32":
+        kept = os.environ.get(_WINDOWS_KEPT)
+        if kept:
+            env[_WINDOWS_KEPT] = kept
     return env
+
+
+@dataclass(frozen=True)
+class HostGit:
+    """The git to run for one repository: its resolved path and environment."""
+
+    program: str
+    env: dict[str, str]
+
+
+def _candidates() -> tuple[str, ...]:
+    """The file names git may have in a PATH directory on this platform."""
+    return ("git.exe",) if sys.platform == "win32" else ("git",)
+
+
+def _look_path(path_value: str | None) -> str | None:
+    """Find git in the absolute entries of ``path_value`` (default: PATH).
+
+    Unlike ``shutil.which``, never searches the current directory and
+    skips relative entries ("", ".", "bin"): either would find a git in
+    whatever directory the build tool happens to run in.
+    """
+    if path_value is None:
+        path_value = os.environ.get("PATH", "")
+    for entry in path_value.split(os.pathsep):
+        if not entry or not os.path.isabs(entry):
+            continue
+        for name in _candidates():
+            candidate = os.path.join(entry, name)
+            if os.path.isfile(candidate) and os.access(candidate, os.X_OK):
+                return candidate
+    return None
+
+
+def _inside(path: str, directory: str) -> bool:
+    """Whether ``path`` is ``directory`` or under it, by spelling.
+
+    Whole path components, case ignored everywhere (refusing a git that only
+    looks inside is the safe mistake)::
+
+        /work/repo/tools/git   /work/repo   True
+        /work/Repo/git         /work/repo   True   (case ignored)
+        /work/repo2/git        /work/repo   False  (a sibling)
+        /usr/bin/git           /work/repo   False
+    """
+    p = os.path.normcase(os.path.normpath(path)).casefold()
+    d = os.path.normcase(os.path.normpath(directory)).casefold()
+    sep = os.sep
+    return p == d or p.startswith(d.rstrip(sep) + sep)
+
+
+def _shares_dir_with(program: str, root: str) -> bool:
+    """Whether ``program``, or a directory above it, IS ``root`` (by stat).
+
+    An ``OSError`` from any stat propagates, and the caller refuses.
+    """
+    root_stat = os.stat(root)
+    current = program
+    while True:
+        if os.path.samestat(os.stat(current), root_stat):
+            return True
+        parent = os.path.dirname(current)
+        if parent == current:
+            return False
+        current = parent
+
+
+def resolve_git(repo_root: Path | str, path_value: str | None = None) -> str | None:
+    """Return the git to run for ``repo_root``, symlinks resolved, or None.
+
+    None when no git is on PATH, when any path cannot be resolved, or when
+    git lies inside the repository (see "Which git" above).
+
+        PATH has /usr/bin/git, repo is /work/repo        -> "/usr/bin/git"
+        PATH has /work/repo/tools (holds git)            -> None
+        /opt/bin/git is a symlink to /work/repo/git      -> None
+    """
+    found = _look_path(path_value)
+    if found is None:
+        return None
+    try:
+        spelled = os.path.abspath(found)
+        program = os.path.realpath(spelled, strict=True)
+        given_root = os.path.abspath(repo_root)
+        root = os.path.realpath(given_root, strict=True)
+        for p in (spelled, program):
+            for d in (given_root, root):
+                if _inside(p, d):
+                    return None
+        if _shares_dir_with(program, root):
+            return None
+    except (OSError, ValueError):
+        return None
+    return program
+
+
+def host_git(repo_root: Path | str) -> HostGit:
+    """Resolve git and its environment for ``repo_root``.
+
+    Raises ``FileNotFoundError`` when there is no trustworthy git, the same
+    error ``subprocess`` raises when git is not installed, so every caller's
+    existing fallback (build more) applies.
+    """
+    program = resolve_git(repo_root)
+    env = git_env(repo_root)
+    if program is None or env is None:
+        raise FileNotFoundError("no trustworthy git for this repository")
+    return HostGit(program, env)
 
 
 # The only subcommands run_git runs: they read refs and objects, never the
@@ -208,7 +394,9 @@ _UNIFIED = re.compile(r"--unified=[0-9]{1,4}")
 _OBJECT_ID = re.compile(r"[0-9a-f]{40}|[0-9a-f]{64}")
 
 
-def _resolve_commit(cwd: Path, revision: str, timeout: float | None) -> str | None:
+def _resolve_commit(
+    git: HostGit, cwd: Path, revision: str, timeout: float | None
+) -> str | None:
     """Return the commit id ``revision`` names, or None.
 
     ``^{commit}`` refuses anything but a commit, and, appended to every
@@ -217,7 +405,8 @@ def _resolve_commit(cwd: Path, revision: str, timeout: float | None) -> str | No
     ``--end-of-options`` is a second layer for gits that parse options
     differently; no test can isolate it while the suffix is there.
     """
-    result = run_git(
+    result = _run(
+        git,
         cwd,
         "rev-parse",
         "--verify",
@@ -258,20 +447,24 @@ def diff_commits(
     for option in options:
         if option not in _DIFF_OPTIONS and not _UNIFIED.fullmatch(option):
             raise ValueError(f"diff_commits: option {option!r} is not allowed")
-    base_id = _resolve_commit(cwd, base, timeout)
-    head_id = _resolve_commit(cwd, head, timeout)
+    git = host_git(cwd)
+    base_id = _resolve_commit(git, cwd, base, timeout)
+    head_id = _resolve_commit(git, cwd, head, timeout)
     if base_id is None or head_id is None:
         return subprocess.CompletedProcess(
             [], 128, "" if text else b"", "unresolved revision"
         )
     if merge_base:
-        found = run_git(cwd, "merge-base", base_id, head_id, timeout=timeout, text=True)
+        found = _run(
+            git, cwd, "merge-base", base_id, head_id, timeout=timeout, text=True
+        )
         base_id = found.stdout.strip()
         if found.returncode != 0 or not _OBJECT_ID.fullmatch(base_id):
             return subprocess.CompletedProcess(
                 [], 128, "" if text else b"", "no merge base"
             )
     return _run(
+        git,
         cwd,
         "diff",
         *options,
@@ -295,7 +488,8 @@ def run_git(
 
     Only ``rev-parse`` and ``merge-base`` are allowed; any other
     subcommand raises ``ValueError`` (diffs use diff_commits). Raises
-    ``FileNotFoundError`` when git is not installed and
+    ``FileNotFoundError`` when there is no trustworthy git (none on PATH,
+    or one inside the repository: see host_git) and
     ``subprocess.TimeoutExpired`` when ``timeout`` passes, exactly as
     ``subprocess.run`` does; callers decide how to fall back.
     """
@@ -303,10 +497,11 @@ def run_git(
         raise ValueError(
             f"run_git: {subcommand!r} is not allowed; diffs use diff_commits"
         )
-    return _run(cwd, subcommand, *args, timeout=timeout, text=text)
+    return _run(host_git(cwd), cwd, subcommand, *args, timeout=timeout, text=text)
 
 
 def _run(
+    git: HostGit,
     cwd: Path,
     subcommand: str,
     *args: str,
@@ -314,9 +509,9 @@ def _run(
     text: bool,
 ) -> subprocess.CompletedProcess:
     return subprocess.run(
-        ["git", *git_args(subcommand, *args)],
+        [git.program, *git_args(subcommand, *args)],
         cwd=cwd,
-        env=git_env(),
+        env=git.env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=text,
