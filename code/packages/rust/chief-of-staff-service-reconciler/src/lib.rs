@@ -868,7 +868,7 @@ impl<'a> ServiceReconciler<'a> {
                 SupervisorPhase::Exited { exit_code } => {
                     // `Restarting` with a process still recorded is the marker
                     // `stop_instance` wrote when it stopped this host *so that
-                    // it would be relaunched* (a stale heartbeat, D18R R2a).
+                    // it would be relaunched* (a stale heartbeat, D18R R2b).
                     // A host that honours Terminate exits with code 0, which
                     // `restart_after_exit` reads as a deliberate exit under
                     // `on-failure`, stranding a host whose desired state is

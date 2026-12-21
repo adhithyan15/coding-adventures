@@ -173,7 +173,7 @@ callers that want all-or-nothing. Rules:
 - Store-wide failures (backend error, more than 4096 hosts) still fail the
   whole call: there is no per-host attribution for them.
 
-**R2a — a stop the reconciler issued for relaunch is relaunched.** When the
+**R2b — a stop the reconciler issued for relaunch is relaunched.** When the
 heartbeat is stale and the policy is `on-failure` or `always`, the reconciler
 stops the host and persists `Restarting`, with the stopped process still
 recorded. That status is the reconciler's own marker: "relaunch this host". A

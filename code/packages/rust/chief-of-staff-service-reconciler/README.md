@@ -11,7 +11,7 @@ through an injected trait, so the crate performs no process, filesystem,
 network, clock, or random access itself.
 
 A stale heartbeat stops the host and marks it `Restarting`; the exit that
-follows is relaunched whatever its exit code (D18R R2a), so `on-failure` does not
+follows is relaunched whatever its exit code (D18R R2b), so `on-failure` does not
 mistake the clean exit caused by the stop for a deliberate one. The relaunch is
 charged to the restart budget once, like any other restart.
 
