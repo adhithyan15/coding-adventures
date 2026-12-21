@@ -964,3 +964,24 @@ commands and selectors, semantic counters, Unicode domain, configuration
 checks, resource bounds, and completion verifier. The receipt module and SAFEX12
 remain in the profile as recorded above. Derive and validate every final input
 identity from the frozen combined Git tree before qualification.
+
+### PR #22086 mainline Cargo identity refresh after merge commit 4987394
+
+The historical identities above remain records of their named snapshots. For
+the next combined PR #22086 candidate, after merging public main
+`6ca5cbe7493cce7179d9d68642ee48e056a7d0e8` into feature head
+`4987394857c0ddfc3f54ad82c493ff2aef614f7f`, use these workspace identities:
+
+| Input | Git blob | SHA-256 |
+| --- | --- | --- |
+| `code/packages/rust/Cargo.toml` | `6c5f239e0271d69331cc915329f6f25c2df90970` | `f09c3685274b688b939c7bb13c633693345d995dc71ae79c6042b9f9abbd1c93` |
+| `code/packages/rust/Cargo.lock` | `89b77875559ff19a874c057ff6453fe2c3130a7b` | `90f59650713ff046ffeb797c09db35d3a5575c84b16d06a0d8295c04221ab5f0` |
+
+These inputs include the mainline `brick-models` workspace additions and the
+existing TensorFlow Warrant CI/registry wiring. Refresh only these two
+qualification-helper identity entries. Preserve the receipt-expanded profile
+closure of 45 inputs, all 14 fixed identities, the complete 13-name source and
+13-name API inventories, the two receipt helper tests, and all commands,
+selectors, counters, diagnostics, bounds, configuration checks and verifier
+semantics. Derive and validate the final input identities from the frozen
+combined Git tree before qualification.
