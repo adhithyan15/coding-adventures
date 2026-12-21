@@ -25,7 +25,17 @@
     comparisons such as `title == "it's"` match. They never matched before,
     because `"` was compared in its escaped form.
   - New `tests/hostile_literals.rs` covers 26 payloads (CWE-79, -80, -83,
-    -116, -1336, -74, -176, -158, -838) in every prop of every dispatched
-    tag. A small HTML tokenizer is the oracle, with negative controls and a
-    check that the run was not vacuous. The escaper tests cover every
-    character pair.
+    -116, -1336, -74, -176, -158, -838) in six shapes:
+    - every prop of every dispatched tag;
+    - expressions, both hand-built and parsed by the real `.mll` parser;
+    - hostile `.msl` style values;
+    - story fixtures.
+
+    A small HTML tokenizer is the oracle, with an allow-list of the layout's
+    own placeholders. Every oracle has a negative control, and per-tag
+    vacuity checks prove the run tested something. The escaper tests cover
+    every character pair.
+  - Every JSON value spliced into `main.js` goes through `js_safe_json`.
+  - Follow-ups found by the security review: #22323 (a slot-bound `href`
+    can carry `javascript:`), #22324 (identifiers written unescaped) and
+    #22325 (a standing runtime gate).

@@ -464,10 +464,13 @@ fn build_main_js(
     emits: &[EmitDecl],
     slot_values: &HashMap<String, String>,
 ) -> String {
-    let component_name_json = serde_json::to_string(component_name).unwrap();
+    // Every spliced JSON value goes through `js_safe_json`, even those that
+    // hold only validated identifiers today, so the guarantee does not rest
+    // on an upstream check staying in place.
+    let component_name_json = js_safe_json(&serde_json::to_string(component_name).unwrap());
     let template_json = js_safe_json(&serde_json::to_string(fragment).unwrap());
     let fallback_props_json = js_safe_json(&build_fallback_props_json(slots, slot_values));
-    let emit_payloads_json = build_emit_payloads_json(emits);
+    let emit_payloads_json = js_safe_json(&build_emit_payloads_json(emits));
     fill_placeholders_once(
         HTML_RUNTIME_TEMPLATE,
         &[

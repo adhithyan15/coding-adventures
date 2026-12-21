@@ -46,31 +46,47 @@
 //! reads (every `find_prop(node, "…")` and every `node.tag == "…"` dispatch),
 //! plus generic HTML attribute names an emitter might pass through. Unknown
 //! props are ignored by the emitter, so listing extra ones is free. The run
-//! has three shapes per tag. The emitter often returns early after reading
-//! one prop, so the second shape matters most.
+//! has six shapes. The emitter often returns early after reading one prop,
+//! so the second shape matters most.
 //!
 //! 1. Every prop at once, for each payload.
 //! 2. One prop at a time, with all payloads concatenated.
-//! 3. Payloads inside a parsed expression (`LayoutPropValue::Expr`) and
-//!    inside text children.
+//! 3. Payloads inside a parsed expression (`LayoutPropValue::Expr`) for every
+//!    prop with an expression sink, and inside text children.
+//! 4. Expressions as the real `.mll` parser spells them.
+//! 5. Hostile `.msl` style values on a part of every tag.
+//! 6. Story fixtures, round-tripped through `main.js`.
 //!
 //! An emitter error (`Err`) is accepted: refusing hostile input is safe.
 //! A run counts as evidence only if enough emits succeed. The
-//! `coverage_is_not_vacuous` checks enforce that.
+//! `coverage_is_not_vacuous` checks enforce a minimum per tag. Shapes 4 and 5
+//! also check that the hostile values actually reached their sinks.
+//!
+//! ## What this file does not show
+//!
+//! - **The runtime's later stages.** It checks the template `main.js`
+//!   receives; it does not run `main.js`. The runtime stages were checked
+//!   once in Chromium: 33/33 tags render every payload verbatim, and the
+//!   pre-fix emitter fails 12. A standing gate is #22325.
+//! - **Hostile identifiers.** Slot, emit, part and component names are
+//!   assumed valid upstream (#22324).
+//! - **Slot values that are URLs.** A slot-bound `href` is not
+//!   scheme-checked at runtime (#22323).
 
 use std::collections::{BTreeMap, HashMap};
 
 use mosaic_emit_html::pipeline::{from_pipeline_with_options, EmitOptions};
 use moslayout_compiler::{LayoutDef, LayoutNode, LayoutProp, LayoutPropValue};
 use mosmodel_compiler::{MosmodelComponent, SlotDecl, SlotType};
-use mosstyle_compiler::StyleDef;
+use mosstyle_compiler::{PartStyle, StyleDef, StyleProp};
 
 // =====================================================================
 // The corpus
 // =====================================================================
 
 /// The key every placeholder-forging payload names. No slot is ever called
-/// this, so a placeholder naming it can only come from a forged literal.
+/// this, so a placeholder naming it can only come from a forged literal. (The
+/// oracle rejects any key the layout did not bind, this one included.)
 const PWN_KEY: &str = "pwnKey";
 
 /// `(CWE, why, payload)`. Each entry targets one sink class. The run also
@@ -362,8 +378,17 @@ fn emit(
         emit_project: true,
         slot_values: fixtures,
     };
-    let result =
-        from_pipeline_with_options(&component(slots), &layout(root), &style(), &options).ok()?;
+    emit_full(&component(slots), &layout(root), &style(), options)
+}
+
+/// [`emit`] for an explicit interface, layout and style.
+fn emit_full(
+    interface: &MosmodelComponent,
+    layout: &LayoutDef,
+    style: &StyleDef,
+    options: EmitOptions,
+) -> Option<Emitted> {
+    let result = from_pipeline_with_options(interface, layout, style, &options).ok()?;
     let project = result.project.expect("emit_project returns project files");
     Some(Emitted {
         fragment: result.output,
@@ -562,12 +587,21 @@ fn placeholders(template: &str) -> Vec<String> {
 /// panics, so the negative controls can assert on them.
 #[derive(Debug, PartialEq)]
 enum Violation {
+    /// A `{{key}}` / `{{{key}}}` whose key no slot or binding of the
+    /// layout put there.
     ForgedPlaceholder(String),
+    /// A `{{{` anywhere. The emitter writes one only for a `HostSurface`
+    /// node slot, and no layout in this file binds one, so any triple brace
+    /// was forged, even around a real key (a lone `{` next to `{{row.x}}`).
+    RawPlaceholder,
     InjectedElement(String),
     InjectedAttribute(String),
     PayloadInRawText(String),
     ForgedMarker(String),
 }
+
+/// No placeholder is expected: the layout binds no slot.
+const NO_KEYS: &[&str] = &[];
 
 /// Element names the emitter itself is allowed to produce.
 const EMITTER_ELEMENTS: &[&str] = &[
@@ -577,13 +611,22 @@ const EMITTER_ELEMENTS: &[&str] = &[
 ];
 
 /// Check one template. `expected_markers` is how many `mosaic-if`/`mosaic-for`
-/// comments the layout itself asked for.
-fn check_template(template: &str, expected_markers: usize) -> Vec<Violation> {
+/// comments the layout itself asked for. `allowed_keys` are the placeholders
+/// the layout itself asked for (its slot references); any other key was
+/// forged.
+fn check_template(
+    template: &str,
+    expected_markers: usize,
+    allowed_keys: &[&str],
+) -> Vec<Violation> {
     let mut found = Vec::new();
     for key in placeholders(template) {
-        if key == PWN_KEY {
+        if !allowed_keys.contains(&key.as_str()) {
             found.push(Violation::ForgedPlaceholder(key));
         }
+    }
+    if template.contains("{{{") {
+        found.push(Violation::RawPlaceholder);
     }
     let mut markers = 0;
     for token in tokenize(template) {
@@ -700,7 +743,7 @@ fn check_main_js(emitted: &Emitted) -> Vec<String> {
 
 #[test]
 fn oracle_finds_raw_and_escaped_placeholders() {
-    assert_eq!(placeholders("<span>{{{pwnKey}}}</span>"), vec!["pwnKey"]);
+    assert_eq!(placeholders("<span>{{{pwnKey}}}</span>"), vec![PWN_KEY]);
     assert_eq!(placeholders("<span>{{ pwnKey }}</span>"), vec!["pwnKey"]);
     assert_eq!(placeholders("a=\"{{pwnKey}}\""), vec!["pwnKey"]);
     assert!(placeholders("&#123;&#123;pwnKey&#125;&#125;").is_empty());
@@ -709,33 +752,54 @@ fn oracle_finds_raw_and_escaped_placeholders() {
         "non-path content is not a key"
     );
     assert_eq!(
-        check_template("<span>{{{pwnKey}}}</span>", 0),
-        vec![Violation::ForgedPlaceholder("pwnKey".into())]
+        check_template("<span>{{{pwnKey}}}</span>", 0, NO_KEYS),
+        vec![
+            Violation::ForgedPlaceholder("pwnKey".into()),
+            Violation::RawPlaceholder
+        ]
+    );
+}
+
+#[test]
+fn oracle_allows_only_the_layouts_own_placeholders() {
+    // A slot the layout bound is fine as `{{title}}`.
+    assert!(check_template("<span>{{title}}</span>", 0, &["title"]).is_empty());
+    // A real key in raw form is still forged: a lone `{` beside an
+    // emitter's `{{row.x}}` would make it raw HTML.
+    assert_eq!(
+        check_template("<span>{{{row.x}}}</span>", 0, &["row.x"]),
+        vec![Violation::RawPlaceholder]
+    );
+    // A key the layout never bound is forged, whatever it is called.
+    assert_eq!(
+        check_template("<span>{{secret}}</span>", 0, &["title"]),
+        vec![Violation::ForgedPlaceholder("secret".into())]
     );
 }
 
 #[test]
 fn oracle_finds_injected_elements_and_attributes() {
     assert_eq!(
-        check_template("<span><pwn-tag></span>", 0),
+        check_template("<span><pwn-tag></span>", 0, NO_KEYS),
         vec![Violation::InjectedElement("pwn-tag".into())]
     );
     assert_eq!(
-        check_template("<span title=\"\" pwnattr=\"1\"></span>", 0),
+        check_template("<span title=\"\" pwnattr=\"1\"></span>", 0, NO_KEYS),
         vec![Violation::InjectedAttribute("span pwnattr".into())]
     );
     assert_eq!(
-        check_template("<img src=x onerror=pwn()>", 0),
+        check_template("<img src=x onerror=pwn()>", 0, NO_KEYS),
         vec![Violation::InjectedAttribute("img onerror".into())]
     );
     assert_eq!(
-        check_template("<span title='' pwnattr='1'></span>", 0),
+        check_template("<span title='' pwnattr='1'></span>", 0, NO_KEYS),
         vec![Violation::InjectedAttribute("span pwnattr".into())]
     );
     // Escaped forms of the same payloads are clean.
     assert!(check_template(
         "<span title=\"&quot; pwnattr=&quot;1\">&lt;pwn-tag&gt;</span>",
-        0
+        0,
+        NO_KEYS
     )
     .is_empty());
 }
@@ -743,19 +807,23 @@ fn oracle_finds_injected_elements_and_attributes() {
 #[test]
 fn oracle_finds_comment_breakouts_and_forged_markers() {
     assert_eq!(
-        check_template("<!-- x --><pwn-tag>", 0),
+        check_template("<!-- x --><pwn-tag>", 0, NO_KEYS),
         vec![Violation::InjectedElement("pwn-tag".into())]
     );
     assert_eq!(
-        check_template("<!-- x --!><pwn-tag>", 0),
+        check_template("<!-- x --!><pwn-tag>", 0, NO_KEYS),
         vec![Violation::InjectedElement("pwn-tag".into())]
     );
-    let forged = check_template("<!-- mosaic-if when=\"pwnKey\" --><!-- /mosaic-if -->", 0);
+    let forged = check_template(
+        "<!-- mosaic-if when=\"pwnKey\" --><!-- /mosaic-if -->",
+        0,
+        NO_KEYS,
+    );
     assert!(
         forged.contains(&Violation::ForgedMarker("1 markers, expected 0".into())),
         "{forged:?}"
     );
-    assert!(check_template("<script>pwn()</script>", 0)
+    assert!(check_template("<script>pwn()</script>", 0, NO_KEYS)
         .contains(&Violation::PayloadInRawText("pwn()".into())));
 }
 
@@ -854,7 +922,13 @@ fn expected_markers(tag: &str) -> usize {
 }
 
 fn assert_clean(label: &str, tag: &str, emitted: &Emitted) {
-    let violations = check_template(&emitted.fragment, expected_markers(tag));
+    assert_clean_with(label, expected_markers(tag), NO_KEYS, emitted);
+}
+
+/// [`assert_clean`] for a layout that asked for `markers` marker comments
+/// and the placeholders `allowed_keys`.
+fn assert_clean_with(label: &str, markers: usize, allowed_keys: &[&str], emitted: &Emitted) {
+    let violations = check_template(&emitted.fragment, markers, allowed_keys);
     assert!(
         violations.is_empty(),
         "{label}: {violations:?}\n{}",
@@ -862,7 +936,7 @@ fn assert_clean(label: &str, tag: &str, emitted: &Emitted) {
     );
     // The runtime renders the JSON template, but `index.html` inlines the
     // same fragment for first paint, so it must be just as clean.
-    let shell = check_template(&emitted.index_html, expected_markers(tag));
+    let shell = check_template(&emitted.index_html, markers, allowed_keys);
     let shell: Vec<_> = shell.into_iter().filter(|v| !matches!(v, Violation::InjectedElement(n) if ["html", "head", "meta", "title", "body", "link"].contains(&n.as_str()))).collect();
     assert!(shell.is_empty(), "{label} (index.html): {shell:?}");
     let problems = check_main_js(emitted);
@@ -906,7 +980,9 @@ fn every_prop_alone_with_all_payloads_stays_text() {
             }
         }
     }
-    coverage_is_not_vacuous(&tally, PROPS.len());
+    // A tag may refuse a string for props that must be a keyword, slot or
+    // number (shape 1's `props_accepting_strings`). It must still accept most.
+    coverage_is_not_vacuous(&tally, PROPS.len() / 2);
 }
 
 /// Shape 3: string literals inside parsed expressions (UI29 §3.3), which
@@ -915,8 +991,30 @@ fn every_prop_alone_with_all_payloads_stays_text() {
 fn payloads_inside_expressions_cannot_name_a_placeholder() {
     let mut tally = Tally::default();
     for tag in TAGS {
+        // Every prop with an expression sink of its own (the drag keys,
+        // `selected`, `checked`, …) as well as the text-like ones.
         for prop in [
-            "content", "when", "label", "text", "value", "each", "title", "cx", "r", "x1",
+            "content",
+            "when",
+            "label",
+            "text",
+            "value",
+            "each",
+            "title",
+            "placeholder",
+            "a11y-label",
+            "pane-title",
+            "href",
+            "selected",
+            "checked",
+            "disabled",
+            "drag-key",
+            "drag-kind",
+            "drag-label",
+            "drop-key",
+            "cx",
+            "r",
+            "x1",
         ] {
             for (cwe, why, payload) in PAYLOADS {
                 let quoted = serde_json::to_string(payload).unwrap();
@@ -935,7 +1033,8 @@ fn payloads_inside_expressions_cannot_name_a_placeholder() {
             }
         }
     }
-    coverage_is_not_vacuous(&tally, 1);
+    // Every payload must reach output through at least one prop per tag.
+    coverage_is_not_vacuous(&tally, PAYLOADS.len());
 }
 
 /// Story fixtures are spliced into `main.js` as the fallback props. Every
@@ -1013,8 +1112,9 @@ fn coverage_is_not_vacuous(tally: &Tally, min_ok: usize) {
     for tag in TAGS {
         let ok = tally.ok.get(*tag).copied().unwrap_or(0);
         assert!(
-            ok >= min_ok.min(1),
-            "{tag}: no hostile input reached an output (refused {} times), so nothing was tested",
+            ok >= min_ok,
+            "{tag}: only {ok} hostile inputs reached an output, {min_ok} required \
+             (refused {} times), so too little was tested",
             tally.refused.get(*tag).copied().unwrap_or(0)
         );
     }
@@ -1023,5 +1123,111 @@ fn coverage_is_not_vacuous(tally: &Tally, min_ok: usize) {
     assert!(
         total_ok * 2 > total,
         "only {total_ok}/{total} emits produced output"
+    );
+}
+
+/// Expressions as the real `.mll` parser produces them. The hand-built
+/// expressions above assume how `reconstruct_expr_text` spells a string
+/// token. Here the moslayout compiler spells it, so whatever escaping or
+/// spacing it really emits is what gets attacked.
+#[test]
+fn payloads_in_parsed_expressions_stay_text() {
+    let interface = mosmodel_compiler::compile("component Hostile {\n  slot title : text ;\n}\n")
+        .expect("interface compiles");
+    let mut compiled = 0;
+    let mut emitted_count = 0;
+    for (cwe, why, payload) in PAYLOADS {
+        // An `.mll` string literal: escape `\\` and `"` as the lexer expects.
+        let literal = payload.replace('\\', "\\\\").replace('"', "\\\"");
+        let source = format!(
+            "layout Hostile {{\n  Column {{\n    \
+             Text ( content: ( title == \"{literal}\" ) )\n    \
+             HostButton ( label: ( title == \"{literal}\" ) )\n    \
+             HostInput ( placeholder: ( title == \"{literal}\" ) )\n    \
+             If ( when: ( title == \"{literal}\" ) ) {{\n      Text ( content: \"shown\" )\n    }}\n  \
+             }}\n}}\n"
+        );
+        // A payload the lexer rejects (NUL, say) is refused before the
+        // emitter, which is safe. Count the rest.
+        let Ok(layout) = moslayout_compiler::compile(&source, Some(&interface.descriptor_json))
+        else {
+            continue;
+        };
+        compiled += 1;
+        let options = EmitOptions {
+            emit_project: true,
+            slot_values: HashMap::new(),
+        };
+        let Some(emitted) = emit_full(&interface.component, &layout.def, &style(), options) else {
+            continue;
+        };
+        emitted_count += 1;
+        // The expressions really reached their sinks as mustaches.
+        assert!(emitted.fragment.contains("{{"), "{}", emitted.fragment);
+        assert_clean_with(&format!("parsed / {cwe} {why}"), 1, &["title"], &emitted);
+    }
+    assert!(
+        compiled * 4 >= PAYLOADS.len() * 3,
+        "only {compiled}/{} payloads survived the lexer, so too little was tested",
+        PAYLOADS.len()
+    );
+    assert_eq!(
+        emitted_count, compiled,
+        "the emitter refused a parsed layout"
+    );
+}
+
+/// Style values from `.msl` reach `style="…"` attributes. A part on every
+/// node carries hostile values in common properties.
+#[test]
+fn payloads_in_style_values_stay_inside_the_style_attribute() {
+    let mut tally = Tally::default();
+    let mut styled = 0;
+    for tag in TAGS {
+        for (cwe, why, payload) in PAYLOADS {
+            let mut root = node(tag, base_props(tag), children(tag, "x"));
+            root.part_name = Some("hostile-part".to_string());
+            let style = StyleDef {
+                component_name: "Hostile".to_string(),
+                parts: vec![PartStyle {
+                    name: "hostile-part".to_string(),
+                    base: [
+                        "background",
+                        "color",
+                        "font-family",
+                        "width",
+                        "border-color",
+                    ]
+                    .iter()
+                    .map(|name| StyleProp {
+                        name: (*name).to_string(),
+                        value: (*payload).to_string(),
+                    })
+                    .collect(),
+                    transitions: Vec::new(),
+                    states: Vec::new(),
+                }],
+            };
+            let options = EmitOptions {
+                emit_project: true,
+                slot_values: HashMap::new(),
+            };
+            let emitted = emit_full(&component(Vec::new()), &layout(root), &style, options);
+            tally.record(tag, emitted.is_some());
+            if let Some(emitted) = emitted {
+                if emitted.fragment.contains("background:") {
+                    styled += 1;
+                }
+                assert_clean(&format!("{tag} style / {cwe} {why}"), tag, &emitted);
+            }
+        }
+    }
+    coverage_is_not_vacuous(&tally, PAYLOADS.len());
+    // Values that survive sanitising must actually land in a style
+    // attribute, or this test attacks nothing.
+    eprintln!("style values reached `background:` in {styled} fragments");
+    assert!(
+        styled > 0,
+        "no hostile style value reached a style attribute"
     );
 }
