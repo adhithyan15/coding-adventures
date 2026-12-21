@@ -16,7 +16,7 @@ instance forms; exhaustive checks against a model; sabotage controls that must b
 | **G1-05** | `ig1_decoder` (the shader decoder) | **39** (spec estimate: about 70) | P2 exhaustive over all 2^9 = 512 inputs |
 | **G1-05** | `ig1_front` (`ir` + `done` + decoder) | **52** = 39 + 4 + 9 flip-flops | clocked, 64 x 400 random cycles against the ISA model |
 | **G1-04** | `ig1_lane_alu` (the lane ALU, `W = 8`) | **167** (spec 6.2 estimate: 164) | P1 exhaustive over all 2^20 `(op, a, b)` |
-| **G1-06** | `ig1_lead` (the glue on the brick), `build_top(4, 8)` (the whole chip) | **131** (glue); **1,849** cells, 229 flip-flops (whole chip) | the goldens and directed tests on the simulator against the closed form and the ISA model; every reachable `(h, v)` for the glue |
+| **G1-06** | `ig1_lead` (the glue on the brick), `build_top(4, 8)` (the whole chip) | **128** (glue); **1,846** cells, 229 flip-flops (whole chip) | the goldens and directed tests on the simulator against the closed form and the ISA model; every reachable `(h, v)` for the glue |
 | **G1-04** | `ig1_lane` (one lane, `W = 8`) | **363** = 318 gates + 45 flip-flops (spec 6.2 estimate: 352, 45 flops) | 154,880 vectors against the ISA `lane_step`, every byte x go x mask state |
 
 ## G1-02: `ig1_mask`, the chip-local mask unit
@@ -364,16 +364,19 @@ spec's section 6 and 4.6 figures are estimates (about 1,990 cells with the brick
 
 | `(lanes, W)` | cells | flip-flops | `vga-timing` | `ig1_lead` | `ig1_front` | lanes | top-level glue |
 |---|---:|---:|---:|---:|---:|---:|---:|
-| **(4, 8)**, shipped G1 | **1,849** | **229** | 139 (20) | 131 (12) | 52 (9) | 4 x 363 (45) | 75 (8) |
-| **(2, 8)**, the G1-2L twin | **1,079** | **139** | 139 (20) | 115 (12) | 52 (9) | 2 x 363 (45) | 47 (8) |
-| (4, 4), the 4-bit test instance | 1,127 | 145 | 139 (20) | 95 (8) | 52 (9) | 4 x 196 (25) | 57 (8) |
+| **(4, 8)**, shipped G1 | **1,846** | **229** | 139 (20) | 128 (12) | 52 (9) | 4 x 363 (45) | 75 (8) |
+| **(2, 8)**, the G1-2L twin | **1,076** | **139** | 139 (20) | 112 (12) | 52 (9) | 2 x 363 (45) | 47 (8) |
+| (4, 4), the 4-bit test instance | 1,124 | 145 | 139 (20) | 92 (8) | 52 (9) | 4 x 196 (25) | 57 (8) |
 
-(Flip-flops in brackets.) By kind for the shipped shape: `MUX2` 896, `AND2` 243, `XOR2` 170,
+(Flip-flops in brackets.) By kind for the shipped shape: `MUX2` 896, `AND2` 240, `XOR2` 170,
 `OR2` 89, `NOT` 91, `BUF` 64, `AND3` 19, `AND4` 21, `OR4` 9, `NAND2` 4, `NOR2` 4, `CONST_0` 7,
 `CONST_1` 3, `DFF_R` 229. The flip-flop figures equal the state inventory of spec 3.5 (229) and
 section 1.3 (139) exactly. The 64 `BUF` cells are gather and port buffers the netlist builder
-adds where a bus crosses a module boundary from several nets (`lane_id` and `x` per lane, the
-output pins); a synthesis tool removes them. They are 3.5% of the cells.
+adds where a bus crosses a module boundary from several nets: 24 for the `lane_id` ports of
+lanes 1 to 3 (lane 0's is all zeros, one net), 24 for the `x` buses inside `ig1_lead`, and 16
+port and pin buffers; a synthesis tool removes them. They are 3.5% of the cells. The glue's
+three carry-out `AND2` cells that nothing reads were dropped (`ig1_lead` has its own
+`increment`, a half-adder chain whose top stage is a bare `XOR2`).
 
 ### Decisions (where the spec left a choice)
 
@@ -388,13 +391,14 @@ output pins); a synthesis tool removes them. They are 3.5% of the cells.
   are seen), with carry-in `pre AND v'[0]`.
 * **`W < 8`: `x`, `y` and `f` are their low `W` bits; the `f` counter has `W` flops.** Spec 1.3:
   the coordinates wrap. Counting only `W` bits changes nothing the lanes can see.
-* **`W < 6`: the colour is zero-extended at the *high* end** (`c[3:0]` drives `G1 G0 B1 B0`),
+* **`W < 6`: the colour is zero-extended at the *top*** (the colour register keeps its low
+  pins, `c[3:0]` drives `G1 G0 B1 B0`, and the missing high bits `c[5:4]`, the red pair, are 0),
   the spec leaving the 4-bit pin assignment open (it is a test instance).
 * **Two lanes: `x = 2g + k`, a lane is eight screen pixels wide, the display select is
   `h'[3]`.** Spec 1.3 gives the geometry (80 x 240); this is its arithmetic.
-* **`lane_id` is a constant per lane, `rd`/`ir`/`x` come from module ports.** The builder
-  gathers multi-net buses with `BUF` cells; the lane's `lane_id` is `W` bits wide where two
-  would do, which costs about 28 cells of the 64. Narrowing the port is a G1-04 change and is left.
+* **`lane_id` stays `W` bits wide (decision Q2).** It is a constant per lane; the builder
+  gathers its mixed constant bits with `BUF` cells (24 of the 64; the 24 `x` buffers sit in
+  `ig1_lead`). After Yosys they fold away; revisit only if G1-07 shows them surviving.
 * **`hs`/`vs` are stored active-high from `NOT hsync`, `NOT vsync`.** The brick is used in its
   negative-polarity default, so its receipts apply unchanged; two inverters before and two after
   the flops are the price (spec 3.5).
@@ -403,17 +407,38 @@ output pins); a synthesis tool removes them. They are 3.5% of the cells.
 * **The first two groups after reset are not drawn right.** Group 0 of line 0 needs a pre-roll
   that does not exist after reset (its display register is 0: black), and group 1's slot 0 is
   the reset no-op (spec 3.3). The first frame is incomplete at the left edge (32 pixels of line 0);
-  spec 4.5 says only that the first visible frame is not special. Recorded as an open question.
+  **accepted (decision Q3)**: no pre-roll, 0 cells, because one would break the all-`DFF_R`, all-zero
+  reset image of spec 7.7. The exception is exactly the first 32 clocks after reset release;
+  spec 4.6 ("The start-up exception") says G1-09, G1-10 and G1-11 exclude exactly those 32 clocks
+  of colour and no others.
+* **`frm` is not moved.** It rises at `(784, 524)`, after the slot-0 fetch at `(783, 524)`, so a
+  shader switch "right after `frm`" is late (spec section 5 has the real contract; the optional
+  `(767, 524)` decode is open question O11, not built).
 
 ### How it is checked
 
 * **Shaders.** S1..S6, T1, T2 on `build_top(4, 8)`, eight at a time (one external ROM per
   simulator lane). From reset: every pixel of lines 0 to 2 (except the 32 start-up pixels). By
   `TopGpu::seek`, which writes the counters (not a chip input): every pixel of lines 3, 100,
-  479, 478 (`y` up to 239), 240, and line 0 and line 1 with `f` = 1, 0, 255 (the frame
-  boundary and the wrap 255 -> 0). Each is compared with the hand-written closed form
+  240, 478 and 479 (`y` up to 239), and line 0 and line 1 with `f` = 1, 0, 255 (the frame
+  boundary and the wrap 255 -> 0). A ninth shader, `y >> 2`, shows `y[7:6]`, which no golden
+  does. The netlist is compared with the hand-written closed form
+  (`ingotg1_isa::reference`) and the ISA model is compared with the same closed form, so netlist
+  and model agree through it. Each is compared with the hand-written closed form
   (`ingotg1_isa::reference`) **and** with the ISA model, twice (`interp::run_group` and `lane_step`
   through `concrete::run_group_cases`), the model run from a dirty start state. Status: **tested**.
+* **The `start` wire.** Every golden is padded with `0x00` after `END`, which a `start` that
+  is really `nstart` cannot disturb, so two raw images carry it: live code after `END` (must
+  stay frozen: colour 48, not 0) and `END` in slot 15 (the next group's slot 0 must still run).
+* **Whole frames, no seek.** `full_frame_two_frames_from_reset_...` runs two frames and 1,600
+  clocks from reset (T-d of spec 7.5): every pin on every clock, `rom_addr`, `grp`, `frm`
+  (high exactly at `(784, 524)`), the syncs, blanking and the colour of the nine shaders and
+  both raw images, `f` and `v` wrapping twice. About 17 s in `--release` and far too slow in
+  debug, so it is `#[ignore]`d and **BUILD and BUILD_windows run it in release** (`--ignored
+  full_frame`). Its smoke twin (3.5 lines) runs in every profile, and so does a short natural
+  crossing of the frame boundary (S4 pins `y`, so a counter that did not wrap would show).
+* **Switching the shader.** `TopGpu::set_rom` changes a ROM mid-run. The test checks the
+  contract below.
 * **Twin and 4-bit.** `(2, 8)` against the closed form at eight-pixel shader pixels; `(4, 4)`
   against `x & 15`, `(x ^ y) & 15`, `((x + f) & 15) >> 2` written out by hand.
 * **Pins.** `hsync_n` low 96 clocks of every 800 and `vsync_n` low exactly lines 490 and 491, on
@@ -422,11 +447,24 @@ output pins); a synthesis tool removes them. They are 3.5% of the cells.
 * **Reset.** All 229 flops are 0 with `rst_n` low, before any clock, with clocks while in
   reset, and after an asynchronous reset in the middle of an hsync pulse; `uo_out = 0x88` (both
   syncs high, colour 0), `uio_out = 0`, `uio_oe = 0x3F`.
+* **The lane number.** Three views of `RDS r0,LANE` (`k`, `k << 4`, `k << 2` with `lane_id[7:6]`
+  through a swap) so every bit of the `lane_id` port can show, at four and two lanes.
 * **The glue.** `ig1_lead`'s combinational outputs against the spec formulas at **every**
   reachable `(h', v')`, all 420,000 (**exhaustive** over the reachable states), for four
-  `(lanes, W)` shapes and for both the inline and the module form; every single-cell fault in
-  the glue is caught (a thinned set of `v` plus three unreachable ones, because the compare against
-  524 is exact).
+  `(lanes, W)` shapes and for both the inline and the module form; every single-cell fault in the
+  **combinational cone** of those outputs is caught (a thinned set of `v` plus three unreachable
+  ones, because the compare against 524 is exact). The `f`, `frm`, `grp` and `hold` cells are
+  not in that cone: they are covered by the top-level tests (`hold`, `frm`/`grp`, the natural
+  frame-boundary crossing and the full-frame run).
+
+### Switching the shader
+
+`frm` marks the `f` increment only (`(784, 524)`). To switch the ROM image cleanly, the new
+shader's **slot-0 byte must be on `ui_in` no later than `(h', v') = (783, 524)`** (address 15
+of the rotated image), and the switch should fall on a group boundary. The safe window is the
+whole vertical blanking, about 36,000 clocks; `vsync_n` falling is a ready trigger. Measured:
+new data from `h' <= 783` is clean; from 784 the first group of line 0 runs one old byte
+(shows 3 in the test); from 785 two (shows 48); all later groups are clean.
 
 ## Where this fits
 
