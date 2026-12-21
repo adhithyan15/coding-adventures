@@ -27,6 +27,10 @@ cargo test --locked -q -p logic-gates --test runtime_capability
 # claim that pins the faulted behaviour; a fault applies to every operation that
 # lists it, and the filter selects which operation's claim is attacked).
 cargo run --locked -q -p coding_adventures_warrant_grammar --example gen_evidence -- --check logic-gates
+# CI-S16 at package level (issue #21974): scoped policy run for this
+# package; the generated harness entry is gone, three hand-written
+# test entries remain tracked.
+python3 ../../../scripts/monkey_patch_policy.py check --only code/packages/rust/logic-gates
 # LG02: the basic-gates Warrant document is a byte-identical copy of eleven gates' blocks;
 # fail if it drifted from logic-gates.warrant, then run the guard's own tests.
 python3 ../../../scripts/logic_gates_basic_drift.py
