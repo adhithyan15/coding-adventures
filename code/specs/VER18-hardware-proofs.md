@@ -1001,9 +1001,12 @@ For a flip-flop the ports are the state variable `q` (a bit of `s`, an AIG input
 effective output `q_eff` and the next state `d_f`, and the table is the one of section 3.5. Reset is
 therefore not a clause of the CNF at all: it is the AIG function `!R & (S | x)` of section 3.5, and
 what is checked is that its encoding is the table row by row. The same enumeration is repeated through
-the real claim path (`hw_proof::obligation_cnf` on a comb claim whose specification is the cell's table
-as a sum of minterms): the CNF has no model at all, and the CNF of the complemented table has exactly
-one model per row.
+the real claim path (`hw_proof::obligation_aigs`, replayed through `Tseitin`, equal to `obligation_cnf`,
+on a comb claim whose specification is the cell's table as a sum of minterms), by unit propagation from every
+input row (a routine the test first checks against the enumeration on every row of every cell): the CNF
+has no model at all, and the CNF of the complemented table has exactly one model per row. The bit-vector
+operations `and or xor add sub eq ult ite` of `bit_blaster::bv` that the specification side uses are checked the
+same way at widths 1 to 4 against their integer meaning.
 
 Also enumerated: the four operand-inversion forms of `And`, the inverted root edge, the constant node,
 and an input node, which are the only node forms `Aig` has (`Node::{False, Input, And}`).
@@ -1038,16 +1041,21 @@ visible and `ingot4-proofs/tests/cnf_composition.rs` checks on the real Ingot-4 
   which every root is 1. That is the equisatisfiability the miter needs, and the model read back from
   the solver (`Tseitin::input_value`) is the input the AIG evaluates to a counterexample.
 
-**What the composition test checks, and what it does not.** On the real obligation of each of several
-Ingot-4 blocks (ALU, decoder, JCN, accumulator, program counter, the scaled stack and register file,
-and a claim stated under an invariant, so that `Env`/`Inv` roots exist), it (a) re-encodes the
-obligation's AIG through `Tseitin` and requires the very same CNF that `obligation_cnf` returns; (b)
-derives `N` by its own depth-first walk and requires `v` to be a bijection from `N` onto the variables;
-(c) rebuilds the clause multiset gate by gate from the node table above, in the test, and requires it
-to equal the encoder's multiset, modulo the renaming `v`; and (d) requires every clause to have exactly
-one owner gate and to mention no variable outside that gate's three. It is a structural check on the
-designs listed, rung `tested`; it is not a statement about every AIG, and it does not look at the
-solver, the DIMACS writer or the DRAT checker.
+**What the composition test checks, and what it does not.** On each of the 28 SAT obligations of the committed
+Ingot-4 block receipt (`comb-equiv` and `step-equiv` miters, reset claims, invariant base and step rows, and the
+step claims stated under an invariant, so that `Env`/`Inv` roots exist), it (a) re-encodes the obligation's AIG
+(`hw_proof::obligation_aigs`) through `Tseitin` and requires the SHA-256 of the DIMACS of that CNF to equal the
+`cnf` field of the committed row of the same id (and `hw-proof/tests/obligation_aigs.rs` requires the same of the row
+`prove` writes), so the CNF analysed is the CNF that was solved; (b) derives `N` by its own depth-first walk and
+requires `v` to be a bijection from `N` onto the variables `1..=num_vars`; (c) rebuilds the clause multiset gate by
+gate from the node table above, in the test, and requires it to equal the encoder's multiset, modulo the renaming
+`v`; (d) requires every clause to have exactly one owner gate (its topologically last node), to mention that
+gate's variable and no variable outside the gate's two operands, and the unit clauses to be exactly the constant pin
+and the roots; and (e) checks, on 256 random input vectors per obligation, that the circuit's own node values
+(`Aig::simulate`) satisfy every gate clause. It also refuses a missing, a duplicate, a cross-gate and a
+polarity-flipped clause, and fails when a clause of the real encoder is mutated. It is a structural check on the
+obligations listed, rung `tested`; it is not a statement about every AIG, and it does not look at the solver, the
+DIMACS writer or the DRAT checker.
 
 **What stays open.** `tcb.bitblast.encoding-correct` still covers: that `Aig::and` (structural
 hashing and the simplifications) builds the function it is asked for (`bit-blaster` tests, and the
@@ -1059,31 +1067,36 @@ neither raises a row's rung.
 
 ### 6.8 An independent vote on the miters: ABC (amendment, slice A3 #22226)
 
-`yosys-abc` (ABC from the Yosys distribution) shares no code with `bit-blaster`, `cdcl-sat` or
-`drat-check`. The program `code/programs/rust/ingot4-abc-votes` writes each **comb-equiv / step-equiv /
-reset** miter that `ingot4-proofs` checks as a binary AIGER file whose single output is
-`Env AND Inv AND Bad` (the edge `hw_proof::obligation_aig` returns; it is the AIG the CNF of section 6.3
-is built from, before Tseitin), and has ABC decide it:
+`yosys-abc` (ABC from the Yosys distribution) shares no code with `bit-blaster`, `cdcl-sat` or `drat-check`. The
+program `code/programs/rust/ingot4-abc-votes` writes each SAT obligation that `ingot4-proofs` checks (the 28 of
+section 6.7: miters, reset claims, invariant base and step rows; the `refine` receipts are out of scope because
+`obligation_aigs` refuses them) as a **binary** AIGER file (ABC reads no other spelling) whose single output is the
+AND of the edges the CNF asserts (`Env`, `Inv`, `Bad`; `hw_proof::obligation_aigs` gives them, before Tseitin), and
+has ABC decide it:
 
 ```text
-  yosys-abc -c "read_aiger <file>.aig; strash; iprove"      combinational: all of these rows are
-  yosys-abc -c "read_aiger <file>.aig; strash; dsat"        one-clock transition obligations, so the
-                                                            state is part of the input vector and
-                                                            no sequential engine is needed
+  yosys-abc -c "read_aiger <file>.aig; strash; iprove"      combinational: every one of these is a
+  yosys-abc -c "read_aiger <file>.aig; strash; dsat"        one-clock transition obligation, so the
+                                                            state is part of the input vector and no
+                                                            sequential engine (pdr, dprove) is needed
 ```
 
-`iprove` (combinational equivalence of the output with constant 0) and `dsat` (a SAT call on the
-output) are two separate ABC engines; the vote needs both to say the same thing. Every row also has a
-**control**: the first sabotage mutant (section 7.1) that our own pipeline reports SAT, exported the
-same way, which ABC must also report SAT. A vote that cannot say "no" is not a vote.
+`iprove` (combinational equivalence of the output with constant 0) and `dsat` (a SAT call on the output) are two
+separate ABC engines; the vote needs both to say the same thing as our solver. Every obligation also has a
+**control**: the first sabotage (section 7.1 mutants; for an obligation that starts from the reset image, the
+flip-flop edits first and then the whole reset network at once, as the prover offers it) that our own pipeline
+reports SAT, exported the same way, which ABC must also report SAT. A vote that cannot say "no" is not a vote.
 
-The receipt `receipts/abc-votes.txt` is committed and **byte-checked** by `check`, which needs no ABC
-(CI does not have it): it regenerates every AIGER file in memory, hashes it, re-derives our own verdict
-with the in-repository solver, and fails when the committed hash differs, when our verdict differs from
-the committed one, or when any committed ABC verdict differs from ours. `gen` rewrites the file's
-AIGER section; `votes.sh` runs ABC locally and writes the ABC verdicts into it. Any disagreement
-between ABC and our verdict fails `check`. The word for the receipt is `agree` or `disagree`; an ABC
-vote is an **external vote** and does not raise any row's rung (section 2.4).
+The file is decoded again and simulated against the AIG it was written from before it is hashed (the exporter is
+new code). The receipt `receipts/abc-votes.txt` (56 rows: a `miter` row and a `control` row per obligation, each
+with the SHA-256 of the AIGER file, the SHA-256 of the DIMACS of the CNF, our verdict and ABC's two) is committed and
+**byte-checked** by `check`, which needs no ABC (CI does not have it): it regenerates every AIGER file in memory,
+hashes it, re-solves it with the in-repository solver, requires a `miter` row's `cnf` to equal the committed block
+receipt's, and fails when any hash, count or verdict differs, when a row is missing, extra or reordered, or when any
+committed ABC verdict differs from ours. `gen` writes the files; `votes.sh` runs ABC locally; `record` reads ABC's
+logs and refuses to write if anything disagrees. The words for the receipt are *agree* and *disagree*; an ABC vote is
+an **external vote** and does not raise any row's rung (section 2.4). `check` cannot tell whether the recorded ABC
+verdicts were produced honestly, only that they were produced for exactly these bytes.
 
 ---
 
